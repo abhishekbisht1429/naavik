@@ -5,7 +5,8 @@ kind in its own section with its own `call_every`.
 line. `tensors` and `tables` are too large for that, so each is written to a
 file in the session directory and a `session.data_saved` event says what and
 where it is (as `checkpoint.saved` does for a checkpoint). How a value is
-written is a `DataFileFormat`: `.npy` for tensors and CSV for tables.
+written is a `DataFileFormat` (`naavik.data_files`, which also reads them
+back): `.npy` for tensors and CSV for tables.
 Where a value is written is said by its section, never guessed from the
 value: a one-element tensor is a scalar under `scalars` and a file under
 `tensors`, a dict is several scalars, several files or one table.
@@ -13,22 +14,16 @@ value: a one-element tensor is a scalar under `scalars` and a file under
 
 from __future__ import annotations
 
-import csv
 import math
 import numbers
 import os
 import re
 import sys
-from abc import ABC, abstractmethod
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, NotRequired, TypedDict, override
 
-import numpy as np
-import torch
-
-from naavik import events
 from naavik.components import ExtendableComponent, LifecycleHook, hook, rank_zero_only, requires_resource
 from naavik.components.builtin.observability import (
     SessionMetrics,
@@ -39,6 +34,14 @@ from naavik.components.builtin.observability import (
 )
 from naavik.components.config_schema import parse_component_config, positive_every
 from naavik.components.json_schema import Description, Minimum
+from naavik.data_files import (  # noqa: F401  (the formats and the event are kept importable from here)
+    EARLIER_TENSOR_KIND,
+    CsvFormat,
+    DataDescription,
+    DataFileFormat,
+    NpyFormat,
+    SessionDataSaved,
+)
 
 if TYPE_CHECKING:
     from naavik.session import Session
@@ -50,155 +53,6 @@ DATA_VIEWS = ("line", "heatmap", "histogram", "image", "table")
 DataView = Literal[DATA_VIEWS]
 
 _NAME_PART = re.compile(r"[A-Za-z0-9_.-]+")
-#: `SessionDataSaved.kind` of a tensor in events stored before it was "tensor".
-EARLIER_TENSOR_KIND = "array"
-
-
-@events.event_type("session.data_saved")
-@dataclass(frozen=True)
-class SessionDataSaved:
-    """`data_recorder` wrote a tensor or table of the iteration to a data file."""
-
-    #: The configured name (`values` key); `/` groups names.
-    name: str
-    #: The session's iteration when it was written.
-    iteration: int
-    #: The file, relative to the session directory, `/`-separated.
-    path: str
-    #: What the file holds: "tensor" or "table".
-    kind: str
-    #: A tensor's shape; a table's (rows, columns).
-    shape: tuple = ()
-    #: A tensor's element type (numpy's name); None for a table.
-    dtype: str | None = None
-    #: A table's column names, in order; None for a tensor.
-    columns: tuple | None = None
-    #: The chart the config suggests (`DATA_VIEWS`); None: chosen from the data.
-    view: str | None = None
-
-    def __post_init__(self) -> None:
-        if self.kind == EARLIER_TENSOR_KIND:      # stored before tensors were named so
-            object.__setattr__(self, "kind", NpyFormat.kind)
-        # Read back from a file store, sequences arrive as lists.
-        object.__setattr__(self, "shape", tuple(self.shape))
-        if self.columns is not None:
-            object.__setattr__(self, "columns", tuple(self.columns))
-
-
-@dataclass(frozen=True)
-class DataDescription:
-    """What a format wrote, as the event says it."""
-    shape: tuple[int, ...]
-    dtype: str | None = None
-    columns: tuple[str, ...] | None = None
-
-
-class DataFileFormat(ABC):
-    """How one kind of value is written to a data file."""
-
-    #: What the format holds, as `SessionDataSaved.kind` says it.
-    kind: ClassVar[str]
-    #: The file name's extension, without the dot.
-    extension: ClassVar[str]
-
-    @abstractmethod
-    def accepts(self, value: Any) -> bool:
-        """Whether `value` is of this format's kind (it may still be refused
-        by `write`, saying why)."""
-
-    @abstractmethod
-    def write(self, value: Any, file: Any) -> DataDescription:
-        """Write `value` to the binary `file`; raise ValueError naming what
-        cannot be written."""
-
-
-class NpyFormat(DataFileFormat):
-    """A tensor (torch tensor or numpy array) as numpy's `.npy`: exact shape
-    and element type, readable without numpy too."""
-
-    kind = "tensor"
-    extension = "npy"
-
-    def accepts(self, value: Any) -> bool:
-        return isinstance(value, (torch.Tensor, np.ndarray))
-
-    def write(self, value: Any, file: Any) -> DataDescription:
-        if isinstance(value, torch.Tensor):
-            try:
-                value = value.detach().cpu().numpy()
-            except TypeError as error:
-                raise ValueError(f"a {value.dtype} tensor has no .npy element type; convert it first "
-                                 f"(e.g. .float()): {error}") from None
-        try:
-            np.save(file, value, allow_pickle=False)
-        except ValueError as error:
-            raise ValueError(f"a tensor of {value.dtype} cannot be written as .npy: {error}") from None
-        return DataDescription(shape=tuple(int(size) for size in value.shape), dtype=value.dtype.name)
-
-
-class CsvFormat(DataFileFormat):
-    """A table -- a mapping of column name to equal-length columns (lists,
-    tuples, 1-D tensors or arrays) of numbers, booleans or strings -- as CSV
-    with a header row."""
-
-    kind = "table"
-    extension = "csv"
-
-    def accepts(self, value: Any) -> bool:
-        return isinstance(value, Mapping)
-
-    def write(self, value: Any, file: Any) -> DataDescription:
-        columns = {name: self._column(name, column) for name, column in self._named(value)}
-        lengths = {name: len(column) for name, column in columns.items()}
-        if len(set(lengths.values())) > 1:
-            raise ValueError(f"a table's columns must have equal lengths; got {lengths}")
-        text = _TextFile(file)
-        writer = csv.writer(text, lineterminator="\n")
-        writer.writerow(columns)
-        writer.writerows(zip(*columns.values()))
-        text.flush()
-        rows = next(iter(lengths.values()))
-        return DataDescription(shape=(rows, len(columns)), columns=tuple(columns))
-
-    @staticmethod
-    def _named(table: Mapping) -> list[tuple[str, Any]]:
-        if not table:
-            raise ValueError("a table needs at least one column; got an empty mapping")
-        for name in table:
-            if not isinstance(name, str) or not name:
-                raise ValueError(f"a table's column names are non-empty strings; got {name!r}")
-        return list(table.items())
-
-    @staticmethod
-    def _column(name: str, column: Any) -> list:
-        if isinstance(column, (torch.Tensor, np.ndarray)):
-            if column.ndim != 1:
-                raise ValueError(f"table column {name!r} must be 1-D; got shape {tuple(column.shape)}")
-            column = column.tolist()
-        elif not isinstance(column, Sequence) or isinstance(column, (str, bytes)):
-            raise ValueError(f"table column {name!r} must be a list, a tuple or a 1-D tensor; "
-                             f"got {type(column).__name__}")
-        for item in column:
-            if isinstance(item, (str, numbers.Real)):
-                continue
-            raise ValueError(f"table column {name!r} holds numbers, booleans or strings; got {item!r} "
-                             f"({type(item).__name__}; for a missing number use nan)")
-        return list(column)
-
-
-class _TextFile:
-    """A binary file written as UTF-8 text (what `csv.writer` needs)."""
-
-    def __init__(self, file: Any):
-        self._file = file
-
-    def write(self, text: str) -> int:
-        return self._file.write(text.encode("utf-8"))
-
-    def flush(self) -> None:
-        self._file.flush()
-
-
 class DataValueSpec(TypedDict):
     """A recorded tensor or table with a suggested chart."""
 
@@ -587,7 +441,8 @@ class DataRecorder(LifecycleHook, ExtendableComponent):
         os.replace(partial, path)              # a reader never sees half a file
         return SessionDataSaved(
             name=name, iteration=session.iteration, path=relative, kind=file_format.kind,
-            shape=description.shape, dtype=description.dtype, columns=description.columns, view=view)
+            shape=description.shape, dtype=description.dtype, columns=description.columns, view=view,
+            format=file_format.name)
 
     def apply_extension_config(self, config: Mapping, changed_paths: frozenset[tuple[str, ...]]) -> None:
         allowed = {(section.name, "call_every") for section in self._sections}

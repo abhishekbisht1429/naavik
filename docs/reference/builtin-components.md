@@ -377,11 +377,16 @@ is its folder under `data/` (letters, digits, `_`, `-`, `.`; `/` nests it),
 and so is a dict's key; two names may not share a folder (`a` and `a/b`, or
 `a` under both sections), and no part may start with `checkpoints`
 (fetching leaves such folders out). Each file is described by a
-`session.data_saved{name, iteration, path, kind, shape, dtype, columns, view}`
+`session.data_saved{name, iteration, path, kind, shape, dtype, columns, view, format}`
 event (through `event_emitter`), as `checkpointer` records each checkpoint;
 a file is complete when its event is written, and a run recording an
-iteration again replaces its file. (Events written before tensors were named
-so say `kind: array`; they are read as `tensor`.)
+iteration again replaces its file. `format` names how the file is laid out
+(`npy` for a tensor, `csv` for a table: the `DataFileFormat`s of
+`naavik.data_files`, which write them and read them back), so a reader asks
+for the format by that name and never guesses it from the file's name.
+(Events written before formats were named have none, and are read as `npy`
+or `csv` by their kind; those written before tensors were named so say
+`kind: array`, and are read as `tensor`.)
 
 The values are read from the iteration context the way a step reads its
 inputs, so a key no step writes is an error when the session is built, and

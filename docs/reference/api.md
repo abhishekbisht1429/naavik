@@ -158,6 +158,19 @@ presented raises `PresentationError`; launches that ran elsewhere without a
 copy here, `NotFetched` (`missing`: `MissingLaunch`es). The operators the
 presentations are computed with are in `naavik.presentation.field`.
 
+`naavik.data_files` is how a recorded tensor or table is laid out in a file,
+both ways: a `DataFileFormat` (`name`, `kind`, `extension`) has
+`accepts(value)`, `write(value, file)` (a `DataDescription`) and
+`read(source)`, `source` being the file's path (read as it is used, where the
+format can) or its content as bytes; a tensor reads as an array, a table as a
+`Table(columns, rows)` of cells as written. `DATA_FILE_FORMATS` holds
+`NpyFormat` (`npy`, tensors) and `CsvFormat` (`csv`, tables);
+`data_file_format(name, kind)` gives the one a `session.data_saved` event
+names (`name` None: the event was stored before formats were named, and the
+format is its kind's). The event's class, `SessionDataSaved`, is there too,
+so recording (`data_recorder`) and presenting share it without importing
+each other.
+
 `naavik.functions` holds the small functions `compute` finds by
 name: `weighted_sum(*, weights=None, **terms)`; see
 [`naavik.functions`](generic-steps.md#naavikfunctions).

@@ -163,6 +163,30 @@ def test_tensors_and_tables_are_written_as_data_files_each_described_by_an_event
     assert not _metrics(session)          # no scalars section: no session.metrics
 
 
+def test_each_data_file_names_its_format_and_reads_back_through_it(tmp_path):
+    from naavik import presentation
+    from naavik.data_files import data_file_format
+
+    declare_results(attention=lambda i: torch.arange(6, dtype=torch.float32).reshape(2, 3) * i,
+                    per_layer=lambda i: {"layer": ["fc1", "fc2"], "norm": [0.5 * i, 1.5 * i]})
+    session = build_session(tmp_path, recorder(
+        tensors={"call_every": 1, "values": {"attention": "attention"}},
+        tables={"call_every": 1, "values": {"layers": "per_layer"}}))
+    _run(session, 2)
+
+    tensor, table = _saved(session)[2:]
+    assert (tensor.format, table.format) == ("npy", "csv")
+    directory = _session_dir(session)
+    np.testing.assert_array_equal(data_file_format(tensor.format, tensor.kind).read(directory / tensor.path),
+                                  np.arange(6, dtype=np.float32).reshape(2, 3) * 2)
+    read = data_file_format(table.format, table.kind).read(directory / table.path)
+    assert (read.columns, read.rows) == (("layer", "norm"), (("fc1", "1.0"), ("fc2", "3.0")))
+    # And as it is presented: the same files, found by their events.
+    recorded = presentation.RecordedSession("run", str(directory))
+    assert presentation.recorded_value(recorded, "attention", view="heatmap").cells.values == (0.0, 2.0, 4.0, 6.0, 8.0, 10.0)
+    assert presentation.recorded_value(recorded, "layers", view="table").table.rows == (("fc1", "1.0"), ("fc2", "3.0"))
+
+
 def test_a_dict_of_tensors_is_written_one_file_per_entry(tmp_path):
     declare_results(outputs=lambda i: {"fc1": torch.ones(2), "block": {"attn": np.zeros((2, 2))}})
     session = build_session(tmp_path, recorder(

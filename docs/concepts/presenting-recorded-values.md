@@ -74,7 +74,9 @@ its kind (`scalar`, `tensor`, `table`), how many sessions record it, how
 many values or files there are and the iterations they span; a tensor's
 shape and element type, a table's columns, and the chart its config
 suggests, and `views`, what it can be drawn as. Tensors and tables are listed
-from the `session.data_saved` events of their files.
+from the `session.data_saved` events of their files, and each file is read in
+the format its event names (`naavik.data_files`: `npy`, `csv`; another format
+is another `DataFileFormat` there, with nothing here to change).
 
 `provenance` places each session: the launch whose directory (or fetched
 copy) holds it, the mission file and campaign that launch's receipt records,

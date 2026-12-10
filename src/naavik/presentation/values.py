@@ -14,14 +14,13 @@ the trailing axes, and the leading ones are fixed at an index each (`at`).
 from __future__ import annotations
 
 import base64
-import csv
-import io
 import math
 import os
 from dataclasses import replace
 
 import numpy as np
 
+from naavik.data_files import data_file_format
 from naavik.presentation.presentations import (VIEWS, Budget, ComparedTable, Difference, PresentationError,
                                                RecordedSession, RecordedValue, ValueCells, ValueHistogram,
                                                ValueImage, ValueLine, ValuesCompared, ValueTable)
@@ -72,7 +71,7 @@ def recorded_value(session: RecordedSession, quantity: str, *, iteration: int | 
     if iteration not in files:
         raise PresentationError(f"{session.session_id} did not record {quantity} at iteration {iteration} "
                                 f"(it did at: {', '.join(map(str, sorted(files)))})")
-    value = _read(session, saved.kind, files[iteration])
+    value = _read(session, saved, files[iteration])
     shape = tuple(value.shape) if saved.kind == "tensor" else (len(value[1]), len(value[0]))
     possible = views_of(saved.kind, shape)
     view = suggested_view(saved.kind, shape, saved.view) if view is None else view
@@ -104,7 +103,7 @@ def compared_values(a: RecordedSession, b: RecordedSession, quantity: str, *, it
     if iteration not in shared:
         raise PresentationError(f"they did not both record {quantity} at iteration {iteration} "
                                 f"(both did at: {', '.join(map(str, shared))})")
-    value_a, value_b = _read(a, saved_a.kind, files_a[iteration]), _read(b, saved_b.kind, files_b[iteration])
+    value_a, value_b = _read(a, saved_a, files_a[iteration]), _read(b, saved_b, files_b[iteration])
     if saved_a.kind == "table":
         return ValuesCompared(quantity, iteration, shared, None, None, None, None,
                               _joined(value_a, value_b, budget), ())
@@ -153,33 +152,28 @@ def _saved(session: RecordedSession, quantity: str):
         return saved, dict(saved.files)
 
 
-def _read(session: RecordedSession, kind: str, path: str):
-    """A tensor as an array (of a file here, read as it is used: a slice
-    reads only its part), or a table as (column names, rows of cells)."""
+def _read(session: RecordedSession, saved, path: str):
+    """What the file at `path` holds, read in the format its events name
+    (`data_files.data_file_format`): a tensor as an array (of a file here,
+    read as it is used: a slice reads only its part), or a table as (column
+    names, rows of cells)."""
     try:
+        file_format = data_file_format(saved.format, saved.kind)
         if session.read_file is not None:
-            content = io.BytesIO(session.read_file(path))
+            source = session.read_file(path)
         else:
             inside = os.path.realpath(session.session_dir)
-            content = os.path.realpath(os.path.join(inside, path))
-            if not content.startswith(inside + os.sep):
+            source = os.path.realpath(os.path.join(inside, path))
+            if not source.startswith(inside + os.sep):
                 raise PresentationError(f"{path} leads outside the session directory; it is not read")
-        if kind == "tensor":
-            array = np.load(content, mmap_mode=None if session.read_file is not None else "r", allow_pickle=False)
-            if array.dtype.kind not in "biuf":
-                raise PresentationError(f"{path}: an array of {array.dtype} is not presented (numbers and booleans are)")
-            return array
-        text = content.getvalue().decode("utf-8") if session.read_file is not None \
-            else open(content, encoding="utf-8", newline="").read()
+        value = file_format.read(source)
+        if saved.kind == "tensor":
+            if value.dtype.kind not in "biuf":
+                raise PresentationError(f"{path}: an array of {value.dtype} is not presented (numbers and booleans are)")
+            return value
     except (OSError, ValueError, UnicodeDecodeError) as error:
         raise PresentationError(f"{path} cannot be read: {error}") from None
-    records = list(csv.reader(io.StringIO(text, newline="")))
-    header, rows = (records[0], records[1:]) if records else ([], [])
-    uneven = next((index for index, row in enumerate(rows) if len(row) != len(header)), None)
-    if uneven is not None:
-        raise PresentationError(f"{path} cannot be read: row {uneven + 1} has {len(rows[uneven])} cells, "
-                                f"the header {len(header)}")
-    return header, rows
+    return list(value.columns), [list(row) for row in value.rows]
 
 
 def _bins(bins: int) -> int:

@@ -23,7 +23,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from naavik.components.builtin.data_recording import SessionDataSaved
+from naavik.data_files import SessionDataSaved
 from naavik.events import Cursor
 from naavik.presentation.series import Series
 from naavik.reporting.session_metrics import METRICS_EVENT, tagged_values
@@ -51,6 +51,9 @@ class SavedData:
     dtype: str | None
     columns: tuple | None
     view: str | None
+    #: The format its files are in (`DataFileFormat.name`); None: recorded
+    #: before formats were named (`data_files.data_file_format` says which).
+    format: str | None = None
     #: Its file of each iteration, relative to the session directory.
     files: dict[int, str] = field(default_factory=dict)
 
@@ -167,10 +170,11 @@ def _saved(session: _Session, event) -> None:
         session.problems.append(f"{SESSION_EVENTS_FILE}: a {DATA_SAVED_EVENT} event (seq {event.seq}) "
                                 f"cannot be read ({error!r}); left out")
         return
-    saved = session.saved.setdefault(said.name, SavedData(said.kind, said.shape, said.dtype, said.columns, said.view))
+    saved = session.saved.setdefault(said.name, SavedData(said.kind, said.shape, said.dtype, said.columns, said.view,
+                                                           said.format))
     if iteration >= max(saved.files, default=iteration):
         saved.kind, saved.shape, saved.dtype = said.kind, said.shape, said.dtype
-        saved.columns, saved.view = said.columns, said.view
+        saved.columns, saved.view, saved.format = said.columns, said.view, said.format
     saved.files[iteration] = said.path
 
 
