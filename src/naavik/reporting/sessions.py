@@ -25,6 +25,7 @@ from typing import Any
 import yaml
 
 from naavik.components.config import COMPONENT_GROUPS
+from naavik.file_stamps import parsed
 from naavik.reporting.config_paths import format_path
 from naavik.components.optional import TENSORBOARD_MISSING, tensorboard_installed
 from naavik.reporting.events import Point, read_event_file
@@ -306,8 +307,7 @@ def _task_facts(task_dir: str | None, problems: list[str]) -> tuple:
     if not os.path.exists(path):
         return None, None, None, None      # still running, or not fetched
     try:
-        with open(path, encoding="utf-8") as handle:
-            record = json.load(handle)
+        record = parsed(path, json.loads)
     except (OSError, ValueError) as error:
         problems.append(f"{TASK_RECORD_FILE} cannot be read ({error!r}); its code is unknown")
         return None, None, None, None
@@ -475,15 +475,22 @@ def _merge_writer(
     )
 
 
+#: libyaml's safe loader where PyYAML was built with it (the same documents, several times faster); else PyYAML's own.
+_SAFE_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+def _parse_yaml(text: str) -> Any:
+    return yaml.load(text, Loader=_SAFE_LOADER)
+
+
 def _load_config(session_dir: str, problems: list[str]) -> dict | None:
     path = os.path.join(session_dir, CONFIG_FILE)
     if not os.path.isfile(path):
         problems.append(f"no {CONFIG_FILE}; its hyperparameters are unknown")
         return None
     try:
-        with open(path, encoding="utf-8") as handle:
-            config = yaml.safe_load(handle)
-    except (OSError, yaml.YAMLError) as error:
+        config = parsed(path, _parse_yaml)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
         problems.append(f"{CONFIG_FILE} cannot be read ({error}); its hyperparameters are unknown")
         return None
     if not isinstance(config, dict):
@@ -523,8 +530,7 @@ def _load_variant(
 ) -> tuple[dict[str, Any], dict[str, str | None]]:
     path = os.path.join(task_dir, VARIANT_FILE)
     try:
-        with open(path, encoding="utf-8") as handle:
-            items = json.load(handle)
+        items = parsed(path, json.loads)
         values: dict[str, Any] = {}
         paths: dict[str, str | None] = {}
         for item in items:
