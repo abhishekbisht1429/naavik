@@ -238,6 +238,11 @@ class NumpyOperators(SummaryOperators):
         with np.errstate(invalid="ignore"):
             return np.asarray(a, np.float64) - np.asarray(b, np.float64)
 
+    def distance(self, a, b) -> float:
+        apart = self.difference(a, b)
+        finite = apart[np.isfinite(apart)]
+        return float(np.sqrt(np.sum(finite * finite))) if finite.size else float("nan")
+
     def difference_size(self, apart) -> Mapping[str, float]:
         apart = np.asarray(apart, np.float64)
         finite = np.abs(apart[np.isfinite(apart)])

@@ -147,6 +147,17 @@ tensor's or table's `shape`, `dtype`, `columns`, `view`);
 bins=30, over=None, across=None, columns=None, budget=Budget())` returns a
 `RecordedValue` (a tensor or table as `view` draws it: `lines`, `cells`,
 `histogram`, `image` or `table`; `views`, `iterations`, `at`, `notes`) and
+For analyses of a training's checkpoints:
+`analysis_values(selection, quantity, *, field=None, repeats="newest")` (an
+`AnalysisValues`: `field`, `role`, `axis`, `cells`: `AnalysisCell`s),
+`across_checkpoints(selection, quantity, *, field=None, repeats="newest")`
+(an `Across` against `source iteration`), `value_over_training(selection,
+quantity, *, field=None, repeats="newest")` (a `ValueOverTraining`:
+`axis`, `entries`, `lines`: `OverTrainingLine`s) and
+`change_between_checkpoints(selection, quantity, *, against="previous",
+field=None, repeats="newest")` (an `Across` of distances). `field`: `mean`,
+`min`, `max`, and `last` for a quantity of role `progress`; `repeats`:
+`newest` or `pooled`.
 `compared_values(a, b, quantity, ...)` a `ValuesCompared` (`a`, `b`,
 `difference`, `summary`: a `Difference`; or `table`: a `ComparedTable`).
 A `RecordedSession(session_id, session_dir, group=None, scalars=None,

@@ -129,6 +129,12 @@ class SummaryOperators(ABC):
         """`a − b` entry by entry (of equal shapes); not finite where either is not."""
 
     @abstractmethod
+    def distance(self, a, b) -> float:
+        """How far apart two tensors of one shape are: the root of the sum of
+        the squares of `a − b` over the entries where both are finite; NaN
+        when there is none."""
+
+    @abstractmethod
     def difference_size(self, apart) -> Mapping[str, float]:
         """How far apart a difference says two tensors are: its `elements`,
         how many of them are `differing` (finite and not zero) and how many

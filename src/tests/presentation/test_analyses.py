@@ -1,0 +1,340 @@
+"""Analyses of a training's checkpoints (`presentation.analysis_values`, `across_checkpoints`,
+`value_over_training`, `change_between_checkpoints`): each analysis's quantity reduced over the
+samples it went through, placed at the checkpoint it analysed; the newest repeat standing for an
+analysis run again; seeds (the analysis's own, the training's) merged with each analysis counting
+once; weights, families and a tensor's sample axis read as the session declares them."""
+
+from __future__ import annotations
+
+import json
+import math
+import statistics
+
+import numpy as np
+import pytest
+import yaml
+
+from naavik import events, presentation
+from naavik.components.builtin.observability import SessionMetrics
+from naavik.data_files import SessionDataSaved
+from naavik.presentation import PresentationError, Selection
+from naavik.quantities import SessionQuantitiesDeclared
+from naavik.session.session_events import SESSION_EVENTS_FILE
+
+TRAINED = "train-20261118T090000Z-9e04101571a2"
+LR = {"component": "optimizer", "path": ["optimizer", "kwargs", "lr"]}
+SEED = {"path": ["session_config", "rng_seed"]}
+INTO = {"component": "trained_model", "path": ["model_checkpoint_path"]}
+LR_SETTING = "optimizer:optimizer.kwargs.lr"
+
+
+def analysis(root, index, *, lr, seed, checkpoint, values=(), declared=None, tensors=None, depth=1, own_seed=0,
+             session="session_20261201_120000", file="configs/probe.yaml", trained_depth=None):
+    """An analysis session of the checkpoint at `checkpoint` of the training run (lr, seed):
+    `values` is what it records at each of its iterations ({name: number}), `tensors` the arrays it
+    saves ({name: [array per iteration]}), `declared` what it declares of its quantities."""
+    task_dir = root / "tasks" / "eval" / "probe" / f"{index:03d}"
+    session_dir = task_dir / "sessions" / session
+    session_dir.mkdir(parents=True)
+    trained = f"cpu/sweep/{[0.1, 0.5].index(lr) * 2 + [1, 2].index(seed) + 10 * (trained_depth or 0):03d}"
+    path = f"/m/{TRAINED}/tasks/{trained}/sessions/s/checkpoints/{checkpoint}"
+    config = {"session_type": "analysis",
+              "session_config": {"rng_seed": own_seed, "sessions_dir": str(task_dir / "sessions"), "max_iterations": 10,
+                                 "components_package": "my_project.components"},
+              "trained_model": {"model_checkpoint_path": path}, "probe": {"depth": depth}}
+    (session_dir / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
+    (task_dir / "variant.json").write_text("[]")
+    source = {"mission": TRAINED, "experiment": trained, "checkpoint": path, "iteration": checkpoint, "into": INTO,
+              "variant": [{"address": LR, "value": lr}, {"address": SEED, "value": seed}]}
+    if trained_depth is not None:               # the training varied a setting the analysis has under the same name
+        source["variant"].append({"address": {"path": ["probe", "depth"]}, "value": trained_depth})
+    (task_dir / "record.json").write_text(json.dumps({"exit_status": 0, "source": source, "config_file": file}))
+    with events.EventWriter(events.FileStore(session_dir / SESSION_EVENTS_FILE)) as writer:
+        if declared:
+            writer.emit(SessionQuantitiesDeclared(quantities=declared))
+        for iteration, recorded in enumerate(values, start=1):
+            writer.emit(SessionMetrics(iteration=iteration, values=dict(recorded)))
+        for name, arrays in (tensors or {}).items():
+            for iteration, array in enumerate(arrays, start=1):
+                saved = f"data/{name}/{iteration}.npy"
+                (session_dir / saved).parent.mkdir(parents=True, exist_ok=True)
+                np.save(session_dir / saved, array)
+                writer.emit(SessionDataSaved(name=name, iteration=iteration, path=saved, kind="tensor",
+                                             shape=tuple(array.shape), dtype=array.dtype.name, format="npy"))
+
+
+def batches(*of_sizes_and_means):
+    """What an analysis records batch by batch: each batch's mean as `acc`, its size as `n`."""
+    return [{"acc": mean, "n": size} for size, mean in of_sizes_and_means]
+
+
+WEIGHED = {"acc": {"weight": "n"}}
+SWEEP = [(0.1, 1), (0.1, 2), (0.5, 1), (0.5, 2)]
+
+
+@pytest.fixture
+def analysed(tmp_path):
+    """Every run of a sweep (2 learning rates x 2 seeds) analysed at checkpoints 10 and 20: `acc` a
+    batch's mean weighed by its size `n` (batches of 4, 4 and 2), `plain` one number per iteration."""
+    index = 0
+    for checkpoint in (10, 20):
+        for lr, seed in SWEEP:
+            level = lr + seed / 10 + checkpoint / 100                # 0.3 .. 0.9
+            analysis(tmp_path, index, lr=lr, seed=seed, checkpoint=checkpoint, declared=WEIGHED, values=[
+                {"acc": level, "n": 4, "plain": level}, {"acc": level + 0.2, "n": 4, "plain": level + 0.2},
+                {"acc": level + 0.7, "n": 2, "plain": level + 0.7}])
+            index += 1
+    return tmp_path
+
+
+def cell(shown, *, lr, seed, checkpoint, entry=None):
+    experiment = f"cpu/sweep/{[0.1, 0.5].index(lr) * 2 + [1, 2].index(seed):03d}"
+    (found,) = [each for each in shown.cells if (each.experiment, each.checkpoint, each.entry) == (experiment, checkpoint, entry)]
+    return found
+
+
+def test_an_analysis_says_its_quantity_over_its_samples_weighed_as_it_declares(analysed):
+    shown = presentation.analysis_values(Selection(directories=(str(analysed),)), "acc")
+    assert (shown.quantity, shown.field, shown.role, shown.repeats, shown.axis, shown.notes) == ("acc", "mean", "sample", "newest", None, ())
+    assert len(shown.cells) == 8
+    one = cell(shown, lr=0.1, seed=1, checkpoint=10)                # level 0.3: batches 0.3 (4), 0.5 (4), 1.0 (2)
+    assert (one.launch, one.session_id, one.repeats, one.samples, one.nonfinite, one.missing_weight) == (TRAINED, "eval/probe/000", 1, 3, 0, 0)
+    assert one.value == one.mean == pytest.approx((4 * 0.3 + 4 * 0.5 + 2 * 1.0) / 10)       # the ten samples' mean: 0.52
+    assert (one.low, one.high) == (pytest.approx(0.3), pytest.approx(1.0))
+    between = 4 * (0.3 - 0.52) ** 2 + 4 * (0.5 - 0.52) ** 2 + 2 * (1.0 - 0.52) ** 2
+    assert one.deviation == pytest.approx(math.sqrt(between / (10 * 2 / 3)))                # weighted, between the batches
+    # Unweighed, the same batches' means count alike, the small last batch as much as a full one.
+    plain = cell(presentation.analysis_values(Selection(directories=(str(analysed),)), "plain"), lr=0.1, seed=1, checkpoint=10)
+    assert plain.value == pytest.approx(0.6) and plain.deviation == pytest.approx(statistics.stdev([0.3, 0.5, 1.0]))
+    lowest = presentation.analysis_values(Selection(directories=(str(analysed),)), "acc", field="min")
+    assert cell(lowest, lr=0.5, seed=2, checkpoint=20).value == pytest.approx(0.9) and lowest.field == "min"
+    assert presentation.AnalysisValues.from_json(json.loads(json.dumps(shown.as_json()))) == shown
+
+
+def test_over_samples_a_last_value_is_refused_and_a_quantity_of_progress_has_one(tmp_path):
+    for index, (lr, seed) in enumerate(SWEEP[:2]):
+        analysis(tmp_path, index, lr=lr, seed=seed, checkpoint=10, declared={"fit": {"role": "progress"}},
+                 values=[{"fit": 0.9, "acc": 0.1}, {"fit": 0.4, "acc": 0.3}])
+    selection = Selection(directories=(str(tmp_path),))
+    with pytest.raises(PresentationError, match="acc of an analysis is one of mean, min, max; got 'last' "
+                                                r"\(its iterations are samples in no order.*declares role: progress"):
+        presentation.analysis_values(selection, "acc", field="last")
+    with pytest.raises(PresentationError, match="fit of an analysis is one of last, mean, min, max; got 'median'"):
+        presentation.analysis_values(selection, "fit", field="median")
+    fitted = presentation.analysis_values(selection, "fit")
+    assert (fitted.role, fitted.field, [each.value for each in fitted.cells]) == ("progress", "last", [0.4, 0.4])
+    assert presentation.across_checkpoints(selection, "fit").field == "last"
+
+
+def test_across_checkpoints_each_analysis_counts_once_on_the_line_of_its_seed_group(analysed):
+    selection = Selection(directories=(str(analysed),))
+    shown = presentation.across_checkpoints(selection, "acc")
+    assert (shown.quantity, shown.field, shown.x, shown.notes) == ("acc", "mean", "source iteration", ())
+    low, high = shown.lines
+    assert (low.name, low.settings) == (f"{LR_SETTING}=0.1", {LR_SETTING: 0.1})
+    first, second = low.points
+    means = [0.52 + 0.0, 0.52 + 0.1]                                 # seeds 1 and 2 at checkpoint 10: levels 0.3 and 0.4
+    assert (first.x, first.sessions, first.mean) == (10.0, 2, pytest.approx(statistics.mean(means)))
+    assert first.deviation == pytest.approx(statistics.stdev(means)) and (first.low, first.high) == (pytest.approx(0.52), pytest.approx(0.62))
+    assert (second.x, second.sessions, second.mean) == (20.0, 2, pytest.approx(statistics.mean(means) + 0.1))
+    assert [point.mean for point in high.points] == [pytest.approx(0.97), pytest.approx(1.07)]
+    # Without a repeat, the unweighed quantity is what `across` against the source iteration has always given.
+    same = presentation.across(selection, "plain", "source iteration", field="mean")
+    assert [line.points for line in presentation.across_checkpoints(selection, "plain").lines] == [line.points for line in same.lines]
+    # There a training setting is named as the analysis's record has it; here by its own name.
+    assert [line.name for line in same.lines] == [f"source {LR_SETTING}=0.1", f"source {LR_SETTING}=0.5"]
+
+
+def test_an_analysis_run_again_is_shown_by_its_newest_repeat_whole_or_pooled_by_name(analysed):
+    # Checkpoint 10 of (0.1, seed 1) analysed again, later: other values, and without `plain`.
+    analysis(analysed, 8, lr=0.1, seed=1, checkpoint=10, declared=WEIGHED, session="session_20261202_120000",
+             values=[{"acc": 2.0, "n": 4}, {"acc": 4.0, "n": 4}])
+    selection = Selection(directories=(str(analysed),))
+    note = "cpu/sweep/000 at 10: analysed 2 times; the newest is shown (eval/probe/008)"
+    shown = presentation.analysis_values(selection, "acc")
+    again = cell(shown, lr=0.1, seed=1, checkpoint=10)
+    assert (again.session_id, again.repeats, again.value, again.samples) == ("eval/probe/008", 2, 3.0, 2)
+    assert shown.notes == (note,) and len(shown.cells) == 8
+    assert cell(shown, lr=0.1, seed=2, checkpoint=10).repeats == 1
+    # What the newest repeat did not record is absent there: not taken from the older one.
+    plain = presentation.analysis_values(selection, "plain")
+    assert len(plain.cells) == 7 and plain.notes == (note, "plain is not written by: eval/probe/008")
+    # By name, every repeat's samples are one analysis's.
+    pooled = presentation.analysis_values(selection, "acc", repeats="pooled")
+    both = cell(pooled, lr=0.1, seed=1, checkpoint=10)
+    assert (both.repeats, both.samples, both.value) == (2, 5, pytest.approx((4 * 0.3 + 4 * 0.5 + 2 * 1.0 + 4 * 2.0 + 4 * 4.0) / 18))
+    assert pooled.notes == ("cpu/sweep/000 at 10: analysed 2 times; their samples are pooled",)
+    with pytest.raises(PresentationError, match="repeats are taken as one of newest, pooled; got 'oldest'"):
+        presentation.analysis_values(selection, "acc", repeats="oldest")
+    # A line counts the analysis once, as its newest repeat: and so does `across` against the source iteration now.
+    for shown in (presentation.across_checkpoints(selection, "acc"), presentation.across(selection, "acc", "source iteration", field="mean")):
+        assert shown.lines[0].points[0].sessions == 2 and note in shown.notes
+
+
+def test_analyses_that_differ_in_their_own_seed_are_separate_analyses_on_one_line(tmp_path):
+    index = 0
+    for own_seed in (0, 1):
+        for lr, seed in SWEEP:
+            analysis(tmp_path, index, lr=lr, seed=seed, checkpoint=10, own_seed=own_seed, values=[{"acc": own_seed + seed + lr}])
+            index += 1
+    selection = Selection(directories=(str(tmp_path),))
+    shown = presentation.analysis_values(selection, "acc")
+    assert len(shown.cells) == 8 and {each.repeats for each in shown.cells} == {1} and shown.notes == ()
+    low, high = presentation.across_checkpoints(selection, "acc").lines
+    # Four analyses per learning rate: the training's two seeds, each analysed with the analysis's two.
+    assert (low.name, low.points[0].sessions, low.points[0].mean) == (f"{LR_SETTING}=0.1", 4, pytest.approx(2.1))
+    assert high.points[0].sessions == 4
+
+
+def test_different_analyses_are_never_one_line(tmp_path):
+    index = 0
+    for depth in (1, 2):
+        for lr, seed in SWEEP[:2]:
+            analysis(tmp_path, index, lr=lr, seed=seed, checkpoint=10, depth=depth, values=[{"acc": depth * 10 + seed}])
+            index += 1
+    selection = Selection(directories=(str(tmp_path),))
+    shallow, deep = presentation.across_checkpoints(selection, "acc").lines
+    assert (shallow.name, shallow.points[0].sessions, shallow.points[0].mean) == ("probe.depth=1", 2, 11.5)
+    assert (deep.name, deep.settings, deep.points[0].mean) == ("probe.depth=2", {"probe.depth": 2}, 21.5)
+    assert {each.analysis for each in presentation.analysis_values(selection, "acc").cells} == {"probe.depth=1", "probe.depth=2"}
+
+
+@pytest.fixture
+def per_layer(tmp_path):
+    """Two seeds of one learning rate analysed at checkpoints 10, 20 and 30: a norm per layer (a
+    family), and an attention tensor [sample, head] whose batches differ in size."""
+    index = 0
+    for checkpoint in (10, 20, 30):
+        for seed in (1, 2):
+            base = checkpoint / 10 + seed                            # 2 .. 5
+            analysis(tmp_path, index, lr=0.1, seed=seed, checkpoint=checkpoint,
+                     declared={"norm": {"family": "layer"},
+                               "attention": {"axes": ["sample", "head"], "sample_axis": "sample", "labels": {"head": ["cls", "sep"]}}},
+                     values=[{"norm/fc1": base, "norm/fc2": 2 * base}, {"norm/fc1": base + 2, "norm/fc2": 2 * base}],
+                     tensors={"attention": [np.array([[base, 0.0], [base, 2.0], [base, 4.0]]), np.array([[base + 5, 10.0]])]})
+            index += 1
+    return tmp_path
+
+
+def test_a_family_is_one_quantity_with_its_keys_as_an_axis(per_layer):
+    selection = Selection(directories=(str(per_layer),))
+    shown = presentation.analysis_values(selection, "norm")
+    assert (shown.axis, len(shown.cells)) == ("layer", 12)
+    assert cell(shown, lr=0.1, seed=1, checkpoint=10, entry="fc1").value == 3.0          # (2 + 4) / 2
+    assert cell(shown, lr=0.1, seed=1, checkpoint=10, entry="fc2").value == 4.0
+    over = presentation.value_over_training(selection, "norm")
+    assert (over.axis, over.entries, over.field, over.role) == ("layer", ("fc1", "fc2"), "mean", "sample")
+    (line,) = over.lines
+    assert (line.checkpoints, line.analyses, line.name) == ((10, 20, 30), (2, 2, 2), "norm")
+    # Each cell: the mean over the two seeds' analyses of each one's mean. fc1: 3 and 4, 4 and 5, 5 and 6.
+    assert line.values == ((3.5, 4.5, 5.5), (5.0, 7.0, 9.0))
+    assert (over.low, over.high) == (3.5, 9.0)
+    assert presentation.ValueOverTraining.from_json(json.loads(json.dumps(over.as_json()))) == over
+    first, second = presentation.across_checkpoints(selection, "norm").lines              # a line per layer
+    assert (first.name, first.settings, [point.mean for point in first.points]) == ("layer=fc1", {"layer": "fc1"}, [3.5, 4.5, 5.5])
+    assert second.name == "layer=fc2"
+
+
+def test_a_tensors_sample_axis_and_its_iterations_are_its_samples_together(per_layer):
+    selection = Selection(directories=(str(per_layer),))
+    shown = presentation.analysis_values(selection, "attention")
+    assert shown.axis == "head"
+    first = cell(shown, lr=0.1, seed=1, checkpoint=10, entry="cls")                       # base 2: three samples of 2, one of 7
+    assert (first.samples, first.value, first.low, first.high) == (4, 3.25, 2.0, 7.0)
+    assert first.deviation == pytest.approx(statistics.stdev([2.0, 2.0, 2.0, 7.0]))
+    assert cell(shown, lr=0.1, seed=1, checkpoint=10, entry="sep").value == 4.0           # 0, 2, 4, 10: every sample once
+    over = presentation.value_over_training(selection, "attention", field="max")
+    assert (over.entries, over.lines[0].values) == (("cls", "sep"), ((7.5, 8.5, 9.5), (10.0, 10.0, 10.0)))
+
+
+def test_how_far_a_quantity_moved_between_checkpoints(per_layer):
+    selection = Selection(directories=(str(per_layer),))
+    # norm of seed 1: (fc1, fc2) = (3, 4), (4, 6), (5, 8): each step sqrt(1 + 4); seed 2 the same.
+    since = presentation.change_between_checkpoints(selection, "norm")
+    assert (since.field, since.x) == ("change since the checkpoint before (mean)", "source iteration")
+    (line,) = since.lines
+    assert [(point.x, point.sessions, point.mean) for point in line.points] == [
+        (20.0, 2, pytest.approx(math.sqrt(5))), (30.0, 2, pytest.approx(math.sqrt(5)))]
+    final = presentation.change_between_checkpoints(selection, "norm", against="final")
+    assert final.field == "change from the last checkpoint (mean)"
+    assert [point.mean for point in final.lines[0].points] == [pytest.approx(math.sqrt(20)), pytest.approx(math.sqrt(5)), 0.0]
+    with pytest.raises(PresentationError, match="a change is measured against one of previous, final; got 'first'"):
+        presentation.change_between_checkpoints(selection, "norm", against="first")
+
+
+def test_a_value_without_its_weight_is_left_out_of_the_mean_and_said(tmp_path):
+    analysis(tmp_path, 0, lr=0.1, seed=1, checkpoint=10, declared=WEIGHED,
+             values=[{"acc": 1.0, "n": 4}, {"acc": 3.0, "n": 4}, {"acc": 100.0}, {"acc": 50.0, "n": 0}])
+    analysis(tmp_path, 1, lr=0.1, seed=2, checkpoint=10, declared=WEIGHED, values=[{"acc": 1.0}])    # its weight never recorded
+    shown = presentation.analysis_values(Selection(directories=(str(tmp_path),)), "acc")
+    weighed, unweighed = shown.cells
+    assert (weighed.samples, weighed.missing_weight, weighed.value, weighed.high) == (2, 2, 2.0, 100.0)
+    assert (unweighed.samples, unweighed.missing_weight, unweighed.value, unweighed.low) == (0, 1, None, 1.0)
+    assert shown.notes == ("3 values of acc have no weight where one is declared: left out of the means",)
+    across = presentation.across_checkpoints(Selection(directories=(str(tmp_path),)), "acc")
+    assert across.lines[0].points[0].sessions == 1 and across.notes == ("no mean of acc, left out: eval/probe/001",)
+
+
+def test_what_cannot_be_placed_at_a_checkpoint_is_refused_with_why(analysed, tmp_path_factory):
+    selection = Selection(directories=(str(analysed),))
+    with pytest.raises(PresentationError, match="no analysis writes 'loss'; they write: acc, n, plain"):
+        presentation.analysis_values(selection, "loss")
+    with pytest.raises(PresentationError, match="name the quantity"):
+        presentation.across_checkpoints(selection, "")
+    with pytest.raises(PresentationError, match="acc is one value per analysis: it has no axis"):
+        presentation.value_over_training(selection, "acc")
+    with pytest.raises(ValueError, match="not an analysis values presentation"):
+        presentation.AnalysisValues.from_json({"quantity": "acc"})
+    with pytest.raises(ValueError, match="not a value over training presentation"):
+        presentation.ValueOverTraining.from_json({"quantity": "acc"})
+    # Sessions that analysed no checkpoint are placed at none.
+    training = tmp_path_factory.mktemp("training")
+    directory = training / "a" / "session_20261031_120000"
+    directory.mkdir(parents=True)
+    (directory / "config.yaml").write_text(yaml.safe_dump({"session_config": {"rng_seed": 1, "sessions_dir": str(training / "a"),
+                                                                              "max_iterations": 2, "components_package": "p"}}))
+    with events.EventWriter(events.FileStore(directory / SESSION_EVENTS_FILE)) as writer:
+        writer.emit(SessionMetrics(iteration=1, values={"acc": 0.5}))
+    with pytest.raises(PresentationError, match="no selected session analysed a checkpoint"):
+        presentation.analysis_values(Selection(directories=(str(training),)), "acc")
+
+
+def test_a_training_setting_the_analysis_has_under_the_same_name_is_said_to_be_the_trainings(tmp_path):
+    index = 0
+    for depth in (1, 2):
+        for trained_depth in (3, 4):
+            analysis(tmp_path, index, lr=0.1, seed=1, checkpoint=10, depth=depth, trained_depth=trained_depth, values=[{"acc": 1.0}])
+            index += 1
+    lines = presentation.across_checkpoints(Selection(directories=(str(tmp_path),)), "acc").lines
+    assert [line.settings for line in lines] == [
+        {"probe.depth": 1, "training probe.depth": 3}, {"probe.depth": 1, "training probe.depth": 4},
+        {"probe.depth": 2, "training probe.depth": 3}, {"probe.depth": 2, "training probe.depth": 4}]
+    assert lines[0].name == "probe.depth=1, training probe.depth=3"
+
+
+def test_a_declaration_that_cannot_be_read_declares_nothing_and_is_said(tmp_path):
+    analysis(tmp_path, 0, lr=0.1, seed=1, checkpoint=10, declared={"acc": {"role": "time"}}, values=[{"acc": 1.0}, {"acc": 3.0}])
+    shown = presentation.analysis_values(Selection(directories=(str(tmp_path),)), "acc")
+    assert (shown.role, shown.cells[0].value) == ("sample", 2.0)                         # read as declaring nothing
+    (note,) = shown.notes
+    assert note.startswith("eval/probe/000: events.jsonl: a session.quantities_declared event") and "role is one of" in note
+    assert "its quantities are read as declaring nothing" in note
+
+
+def test_analyses_that_do_not_agree_on_what_a_quantity_is_are_refused(tmp_path):
+    analysis(tmp_path, 0, lr=0.1, seed=1, checkpoint=10, values=[{"acc": 1.0}])
+    analysis(tmp_path, 1, lr=0.1, seed=2, checkpoint=10, declared={"acc": {"role": "progress"}}, values=[{"acc": 1.0}])
+    with pytest.raises(PresentationError, match="the analyses do not agree on the role of acc: 'sample' in eval/probe/000; "
+                                                "'progress' in eval/probe/001"):
+        presentation.analysis_values(Selection(directories=(str(tmp_path),)), "acc")
+
+
+def test_a_tensor_that_is_not_what_its_session_declares_is_refused_naming_it(tmp_path):
+    analysis(tmp_path, 0, lr=0.1, seed=1, checkpoint=10, declared={"attention": {"axes": ["sample", "head"], "sample_axis": "sample"}},
+             values=[{"acc": 0.5}], tensors={"attention": [np.zeros((2, 3)), np.zeros((4, 5))], "flat": [np.zeros(3)]})
+    selection = Selection(directories=(str(tmp_path),))
+    with pytest.raises(PresentationError, match=r"attention at iteration 2 has the shape \(5,\) and \(3,\) before: only a "
+                                                "declared sample axis may differ in length"):
+        presentation.analysis_values(selection, "attention")
+    undeclared = presentation.analysis_values(selection, "flat")                         # no names: its axes by number
+    assert (undeclared.axis, [each.entry for each in undeclared.cells]) == ("axis 0", ["0", "1", "2"])

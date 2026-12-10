@@ -257,6 +257,11 @@ class TorchOperators(SummaryOperators):
     def difference(self, a, b) -> np.ndarray:
         return (self._real(a) - self._real(b)).cpu().numpy()
 
+    def distance(self, a, b) -> float:
+        apart = self._real(a) - self._real(b)
+        finite = apart[torch.isfinite(apart)]
+        return float(torch.sqrt(torch.sum(finite * finite))) if finite.numel() else float("nan")
+
     def difference_size(self, apart) -> Mapping[str, float]:
         apart = self._real(apart)
         finite = torch.abs(apart[torch.isfinite(apart)])

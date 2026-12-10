@@ -23,9 +23,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from naavik.data_files import SessionDataSaved
+from naavik.data_files import SessionDataSaved, data_file_format
 from naavik.events import Cursor
+from naavik.presentation.presentations import PresentationError, RecordedSession
 from naavik.presentation.series import Series
+from naavik.quantities import QuantityDeclaration
 from naavik.reporting.session_metrics import METRICS_EVENT, tagged_values
 from naavik.session.session_events import SESSION_EVENTS_FILE, session_event_store
 
@@ -36,6 +38,8 @@ REMEMBERED_VALUES = 2_000_000
 _BATCH = 1000
 #: The event `data_recorder` describes a tensor or table file with.
 DATA_SAVED_EVENT = "session.data_saved"
+#: The event a recorder says what it declares of its quantities with.
+DECLARED_EVENT = "session.quantities_declared"
 
 
 @dataclass
@@ -71,6 +75,9 @@ class RecordedScalars:
     series: dict[str, Series]
     #: Each tensor and table quantity, by its name.
     saved: dict[str, SavedData]
+    #: What the session declares of its quantities, by name (`naavik.quantities`):
+    #: the latest said. A quantity not here declares nothing.
+    declared: dict[str, QuantityDeclaration]
     #: Events that could not be read, each said once.
     problems: tuple[str, ...]
 
@@ -81,6 +88,7 @@ class _Session:
     cursor: Cursor | None = None
     series: dict[str, Series] = field(default_factory=dict)
     saved: dict[str, SavedData] = field(default_factory=dict)
+    declared: dict[str, QuantityDeclaration] = field(default_factory=dict)
     problems: list[str] = field(default_factory=list)
 
     @property
@@ -89,7 +97,7 @@ class _Session:
                    + sum(len(saved.files) for saved in self.saved.values()))
 
     def forget(self) -> None:
-        self.cursor, self.series, self.saved, self.problems = None, {}, {}, []
+        self.cursor, self.series, self.saved, self.declared, self.problems = None, {}, {}, {}, []
 
 
 _remembered: OrderedDict[str, _Session] = OrderedDict()
@@ -112,7 +120,7 @@ def recorded_scalars(session_dir: str | os.PathLike, *, store=None, host: str | 
     with session.lock:
         _read_on(session, session_dir, store)
         yield RecordedScalars(identity=session.cursor.identity, position=session.cursor.seq,
-                              series=session.series, saved=session.saved,
+                              series=session.series, saved=session.saved, declared=session.declared,
                               problems=tuple(session.problems))
     with _remembering:
         held = sum(each.values for each in _remembered.values())
@@ -134,7 +142,7 @@ def _read_on(session: _Session, session_dir, store) -> None:
         store = session_event_store(session_dir, on_warning=lambda message: warnings.append(
             f"{SESSION_EVENTS_FILE}: {message.split(': ', 1)[-1]}"))
     while True:
-        result = store.read(session.cursor, _BATCH, types=(METRICS_EVENT, DATA_SAVED_EVENT))
+        result = store.read(session.cursor, _BATCH, types=(METRICS_EVENT, DATA_SAVED_EVENT, DECLARED_EVENT))
         if result.reset or (session.cursor is not None and result.cursor.identity != session.cursor.identity):
             session.forget()            # another store, or one without the place read to: from its start
             warnings.clear()
@@ -146,6 +154,9 @@ def _read_on(session: _Session, session_dir, store) -> None:
         for event in result.events:
             if event.type == DATA_SAVED_EVENT:
                 _saved(session, event)
+                continue
+            if event.type == DECLARED_EVENT:
+                _declared(session, event)
                 continue
             try:
                 iteration = int(event.data["iteration"])
@@ -178,5 +189,41 @@ def _saved(session: _Session, event) -> None:
     saved.files[iteration] = said.path
 
 
-__all__ = ["DATA_SAVED_EVENT", "REMEMBERED_VALUES", "RecordedScalars", "SavedData", "recorded_scalars",
-           "session_key"]
+def _declared(session: _Session, event) -> None:
+    """What the session declares of its quantities: the latest event stands, whole."""
+    try:
+        said = {str(name): QuantityDeclaration.from_json(declared) for name, declared in event.data["quantities"].items()}
+    except (KeyError, TypeError, AttributeError, ValueError) as error:
+        session.problems.append(f"{SESSION_EVENTS_FILE}: a {DECLARED_EVENT} event (seq {event.seq}) "
+                                f"cannot be read ({error}); its quantities are read as declaring nothing")
+        return
+    session.declared.clear()
+    session.declared.update(said)
+
+
+def read_data_file(session: RecordedSession, saved: SavedData, path: str):
+    """What the file at `path` holds, read in the format its events name
+    (`data_files.data_file_format`): a tensor as an array (of a file here,
+    read as it is used: a slice reads only its part), or a table as (column
+    names, rows of cells)."""
+    try:
+        file_format = data_file_format(saved.format, saved.kind)
+        if session.read_file is not None:
+            source = session.read_file(path)
+        else:
+            inside = os.path.realpath(session.session_dir)
+            source = os.path.realpath(os.path.join(inside, path))
+            if not source.startswith(inside + os.sep):
+                raise PresentationError(f"{path} leads outside the session directory; it is not read")
+        value = file_format.read(source)
+        if saved.kind == "tensor":
+            if value.dtype.kind not in "biuf":
+                raise PresentationError(f"{path}: an array of {value.dtype} is not presented (numbers and booleans are)")
+            return value
+    except (OSError, ValueError, UnicodeDecodeError) as error:
+        raise PresentationError(f"{path} cannot be read: {error}") from None
+    return list(value.columns), [list(row) for row in value.rows]
+
+
+__all__ = ["DATA_SAVED_EVENT", "DECLARED_EVENT", "REMEMBERED_VALUES", "RecordedScalars", "SavedData",
+           "read_data_file", "recorded_scalars", "session_key"]

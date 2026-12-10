@@ -225,6 +225,8 @@ def test_the_values_of_one_tensor_are_ranged_pooled_counted_levelled_and_differe
     assert apart[0].tolist() == [0.0, 1.5] and math.isnan(apart[1][0]) and apart[1][1] == -inf
     assert operators.difference_size(apart) == {"elements": 4, "differing": 1, "nonfinite": 2, "greatest": 1.5, "mean": 0.75}
     assert operators.difference_size([nan]) == {"elements": 1, "differing": 0, "nonfinite": 1, "greatest": 0.0, "mean": 0.0}
+    assert operators.distance([[3.0, nan], [0.0, 1.0]], [[0.0, 2.0], [4.0, 1.0]]) == 5.0   # 3 and 4 apart; the NaN left out
+    assert operators.distance([1.5], [1.5]) == 0.0 and math.isnan(operators.distance([nan], [1.0]))
 
 
 def test_summaries_are_taken_joined_and_given_as_their_parts(operators):

@@ -148,6 +148,77 @@ read. This is how the control room shows a running experiment's curves:
 (a quantity and its cursor repeatable), and
 `/presentation/experiment/quantities` for what it recorded.
 
+## Analyses of a training's checkpoints
+
+An analysis session analysed one checkpoint of one training session, and
+went through *samples* doing it: the batches of a test set, or one sample
+when it ran a single iteration. Its values of a quantity are reduced over
+those samples to one summary per *entry* of the quantity: one for a scalar,
+one per key for a family, one per index for a tensor. A tensor's declared
+sample axis and the session's iterations are its samples together, so a
+batch recorded inside one value, or one value per iteration, is the same
+analysis.
+
+```python
+cells = presentation.analysis_values(selection, "acc")              # a cell per analysis and checkpoint
+lines = presentation.across_checkpoints(selection, "acc")           # against the checkpoint's training iteration
+grid = presentation.value_over_training(selection, "norm")          # a family or a vector: entries x checkpoints
+moved = presentation.change_between_checkpoints(selection, "norm", against="previous")
+```
+
+- `analysis_values` gives an `AnalysisValues`: a cell (`AnalysisCell`) per
+  analysis, checkpoint and entry, with the `value` asked for and what the
+  analysis says over its samples: how many it counts (`samples`) and left
+  out (`nonfinite`, `missing_weight`), their `mean`, `deviation`, `low` and
+  `high`, the analysis session shown and how many `repeats` there are.
+- `across_checkpoints` gives an `Across` with x `source iteration`: an
+  analysis's value is one value of its line at its checkpoint. A line is
+  the analyses that differ only in a seed, the analysis's own or the
+  training's, each counting once: its spread is across those analyses, not
+  over any one's samples. A quantity with an axis has a line per entry.
+- `value_over_training` gives a `ValueOverTraining`: for a quantity with an
+  axis, a grid per line, its `entries` down and the `checkpoints` across,
+  each cell the mean over the line's analyses of each one's value.
+- `change_between_checkpoints` gives an `Across` of distances: how far an
+  analysis of one training session stands from the checkpoint before
+  (`against="previous"`) or from its last (`"final"`), every entry of the
+  quantity together.
+
+**What a value is.** `field` is `mean`, `min` or `max`; over samples, whose
+order means nothing, only those are values, so `last` is refused. A
+quantity whose iterations are the steps of one process (a probe being
+fitted) declares `role: progress` where it is recorded, and then has a
+`last` value, the one given unasked. A mean is weighed by the weight the
+quantity declares (a batch's size for a batch's mean), so a smaller last
+batch counts for what it is; a value whose weight was not recorded is left
+out of the mean and counted, never given a weight of 1. What a quantity
+declares -- its role, its weight, that its dict is a family, a tensor's
+axis names, labels and sample axis -- is read from the session's
+`session.quantities_declared` event ([`data_recorder`](../reference/builtin-components.md));
+nothing is inferred from a name or a shape, and analyses that do not agree
+on a quantity's axis or role are refused.
+
+**Which session stands for an analysis.** Where an analysis stands is its
+*placement*: which analysis it is (its session file and its own settings),
+which training session, and which checkpoint. Sessions with one placement
+are *repeats*: the same analysis run on the same checkpoint again. The
+newest repeat stands for its placement, whole: a quantity it did not record
+is absent there and said, never taken from an older repeat, which may have
+run other code. `repeats="pooled"` takes every repeat's samples as one
+analysis's instead. Analyses that differ in a setting of their own are
+different analyses, never merged; those that differ only in a seed of
+their own are separate analyses on one line. `across` with x
+`source iteration` takes the newest repeat too.
+
+**Three spreads, not one.** An analysis's `deviation` is over its own
+samples. A point's deviation across checkpoints is across analyses, each
+counting once, whatever each one's sample count. The variance of all their
+samples pooled is neither. A presentation gives the first two under those
+names and never one in place of the other.
+
+A tensor of more than 2,000,000 values in one file is not reduced when
+presenting: a session records its summary where it computes it.
+
 ## A recorded tensor or table
 
 ```python

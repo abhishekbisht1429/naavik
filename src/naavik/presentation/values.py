@@ -20,13 +20,12 @@ from dataclasses import replace
 
 import numpy as np
 
-from naavik.data_files import data_file_format
 from naavik.presentation.computing import operators
 from naavik.presentation.decoding import numbers
 from naavik.presentation.presentations import (VIEWS, Budget, ComparedTable, Difference, PresentationError,
                                                RecordedSession, RecordedValue, ValueCells, ValueHistogram,
                                                ValueImage, ValueLine, ValuesCompared, ValueTable)
-from naavik.presentation.reading import recorded_scalars
+from naavik.presentation.reading import read_data_file, recorded_scalars
 from naavik.presentation.series import Series
 
 #: The bins of a histogram unless asked otherwise.
@@ -73,7 +72,7 @@ def recorded_value(session: RecordedSession, quantity: str, *, iteration: int | 
     if iteration not in files:
         raise PresentationError(f"{session.session_id} did not record {quantity} at iteration {iteration} "
                                 f"(it did at: {', '.join(map(str, sorted(files)))})")
-    value = _read(session, saved, files[iteration])
+    value = read_data_file(session, saved, files[iteration])
     shape = tuple(value.shape) if saved.kind == "tensor" else (len(value[1]), len(value[0]))
     possible = views_of(saved.kind, shape)
     view = suggested_view(saved.kind, shape, saved.view) if view is None else view
@@ -105,7 +104,7 @@ def compared_values(a: RecordedSession, b: RecordedSession, quantity: str, *, it
     if iteration not in shared:
         raise PresentationError(f"they did not both record {quantity} at iteration {iteration} "
                                 f"(both did at: {', '.join(map(str, shared))})")
-    value_a, value_b = _read(a, saved_a, files_a[iteration]), _read(b, saved_b, files_b[iteration])
+    value_a, value_b = read_data_file(a, saved_a, files_a[iteration]), read_data_file(b, saved_b, files_b[iteration])
     if saved_a.kind == "table":
         return ValuesCompared(quantity, iteration, shared, None, None, None, None,
                               _joined(value_a, value_b, budget), ())
@@ -148,30 +147,6 @@ def _saved(session: RecordedSession, quantity: str):
             raise PresentationError(f"{session.session_id} recorded no tensor or table named {quantity} "
                                     f"(it recorded: {', '.join(sorted(recorded.saved)) or 'none'})")
         return saved, dict(saved.files)
-
-
-def _read(session: RecordedSession, saved, path: str):
-    """What the file at `path` holds, read in the format its events name
-    (`data_files.data_file_format`): a tensor as an array (of a file here,
-    read as it is used: a slice reads only its part), or a table as (column
-    names, rows of cells)."""
-    try:
-        file_format = data_file_format(saved.format, saved.kind)
-        if session.read_file is not None:
-            source = session.read_file(path)
-        else:
-            inside = os.path.realpath(session.session_dir)
-            source = os.path.realpath(os.path.join(inside, path))
-            if not source.startswith(inside + os.sep):
-                raise PresentationError(f"{path} leads outside the session directory; it is not read")
-        value = file_format.read(source)
-        if saved.kind == "tensor":
-            if value.dtype.kind not in "biuf":
-                raise PresentationError(f"{path}: an array of {value.dtype} is not presented (numbers and booleans are)")
-            return value
-    except (OSError, ValueError, UnicodeDecodeError) as error:
-        raise PresentationError(f"{path} cannot be read: {error}") from None
-    return list(value.columns), [list(row) for row in value.rows]
 
 
 def _bins(bins: int) -> int:

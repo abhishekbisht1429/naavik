@@ -16,6 +16,7 @@ whole buckets would show values from outside it.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -150,17 +151,28 @@ class Series:
         return (np.concatenate([head_starts, level.starts[inside_from:inside_to], tail_starts]),
                 operators().joined([head, inside, tail]))
 
-    def summary(self, last_points: int | None = None) -> Any:
+    def summary(self, last_points: int | None = None, weights: Series | None = None) -> Any:
         """One summary of all the series' values, or of its last
         `last_points` (the values of the latest iterations that have one);
-        no summary when it has no value."""
+        no summary when it has no value. With `weights`, each value weighs
+        what that series holds at the same iteration, and one it holds
+        nothing for there has a missing weight."""
         low = 0 if last_points is None else max(0, self._size - last_points)
         if self._size == low:
             return operators().joined([])
+        iteration = self.iterations[low:]
+        weight = None
+        if weights is not None:
+            at = np.searchsorted(weights.iterations, iteration)
+            held = at < len(weights)
+            held[held] = weights.iterations[at[held]] == iteration[held]
+            weight = np.full(len(iteration), math.nan)        # nothing held there: a missing weight
+            weight[held] = weights.values[at[held]]
         return operators().of_runs(
-            self.iterations[low:], self._column("value")[low:self._size], np.array([0], np.int64),
+            iteration, self._column("value")[low:self._size], np.array([0], np.int64),
             attempt=self._column("attempt")[low:], position=self._column("position")[low:],
-            wall_time=self._column("wall_time")[low:], reference=0.0 if self._reference is None else self._reference)
+            wall_time=self._column("wall_time")[low:], weight=weight,
+            reference=0.0 if self._reference is None else self._reference)
 
     def _level(self, width: int) -> _Level:
         level = self._levels.get(width)

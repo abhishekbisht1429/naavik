@@ -14,6 +14,7 @@ import os
 from dataclasses import dataclass
 from typing import Any
 
+from naavik.presentation.linking import Analysed
 from naavik.presentation.presentations import (MissingLaunch, NotFetched, PresentationError, RecordedSession,
                                                Selection)
 
@@ -86,13 +87,43 @@ def placed(selection: Selection) -> list[Placed]:
     return found
 
 
-def settings_of(selection: Selection) -> tuple[list[str], list[tuple[RecordedSession, dict[str, Any]]]]:
+def settings_of(selection: Selection) -> tuple[list[str], list[tuple[RecordedSession, dict[str, Any]]], list[Analysed]]:
     """(the settings the selected sessions differ in, seeds left out when they
-    are grouped; each session with its value of every one of them)."""
+    are grouped; each session with its value of every one of them; those of
+    the sessions that analysed a checkpoint -- their record names its source
+    -- each with where it stands). An analysis stands by which analysis it is
+    (its session file and its own settings), the training session and the
+    checkpoint it analysed, and that training session's settings; a seed of
+    the analysis's own, and the training's seeds, are kept as seeds."""
+    from naavik.reporting.summary import SOURCE_PREFIX
+
     summary, _ = _summary(selection)
     columns = [column.name for column in summary.columns if not column.seed]
-    return columns, [(_session(item), {name: item.hyperparameters.get(name) for name in columns})
-                     for item in summary.sessions]
+    rows = [(_session(item), {name: item.hyperparameters.get(name) for name in columns}) for item in summary.sessions]
+    own = [column for column in summary.columns if not column.name.startswith(SOURCE_PREFIX)]
+    trained = [column for column in summary.columns
+               if column.name.startswith(SOURCE_PREFIX) and column.name != f"{SOURCE_PREFIX}iteration"]
+    analysed = []
+    for item in summary.sessions:
+        source = item.record.source
+        iteration = source.get("iteration") if isinstance(source, dict) else None
+        if isinstance(iteration, bool) or not isinstance(iteration, int):
+            continue                       # not an analysis of a checkpoint
+
+        def said(of_columns, item=item) -> tuple:
+            return tuple((column.name, item.hyperparameters.get(column.name)) for column in of_columns)
+
+        analysed.append(Analysed(
+            session=_session(item),
+            analysis=(item.record.config_file, said(own)),
+            analysis_group=(item.record.config_file, said([column for column in own if not column.seed])),
+            trained=(str(source.get("mission")), str(source.get("experiment"))),
+            checkpoint=iteration,
+            training={column.name[len(SOURCE_PREFIX):]: item.hyperparameters.get(column.name)
+                      for column in trained if not column.seed},
+            training_seed=said([column for column in trained if column.seed]),
+            started=(os.path.basename(os.path.normpath(item.record.session_dir)), item.session_id)))
+    return columns, rows, analysed
 
 
 __all__ = ["Placed", "placed", "sessions_of", "settings_of"]

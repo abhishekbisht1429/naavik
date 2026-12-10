@@ -32,7 +32,7 @@ from contextlib import ExitStack
 
 import numpy as np
 
-from naavik.presentation import decoding, selecting, updates
+from naavik.presentation import decoding, linking, selecting, updates
 from naavik.presentation import field as fields
 from naavik.presentation.computing import operators
 from naavik.presentation.presentations import (Across, AcrossLine, Band, Budget, Curves, CurvesUpdate, IterationRange,
@@ -42,6 +42,8 @@ from naavik.presentation.series import Series, bucket_start
 
 #: What a session's one value of a scalar may be (`across`).
 FIELDS = ("last", "best", "mean_last_n", "mean")
+#: The setting an analysis of a checkpoint has for that checkpoint's training iteration.
+SOURCE_ITERATION = "source iteration"
 
 
 def sessions_of(sessions: Selection | Sequence[RecordedSession]) -> list[RecordedSession]:
@@ -86,12 +88,19 @@ def across(selection: Selection, quantity: str, x: str, *, field: str = "last", 
         raise PresentationError(f"the best value needs to know which way is best: best=\"min\" or \"max\"; got {best!r}")
     if field == "mean_last_n" and last_n is None:
         raise PresentationError("the mean of the last points needs how many: last_n")
-    columns, placed = selecting.settings_of(selection)
+    columns, placed, analysed = selecting.settings_of(selection)
     if x not in columns:
         raise PresentationError(f"{x!r} is not a setting the sessions differ in; they differ in: "
                                 + (", ".join(columns) or "nothing"))
-    read = _session_values([session for session, _ in placed], quantity, field, best, last_n)
     notes, names, settings, line, at, values = [], [], [], [], [], []
+    if x == SOURCE_ITERATION:
+        # Against the checkpoint analysed, an analysis run again on one stands by its newest repeat.
+        found = linking.placed(analysed)
+        standing = {each.shown.session.session_id for each in found}
+        placed = [(session, own) for session, own in placed
+                  if session.session_id in standing or session.session_id not in {each.session.session_id for each in analysed}]
+        notes.extend(linking.repeat_notes(found, "newest"))
+    read = _session_values([session for session, _ in placed], quantity, field, best, last_n)
     without, nonfinite = [], []
     for session, own_settings in placed:
         where, (value, left_out) = own_settings[x], read[session.session_id]
@@ -238,43 +247,7 @@ def _given(session: RecordedSession, quantity: str, from_events: RecordedScalars
                   [point.wall_time for point in points])
     said = hashlib.sha256(steps.tobytes() + values.tobytes()).hexdigest()[:16]
     return RecordedScalars(identity=f"given:{said}", position=len(points), series={quantity: series}, saved={},
-                           problems=from_events.problems)
-
-
-def _bucket_width(series: list, first: int | None, last: int | None, budget: Budget) -> int:
-    """How many iterations a bucket spans: 1 when every line fits the budget
-    as it is, else the least power of two that leaves a line at most a
-    quarter of the budget's points in buckets (a bucket draws up to four)."""
-    if max((each.count_between(first, last) for each in series), default=0) <= budget.points:
-        return 1
-    extents = [extent for each in series if (extent := each.extent(first, last)) is not None]
-    span = max(latest for _, latest in extents) - min(earliest for earliest, _ in extents) + 1
-    width = 2
-    while math.ceil(span / width) > budget.points // 4:
-        width *= 2
-    return width
-
-
-def _given(session: RecordedSession, quantity: str, from_events: RecordedScalars) -> RecordedScalars:
-    """What is presented of `quantity`: its values from the session's events,
-    unless the session was given with other points for it (its TensorBoard
-    files have the tag, and reports show theirs). Those are presented as a
-    series whose identity says what the points are, so other points are
-    another store."""
-    points = (session.scalars or {}).get(quantity) or ()
-    if not points:
-        return from_events
-    steps = np.array([point.step for point in points], np.int64)
-    values = np.array([point.value for point in points], np.float64)
-    read = from_events.series.get(quantity)
-    if read is not None and np.array_equal(read.iterations, steps) and np.array_equal(read.values, values, equal_nan=True):
-        return from_events
-    series = Series()
-    series.record(steps, np.ones(len(points), np.int64), np.arange(1, len(points) + 1), values,
-                  [point.wall_time for point in points])
-    said = hashlib.sha256(steps.tobytes() + values.tobytes()).hexdigest()[:16]
-    return RecordedScalars(identity=f"given:{said}", position=len(points), series={quantity: series}, saved={},
-                           problems=from_events.problems)
+                           declared=from_events.declared, problems=from_events.problems)
 
 
 def _bucket_width(series: list, first: int | None, last: int | None, budget: Budget) -> int:
