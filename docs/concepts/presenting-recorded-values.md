@@ -74,7 +74,9 @@ its kind (`scalar`, `tensor`, `table`), how many sessions record it, how
 many values or files there are and the iterations they span; a tensor's
 shape and element type, a table's columns, and the chart its config
 suggests, and `views`, what it can be drawn as. Tensors and tables are listed
-from the `session.data_saved` events of their files.
+from the `session.data_saved` events of their files, and each file is read in
+the format its event names (`naavik.data_files`: `npy`, `csv`; another format
+is another `DataFileFormat` there, with nothing here to change).
 
 `provenance` places each session: the launch whose directory (or fetched
 copy) holds it, the mission file and campaign that launch's receipt records,
@@ -127,7 +129,8 @@ shown = presentation.across(selection, "acc", "optimizer.optimizer.kwargs.lr", f
 
 `Across` takes one value per session (`field`: its `last` value, its `best`
 with `best="min"` or `"max"`, `mean_last_n` with `last_n`, or `mean`, the
-mean of all its finite values) and places it
+mean of all its finite values; a mean leaves out the values that are not
+finite and a note says how many) and places it
 at the session's value of `x`, a setting the sessions differ in: a
 hyperparameter by its config path, or `source iteration`, the training
 iteration of the checkpoint an analysis session analysed. There is a line
@@ -144,6 +147,81 @@ read. This is how the control room shows a running experiment's curves:
 `GET /api/v1/presentation/experiment/curves?mission&experiment&quantity&cursor`
 (a quantity and its cursor repeatable), and
 `/presentation/experiment/quantities` for what it recorded.
+
+## Analyses of a training's checkpoints
+
+An analysis session analysed one checkpoint of one training session, and
+went through *samples* doing it: the batches of a test set, or one sample
+when it ran a single iteration. Its values of a quantity are reduced over
+those samples to one summary per *entry* of the quantity: one for a scalar,
+one per key for a family, one per index for a tensor. A tensor's declared
+sample axis and the session's iterations are its samples together, so a
+batch recorded inside one value, or one value per iteration, is the same
+analysis.
+
+```python
+cells = presentation.analysis_values(selection, "acc")              # a cell per analysis and checkpoint
+lines = presentation.across_checkpoints(selection, "acc")           # against the checkpoint's training iteration
+grid = presentation.value_over_training(selection, "norm")          # a family or a vector: entries x checkpoints
+moved = presentation.change_between_checkpoints(selection, "norm", against="previous")
+```
+
+- `analysis_values` gives an `AnalysisValues`: a cell (`AnalysisCell`) per
+  analysis, checkpoint and entry, with the `value` asked for and what the
+  analysis says over its samples: how many it counts (`samples`) and left
+  out (`nonfinite`, `missing_weight`), their `mean`, `deviation`, `low` and
+  `high`, the analysis session shown and how many `repeats` there are.
+- `across_checkpoints` gives an `Across` with x `source iteration`: an
+  analysis's value is one value of its line at its checkpoint. A line is
+  the analyses that differ only in a seed, the analysis's own or the
+  training's, each counting once: its spread is across those analyses, not
+  over any one's samples. A quantity with an axis has a line per entry.
+- `value_over_training` gives a `ValueOverTraining`: for a quantity with an
+  axis, a grid per line, its `entries` down and the `checkpoints` across,
+  each cell the mean over the line's analyses of each one's value.
+- `change_between_checkpoints` gives an `Across` of distances: how far an
+  analysis of one training session stands from the checkpoint before
+  (`against="previous"`) or from its last (`"final"`), every entry of the
+  quantity together.
+
+**What a value is.** `field` is `mean`, `min` or `max`; over samples, whose
+order means nothing, only those are values, so `last` is refused. A
+quantity whose iterations are the steps of one process (a probe being
+fitted) declares `role: progress` where it is recorded, and then has a
+`last` value, the one given unasked. A mean is weighed by the weight the
+quantity declares (a batch's size for a batch's mean), so a smaller last
+batch counts for what it is; a value whose weight was not recorded is left
+out of the mean and counted, never given a weight of 1. What a quantity
+declares -- its role, its weight, that its dict is a family, a tensor's
+axis names, labels and sample axis -- is read from the session's
+`session.quantities_declared` event ([`data_recorder`](../reference/builtin-components.md));
+nothing is inferred from a name or a shape, and analyses that do not agree
+on a quantity's axis or role are refused.
+
+**Which session stands for an analysis.** Where an analysis stands is its
+*placement*: which analysis it is (its session file and its own settings),
+which training session, and which checkpoint. Sessions with one placement
+are *repeats*: the same analysis run on the same checkpoint again. The
+newest repeat stands for its placement, whole: a quantity it did not record
+is absent there and said, never taken from an older repeat, which may have
+run other code. `repeats="pooled"` takes every repeat's samples as one
+analysis's instead. Analyses that differ in a setting of their own are
+different analyses, never merged; those that differ only in a seed of
+their own are separate analyses on one line. `across` with x
+`source iteration` takes the newest repeat too.
+
+**Three spreads, not one.** An analysis's `deviation` is over its own
+samples. A point's deviation across checkpoints is across analyses, each
+counting once, whatever each one's sample count. The variance of all their
+samples pooled is neither. A presentation gives the first two under those
+names and never one in place of the other.
+
+A tensor of more than 2,000,000 values in one file is not reduced when
+presenting: a session records its summary where it computes it
+(`data_recorder`'s `summaries` section: the value reduced over its samples
+on the session's own device, a summary per entry written). A quantity
+recorded so is presented by every function above exactly as its samples
+would be, and `recorded_value` draws it as the mean of each entry.
 
 ## A recorded tensor or table
 
@@ -232,11 +310,35 @@ neutral zero for a difference.
 ## How it is put together
 
 A user of the package sees `naavik.presentation` and nothing behind it.
-Inside, each concern has one place: `selecting` is the only module that
-knows how sessions are found, compared and launched; `reading` the only
-one that knows how values are written to a session's events; `field` and
-`series` are the algebra and know nothing of naavik; `building` and `space`
-make presentations from them; `presentations` holds the types.
+Inside, each concern has one place, and each module uses only the ones
+before it:
+
+- `presentations` holds the types a presentation is given as: plain
+  numbers and texts, no arrays;
+- `reading` is the only module that knows how values are written to a
+  session's events, and reads a data file through the format its event
+  names (`naavik.data_files`);
+- `selecting` is the only one that knows how sessions are found, compared
+  and launched;
+- `computing` names the summary operators everything is computed with;
+- `field` is the algebra (where entries are, and how they are restricted,
+  pushed forward, merged, gathered and lifted) and `series` one session's
+  stream with its buckets; both know nothing of naavik;
+- `expressions` composes each presentation from them (curves, bands,
+  across), `values` the views of one tensor or table, `space` what was
+  recorded and where it comes from;
+- `updates` is the cursor of what was read and how an update is applied;
+- `decoding` is the one place summaries become the plain numbers a
+  presentation holds, so the one place that says an undefined statistic or
+  a value that is not finite as nothing, never as a number.
+
+Every statistic of recorded values -- a mean, a spread, an extreme, a
+pooled grid, a histogram, a difference -- is computed by the summary
+operators (`naavik.summaries`), an interface with more than one
+implementation; this package holds arrays and arranges them, and does no
+arithmetic on recorded values itself. A test keeps that so, and keeps
+recording and presenting from importing each other: they share
+`naavik.summaries` and `naavik.data_files`.
 
 
 A presentation is computed with a few operators over *fields*

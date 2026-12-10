@@ -98,10 +98,27 @@ def test_curves_it_cannot_give_are_refused(tmp_path, tags, options, message):
 
 
 def test_a_band_reduced_over_steps_without_a_finite_value_keeps_their_ends(tmp_path):
-    values = [math.nan] * 50 + [float(step) for step in range(50)]
+    # 100 steps in at most 2 buckets: steps 1-64 and 65-128 (a bucket is a range of steps, of a width
+    # that is a power of two). Nothing in the first is finite.
+    values = [math.nan] * 64 + [float(step) for step in range(36)]
     root = sessions(tmp_path, {"a1": (0.5, 1, losses(*values)), "a2": (0.5, 2, losses(*values))})
     _, curves = curves_of(root, max_points=8)
     (band,) = curves.bands
-    first_half = [point for point in band.points if point.step <= 50]
-    assert [point.step for point in first_half] == [1, 50]
-    assert all(point.stats.mean is None and point.stats.nonfinite == 2 for point in first_half)
+    first_bucket = [point for point in band.points if point.step <= 64]
+    assert [point.step for point in first_bucket] == [1, 64]
+    assert all(point.stats.mean is None and point.stats.nonfinite == 2 for point in first_bucket)
+    assert [point.step for point in band.points if point.step > 64] == [65, 100]      # its first and lowest, last and highest
+
+
+def test_a_curve_is_reduced_by_ranges_of_steps_whatever_was_recorded_in_them(tmp_path):
+    # Dense at first (steps 1-200), then one point every 100 steps up to 1000: 208 points.
+    dense = [(step, 1.0) for step in range(1, 201)]
+    sparse = [(step, 2.0) for step in range(300, 1001, 100)]
+    spike = [(step, 50.0 if step == 150 else value) for step, value in dense]
+    root = sessions(tmp_path, {"a1": (0.5, 1, {"loss": spike + sparse})})
+    _, curves = curves_of(root, max_points=16, group_by_seed=False)
+    (curve,) = curves.sessions
+    steps = [point.step for point in curve.points]
+    # At most 4 buckets of 256 steps: 1-256, 257-512, 513-768, 769-1024. Each keeps its ends and extremes.
+    assert curve.reduced_from == 208 and steps == [1, 150, 200, 300, 500, 600, 700, 800, 1000]
+    assert max(point.value for point in curve.points) == 50.0                         # the spike stays where it was

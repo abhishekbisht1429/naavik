@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import fnmatch
 import math
-import statistics
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -20,6 +19,7 @@ from naavik.reporting.config_paths import (
 import re
 
 from naavik.reporting.config_paths import format_path, parse_path
+from naavik.summaries import SummaryOperators, summary_operators
 from naavik.reporting.sessions import (
     Discovery,
     ReportError,
@@ -47,6 +47,8 @@ ABSENT = "absent"
 #: A cell for a session whose config could not be read.
 UNKNOWN = "unknown"
 FIELDS = ("last", "best", "mean_last_n")
+#: The implementation of the summary operators reports are computed with.
+OPERATORS = "numpy"
 
 
 @dataclass(frozen=True)
@@ -164,7 +166,7 @@ class Summary:
 
 def summarize_sessions(
         discovery: Discovery,
-        metrics: Sequence[Metric | str] = (),
+        metrics: Sequence[Metric | str] | None = (),
         *,
         tags: Sequence[str] = (),
         last_n: int | None = None,
@@ -177,7 +179,10 @@ def summarize_sessions(
 
     `metrics` are the tags to report (`Metric` or `"tag[:min|:max]"`);
     `tags` adds every tag matching these globs; with neither, every scalar
-    tag is reported. `last_n` adds the mean of each tag's last N points.
+    tag is reported. `metrics=None` reports no tag at all: the sessions, the
+    settings they differ in and their seed groups only (so sessions that
+    write no scalar can be compared by their settings). `last_n` adds the
+    mean of each tag's last N points: of the finite ones among them.
     `sort` names a metric with a direction to order sessions and groups by.
     """
     sessions = discovery.sessions
@@ -188,7 +193,7 @@ def summarize_sessions(
         )
     if last_n is not None and (isinstance(last_n, bool) or not isinstance(last_n, int) or last_n <= 0):
         raise ReportError(f"last_n must be a positive integer; got {last_n!r}")
-    chosen = _choose_metrics(sessions, metrics, tags)
+    chosen = [] if metrics is None and not tags else _choose_metrics(sessions, metrics or (), tags)
     sort_metric = _sort_metric(sort, chosen)
     # A source setting (`source iteration`) is named as written: no config
     # path starts with `source ` (a top-level key with a space is quoted).
@@ -518,28 +523,41 @@ def _cell(session: SessionRecord, config: dict | None, column: Column) -> Any:
 # -- metrics ---------------------------------------------------------------------
 
 
+def operators() -> SummaryOperators:
+    """The summary operators every number of a report is computed with
+    (`naavik.summaries`): what `naavik.presentation` computes with too, so a
+    report and a chart of the same sessions say the same."""
+    return summary_operators(OPERATORS)
+
+
 def _metric_summary(metric, points, last_n, rewritten) -> MetricSummary:
-    finite = [point for point in points if math.isfinite(point.value)]
-    best = None
-    if metric.direction is not None and finite:
-        pick = min if metric.direction == "min" else max
-        # The earliest step among equal values.
-        best = pick(finite, key=lambda point: point.value)
+    """A session's `points` of a tag (in step order), read off the one summary
+    of them; the mean of its last `last_n`, off the summary of those."""
+    compute = operators()
+    steps, values = [point.step for point in points], [point.value for point in points]
+    whole = compute.parts(compute.of_runs(steps, values, [0], position=list(range(len(points))),
+                                          wall_time=[point.wall_time for point in points]))
+    best = best_step = None
+    if metric.direction is not None and whole["count"][0]:
+        # The lowest (or highest) finite value, at the earliest step it was reached.
+        end = "low" if metric.direction == "min" else "high"
+        best, best_step = float(whole[end][0]), int(whole[f"{end}_iteration"][0])
     mean_last_n = None
     if last_n is not None:
-        tail = [point.value for point in points[-last_n:]]
-        mean_last_n = math.fsum(tail) / len(tail)
+        # Of the finite values among them (NaN when there is none): one that is not finite is
+        # left out, as it is of every other statistic, and counted in `nonfinite`.
+        mean_last_n = float(compute.mean(compute.of_runs(steps[-last_n:], values[-last_n:], [0]))[0])
     return MetricSummary(
         tag=metric.tag,
-        last=points[-1].value,
-        last_step=points[-1].step,
-        best=None if best is None else best.value,
-        best_step=None if best is None else best.step,
+        last=float(whole["last_value"][0]),
+        last_step=int(whole["last_iteration"][0]),
+        best=best,
+        best_step=best_step,
         mean_last_n=mean_last_n,
         points=len(points),
         rewritten=rewritten,
-        nonfinite=len(points) - len(finite),
-        duration_s=points[-1].wall_time - points[0].wall_time,
+        nonfinite=int(whole["nonfinite"][0]),
+        duration_s=float(whole["last_wall_time"][0]) - float(whole["first_wall_time"][0]),
     )
 
 
@@ -671,14 +689,23 @@ def _stats(members, tag, name_field) -> Stats:
 def stats_of(values: Sequence[float], missing: int = 0) -> Stats:
     """`values` (of members; `missing`: members without one) as `Stats`:
     non-finite values left out and counted."""
-    finite = [value for value in values if math.isfinite(value)]
+    if not len(values):
+        return Stats(mean=None, std=None, min=None, max=None, n=0, nonfinite=0, missing=missing)
+    compute = operators()
+    merged = compute.merged(compute.of_values([1] * len(values), list(values)), [0] * len(values), 1)
+    return _stats_at(compute, merged, compute.parts(merged), 0, missing)
+
+
+def _stats_at(compute: SummaryOperators, summaries, parts, entry: int, missing: int) -> Stats:
+    """The summary `entry` as `Stats`: each of its values one member's."""
+    count = int(parts["count"][entry])
     return Stats(
-        mean=statistics.fmean(finite) if finite else None,
-        std=statistics.stdev(finite) if len(finite) > 1 else None,
-        min=min(finite) if finite else None,
-        max=max(finite) if finite else None,
-        n=len(finite),
-        nonfinite=len(values) - len(finite),
+        mean=float(compute.mean(summaries)[entry]) if count else None,
+        std=float(compute.sample_deviation(summaries)[entry]) if count > 1 else None,
+        min=float(parts["low"][entry]) if count else None,
+        max=float(parts["high"][entry]) if count else None,
+        n=count,
+        nonfinite=int(parts["nonfinite"][entry]),
         missing=missing,
     )
 

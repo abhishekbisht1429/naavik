@@ -2364,6 +2364,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/presentation/analysis/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Analysis Values
+         * @description `quantity` of the analyses compared: a cell per analysis, checkpoint
+         *     and entry, with its value and what it says over its samples.
+         */
+        get: operations["presented_analysis_values_api_v1_presentation_analysis_values_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/analysis/across-checkpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Across Checkpoints
+         * @description `quantity` of the analyses compared against the training iteration of
+         *     the checkpoint each analysed: a line per seed group (and per entry), each
+         *     analysis counting once.
+         */
+        get: operations["presented_across_checkpoints_api_v1_presentation_analysis_across_checkpoints_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/analysis/over-training": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Value Over Training
+         * @description A quantity with an axis as a grid per seed group: its entries against the checkpoints.
+         */
+        get: operations["presented_value_over_training_api_v1_presentation_analysis_over_training_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/analysis/change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Change Between Checkpoints
+         * @description How far `quantity` moved between checkpoints: a distance per analysed
+         *     training session and checkpoint, placed as across checkpoints.
+         */
+        get: operations["presented_change_between_checkpoints_api_v1_presentation_analysis_change_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/presentation/experiment/curves": {
         parameters: {
             query?: never;
@@ -2549,6 +2633,46 @@ export interface components {
             experiments?: string[];
         };
         /**
+         * AnalysisCellView
+         * @description One analysis of one checkpoint, as one value of its quantity (`presentation.AnalysisCell`).
+         */
+        AnalysisCellView: {
+            /** Analysis */
+            analysis: string;
+            /** Settings */
+            settings: {
+                [key: string]: unknown;
+            };
+            /** Launch */
+            launch: string;
+            /** Experiment */
+            experiment: string;
+            /** Checkpoint */
+            checkpoint: number;
+            /** Entry */
+            entry: string | null;
+            /** Session Id */
+            session_id: string;
+            /** Repeats */
+            repeats: number;
+            /** Value */
+            value: number | null;
+            /** Samples */
+            samples: number;
+            /** Nonfinite */
+            nonfinite: number;
+            /** Missing Weight */
+            missing_weight: number;
+            /** Mean */
+            mean: number | null;
+            /** Deviation */
+            deviation: number | null;
+            /** Low */
+            low: number | null;
+            /** High */
+            high: number | null;
+        };
+        /**
          * AnalysisPicks
          * @description Checkpoints of `mission` picked to analyse with the analysis session
          *     file `session_file` (the repository's): source experiment -> iterations.
@@ -2562,6 +2686,26 @@ export interface components {
             picks: {
                 [key: string]: number[];
             };
+        };
+        /**
+         * AnalysisValuesView
+         * @description A quantity of the analyses of a training's checkpoints (`presentation.AnalysisValues`).
+         */
+        AnalysisValuesView: {
+            /** Quantity */
+            quantity: string;
+            /** Field */
+            field: string;
+            /** Role */
+            role: string;
+            /** Repeats */
+            repeats: string;
+            /** Axis */
+            axis: string | null;
+            /** Cells */
+            cells: components["schemas"]["AnalysisCellView"][];
+            /** Notes */
+            notes: string[];
         };
         /**
          * AnnotationChange
@@ -4886,6 +5030,24 @@ export interface components {
             in_no_campaign: string[];
         };
         /**
+         * OverTrainingLineView
+         * @description A seed group's analyses of a quantity with an axis, by checkpoint (`presentation.OverTrainingLine`).
+         */
+        OverTrainingLineView: {
+            /** Name */
+            name: string;
+            /** Settings */
+            settings: {
+                [key: string]: unknown;
+            };
+            /** Checkpoints */
+            checkpoints: number[];
+            /** Analyses */
+            analyses: number[];
+            /** Values */
+            values: (number | null)[][];
+        };
+        /**
          * Override
          * @description One override of an edit (`edits.OverrideText`): a scalar as `value`,
          *     a mapping or list as YAML text (`value_yaml`), or `remove`; exactly one.
@@ -6437,6 +6599,32 @@ export interface components {
             file: string | null;
             /** Override */
             override: number | null;
+        };
+        /**
+         * ValueOverTrainingView
+         * @description A quantity with an axis against the checkpoint analysed (`presentation.ValueOverTraining`).
+         */
+        ValueOverTrainingView: {
+            /** Quantity */
+            quantity: string;
+            /** Field */
+            field: string;
+            /** Role */
+            role: string;
+            /** Repeats */
+            repeats: string;
+            /** Axis */
+            axis: string;
+            /** Entries */
+            entries: string[];
+            /** Lines */
+            lines: components["schemas"]["OverTrainingLineView"][];
+            /** Low */
+            low: number | null;
+            /** High */
+            high: number | null;
+            /** Notes */
+            notes: string[];
         };
         /**
          * ValueTableView
@@ -10414,6 +10602,240 @@ export interface operations {
                 field?: string;
                 /** @description Which way is best, for `field=best`: `min` or `max`. */
                 best?: string | null;
+                /** @description A launch, by its ID (repeatable). */
+                mission?: string[];
+                /** @description A recorded run, by its id or the start of it (repeatable). */
+                run?: string[];
+                /** @description Only sessions whose id matches one of these globs. */
+                include?: string[];
+                /** @description Not sessions whose id matches one of these globs. */
+                exclude?: string[];
+                /** @description A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag. */
+                metric?: string[];
+                /** @description Every tag matching this glob too (repeatable). */
+                tag?: string[];
+                /** @description Also the mean of each tag's last N points. */
+                last_n?: number | null;
+                /** @description Group sessions that differ only in their seed. */
+                seed_groups?: boolean;
+                /** @description The seed's config path (or `component:path`). */
+                seed_key?: string[];
+                /** @description Config keys left out of the comparison (each with what is under it). */
+                ignore_key?: string[];
+                /** @description Order by this metric (it needs a direction). */
+                sort?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcrossView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_analysis_values_api_v1_presentation_analysis_values_get: {
+        parameters: {
+            query: {
+                /** @description The quantity: a scalar's tag, a family's name, or a tensor's. */
+                quantity: string;
+                /** @description The value of each analysis over its samples: `mean`, `min` or `max` (and `last` for a quantity declared `progress`); left out: the first its role has. */
+                field?: string | null;
+                /** @description An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's). */
+                repeats?: string;
+                /** @description A launch, by its ID (repeatable). */
+                mission?: string[];
+                /** @description A recorded run, by its id or the start of it (repeatable). */
+                run?: string[];
+                /** @description Only sessions whose id matches one of these globs. */
+                include?: string[];
+                /** @description Not sessions whose id matches one of these globs. */
+                exclude?: string[];
+                /** @description A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag. */
+                metric?: string[];
+                /** @description Every tag matching this glob too (repeatable). */
+                tag?: string[];
+                /** @description Also the mean of each tag's last N points. */
+                last_n?: number | null;
+                /** @description Group sessions that differ only in their seed. */
+                seed_groups?: boolean;
+                /** @description The seed's config path (or `component:path`). */
+                seed_key?: string[];
+                /** @description Config keys left out of the comparison (each with what is under it). */
+                ignore_key?: string[];
+                /** @description Order by this metric (it needs a direction). */
+                sort?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisValuesView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_across_checkpoints_api_v1_presentation_analysis_across_checkpoints_get: {
+        parameters: {
+            query: {
+                /** @description The quantity: a scalar's tag, a family's name, or a tensor's. */
+                quantity: string;
+                /** @description The value of each analysis over its samples: `mean`, `min` or `max` (and `last` for a quantity declared `progress`); left out: the first its role has. */
+                field?: string | null;
+                /** @description An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's). */
+                repeats?: string;
+                /** @description A launch, by its ID (repeatable). */
+                mission?: string[];
+                /** @description A recorded run, by its id or the start of it (repeatable). */
+                run?: string[];
+                /** @description Only sessions whose id matches one of these globs. */
+                include?: string[];
+                /** @description Not sessions whose id matches one of these globs. */
+                exclude?: string[];
+                /** @description A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag. */
+                metric?: string[];
+                /** @description Every tag matching this glob too (repeatable). */
+                tag?: string[];
+                /** @description Also the mean of each tag's last N points. */
+                last_n?: number | null;
+                /** @description Group sessions that differ only in their seed. */
+                seed_groups?: boolean;
+                /** @description The seed's config path (or `component:path`). */
+                seed_key?: string[];
+                /** @description Config keys left out of the comparison (each with what is under it). */
+                ignore_key?: string[];
+                /** @description Order by this metric (it needs a direction). */
+                sort?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcrossView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_value_over_training_api_v1_presentation_analysis_over_training_get: {
+        parameters: {
+            query: {
+                /** @description A quantity with an axis: a family's name, or a tensor's. */
+                quantity: string;
+                /** @description The value of each analysis over its samples: `mean`, `min` or `max` (and `last` for a quantity declared `progress`); left out: the first its role has. */
+                field?: string | null;
+                /** @description An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's). */
+                repeats?: string;
+                /** @description A launch, by its ID (repeatable). */
+                mission?: string[];
+                /** @description A recorded run, by its id or the start of it (repeatable). */
+                run?: string[];
+                /** @description Only sessions whose id matches one of these globs. */
+                include?: string[];
+                /** @description Not sessions whose id matches one of these globs. */
+                exclude?: string[];
+                /** @description A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag. */
+                metric?: string[];
+                /** @description Every tag matching this glob too (repeatable). */
+                tag?: string[];
+                /** @description Also the mean of each tag's last N points. */
+                last_n?: number | null;
+                /** @description Group sessions that differ only in their seed. */
+                seed_groups?: boolean;
+                /** @description The seed's config path (or `component:path`). */
+                seed_key?: string[];
+                /** @description Config keys left out of the comparison (each with what is under it). */
+                ignore_key?: string[];
+                /** @description Order by this metric (it needs a direction). */
+                sort?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValueOverTrainingView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_change_between_checkpoints_api_v1_presentation_analysis_change_get: {
+        parameters: {
+            query: {
+                /** @description The quantity: a scalar's tag, a family's name, or a tensor's. */
+                quantity: string;
+                /** @description What each checkpoint is measured against: `previous` (the checkpoint before it) or `final` (the last one). */
+                against?: string;
+                /** @description The value of each analysis over its samples: `mean`, `min` or `max` (and `last` for a quantity declared `progress`); left out: the first its role has. */
+                field?: string | null;
+                /** @description An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's). */
+                repeats?: string;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */

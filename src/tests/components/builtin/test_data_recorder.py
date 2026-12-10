@@ -163,6 +163,30 @@ def test_tensors_and_tables_are_written_as_data_files_each_described_by_an_event
     assert not _metrics(session)          # no scalars section: no session.metrics
 
 
+def test_each_data_file_names_its_format_and_reads_back_through_it(tmp_path):
+    from naavik import presentation
+    from naavik.data_files import data_file_format
+
+    declare_results(attention=lambda i: torch.arange(6, dtype=torch.float32).reshape(2, 3) * i,
+                    per_layer=lambda i: {"layer": ["fc1", "fc2"], "norm": [0.5 * i, 1.5 * i]})
+    session = build_session(tmp_path, recorder(
+        tensors={"call_every": 1, "values": {"attention": "attention"}},
+        tables={"call_every": 1, "values": {"layers": "per_layer"}}))
+    _run(session, 2)
+
+    tensor, table = _saved(session)[2:]
+    assert (tensor.format, table.format) == ("npy", "csv")
+    directory = _session_dir(session)
+    np.testing.assert_array_equal(data_file_format(tensor.format, tensor.kind).read(directory / tensor.path),
+                                  np.arange(6, dtype=np.float32).reshape(2, 3) * 2)
+    read = data_file_format(table.format, table.kind).read(directory / table.path)
+    assert (read.columns, read.rows) == (("layer", "norm"), (("fc1", "1.0"), ("fc2", "3.0")))
+    # And as it is presented: the same files, found by their events.
+    recorded = presentation.RecordedSession("run", str(directory))
+    assert presentation.recorded_value(recorded, "attention", view="heatmap").cells.values == (0.0, 2.0, 4.0, 6.0, 8.0, 10.0)
+    assert presentation.recorded_value(recorded, "layers", view="table").table.rows == (("fc1", "1.0"), ("fc2", "3.0"))
+
+
 def test_a_dict_of_tensors_is_written_one_file_per_entry(tmp_path):
     declare_results(outputs=lambda i: {"fc1": torch.ones(2), "block": {"attn": np.zeros((2, 2))}})
     session = build_session(tmp_path, recorder(
@@ -299,7 +323,7 @@ def test_an_instance_whose_own_config_is_wrong_is_refused_for_its_own_problem(tm
 # -- the config ---------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("config, problem", [
-    ({}, "data_recorder records nothing: give scalars, tensors or tables"),
+    ({}, "data_recorder records nothing: give scalars, tensors, tables or summaries"),
     ({"scalars": {"optimizer": False}}, "data_recorder.scalars records nothing"),
     ({"tensors": {"call_every": 5}}, "data_recorder.tensors records nothing: give values"),
     ({"tables": {}}, "data_recorder.tables records nothing"),
@@ -381,3 +405,212 @@ def test_a_restored_session_keeps_its_recorder_and_an_extension_changes_a_sectio
         restored.apply_extension_overrides(("data_recorder.tensors.values.r=other",))
     with pytest.raises(ValueError, match=r"does not allow changes to: tables"):
         restored.apply_extension_overrides(("data_recorder.tables.call_every=3",))
+
+
+# What is declared of the quantities ---------------------------------------------------------
+
+
+def _declared(session) -> list:
+    return _events(session, "session.quantities_declared")
+
+
+def test_what_an_entry_declares_of_its_quantity_is_said_once_before_anything_is_recorded(tmp_path):
+    from naavik.quantities import QuantityDeclaration
+
+    declare_results(accuracy=lambda i: 0.5 + 0.1 * i, batch=lambda i: 4, norms=lambda i: {"fc1": 1.0 * i, "fc2": 2.0 * i},
+                    attention=lambda i: torch.zeros(3 + i, 2, 5), fitted=lambda i: 0.25 * i)
+    session = build_session(tmp_path, recorder(
+        scalars=scalars({"acc": {"key": "accuracy", "weight": "batch_size"}, "batch_size": "batch",
+                         "norm": {"key": "norms", "family": "layer"}, "probe": {"key": "fitted", "role": "progress"}}),
+        tensors={"call_every": 1, "values": {"attention": {
+            "key": "attention", "view": "heatmap", "axes": ["sample", "layer", "head"], "sample_axis": "sample",
+            "labels": {"layer": ["fc1", "fc2"]}}}}))
+    _run(session, 2)
+
+    (said,) = _declared(session)
+    assert said.quantities == {
+        "acc": {"weight": "batch_size"}, "norm": {"family": "layer"}, "probe": {"role": "progress"},
+        "attention": {"sample_axis": "sample", "axes": ["sample", "layer", "head"], "labels": {"layer": ["fc1", "fc2"]}}}
+    assert said.declarations()["attention"] == QuantityDeclaration(
+        axes=("sample", "layer", "head"), labels={"layer": ("fc1", "fc2")}, sample_axis="sample")
+    # A family is recorded as it always was, a name per key; the sample axis's length differs by iteration.
+    assert _metrics(session)[1].values == {"acc": 0.7, "batch_size": 4.0, "norm/fc1": 2.0, "norm/fc2": 4.0, "probe": 0.5}
+    assert [saved.shape for saved in _saved(session)] == [(4, 2, 5), (5, 2, 5)]
+    # Said before the first value: whoever reads the events knows how to read what follows.
+    kinds = [event.type for event in session.events.read(None).events
+             if event.type in ("session.quantities_declared", "session.metrics", "session.data_saved")]
+    assert kinds[0] == "session.quantities_declared" and kinds.count("session.quantities_declared") == 1
+
+
+def test_a_recorder_that_declares_nothing_says_nothing(tmp_path):
+    declare_results(accuracy=lambda i: 0.5)
+    session = build_session(tmp_path, recorder(scalars=scalars({"acc": "accuracy"})))
+    _run(session, 1)
+    assert _declared(session) == [] and _metrics(session)[0].values == {"acc": 0.5}
+
+
+def test_a_declaration_reads_back_the_same_from_plain_data_and_from_the_session_event_file(tmp_path):
+    from naavik.quantities import ROLES, QuantityDeclaration, SessionQuantitiesDeclared
+
+    assert ROLES == ("progress", "sample")
+    whole = QuantityDeclaration(role="sample", family="layer", axes=("sample", "head"), labels={"head": ("a", "b")},
+                                sample_axis="sample")
+    assert QuantityDeclaration.from_json(json_round_trip(whole.as_json())) == whole
+    assert QuantityDeclaration().as_json() == {} and not QuantityDeclaration().declares and whole.declares
+    assert QuantityDeclaration.from_json({"weight": "n"}) == QuantityDeclaration(weight="n")
+    said = SessionQuantitiesDeclared(quantities={"acc": {"weight": "n"}, "attention": whole.as_json()})
+    store = events.FileStore(tmp_path / "events.jsonl")
+    with events.EventWriter(store) as writer:
+        writer.emit(said)
+    (stored,) = [events.decode(e) for e in store.read(None).events if e.type == "session.quantities_declared"]
+    assert stored.declarations() == {"acc": QuantityDeclaration(weight="n"), "attention": whole}
+    for wrong, why in (({"role": "time"}, "role is one of progress, sample"), ({"colour": "red"}, "got \\['colour'\\]"),
+                       ("acc", "is a mapping")):
+        with pytest.raises(ValueError, match=why):
+            QuantityDeclaration.from_json(wrong)
+
+
+def json_round_trip(data):
+    import json
+
+    return json.loads(json.dumps(data))
+
+
+@pytest.mark.parametrize("config, problem", [
+    ({"scalars": {"values": {"acc": {"key": "x", "role": "time"}}}}, r"scalars.values.acc: role is one of progress, sample; got 'time'"),
+    ({"scalars": {"values": {"acc": {"key": "x", "weight": "n"}}}},
+     r"scalars.values.acc.weight names 'n', which is not a scalar this recorder records \(scalars.values has: acc\)"),
+    ({"scalars": {"values": {"acc": {"key": "x", "weight": "acc"}}}}, r"a quantity is not its own weight"),
+    ({"scalars": {"values": {"acc": {"key": "x", "weight": "n"}, "n": {"key": "y", "family": "layer"}}}},
+     r"names 'n', a family: a weight is one scalar"),
+    ({"scalars": {"values": {"acc": {"key": "x", "view": "line"}}}}, r"scalars.values.acc is \{key, weight, role, family\}, key required"),
+    ({"scalars": {"values": {"acc": {"weight": "n"}}}}, r"key required"),
+    ({"scalars": {"values": {"acc": {"key": "x", "family": "a/b"}}}}, r"family names an axis, not a path"),
+    ({"scalars": {"call_every": 4, "values": {"n": "y"}}, "tensors": {"call_every": 6, "values": {"t": {"key": "x", "weight": "n"}}}},
+     r"t is recorded every 6 iterations and its weight n every 4.*make tensors.call_every a multiple of scalars.call_every"),
+    ({"tensors": {"values": {"t": {"key": "x", "weight": "n"}}}}, r"which is not a scalar this recorder records \(scalars.values has: none\)"),
+    ({"tensors": {"values": {"t": {"key": "x", "sample_axis": "sample"}}}}, r"sample_axis is one of the value's axes \(none declared\)"),
+    ({"tensors": {"values": {"t": {"key": "x", "axes": ["a", "a"]}}}}, r"axes names each once; a is there twice"),
+    ({"tensors": {"values": {"t": {"key": "x", "axes": "a"}}}}, r"axes is a list of names"),
+    ({"tensors": {"values": {"t": {"key": "x", "axes": ["a"], "labels": {"b": ["u"]}}}}}, r"got labels of b"),
+    ({"tensors": {"values": {"t": {"key": "x", "axes": ["a"], "sample_axis": "a", "labels": {"a": ["u"]}}}}},
+     r"the sample axis 'a' has no labels"),
+    ({"tensors": {"values": {"t": {"key": "x", "axes": ["a"], "family": "a"}}}}, r"the family's axis 'a' is not one of the value's own axes"),
+    ({"scalars": {"values": {"n": "y"}}, "tensors": {"values": {"t": {"key": "x", "axes": ["a"], "sample_axis": "a", "weight": "n"}}}},
+     r"a sample axis or a weight, not both"),
+    ({"tables": {"values": {"r": {"key": "x", "role": "sample"}}}}, r"tables.values.r is \{key, view\}, key required"),
+])
+def test_a_declaration_that_cannot_be_read_is_refused_when_the_session_is_built(tmp_path, config, problem):
+    with pytest.raises(ValueError, match=problem):
+        build_session(tmp_path, {"data_recorder": config})
+
+
+@pytest.mark.parametrize("section, spec, value, problem", [
+    ("scalars", {"key": "result", "family": "layer"}, 0.5, "declares the family 'layer': its value is a dict with an entry per layer; got a float"),
+    ("scalars", {"key": "result", "family": "layer"}, {"a": {"b": 1.0}}, "a value per layer, not dicts of dicts \\(r/a/b\\)"),
+    ("tensors", {"key": "result", "family": "layer"}, torch.zeros(2), "declares the family 'layer'.*got a Tensor"),
+    ("tensors", {"key": "result", "axes": ["layer", "head"]}, torch.zeros(2), "declares 2 axes \\(layer, head\\) and has 1: shape \\(2,\\)"),
+    ("tensors", {"key": "result", "axes": ["layer"], "labels": {"layer": ["a", "b"]}}, torch.zeros(3),
+     "declares 2 labels along layer and has 3 there"),
+    ("tensors", {"key": "result", "family": "layer", "axes": ["head"]}, {"fc1": torch.zeros(2), "fc2": torch.zeros(2, 2)},
+     "r/fc2 declares 1 axes \\(head\\) and has 2"),
+])
+def test_a_value_that_is_not_what_its_entry_declares_is_refused_naming_it(tmp_path, section, spec, value, problem):
+    declare_results(result=lambda i: value)
+    sections = {section: {"call_every": 1, "values": {"r": spec}, **({"optimizer": False} if section == "scalars" else {})}}
+    session = build_session(tmp_path, recorder(**sections))
+    with pytest.raises((TypeError, ValueError), match=problem):
+        _run(session, 1)
+
+
+# Summaries: a value reduced over its samples where it is computed -----------------------------
+
+
+def test_a_summary_is_the_value_reduced_over_its_samples_where_it_was_computed(tmp_path):
+    from naavik import presentation
+    from naavik.data_files import data_file_format
+    from naavik.summaries import summary_operators
+
+    # [sample, layer, head]: batches of 3 and then 5 samples of a 2 x 2 value.
+    batch = lambda i: torch.arange((2 * i + 1) * 4, dtype=torch.float32).reshape(2 * i + 1, 2, 2) * i  # noqa: E731
+    declare_results(attention=batch)
+    declared = {"key": "attention", "axes": ["sample", "layer", "head"], "sample_axis": "sample", "labels": {"layer": ["fc1", "fc2"]}}
+    session = build_session(tmp_path, recorder(tensors={"call_every": 1, "values": {"raw": declared}},
+                                               summaries={"call_every": 1, "values": {"reduced": declared}}))
+    _run(session, 2)
+
+    reduced = [saved for saved in _saved(session) if saved.name == "reduced"]
+    assert [(saved.kind, saved.format, saved.path, saved.shape) for saved in reduced] == [
+        ("summary", "summary", "data/reduced/1.npz", (2, 2)), ("summary", "summary", "data/reduced/2.npz", (2, 2))]
+    (said,) = _declared(session)
+    assert said.quantities["reduced"] == said.quantities["raw"]
+    directory = _session_dir(session)
+    operators = summary_operators("numpy")
+    for iteration, saved in enumerate(reduced, start=1):
+        parts = data_file_format(saved.format, saved.kind).read(directory / saved.path)
+        samples = batch(iteration).numpy().astype(np.float64)
+        assert parts["count"].tolist() == [[len(samples)] * 2] * 2 and parts["nonfinite"].sum() == 0
+        summaries = operators.of_parts({name: part.reshape(-1) for name, part in parts.items()})
+        np.testing.assert_allclose(operators.mean(summaries).reshape(2, 2), samples.mean(axis=0))
+        np.testing.assert_allclose(operators.sample_deviation(summaries).reshape(2, 2), samples.std(axis=0, ddof=1))
+        np.testing.assert_array_equal(parts["low"], samples.min(axis=0))
+        np.testing.assert_array_equal(parts["high"], samples.max(axis=0))
+        assert set(parts["first_iteration"].reshape(-1).tolist()) == {iteration}
+    # Presented, it is drawn as the mean of each entry, and said to be a summary.
+    recorded = presentation.RecordedSession("run", str(directory))
+    shown = presentation.recorded_value(recorded, "reduced", view="heatmap")
+    assert (shown.kind, shown.shape, shown.iteration) == ("summary", (2, 2), 2)
+    assert shown.cells.values == tuple(batch(2).numpy().astype(np.float64).mean(axis=0).reshape(-1))
+    assert shown.notes == ("a summary: the mean of each entry over its samples (20 values counted)",)
+    assert {quantity.name: quantity.kind for quantity in presentation.quantities([recorded])} == {"raw": "tensor", "reduced": "summary"}
+
+
+def test_a_value_without_a_sample_axis_is_summarised_as_one_sample(tmp_path):
+    from naavik.data_files import data_file_format
+
+    declare_results(weights=lambda i: np.array([1.0, float("nan"), 3.0]) * i)
+    session = build_session(tmp_path, recorder(summaries={"call_every": 1, "values": {"w": "weights"}}))
+    _run(session, 1)
+    (saved,) = _saved(session)
+    parts = data_file_format(saved.format, saved.kind).read(_session_dir(session) / saved.path)
+    assert (saved.shape, parts["count"].tolist(), parts["nonfinite"].tolist(), parts["low"][0], parts["high"][2]) == ((3,), [1, 0, 1], [0, 1, 0], 1.0, 3.0)
+    assert _declared(session) == []
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
+def test_a_summary_is_reduced_on_the_device_its_value_is_on(tmp_path):
+    from naavik.data_files import data_file_format
+
+    declare_results(scores=lambda i: torch.arange(12, dtype=torch.float32, device="cuda").reshape(4, 3))
+    session = build_session(tmp_path, recorder(summaries={"call_every": 1, "values": {
+        "s": {"key": "scores", "axes": ["sample", "class"], "sample_axis": "sample"}}}))
+    _run(session, 1)
+    (saved,) = _saved(session)
+    parts = data_file_format(saved.format, saved.kind).read(_session_dir(session) / saved.path)
+    assert parts["count"].tolist() == [4, 4, 4] and parts["high"].tolist() == [9.0, 10.0, 11.0]
+
+
+@pytest.mark.parametrize("config, problem", [
+    ({"summaries": {"values": {"s": {"key": "x", "weight": "n"}}}}, r"summaries.values.s is \{key, view, axes, labels, sample_axis, role\}, key required"),
+    ({"summaries": {"values": {"s": {"key": "x", "sample_axis": "sample"}}}}, r"summaries.values.s: sample_axis is one of the value's axes"),
+    ({"summaries": {"call_every": 0, "values": {"s": "x"}}}, r"summaries.call_every"),
+    ({"summaries": {}}, r"data_recorder.summaries records nothing: give values"),
+    ({"tensors": {"values": {"s": "x"}}, "summaries": {"values": {"s": "y"}}}, r"records 's' under both"),
+])
+def test_a_wrong_summaries_section_is_refused_with_what_is_wrong(tmp_path, config, problem):
+    with pytest.raises(ValueError, match=problem):
+        build_session(tmp_path, {"data_recorder": config})
+
+
+@pytest.mark.parametrize("spec, value, problem", [
+    ({"key": "result", "axes": ["sample", "head"], "sample_axis": "sample"}, torch.zeros(0, 3), "has no sample at iteration 1: its sample axis is empty"),
+    ("result", torch.zeros(2, dtype=torch.complex64), "is a torch.complex64 tensor: real numbers are summarised"),
+    ("result", 0.5, "is a float: tensors records tensors and numpy arrays"),
+    ({"key": "result", "axes": ["sample"], "sample_axis": "sample"}, torch.zeros(2, 3), "declares 1 axes \\(sample\\) and has 2"),
+])
+def test_a_value_that_cannot_be_summarised_is_refused_naming_it_and_leaves_no_file(tmp_path, spec, value, problem):
+    declare_results(result=lambda i: value)
+    session = build_session(tmp_path, recorder(summaries={"call_every": 1, "values": {"r": spec}}))
+    with pytest.raises((TypeError, ValueError), match=problem):
+        _run(session, 1)
+    assert not list(_session_dir(session).rglob("*.npz")) and not list(_session_dir(session).rglob("*.partial"))

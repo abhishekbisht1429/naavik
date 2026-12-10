@@ -14,7 +14,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass
 
 from naavik.presentation import selecting
-from naavik.presentation.building import sessions_of
+from naavik.presentation.expressions import sessions_of
 from naavik.presentation.presentations import RecordedSession, Selection
 from naavik.presentation.reading import recorded_scalars, session_key
 from naavik.presentation.values import views_of

@@ -367,6 +367,7 @@ What each section takes, and what it makes of it:
 | `scalars` | A number or a one-element tensor; a dict of them is one name per entry (`val/kl`) | A `session.metrics` event (`values`) and the printed line |
 | `tensors` | A tensor or numpy array (a 0-d one too); a dict of them is a file per entry (`data/<name>/<key>/...`, nested dicts likewise) | `.npy`, exact shape and element type; `session.data_saved` with `kind: tensor`, `shape`, `dtype` |
 | `tables` | A dict of column name to equal-length columns (lists, tuples, 1-D tensors or arrays) of numbers, booleans or strings | `.csv` with a header row; `session.data_saved` with `kind: table`, `shape: [rows, columns]`, `columns` |
+| `summaries` | A tensor or numpy array (or a dict of them), reduced over its `sample_axis` where it is computed, on its own device | `.npz`: a summary per entry of the value (how many samples, their mean and spread, lowest and highest); `session.data_saved` with `kind: summary`, `shape`: the value's beside its samples |
 
 A value its section cannot take is an error naming the value and its
 section: a tensor of several elements under `scalars`, a number under
@@ -377,11 +378,83 @@ is its folder under `data/` (letters, digits, `_`, `-`, `.`; `/` nests it),
 and so is a dict's key; two names may not share a folder (`a` and `a/b`, or
 `a` under both sections), and no part may start with `checkpoints`
 (fetching leaves such folders out). Each file is described by a
-`session.data_saved{name, iteration, path, kind, shape, dtype, columns, view}`
+`session.data_saved{name, iteration, path, kind, shape, dtype, columns, view, format}`
 event (through `event_emitter`), as `checkpointer` records each checkpoint;
 a file is complete when its event is written, and a run recording an
-iteration again replaces its file. (Events written before tensors were named
-so say `kind: array`; they are read as `tensor`.)
+iteration again replaces its file. `format` names how the file is laid out
+(`npy` for a tensor, `csv` for a table: the `DataFileFormat`s of
+`naavik.data_files`, which write them and read them back), so a reader asks
+for the format by that name and never guesses it from the file's name.
+(Events written before formats were named have none, and are read as `npy`
+or `csv` by their kind; those written before tensors were named so say
+`kind: array`, and are read as `tensor`.)
+
+**What an entry declares of its quantity.** The numbers a session records
+do not say what they are, so an entry may say it, beside its `key`:
+
+| Key | Under | Says |
+|---|---|---|
+| `role` | `scalars`, `tensors` | What the session's iterations are to this quantity: `progress` (the ordered steps of one process: its last and its best value mean something) or `sample` (passes over data in no order: its mean and spread do). Left out: `progress` in a training session, `sample` in an analysis |
+| `weight` | `scalars`, `tensors` | The scalar (by its name under `scalars.values`) holding how many samples each value stands for: a batch's size, for a batch's mean. A mean over the session then weighs each value by it, so a smaller last batch does not count as much as a full one |
+| `family` | `scalars`, `tensors` | The value is a dict, recorded as one entry per key as always (`norm/fc1`, `norm/fc2`); with this, they are read as one quantity with an axis of this name (`family: layer`) |
+| `axes` | `tensors` | A name for each of the tensor's axes, in order (`[sample, layer, head]`) |
+| `labels` | `tensors` | The labels along an axis, by its name, one per index (`{layer: [fc1, fc2]}`) |
+| `sample_axis` | `tensors` | The axis that holds the samples the value was computed for (a batch): its length may differ from one iteration to the next, and every sample counts once |
+
+```yaml
+data_recorder:
+  scalars:
+    values:
+      acc: {key: batch_accuracy, weight: batch_size}     # a batch's mean, weighed by its size
+      batch_size: batch_size
+      norm: {key: layer_norms, family: layer}            # a dict: one value per layer
+  tensors:
+    values:
+      attention:
+        key: attention_per_sample                         # [batch, layer, head]
+        axes: [sample, layer, head]
+        sample_axis: sample
+        labels: {layer: [fc1, fc2]}
+```
+
+**A summary in place of the samples.** A value recorded under `tensors`
+is kept whole, sample by sample, and reduced when it is presented. A value
+too large for that -- a batch of activations at every iteration -- goes
+under `summaries`: it is reduced over its `sample_axis` in the session, on
+the device it is on (in 64 bits; on the cpu for `mps`, which has none), and
+only its summary per entry is written. What is presented from it -- the
+mean, the spread, the lowest and highest of every entry, over one iteration
+or all of them -- is exactly what the samples would have given, since
+summaries merge in any order with the same result; what is not kept is the
+samples themselves (a histogram of them, one sample's value). An entry of
+`summaries` declares `axes`, `labels`, `sample_axis` and `role` as one of
+`tensors` does; without a `sample_axis` the value is one sample.
+
+```yaml
+data_recorder:
+  summaries:
+    call_every: 1
+    values:
+      activations:
+        key: activations_per_sample            # [batch, layer, unit], on the GPU
+        axes: [sample, layer, unit]
+        sample_axis: sample
+```
+
+What is declared is said once, in a `session.quantities_declared{quantities}`
+event before anything is recorded (a recorder that declares nothing emits
+none), so whoever reads the session's events knows how to read what
+follows; nothing is inferred from a name or a shape. A declaration that
+cannot hold is refused when the session is built, saying where: a `weight`
+that is not a scalar this recorder records (or is a family, or the quantity
+itself), a tensor recorded more often than its weight, a `sample_axis` or
+`labels` of an axis not among `axes`, a quantity with both a sample axis
+and a weight (with its samples in the value, each counts once). A value
+that is not what its entry declares is refused when it is recorded: not a
+dict for a `family` (or a dict of dicts), another number of axes than
+`axes` names, another number of indices than an axis has `labels`. The
+types are in `naavik.quantities` (`QuantityDeclaration`, `ROLES`,
+`SessionQuantitiesDeclared`), which recording and presenting share.
 
 The values are read from the iteration context the way a step reads its
 inputs, so a key no step writes is an error when the session is built, and

@@ -118,7 +118,12 @@ ignored_keys=DEFAULT_IGNORED_KEYS, sort=None)` returns a `Summary`
 `groups`: `GroupSummary`s with `stats[(tag, field)]`: `Stats`, `shared`,
 `unknown_config_sessions`, `problems`); `render_markdown`, `render_csv(summary, table=...)` and
 `render_json` write it. A metric is a `Metric(tag, direction=None)` or the
-text `"tag[:min|:max]"`. Options that cannot be met raise `ReportError`. An event file is read once and remembered until it changes (another file, size or time; at most `reporting.events.REMEMBERED_POINTS` points in all), so summarizing again rereads only what grew. `curves.session_curves(summary, tags, max_points=2000)` gives a summary's metric curves as data: `sessions`, each a `SessionCurve` (its points of a tag by step, non-finite values left out and counted), and `bands`, each seed group's `GroupBand` (at each step any member wrote, `stats` as a group's `Stats`: mean, std, min, max, `n`, `missing`); a curve over `max_points` is reduced, each bucket keeping its first, lowest, highest and last point (`reduced_from`); a tag a session did not write is in `problems`.
+text `"tag[:min|:max]"`; `metrics=None` reports no tag at all, only the
+sessions, the settings they differ in and their seed groups (sessions that
+write no scalar can then be compared too). Its numbers are computed with the
+summary operators (`naavik.summaries`), as `naavik.presentation`'s are: the
+mean of the last N points is of the finite ones among them. Options that
+cannot be met raise `ReportError`. An event file is read once and remembered until it changes (another file, size or time; at most `reporting.events.REMEMBERED_POINTS` points in all), so summarizing again rereads only what grew. `curves.session_curves(summary, tags, max_points=2000)` gives a summary's metric curves as data: `sessions`, each a `SessionCurve` (its points of a tag by step, non-finite values left out and counted), and `bands`, each seed group's `GroupBand` (at each step any member wrote, `stats` as a group's `Stats`: mean, std, min, max, `n`, `missing`); a curve over `max_points` is reduced: its steps are put into buckets of equal width (ranges of steps, of the least power of two that leaves at most `max_points // 4` of them), each keeping its first, lowest, highest and last point (`reduced_from`), so a bucket is the same steps whatever was recorded in it; a tag a session did not write is in `problems`.
 
 `naavik.presentation` presents what sessions recorded (see
 [Presenting what sessions record](../concepts/presenting-recorded-values.md));
@@ -147,6 +152,17 @@ tensor's or table's `shape`, `dtype`, `columns`, `view`);
 bins=30, over=None, across=None, columns=None, budget=Budget())` returns a
 `RecordedValue` (a tensor or table as `view` draws it: `lines`, `cells`,
 `histogram`, `image` or `table`; `views`, `iterations`, `at`, `notes`) and
+For analyses of a training's checkpoints:
+`analysis_values(selection, quantity, *, field=None, repeats="newest")` (an
+`AnalysisValues`: `field`, `role`, `axis`, `cells`: `AnalysisCell`s),
+`across_checkpoints(selection, quantity, *, field=None, repeats="newest")`
+(an `Across` against `source iteration`), `value_over_training(selection,
+quantity, *, field=None, repeats="newest")` (a `ValueOverTraining`:
+`axis`, `entries`, `lines`: `OverTrainingLine`s) and
+`change_between_checkpoints(selection, quantity, *, against="previous",
+field=None, repeats="newest")` (an `Across` of distances). `field`: `mean`,
+`min`, `max`, and `last` for a quantity of role `progress`; `repeats`:
+`newest` or `pooled`.
 `compared_values(a, b, quantity, ...)` a `ValuesCompared` (`a`, `b`,
 `difference`, `summary`: a `Difference`; or `table`: a `ComparedTable`).
 A `RecordedSession(session_id, session_dir, group=None, scalars=None,
@@ -156,7 +172,54 @@ that event store (a session on another host), its files through `read_file`.
 `Across` go to JSON and back (`as_json`, `from_json`). What cannot be
 presented raises `PresentationError`; launches that ran elsewhere without a
 copy here, `NotFetched` (`missing`: `MissingLaunch`es). The operators the
-presentations are computed with are in `naavik.presentation.field`.
+presentations are computed with are in `naavik.presentation.field`: where
+a field's entries are, and how they are restricted, pushed forward, merged,
+gathered and lifted. What a summary is, and the arithmetic on recorded
+values, is `naavik.summaries`'.
+
+`naavik.summaries` is the summary of recorded values and the operators on
+it. `PARTS` names what a summary keeps (`count`, `weight`, the moments
+`reference` / `total` / `squares`, `nonfinite`, `missing_weight`, `low` and
+`high` with their iterations, the `first_*` and `last_*` value by stamp).
+`SummaryOperators` is the interface: `of_values(iteration, value, *,
+attempt, position, wall_time, weight)` (a summary per value; a weight that
+is not a positive finite number is missing: the value is left out of the
+moments and counted), `of_runs(iteration, value, starts, ..., reference)`
+(a summary per run of consecutive values), `merged(summaries, group,
+groups)`, `taken`, `joined`, `about(summaries, reference)`, `parts` /
+`of_parts` (a summary as plain arrays, to store or send), the readouts
+`mean` and `sample_deviation` (NaN where undefined), `groups_of(columns,
+entries)`, `check`, `size` and `reference_for(values)`; and, for the values
+of one tensor whole, `finite_range`, `block_means(grid, block)`,
+`histogram(values, bins, low, high)`, `pixel_levels(values, low, high)`,
+`difference(a, b)` and `difference_size(apart)`. `summary_operators(name, **options)`
+gives an implementation by name (`SUMMARY_OPERATORS`: `numpy`, and `torch`,
+whose `device` option says where it computes: the cpu when not given, a
+session's GPU to reduce what it computes where it is; everything is 64-bit,
+so a device without 64-bit reals, `mps`, is refused). Values may be given as
+arrays or as tensors. The caller says which implementation, and
+`naavik.presentation` says it in one place
+(`presentation.computing.OPERATORS`). The implementations keep the same laws
+(one suite of tests holds each to a plain reading of the definition) and
+agree with each other; a summary one made is another's through `parts` and
+`of_parts`. Merging is associative and
+commutative, so values may be summarised where they are made and merged
+anywhere later with the same result.
+
+`naavik.data_files` is how a recorded tensor or table is laid out in a file,
+both ways: a `DataFileFormat` (`name`, `kind`, `extension`) has
+`accepts(value)`, `write(value, file)` (a `DataDescription`) and
+`read(source)`, `source` being the file's path (read as it is used, where the
+format can) or its content as bytes; a tensor reads as an array, a table as a
+`Table(columns, rows)` of cells as written, a summary as its parts (an
+array each, of the value's shape beside its samples). `DATA_FILE_FORMATS`
+holds `NpyFormat` (`npy`, tensors), `CsvFormat` (`csv`, tables) and
+`SummaryFormat` (`summary`, a value's summary over its samples, as `.npz`);
+`data_file_format(name, kind)` gives the one a `session.data_saved` event
+names (`name` None: the event was stored before formats were named, and the
+format is its kind's). The event's class, `SessionDataSaved`, is there too,
+so recording (`data_recorder`) and presenting share it without importing
+each other.
 
 `naavik.functions` holds the small functions `compute` finds by
 name: `weighted_sum(*, weights=None, **terms)`; see

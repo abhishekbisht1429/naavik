@@ -320,6 +320,118 @@ class Across:
             raise ValueError(f"not an across presentation: {error!r}") from None
 
 
+@dataclass(frozen=True)
+class AnalysisCell:
+    """One analysis of one checkpoint, as one of its quantity's values: what
+    it says over the samples it went through."""
+
+    #: The analysis's own settings (those the analyses shown differ in), and its name from them.
+    analysis: str
+    settings: Mapping[str, Any]
+    #: The training session whose checkpoint it analysed, and that checkpoint's training iteration.
+    launch: str
+    experiment: str
+    checkpoint: int
+    #: Which value of the quantity: a family's key or a tensor's label; None for a scalar.
+    entry: str | None
+    #: The analysis session shown (the newest of its repeats), and how many repeats there are.
+    session_id: str
+    repeats: int
+    #: The value asked for (`AnalysisValues.field`); None: not defined (no value counted).
+    value: float | None
+    #: How many samples it counts, how many it left out as not finite, or for a missing weight.
+    samples: int
+    nonfinite: int
+    missing_weight: int
+    #: Over the samples counted: their (weighted) mean, their sample standard
+    #: deviation (None with fewer than two), the lowest and the highest.
+    mean: float | None
+    deviation: float | None
+    low: float | None
+    high: float | None
+
+
+@dataclass(frozen=True)
+class AnalysisValues:
+    """A quantity of the analyses of a training's checkpoints: a cell per
+    analysis, checkpoint and entry of the quantity."""
+
+    quantity: str
+    #: Which value each cell gives (`mean`, `min`, `max`, `last`), and what the
+    #: analyses' iterations are to the quantity (`sample` or `progress`).
+    field: str
+    role: str
+    #: How repeats are taken: `newest` or `pooled`.
+    repeats: str
+    #: The name of the axis the entries are along (a family's, a tensor's); None for a scalar.
+    axis: str | None
+    cells: tuple[AnalysisCell, ...]
+    notes: tuple[str, ...]
+
+    def as_json(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+    @classmethod
+    def from_json(cls, raw: dict[str, Any]) -> AnalysisValues:
+        try:
+            return cls(quantity=raw["quantity"], field=raw["field"], role=raw["role"], repeats=raw["repeats"],
+                       axis=raw["axis"], notes=tuple(raw["notes"]),
+                       cells=tuple(AnalysisCell(**{**cell, "settings": dict(cell["settings"])}) for cell in raw["cells"]))
+        except (KeyError, TypeError) as error:
+            raise ValueError(f"not an analysis values presentation: {error!r}") from None
+
+
+@dataclass(frozen=True)
+class OverTrainingLine:
+    """One seed group's analyses of a quantity with an axis, as the model
+    trained: a value per entry and checkpoint."""
+
+    #: The settings that tell the line from the others, said: `depth=2, lr=0.1`.
+    name: str
+    settings: Mapping[str, Any]
+    #: The checkpoints (training iterations), in order: the columns.
+    checkpoints: tuple[int, ...]
+    #: How many analyses the line has at each checkpoint (each counts once).
+    analyses: tuple[int, ...]
+    #: `values[entry][checkpoint]`: the mean over those analyses of each one's
+    #: value of the entry; None: no analysis has it there.
+    values: tuple[tuple[float | None, ...], ...]
+
+
+@dataclass(frozen=True)
+class ValueOverTraining:
+    """A quantity with an axis (a family, a tensor with one axis beside its
+    samples) against the training iteration of the checkpoint analysed."""
+
+    quantity: str
+    field: str
+    role: str
+    repeats: str
+    #: The axis and its entries, in order: the rows.
+    axis: str
+    entries: tuple[str, ...]
+    lines: tuple[OverTrainingLine, ...]
+    #: The least and the greatest value over every line (None: no value).
+    low: float | None
+    high: float | None
+    notes: tuple[str, ...]
+
+    def as_json(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+    @classmethod
+    def from_json(cls, raw: dict[str, Any]) -> ValueOverTraining:
+        try:
+            lines = tuple(OverTrainingLine(line["name"], dict(line["settings"]), tuple(line["checkpoints"]),
+                                           tuple(line["analyses"]), tuple(tuple(row) for row in line["values"]))
+                          for line in raw["lines"])
+            return cls(quantity=raw["quantity"], field=raw["field"], role=raw["role"], repeats=raw["repeats"],
+                       axis=raw["axis"], entries=tuple(raw["entries"]), lines=lines, low=raw["low"], high=raw["high"],
+                       notes=tuple(raw["notes"]))
+        except (KeyError, TypeError) as error:
+            raise ValueError(f"not a value over training presentation: {error!r}") from None
+
+
 #: What a recorded tensor or table can be drawn as, in the order offered.
 VIEWS = ("line", "heatmap", "image", "histogram", "table")
 

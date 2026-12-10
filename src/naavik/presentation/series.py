@@ -16,11 +16,13 @@ whole buckets would show values from outside it.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 
-from naavik.presentation.field import NO_ITERATION, SUMMARY, summaries_of_values
+from naavik.presentation.computing import operators
 
 _COLUMNS = (("iteration", np.int64), ("attempt", np.int64), ("position", np.int64),
             ("value", np.float64), ("wall_time", np.float64))
@@ -37,7 +39,8 @@ class _Level:
     """The summaries of every bucket of one width, by bucket start."""
 
     starts: np.ndarray
-    summaries: np.ndarray
+    #: One per bucket (the summary operators' own).
+    summaries: Any
     #: The earliest iteration recorded since the level was made (None: none).
     stale_from: int | None = None
 
@@ -76,8 +79,7 @@ class Series:
         _, latest = np.unique(new["iteration"][::-1], return_index=True)
         new = {name: column[::-1][latest] for name, column in new.items()}          # now in iteration order
         if self._reference is None:
-            finite = new["value"][np.isfinite(new["value"])]
-            self._reference = float(finite[0]) if len(finite) else None
+            self._reference = operators().reference_for(new["value"])
         at = np.searchsorted(self.iterations, new["iteration"])
         replaces = at < self._size
         replaces[replaces] = self.iterations[at[replaces]] == new["iteration"][replaces]
@@ -127,8 +129,7 @@ class Series:
         high = self._size if last is None else int(np.searchsorted(self.iterations, last, "right"))
         return low, max(low, high)
 
-    def buckets(self, width: int, first: int | None = None, last: int | None = None
-                ) -> tuple[np.ndarray, np.ndarray]:
+    def buckets(self, width: int, first: int | None = None, last: int | None = None) -> tuple[np.ndarray, Any]:
         """The bucket starts and summaries of the values from iteration
         `first` to `last` (None: from the start, to the end), in buckets of
         `width` iterations; only buckets holding a value."""
@@ -146,8 +147,32 @@ class Series:
         after = int(np.searchsorted(self.iterations, level.starts[inside_to - 1] + width, "left"))
         head_starts, head = self._summarised(low, max(low, before), width)
         tail_starts, tail = self._summarised(min(after, high), high, width)
+        inside = operators().taken(level.summaries, np.arange(inside_from, inside_to))
         return (np.concatenate([head_starts, level.starts[inside_from:inside_to], tail_starts]),
-                np.concatenate([head, level.summaries[inside_from:inside_to], tail]))
+                operators().joined([head, inside, tail]))
+
+    def summary(self, last_points: int | None = None, weights: Series | None = None) -> Any:
+        """One summary of all the series' values, or of its last
+        `last_points` (the values of the latest iterations that have one);
+        no summary when it has no value. With `weights`, each value weighs
+        what that series holds at the same iteration, and one it holds
+        nothing for there has a missing weight."""
+        low = 0 if last_points is None else max(0, self._size - last_points)
+        if self._size == low:
+            return operators().joined([])
+        iteration = self.iterations[low:]
+        weight = None
+        if weights is not None:
+            at = np.searchsorted(weights.iterations, iteration)
+            held = at < len(weights)
+            held[held] = weights.iterations[at[held]] == iteration[held]
+            weight = np.full(len(iteration), math.nan)        # nothing held there: a missing weight
+            weight[held] = weights.values[at[held]]
+        return operators().of_runs(
+            iteration, self._column("value")[low:self._size], np.array([0], np.int64),
+            attempt=self._column("attempt")[low:], position=self._column("position")[low:],
+            wall_time=self._column("wall_time")[low:], weight=weight,
+            reference=0.0 if self._reference is None else self._reference)
 
     def _level(self, width: int) -> _Level:
         level = self._levels.get(width)
@@ -159,53 +184,25 @@ class Series:
             starts, summaries = self._summarised(int(np.searchsorted(self.iterations, start, "left")),
                                                  self._size, width)
             level.starts = np.concatenate([level.starts[:kept], starts])
-            level.summaries = np.concatenate([level.summaries[:kept], summaries])
+            level.summaries = operators().joined([operators().taken(level.summaries, np.arange(kept)), summaries])
             level.stale_from = None
         return level
 
-    def _summarised(self, low: int, high: int, width: int) -> tuple[np.ndarray, np.ndarray]:
+    def _summarised(self, low: int, high: int, width: int) -> tuple[np.ndarray, Any]:
         """The values at positions `low` to `high` (of the iteration order),
-        summarised per bucket of `width`."""
+        summarised per bucket of `width`, their moments about the series'
+        reference."""
         iteration = self.iterations[low:high]
+        stamped = {"attempt": self._column("attempt")[low:high], "position": self._column("position")[low:high],
+                   "wall_time": self._column("wall_time")[low:high]}
         value = self._column("value")[low:high]
         if width == 1 or len(iteration) == 0:
-            return iteration.copy(), self._moved(summaries_of_values(
-                iteration, value, attempt=self._column("attempt")[low:high],
-                position=self._column("position")[low:high], wall_time=self._column("wall_time")[low:high]))
+            single = operators().of_values(iteration, value, **stamped)
+            return iteration.copy(), single if self._reference is None else operators().about(single, self._reference)
         start = bucket_start(iteration, width)
-        cut = np.flatnonzero(np.r_[True, start[1:] != start[:-1]])
-        end = np.r_[cut[1:], len(iteration)] - 1
-        bucket = np.repeat(np.arange(len(cut)), np.diff(np.r_[cut, len(iteration)]))
-        finite = np.isfinite(value)
-        reference = 0.0 if self._reference is None else self._reference
-        about = np.where(finite, value - reference, 0.0)
-        summaries = np.zeros(len(cut), SUMMARY)
-        summaries["count"] = np.add.reduceat(finite.astype(np.int64), cut)
-        summaries["reference"] = reference
-        summaries["total"] = np.add.reduceat(about, cut)
-        summaries["squares"] = np.add.reduceat(about * about, cut)
-        summaries["nonfinite"] = np.add.reduceat((~finite).astype(np.int64), cut)
-        low_value = np.minimum.reduceat(np.where(finite, value, np.inf), cut)
-        high_value = np.maximum.reduceat(np.where(finite, value, -np.inf), cut)
-        summaries["low"], summaries["high"] = low_value, high_value
-        summaries["low_iteration"] = np.minimum.reduceat(
-            np.where(finite & (value == low_value[bucket]), iteration, NO_ITERATION), cut)
-        summaries["high_iteration"] = np.minimum.reduceat(
-            np.where(finite & (value == high_value[bucket]), iteration, NO_ITERATION), cut)
-        for part in ("iteration", "attempt", "position", "value", "wall_time"):
-            column = self._column(part)[low:high]
-            summaries[f"first_{part}"], summaries[f"last_{part}"] = column[cut], column[end]
-        return start[cut], summaries
-
-    def _moved(self, summaries: np.ndarray) -> np.ndarray:
-        """Single-value summaries with their moments about the series'
-        reference, as its buckets have them."""
-        if self._reference is not None:
-            held = summaries["count"] > 0
-            about = np.where(held, summaries["reference"] - self._reference, 0.0)
-            summaries["total"], summaries["squares"] = about, about * about
-            summaries["reference"] = self._reference
-        return summaries
+        cut = np.flatnonzero(np.r_[True, start[1:] != start[:-1]])       # where each bucket's values begin
+        return start[cut], operators().of_runs(iteration, value, cut, **stamped,
+                                               reference=0.0 if self._reference is None else self._reference)
 
 
 __all__ = ["Series", "bucket_start"]

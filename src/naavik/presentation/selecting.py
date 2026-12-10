@@ -10,17 +10,13 @@ package's `PresentationError`.
 
 from __future__ import annotations
 
-import math
 import os
 from dataclasses import dataclass
 from typing import Any
 
+from naavik.presentation.linking import Analysed
 from naavik.presentation.presentations import (MissingLaunch, NotFetched, PresentationError, RecordedSession,
                                                Selection)
-
-#: The value of a session taken of a scalar (`across`'s `field`): its last
-#: one, its best, the mean of its last points, or the mean of all of them.
-FIELDS = ("last", "best", "mean_last_n", "mean")
 
 
 @dataclass(frozen=True)
@@ -34,19 +30,10 @@ class Placed:
     experiment: str | None
 
 
-@dataclass(frozen=True)
-class Reported:
-    """One session's value of a scalar and its settings."""
-
-    session_id: str
-    #: The settings the sessions differ in, by column (seeds left out when grouped).
-    settings: dict[str, Any]
-    #: None: the session does not report it.
-    value: float | None
-
-
-def _summary(selection: Selection, metrics=(), last_n: int | None = None):
-    """(reporting's summary of the selection, where its launches are read)."""
+def _summary(selection: Selection):
+    """(reporting's summary of the selection -- its sessions, the settings they
+    differ in and their seed groups, no tag reported: every value is this
+    package's to compute -- and where its launches are read)."""
     from naavik.reporting import ReportError, discover_sessions, summarize_sessions
     from naavik.reporting.sources import NotFetched as CopiesMissing, mission_sources, session_roots
     from naavik.reporting.summary import DEFAULT_IGNORED_KEYS, DEFAULT_SEED_KEYS
@@ -56,7 +43,7 @@ def _summary(selection: Selection, metrics=(), last_n: int | None = None):
         roots = session_roots(runs=selection.runs) + [source.path for source in sources] + list(selection.directories)
         discovery = discover_sessions(*roots, include=selection.include, exclude=selection.exclude)
         summary = summarize_sessions(
-            discovery, metrics, last_n=last_n, group_by_seed=selection.seed_groups,
+            discovery, None, group_by_seed=selection.seed_groups,
             seed_keys=DEFAULT_SEED_KEYS if selection.seed_keys is None else selection.seed_keys,
             ignored_keys=DEFAULT_IGNORED_KEYS if selection.ignored_keys is None else selection.ignored_keys)
     except CopiesMissing as error:
@@ -102,33 +89,43 @@ def placed(selection: Selection) -> list[Placed]:
     return found
 
 
-def reported(selection: Selection, quantity: str, field: str, *, best: str | None = None,
-             last_n: int | None = None) -> tuple[list[str], list[Reported]]:
+def settings_of(selection: Selection) -> tuple[list[str], list[tuple[RecordedSession, dict[str, Any]]], list[Analysed]]:
     """(the settings the selected sessions differ in, seeds left out when they
-    are grouped; each session's `field` of `quantity` and its settings)."""
-    if field not in FIELDS:
-        raise PresentationError(f"a session's value is one of {', '.join(FIELDS)}; got {field!r}")
-    if field == "best" and best not in ("min", "max"):
-        raise PresentationError(f"the best value needs to know which way is best: best=\"min\" or \"max\"; got {best!r}")
-    if field == "mean_last_n" and last_n is None:
-        raise PresentationError("the mean of the last points needs how many: last_n")
-    metric = f"{quantity}:{best}" if field == "best" else quantity
-    summary, _ = _summary(selection, [metric], last_n if field == "mean_last_n" else None)
+    are grouped; each session with its value of every one of them; those of
+    the sessions that analysed a checkpoint -- their record names its source
+    -- each with where it stands). An analysis stands by which analysis it is
+    (its session file and its own settings), the training session and the
+    checkpoint it analysed, and that training session's settings; a seed of
+    the analysis's own, and the training's seeds, are kept as seeds."""
+    from naavik.reporting.summary import SOURCE_PREFIX
+
+    summary, _ = _summary(selection)
     columns = [column.name for column in summary.columns if not column.seed]
-    rows = []
+    rows = [(_session(item), {name: item.hyperparameters.get(name) for name in columns}) for item in summary.sessions]
+    own = [column for column in summary.columns if not column.name.startswith(SOURCE_PREFIX)]
+    trained = [column for column in summary.columns
+               if column.name.startswith(SOURCE_PREFIX) and column.name != f"{SOURCE_PREFIX}iteration"]
+    analysed = []
     for item in summary.sessions:
-        told = item.metrics.get(quantity)
-        value = None if told is None else _mean(item.record.scalars[quantity]) if field == "mean" else getattr(told, field)
-        rows.append(Reported(item.session_id, {name: item.hyperparameters.get(name) for name in columns}, value))
-    return columns, rows
+        source = item.record.source
+        iteration = source.get("iteration") if isinstance(source, dict) else None
+        if isinstance(iteration, bool) or not isinstance(iteration, int):
+            continue                       # not an analysis of a checkpoint
+
+        def said(of_columns, item=item) -> tuple:
+            return tuple((column.name, item.hyperparameters.get(column.name)) for column in of_columns)
+
+        analysed.append(Analysed(
+            session=_session(item),
+            analysis=(item.record.config_file, said(own)),
+            analysis_group=(item.record.config_file, said([column for column in own if not column.seed])),
+            trained=(str(source.get("mission")), str(source.get("experiment"))),
+            checkpoint=iteration,
+            training={column.name[len(SOURCE_PREFIX):]: item.hyperparameters.get(column.name)
+                      for column in trained if not column.seed},
+            training_seed=said([column for column in trained if column.seed]),
+            started=(os.path.basename(os.path.normpath(item.record.session_dir)), item.session_id)))
+    return columns, rows, analysed
 
 
-def _mean(points) -> float:
-    """The mean of a session's finite values of a scalar (NaN without one):
-    for a session whose iterations are samples, not time (an analysis going
-    through its data), the one value that speaks for all of them."""
-    finite = [point.value for point in points if math.isfinite(point.value)]
-    return math.fsum(finite) / len(finite) if finite else math.nan
-
-
-__all__ = ["FIELDS", "Placed", "Reported", "placed", "reported", "sessions_of"]
+__all__ = ["Placed", "placed", "sessions_of", "settings_of"]
