@@ -43,7 +43,7 @@ from naavik.presentation.expressions import SOURCE_ITERATION
 from naavik.presentation.presentations import (Across, AcrossLine, AnalysisCell, AnalysisValues, OverTrainingLine,
                                                PresentationError, RecordedSession, Selection, ValueOverTraining)
 from naavik.presentation.reading import RecordedScalars, SavedData, read_data_file, recorded_scalars
-from naavik.presentation.series import Series
+from naavik.presentation.series import Series, gathered
 from naavik.quantities import QuantityDeclaration
 
 #: The values an analysis has of a quantity, by the quantity's role; the first is the one given unasked.
@@ -293,8 +293,8 @@ class _Gathered:
     sessions as for one."""
 
     def __init__(self) -> None:
-        #: Many values of one placement and entry (a series): (placement, entry, its columns).
-        self._runs: list[tuple[int, int, dict]] = []
+        #: Many values of one placement and entry (a series): (placement, entry, the series, what weighs it).
+        self._runs: list[tuple[int, int, Series, Series | None]] = []
         #: Values of one placement at many entries (a tensor's file): (placement, entries, columns).
         self._values: list[tuple[int, np.ndarray, dict]] = []
         #: Summaries recorded as such (a summary's file): (placement, entries, their parts).
@@ -303,8 +303,8 @@ class _Gathered:
     def __bool__(self) -> bool:
         return bool(self._runs or self._values or self._summaries)
 
-    def run(self, placement: int, entry: int, columns: dict) -> None:
-        self._runs.append((placement, entry, columns))
+    def run(self, placement: int, entry: int, series: Series, weights: Series | None) -> None:
+        self._runs.append((placement, entry, series, weights))
 
     def values(self, placement: int, entries: np.ndarray, columns: dict) -> None:
         self._values.append((placement, entries, columns))
@@ -315,12 +315,13 @@ class _Gathered:
     def field(self) -> fields.Field:
         made = []
         if self._runs or self._values:
-            lengths = np.array([len(columns["value"]) for _, _, columns in self._runs], np.int64)
-            placement = [np.repeat(np.array([placement for placement, _, _ in self._runs], np.int64), lengths)]
-            entry = [np.repeat(np.array([entry for _, entry, _ in self._runs], np.int64), lengths)]
+            lengths, of_runs = gathered([series for _, _, series, _ in self._runs],
+                                        [weights for _, _, _, weights in self._runs])
+            placement = [np.repeat(np.array([placement for placement, _, _, _ in self._runs], np.int64), lengths)]
+            entry = [np.repeat(np.array([entry for _, entry, _, _ in self._runs], np.int64), lengths)]
             placement += [np.full(len(entries), placement_of, np.int64) for placement_of, entries, _ in self._values]
             entry += [entries for _, entries, _ in self._values]
-            columns = [columns for _, _, columns in self._runs] + [columns for _, _, columns in self._values]
+            columns = [of_runs] + [columns for _, _, columns in self._values]
             made.append(fields.Field(
                 {"placement": np.concatenate(placement), "entry": np.concatenate(entry)},
                 fields.summaries_of_values(**{name: np.concatenate([each[name] for each in columns])
@@ -339,7 +340,7 @@ class _Gathered:
 
 
 def _reduced(found: Sequence[linking.Placed], quantity: str) -> tuple[_Analysed, list[str]]:
-    gathered, labels = _Gathered(), {}
+    gatherer, labels = _Gathered(), {}
     without, written, unread = [], set(), []
     axes: dict[str | None, str] = {}
     roles: dict[str, str] = {}
@@ -356,16 +357,16 @@ def _reduced(found: Sequence[linking.Placed], quantity: str) -> tuple[_Analysed,
                 written.update(scalars.series, scalars.saved)
                 unread.extend(f"{session.session_id}: {problem}" for problem in scalars.problems)
                 got = _entries(session, quantity, scalars, lambda labels_of: np.array(
-                    [entry_of(label) for label in labels_of], np.int64), placement, gathered)
+                    [entry_of(label) for label in labels_of], np.int64), placement, gatherer)
                 if got is not None:
                     wrote = True
                     axes.setdefault(got[0], session.session_id)
                     roles.setdefault(got[1], session.session_id)
             if not wrote:
                 without.append(each.shown.session.session_id)
-        if not gathered:
+        if not gatherer:
             raise PresentationError(f"no analysis writes {quantity!r}; they write: {', '.join(sorted(written)) or '(none)'}")
-        reduced = gathered.field()
+        reduced = gatherer.field()
     for what, seen in (("axis", axes), ("role", roles)):
         if len(seen) > 1:
             said = "; ".join(f"{value!r} in {session_id}" for value, session_id in seen.items())
@@ -376,7 +377,7 @@ def _reduced(found: Sequence[linking.Placed], quantity: str) -> tuple[_Analysed,
 
 
 def _entries(session: RecordedSession, quantity: str, scalars: RecordedScalars, entries_of, placement: int,
-             gathered: _Gathered):
+             gatherer: _Gathered):
     """Gathers what the session recorded of the quantity, at `placement`:
     (the axis of its entries, its role), or None when it recorded none of it.
     `entries_of(labels)`: the entry of each label."""
@@ -389,32 +390,31 @@ def _entries(session: RecordedSession, quantity: str, scalars: RecordedScalars, 
         if any(name.startswith(prefix) for name in scalars.saved):
             raise PresentationError(f"{quantity} is a family of tensors: each is presented by its own name ({prefix}<key>)")
         members = sorted(tag for tag in scalars.series if tag.startswith(prefix) and "/" not in tag[len(prefix):])
-        made = [(tag[len(prefix):], scalars.series[tag].stamped(weights)) for tag in members]
-        made = [(label, columns) for label, columns in made if len(columns["value"])]
+        made = [(tag[len(prefix):], scalars.series[tag]) for tag in members if len(scalars.series[tag])]
         if not made:
             return None
-        for entry, (_, columns) in zip(entries_of([label for label, _ in made]), made):
-            gathered.run(placement, int(entry), columns)
+        for entry, (_, series) in zip(entries_of([label for label, _ in made]), made):
+            gatherer.run(placement, int(entry), series, weights)
         return declared.family, role
     if quantity in scalars.series:
-        columns = scalars.series[quantity].stamped(weights)
-        if not len(columns["value"]):
+        series = scalars.series[quantity]
+        if not len(series):
             return None
-        gathered.run(placement, int(entries_of([None])[0]), columns)
+        gatherer.run(placement, int(entries_of([None])[0]), series, weights)
         return None, role
     if quantity in scalars.saved:
         return _tensor_entries(session, quantity, scalars.saved[quantity], declared, weights, role, entries_of,
-                               placement, gathered)
+                               placement, gatherer)
     return None
 
 
 def _tensor_entries(session: RecordedSession, quantity: str, saved: SavedData, declared: QuantityDeclaration,
-                    weights: Series | None, role: str, entries_of, placement: int, gathered: _Gathered):
+                    weights: Series | None, role: str, entries_of, placement: int, gatherer: _Gathered):
     """A recorded tensor's entries over the session's samples: its declared
     sample axis and its iterations together are the samples, every other
     index an entry."""
     if saved.kind == "summary":
-        return _summary_entries(session, quantity, saved, declared, role, entries_of, placement, gathered)
+        return _summary_entries(session, quantity, saved, declared, role, entries_of, placement, gatherer)
     if saved.kind != "tensor":
         raise PresentationError(f"{quantity} is a {saved.kind}: a scalar, a family of scalars or a tensor is placed at "
                                 "a checkpoint")
@@ -441,7 +441,7 @@ def _tensor_entries(session: RecordedSession, quantity: str, saved: SavedData, d
     for iteration, values in read:
         samples, size = values.shape[0], values.size
         weight = np.ones(size) if weights is None else np.full(size, _weight_at(weights, iteration))
-        gathered.values(placement, np.tile(entries, samples), {
+        gatherer.values(placement, np.tile(entries, samples), {
             "iteration": np.full(size, iteration, np.int64), "attempt": np.ones(size, np.int64),
             "position": np.zeros(size, np.int64), "value": values.reshape(-1), "wall_time": np.full(size, math.nan),
             "weight": weight})
@@ -449,7 +449,7 @@ def _tensor_entries(session: RecordedSession, quantity: str, saved: SavedData, d
 
 
 def _summary_entries(session: RecordedSession, quantity: str, saved: SavedData, declared: QuantityDeclaration,
-                     role: str, entries_of, placement: int, gathered: _Gathered):
+                     role: str, entries_of, placement: int, gatherer: _Gathered):
     """A quantity recorded as its summary (reduced over its samples where it
     was computed): each iteration's file holds a summary per entry, and the
     session's summary is their merge, entry by entry."""
@@ -467,7 +467,7 @@ def _summary_entries(session: RecordedSession, quantity: str, saved: SavedData, 
     axis, labels = _labelled(declared, shape)
     entries = entries_of(labels)
     for parts in read:
-        gathered.summaries(placement, entries, parts)
+        gatherer.summaries(placement, entries, parts)
     return axis, role
 
 

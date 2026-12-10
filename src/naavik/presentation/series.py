@@ -17,6 +17,7 @@ whole buckets would show values from outside it.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -192,16 +193,8 @@ class Series:
         each without. The columns of many series, joined, are one field's values (`field_of_values`)."""
         low = 0 if last_points is None else max(0, self._size - last_points)
         columns = {name: self._column(name)[low:] for name, _ in _COLUMNS}
-        iteration = columns["iteration"]
-        if weights is None:
-            columns["weight"] = np.ones(len(iteration), np.float64)
-            return columns
-        at = np.searchsorted(weights.iterations, iteration)
-        held = at < len(weights)
-        held[held] = weights.iterations[at[held]] == iteration[held]
-        weight = np.full(len(iteration), math.nan)        # nothing held there: a missing weight
-        weight[held] = weights.values[at[held]]
-        columns["weight"] = weight
+        columns["weight"] = (np.ones(len(columns["iteration"]), np.float64) if weights is None
+                             else _weights_at(weights, columns["iteration"]))
         return columns
 
     def _level(self, width: int) -> _Level:
@@ -235,4 +228,37 @@ class Series:
                                                reference=0.0 if self._reference is None else self._reference)
 
 
-__all__ = ["Series", "bucket_start"]
+def gathered(series: Sequence[Series], weights: Sequence[Series | None]) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+    """Every value of every one of `series`, laid end to end, as `stamped`
+    gives each (`weights[n]`: what series n's values weigh, None for 1 each):
+    (how many values each has, the columns). One join per column, however
+    many series there are."""
+    lengths = np.array([len(each) for each in series], np.int64)
+    columns = {name: np.concatenate([np.empty(0, dtype)] + [each._column(name) for each in series])
+               for name, dtype in _COLUMNS}
+    weight = np.ones(len(columns["iteration"]), np.float64)
+    # Consecutive series weighed by the same series (a session's family) are looked up together.
+    start, low, by = 0, 0, None
+    for length, of_series in zip(lengths.tolist(), weights):
+        if of_series is not by:
+            if by is not None:
+                weight[low:start] = _weights_at(by, columns["iteration"][low:start])
+            low, by = start, of_series
+        start += length
+    if by is not None:
+        weight[low:start] = _weights_at(by, columns["iteration"][low:start])
+    columns["weight"] = weight
+    return lengths, columns
+
+
+def _weights_at(weights: Series, iteration: np.ndarray) -> np.ndarray:
+    """What `weights` holds at each of `iteration`; NaN (a missing weight) where it holds nothing."""
+    at = np.searchsorted(weights.iterations, iteration)
+    held = at < len(weights)
+    held[held] = weights.iterations[at[held]] == iteration[held]
+    weight = np.full(len(iteration), math.nan)
+    weight[held] = weights.values[at[held]]
+    return weight
+
+
+__all__ = ["Series", "bucket_start", "gathered"]

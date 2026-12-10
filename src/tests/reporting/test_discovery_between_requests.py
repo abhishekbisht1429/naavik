@@ -59,3 +59,20 @@ def test_metrics_recorded_and_an_extension_added_between_discoveries_are_found(t
     (directory / "config_extension_1.yaml").write_text("optimizer:\n  lr: 0.2\n", encoding="utf-8")
     record, = discover_sessions(str(tmp_path)).sessions
     assert [point.value for point in record.scalars["acc"]] == [0.5, 0.75] and record.extensions == 1
+
+
+def test_a_caller_that_reads_the_stores_itself_is_given_sessions_without_their_metrics(tmp_path):
+    from naavik import events
+    from naavik.components.builtin.observability import SessionMetrics
+    from naavik.session.session_events import SESSION_EVENTS_FILE
+
+    directory = session(tmp_path, "a", 0.1)
+    with events.EventWriter(events.FileStore(directory / SESSION_EVENTS_FILE)) as writer:
+        writer.emit(SessionMetrics(iteration=1, values={"acc": 0.5}))
+    without, = discover_sessions(str(tmp_path), metrics_from_events=False).sessions
+    assert without.scalars == {} and without.config == {"optimizer": {"lr": 0.1}}
+    assert not any("event files" in problem for problem in without.problems)
+    # Asked both ways, each is given as asked.
+    with_them, = discover_sessions(str(tmp_path)).sessions
+    assert [point.value for point in with_them.scalars["acc"]] == [0.5]
+    assert discover_sessions(str(tmp_path), metrics_from_events=False).sessions[0].scalars == {}

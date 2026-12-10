@@ -41,7 +41,9 @@ def _summary(selection: Selection):
     try:
         sources = mission_sources(selection.launches, fetched=selection.fetched)
         roots = session_roots(runs=selection.runs) + [source.path for source in sources] + list(selection.directories)
-        discovery = discover_sessions(*roots, include=selection.include, exclude=selection.exclude)
+        # The sessions' own event stores are read by this package (`reading`): not by discovery as well.
+        discovery = discover_sessions(*roots, include=selection.include, exclude=selection.exclude,
+                                      metrics_from_events=False)
         summary = summarize_sessions(
             discovery, None, group_by_seed=selection.seed_groups,
             seed_keys=DEFAULT_SEED_KEYS if selection.seed_keys is None else selection.seed_keys,
