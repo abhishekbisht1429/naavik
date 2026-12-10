@@ -11,8 +11,14 @@ export interface Renderers {
   load2D: () => Promise<Renderer2D>;
 }
 
+/** Every adapter, by the library it wraps: the first of each is the one figures draw with; the
+ * conformance suite runs on all of them. */
+export const ADAPTERS_2D: Record<string, () => Promise<Renderer2D>> = {
+  echarts: () => import("./echarts2d").then((loaded) => loaded.echarts2d),
+};
+
 export const DEFAULT_RENDERERS: Renderers = {
-  load2D: () => import("./echarts2d").then((loaded) => loaded.echarts2d),
+  load2D: Object.values(ADAPTERS_2D)[0]!,
 };
 
 export const RenderersContext = createContext<Renderers>(DEFAULT_RENDERERS);

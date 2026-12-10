@@ -363,3 +363,14 @@ def test_a_components_lists_are_filled_in_as_fields_on_the_canvas_and_for_a_new_
     assert "LinearLR" in (bridge_repository / "optim.yaml").read_text()
     shared = (bridge_repository / "shared-components" / "optimizer.yaml").read_text()
     assert "AdamW" in shared and "LinearLR" in shared
+
+
+def test_every_figure_renderer_keeps_the_renderer_contract_in_a_browser(tmp_path):
+    """Each drawing library's adapter (`bridge-ui/src/ui/figures/renderers/`) passes the one conformance
+    suite, so any of them can draw every figure: the page it is checked on is built for this test only."""
+    built = subprocess.run(["npx", "vite", "build", "-c", "vite.lab.config.ts", "--outDir", str(tmp_path / "lab"),
+                            "--logLevel", "error"], cwd=UI, capture_output=True, text=True, timeout=300)
+    assert built.returncode == 0, built.stdout[-3000:] + built.stderr[-3000:]
+    flows = subprocess.run(["npx", "playwright", "test", "e2e/figures-conformance.spec.ts"], cwd=UI, capture_output=True,
+                           text=True, timeout=600, env={**os.environ, "LAB_DIR": str(tmp_path / "lab")})
+    assert flows.returncode == 0, flows.stdout[-6000:] + flows.stderr[-3000:]

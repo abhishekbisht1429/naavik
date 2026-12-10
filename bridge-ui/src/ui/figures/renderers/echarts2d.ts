@@ -126,6 +126,7 @@ function mount(element: HTMLElement): Drawing2D {
   const viewListeners = new Set<(shown: Shown2D, byReader: boolean) => void>();
   const pointerListeners = new Set<(at: PointerAt | null) => void>();
   let commanding = false;
+  let range: Shown2D | null = null;
   const command = (act: () => void) => {
     commanding = true;
     try { act(); } finally { commanding = false; }
@@ -134,6 +135,7 @@ function mount(element: HTMLElement): Drawing2D {
   chart.on("datazoom", () => {
     const along = zoomsOf(chart).find((each) => each.id === "x");
     if (along?.startValue === undefined || along.endValue === undefined) return;
+    range = (along.start ?? 0) <= 0 && (along.end ?? 100) >= 100 ? null : { first: along.startValue, last: along.endValue };
     for (const listener of viewListeners) listener({ first: along.startValue, last: along.endValue }, !commanding);
   });
   const zr = chart.getZr();
@@ -174,6 +176,7 @@ function mount(element: HTMLElement): Drawing2D {
         chart.dispatchAction({ type: "dataZoom", dataZoomId: "x", startValue: first, endValue: last });
       }),
     },
+    shown: () => range,
     onViewChange: (listener) => { viewListeners.add(listener); return () => viewListeners.delete(listener); },
     onPointer: (listener) => { pointerListeners.add(listener); return () => pointerListeners.delete(listener); },
     resize: () => chart.resize(),

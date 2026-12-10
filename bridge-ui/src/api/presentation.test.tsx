@@ -85,3 +85,10 @@ test("an experiment's curves are asked for together, each with its own cursor", 
   await waitFor(() => expect(result.current.data?.map((each) => each?.cursor)).toEqual(["loss-loss-first", "acc-acc-first"]));
   expect(urls[1]!.searchParams.getAll("cursor")).toEqual(["loss-first", "acc-first"]);
 });
+
+test("each update the core serves, applied to the curves shown, gives what asking anew gives", async () => {
+  // Written by the core (src/tests/presentation/test_curves_update_fixtures.py) from what the bridge serves.
+  const cases = (await import("./fixtures/curves-updates.json")).default as { name: string; shown: Curves; update: CurvesUpdate; anew: Curves }[];
+  expect(cases.map((each) => each.name)).toHaveLength(4);
+  for (const each of cases) expect([each.name, applyCurvesUpdate(each.shown, each.update)]).toEqual([each.name, each.anew]);
+});

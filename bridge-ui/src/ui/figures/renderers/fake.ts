@@ -28,9 +28,13 @@ export function fakeRenderers(available = true): { renderers: Renderers; drawing
     mount: (): Drawing2D => {
       const viewListeners = new Set<(shown: Shown2D, byReader: boolean) => void>();
       const pointerListeners = new Set<(at: PointerAt | null) => void>();
+      let range: Shown2D | null = null;
       const fake: FakeDrawing = {
         scenes: [], commands: [], disposed: false,
-        move: (shown, byReader = true) => { for (const listener of viewListeners) listener(shown, byReader); },
+        move: (shown, byReader = true) => {
+          range = shown;
+          for (const listener of viewListeners) listener(shown, byReader);
+        },
         point: (at) => { for (const listener of pointerListeners) listener(at); },
       };
       drawings.push(fake);
@@ -38,10 +42,11 @@ export function fakeRenderers(available = true): { renderers: Renderers; drawing
         draw: (scene) => { fake.scenes.push(scene); },
         view: {
           zoomBy: (factor) => { fake.commands.push(`zoomBy ${factor}`); },
-          reset: () => { fake.commands.push("reset"); },
+          reset: () => { fake.commands.push("reset"); range = null; },
           selectToZoom: (active) => { fake.commands.push(`selectToZoom ${active}`); },
-          show: (first, last) => { fake.commands.push(`show ${first} ${last}`); },
+          show: (first, last) => { fake.commands.push(`show ${first} ${last}`); range = { first, last }; },
         },
+        shown: () => range,
         onViewChange: (listener) => { viewListeners.add(listener); return () => { viewListeners.delete(listener); }; },
         onPointer: (listener) => { pointerListeners.add(listener); return () => { pointerListeners.delete(listener); }; },
         resize: () => {},

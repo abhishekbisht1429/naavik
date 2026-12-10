@@ -46,6 +46,8 @@ export interface Drawing<V extends View, Shown> {
   /** Draws `scene` in place of the one drawn; the reader's zoom and pan stay. */
   draw: (scene: Scene) => void;
   view: V;
+  /** What is shown now: null while it is everything (nothing zoomed into). */
+  shown: () => Shown | null;
   /** Called whenever what is shown changes: `byReader` true when the reader did it, false for a view command. */
   onViewChange: (listener: (shown: Shown, byReader: boolean) => void) => () => void;
   /** Called as the pointer moves over the drawing, and with null when it leaves. */
