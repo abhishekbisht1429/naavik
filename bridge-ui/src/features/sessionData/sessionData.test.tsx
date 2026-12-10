@@ -54,11 +54,11 @@ function value(more: Partial<Model<"RecordedValueView">>): Model<"RecordedValueV
   return {
     quantity: "attention", kind: "tensor", iteration: 2, iterations: [1, 2], shape: [2, 3], dtype: "float32", columns: null,
     view: "heatmap", views: ["line", "heatmap", "image", "histogram", "table"], at: [], lines: [], cells: null, histogram: null,
-    image: null, table: null, notes: [], ...more,
+    image: null, table: null, scatter: null, notes: [], ...more,
   };
 }
 
-const CELLS = { rows: 2, columns: 3, values: [0, 1, 2, 3, 4, 5], low: 0, high: 5 };
+const CELLS = { rows: 2, columns: 3, values: [0, 1, 2, 3, 4, 5], low: 0, high: 5, row_axis: "row", column_axis: "column", row_labels: null, column_labels: null };
 
 /** The experiment page with `recorded` events, `files` answered by `file`
  * and a recorded value by `presented` (from what was asked of it). */
@@ -92,9 +92,15 @@ function show(recorded: unknown[], file: (path: string) => Response | undefined,
 
 const npy = (name: Parameters<typeof npyBytes>[0]) => new Response(npyBytes(name), { headers: { "content-type": "application/octet-stream" } });
 
+/** The options of the select `label`, opened (its own dropdown: others may offer the same names). */
+async function opened(label: string) {
+  const select = screen.getByRole("combobox", { name: label });
+  fireEvent.click(select);
+  return waitFor(() => document.getElementById(select.getAttribute("aria-controls") ?? "")!);
+}
+
 async function choose(label: string, option: string) {
-  fireEvent.click(screen.getByRole("combobox", { name: label }));
-  fireEvent.click(await screen.findByRole("option", { name: option, hidden: true }));
+  fireEvent.click(within(await opened(label)).getByRole("option", { name: option, hidden: true }));
 }
 
 test("recorded data opens at its newest iteration, drawn as suggested, and is drawn again as chosen", async () => {
@@ -212,7 +218,7 @@ function compare(recorded: Record<string, unknown[]>, compared: (asked: URLSearc
   );
 }
 
-const NOTHING = { a: null, b: null, difference: null, summary: null, table: null, notes: [] };
+const NOTHING = { a: null, b: null, difference: null, summary: null, table: null, scatter: null, notes: [] };
 
 test("two experiments' recorded data are compared at an iteration both recorded, with what only one recorded said", async () => {
   const asked: URLSearchParams[] = [];
@@ -254,4 +260,44 @@ test("two tables are compared matched row by row, and tensors of other shapes ar
   await choose("Recorded value", "attention");
   expect(await screen.findByText("Their shapes differ: no difference is drawn.")).toBeTruthy();
   expect(screen.queryByRole("figure", { name: /A − B/ })).toBeNull();
+});
+
+test("a scatter's points are coloured by a value recorded with one per point, a table's by a column, its coordinates chosen", async () => {
+  const asked: URLSearchParams[] = [];
+  show([saved(1, "latent", 1, { shape: [4, 2] }), saved(2, "classes", 1, { shape: [4] }), saved(3, "other", 1, { shape: [3] }),
+    saved(4, "points", 1, { kind: "table", columns: ["loss", "acc", "depth"], shape: [4, 3] })], () => undefined, (query) => {
+    asked.push(query);
+    const columns = query.getAll("column");
+    const scatter = { x_axis: columns[0] ?? "x", y_axis: columns[1] ?? "y", z_axis: columns[2] ?? null, x: [1, 2, 3, 4], y: [1, 2, 3, 4],
+      z: columns[2] ? [1, 2, 3, 4] : null, colour_by: query.get("colour_by"), labels: null, label_order: [], shades: null, recorded: 4 };
+    return query.get("quantity") === "points"
+      ? json(value({ quantity: "points", kind: "table", iteration: 1, iterations: [1], shape: [4, 3], dtype: null, columns: ["loss", "acc", "depth"],
+        view: "scatter", views: ["line", "histogram", "scatter", "table"], scatter: { ...scatter, x_axis: columns[0] ?? "loss", y_axis: columns[1] ?? "acc" } }))
+      : json(value({ quantity: "latent", iteration: 1, iterations: [1], shape: [4, 2], view: "scatter", views: ["line", "heatmap", "histogram", "scatter", "table"], scatter }));
+  });
+  fireEvent.click(await screen.findByRole("tab", { name: "Data (4)" }));
+  expect(await screen.findByRole("figure", { name: "latent as a scatter" })).toBeTruthy();
+  const offered = await opened("Colour by");
+  expect(within(offered).getAllByRole("option", { hidden: true }).map((option) => option.textContent)).toEqual(["classes"]);  // one value per point
+  fireEvent.click(within(offered).getByRole("option", { name: "classes", hidden: true }));
+  await waitFor(() => expect(asked.at(-1)?.get("colour_by")).toBe("classes"));
+  expect(screen.queryByRole("combobox", { name: "x" })).toBeNull();
+  await choose("Recorded value", "points");
+  expect(await screen.findByRole("figure", { name: "points as a scatter" })).toBeTruthy();
+  await choose("z (drawn in 3-D)", "depth");
+  await waitFor(() => expect(asked.at(-1)?.getAll("column")).toEqual(["loss", "acc", "depth"]));
+  await choose("Colour by", "loss");
+  await waitFor(() => expect([asked.at(-1)?.get("colour_by"), asked.at(-1)?.getAll("column")]).toEqual(["loss", ["loss", "acc", "depth"]]));
+});
+
+test("two experiments' points are drawn in one figure, A's and B's apart, and not subtracted", async () => {
+  const points = (x: number[]) => ({ x_axis: "x", y_axis: "y", z_axis: null, x, y: x, z: null, colour_by: null, labels: null, label_order: [],
+    shades: null, recorded: x.length });
+  compare({ [NAME]: [saved(1, "latent", 1, { shape: [2, 2] })], [OTHER]: [saved(1, "latent", 1, { shape: [3, 2] })] }, () =>
+    json({ ...NOTHING, quantity: "latent", iteration: 1, iterations: [1], a: value({ shape: [2, 2], view: "scatter", scatter: points([1, 2]) }),
+      b: value({ shape: [3, 2], view: "scatter", scatter: points([3, 4, 5]) }) }));
+  const figure = await screen.findByRole("figure", { name: "A and B" });
+  expect(within(figure).getByRole("button", { name: "Join in order" })).toBeTruthy();
+  expect(screen.queryByText("Their shapes differ: no difference is drawn.")).toBeNull();
+  expect(screen.queryByRole("figure", { name: /A as a/ })).toBeNull();
 });

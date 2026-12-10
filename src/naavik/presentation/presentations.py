@@ -99,9 +99,11 @@ class Budget:
     cells: int = 250_000
     #: The most rows of a table.
     rows: int = 1000
+    #: The most points of a scatter (more are thinned evenly).
+    scatter_points: int = 20_000
 
     def __post_init__(self) -> None:
-        for name, least in (("points", 4), ("cells", 1), ("rows", 1)):
+        for name, least in (("points", 4), ("cells", 1), ("rows", 1), ("scatter_points", 1)):
             given = getattr(self, name)
             if isinstance(given, bool) or not isinstance(given, int) or given < least:
                 raise PresentationError(f"a budget's {name} is an integer of at least {least}; got {given!r}")
@@ -433,7 +435,7 @@ class ValueOverTraining:
 
 
 #: What a recorded tensor or table can be drawn as, in the order offered.
-VIEWS = ("line", "heatmap", "image", "histogram", "table")
+VIEWS = ("line", "heatmap", "image", "histogram", "scatter", "table")
 
 
 @dataclass(frozen=True)
@@ -455,6 +457,38 @@ class ValueCells:
     values: tuple[float | None, ...]
     low: float
     high: float
+    #: The names of the axes down the rows and across the columns: those the recorder declared
+    #: (`QuantityDeclaration.axes`), else `row` and `column`.
+    row_axis: str = "row"
+    column_axis: str = "column"
+    #: The label of each row and each column where the recorder declared them (None: their index; also
+    #: when the grid is pooled, as a cell is then a block of them).
+    row_labels: tuple[str, ...] | None = None
+    column_labels: tuple[str, ...] | None = None
+
+
+@dataclass(frozen=True)
+class ValueScatter:
+    """Points, each at `x[i]`, `y[i]` (and `z[i]` in 3-D; None: not finite there), and what colours them:
+    a label per point (classes), or a number per point (a scale), or nothing."""
+
+    #: What each coordinate is: a table's columns, or a tensor's last axis's labels (else x, y, z).
+    x_axis: str
+    y_axis: str
+    z_axis: str | None
+    x: tuple[float | None, ...]
+    y: tuple[float | None, ...]
+    #: None: the points are 2-D.
+    z: tuple[float | None, ...] | None
+    #: What the colours say: a table's column, or a quantity recorded at the same iteration (None: no colour).
+    colour_by: str | None = None
+    #: Each point's label, when its colour names a class; `label_order`: the labels, as they first appear.
+    labels: tuple[str, ...] | None = None
+    label_order: tuple[str, ...] = ()
+    #: Each point's number, when its colour is a scale (None: not finite).
+    shades: tuple[float | None, ...] | None = None
+    #: How many points were recorded (more than are shown, when thinned).
+    recorded: int = 0
 
 
 @dataclass(frozen=True)
@@ -492,7 +526,7 @@ class ValueTable:
 class RecordedValue:
     """A tensor or table a session recorded at an iteration, as `view`
     draws it: exactly the part of `lines`, `cells`, `histogram`, `image`,
-    `table` that view needs is given."""
+    `table`, `scatter` that view needs is given."""
 
     quantity: str
     #: "tensor" or "table".
@@ -514,6 +548,7 @@ class RecordedValue:
     histogram: ValueHistogram | None = None
     image: ValueImage | None = None
     table: ValueTable | None = None
+    scatter: ValueScatter | None = None
     notes: tuple[str, ...] = ()
 
     def as_json(self) -> dict[str, Any]:
@@ -530,7 +565,8 @@ class RecordedValue:
                           "views": tuple(raw["views"]), "at": tuple(raw["at"]), "notes": tuple(raw["notes"]),
                           "lines": tuple(made(ValueLine, line) for line in raw["lines"]),
                           "cells": made(ValueCells, raw["cells"]), "histogram": made(ValueHistogram, raw["histogram"]),
-                          "image": made(ValueImage, raw["image"]), "table": made(ValueTable, raw["table"])})
+                          "image": made(ValueImage, raw["image"]), "table": made(ValueTable, raw["table"]),
+                          "scatter": made(ValueScatter, raw.get("scatter"))})
         except (KeyError, TypeError) as error:
             raise ValueError(f"not a recorded value: {error!r}") from None
 

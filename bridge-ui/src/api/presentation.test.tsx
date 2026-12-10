@@ -5,7 +5,7 @@ import { afterEach, expect, test } from "vitest";
 
 import { bridgeClient } from "./client";
 import { BridgeProvider } from "./hooks";
-import { applyCurvesUpdate, type Curves, type CurvesUpdate, type LineBucket, useCurves, useExperimentCurves } from "./presentation";
+import { applyCurvesUpdate, type Curves, type CurvesUpdate, detailRange, type LineBucket, useCurves, useExperimentCurves } from "./presentation";
 import { fakeBridge, json } from "./testing";
 
 afterEach(cleanup);
@@ -84,4 +84,23 @@ test("an experiment's curves are asked for together, each with its own cursor", 
   await result.current.refetch();
   await waitFor(() => expect(result.current.data?.map((each) => each?.cursor)).toEqual(["loss-loss-first", "acc-acc-first"]));
   expect(urls[1]!.searchParams.getAll("cursor")).toEqual(["loss-first", "acc-first"]);
+});
+
+test("each update the core serves, applied to the curves shown, gives what asking anew gives", async () => {
+  // Written by the core (src/tests/presentation/test_curves_update_fixtures.py) from what the bridge serves.
+  const cases = (await import("./fixtures/curves-updates.json")).default as { name: string; shown: Curves; update: CurvesUpdate; anew: Curves }[];
+  expect(cases.map((each) => each.name)).toHaveLength(4);
+  for (const each of cases) expect([each.name, applyCurvesUpdate(each.shown, each.update)]).toEqual([each.name, each.anew]);
+});
+
+test("the detail asked of a range shown is snapped, so small moves and following ask the same", () => {
+  const reduced = { bucket_width: 64 } as Curves;
+  expect(detailRange(null, reduced)).toBeNull();                                            // everything: the overview is it
+  expect(detailRange({ first: 10, last: 20, following: false }, { bucket_width: 1 } as Curves)).toBeNull();   // every value drawn already
+  expect(detailRange({ first: 10, last: 20, following: false }, null)).toBeNull();
+  // A range 1,000 wide snaps to quarters of 128 (the power of two below 250).
+  expect(detailRange({ first: 40_010, last: 41_010, following: false }, reduced)).toEqual({ first_iteration: 39_936, last_iteration: 41_088 });
+  expect(detailRange({ first: 40_050, last: 41_050, following: false }, reduced)).toEqual({ first_iteration: 39_936, last_iteration: 41_088 });
+  expect(detailRange({ first: 40_010, last: 41_010, following: true }, reduced)).toEqual({ first_iteration: 39_936 });   // to the latest
+  expect(detailRange({ first: 0.4, last: 2, following: false }, reduced)).toEqual({ first_iteration: 1, last_iteration: 2 });
 });

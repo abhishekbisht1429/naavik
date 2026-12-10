@@ -1,11 +1,16 @@
 import { MantineProvider } from "@mantine/core";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 
 import type { Across, Curves, LineBucket, RecordedValue, ValueLine } from "../../api/presentation";
 import { inOrder, linePoints, withDetail } from "./data";
-import { AcrossFigure, CurvesFigure, ValueFigure } from "./index";
-import { acrossOption, cellsOption, curveSlots, curvesOption, drawnAsPoints, histogramOption, linesOption } from "./options";
+import { AcrossFigure, CurvesFigure, ScatterFigure, type ShownRange, SharedRange, ValueFigure } from "./index";
+import { FIGURE_PREFERENCES_KEY, preferencesOf } from "./preferences";
+import { readOutAt, readOutOfPart } from "./readout";
+import { fakeRenderers } from "./renderers/fake";
+import { RenderersContext } from "./renderers/registry";
+import type { Scene, SceneBand, SceneDots, SceneLine } from "./scene";
+import { acrossScene, curveSlots, curvesScene, drawnAsPoints, gridScene, histogramScene, linesScene, MOST_CLASSES, scatterScene } from "./scenes";
 import { figureTheme, seriesColor, withAlpha } from "./theme";
 
 afterEach(cleanup);
@@ -35,9 +40,8 @@ const CURVES: Curves = {
   ],
 };
 
-interface Series { id: string; name: string; data: unknown[]; lineStyle?: { width?: number; color?: string; opacity?: number }; showSymbol?: boolean; stack?: string; areaStyle?: { color: string } }
-const seriesOf = (option: unknown) => (option as { series: Series[] }).series;
 const look = { theme: figureTheme("light") };
+const byId = (scene: Scene) => Object.fromEntries(scene.parts.map((part) => [part.id, part]));
 
 test("a line is drawn with each bucket's first, lowest, highest and last value, in iteration order", () => {
   const reduced = bucket(1, {
@@ -65,24 +69,23 @@ test("a seed group with a band is one colour: its mean, its bands, its members t
   const slots = curveSlots(CURVES);
   expect([...slots.ofGroup]).toEqual([["G1", 0]]);                                       // G2 has no band: its session is its own
   expect([...slots.ofSession]).toEqual([["a/s1", 0], ["a/s2", 0], ["b/s1", 1], ["alone", 2]]);
-  const series = seriesOf(curvesOption(CURVES, look));
-  expect(series.map((each) => each.id)).toEqual([
-    "part:G1 lowest to highest:lower", "part:G1 lowest to highest:upper", "part:G1 ± deviation:lower", "part:G1 ± deviation:upper",
-    "band:G1", "line:a/s1", "line:a/s2", "line:b/s1", "line:alone"]);
-  const byId = Object.fromEntries(series.map((each) => [each.id, each]));
-  expect(byId["band:G1"]!.lineStyle).toEqual({ width: 2, color: seriesColor(0, "light") });
-  expect(byId["line:a/s1"]!.lineStyle).toEqual({ width: 1, color: withAlpha(seriesColor(0, "light"), 0.5) });
-  expect(byId["line:b/s1"]!.lineStyle).toEqual({ width: 2, color: seriesColor(1, "light") });
-  // A band is its lower edge and, stacked on it, the distance to its upper one.
-  expect(byId["part:G1 ± deviation:lower"]!.data).toEqual([[1, 3], [2, 3]]);
-  expect(byId["part:G1 ± deviation:upper"]!.data).toEqual([[1, 2], [2, 0]]);
-  expect(byId["part:G1 lowest to highest:upper"]!.areaStyle).toEqual({ color: withAlpha(seriesColor(0, "light"), 0.08) });
-  const option = curvesOption(CURVES, look) as { legend: { data: string[] }; yAxis: { type: string }; dataZoom: { id: string }[] };
-  expect(option.legend.data).toEqual(["G1 mean", "a/s1", "a/s2", "b/s1", "alone"]);
-  expect(option.dataZoom.map((each) => each.id)).toEqual(["x", "y"]);
-  const reduced = curvesOption({ ...CURVES, bucket_width: 8 }, { ...look, logY: true }) as typeof option;
-  expect(reduced.dataZoom.map((each) => each.id)).toEqual(["x", "y", "overview"]);       // a long curve has its overview
-  expect(reduced.yAxis.type).toBe("log");
+  const scene = curvesScene(CURVES, look);
+  expect(scene.parts.map((each) => each.id)).toEqual([
+    "band:G1:range", "band:G1:deviation", "band:G1", "line:a/s1", "line:a/s2", "line:b/s1", "line:alone"]);
+  const parts = byId(scene);
+  const [mean, member, other] = [parts["band:G1"], parts["line:a/s1"], parts["line:b/s1"]] as SceneLine[];
+  expect([mean!.colour, mean!.width]).toEqual([seriesColor(0, "light"), 2]);
+  expect([member!.colour, member!.width]).toEqual([withAlpha(seriesColor(0, "light"), 0.5), 1]);
+  expect([other!.colour, other!.width]).toEqual([seriesColor(1, "light"), 2]);
+  const deviation = parts["band:G1:deviation"] as SceneBand;
+  expect([deviation.x, deviation.lower, deviation.upper]).toEqual([[1, 2], [3, 3], [5, 3]]);
+  expect((parts["band:G1:range"] as SceneBand).opacity).toBe(0.08);
+  // A group's bands are shown and hidden with its mean.
+  expect(new Set(scene.parts.filter((part) => part.legend === "band:G1").map((part) => part.id))).toEqual(new Set(["band:G1:range", "band:G1:deviation", "band:G1"]));
+  expect(scene.legend.map((entry) => entry.name)).toEqual(["G1 mean", "a/s1", "a/s2", "b/s1", "alone"]);
+  expect([scene.overview, scene.axes.y.scale, scene.readOut, scene.zoom]).toEqual([false, "linear", "along x", "x"]);
+  const reduced = curvesScene({ ...CURVES, bucket_width: 8 }, { ...look, logY: true });
+  expect([reduced.overview, reduced.axes.y.scale]).toEqual([true, "log"]);              // a long curve has its overview
 });
 
 test("a ninth series is gray, in every theme, and a theme's scales run from its surface", () => {
@@ -105,11 +108,12 @@ const ACROSS: Across = {
 };
 
 test("across: a marked line per combination of settings, a band where seeds merge", () => {
-  const series = seriesOf(acrossOption(ACROSS, look));
-  expect(series.map((each) => each.id)).toEqual(["part:momentum=0 ± deviation:lower", "part:momentum=0 ± deviation:upper", "line:momentum=0", "line:momentum=0.9"]);
-  expect(series[2]!.data).toEqual([[0.1, 0.6], [0.5, 0.8]]);
-  expect(series[2]!.showSymbol).toBe(true);
-  expect(series[0]!.data).toEqual([[0.1, 0.5], [0.5, 0.6000000000000001]]);
+  const scene = acrossScene(ACROSS, look);
+  expect(scene.parts.map((each) => each.id)).toEqual(["line:momentum=0:deviation", "line:momentum=0", "line:momentum=0.9"]);
+  const line = scene.parts[1] as SceneLine;
+  expect([line.points, line.marked]).toEqual([[[0.1, 0.6], [0.5, 0.8]], true]);
+  expect((scene.parts[0] as SceneBand).lower).toEqual([0.5, 0.6000000000000001]);
+  expect(scene.axes.x.name).toBe("lr");
 });
 
 test("values against an x that does not only rise are points, not a line", () => {
@@ -117,53 +121,157 @@ test("values against an x that does not only rise are points, not a line", () =>
   const tangled: ValueLine = { name: "b", x: [3, 1, 2], y: [1, 2, 3] };
   expect([inOrder(rising.x), inOrder(tangled.x), inOrder([1, 1])]).toEqual([true, false, false]);
   expect([drawnAsPoints([rising]), drawnAsPoints([rising, tangled])]).toEqual([false, true]);
-  const [line, points] = seriesOf(linesOption([rising, tangled], "index", look));
-  expect(line!.data).toEqual([[0, 1], [1, null], [2, 3]]);
-  expect(line!.lineStyle!.width).toBe(2);
-  expect([points!.lineStyle!.width, points!.showSymbol]).toEqual([0, true]);
+  const [line, points] = linesScene([rising, tangled], "index", look).parts as SceneLine[];
+  expect([line!.points, line!.joined]).toEqual([[[0, 1], [1, null], [2, 3]], true]);
+  expect([points!.joined, points!.marked]).toEqual([false, true]);
+  expect(linesScene([rising], "index", look).legend).toEqual([]);                        // one line needs no legend
 });
 
-test("a grid is coloured by magnitude, a difference by sign either side of zero", () => {
-  const cells = { rows: 2, columns: 2, values: [1, null, 3, 4], low: 1, high: 4 };
-  const option = cellsOption(cells, look) as { series: { data: number[][] }[]; visualMap: { min: number; max: number; inRange: { color: string[] } } };
-  expect(option.series[0]!.data).toEqual([[0, 0, 1], [0, 1, 3], [1, 1, 4]]);                // [column, row, value]; a cell not finite is blank
-  expect([option.visualMap.min, option.visualMap.max]).toEqual([1, 4]);
-  expect(option.visualMap.inRange.color).toEqual(look.theme.sequential);
-  const difference = cellsOption({ ...cells, low: -4 }, look, true) as typeof option;
-  expect(difference.visualMap.inRange.color).toEqual(look.theme.diverging);
+test("a grid is coloured by magnitude, a difference by sign either side of zero; its axes name rows and columns", () => {
+  const cells = { rows: 2, columns: 2, values: [1, null, 3, 4], low: 1, high: 4, row_axis: "row", column_axis: "column", row_labels: null, column_labels: null };
+  const scene = gridScene(cells, look);
+  expect(scene.parts[0]).toMatchObject({ kind: "grid", rows: 2, columns: 2, values: [1, null, 3, 4], colours: look.theme.sequential, gaps: true });
+  expect(scene.colourScale).toEqual({ low: 1, high: 4, colours: look.theme.sequential });
+  expect([scene.axes.x.labels, scene.axes.y.reversed, scene.zoom, scene.readOut]).toEqual([["0", "1"], true, "both", "under"]);
+  expect(gridScene({ ...cells, low: -4 }, look, true).colourScale!.colours).toEqual(look.theme.diverging);
+  const named = gridScene(cells, look, false, { rows: { name: "layer", labels: ["l0", "l1"] }, columns: { name: "head", labels: ["h0", "h1"] } });
+  expect(readOutAt(named, 1, 1)).toEqual({ heading: "layer l1, head h1", rows: [{ colour: null, value: "4", name: "value" }] });
+  expect(readOutAt(named, 1, 0)).toBeNull();                                              // not finite there: nothing to read
+  expect(readOutAt(named, 5, 0)).toBeNull();                                              // off the grid
 });
 
-test("a histogram is a bar per bin, from its lower edge to its upper one", () => {
-  const option = histogramOption({ edges: [0, 0.5, 1], counts: [3, 1], nonfinite: 0 }, look) as { series: { data: number[][] }[]; xAxis: { min: number; max: number } };
-  expect(option.series[0]!.data).toEqual([[0, 0.5, 3], [0.5, 1, 1]]);
-  expect([option.xAxis.min, option.xAxis.max]).toEqual([0, 1]);
+test("a histogram is a bar per bin; the read-out says the bin under the pointer", () => {
+  const scene = histogramScene({ edges: [0, 0.5, 1], counts: [3, 1], nonfinite: 0 }, look);
+  expect(scene.parts[0]).toMatchObject({ kind: "bars", edges: [0, 0.5, 1], counts: [3, 1] });
+  expect([scene.axes.x.min, scene.axes.x.max]).toEqual([0, 1]);
+  expect(readOutAt(scene, 0.7, 0)).toEqual({ heading: "from 0.5 to 1", rows: [{ colour: look.theme.series(0), value: "1", name: "count" }] });
+  expect(readOutAt(scene, 2, 0)).toBeNull();
 });
 
-function shown(ui: React.ReactNode) {
-  return render(<MantineProvider>{ui}</MantineProvider>);
+test("along x, the read-out gives each line's value nearest the pointer", () => {
+  const scene = curvesScene(CURVES, look);
+  const read = readOutAt(scene, 1.8, 0)!;
+  expect(read.heading).toBe("iteration 2");
+  expect(read.rows.map((row) => [row.name, row.value])).toEqual([["G1 mean", "3"], ["a/s1", "2"], ["a/s2", "1"], ["b/s1", "1"], ["alone", "3"]]);
+  expect(readOutAt({ ...scene, parts: [] }, 1, 0)).toBeNull();
+});
+
+function shown(ui: React.ReactNode, renderers = fakeRenderers()) {
+  return { ...render(<MantineProvider><RenderersContext.Provider value={renderers.renderers}>{ui}</RenderersContext.Provider></MantineProvider>), drawings: renderers.drawings };
 }
+
+test("a figure draws its scene with the renderer, and its controls, legend and read-out are its own", async () => {
+  let looked: ShownRange | null = null;
+  const { drawings, unmount } = shown(<CurvesFigure curves={CURVES} label="loss curves" onShown={(range) => { looked = range; }} />);
+  const figure = screen.getByRole("figure", { name: "loss curves" });
+  await within(figure).findByRole("button", { name: "Zoom in" });
+  const drawing = drawings[0]!;
+  expect(drawing.scenes.at(-1)!.parts).toHaveLength(7);
+
+  for (const name of ["Zoom in", "Zoom out", "Drag to select what to zoom to", "Show everything"]) fireEvent.click(within(figure).getByRole("button", { name }));
+  expect(drawing.commands).toEqual(["zoomBy 0.5", "zoomBy 2", "selectToZoom true", "reset"]);
+  fireEvent.click(within(figure).getByRole("button", { name: "Logarithmic y axis" }));
+  expect(drawing.scenes.at(-1)!.axes.y.scale).toBe("log");
+
+  // The legend: pressed while shown; pressing a group's entry hides its mean and both its bands.
+  const legend = within(figure).getByRole("group", { name: "loss curves: legend" });
+  const group = within(legend).getByRole("button", { name: "G1 mean" });
+  expect(group.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(group);
+  expect(group.getAttribute("aria-pressed")).toBe("false");
+  expect(drawing.scenes.at(-1)!.parts.map((part) => part.id)).toEqual(["line:a/s1", "line:a/s2", "line:b/s1", "line:alone"]);
+  fireEvent.click(group);
+  expect(drawing.scenes.at(-1)!.parts).toHaveLength(7);
+
+  // The read-out follows the pointer, and goes with it.
+  act(() => drawing.point({ left: 10, top: 20, x: 3, y: 0 }));
+  expect(within(figure).getByRole("status", { name: "loss curves: read-out" }).textContent).toContain("iteration 3");
+  act(() => drawing.point({ left: 10, top: 20 }));                                         // off the plot
+  expect(within(figure).queryByRole("status")).toBeNull();
+  act(() => drawing.point({ left: 10, top: 20, x: 3, y: 0 }));
+  act(() => drawing.point(null));
+  expect(within(figure).queryByRole("status")).toBeNull();
+
+  act(() => drawing.move({ first: 2, last: 9 }));
+  expect(looked).toEqual({ first: 2, last: 9, following: false });
+  expect(within(figure).queryByRole("group", { name: "loss curves: range" })).toBeNull();   // short and finished: no range row
+  unmount();
+  expect(drawing.disposed).toBe(true);
+});
+
+test("a figure says so where the browser cannot draw, and offers no controls", async () => {
+  shown(<CurvesFigure curves={CURVES} label="loss curves" />, fakeRenderers(false));
+  const curves = screen.getByRole("figure", { name: "loss curves" });
+  expect(await within(curves).findByText("this browser cannot draw figures")).toBeTruthy();
+  expect(within(within(curves).getByRole("list", { name: "loss curves: notes" })).getByText("a note")).toBeTruthy();
+  expect(within(curves).queryByRole("button", { name: "Zoom in" })).toBeNull();
+  cleanup();
+  // The real renderer, in a browser without a canvas (jsdom), says the same.
+  render(<MantineProvider><AcrossFigure across={ACROSS} label="acc across lr" /></MantineProvider>);
+  expect(await within(screen.getByRole("figure", { name: "acc across lr" })).findByText("this browser cannot draw figures")).toBeTruthy();
+});
 
 const VALUE: RecordedValue = {
   quantity: "weights", kind: "tensor", iteration: 3, iterations: [3], shape: [2, 2], dtype: "float32", columns: null,
   view: "heatmap", views: ["line", "heatmap", "histogram", "table"], at: [], lines: [],
-  cells: { rows: 2, columns: 2, values: [1, 2, 3, 4], low: 1, high: 4 }, histogram: null, image: null, table: null, notes: ["pooled"],
+  cells: { rows: 2, columns: 2, values: [1, 2, 3, 4], low: 1, high: 4, row_axis: "row", column_axis: "column", row_labels: null, column_labels: null }, histogram: null, image: null, table: null, scatter: null, notes: ["pooled"],
 };
 
-test("a figure is named, says its notes, and says so where the browser cannot draw", () => {
-  // (jsdom has no canvas: the figures say so instead of drawing, and offer no controls.)
-  shown(<CurvesFigure curves={CURVES} label="loss curves" />);
-  const curves = screen.getByRole("figure", { name: "loss curves" });
-  expect(within(curves).getByText("this browser cannot draw figures")).toBeTruthy();
-  expect(within(within(curves).getByRole("list", { name: "loss curves: notes" })).getByText("a note")).toBeTruthy();
-  expect(within(curves).queryByRole("button", { name: "Zoom in" })).toBeNull();
-  shown(<AcrossFigure across={ACROSS} label="acc across lr" />);
-  expect(screen.getByRole("figure", { name: "acc across lr" })).toBeTruthy();
-  shown(<ValueFigure value={VALUE} label="weights" />);
-  expect(within(screen.getByRole("figure", { name: "weights as a heatmap" })).getByText("pooled")).toBeTruthy();
+test("a recorded value is drawn as its view: a grid with its colours, an image with its own controls", async () => {
+  const fake = fakeRenderers();
+  shown(<><ValueFigure value={VALUE} label="weights" /><ValueFigure label="difference" value={VALUE} diverging /></>, fake);
+  const grid = screen.getByRole("figure", { name: "weights as a heatmap" });
+  expect(within(grid).getByText("pooled")).toBeTruthy();
+  expect(await within(grid).findByRole("img", { name: "weights as a heatmap: colours" })).toBeTruthy();
+  await screen.findByRole("img", { name: "difference as a heatmap: colours" });
+  const [magnitude, difference] = fake.drawings.map((drawing) => drawing.scenes.at(-1)!.parts[0] as { kind: string; colours: string[] });
+  expect([magnitude!.kind, difference!.kind]).toEqual(["grid", "grid"]);
+  expect(difference!.colours).toHaveLength(9);                                            // either side of a neutral zero
+  expect(difference!.colours).not.toEqual(magnitude!.colours);
   shown(<ValueFigure label="picture" value={{ ...VALUE, view: "image", cells: null, image: { width: 1, height: 1, rgba: "AAAA/w==", low: 0, high: 255 } }} />);
   const image = screen.getByRole("figure", { name: "picture as an image" });
-  expect(within(image).getByText("this browser cannot draw images")).toBeTruthy();
+  expect(within(image).getByText("this browser cannot draw images")).toBeTruthy();         // jsdom: no canvas
   expect(within(image).getByText("1 × 1; 0 is black, 255 white")).toBeTruthy();
+});
+
+test("a recorded grid says its axes as the recorder declared them, by index where it gave no labels", () => {
+  const scene = gridScene({ ...VALUE.cells!, row_axis: "layer", column_axis: "head", row_labels: null, column_labels: ["q", "k"] }, look);
+  expect([scene.axes.y.name, scene.axes.y.labels, scene.axes.x.name, scene.axes.x.labels]).toEqual(["layer", ["0", "1"], "head", ["q", "k"]]);
+  expect(readOutAt(scene, 1, 0)!.heading).toBe("layer 0, head k");
+});
+
+test("a grid is drawn flat or as a surface, the surface turned and read from its own controls", async () => {
+  const fake = fakeRenderers();
+  shown(<ValueFigure value={VALUE} label="weights" />, fake);
+  const figure = screen.getByRole("figure", { name: "weights as a heatmap" });
+  await within(figure).findByRole("button", { name: "Zoom in" });
+  const flat = fake.drawings[0]!;
+  expect(within(figure).queryByRole("button", { name: "above" })).toBeNull();               // 3-D controls only on the surface
+  fireEvent.click(within(figure).getByRole("radio", { name: "Surface" }));
+  await within(figure).findByRole("button", { name: "Taller" });
+  const surface = fake.drawings[1]!;
+  expect([flat.disposed, surface.scenes.at(-1)!.parts[0]!.kind]).toEqual([true, "grid"]);   // the same scene, drawn by the other renderer
+  for (const name of ["above", "front", "side", "Taller", "Flatter", "Zoom in", "Show everything"]) fireEvent.click(within(figure).getByRole("button", { name }));
+  fireEvent.keyDown(within(figure).getByRole("group", { name: "weights as a heatmap: surface in 3-D; the arrow keys turn it" }), { key: "ArrowLeft" });
+  expect(surface.commands).toEqual(["viewFrom above", "viewFrom front", "viewFrom side", "heightBy 1.5", `heightBy ${1 / 1.5}`, "zoomBy 0.7", "reset", "turn -15 0"]);
+  expect(within(figure).getByRole("img", { name: "weights as a heatmap: colours" })).toBeTruthy();
+  act(() => surface.point({ left: 5, top: 5, part: "cells", index: 3 }));                     // the cell under the pointer: row 1, column 1
+  expect(within(figure).getByRole("status", { name: "weights as a heatmap: read-out" }).textContent).toBe("row 1, column 14 value");
+  act(() => surface.point({ left: 5, top: 5, part: "cells", index: 9 }));
+  expect(within(figure).queryByRole("status")).toBeNull();
+  fireEvent.click(within(figure).getByRole("radio", { name: "Flat" }));
+  await within(figure).findByRole("button", { name: "Drag to select what to zoom to" });
+  expect(surface.disposed).toBe(true);
+});
+
+test("without WebGL a grid says it cannot be drawn as a surface, and stays offered flat", async () => {
+  shown(<ValueFigure value={VALUE} label="weights" />, fakeRenderers(true, false));
+  const figure = screen.getByRole("figure", { name: "weights as a heatmap" });
+  fireEvent.click(await within(figure).findByRole("radio", { name: "Surface" }));
+  expect(await within(figure).findByText("this browser cannot draw 3-D figures")).toBeTruthy();
+  expect(within(figure).queryByRole("button", { name: "Taller" })).toBeNull();
+  fireEvent.click(within(figure).getByRole("radio", { name: "Flat" }));
+  expect(await within(figure).findByRole("button", { name: "Zoom in" })).toBeTruthy();
 });
 
 test("a value as a table is its rows; a histogram of nothing finite says so", () => {
@@ -182,14 +290,181 @@ test("a value as a table is its rows; a histogram of nothing finite says so", ()
   expect(within(screen.getByRole("figure", { name: "tangled as a line" })).getByText("x is not in order: drawn as points")).toBeTruthy();
 });
 
-test("only the figure module knows the chart engine, and pages use the module through its entry", () => {
+test("only a renderer's adapter knows its drawing library, and pages use the module through its entry", () => {
   const sources = import.meta.glob("../../**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+  const imports = (text: string) => [...text.matchAll(/from\s+"([^"]+)"/g)].map((found) => found[1] as string);
+  const library = (name: string) => /^(echarts|echarts-gl|three|plotly)(\/|$)/.test(name);
   const outside = Object.entries(sources).filter(([path]) => !path.startsWith("./") && !path.startsWith("../figures/"));
   expect(outside.length).toBeGreaterThan(100);
-  const imports = (text: string) => [...text.matchAll(/from\s+"([^"]+)"/g)].map((found) => found[1] as string);
   const offending = outside.flatMap(([path, text]) => imports(text)
-    .filter((name) => name.startsWith("echarts") || /ui\/figures\/(?!theme$)./.test(name) || /^\.\/figures\/(?!theme$)./.test(name))
+    .filter((name) => library(name) || /ui\/figures\/(?!theme$)./.test(name) || /^\.\/figures\/(?!theme$)./.test(name))
     .map((name) => `${path} imports ${name}`));
   // (`figures/theme` is the one other file read: the appearance takes the name of its schemes from it.)
   expect(offending).toEqual([]);
+  // Inside the module, only the adapters in `renderers/` import a library, each its own one.
+  const libraries = Object.entries(sources).filter(([path]) => path.startsWith("./"))
+    .flatMap(([path, text]) => [...new Set(imports(text).filter(library).map((name) => name.split("/")[0]))].map((name) => `${path} imports ${name}`));
+  expect(libraries).toEqual(["./renderers/echarts2d.ts imports echarts", "./renderers/three3d.ts imports three"]);
+});
+
+/** Curves of `last` iterations, reduced: a bucket per 1,000. */
+const long = (last: number): Curves => ({
+  ...CURVES, bucket_width: 1000, bands: [],
+  lines: [{ session_id: "run", group: null, values: last, nonfinite: 0, removed: [],
+    buckets: Array.from({ length: Math.floor((last - 1) / 1000) + 1 }, (_, index) => bucket(index * 1000 + 1)) }],
+});
+
+test("a long running curve opens on its latest iterations and its range row steps, jumps and follows", async () => {
+  localStorage.removeItem(FIGURE_PREFERENCES_KEY);
+  let looked: ShownRange | null = null;
+  const onShown = (range: ShownRange | null) => { looked = range; };
+  const renderers = fakeRenderers();
+  const drawn = (curves: Curves) => (
+    <MantineProvider><RenderersContext.Provider value={renderers.renderers}><CurvesFigure curves={curves} label="loss" live onShown={onShown} /></RenderersContext.Provider></MantineProvider>
+  );
+  const { rerender } = render(drawn(long(50_001)));
+  const drawings = renderers.drawings;
+  const row = await screen.findByRole("group", { name: "loss: range" });
+  const drawing = drawings[0]!;
+  const pressed = (name: string) => within(row).getByRole("button", { name }).getAttribute("aria-pressed");
+  expect(drawing.commands).toEqual(["follow 10000"]);                                     // longer than 10k: opens following the last 10k
+  expect(within(row).getByText("iterations 40,001 – 50,001 of 50,001")).toBeTruthy();
+  expect([pressed("Follow latest"), pressed("Last 10k"), pressed("Last 1k"), pressed("Everything")]).toEqual(["true", "true", "false", "false"]);
+  expect(within(row).queryByRole("button", { name: "Last 100k" })).toBeNull();            // not shorter than the run
+  expect(looked).toEqual({ first: 40_001, last: 50_001, following: true });
+
+  fireEvent.click(within(row).getByRole("button", { name: "Show earlier" }));              // half a range back
+  expect(drawing.commands.at(-1)).toBe("show 35001 45001");
+  expect([pressed("Follow latest"), looked]).toEqual(["false", { first: 35_001, last: 45_001, following: false }]);
+  expect(within(row).queryByText("new iterations")).toBeNull();
+  rerender(drawn(long(60_001)));
+  expect(within(row).getByText("new iterations")).toBeTruthy();                           // more arrived since the reader moved
+  expect(within(row).getByText("iterations 35,001 – 45,001 of 60,001")).toBeTruthy();       // and what is shown stays
+  fireEvent.click(within(row).getByRole("button", { name: "Follow latest" }));
+  expect(drawing.commands.at(-1)).toBe("follow 10000");
+  expect(within(row).getByText("iterations 50,001 – 60,001 of 60,001")).toBeTruthy();
+  expect(within(row).queryByText("new iterations")).toBeNull();
+
+  fireEvent.keyDown(row, { key: "Home" });
+  expect(drawing.commands.at(-1)).toBe("show 1 10001");
+  fireEvent.keyDown(row, { key: "ArrowRight" });
+  expect(drawing.commands.at(-1)).toBe("show 5001 15001");
+  fireEvent.keyDown(row, { key: "ArrowLeft" });
+  fireEvent.keyDown(row, { key: "ArrowLeft" });                                             // not before the first
+  expect(drawing.commands.at(-1)).toBe("show 1 10001");
+  fireEvent.keyDown(row, { key: "End" });
+  expect(drawing.commands.at(-1)).toBe("follow 10000");
+  fireEvent.click(within(row).getByRole("button", { name: "Last 1k" }));
+  expect(drawing.commands.at(-1)).toBe("follow 1000");
+  fireEvent.click(within(row).getByRole("button", { name: "Everything" }));
+  expect([drawing.commands.at(-1), looked]).toEqual(["reset", null]);
+  expect(within(row).getByText("iterations 1 – 60,001, all of them")).toBeTruthy();
+  expect(pressed("Follow latest")).toBe("true");                                           // everything grows with the run
+
+  act(() => drawing.move({ first: 100, last: 200 }));                                      // the reader's own zoom
+  expect([pressed("Follow latest"), looked]).toEqual(["false", { first: 100, last: 200, following: false }]);
+});
+
+test("a long finished curve has a range row without following; a reader's setting of how one opens is kept", async () => {
+  localStorage.setItem(FIGURE_PREFERENCES_KEY, JSON.stringify({ runningOpensOn: null, pointsPerLine: 3 }));
+  const { drawings } = shown(<><CurvesFigure curves={long(50_001)} label="finished" /><CurvesFigure curves={long(50_001)} label="running" live /></>);
+  const finished = await screen.findByRole("group", { name: "finished: range" });
+  expect(within(finished).queryByRole("button", { name: "Follow latest" })).toBeNull();
+  fireEvent.click(within(finished).getByRole("button", { name: "Last 10k" }));
+  expect(drawings[0]!.commands).toEqual(["show 40001 50001"]);
+  expect(drawings[1]!.commands).toEqual([]);                                               // set to open on everything
+  expect(within(screen.getByRole("group", { name: "running: range" })).getByText("iterations 1 – 50,001, all of them")).toBeTruthy();
+
+  fireEvent.click(within(screen.getByRole("figure", { name: "finished" })).getByRole("button", { name: "Figure settings" }));
+  const settings = await screen.findByRole("dialog", { name: "Figure settings", hidden: true });  // shown once its fade ends, which jsdom never runs
+  expect((within(settings).getByRole("combobox", { name: "A long running curve opens on", hidden: true }) as HTMLInputElement).value).toBe("everything");
+  expect((within(settings).getByRole("combobox", { name: "Points drawn per line", hidden: true }) as HTMLInputElement).value).toBe("2,000");   // 3 is not offered
+  localStorage.removeItem(FIGURE_PREFERENCES_KEY);
+});
+
+test("preferences read from storage keep each value offered and put back the default of any other", () => {
+  expect(preferencesOf({ pointsPerLine: 5000, runningEveryMs: null, comparedEveryMs: 7, runningOpensOn: "all", other: 1 }))
+    .toEqual({ pointsPerLine: 5000, runningEveryMs: null, comparedEveryMs: 10_000, runningOpensOn: 10_000 });
+  expect(preferencesOf("not an object")).toEqual({ pointsPerLine: 2000, runningEveryMs: 3000, comparedEveryMs: 10_000, runningOpensOn: 10_000 });
+});
+
+test("figures in one shared range move together; one shown later starts where the others are", async () => {
+  localStorage.removeItem(FIGURE_PREFERENCES_KEY);
+  const renderers = fakeRenderers();
+  const both = (third: boolean) => (
+    <MantineProvider><RenderersContext.Provider value={renderers.renderers}>
+      <SharedRange>
+        <CurvesFigure curves={long(5_001)} label="loss" />
+        <CurvesFigure curves={long(5_001)} label="grad norm" />
+        {third && <CurvesFigure curves={long(5_001)} label="learning rate" />}
+      </SharedRange>
+      <CurvesFigure curves={long(5_001)} label="elsewhere" />
+    </RenderersContext.Provider></MantineProvider>
+  );
+  const { rerender } = render(both(false));
+  await screen.findByRole("group", { name: "grad norm: range" });
+  const [loss, grad, elsewhere] = renderers.drawings;
+  act(() => loss!.move({ first: 10, last: 20 }));                                          // the reader zooms one
+  expect(grad!.commands).toEqual(["show 10 20"]);
+  fireEvent.click(within(screen.getByRole("figure", { name: "grad norm" })).getByRole("button", { name: "Zoom in" }));
+  expect(loss!.commands).toEqual(["show 10 20"]);                                          // a zoom of the fake shows what it showed
+  fireEvent.click(within(screen.getByRole("group", { name: "grad norm: range" })).getByRole("button", { name: "Everything" }));
+  expect(loss!.commands.at(-1)).toBe("reset");
+  fireEvent.click(within(screen.getByRole("group", { name: "loss: range" })).getByRole("button", { name: "Last 1k" }));
+  rerender(both(true));
+  await screen.findByRole("group", { name: "learning rate: range" });
+  expect([grad!.commands.at(-1), renderers.drawings[3]!.commands]).toEqual(["show 4001 5001", ["show 4001 5001"]]);
+  expect(elsewhere!.commands).toEqual([]);                                                 // outside the shared range: alone
+});
+
+type Scatter = NonNullable<RecordedValue["scatter"]>;
+const SCATTER: Scatter = {
+  x_axis: "pc1", y_axis: "pc2", z_axis: null, x: [0, 1, 2, null], y: [0, 10, 20, 30], z: null,
+  colour_by: null, labels: null, label_order: [], shades: null, recorded: 4,
+};
+
+test("points are coloured by class, past eight classes the rest together, or along a scale by number", () => {
+  const plain = scatterScene(SCATTER, look);
+  expect([plain.parts.length, (plain.parts[0] as SceneDots).points, plain.legend, plain.colourScale]).toEqual([1, [[0, 0], [1, 10], [2, 20]], [], null]);
+  const classes = Array.from({ length: MOST_CLASSES + 2 }, (_, index) => `c${index}`);
+  const many = scatterScene({ ...SCATTER, x: classes.map((_, index) => index), y: classes.map(() => 0), colour_by: "class", labels: classes, label_order: classes }, look);
+  expect(many.legend.map((entry) => entry.name)).toEqual([...classes.slice(0, MOST_CLASSES), "other (2 more)"]);
+  expect((many.parts.at(-1) as SceneDots).index).toEqual([MOST_CLASSES, MOST_CLASSES + 1]);
+  const shaded = scatterScene({ ...SCATTER, colour_by: "loss", shades: [1, null, 3, 4] }, look);
+  const dots = shaded.parts[0] as SceneDots;
+  expect([dots.index, dots.shades, shaded.colourScale!.low, shaded.colourScale!.high]).toEqual([[0, 2], [1, 3], 1, 3]);
+  expect(dots.colours).toEqual([shaded.colourScale!.colours[0], shaded.colourScale!.colours.at(-1)]);
+  expect(readOutOfPart(shaded, dots.id, 1)).toEqual({ heading: "point 2", rows: [
+    { colour: null, value: "2", name: "pc1" }, { colour: null, value: "20", name: "pc2" }, { colour: dots.colours![1], value: "3", name: "loss" }] });
+  expect(readOutAt(many, 3.01, 0)!.rows.at(-1)!.value).toBe("c3");                            // the dot nearest the pointer, and its class
+  expect(readOutAt(many, 3.5, 0)).toBeNull();                                                   // none near
+  const solid = scatterScene({ ...SCATTER, z_axis: "pc3", z: [5, 6, 7, 8] }, look, true);
+  expect([solid.axes.z?.name, (solid.parts[0] as SceneDots).points[0], (solid.parts[0] as SceneDots).joined]).toEqual(["pc3", [0, 0, 5], true]);
+});
+
+test("a scatter is drawn flat or, with a third coordinate, in 3-D; joined in order on asking; A and B in one figure", async () => {
+  const fake = fakeRenderers();
+  const value: RecordedValue = { ...VALUE, view: "scatter", views: ["scatter"], cells: null, notes: ["4 points"],
+    scatter: { ...SCATTER, colour_by: "class", labels: ["a", "b", "a", "b"], label_order: ["a", "b"] } };
+  shown(<ValueFigure value={value} label="latent" />, fake);
+  const flat = screen.getByRole("figure", { name: "latent as a scatter" });
+  expect(within(flat).getByText("coloured by class")).toBeTruthy();
+  await within(flat).findByRole("button", { name: "Zoom in" });
+  fireEvent.click(within(flat).getByRole("button", { name: "Join in order" }));
+  expect((fake.drawings.at(-1)!.scenes.at(-1)!.parts as SceneDots[]).map((part) => [part.name, part.joined])).toEqual([["a", true], ["b", true]]);
+  cleanup();
+  shown(<ValueFigure value={{ ...value, scatter: { ...value.scatter!, z_axis: "pc3", z: [1, 2, 3, 4] } }} label="latent" />, fake);
+  const solid = screen.getByRole("figure", { name: "latent as a scatter" });
+  await within(solid).findByRole("button", { name: "Taller" });
+  const drawing = fake.drawings.at(-1)!;
+  fireEvent.click(within(within(solid).getByRole("group", { name: "latent as a scatter: legend" })).getByRole("button", { name: "a" }));  // a class hidden
+  expect(drawing.scenes.at(-1)!.parts.map((part) => part.name)).toEqual(["b"]);
+  act(() => drawing.point({ left: 5, top: 5, part: "dots:b", index: 0 }));
+  expect(within(solid).getByRole("status", { name: "latent as a scatter: read-out" }).textContent).toContain("point 1");
+  fireEvent.keyDown(within(solid).getByRole("group", { name: "latent as a scatter: points in 3-D; the arrow keys turn it" }), { key: "ArrowUp" });
+  expect(drawing.commands).toEqual(["turn 0 10"]);
+  cleanup();
+  shown(<ScatterFigure scatter={SCATTER} compared={{ ...SCATTER, x: [5, 6, 7, 8] }} label="A and B" />, fake);
+  await within(screen.getByRole("figure", { name: "A and B" })).findByRole("button", { name: "Zoom in" });
+  expect(fake.drawings.at(-1)!.scenes.at(-1)!.parts.map((part) => [part.name, (part as SceneDots).points.length])).toEqual([["A", 3], ["B", 4]]);
 });

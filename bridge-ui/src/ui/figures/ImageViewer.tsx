@@ -3,7 +3,7 @@
 
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 
-import type { View } from "./engine";
+import type { View } from "./renderers/renderer";
 
 export function ImageViewer({ image, view }: {
   image: { width: number; height: number; rgba: string };
@@ -26,7 +26,6 @@ export function ImageViewer({ image, view }: {
   useImperativeHandle(view, () => ({
     zoomBy,
     reset: () => setShown({ scale: 1, x: 0, y: 0 }),
-    selectToZoom: () => {},
   }), []);
 
   return (

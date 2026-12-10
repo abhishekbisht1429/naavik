@@ -3,13 +3,9 @@
  * and each seed group's band, refreshed while sessions run. */
 
 import { MultiSelect, SimpleGrid, Stack, Text, Title } from "@mantine/core";
-import { useState } from "react";
-
-import { useCurves } from "../../api/presentation";
-import { useDebounced } from "../../ui/debounce";
-import { CurvesFigure } from "../../ui/figures";
+import { useCurves, useCurvesShown } from "../../api/presentation";
+import { CurvesFigure, useFigurePreferences } from "../../ui/figures";
 import { Loading } from "../../ui/Loading";
-import { REFRESH_MS } from "../launches/LaunchesPage";
 import { type ComparisonSearch, comparisonQuery } from "./search";
 import type { Summary } from "./tables";
 
@@ -22,28 +18,21 @@ export function tagsDrawn(summary: Summary, search: ComparisonSearch): string[] 
   return search.curve ?? summary.metrics.map((metric) => metric.tag).slice(0, FIRST_CURVES);
 }
 
-/** How long the range looked at stays the same before its detail is asked for. */
-const SETTLED_MS = 400;
-
 /** One tag's curves, kept up to date; zoomed into a long curve, the range
  * looked at is asked for in full detail and drawn in place of the reduced one. */
 function TagCurves({ tag, search }: { tag: string; search: ComparisonSearch }) {
-  const query = { ...comparisonQuery(search), quantity: tag };
-  const curves = useCurves(query, { refetchInterval: REFRESH_MS });
-  const [looked, setLooked] = useState<[number, number] | null>(null);
-  const range = useDebounced(looked, SETTLED_MS);
-  const reduced = (curves.data?.bucket_width ?? 1) > 1;
-  const detail = useCurves(
-    { ...query, first_iteration: Math.max(1, Math.floor(range?.[0] ?? 1)), last_iteration: Math.max(1, Math.ceil(range?.[1] ?? 1)) },
-    { enabled: reduced && range !== null, refetchInterval: REFRESH_MS },
-  );
+  const [{ pointsPerLine, comparedEveryMs }] = useFigurePreferences();
+  const query = { ...comparisonQuery(search), quantity: tag, max_points: pointsPerLine };
+  const curves = useCurves(query, { refetchInterval: comparedEveryMs ?? false });
+  const shown = useCurvesShown(curves.data);
+  const detail = useCurves({ ...query, ...shown.detail }, { enabled: shown.detail !== null, refetchInterval: comparedEveryMs ?? false, gcTime: 0 });
   return (
     <Stack gap={4}>
       <Title order={6}>{tag}</Title>
       <Loading query={curves}>
-        {(shown) => shown && (
-          <CurvesFigure curves={shown} detail={reduced && range !== null ? detail.data ?? null : null} label={`${tag} curves`}
-            onShown={(first, last) => setLooked([first, last])} />
+        {(drawn) => drawn && (
+          <CurvesFigure curves={drawn} detail={shown.detail !== null ? detail.data ?? null : null} label={`${tag} curves`}
+            onShown={shown.onShown} />
         )}
       </Loading>
     </Stack>

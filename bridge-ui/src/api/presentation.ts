@@ -2,6 +2,9 @@
  * curves kept up to date by asking with their cursor for what changed. */
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+
+import { useDebounced } from "../ui/debounce";
 
 import type { ApiError } from "./client";
 import { get, useBridge } from "./hooks";
@@ -55,6 +58,34 @@ interface Options {
   /** Asked again this often (ms) for what changed; false: once. */
   refetchInterval?: number | false;
   enabled?: boolean;
+  /** How long curves no longer asked for are kept (ms; 0: let go of at once). */
+  gcTime?: number;
+}
+
+/** The iterations of a range shown to ask in full detail: the start snapped down to a quarter of the
+ * range's width (a power of two), so small moves ask the same; the end snapped up the same way, or left
+ * open while following, so asking again is an update of what was asked, not a new range. */
+export interface DetailRange {
+  first_iteration: number;
+  last_iteration?: number;
+}
+
+export function detailRange(shown: { first: number; last: number; following: boolean } | null, overview: Curves | null | undefined): DetailRange | null {
+  if (shown === null || !overview || overview.bucket_width <= 1) return null;
+  const quarter = 2 ** Math.floor(Math.log2(Math.max(1, (shown.last - shown.first) / 4)));
+  const first = Math.max(1, Math.floor(shown.first / quarter) * quarter);
+  return shown.following ? { first_iteration: first } : { first_iteration: first, last_iteration: Math.max(first, Math.ceil(shown.last / quarter) * quarter) };
+}
+
+/** How long the range looked at stays the same before its detail is asked for. */
+export const SETTLED_MS = 400;
+
+/** The range a figure of `overview` shows (given to its `onShown`), once it has settled, as the detail
+ * to ask for (null: none, the overview shows every value there). */
+export function useCurvesShown(overview: Curves | null | undefined) {
+  const [looked, setLooked] = useState<{ first: number; last: number; following: boolean } | null>(null);
+  const settled = useDebounced(looked, SETTLED_MS);
+  return { detail: detailRange(settled, overview), onShown: setLooked };
 }
 
 /** The curves of `query` (a quantity of the sessions compared), kept up to

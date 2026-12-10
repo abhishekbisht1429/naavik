@@ -8441,11 +8441,29 @@
               "items": {
                 "type": "string"
               },
-              "description": "A table's columns drawn, or the one counted (repeatable).",
+              "description": "A table's columns drawn, or the one counted, or a scatter's coordinates (repeatable).",
               "default": [],
               "title": "Column"
             },
-            "description": "A table's columns drawn, or the one counted (repeatable)."
+            "description": "A table's columns drawn, or the one counted, or a scatter's coordinates (repeatable)."
+          },
+          {
+            "name": "colour_by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A scatter: the table's column, or another quantity recorded at the same iteration (one value per point), its points are coloured by.",
+              "title": "Colour By"
+            },
+            "description": "A scatter: the table's column, or another quantity recorded at the same iteration (one value per point), its points are coloured by."
           }
         ],
         "responses": {
@@ -16737,6 +16755,16 @@
               }
             ]
           },
+          "scatter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValueScatterView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "notes": {
             "items": {
               "type": "string"
@@ -16762,6 +16790,7 @@
           "histogram",
           "image",
           "table",
+          "scatter",
           "notes"
         ],
         "title": "RecordedValueView",
@@ -19470,6 +19499,42 @@
           "high": {
             "type": "number",
             "title": "High"
+          },
+          "row_axis": {
+            "type": "string",
+            "title": "Row Axis"
+          },
+          "column_axis": {
+            "type": "string",
+            "title": "Column Axis"
+          },
+          "row_labels": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row Labels"
+          },
+          "column_labels": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Column Labels"
           }
         },
         "type": "object",
@@ -19478,7 +19543,11 @@
           "columns",
           "values",
           "low",
-          "high"
+          "high",
+          "row_axis",
+          "column_axis",
+          "row_labels",
+          "column_labels"
         ],
         "title": "ValueCellsView",
         "description": "A grid of values, row by row, and the range its colours span (`presentation.ValueCells`)."
@@ -19703,6 +19772,151 @@
         ],
         "title": "ValueOverTrainingView",
         "description": "A quantity with an axis against the checkpoint analysed (`presentation.ValueOverTraining`)."
+      },
+      "ValueScatterView": {
+        "properties": {
+          "x_axis": {
+            "type": "string",
+            "title": "X Axis"
+          },
+          "y_axis": {
+            "type": "string",
+            "title": "Y Axis"
+          },
+          "z_axis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Z Axis"
+          },
+          "x": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "X"
+          },
+          "y": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Y"
+          },
+          "z": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Z"
+          },
+          "colour_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour By"
+          },
+          "labels": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Labels"
+          },
+          "label_order": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Label Order"
+          },
+          "shades": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shades"
+          },
+          "recorded": {
+            "type": "integer",
+            "title": "Recorded"
+          }
+        },
+        "type": "object",
+        "required": [
+          "x_axis",
+          "y_axis",
+          "z_axis",
+          "x",
+          "y",
+          "z",
+          "colour_by",
+          "labels",
+          "label_order",
+          "shades",
+          "recorded"
+        ],
+        "title": "ValueScatterView",
+        "description": "Points of two or three coordinates and what colours them (`presentation.ValueScatter`)."
       },
       "ValueTableView": {
         "properties": {

@@ -3,33 +3,43 @@
  * knows nothing of how it is drawn. */
 
 import { Stack, Table, Text } from "@mantine/core";
-import { useCallback } from "react";
+import { Button } from "@mantine/core";
+import { useCallback, useMemo, useState } from "react";
 
 import { valueText } from "../format";
 import type { Across, Curves, RecordedValue } from "../../api/presentation";
 import { withDetail } from "./data";
-import { ChartFigure, ImageFigure, useFigureTheme } from "./Figure";
-import { acrossOption, cellsOption, curvesOption, drawnAsPoints, histogramOption, linesOption } from "./options";
+import { Figure3D, GridFigure, ImageFigure, SceneFigure, useFigureTheme } from "./Figure";
+import { FigureSettings } from "./FigureSettings";
+import { useFigurePreferences } from "./preferences";
+import type { ShownRange } from "./range";
+import { acrossScene, curvesScene, drawnAsPoints, gridScene, histogramScene, linesScene, scatterScene, scattersComparedScene } from "./scenes";
 
 /** Curves: a line per session and a band per seed group over iterations.
  * `detail`: the same curves of the range zoomed into, drawn in place of
- * the reduced ones there; `onShown` says the range the reader looks at. */
-export function CurvesFigure({ curves, detail = null, label, onShown }: {
+ * the reduced ones there; `onShown` says the range the reader looks at.
+ * `live`: the sessions still run, so the latest can be followed. A long or
+ * live curve has a range row; every curves figure has "Figure settings". */
+export function CurvesFigure({ curves, detail = null, label, live = false, onShown }: {
   curves: Curves;
   detail?: Curves | null;
   label: string;
-  onShown?: (first: number, last: number) => void;
+  live?: boolean;
+  onShown?: (shown: ShownRange | null) => void;
 }) {
   const theme = useFigureTheme();
-  const option = useCallback((logY: boolean) => curvesOption(withDetail(curves, detail), { theme, logY }), [curves, detail, theme]);
-  return <ChartFigure label={label} option={option} notes={curves.notes} logScale onShown={onShown} />;
+  const [{ runningOpensOn }] = useFigurePreferences();
+  const scene = useCallback((logY: boolean) => curvesScene(withDetail(curves, detail), { theme, logY }), [curves, detail, theme]);
+  const ranged = useMemo(() => ({ live, opensOn: runningOpensOn, unit: "iterations" }), [live, runningOpensOn]);
+  return <SceneFigure label={label} scene={scene} notes={curves.notes} logScale onShown={onShown}
+    ranged={live || curves.bucket_width > 1 ? ranged : undefined} firstControls={<FigureSettings />} />;
 }
 
 /** One value per session against a setting the sessions differ in. */
 export function AcrossFigure({ across, label }: { across: Across; label: string }) {
   const theme = useFigureTheme();
-  const option = useCallback((logY: boolean) => acrossOption(across, { theme, logY }), [across, theme]);
-  return <ChartFigure label={label} option={option} notes={across.notes} logScale />;
+  const scene = useCallback((logY: boolean) => acrossScene(across, { theme, logY }), [across, theme]);
+  return <SceneFigure label={label} scene={scene} notes={across.notes} logScale />;
 }
 
 function Rows({ label, columns, rows, total }: { label: string; columns: string[]; rows: unknown[][]; total: number }) {
@@ -52,15 +62,34 @@ function Rows({ label, columns, rows, total }: { label: string; columns: string[
   );
 }
 
+type Scatter = NonNullable<RecordedValue["scatter"]>;
+
+/** Recorded points: 2-D drawn flat, 3-D in a box; "Join in order" draws each colour's points as a path.
+ * `compared`: B's points, drawn with these (A's) in one figure. */
+export function ScatterFigure({ scatter, compared, label, notes = [] }: { scatter: Scatter; compared?: Scatter; label: string; notes?: string[] }) {
+  const theme = useFigureTheme();
+  const [joined, setJoined] = useState(false);
+  const scene = useCallback((logY: boolean) => (compared ? scattersComparedScene(scatter, compared, { theme, logY }, joined)
+    : scatterScene(scatter, { theme, logY }, joined)), [scatter, compared, theme, joined]);
+  const join = (
+    <Button size="compact-xs" variant={joined ? "light" : "subtle"} color="gray" aria-pressed={joined} onClick={() => setJoined(!joined)}>
+      Join in order
+    </Button>
+  );
+  const said = [...notes, ...(scatter.colour_by ? [`coloured by ${scatter.colour_by}`] : [])];
+  if (scatter.z !== null) return <Figure3D label={label} scene={scene(false)} notes={said} firstControls={join} />;
+  return <SceneFigure label={label} scene={scene} notes={said} height={360} firstControls={join} />;
+}
+
 /** A recorded tensor or table as its view draws it. `diverging`: its
  * values are a difference, coloured by sign either side of zero. */
 export function ValueFigure({ value, label, diverging = false }: { value: RecordedValue; label: string; diverging?: boolean }) {
   const theme = useFigureTheme();
   const { lines, cells, histogram } = value;
-  const option = useCallback((logY: boolean) => {
-    if (cells) return cellsOption(cells, { theme }, diverging);
-    if (histogram) return histogramOption(histogram, { theme });
-    return linesOption(lines, value.kind === "table" ? "" : "index", { theme, logY });
+  const scene = useCallback((logY: boolean) => {
+    if (cells) return gridScene(cells, { theme }, diverging);
+    if (histogram) return histogramScene(histogram, { theme });
+    return linesScene(lines, value.kind === "table" ? "" : "index", { theme, logY });
   }, [lines, cells, histogram, value.kind, theme, diverging]);
   const named = `${label} as ${value.view === "image" ? "an image" : value.view === "table" ? "a table" : `a ${value.view}`}`;
   if (value.table) return <Rows label={named} columns={value.table.columns} rows={value.table.rows} total={value.table.total_rows} />;
@@ -73,5 +102,7 @@ export function ValueFigure({ value, label, diverging = false }: { value: Record
     ...(histogram && histogram.nonfinite > 0 ? [`${histogram.nonfinite} values not finite or outside the range left out`] : []),
     ...(lines.length > 0 && drawnAsPoints(lines) ? ["x is not in order: drawn as points"] : [])];
   // One figure per view: another view starts with its own axes, scales and zoom.
-  return <ChartFigure key={value.view} label={named} option={option} notes={notes} height={cells ? 420 : 300} logScale={lines.length > 0} />;
+  if (cells) return <GridFigure key={value.view} label={named} scene={scene} notes={notes} />;
+  if (value.scatter) return <ScatterFigure key={value.view} scatter={value.scatter} label={named} notes={notes} />;
+  return <SceneFigure key={value.view} label={named} scene={scene} notes={notes} height={cells ? 420 : 300} logScale={lines.length > 0} />;
 }

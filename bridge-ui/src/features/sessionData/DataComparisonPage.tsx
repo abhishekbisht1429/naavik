@@ -9,7 +9,7 @@ import { useMemo, useState } from "react";
 import { useDomain, useStream } from "../../api/hooks";
 import type { ValuesCompared } from "../../api/presentation";
 import { streamUrl } from "../../api/stream";
-import { ValueFigure } from "../../ui/figures";
+import { ScatterFigure, ValueFigure } from "../../ui/figures";
 import { valueText } from "../../ui/format";
 import { AnchorLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
@@ -131,15 +131,15 @@ function TensorsCompared({ compared, drawn, onDrawn }: {
             : `max |A − B| ${valueText(summary.greatest)}, mean ${valueText(summary.mean)}; ${summary.differing} of ${summary.elements} elements differ`
               + (summary.nonfinite ? `, ${summary.nonfinite} not finite on a side` : "")}
         </Text>
-      ) : (
+      ) : a.scatter ? null : (
         <Text size="sm" c="dimmed">Their shapes differ: no difference is drawn.</Text>
       )}
       <DrawnAs value={a} drawn={drawn} onChange={onDrawn} />
-      <SimpleGrid cols={{ base: 1, md: difference ? 3 : 2 }}>
+      {a.scatter && b.scatter ? <ScatterFigure scatter={a.scatter} compared={b.scatter} label="A and B" notes={[...a.notes.map((note) => `A: ${note}`), ...b.notes.map((note) => `B: ${note}`)]} /> : <SimpleGrid cols={{ base: 1, md: difference ? 3 : 2 }}>
         <Stack gap={4}><Text fw={700}>A</Text><ValueFigure value={a} label="A" /></Stack>
         <Stack gap={4}><Text fw={700}>B</Text><ValueFigure value={b} label="B" /></Stack>
         {difference && <Stack gap={4}><Text fw={700}>A − B</Text><ValueFigure value={difference} label="A − B" diverging /></Stack>}
-      </SimpleGrid>
+      </SimpleGrid>}
     </Stack>
   );
 }

@@ -239,23 +239,36 @@ one of:
 
 - `lines` (**line**): a tensor's values by index, a table's columns against
   the row number or another column (`across`, `columns`);
-- `cells` (**heatmap**): a grid row by row with the range its colours span;
+- `cells` (**heatmap**): a grid row by row with the range its colours span,
+  its axes named as the recorder declared them (`row_axis`, `column_axis`,
+  and a label per index when it gave them; by index otherwise);
 - `histogram`: counts in `bins` equal bins, and how many values were left
   out (not finite, or outside `over`);
 - `image`: pixels of a CHW (1, 3 or 4 channels) or HW tensor, `uint8` as it
   is, any other type scaled between its least and greatest value;
-- `table`: rows of cells.
+- `table`: rows of cells;
+- `scatter`: points of a tensor of N × 2 or N × 3, or of a table's two or
+  three columns of numbers (`columns`; by default its first two), named by
+  the declared labels of the tensor's last axis (x, y, z otherwise) or by
+  the columns. `colour_by` colours them by a table's column or by another
+  quantity recorded at the same iteration with one value per point: names,
+  and whole numbers with few distinct values, as classes (`labels`), other
+  numbers as a scale (`shades`).
 
 A tensor of any rank is drawn as a line or grid of a slice: the view draws
 the trailing axes and `at` fixes the leading ones at an index each. A file
 here is read as it is used, so a slice reads only its part. Within the
 budget a long line keeps its extremes, a large grid is pooled (each cell the
-mean of a block) and a long table is cut; `notes` says which.
+mean of a block), a long table is cut and a crowd of points past
+`Budget.scatter_points` is thinned evenly, each point keeping its colour;
+`notes` says which.
 
 `compared_values` gives one quantity of two sessions at an iteration both
 recorded it: two tensors on one scale and, when their shapes are equal,
 A − B (its colours centred on 0) with how far apart they are; two tables
-matched row by row, by a column of unique names when both have one.
+matched row by row, by a column of unique names when both have one. Two
+sessions' points are given side by side, with no difference: the figure
+draws them together.
 
 The bridge serves these for experiments, read on their hosts, at
 `/presentation/experiment/value` and `/presentation/experiment/values-compared`.
@@ -303,7 +316,24 @@ recorded tensors and tables all do. Every figure has the same controls:
 
 Zooming into a long curve asks for that range in full detail and draws it in
 place of the reduced one. A reader's view (zoom, pan, hidden series) stays
-when the data changes under it. Colour does one job at a time: a fixed order
+when the data changes under it: a range is kept by iteration, so it stays
+on the same iterations as a running curve grows. A long curve has a range
+row under it: show earlier or later, everything, the last 1k, 10k or 100k
+iterations, and, while the experiment runs, follow the latest (the arrow
+keys, Home and End do the same). The curves of one experiment page move
+together. A figure's settings (the gear) choose how many points a line is
+drawn with, how often a running or compared experiment is asked for new
+values, and what a long running curve opens on; they are kept in the
+browser.
+
+A grid can also be drawn as a surface, its height and colour the value;
+points of three coordinates are drawn in a box. A 3-D figure is turned by
+dragging or the arrow keys, brought nearer by the wheel, seen from above,
+the front or the side, and made taller or flatter. A scatter has a legend
+of its classes (past eight, the rest together as "other") or a colour
+scale; "Join in order" draws each class's points as a path, in the order
+they were recorded. A browser without WebGL says it cannot draw 3-D
+figures and keeps the flat ones. Colour does one job at a time: a fixed order
 of hues for which series, one hue for how much, two hues either side of a
 neutral zero for a difference.
 
@@ -339,6 +369,20 @@ implementation; this package holds arrays and arranges them, and does no
 arithmetic on recorded values itself. A test keeps that so, and keeps
 recording and presenting from importing each other: they share
 `naavik.summaries` and `naavik.data_files`.
+
+The control room's figures (`bridge-ui/src/ui/figures`) are put together
+the same way. A presentation becomes a *scene* (`scenes.ts`): what is drawn
+-- lines, bands, a grid, bars, dots -- with its axes, legend, colours and
+read-out, and nothing of how. A *renderer* (`renderers/renderer.ts`)
+draws a scene and is driven through a small view (zoom, follow, turn,
+view from); the figure's controls, legend, read-out and range row are
+React, its own. Each renderer is an adapter, the only file that imports
+its drawing library: ECharts draws 2-D scenes (`echarts2d.ts`), three.js
+3-D ones (`three3d.ts`), each loaded when first needed, and a test keeps
+the libraries there. Another library is another adapter, kept honest by
+one conformance suite (`e2e/figures-conformance.spec.ts`) that runs every
+adapter in a real browser, under the bridge's content security policy, on
+a test-only page (`lab/`); a library that needs `eval` fails it.
 
 
 A presentation is computed with a few operators over *fields*
