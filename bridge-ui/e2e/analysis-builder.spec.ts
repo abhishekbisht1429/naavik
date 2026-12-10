@@ -37,6 +37,6 @@ test("a trained mission's checkpoint is picked and an analysis over it is drafte
   await expect(page.getByLabel("Checkpoints analysed")).toContainText(mission);
   const experiments = page.getByRole("table", { name: "Experiments" });
   await expect(experiments).toContainText("cpu/seeds/000 @ 2", { timeout: 60_000 });
-  await page.getByRole("button", { name: "Save mission" }).click();
+  await page.getByRole("button", { name: "Create mission" }).click();
   await expect(page.getByLabel("Where it is launched").getByRole("link", { name: "its mission page" })).toBeVisible();
 });

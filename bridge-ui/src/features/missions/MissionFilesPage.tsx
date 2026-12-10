@@ -12,7 +12,7 @@ import { useMemo, useState } from "react";
 import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain, useDomainChange, useDomainPost, usePaged } from "../../api/hooks";
 import type { Model } from "../../api/models";
-import { DataTable, columnsOf } from "../../ui/DataTable";
+import { DataTable, LONG_LIST_HEIGHT, columnsOf } from "../../ui/DataTable";
 import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink, ButtonLink } from "../../ui/links";
@@ -436,7 +436,7 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
       <Problems problems={YAML_PROBLEM_KEYS.flatMap((key) => problemsAt(problems, [key], true))} />
       <Group justify="flex-end" aria-label="Mission form actions">
         <Button leftSection={<ActionGlyph action="save" />} onClick={onSave} loading={save.isPending} disabled={!unsaved}>
-          {saved && saved.path !== path ? "Save mission as" : "Save mission"}
+          {!saved ? "Create mission" : saved.path !== path ? "Save mission as" : "Save mission"}
         </Button>
       </Group>
       {saved && <SavedMissionYaml path={saved.path} sha256={saved.sha256} />}
@@ -481,7 +481,7 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
           </Title>
           {preview.error && <ErrorPanel error={preview.error} title="Preview failed" />}
           <Problems problems={unplaced} />
-          <DataTable rows={preview.data?.experiments ?? []} columns={experimentColumns()} rowKey={(row) => row.name} label="Experiments" empty="No experiments to preview" />
+          <DataTable rows={preview.data?.experiments ?? []} columns={experimentColumns()} rowKey={(row) => row.name} label="Experiments" empty="No experiments to preview" maxHeight={LONG_LIST_HEIGHT} />
         </Stack>
       </Paper>
     </Stack>

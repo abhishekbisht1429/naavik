@@ -6,7 +6,7 @@
  * made anew each time (a cell's checkbox stays the same checkbox). So they must
  * not use hooks; one that needs them returns a component that does. */
 
-import { Table, Text, UnstyledButton } from "@mantine/core";
+import { Box, Table, Text, UnstyledButton } from "@mantine/core";
 import {
   type ColumnDef,
   type RowData,
@@ -45,6 +45,9 @@ export function columnsOf<Row extends RowData>() {
   return createColumnHelper<Features, Row>();
 }
 
+/** The height a long list or table is capped at, scrolling inside beyond it. */
+export const LONG_LIST_HEIGHT = "60vh";
+
 const ARROWS = { asc: " ↑", desc: " ↓" } as const;
 
 export function DataTable<Row extends RowData>({
@@ -53,12 +56,16 @@ export function DataTable<Row extends RowData>({
   empty = "nothing to show",
   rowKey,
   label,
+  maxHeight,
 }: {
   rows: Row[];
   columns: Columns<Row>;
   empty?: ReactNode;
   rowKey?: (row: Row) => string;
   label?: string;
+  /** The most height the table takes (a CSS length): beyond it its rows scroll inside, its header row
+   * staying in view. None: as tall as its rows. */
+  maxHeight?: string;
 }) {
   const table = useTable({ features, columns, data: rows, ...(rowKey ? { getRowId: rowKey } : {}) });
   if (rows.length === 0) {
@@ -68,9 +75,8 @@ export function DataTable<Row extends RowData>({
       </Text>
     );
   }
-  return (
-    <Table.ScrollContainer minWidth={600}>
-      <Table striped highlightOnHover verticalSpacing="xs" aria-label={label}>
+  const body = (
+      <Table striped highlightOnHover verticalSpacing="xs" aria-label={label} miw={600} stickyHeader={maxHeight !== undefined}>
         <Table.Thead>
           {table.getHeaderGroups().map((group) => (
             <Table.Tr key={group.id}>
@@ -104,6 +110,8 @@ export function DataTable<Row extends RowData>({
           ))}
         </Table.Tbody>
       </Table>
-    </Table.ScrollContainer>
   );
+  // One box scrolls both ways when the height is capped, so the sticky header sticks to it.
+  return maxHeight === undefined ? <Table.ScrollContainer minWidth={600}>{body}</Table.ScrollContainer>
+    : <Box mah={maxHeight} style={{ overflow: "auto" }}>{body}</Box>;
 }

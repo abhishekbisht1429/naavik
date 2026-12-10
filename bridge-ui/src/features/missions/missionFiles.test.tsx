@@ -155,8 +155,10 @@ test("a new mission file from a session file: a vary row picked from its places,
     .map((item) => item.body as { host?: string | null; code_from?: string });
   expect(previews().every((body) => body.code_from === "working_tree")).toBe(true);
 
-  fireEvent.click(screen.getByRole("button", { name: "Save mission" }));
+  fireEvent.click(screen.getByRole("button", { name: "Create mission" }));
   const where = await screen.findByLabelText("Where it is launched");
+  // Once written, it is saved, not created, again.
+  expect(screen.getByRole("button", { name: "Save mission" })).toHaveProperty("disabled", true);
   expect(within(where).getByRole("link", { name: "its mission page" }).getAttribute("href")).toBe("/missions/missions/base.yaml");
   expect(screen.getByRole("link", { name: "Back to its mission page" }).getAttribute("href")).toBe("/missions/missions/base.yaml");
   const saved = bridge.sent.find((item) => item.method === "POST" && item.url.pathname === "/api/v1/mission-files");

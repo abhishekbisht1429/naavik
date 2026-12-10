@@ -330,10 +330,11 @@ Then, as forms:
   (an earlier name, say) is shown with that section as YAML.
 
 As typing settles, its **Preview** shows the experiments the mission would
-make (**Experiments preview**) on the **Preview host** and every problem, each on the row it is about (an
+make (**Experiments preview**, scrolling inside when it is long) on the **Preview host** and every problem, each on the row it is about (an
 address the session refuses, for one). It checks the file with your files as
 they are: that it is not committed yet matters only to launching it, which
-its mission page does. **Save** writes the mission file (**Save as** under
+its mission page does. **Create mission** writes a new mission file; for
+one already written it is **Save mission** (**Save mission as** under
 another path); an existing one keeps its comments and the text of what you
 did not change, and is written over only when it is as you opened it.
 **Back to its mission page** (**Back to missions** for a file not saved yet)

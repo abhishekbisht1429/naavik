@@ -5,6 +5,7 @@
  * whole row, column or group at once, where the caller picks. The launch
  * page shows them (`LaunchCheckpoints`); its analysis page picks them. */
 
+import { LONG_LIST_HEIGHT } from "../../ui/DataTable";
 import { Box, Button, Checkbox, Code, Group, Select, Stack, Switch, Table, Text } from "@mantine/core";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 
@@ -43,7 +44,6 @@ const STICKY = { position: "sticky", left: 0, zIndex: 1, background: "var(--mant
 
 /** The grid's height at most: taller, it scrolls inside, its header row and
  * iteration column staying in view. */
-const GRID_MAX_HEIGHT = "60vh";
 
 function cellTitle(column: GridColumn, iteration: number): string {
   const checkpoint = column.at.get(iteration)!;
@@ -90,7 +90,7 @@ export function CheckpointGrid({ listed, pick, rows, cell, highlighted }: {
           w={320}
         />
       )}
-      <Box mah={GRID_MAX_HEIGHT} style={{ overflow: "auto" }}>
+      <Box mah={LONG_LIST_HEIGHT} style={{ overflow: "auto" }}>
         <Table withTableBorder withColumnBorders stickyHeader miw={160 + 150 * grid.columns.length} aria-label="Checkpoints">
           <Table.Thead>
             {grid.groups.length > 0 && (

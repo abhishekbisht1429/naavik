@@ -7,6 +7,7 @@
  * launch (the draft previewed as the mission builder previews it), with
  * the ways to start one (`AnalyseLinks`). */
 
+import { LONG_LIST_HEIGHT } from "../../ui/DataTable";
 import { Badge, Box, Button, Code, Group, List, Paper, Stack, Text, Title } from "@mantine/core";
 import { useMemo, useState } from "react";
 
@@ -32,7 +33,6 @@ import { PickByRule, useRuleMatches } from "./PickByRule";
 import { useMissionStatus } from "./status";
 
 /** The analyses' list's height at most: longer, it scrolls inside. */
-const CARDS_MAX_HEIGHT = "60vh";
 
 /** How long picking settles before the opened analysis is checked again (ms). */
 const CHECK_AFTER_MS = 600;
@@ -249,7 +249,7 @@ function Analysing({ listed, host, campaign, experiment, active }: {
         {sessions.isPending ? <Text size="xs" c="dimmed">Loading…</Text> : cards.length === 0 ? (
           <Text size="sm" c="dimmed">No analysis session file in the repository yet: make one under a campaign's sessions.</Text>
         ) : (
-          <Box mah={CARDS_MAX_HEIGHT} style={{ overflowY: "auto" }}>
+          <Box mah={LONG_LIST_HEIGHT} style={{ overflowY: "auto" }}>
             <Stack gap="xs" role="list" aria-label="Analysis session files">
               {ordered.map((card) => (
                 <Box key={card.file} role="listitem">
