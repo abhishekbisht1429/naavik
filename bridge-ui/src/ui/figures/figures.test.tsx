@@ -1,11 +1,15 @@
 import { MantineProvider } from "@mantine/core";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 
 import type { Across, Curves, LineBucket, RecordedValue, ValueLine } from "../../api/presentation";
 import { inOrder, linePoints, withDetail } from "./data";
 import { AcrossFigure, CurvesFigure, ValueFigure } from "./index";
-import { acrossOption, cellsOption, curveSlots, curvesOption, drawnAsPoints, histogramOption, linesOption } from "./options";
+import { readOutAt } from "./readout";
+import { fakeRenderers } from "./renderers/fake";
+import { RenderersContext } from "./renderers/registry";
+import type { Scene, SceneBand, SceneLine } from "./scene";
+import { acrossScene, curveSlots, curvesScene, drawnAsPoints, gridScene, histogramScene, linesScene } from "./scenes";
 import { figureTheme, seriesColor, withAlpha } from "./theme";
 
 afterEach(cleanup);
@@ -35,9 +39,8 @@ const CURVES: Curves = {
   ],
 };
 
-interface Series { id: string; name: string; data: unknown[]; lineStyle?: { width?: number; color?: string; opacity?: number }; showSymbol?: boolean; stack?: string; areaStyle?: { color: string } }
-const seriesOf = (option: unknown) => (option as { series: Series[] }).series;
 const look = { theme: figureTheme("light") };
+const byId = (scene: Scene) => Object.fromEntries(scene.parts.map((part) => [part.id, part]));
 
 test("a line is drawn with each bucket's first, lowest, highest and last value, in iteration order", () => {
   const reduced = bucket(1, {
@@ -65,24 +68,23 @@ test("a seed group with a band is one colour: its mean, its bands, its members t
   const slots = curveSlots(CURVES);
   expect([...slots.ofGroup]).toEqual([["G1", 0]]);                                       // G2 has no band: its session is its own
   expect([...slots.ofSession]).toEqual([["a/s1", 0], ["a/s2", 0], ["b/s1", 1], ["alone", 2]]);
-  const series = seriesOf(curvesOption(CURVES, look));
-  expect(series.map((each) => each.id)).toEqual([
-    "part:G1 lowest to highest:lower", "part:G1 lowest to highest:upper", "part:G1 ± deviation:lower", "part:G1 ± deviation:upper",
-    "band:G1", "line:a/s1", "line:a/s2", "line:b/s1", "line:alone"]);
-  const byId = Object.fromEntries(series.map((each) => [each.id, each]));
-  expect(byId["band:G1"]!.lineStyle).toEqual({ width: 2, color: seriesColor(0, "light") });
-  expect(byId["line:a/s1"]!.lineStyle).toEqual({ width: 1, color: withAlpha(seriesColor(0, "light"), 0.5) });
-  expect(byId["line:b/s1"]!.lineStyle).toEqual({ width: 2, color: seriesColor(1, "light") });
-  // A band is its lower edge and, stacked on it, the distance to its upper one.
-  expect(byId["part:G1 ± deviation:lower"]!.data).toEqual([[1, 3], [2, 3]]);
-  expect(byId["part:G1 ± deviation:upper"]!.data).toEqual([[1, 2], [2, 0]]);
-  expect(byId["part:G1 lowest to highest:upper"]!.areaStyle).toEqual({ color: withAlpha(seriesColor(0, "light"), 0.08) });
-  const option = curvesOption(CURVES, look) as { legend: { data: string[] }; yAxis: { type: string }; dataZoom: { id: string }[] };
-  expect(option.legend.data).toEqual(["G1 mean", "a/s1", "a/s2", "b/s1", "alone"]);
-  expect(option.dataZoom.map((each) => each.id)).toEqual(["x", "y"]);
-  const reduced = curvesOption({ ...CURVES, bucket_width: 8 }, { ...look, logY: true }) as typeof option;
-  expect(reduced.dataZoom.map((each) => each.id)).toEqual(["x", "y", "overview"]);       // a long curve has its overview
-  expect(reduced.yAxis.type).toBe("log");
+  const scene = curvesScene(CURVES, look);
+  expect(scene.parts.map((each) => each.id)).toEqual([
+    "band:G1:range", "band:G1:deviation", "band:G1", "line:a/s1", "line:a/s2", "line:b/s1", "line:alone"]);
+  const parts = byId(scene);
+  const [mean, member, other] = [parts["band:G1"], parts["line:a/s1"], parts["line:b/s1"]] as SceneLine[];
+  expect([mean!.colour, mean!.width]).toEqual([seriesColor(0, "light"), 2]);
+  expect([member!.colour, member!.width]).toEqual([withAlpha(seriesColor(0, "light"), 0.5), 1]);
+  expect([other!.colour, other!.width]).toEqual([seriesColor(1, "light"), 2]);
+  const deviation = parts["band:G1:deviation"] as SceneBand;
+  expect([deviation.x, deviation.lower, deviation.upper]).toEqual([[1, 2], [3, 3], [5, 3]]);
+  expect((parts["band:G1:range"] as SceneBand).opacity).toBe(0.08);
+  // A group's bands are shown and hidden with its mean.
+  expect(new Set(scene.parts.filter((part) => part.legend === "band:G1").map((part) => part.id))).toEqual(new Set(["band:G1:range", "band:G1:deviation", "band:G1"]));
+  expect(scene.legend.map((entry) => entry.name)).toEqual(["G1 mean", "a/s1", "a/s2", "b/s1", "alone"]);
+  expect([scene.overview, scene.axes.y.scale, scene.readOut, scene.zoom]).toEqual([false, "linear", "along x", "x"]);
+  const reduced = curvesScene({ ...CURVES, bucket_width: 8 }, { ...look, logY: true });
+  expect([reduced.overview, reduced.axes.y.scale]).toEqual([true, "log"]);              // a long curve has its overview
 });
 
 test("a ninth series is gray, in every theme, and a theme's scales run from its surface", () => {
@@ -105,11 +107,12 @@ const ACROSS: Across = {
 };
 
 test("across: a marked line per combination of settings, a band where seeds merge", () => {
-  const series = seriesOf(acrossOption(ACROSS, look));
-  expect(series.map((each) => each.id)).toEqual(["part:momentum=0 ± deviation:lower", "part:momentum=0 ± deviation:upper", "line:momentum=0", "line:momentum=0.9"]);
-  expect(series[2]!.data).toEqual([[0.1, 0.6], [0.5, 0.8]]);
-  expect(series[2]!.showSymbol).toBe(true);
-  expect(series[0]!.data).toEqual([[0.1, 0.5], [0.5, 0.6000000000000001]]);
+  const scene = acrossScene(ACROSS, look);
+  expect(scene.parts.map((each) => each.id)).toEqual(["line:momentum=0:deviation", "line:momentum=0", "line:momentum=0.9"]);
+  const line = scene.parts[1] as SceneLine;
+  expect([line.points, line.marked]).toEqual([[[0.1, 0.6], [0.5, 0.8]], true]);
+  expect((scene.parts[0] as SceneBand).lower).toEqual([0.5, 0.6000000000000001]);
+  expect(scene.axes.x.name).toBe("lr");
 });
 
 test("values against an x that does not only rise are points, not a line", () => {
@@ -117,31 +120,94 @@ test("values against an x that does not only rise are points, not a line", () =>
   const tangled: ValueLine = { name: "b", x: [3, 1, 2], y: [1, 2, 3] };
   expect([inOrder(rising.x), inOrder(tangled.x), inOrder([1, 1])]).toEqual([true, false, false]);
   expect([drawnAsPoints([rising]), drawnAsPoints([rising, tangled])]).toEqual([false, true]);
-  const [line, points] = seriesOf(linesOption([rising, tangled], "index", look));
-  expect(line!.data).toEqual([[0, 1], [1, null], [2, 3]]);
-  expect(line!.lineStyle!.width).toBe(2);
-  expect([points!.lineStyle!.width, points!.showSymbol]).toEqual([0, true]);
+  const [line, points] = linesScene([rising, tangled], "index", look).parts as SceneLine[];
+  expect([line!.points, line!.joined]).toEqual([[[0, 1], [1, null], [2, 3]], true]);
+  expect([points!.joined, points!.marked]).toEqual([false, true]);
+  expect(linesScene([rising], "index", look).legend).toEqual([]);                        // one line needs no legend
 });
 
-test("a grid is coloured by magnitude, a difference by sign either side of zero", () => {
+test("a grid is coloured by magnitude, a difference by sign either side of zero; its axes name rows and columns", () => {
   const cells = { rows: 2, columns: 2, values: [1, null, 3, 4], low: 1, high: 4 };
-  const option = cellsOption(cells, look) as { series: { data: number[][] }[]; visualMap: { min: number; max: number; inRange: { color: string[] } } };
-  expect(option.series[0]!.data).toEqual([[0, 0, 1], [0, 1, 3], [1, 1, 4]]);                // [column, row, value]; a cell not finite is blank
-  expect([option.visualMap.min, option.visualMap.max]).toEqual([1, 4]);
-  expect(option.visualMap.inRange.color).toEqual(look.theme.sequential);
-  const difference = cellsOption({ ...cells, low: -4 }, look, true) as typeof option;
-  expect(difference.visualMap.inRange.color).toEqual(look.theme.diverging);
+  const scene = gridScene(cells, look);
+  expect(scene.parts[0]).toMatchObject({ kind: "grid", rows: 2, columns: 2, values: [1, null, 3, 4], colours: look.theme.sequential, gaps: true });
+  expect(scene.colourScale).toEqual({ low: 1, high: 4, colours: look.theme.sequential });
+  expect([scene.axes.x.labels, scene.axes.y.reversed, scene.zoom, scene.readOut]).toEqual([["0", "1"], true, "both", "under"]);
+  expect(gridScene({ ...cells, low: -4 }, look, true).colourScale!.colours).toEqual(look.theme.diverging);
+  const named = gridScene(cells, look, false, { rows: { name: "layer", labels: ["l0", "l1"] }, columns: { name: "head", labels: ["h0", "h1"] } });
+  expect(readOutAt(named, 1, 1)).toEqual({ heading: "layer l1, head h1", rows: [{ colour: null, value: "4", name: "value" }] });
+  expect(readOutAt(named, 1, 0)).toBeNull();                                              // not finite there: nothing to read
+  expect(readOutAt(named, 5, 0)).toBeNull();                                              // off the grid
 });
 
-test("a histogram is a bar per bin, from its lower edge to its upper one", () => {
-  const option = histogramOption({ edges: [0, 0.5, 1], counts: [3, 1], nonfinite: 0 }, look) as { series: { data: number[][] }[]; xAxis: { min: number; max: number } };
-  expect(option.series[0]!.data).toEqual([[0, 0.5, 3], [0.5, 1, 1]]);
-  expect([option.xAxis.min, option.xAxis.max]).toEqual([0, 1]);
+test("a histogram is a bar per bin; the read-out says the bin under the pointer", () => {
+  const scene = histogramScene({ edges: [0, 0.5, 1], counts: [3, 1], nonfinite: 0 }, look);
+  expect(scene.parts[0]).toMatchObject({ kind: "bars", edges: [0, 0.5, 1], counts: [3, 1] });
+  expect([scene.axes.x.min, scene.axes.x.max]).toEqual([0, 1]);
+  expect(readOutAt(scene, 0.7, 0)).toEqual({ heading: "from 0.5 to 1", rows: [{ colour: look.theme.series(0), value: "1", name: "count" }] });
+  expect(readOutAt(scene, 2, 0)).toBeNull();
 });
 
-function shown(ui: React.ReactNode) {
-  return render(<MantineProvider>{ui}</MantineProvider>);
+test("along x, the read-out gives each line's value nearest the pointer", () => {
+  const scene = curvesScene(CURVES, look);
+  const read = readOutAt(scene, 1.8, 0)!;
+  expect(read.heading).toBe("iteration 2");
+  expect(read.rows.map((row) => [row.name, row.value])).toEqual([["G1 mean", "3"], ["a/s1", "2"], ["a/s2", "1"], ["b/s1", "1"], ["alone", "3"]]);
+  expect(readOutAt({ ...scene, parts: [] }, 1, 0)).toBeNull();
+});
+
+function shown(ui: React.ReactNode, renderers = fakeRenderers()) {
+  return { ...render(<MantineProvider><RenderersContext.Provider value={renderers.renderers}>{ui}</RenderersContext.Provider></MantineProvider>), drawings: renderers.drawings };
 }
+
+test("a figure draws its scene with the renderer, and its controls, legend and read-out are its own", async () => {
+  let looked: [number, number] | null = null;
+  const { drawings, unmount } = shown(<CurvesFigure curves={CURVES} label="loss curves" onShown={(first, last) => { looked = [first, last]; }} />);
+  const figure = screen.getByRole("figure", { name: "loss curves" });
+  await within(figure).findByRole("button", { name: "Zoom in" });
+  const drawing = drawings[0]!;
+  expect(drawing.scenes.at(-1)!.parts).toHaveLength(7);
+
+  for (const name of ["Zoom in", "Zoom out", "Drag to select what to zoom to", "Show everything"]) fireEvent.click(within(figure).getByRole("button", { name }));
+  expect(drawing.commands).toEqual(["zoomBy 0.5", "zoomBy 2", "selectToZoom true", "reset"]);
+  fireEvent.click(within(figure).getByRole("button", { name: "Logarithmic y axis" }));
+  expect(drawing.scenes.at(-1)!.axes.y.scale).toBe("log");
+
+  // The legend: pressed while shown; pressing a group's entry hides its mean and both its bands.
+  const legend = within(figure).getByRole("group", { name: "loss curves: legend" });
+  const group = within(legend).getByRole("button", { name: "G1 mean" });
+  expect(group.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(group);
+  expect(group.getAttribute("aria-pressed")).toBe("false");
+  expect(drawing.scenes.at(-1)!.parts.map((part) => part.id)).toEqual(["line:a/s1", "line:a/s2", "line:b/s1", "line:alone"]);
+  fireEvent.click(group);
+  expect(drawing.scenes.at(-1)!.parts).toHaveLength(7);
+
+  // The read-out follows the pointer, and goes with it.
+  act(() => drawing.point({ left: 10, top: 20, x: 3, y: 0 }));
+  expect(within(figure).getByRole("status", { name: "loss curves: read-out" }).textContent).toContain("iteration 3");
+  act(() => drawing.point({ left: 10, top: 20 }));                                         // off the plot
+  expect(within(figure).queryByRole("status")).toBeNull();
+  act(() => drawing.point({ left: 10, top: 20, x: 3, y: 0 }));
+  act(() => drawing.point(null));
+  expect(within(figure).queryByRole("status")).toBeNull();
+
+  act(() => drawing.move({ first: 2, last: 9 }));
+  expect(looked).toEqual([2, 9]);
+  unmount();
+  expect(drawing.disposed).toBe(true);
+});
+
+test("a figure says so where the browser cannot draw, and offers no controls", async () => {
+  shown(<CurvesFigure curves={CURVES} label="loss curves" />, fakeRenderers(false));
+  const curves = screen.getByRole("figure", { name: "loss curves" });
+  expect(await within(curves).findByText("this browser cannot draw figures")).toBeTruthy();
+  expect(within(within(curves).getByRole("list", { name: "loss curves: notes" })).getByText("a note")).toBeTruthy();
+  expect(within(curves).queryByRole("button", { name: "Zoom in" })).toBeNull();
+  cleanup();
+  // The real renderer, in a browser without a canvas (jsdom), says the same.
+  render(<MantineProvider><AcrossFigure across={ACROSS} label="acc across lr" /></MantineProvider>);
+  expect(await within(screen.getByRole("figure", { name: "acc across lr" })).findByText("this browser cannot draw figures")).toBeTruthy();
+});
 
 const VALUE: RecordedValue = {
   quantity: "weights", kind: "tensor", iteration: 3, iterations: [3], shape: [2, 2], dtype: "float32", columns: null,
@@ -149,20 +215,20 @@ const VALUE: RecordedValue = {
   cells: { rows: 2, columns: 2, values: [1, 2, 3, 4], low: 1, high: 4 }, histogram: null, image: null, table: null, notes: ["pooled"],
 };
 
-test("a figure is named, says its notes, and says so where the browser cannot draw", () => {
-  // (jsdom has no canvas: the figures say so instead of drawing, and offer no controls.)
-  shown(<CurvesFigure curves={CURVES} label="loss curves" />);
-  const curves = screen.getByRole("figure", { name: "loss curves" });
-  expect(within(curves).getByText("this browser cannot draw figures")).toBeTruthy();
-  expect(within(within(curves).getByRole("list", { name: "loss curves: notes" })).getByText("a note")).toBeTruthy();
-  expect(within(curves).queryByRole("button", { name: "Zoom in" })).toBeNull();
-  shown(<AcrossFigure across={ACROSS} label="acc across lr" />);
-  expect(screen.getByRole("figure", { name: "acc across lr" })).toBeTruthy();
-  shown(<ValueFigure value={VALUE} label="weights" />);
-  expect(within(screen.getByRole("figure", { name: "weights as a heatmap" })).getByText("pooled")).toBeTruthy();
+test("a recorded value is drawn as its view: a grid with its colours, an image with its own controls", async () => {
+  const fake = fakeRenderers();
+  shown(<><ValueFigure value={VALUE} label="weights" /><ValueFigure label="difference" value={VALUE} diverging /></>, fake);
+  const grid = screen.getByRole("figure", { name: "weights as a heatmap" });
+  expect(within(grid).getByText("pooled")).toBeTruthy();
+  expect(await within(grid).findByRole("img", { name: "weights as a heatmap: colours" })).toBeTruthy();
+  await screen.findByRole("img", { name: "difference as a heatmap: colours" });
+  const [magnitude, difference] = fake.drawings.map((drawing) => drawing.scenes.at(-1)!.parts[0] as { kind: string; colours: string[] });
+  expect([magnitude!.kind, difference!.kind]).toEqual(["grid", "grid"]);
+  expect(difference!.colours).toHaveLength(9);                                            // either side of a neutral zero
+  expect(difference!.colours).not.toEqual(magnitude!.colours);
   shown(<ValueFigure label="picture" value={{ ...VALUE, view: "image", cells: null, image: { width: 1, height: 1, rgba: "AAAA/w==", low: 0, high: 255 } }} />);
   const image = screen.getByRole("figure", { name: "picture as an image" });
-  expect(within(image).getByText("this browser cannot draw images")).toBeTruthy();
+  expect(within(image).getByText("this browser cannot draw images")).toBeTruthy();         // jsdom: no canvas
   expect(within(image).getByText("1 × 1; 0 is black, 255 white")).toBeTruthy();
 });
 
@@ -182,14 +248,18 @@ test("a value as a table is its rows; a histogram of nothing finite says so", ()
   expect(within(screen.getByRole("figure", { name: "tangled as a line" })).getByText("x is not in order: drawn as points")).toBeTruthy();
 });
 
-test("only the figure module knows the chart engine, and pages use the module through its entry", () => {
+test("only a renderer's adapter knows its drawing library, and pages use the module through its entry", () => {
   const sources = import.meta.glob("../../**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+  const imports = (text: string) => [...text.matchAll(/from\s+"([^"]+)"/g)].map((found) => found[1] as string);
+  const library = (name: string) => /^(echarts|echarts-gl|three|plotly)(\/|$)/.test(name);
   const outside = Object.entries(sources).filter(([path]) => !path.startsWith("./") && !path.startsWith("../figures/"));
   expect(outside.length).toBeGreaterThan(100);
-  const imports = (text: string) => [...text.matchAll(/from\s+"([^"]+)"/g)].map((found) => found[1] as string);
   const offending = outside.flatMap(([path, text]) => imports(text)
-    .filter((name) => name.startsWith("echarts") || /ui\/figures\/(?!theme$)./.test(name) || /^\.\/figures\/(?!theme$)./.test(name))
+    .filter((name) => library(name) || /ui\/figures\/(?!theme$)./.test(name) || /^\.\/figures\/(?!theme$)./.test(name))
     .map((name) => `${path} imports ${name}`));
   // (`figures/theme` is the one other file read: the appearance takes the name of its schemes from it.)
   expect(offending).toEqual([]);
+  // Inside the module, only the adapters in `renderers/` import a library.
+  const inside = Object.entries(sources).filter(([path]) => path.startsWith("./") && !path.startsWith("./renderers/echarts"));
+  expect(inside.flatMap(([path, text]) => imports(text).filter(library).map((name) => `${path} imports ${name}`))).toEqual([]);
 });

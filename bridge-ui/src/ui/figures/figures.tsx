@@ -8,8 +8,8 @@ import { useCallback } from "react";
 import { valueText } from "../format";
 import type { Across, Curves, RecordedValue } from "../../api/presentation";
 import { withDetail } from "./data";
-import { ChartFigure, ImageFigure, useFigureTheme } from "./Figure";
-import { acrossOption, cellsOption, curvesOption, drawnAsPoints, histogramOption, linesOption } from "./options";
+import { ImageFigure, SceneFigure, useFigureTheme } from "./Figure";
+import { acrossScene, curvesScene, drawnAsPoints, gridScene, histogramScene, linesScene } from "./scenes";
 
 /** Curves: a line per session and a band per seed group over iterations.
  * `detail`: the same curves of the range zoomed into, drawn in place of
@@ -21,15 +21,15 @@ export function CurvesFigure({ curves, detail = null, label, onShown }: {
   onShown?: (first: number, last: number) => void;
 }) {
   const theme = useFigureTheme();
-  const option = useCallback((logY: boolean) => curvesOption(withDetail(curves, detail), { theme, logY }), [curves, detail, theme]);
-  return <ChartFigure label={label} option={option} notes={curves.notes} logScale onShown={onShown} />;
+  const scene = useCallback((logY: boolean) => curvesScene(withDetail(curves, detail), { theme, logY }), [curves, detail, theme]);
+  return <SceneFigure label={label} scene={scene} notes={curves.notes} logScale onShown={onShown} />;
 }
 
 /** One value per session against a setting the sessions differ in. */
 export function AcrossFigure({ across, label }: { across: Across; label: string }) {
   const theme = useFigureTheme();
-  const option = useCallback((logY: boolean) => acrossOption(across, { theme, logY }), [across, theme]);
-  return <ChartFigure label={label} option={option} notes={across.notes} logScale />;
+  const scene = useCallback((logY: boolean) => acrossScene(across, { theme, logY }), [across, theme]);
+  return <SceneFigure label={label} scene={scene} notes={across.notes} logScale />;
 }
 
 function Rows({ label, columns, rows, total }: { label: string; columns: string[]; rows: unknown[][]; total: number }) {
@@ -57,10 +57,10 @@ function Rows({ label, columns, rows, total }: { label: string; columns: string[
 export function ValueFigure({ value, label, diverging = false }: { value: RecordedValue; label: string; diverging?: boolean }) {
   const theme = useFigureTheme();
   const { lines, cells, histogram } = value;
-  const option = useCallback((logY: boolean) => {
-    if (cells) return cellsOption(cells, { theme }, diverging);
-    if (histogram) return histogramOption(histogram, { theme });
-    return linesOption(lines, value.kind === "table" ? "" : "index", { theme, logY });
+  const scene = useCallback((logY: boolean) => {
+    if (cells) return gridScene(cells, { theme }, diverging);
+    if (histogram) return histogramScene(histogram, { theme });
+    return linesScene(lines, value.kind === "table" ? "" : "index", { theme, logY });
   }, [lines, cells, histogram, value.kind, theme, diverging]);
   const named = `${label} as ${value.view === "image" ? "an image" : value.view === "table" ? "a table" : `a ${value.view}`}`;
   if (value.table) return <Rows label={named} columns={value.table.columns} rows={value.table.rows} total={value.table.total_rows} />;
@@ -73,5 +73,5 @@ export function ValueFigure({ value, label, diverging = false }: { value: Record
     ...(histogram && histogram.nonfinite > 0 ? [`${histogram.nonfinite} values not finite or outside the range left out`] : []),
     ...(lines.length > 0 && drawnAsPoints(lines) ? ["x is not in order: drawn as points"] : [])];
   // One figure per view: another view starts with its own axes, scales and zoom.
-  return <ChartFigure key={value.view} label={named} option={option} notes={notes} height={cells ? 420 : 300} logScale={lines.length > 0} />;
+  return <SceneFigure key={value.view} label={named} scene={scene} notes={notes} height={cells ? 420 : 300} logScale={lines.length > 0} />;
 }
