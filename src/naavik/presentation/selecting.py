@@ -30,8 +30,10 @@ class Placed:
     experiment: str | None
 
 
-def _summary(selection: Selection, metrics=(), last_n: int | None = None):
-    """(reporting's summary of the selection, where its launches are read)."""
+def _summary(selection: Selection):
+    """(reporting's summary of the selection -- its sessions, the settings they
+    differ in and their seed groups, no tag reported: every value is this
+    package's to compute -- and where its launches are read)."""
     from naavik.reporting import ReportError, discover_sessions, summarize_sessions
     from naavik.reporting.sources import NotFetched as CopiesMissing, mission_sources, session_roots
     from naavik.reporting.summary import DEFAULT_IGNORED_KEYS, DEFAULT_SEED_KEYS
@@ -41,7 +43,7 @@ def _summary(selection: Selection, metrics=(), last_n: int | None = None):
         roots = session_roots(runs=selection.runs) + [source.path for source in sources] + list(selection.directories)
         discovery = discover_sessions(*roots, include=selection.include, exclude=selection.exclude)
         summary = summarize_sessions(
-            discovery, metrics, last_n=last_n, group_by_seed=selection.seed_groups,
+            discovery, None, group_by_seed=selection.seed_groups,
             seed_keys=DEFAULT_SEED_KEYS if selection.seed_keys is None else selection.seed_keys,
             ignored_keys=DEFAULT_IGNORED_KEYS if selection.ignored_keys is None else selection.ignored_keys)
     except CopiesMissing as error:

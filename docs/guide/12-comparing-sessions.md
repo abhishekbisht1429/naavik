@@ -129,7 +129,9 @@ choose sessions by id.
 `--metric TAG` reports the tag's last value. `TAG:min` or `TAG:max` also
 reports its best value, the lowest or highest; the direction is never
 guessed from the tag's name. `--last-n N` adds the mean of the last N
-points, which is steadier than a single last value for a noisy loss.
+points, which is steadier than a single last value for a noisy loss; a
+value among them that is not finite is left out of that mean and counted
+(the mean is NaN only when none of them is finite).
 `--tags GLOB` adds every tag matching it (`--tags 'optimizer/*'`). With no
 `--metric` and no `--tags`, every scalar tag is reported, last value only.
 `--sort TAG` orders groups and sessions by the best value of a `--metric`
@@ -185,7 +187,12 @@ The report shows, rather than hides:
   session), whose last values are not from the same iteration;
 - two members with the same seed, which counts one configuration twice;
 - non-finite values (a diverged session): shown in the session's row, left
-  out of `best` and of the group statistics, and counted.
+  out of `best`, of the mean of the last N points and of the group
+  statistics, and counted.
+
+Every number of a report is computed with the same operators the control
+room's charts are (`naavik.summaries`): a report and a chart of the same
+sessions say the same.
 
 A seed the report does not know about, such as a data manager's own seed
 left at different values, simply separates the sessions: it shows up as a

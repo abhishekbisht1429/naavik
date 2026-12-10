@@ -11,7 +11,7 @@ from typing import TypeVar
 
 from naavik.reporting.events import Point
 from naavik.reporting.sessions import ReportError
-from naavik.reporting.summary import Stats, Summary, stats_of
+from naavik.reporting.summary import Stats, Summary, _stats_at, operators
 
 #: The most points a curve has unless asked otherwise.
 DEFAULT_MAX_POINTS = 2000
@@ -93,13 +93,23 @@ def session_curves(summary: Summary, tags: Sequence[str], *,
 
 
 def _band(members, tag: str) -> list[BandPoint]:
-    """At each step any member wrote `tag`: the members' values there."""
-    values: dict[int, list[float]] = {}
+    """At each step any member wrote `tag`: the members' values there, each
+    member's value one value of the step (merged step by step, at once)."""
+    steps, values = [], []
     for member in members:
         for point in member.record.scalars.get(tag) or ():
-            values.setdefault(point.step, []).append(point.value)
-    return [BandPoint(step, stats_of(values[step], len(members) - len(values[step])))
-            for step in sorted(values)]
+            steps.append(point.step)
+            values.append(point.value)
+    if not steps:
+        return []
+    compute = operators()
+    at = sorted(set(steps))
+    place = {step: index for index, step in enumerate(at)}
+    merged = compute.merged(compute.of_values(steps, values), [place[step] for step in steps], len(at))
+    parts = compute.parts(merged)
+    return [BandPoint(step, _stats_at(compute, merged, parts, index,
+                                      len(members) - int(parts["count"][index]) - int(parts["nonfinite"][index])))
+            for index, step in enumerate(at)]
 
 
 Item = TypeVar("Item")
@@ -107,19 +117,23 @@ Item = TypeVar("Item")
 
 def _reduced(points: list[Item], max_points: int,
              value: Callable[[Item], float | None]) -> tuple[list[Item], int | None]:
-    """`points` (in step order) at most `max_points` of them: each of
-    `max_points // 4` buckets keeps its first, lowest, highest and last
-    point (by `value`; a point without one is only kept as first or last)."""
+    """`points` (in step order, a step each) at most `max_points` of them:
+    their steps are put into buckets of equal width -- the least power of two
+    that leaves at most `max_points // 4` of them -- and each bucket keeps its
+    first, lowest, highest and last point (by `value`; a point without one
+    is only kept as first or last). A bucket is a range of steps, the same
+    whatever was recorded in it, so a spike stays where it was."""
     if len(points) <= max_points:
         return points, None
-    buckets = max_points // 4
-    kept: list[Item] = []
-    for index in range(buckets):
-        start, end = index * len(points) // buckets, (index + 1) * len(points) // buckets
-        valued = [position for position in range(start, end) if value(points[position]) is not None]
-        chosen = {start, end - 1}
-        if valued:
-            chosen.add(min(valued, key=lambda position: value(points[position])))
-            chosen.add(max(valued, key=lambda position: value(points[position])))
-        kept += [points[position] for position in sorted(chosen)]
-    return kept, len(points)
+    steps = [point.step for point in points]
+    width = 2
+    while math.ceil((steps[-1] - steps[0] + 1) / width) > max_points // 4:
+        width *= 2
+    bucket = [(step - 1) // width for step in steps]
+    starts = [index for index in range(len(points)) if index == 0 or bucket[index] != bucket[index - 1]]
+    compute = operators()
+    parts = compute.parts(compute.of_runs(
+        steps, [math.nan if value(point) is None else value(point) for point in points], starts))
+    keep = {int(step) for end in ("first", "last") for step in parts[f"{end}_iteration"]}
+    keep.update(int(step) for end in ("low", "high") for step, count in zip(parts[f"{end}_iteration"], parts["count"]) if count)
+    return [point for point in points if point.step in keep], len(points)

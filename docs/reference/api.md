@@ -118,7 +118,12 @@ ignored_keys=DEFAULT_IGNORED_KEYS, sort=None)` returns a `Summary`
 `groups`: `GroupSummary`s with `stats[(tag, field)]`: `Stats`, `shared`,
 `unknown_config_sessions`, `problems`); `render_markdown`, `render_csv(summary, table=...)` and
 `render_json` write it. A metric is a `Metric(tag, direction=None)` or the
-text `"tag[:min|:max]"`. Options that cannot be met raise `ReportError`. An event file is read once and remembered until it changes (another file, size or time; at most `reporting.events.REMEMBERED_POINTS` points in all), so summarizing again rereads only what grew. `curves.session_curves(summary, tags, max_points=2000)` gives a summary's metric curves as data: `sessions`, each a `SessionCurve` (its points of a tag by step, non-finite values left out and counted), and `bands`, each seed group's `GroupBand` (at each step any member wrote, `stats` as a group's `Stats`: mean, std, min, max, `n`, `missing`); a curve over `max_points` is reduced, each bucket keeping its first, lowest, highest and last point (`reduced_from`); a tag a session did not write is in `problems`.
+text `"tag[:min|:max]"`; `metrics=None` reports no tag at all, only the
+sessions, the settings they differ in and their seed groups (sessions that
+write no scalar can then be compared too). Its numbers are computed with the
+summary operators (`naavik.summaries`), as `naavik.presentation`'s are: the
+mean of the last N points is of the finite ones among them. Options that
+cannot be met raise `ReportError`. An event file is read once and remembered until it changes (another file, size or time; at most `reporting.events.REMEMBERED_POINTS` points in all), so summarizing again rereads only what grew. `curves.session_curves(summary, tags, max_points=2000)` gives a summary's metric curves as data: `sessions`, each a `SessionCurve` (its points of a tag by step, non-finite values left out and counted), and `bands`, each seed group's `GroupBand` (at each step any member wrote, `stats` as a group's `Stats`: mean, std, min, max, `n`, `missing`); a curve over `max_points` is reduced: its steps are put into buckets of equal width (ranges of steps, of the least power of two that leaves at most `max_points // 4` of them), each keeping its first, lowest, highest and last point (`reduced_from`), so a bucket is the same steps whatever was recorded in it; a tag a session did not write is in `problems`.
 
 `naavik.presentation` presents what sessions recorded (see
 [Presenting what sessions record](../concepts/presenting-recorded-values.md));

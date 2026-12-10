@@ -765,3 +765,43 @@ def test_json_names_sessions_and_keeps_the_earlier_keys_for_one_release(tmp_path
     assert session["session"] == f"a/{SESSION}"
     assert document["runs"] == document["sessions"] and session["run"] == session["session"]
     assert document["unknown_config_runs"] == document["unknown_config_sessions"] == []
+
+
+# Numbers computed by the summary operators (what presentation computes with) ---------------------
+
+
+def test_the_mean_of_the_last_points_is_of_the_finite_ones_and_the_others_are_counted(tmp_path):
+    write_session(tmp_path / "a", losses(4.0, 2.0, math.nan, 1.0), config(sessions_dir=str(tmp_path / "a")))
+    write_session(tmp_path / "b", losses(4.0, math.nan, math.inf), config(lr=0.2, sessions_dir=str(tmp_path / "b")))
+    summary = _by_id(_summary(tmp_path, last_n=3))
+    a, b = summary[f"a/{SESSION}"].metrics["loss"], summary[f"b/{SESSION}"].metrics["loss"]
+    # The last three of a: 2, NaN, 1: their mean is of the two numbers; the NaN is counted, as before.
+    assert (a.mean_last_n, a.nonfinite, a.points, a.last, a.best, a.best_step) == (1.5, 1, 4, 1.0, 1.0, 4)
+    # The last three of b hold one number: its mean is that number (a NaN or an infinity made it not finite before).
+    assert (b.mean_last_n, b.nonfinite, b.best, b.best_step) == (4.0, 2, 4.0, 1) and math.isinf(b.last)
+    write_session(tmp_path / "c", losses(1.0, math.nan, math.nan), config(lr=0.3, sessions_dir=str(tmp_path / "c")))
+    c = _by_id(_summary(tmp_path, last_n=2))[f"c/{SESSION}"].metrics["loss"]
+    assert math.isnan(c.mean_last_n) and (c.best, c.nonfinite) == (1.0, 2)             # none of them finite: no mean
+
+
+def test_with_no_metric_asked_for_at_all_only_the_sessions_and_their_settings_are_compared(tmp_path):
+    _lr_sessions(tmp_path, seeds=(1, 2))
+    summary = summarize_sessions(discover_sessions(str(tmp_path)), None)
+    assert summary.metrics == [] and all(item.metrics == {} for item in summary.sessions)
+    assert [column.name for column in summary.columns if not column.seed] == ["optimizer.optimizer.kwargs.lr"]
+    assert len(summary.groups) == 2 and all(group.stats == {} for group in summary.groups)
+    # Tags named beside it are still reported: None only says "not every tag".
+    assert [metric.tag for metric in summarize_sessions(discover_sessions(str(tmp_path)), None, tags=["lo*"]).metrics] == ["loss"]
+
+
+def test_a_report_and_a_chart_of_the_same_sessions_say_the_same(tmp_path):
+    from naavik import presentation
+
+    lr = "optimizer.optimizer.kwargs.lr"
+    for name, rate, values in (("a", 0.5, (4.0, 2.0, math.nan, 1.0)), ("b", 0.25, (3.0, 0.5, 0.25, math.inf))):
+        write_session(tmp_path / name, losses(*values), config(lr=rate, sessions_dir=str(tmp_path / name)))
+    reported = {item.hyperparameters[lr]: item.metrics["loss"] for item in _summary(tmp_path, last_n=3).sessions}
+    selection = presentation.Selection(directories=(str(tmp_path),))
+    for field, read in (("mean_last_n", lambda metric: metric.mean_last_n), ("best", lambda metric: metric.best)):
+        shown = presentation.across(selection, "loss", lr, field=field, best="min", last_n=3)
+        assert {point.x: point.mean for point in shown.lines[0].points} == {rate: read(metric) for rate, metric in reported.items()}

@@ -284,6 +284,19 @@ def test_a_summary_recorded_where_it_was_computed_says_what_its_samples_do(tmp_p
     assert [line.name for line in lines] == ["head=cls", "head=sep", "head=pad"] and lines[0].points[0].sessions == 2
 
 
+def test_analyses_that_record_no_scalar_at_all_are_presented_by_their_tensors(tmp_path):
+    declared = {"scores": {"axes": ["sample", "head"], "sample_axis": "sample"}}
+    for index, (seed, checkpoint) in enumerate([(1, 10), (2, 10), (1, 20), (2, 20)]):
+        analysis(tmp_path, index, lr=0.1, seed=seed, checkpoint=checkpoint, declared=declared,
+                 tensors={"scores": [np.full((3, 2), float(seed + checkpoint)), np.full((1, 2), float(seed + checkpoint) + 4)]})
+    selection = Selection(directories=(str(tmp_path),))
+    shown = presentation.analysis_values(selection, "scores")
+    assert (shown.axis, len(shown.cells), shown.notes) == ("head", 8, ())
+    assert cell(shown, lr=0.1, seed=1, checkpoint=10, entry="0").value == 12.0            # three samples of 11, one of 15
+    assert [point.sessions for point in presentation.across_checkpoints(selection, "scores").lines[0].points] == [2, 2]
+    assert [quantity.kind for quantity in presentation.quantities(selection)] == ["tensor"]
+
+
 def test_how_far_a_quantity_moved_between_checkpoints(per_layer):
     selection = Selection(directories=(str(per_layer),))
     # norm of seed 1: (fc1, fc2) = (3, 4), (4, 6), (5, 8): each step sqrt(1 + 4); seed 2 the same.
