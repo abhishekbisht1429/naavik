@@ -5,6 +5,7 @@ import torch
 from torch import nn
 
 from tests.test_utils import make_config, resource_named
+from naavik.launcher.errors import ProblemKind
 from naavik.components import (
     ModuleResource,
     requires_resource,
@@ -99,7 +100,9 @@ def test_the_config_check_leaves_availability_to_the_running_machine(
 def test_a_launch_refuses_a_misspelled_device(tmp_path, device):
     problems = check_topology(_config(tmp_path, device), _RESOURCES)
 
-    assert any("session_config.device" in problem for problem in problems)
+    # A device the session cannot name at all is the session's own problem, not its launch's.
+    assert any("session_config.device" in problem.message and problem.kind is ProblemKind.OTHER
+               for problem in problems)
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda", "cuda:0"])

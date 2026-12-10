@@ -22,9 +22,9 @@ import { campaignOf, newAnalysisMissionPath } from "../campaigns/campaigns";
 import { NotFetched } from "../comparisons/FetchMetrics";
 import { missionsToFetch } from "../comparisons/search";
 import { plural } from "../missions/describe";
-import { type CheckpointRule, launchOnly, type Picks } from "../missions/draft";
+import { type CheckpointRule, launchOnly, launchSetting, type Picks } from "../missions/draft";
 import { AnalyseLinks, pickedCount, type RuleMatching } from "./AnalyseCheckpoints";
-import { type AnalysisCard, analysesAt, analysisCards, coveredOf } from "./analysisCards";
+import { type AnalysisCard, analysesAt, analysisCards, coveredOf, groupedProblems } from "./analysisCards";
 import { useLaunchAnalyses } from "./AnalysisResults";
 import { CheckpointGrid, CheckpointsRead } from "./Checkpoints";
 import { latestOf, latestOfEach, type Listed, picksOf } from "./checkpointGrid";
@@ -35,6 +35,8 @@ import { useMissionStatus } from "./status";
 /** The analyses' list's height at most: longer, it scrolls inside. */
 
 /** How long picking settles before the opened analysis is checked again (ms). */
+/** The most problems a card lists. */
+const PROBLEMS_LISTED = 5;
 const CHECK_AFTER_MS = 600;
 
 type Status = NonNullable<ReturnType<typeof useMissionStatus>["data"]>;
@@ -92,7 +94,10 @@ function AnalysisCheck({ mission, file, picks, matching, host }: {
   if (!preview.data || preview.isPlaceholderData || draft.isPlaceholderData) {
     return <Text size="xs" c="dimmed">Checking…</Text>;
   }
-  const problems = preview.data.problems.filter((problem) => !launchOnly(problem));
+  // Only what this page decides: how it is launched (its job's resources, whether its file is committed)
+  // is the builder's.
+  const problems = preview.data.problems.filter((problem) => !launchOnly(problem) && !launchSetting(problem));
+  const grouped = groupedProblems(problems.map((problem) => problem.message));
   const where = listed ? `on ${host}` : "on the default host";
   return (
     <Stack gap={2} aria-label={`Check of ${file}`}>
@@ -100,10 +105,17 @@ function AnalysisCheck({ mission, file, picks, matching, host }: {
         ? <Text size="xs" c="green">Would launch {plural(preview.data.experiments.length, "experiment")} {where}.</Text>
         : (
           <>
-            <Text size="xs" c="red">Would not launch {where}: {plural(problems.length, "problem")}.</Text>
+            <Text size="xs" c="red">Would not launch {where}: {plural(grouped.length, "problem")}.</Text>
             <List size="xs" spacing={2}>
-              {problems.map((problem, index) => <List.Item key={index}>{problem.message}</List.Item>)}
+              {grouped.slice(0, PROBLEMS_LISTED).map((problem, index) => (
+                <List.Item key={index}>
+                  {problem.experiments > 1 ? `${plural(problem.experiments, "experiment")}: ` : ""}{problem.message}
+                </List.Item>
+              ))}
             </List>
+            {grouped.length > PROBLEMS_LISTED && (
+              <Text size="xs" c="dimmed">and {grouped.length - PROBLEMS_LISTED} more: open it in the mission builder to see each.</Text>
+            )}
           </>
         )}
     </Stack>

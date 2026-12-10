@@ -54,3 +54,29 @@ export function analysesAt(cards: AnalysisCard[]): Map<string, string[]> {
   }
   return at;
 }
+
+/** A problem of an analysis's check, said once for every experiment it is about. */
+export interface GroupedProblem {
+  message: string;
+  /** How many experiments it is about (0: the mission as a whole). */
+  experiments: number;
+}
+
+/** An experiment's problem as compiling words it: `<job>/<recipe>/<number>: <problem>`. */
+const EXPERIMENT_PROBLEM = /^[^\s/:]+\/[^\s/:]+\/\d+: (.+)$/s;
+
+/** `messages` with those that differ only by the experiment they are about said once, counting the
+ * experiments, in the order first found (one about a single experiment kept as it is, naming it). A
+ * message worded otherwise is its own. Only how it is shown: which problems there are is the check's. */
+export function groupedProblems(messages: string[]): GroupedProblem[] {
+  const groups = new Map<string, GroupedProblem & { first: string }>();
+  for (const message of messages) {
+    const ofExperiment = message.match(EXPERIMENT_PROBLEM)?.[1];
+    const key = ofExperiment ?? message;
+    const group = groups.get(key) ?? { message: key, experiments: 0, first: message };
+    if (ofExperiment !== undefined) group.experiments += 1;
+    groups.set(key, group);
+  }
+  return [...groups.values()].map(({ message, experiments, first }) =>
+    ({ message: experiments === 1 ? first : message, experiments }));
+}

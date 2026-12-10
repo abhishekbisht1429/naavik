@@ -217,6 +217,27 @@ test("a check that finds problems says them; those that block only a launch of u
   expect(within(first).queryByText("the session file is not committed")).toBeNull();
 });
 
+test("a card's check leaves out how it is launched, and says a problem of many experiments once, at most five", async () => {
+  const each = (count: number, message: string) => Array.from({ length: count }, (_, index) =>
+    ({ message: `run/at-2-4/${String(index).padStart(3, "0")}: ${message}`, kind: "other", location: null }));
+  renderAt(`/launches/${SOURCE}/analysis`, {
+    ...ANALYSED,
+    preview: () => ({ warnings: [], experiments: [], problems: [
+      ...each(19, "session_config.device is 'cuda' but the group requests no GPUs").map((problem) => ({ ...problem, kind: "launch_setting" })),
+      ...each(3, "the checkpoint has no model"),
+      ...["a", "b", "c", "d", "e"].map((name) => ({ message: `problem ${name}`, kind: "invalid_value", location: null })),
+    ] }),
+  });
+  await screen.findByRole("table", { name: "Checkpoints" });
+  fireEvent.click(box("Pick lr2/s1 at 4"));
+  const first = await screen.findByRole("region", { name: `Analysis ${PROBE}` });
+  expect(await within(first).findByText("Would not launch on cluster: 6 problems.", {}, { timeout: 3000 })).toBeTruthy();
+  expect(within(first).queryByText(/requests no GPUs/)).toBeNull();
+  expect(within(first).getByText("3 experiments: the checkpoint has no model")).toBeTruthy();
+  expect(within(first).getAllByRole("listitem").filter((item) => /^problem /.test(item.textContent ?? "")).length).toBe(4);
+  expect(within(first).getByText(/and 1 more/)).toBeTruthy();
+});
+
 test("with nothing picked, a rule's checkpoints are checked, and each card starts an analysis with its own file", async () => {
   const { router, sent } = renderAt(`/launches/${SOURCE}/analysis`, ANALYSED);
   await screen.findByRole("table", { name: "Checkpoints" });

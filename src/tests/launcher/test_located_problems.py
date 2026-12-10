@@ -144,7 +144,7 @@ def test_a_problem_serializes_for_a_client():
 def test_kinds_are_the_documented_closed_set():
     assert {kind.value for kind in ProblemKind} == {
         "unknown_key", "missing_key", "invalid_value", "unknown_component",
-        "missing_reference", "conflict", "launch_only", "other",
+        "missing_reference", "conflict", "launch_only", "launch_setting", "other",
     }
 
 

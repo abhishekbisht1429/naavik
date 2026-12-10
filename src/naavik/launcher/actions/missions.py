@@ -233,23 +233,44 @@ def generated_mission_text(mission: Mapping) -> str:
     return yaml.safe_dump(dict(mission), sort_keys=False)
 
 
-def mission_draft(session_file: Path) -> dict:
+def mission_draft(session_file: Path, *, gpus: int | None = None) -> dict:
     """A mission file's mapping that runs the session file as it is, for a
-    person to grow into a sweep (its job says no resources yet)."""
+    person to grow into a sweep (its job says no resources yet; `gpus`: the
+    GPUs it asks for, beside the project's defaults)."""
     from naavik.launcher.config.schema import PROJECT_FILE
     from naavik.launcher.services import quick_run
 
     config, repository, project = _session_project(session_file, "a mission drafted from a session file")
     return quick_run.run_manifest(config=config.relative_to(repository.root.resolve()).as_posix(),
                                   project=PROJECT_FILE, run_defaults=project.run_defaults,
-                                  overrides=[], note=None, gpus=None, walltime=None)
+                                  overrides=[], note=None, gpus=gpus, walltime=None)
+
+
+def _analysis_mission_draft(session_file: Path) -> dict:
+    """`mission_draft` of an analysis session file, its job asking for the
+    GPUs the session needs (`topology.gpus_needed`: its device and nccl
+    processes; none for one on the CPU), so the draft fits what it runs. A
+    session file that does not load asks for what the project's defaults
+    give: compiling the draft reports why it does not load."""
+    from naavik.config_files.loading import load_session
+    from naavik.config_files.errors import ConfigFileError
+    from naavik.launcher.config.topology import gpus_needed
+
+    try:
+        session = load_session(session_file, allow_path_placeholders=True).session
+    except ConfigFileError:
+        return mission_draft(session_file)
+    needed = gpus_needed(session)
+    return mission_draft(session_file, gpus=needed if needed > 0 else None)
 
 
 def analysis_draft(session_file: Path, mission: str, picks: Mapping[str, Sequence[int]]) -> dict:
     """A mission file's mapping that analyses the checkpoints `picks` (source
     experiment -> iterations) of `mission` with the analysis session file
-    `session_file`: `mission_draft`'s job, one recipe per distinct set of
-    iterations, each `from_mission: {id, experiments, checkpoint: [...]}`
+    `session_file`: `mission_draft`'s job (asking for the GPUs the session
+    needs), one recipe per distinct set of iterations (named by them:
+    `at-2000-4000`, `at-19-from-2000-to-38000`; `-2` after one already
+    taken), each `from_mission: {id, experiments, checkpoint: [...]}`
     (its `into` left to the default). Refused (HpcError) when nothing is
     picked or an iteration is not a whole number."""
     from naavik.launcher.names import check_mission_id
@@ -264,13 +285,30 @@ def analysis_draft(session_file: Path, mission: str, picks: Mapping[str, Sequenc
                                      for item in iterations):
             raise HpcError(f"{experiment}: the iterations picked must be whole numbers; got {list(iterations)!r}")
         by_iterations.setdefault(tuple(sorted(set(iterations))), []).append(experiment)
-    draft = mission_draft(session_file)
+    draft = _analysis_mission_draft(session_file)
     (job,) = draft["jobs"].values()
+    names: list[str] = []
+    for iterations in by_iterations:
+        name = _picked_recipe_name(iterations)
+        names.append(name if name not in names else
+                     next(f"{name}-{n}" for n in range(2, len(names) + 2) if f"{name}-{n}" not in names))
     job["recipes"] = [
-        {"name": f"at-{'-'.join(map(str, iterations))}",
-         "from_mission": {"id": mission, "experiments": experiments, "checkpoint": list(iterations)}}
-        for iterations, experiments in by_iterations.items()]
+        {"name": name, "from_mission": {"id": mission, "experiments": experiments, "checkpoint": list(iterations)}}
+        for name, (iterations, experiments) in zip(names, by_iterations.items())]
     return draft
+
+
+#: The most iterations a picked recipe's name lists; more are named by count and range.
+_LISTED_ITERATIONS = 3
+
+
+def _picked_recipe_name(iterations: Sequence[int]) -> str:
+    """The name of `analysis_draft`'s recipe analysing `iterations` (sorted):
+    each listed (`at-2000-4000`), or for more than a few, how many and from
+    which to which (`at-19-from-2000-to-38000`), so a name stays short."""
+    if len(iterations) <= _LISTED_ITERATIONS:
+        return f"at-{'-'.join(map(str, iterations))}"
+    return f"at-{len(iterations)}-from-{iterations[0]}-to-{iterations[-1]}"
 
 
 #: The recipe of an analysis drafted from a rule (`analysis_by_rule_draft`).
@@ -294,7 +332,7 @@ def analysis_by_rule_draft(session_file: Path, mission: str, rule: Mapping,
     checked = parse_checkpoint_rule(rule)
     if not all(isinstance(name, str) and name for name in experiments) or len(set(experiments)) != len(experiments):
         raise HpcError(f"the experiments must be distinct names; got {list(experiments)!r}")
-    draft = mission_draft(session_file)
+    draft = _analysis_mission_draft(session_file)
     (job,) = draft["jobs"].values()
     origin = {"id": mission, **({"experiments": list(experiments)} if experiments else {}),
               "checkpoint": checked.as_json()}
@@ -310,7 +348,7 @@ def analysis_after_draft(session_file: Path, mission: str) -> dict:
 
     if problem := check_mission_id(mission, "mission"):
         raise HpcError(problem)
-    draft = mission_draft(session_file)
+    draft = _analysis_mission_draft(session_file)
     (job,) = draft["jobs"].values()
     job["recipes"] = [{"name": "when-it-ends", "from_mission": {"id": mission, "checkpoint": "latest"}}]
     draft["after"] = [mission]
@@ -499,7 +537,8 @@ def session_launch_check(session_file: Path, session: Mapping, selection: HostSe
         resources = replace(resources, gpus=WHOLE_POOL)
     # A scheduler without a pool of naavik's (any but the builtin one) says none.
     pool = getattr(get_scheduler(profile.scheduler).dialect(profile.scheduler_settings), "gpu_pool", None)
-    return SessionLaunchCheck(gpus_needed(session), tuple(check_topology(session, resources, pool)))
+    return SessionLaunchCheck(gpus_needed(session),
+                             tuple(problem.message for problem in check_topology(session, resources, pool)))
 
 
 def _whole_pool(profile, project) -> bool:

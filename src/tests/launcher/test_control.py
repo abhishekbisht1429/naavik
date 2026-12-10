@@ -186,8 +186,8 @@ def _session(device):
     ("cuda:1", 1, "use 'cuda' (or cuda:0..cuda:0)"),
 ])
 def test_the_device_must_be_one_the_task_will_see(device, gpus, problem):
-    problems = [problem for problem in check_topology(
-        _session(device), Resources("01:00:00", 3600, gpus, 4, "8G", {})) if "device" in problem]
+    problems = [problem.message for problem in check_topology(
+        _session(device), Resources("01:00:00", 3600, gpus, 4, "8G", {})) if "device" in problem.message]
     if problem is None:
         assert problems == []
     else:

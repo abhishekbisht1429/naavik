@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { analysesAt, analysisCards, coveredOf } from "./analysisCards";
+import { analysesAt, analysisCards, coveredOf, groupedProblems } from "./analysisCards";
 import type { AnalysisResult } from "./analysisResults";
 import { pickKey } from "./checkpointGrid";
 
@@ -41,4 +41,18 @@ test("a card says how many of the picked checkpoints it analysed, and each check
   expect(coveredOf(probe, new Set([pickKey("lr1", 100), pickKey("lr1", 300)]))).toBe(1);
   expect(analysesAt(cards).get(pickKey("lr1", 100))?.sort()).toEqual(["configs/analysis/attention.yaml", "configs/analysis/probe.yaml"]);
   expect(analysesAt(cards).get(pickKey("lr1", 300))).toBeUndefined();
+});
+
+test("problems differing only by their experiment are said once with how many (one of one experiment names it); others each as they are", () => {
+  expect(groupedProblems([
+    "run/at-2/000: no GPUs",
+    "the mission file is not valid",
+    "run/at-2/001: no GPUs",
+    "run/at-4/000: a missing checkpoint",
+    "the mission file is not valid",
+  ])).toEqual([
+    { message: "no GPUs", experiments: 2 },
+    { message: "the mission file is not valid", experiments: 0 },
+    { message: "run/at-4/000: a missing checkpoint", experiments: 1 },
+  ]);
 });

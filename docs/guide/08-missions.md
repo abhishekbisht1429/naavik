@@ -417,9 +417,15 @@ you click) is checked against the picked checkpoints -- or, none picked,
 the rule's -- as a launch would be: its draft previewed on the host the
 training ran on, saying how many experiments it would launch, or each
 problem (a checkpoint missing, a session check failing, the host unable to
-read the training's checkpoints); what only blocks launching uncommitted
-files is left out. A card's **Analyse picked** opens the builder on a new
-mission file analysing exactly those: a recipe per set of iterations, each
+read the training's checkpoints), a problem of many experiments said once
+with how many, at most five listed. Only what this page decides is
+checked: how it is launched -- its job's GPUs, CPUs and walltime, how many
+experiments a job holds, uncommitted files -- is the builder's, so it is
+left out here. A card's **Analyse picked** opens the builder on a new
+mission file analysing exactly those, its job asking for the GPUs the
+session needs (none for one on the CPU): a recipe per set of iterations
+(more than three named by how many and their range,
+`at-19-from-2000-to-38000`), each
 with its [`from_mission`](#analysing-another-missions-checkpoints-from_mission)
 (`checkpoint: [iterations]`). With the rule open, **Analyse matching**
 opens it on a new mission file that keeps the rule instead (one recipe,
