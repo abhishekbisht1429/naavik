@@ -45,9 +45,9 @@ def plan_files(plan: ExecutionPlan, manifest_raw: dict) -> dict[str, str]:
 
     tables: dict[str, list[str]] = {}
     # A 6th column names each experiment's session config file, only when
-    # the mission uses more than one (`status` shows it), so other missions'
-    # tables are as they were.
-    several_files = any(task.config_file for task in plan.tasks)
+    # its experiments ran more than one (`status` shows it), so other
+    # missions' tables are as they were.
+    several_files = len({task.config_file for task in plan.tasks}) > 1
     header = "index\ttask\tvariant\tconfig\tconfig_hash" + ("\tconfig_file" if several_files else "")
     for task in plan.tasks:
         tables.setdefault(task.group, [header]).append(

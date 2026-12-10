@@ -42,6 +42,7 @@ function mission(id: string, overrides: Partial<Model<"Mission">> = {}): Model<"
     campaign: null,
     launched_file: null,
     mission_file_version: null,
+    one_session_file: null,
     session_values: null,
     source_missions: [],
     ...overrides,

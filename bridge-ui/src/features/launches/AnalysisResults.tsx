@@ -115,7 +115,11 @@ export function AnalysisResults({ mission, children }: { mission: string; childr
     { params: { query: comparisonQuery({ mission: newestFirst, run: [], metric: [], seed_groups: false }) } },
     { enabled: newestFirst.length > 0, refetchInterval: pending.length > 0 ? PENDING_REFRESH : false },
   );
-  const placed = useMemo(() => (summary.data ? placeResults(summary.data, mission) : null), [summary.data, mission]);
+  const placed = useMemo(() => {
+    if (!summary.data) return null;
+    const oneSessionFile = new Map((analyses.data?.items ?? []).map((item) => [item.mission, item.one_session_file ?? null]));
+    return placeResults(summary.data, mission, (analysis) => oneSessionFile.get(analysis) ?? null);
+  }, [summary.data, analyses.data, mission]);
   const [choice, setChoice] = useState<Choice>({ file: null, settings: null, tag: null, field: null, best: "none" });
   const shown = summary.data && placed ? completed(choice, summary.data, placed) : null;
   const { file, settings, tag, field, best } = shown ?? {};

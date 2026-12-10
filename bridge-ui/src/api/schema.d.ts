@@ -4375,6 +4375,8 @@ export interface components {
             launched_file: string | null;
             /** Mission File Version */
             mission_file_version: string | null;
+            /** One Session File */
+            one_session_file: string | null;
             /** Campaign */
             campaign: string | null;
             /** Source Missions */

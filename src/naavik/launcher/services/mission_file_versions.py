@@ -208,6 +208,53 @@ def current_file_of(receipt: Mapping) -> MissionFileContent:
     return current_file(repository, path)
 
 
+def one_session_file(receipt: Mapping) -> str | None:
+    """The session file every experiment of a launch ran, from its
+    repository's root: the session file launched by itself, or its mission
+    file's `base.config_file` when no recipe names its own (`config_file`,
+    `config_files`). None when its recipes name their own (each experiment
+    records its own, `compile.plan.Task.config_file`), or when the file it
+    was launched from cannot be read."""
+    from naavik.config_files.campaigns import generated_from
+
+    session = generated_from(receipt)
+    if session is not None:
+        return session
+    path, commit, root = _facts(receipt)
+    if path is None or commit is None or root is None:
+        return None
+    return _base_session_file(root, commit, path)
+
+
+@functools.lru_cache(maxsize=256)
+def _base_session_file(root: str, commit: str, path: str) -> str | None:
+    """`base.config_file` of the mission file `path` at `commit`, when no
+    recipe names its own; None otherwise, or when it cannot be read."""
+    import yaml
+
+    from naavik.launcher.config.names import mission_file_from_earlier
+
+    try:
+        data = _repository(root).read(commit, path)
+        raw = yaml.safe_load(data) if data is not None else None
+    except (HpcError, OSError, yaml.YAMLError):
+        return None
+    raw, _, _ = mission_file_from_earlier(raw, path)
+    base = raw.get("base") if isinstance(raw, Mapping) else None
+    config = base.get("config_file") if isinstance(base, Mapping) else None
+    jobs = raw.get("jobs") if isinstance(raw, Mapping) else None
+    if not isinstance(config, str) or not isinstance(jobs, Mapping):
+        return None
+    for job in jobs.values():
+        recipes = job.get("recipes") if isinstance(job, Mapping) else None
+        if not isinstance(recipes, list):
+            return None
+        if any(not isinstance(recipe, Mapping) or "config_file" in recipe or "config_files" in recipe
+               for recipe in recipes):
+            return None
+    return config
+
+
 def _label(content: MissionFileContent) -> str:
     return f"{content.path} ({content.launch or 'now'})"
 

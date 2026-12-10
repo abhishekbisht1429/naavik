@@ -464,8 +464,6 @@ def compile_plan(
                 if path not in configs:
                     configs[path] = _training_config(path, repository, sha, problems,
                                                      earlier_form, where=where)
-    several_configs = any(experiment.config is not None or experiment.configs
-                          for group in manifest.groups for experiment in group.experiments)
 
     def files_of(experiment) -> tuple[str, ...]:
         """A recipe's session config files: its `config_files`, its
@@ -655,7 +653,7 @@ def compile_plan(
         tasks.append(Task(
             group.name, experiment.name, number, array_index, tuple(variant),
             config, hash_value(config),
-            config_file if several_configs else None,
+            config_file,
             source,
         ))
     problems.raise_if_any()

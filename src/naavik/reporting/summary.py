@@ -201,7 +201,8 @@ def summarize_sessions(
     _add_session_fact(CODE_KEY, "code", {session.session_id: session.code for session in sessions}, sessions, flat, ignored,
                   problems)
     _add_session_fact(CONFIG_KEY, "config file",
-                  {session.session_id: session.config_file for session in sessions}, sessions, flat, ignored, problems)
+                  {session.session_id: session.config_file for session in sessions}, sessions, flat, ignored, problems,
+                  partly_known=False)
     _add_source(sessions, flat, ignored, problems)
     # Each session's seeds as config paths: a `component:path` key resolves to
     # where that component's entry is in the session's own config.
@@ -333,12 +334,17 @@ CODE_KEY = "code"
 CONFIG_KEY = "config"
 
 
-def _add_session_fact(key, what, values, sessions, flat, ignored, problems) -> None:
+def _add_session_fact(key, what, values, sessions, flat, ignored, problems, partly_known=True) -> None:
     """Compare a fact of each session (its code, its config file) like a setting
     named `key`, so sessions that differ in it are never one seed group. Only
     when some session's value is known (reports of older sessions are unchanged); an
-    unknown value is `unknown`."""
-    if not any(values.values()) or any(covers(name, key) for name in ignored):
+    unknown value is `unknown`. With `partly_known` False, a value some sessions
+    do not know is compared only when the known ones differ: a fact that older
+    sessions did not record then never parts them from newer ones that agree."""
+    known = {value for value in values.values() if value}
+    if not known or any(covers(name, key) for name in ignored):
+        return
+    if not partly_known and len(known) == 1 and not all(values.values()):
         return
     clashing = sorted({path for config in flat.values() if config
                        for path in config if covers(key, path)})

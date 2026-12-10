@@ -183,6 +183,15 @@ class BatchView:
         return version_of(self.receipt)
 
     @property
+    def one_session_file(self) -> str | None:
+        """The session file every experiment of it ran
+        (`services.mission_file_versions.one_session_file`); None when they
+        ran several, or that is not known."""
+        from naavik.launcher.services.mission_file_versions import one_session_file
+
+        return one_session_file(self.receipt)
+
+    @property
     def campaign(self) -> str | None:
         """The campaign of the file it was launched from
         (`config_files.campaigns.launch_campaign`; None outside campaigns,

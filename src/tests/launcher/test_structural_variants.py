@@ -63,10 +63,13 @@ def test_the_plan_names_every_tasks_config_file(tmp_path):
                                                                    "configs/attnpool.yaml"}
 
 
-def test_a_batch_of_one_config_names_none(tmp_path):
+def test_a_batch_of_one_config_names_it_for_every_task_and_its_tables_are_as_they_were(tmp_path):
     compiled = compile_repo(make_repo(tmp_path))
-    plan = json.loads(plan_files(compiled.plan, compiled.manifest.raw)["plan.json"])
-    assert all("config_file" not in task for task in plan["tasks"])
+    files = plan_files(compiled.plan, compiled.manifest.raw)
+    plan = json.loads(files["plan.json"])
+    assert {task["config_file"] for task in plan["tasks"]} == {compiled.manifest.training_config}
+    tables = [text for path, text in files.items() if path.endswith("/tasks.tsv")]
+    assert tables and all("config_file" not in text.splitlines()[0] for text in tables)
 
 
 def test_overrides_are_checked_against_the_experiments_own_session(tmp_path):

@@ -35,3 +35,28 @@ def test_without_config_files_the_report_is_unchanged(tmp_path):
     task(tmp_path, 1, seed=2)
     result = summarize_sessions(discover_sessions(tmp_path), ["loss"])
     assert "config" not in result.shared and len(result.groups) == 1
+
+
+def test_sessions_that_did_not_record_their_config_file_group_with_those_of_the_same_one(tmp_path):
+    # Launched before every experiment recorded its file: one session knows it, one does not.
+    task(tmp_path, 0, seed=1, config_file="a.yaml")
+    task(tmp_path, 1, seed=2)
+    result = summarize_sessions(discover_sessions(tmp_path), ["loss"])
+    assert "config" not in [column.name for column in result.columns] and "config" not in result.shared
+    assert len(result.groups) == 1
+
+
+def test_a_known_config_file_differing_from_another_parts_even_sessions_that_do_not_know_theirs(tmp_path):
+    task(tmp_path, 0, seed=1, config_file="a.yaml")
+    task(tmp_path, 1, seed=2, config_file="b.yaml")
+    task(tmp_path, 2, seed=3)
+    result = summarize_sessions(discover_sessions(tmp_path), ["loss"])
+    assert "config" in [column.name for column in result.columns]
+    assert sorted(sorted(group.members) for group in result.groups) == [["g/e0/000"], ["g/e1/000"], ["g/e2/000"]]
+
+
+def test_sessions_that_all_record_one_config_file_share_it(tmp_path):
+    task(tmp_path, 0, seed=1, config_file="a.yaml")
+    task(tmp_path, 1, seed=2, config_file="a.yaml")
+    result = summarize_sessions(discover_sessions(tmp_path), ["loss"])
+    assert result.shared.get("config") == "a.yaml" and len(result.groups) == 1

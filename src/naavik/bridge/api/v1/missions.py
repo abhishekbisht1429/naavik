@@ -85,6 +85,10 @@ class Mission(FromDomain):
     #: `services.mission_file_versions`): launches with the same version ran
     #: the same file. None when it cannot be known.
     mission_file_version: str | None = None
+    #: The session file every experiment of it ran (an experiment that
+    #: records its own says it too); None when they ran several, or when
+    #: that cannot be known.
+    one_session_file: str | None = None
     #: The campaign of the file it was launched from; None outside
     #: campaigns, or when that cannot be known.
     campaign: str | None

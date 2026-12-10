@@ -12904,6 +12904,17 @@
             ],
             "title": "Mission File Version"
           },
+          "one_session_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "One Session File"
+          },
           "campaign": {
             "anyOf": [
               {
@@ -12959,6 +12970,7 @@
           "attempts",
           "launched_file",
           "mission_file_version",
+          "one_session_file",
           "campaign",
           "source_missions",
           "session_values"
