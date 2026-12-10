@@ -482,7 +482,7 @@ test.each([
   ["picked checkpoints", `analyse=${SOURCE}&picks=${encodeURIComponent(JSON.stringify({ "cpu/seeds/000": [2] }))}`,
    "/api/v1/mission-draft/analysis", DRAFT],
   ["when it ends", `analyse=${SOURCE}&afterIt=true`, "/api/v1/mission-draft/analysis-after", WHEN_IT_ENDS],
-])("an analysis (%s) of a campaign's session file is saved in that campaign", async (_, search, route, draft) => {
+])("an analysis (%s) of a campaign's session file is saved in that campaign, in a file of its own", async (_, search, route, draft) => {
   renderAt(`/mission-files/new?from=${CAMPAIGN_ANALYSIS}&${search}`, (url) => {
     if (url.pathname === route) return json(draft);
     if (url.pathname === "/api/v1/campaigns") return json([ICML]);
@@ -492,7 +492,8 @@ test.each([
     return undefined;
   });
   const path = await screen.findByLabelText("Mission file");
-  expect((path as HTMLInputElement).value).toBe("campaigns/ICML/missions/analysis.yaml");
+  // A file of its own in the launch-analysis folder: the session, the launch analysed, when it was opened.
+  expect((path as HTMLInputElement).value).toMatch(/^campaigns\/ICML\/missions\/launch-analysis\/analysis-train-\d{8}T\d{6}Z\.yaml$/);
 });
 
 function gridFor(path: string) {

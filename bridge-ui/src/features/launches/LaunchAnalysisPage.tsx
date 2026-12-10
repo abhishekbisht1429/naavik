@@ -18,7 +18,7 @@ import { ago } from "../../ui/format";
 import { ActionGlyph } from "../../ui/actionIcons";
 import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { StateBadge } from "../../ui/StateBadge";
-import { campaignOf, newMissionPath } from "../campaigns/campaigns";
+import { campaignOf, newAnalysisMissionPath } from "../campaigns/campaigns";
 import { NotFetched } from "../comparisons/FetchMetrics";
 import { missionsToFetch } from "../comparisons/search";
 import { plural } from "../missions/describe";
@@ -74,10 +74,12 @@ function AnalysisCheck({ mission, file, picks, matching, host }: {
   const campaigns = useDomain("/api/v1/campaigns", {}, { refetchOnWindowFocus: false });
   const hosts = useDomain("/api/v1/hosts", {});
   const listed = host !== null && (hosts.data?.items ?? []).some((item) => item.name === host);
+  // When the card opened: the time its file would be named by (one, so the preview is asked once).
+  const [openedAt] = useState(() => new Date());
   const asked = byPicks !== null || byRule !== null;
   const body = asked && draft.data && campaigns.data && !hosts.isPending
     ? {
-      path: newMissionPath(campaigns.data, file, String(draft.data.name ?? "analysis")),
+      path: newAnalysisMissionPath(campaigns.data, file, String(draft.data.name ?? "analysis"), mission, openedAt),
       mission: draft.data, host: listed ? host : null, code_from: "working_tree" as const,
     }
     : null;

@@ -1,3 +1,4 @@
+import { missionNameOf } from "./launchIds";
 import { Accordion, Autocomplete, Button, Divider, Group, Loader, Paper, SegmentedControl, Stack, Text, Tooltip } from "@mantine/core";
 import { IconAlertTriangle } from "@tabler/icons-react";
 import { useState } from "react";
@@ -74,7 +75,7 @@ function groupedBy(rows: Mission[], label: (row: Mission) => GroupLabel): Launch
 function launchedFrom(row: Mission): GroupLabel {
   const file = row.launched_file ?? null;
   if (file === null) {
-    const name = row.mission.match(/^(.+)-\d{8}T\d{6}Z-[\da-f]{12}$/)?.[1] ?? row.mission;
+    const name = missionNameOf(row.mission);
     return { key: ["named", row.campaign, name], name, detail: row.campaign };
   }
   const slash = file.lastIndexOf("/");

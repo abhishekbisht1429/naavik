@@ -8,7 +8,7 @@ import { bridgeClient } from "../../api/client";
 import { BridgeProvider } from "../../api/hooks";
 import { fakeBridge, json, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
-import { type Campaign, campaignOf, type ConfigFile, lengthLabel, newMissionPath, usedBy } from "./campaigns";
+import { type Campaign, campaignOf, type ConfigFile, lengthLabel, newAnalysisMissionPath, newMissionPath, usedBy } from "./campaigns";
 
 const META = { naavik_version: "0.9", api_version: 1, repository: "/work/repo" };
 
@@ -32,6 +32,18 @@ describe("campaigns as the control room shows them", () => {
   it("put a new mission in its session's campaign", () => {
     expect(newMissionPath(campaigns, "campaigns/vit/sessions/a.yaml", "sweep")).toBe("campaigns/vit/missions/sweep.yaml");
     expect(newMissionPath(campaigns, "configs/a.yaml", "sweep")).toBe("missions/sweep.yaml");
+  });
+
+  it("put a new analysis of a launch in a file of its own, in its session's campaign's launch-analysis folder", () => {
+    const at = new Date("2026-12-10T14:30:05.123Z");
+    expect(newAnalysisMissionPath(campaigns, "campaigns/vit/sessions/probe.yaml", "probe", "train-20261129T090000Z-0123456789ab", at))
+      .toBe("campaigns/vit/missions/launch-analysis/probe-train-20261210T143005Z.yaml");
+    // A session in no campaign: the repository's missions folder; an older launch ID is its own name.
+    expect(newAnalysisMissionPath(campaigns, "configs/probe.yaml", "probe", "old-launch", at))
+      .toBe("missions/launch-analysis/probe-old-launch-20261210T143005Z.yaml");
+    // Opened a second later, another file: never in an earlier one's way.
+    expect(newAnalysisMissionPath(campaigns, "configs/probe.yaml", "probe", "old-launch", new Date("2026-12-10T14:30:06Z")))
+      .not.toBe(newAnalysisMissionPath(campaigns, "configs/probe.yaml", "probe", "old-launch", at));
   });
 
   it("say what uses a shared component: the sessions including it and the missions running those", () => {

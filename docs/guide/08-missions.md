@@ -429,11 +429,16 @@ file again later analyses the checkpoints that match then. The builder shows eac
 and, for each experiment it would launch, the checkpoint it analyses. It
 is previewed for the host the training launch ran on (where
 its checkpoints are; it says so when your hosts file no longer lists that
-host), and you can pick another; then save, commit and launch it as any
-mission file. The new file is saved by default in the missions folder of
-the analysis session file's campaign (`campaigns/<name>/missions/`), since
-a campaign's session runs only from its own campaign's mission files; a
-session file outside every campaign gives `missions/`. An analysis whose
+host), and you can pick another; then create, commit and launch it as any
+mission file. Each analysis is a new file of its own, saved by default in
+the `launch-analysis/` folder of the missions folder of the analysis
+session file's campaign (`campaigns/<name>/missions/launch-analysis/`),
+since a campaign's session runs only from its own campaign's mission files;
+a session file outside every campaign gives `missions/launch-analysis/`.
+It is named by the session file, the analysed launch's mission name and
+the UTC time the builder opened (`probe-train-20261210T143005Z.yaml`), so
+another analysis never needs a new name; its mission `name` stays the
+session file's, so its launch IDs carry one time only. An analysis whose
 session file the repository no longer has (as an analysis session file)
 keeps its card, to see its results, but cannot start another. The page
 names the analyses not ended yet.

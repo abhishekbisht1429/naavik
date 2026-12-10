@@ -2,6 +2,7 @@
  * (by the folders the bridge gives), and which sessions and missions use a
  * shared component. */
 
+import { missionNameOf, utcStamp } from "../launches/launchIds";
 import type { Model } from "../../api/models";
 
 export type Campaign = Model<"CampaignView">;
@@ -36,6 +37,18 @@ export function usedBy(files: ConfigFile[], references: Reference[], path: strin
 export function newMissionPath(campaigns: Campaign[], session: string, name: string): string {
   const campaign = campaignOf(campaigns, session);
   return `${campaign ? `${campaign.folder}/` : ""}missions/${name}.yaml`;
+}
+
+/** The folder of a campaign's missions folder that new analyses of launches go in. */
+export const LAUNCH_ANALYSIS_FOLDER = "launch-analysis";
+
+/** Where a new mission file analysing the launch `analysed` with the analysis session `session` goes by
+ * default: `launch-analysis/` of that session's campaign's missions folder (a campaign's session runs only
+ * from its own campaign's mission files), named `<name>-<the launch's mission name>-<UTC time>`, so each
+ * analysis is a file of its own and none is in another's way. */
+export function newAnalysisMissionPath(campaigns: Campaign[], session: string, name: string, analysed: string,
+  now: Date): string {
+  return newMissionPath(campaigns, session, `${LAUNCH_ANALYSIS_FOLDER}/${name}-${missionNameOf(analysed)}-${utcStamp(now)}`);
 }
 
 /** How a run-length field is offered: "max_iterations" -> iterations. */

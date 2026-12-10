@@ -179,7 +179,8 @@ test("the opened analysis is checked against the picked checkpoints as a launch 
   const drafted = sent.filter((item) => item.url.pathname === "/api/v1/mission-draft/analysis").at(-1);
   expect(drafted?.body).toEqual({ session_file: PROBE, mission: SOURCE, picks: { "lr1/s1": [2, 4] } });
   const previewed = sent.filter((item) => item.url.pathname === "/api/v1/mission-files/preview").at(-1)?.body as Record<string, unknown>;
-  expect(previewed).toMatchObject({ host: "cluster", code_from: "working_tree", path: "campaigns/vit/missions/analysis.yaml" });
+  expect(previewed).toMatchObject({ host: "cluster", code_from: "working_tree", });
+  expect(previewed.path).toMatch(/^campaigns\/vit\/missions\/launch-analysis\/analysis-train-\d{8}T\d{6}Z\.yaml$/);
   expect(within(first).getByText("Analysed 2 checkpoints in 1 launch; 1 of the 2 picked.")).toBeTruthy();
 
   // Another analysis opened: it is the one checked now, where a mission of its file goes previewed.
@@ -187,7 +188,7 @@ test("the opened analysis is checked against the picked checkpoints as a launch 
   expect(await within(card(ATTENTION)).findByText("Would launch 1 experiment on cluster.", {}, { timeout: 3000 })).toBeTruthy();
   expect(within(card(PROBE)).queryByText(/Would launch/)).toBeNull();
   const again = sent.filter((item) => item.url.pathname === "/api/v1/mission-files/preview").at(-1)?.body as Record<string, unknown>;
-  expect(again.path).toBe("missions/analysis.yaml");
+  expect(again.path).toMatch(/^missions\/launch-analysis\/analysis-train-\d{8}T\d{6}Z\.yaml$/);
 });
 
 test("the opened analysis's checkpoints are lit on the grid", async () => {
