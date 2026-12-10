@@ -81,6 +81,24 @@ test("a view command moves what is shown, is said not to be the reader's, and a 
   }
 });
 
+test("following keeps the last of x shown as the scene grows, until the reader moves the view", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    await lab(page, (it, name) => it.mount(name!), adapter);
+    await lab(page, (it) => it.draw("curves"));                                             // x from 1 to 100
+    await lab(page, (it) => it.drawing.view.follow!(30));
+    await expect.poll(() => lab(page, (it) => it.drawing.shown()), adapter).toEqual({ first: 70, last: 100 });
+    await lab(page, (it) => it.draw("more curves"));                                        // x now to 120
+    await expect.poll(() => lab(page, (it) => it.drawing.shown()), `${adapter} follows the growing scene`).toEqual({ first: 90, last: 120 });
+    const box = (await plot(page).boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, -400);                                                         // the reader zooms: no longer following
+    await expect.poll(async () => (await lab(page, (it) => it.views)).at(-1)?.[1], adapter).toBe(true);
+    const zoomed = await lab(page, (it) => it.drawing.shown());
+    await lab(page, (it) => it.draw("curves"));
+    expect(await lab(page, (it) => it.drawing.shown()), `${adapter} stops following once the reader moves`).toEqual(zoomed);
+  }
+});
+
 test("what the reader does is reported as the reader's, and the pointer as the values under it", async ({ page }) => {
   for (const adapter of await opened(page)) {
     await lab(page, (it, name) => it.mount(name!), adapter);

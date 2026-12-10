@@ -113,6 +113,20 @@ export interface Scene {
   look: SceneLook;
 }
 
+/** The least and the greatest x of the scene's lines and bands (null: it has none). */
+export function xExtent(scene: Scene): [number, number] | null {
+  let low = Infinity;
+  let high = -Infinity;
+  for (const part of scene.parts) {
+    const xs = part.kind === "line" ? part.points.map((point) => point[0]) : part.kind === "band" ? part.x : [];
+    for (const x of xs) {
+      if (x < low) low = x;
+      if (x > high) high = x;
+    }
+  }
+  return low <= high ? [low, high] : null;
+}
+
 /** The scene with the parts of the hidden legend entries left out. */
 export function withoutHidden(scene: Scene, hidden: ReadonlySet<string>): Scene {
   if (hidden.size === 0) return scene;

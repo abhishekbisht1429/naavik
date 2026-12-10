@@ -21,8 +21,11 @@ export interface View {
 export interface View2D extends View {
   /** Dragging selects the part to zoom to (true), or pans (false). */
   selectToZoom: (active: boolean) => void;
-  /** Shows x from `first` to `last` (values of x, not shares of the range). */
+  /** Shows x from `first` to `last` (values of x, not shares of the range); it stays there as the scene grows. */
   show: (first: number, last: number) => void;
+  /** Keeps the last `width` of x shown, moving with every scene drawn after (null: stays where it is). A reader's
+   * own zoom or pan stops it. */
+  follow: (width: number | null) => void;
 }
 
 /** The x range a 2-D drawing shows. */

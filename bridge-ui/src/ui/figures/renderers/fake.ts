@@ -45,6 +45,7 @@ export function fakeRenderers(available = true): { renderers: Renderers; drawing
           reset: () => { fake.commands.push("reset"); range = null; },
           selectToZoom: (active) => { fake.commands.push(`selectToZoom ${active}`); },
           show: (first, last) => { fake.commands.push(`show ${first} ${last}`); range = { first, last }; },
+          follow: (width) => { fake.commands.push(`follow ${width}`); },
         },
         shown: () => range,
         onViewChange: (listener) => { viewListeners.add(listener); return () => { viewListeners.delete(listener); }; },

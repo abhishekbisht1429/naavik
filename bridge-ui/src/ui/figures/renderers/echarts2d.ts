@@ -8,7 +8,7 @@ import * as echarts from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 
 import { valueText } from "../../format";
-import type { Scene, SceneAxis, SceneLook, ScenePart } from "../scene";
+import { type Scene, type SceneAxis, type SceneLook, type ScenePart, xExtent } from "../scene";
 import { canvasDrawn } from "../../canvas";
 import type { Drawing2D, PointerAt, Renderer2D, Shown2D } from "./renderer";
 
@@ -88,9 +88,11 @@ function series(part: ScenePart, look: SceneLook): object[] {
 function zooms(scene: Scene) {
   const both = scene.zoom === "both";
   return [
-    { id: "x", type: "inside", xAxisIndex: 0, filterMode: both ? "none" : "filter" },
+    // Kept by value: a range zoomed into stays on the same x as the scene grows.
+    { id: "x", type: "inside", xAxisIndex: 0, filterMode: both ? "none" : "filter", rangeMode: ["value", "value"] },
     { id: "y", type: "inside", yAxisIndex: 0, filterMode: "none", zoomOnMouseWheel: both ? true : "shift", moveOnMouseMove: both ? true : "shift" },
-    ...(scene.overview ? [{ id: "overview", type: "slider", xAxisIndex: 0, height: 18, bottom: 6, showDetail: false, brushSelect: false }] : []),
+    ...(scene.overview ? [{ id: "overview", type: "slider", xAxisIndex: 0, height: 18, bottom: 6, showDetail: false, brushSelect: false,
+      rangeMode: ["value", "value"] }] : []),
   ];
 }
 
@@ -127,6 +129,14 @@ function mount(element: HTMLElement): Drawing2D {
   const pointerListeners = new Set<(at: PointerAt | null) => void>();
   let commanding = false;
   let range: Shown2D | null = null;
+  let following: number | null = null;
+  let extent: [number, number] | null = null;
+  const show = (first: number, last: number) => command(() => {
+    chart.dispatchAction({ type: "dataZoom", dataZoomId: "x", startValue: first, endValue: last });
+  });
+  const followed = () => {
+    if (following !== null && extent !== null) show(Math.max(extent[0], extent[1] - following), extent[1]);
+  };
   const command = (act: () => void) => {
     commanding = true;
     try { act(); } finally { commanding = false; }
@@ -136,6 +146,7 @@ function mount(element: HTMLElement): Drawing2D {
     const along = zoomsOf(chart).find((each) => each.id === "x");
     if (along?.startValue === undefined || along.endValue === undefined) return;
     range = (along.start ?? 0) <= 0 && (along.end ?? 100) >= 100 ? null : { first: along.startValue, last: along.endValue };
+    if (!commanding) following = null;
     for (const listener of viewListeners) listener({ first: along.startValue, last: along.endValue }, !commanding);
   });
   const zr = chart.getZr();
@@ -155,6 +166,8 @@ function mount(element: HTMLElement): Drawing2D {
     draw: (scene) => {
       // The series and axes are replaced; the zoom and the pan stay as the reader left them.
       chart.setOption(optionOf(scene), { replaceMerge: ["series", "visualMap"] });
+      extent = xExtent(scene);
+      followed();
     },
     view: {
       zoomBy: (factor) => command(() => {
@@ -167,14 +180,20 @@ function mount(element: HTMLElement): Drawing2D {
         }
       }),
       reset: () => command(() => {
+        following = null;
         for (const each of zoomsOf(chart)) chart.dispatchAction({ type: "dataZoom", dataZoomId: each.id, start: 0, end: 100 });
       }),
       selectToZoom: (active) => {
         chart.dispatchAction({ type: "takeGlobalCursor", key: "dataZoomSelect", dataZoomSelectActive: active });
       },
-      show: (first, last) => command(() => {
-        chart.dispatchAction({ type: "dataZoom", dataZoomId: "x", startValue: first, endValue: last });
-      }),
+      show: (first, last) => {
+        following = null;
+        show(first, last);
+      },
+      follow: (width) => {
+        following = width;
+        followed();
+      },
     },
     shown: () => range,
     onViewChange: (listener) => { viewListeners.add(listener); return () => viewListeners.delete(listener); },
