@@ -9454,6 +9454,13 @@
             },
             "type": "array",
             "title": "Notes"
+          },
+          "launches": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Launches"
           }
         },
         "type": "object",
@@ -9462,7 +9469,8 @@
           "quantities",
           "runs",
           "settings",
-          "notes"
+          "notes",
+          "launches"
         ],
         "title": "AnalysisQuantitiesView",
         "description": "What the analyses measured, and over what (`presentation.AnalysisQuantities`)."

@@ -52,7 +52,8 @@ export function useAnalysis<P extends AnalysisPath>(path: P, init: GetInit<P>, {
   const query = useQuery({
     queryKey: [path, settled],
     queryFn: ({ signal }) => get(client, path, { ...(JSON.parse(settled) as GetInit<P>), signal }),
-    enabled,
+    // Only ever the current choice: one arriving while not asked (or changed since) waits as any change does.
+    enabled: enabled && settled === asked,
     placeholderData: keepPreviousData,
     refetchInterval: running ? RUNNING_REFRESH_MS : false,
     staleTime: running ? 0 : Infinity,

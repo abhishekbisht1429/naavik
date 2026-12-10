@@ -328,6 +328,8 @@ class AnalysisQuantitiesView(FromDomain):
     runs: list[AnalysedRunView]
     settings: list[AnalysisSettingView]
     notes: list[str]
+    #: The analysis launches whose analyses these are, in the order first met.
+    launches: list[str]
 
 
 class OverTrainingLineView(FromDomain):

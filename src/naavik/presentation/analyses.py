@@ -361,7 +361,8 @@ def analysis_quantities(selection: Selection, *, analysis: str | None = None) ->
                    for (launch, experiment), run in runs.items()),
         settings=tuple(AnalysisSetting(name, of, tuple(_ordered(made["values"].values())), made["seed"])
                        for (of, name), made in settings.items()),
-        notes=tuple(dict.fromkeys(unread)))
+        notes=tuple(dict.fromkeys(unread)),
+        launches=tuple(dict.fromkeys(each.launch for each in analysed if each.launch is not None)))
 
 
 def _ordered(values) -> list:

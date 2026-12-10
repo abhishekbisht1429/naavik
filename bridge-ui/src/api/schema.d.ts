@@ -2747,6 +2747,8 @@ export interface components {
             settings: components["schemas"]["AnalysisSettingView"][];
             /** Notes */
             notes: string[];
+            /** Launches */
+            launches: string[];
         };
         /**
          * AnalysisQuantityView

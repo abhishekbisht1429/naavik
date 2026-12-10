@@ -446,6 +446,9 @@ class AnalysisQuantities:
     runs: tuple[AnalysedRun, ...]
     settings: tuple[AnalysisSetting, ...]
     notes: tuple[str, ...]
+    #: The analysis launches whose analyses these are, in the order first met (one found outside a
+    #: launch is not among them).
+    launches: tuple[str, ...] = ()
 
     def as_json(self) -> dict[str, Any]:
         return dataclasses.asdict(self)
@@ -454,7 +457,7 @@ class AnalysisQuantities:
     def from_json(cls, raw: dict[str, Any]) -> AnalysisQuantities:
         try:
             return cls(
-                analysis=raw["analysis"], notes=tuple(raw["notes"]),
+                analysis=raw["analysis"], notes=tuple(raw["notes"]), launches=tuple(raw.get("launches", ())),
                 quantities=tuple(AnalysisQuantity(**{**each, "entries": tuple(each["entries"]),
                                                      "fields": tuple(each["fields"]), "weighs": tuple(each["weighs"])})
                                  for each in raw["quantities"]),

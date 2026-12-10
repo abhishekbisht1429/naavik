@@ -52,6 +52,7 @@ def test_the_runs_analysed_and_the_settings_they_differ_in_are_said(measured):
     assert settings[("training", "optimizer:optimizer.kwargs.lr")].seed is False
     assert settings[("training", "session_config.rng_seed")].seed is True
     assert AnalysisQuantities.from_json(found.as_json()) == found
+    assert found.launches == ()                                 # found under a directory, not a launch
 
 
 def test_one_analysis_file_is_presented_on_its_own(measured):

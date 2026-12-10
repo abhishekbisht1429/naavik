@@ -273,6 +273,7 @@ def test_what_the_analyses_measured_one_file_and_one_entry_at_a_time(api, probed
     by_name = {each["name"]: each for each in said["quantities"]}
     assert (by_name["norm"]["kind"], by_name["norm"]["entries"], by_name["n"]["weighs"]) == ("family", ["fc1", "fc2"], ["acc"])
     assert len(said["runs"]) == 2 and said["runs"][0]["launch"] == "train-20261118T090000Z-9e04101571a2"
+    assert said["launches"] == ["probe-1"]
     assert presentation.AnalysisQuantities.from_json(said).quantities[0].name == "acc"
 
     one = api.get("/api/v1/presentation/analysis/values", params={

@@ -199,10 +199,9 @@ async function listedGrid(analyses: (url: URL) => Response | undefined = answerN
   return { router, grid: await screen.findByRole("table", { name: "Checkpoints" }) };
 }
 
-/** The results of the analysis `ANALYSIS` on the launch's checkpoints. */
-async function resultsGrid(analyses: (url: URL) => Response | undefined) {
-  const { router } = renderWithRouter(`/launches/${SOURCE}/analysis/results?file=${encodeURIComponent(ANALYSIS)}`, answering(analyses));
-  return { router, grid: await screen.findByRole("table", { name: "Checkpoints" }) };
+/** The results page of the analysis `ANALYSIS` on the launch's checkpoints. */
+function resultsPage(analyses: (url: URL) => Response | undefined) {
+  return renderWithRouter(`/launches/${SOURCE}/analysis/results?file=${encodeURIComponent(ANALYSIS)}`, answering(analyses));
 }
 
 const card = () => screen.getByRole("region", { name: `Analysis ${ANALYSIS}` });
@@ -334,36 +333,125 @@ function answerAnalyses(asked: URL[], summary = ANALYSED) {
   };
 }
 
-test("the launches analysing a launch put an analysis's results in its checkpoint grid, linked to each analysis", async () => {
+const MEASURED: Model<"AnalysisQuantitiesView"> = {
+  analysis: ANALYSIS, launches: ["eval-1"], notes: [],
+  quantities: [
+    { name: "acc", kind: "scalar", axis: null, entries: [], role: "sample", fields: ["mean", "min", "max"], weight: "n", weighs: [], analyses: 3 },
+    { name: "n", kind: "scalar", axis: null, entries: [], role: "sample", fields: ["mean", "min", "max"], weight: null, weighs: ["acc"], analyses: 3 },
+    { name: "norm", kind: "family", axis: "layer", entries: ["fc1", "fc2"], role: "sample", fields: ["mean", "min", "max"], weight: null, weighs: [], analyses: 3 },
+  ],
+  runs: [{ launch: SOURCE, experiment: "lr1/s1", settings: { lr: 1, seed: 1 }, checkpoints: [2, 4] },
+    { launch: SOURCE, experiment: "lr2/s1", settings: { lr: 2, seed: 1 }, checkpoints: [4] }],
+  settings: [{ name: "lr", of: "training", values: [1, 2], seed: false }],
+};
+
+function resultCell(experiment: string, checkpoint: number, value: number, more: Partial<Model<"AnalysisCellView">> = {}): Model<"AnalysisCellView"> {
+  const session = `eval/test/00${experiment === "lr1/s1" ? (checkpoint === 2 ? 2 : 0) : 1}`;
+  return {
+    analysis: ANALYSIS, settings: {}, launch: SOURCE, experiment, checkpoint, entry: null, session_id: session, repeats: 1, value, samples: 4,
+    nonfinite: 0, missing_weight: 0, mean: value, deviation: null, low: value, high: value, file: ANALYSIS, analysis_launch: "eval-1",
+    analysis_experiment: session, others: [], ...more,
+  };
+}
+
+const VALUES: Model<"AnalysisValuesView"> = {
+  quantity: "acc", field: "mean", role: "sample", repeats: "newest", axis: null, notes: [],
+  cells: [resultCell("lr1/s1", 2, 0.5), resultCell("lr1/s1", 4, 0.71), resultCell("lr2/s1", 4, 0.64, { repeats: 2, others: ["eval/test/009"] })],
+};
+
+const acrossLine = (lr: number, points: [number, number][]) => ({
+  name: `lr=${lr}, seed=1`, settings: { lr, seed: 1 }, points: points.map(([x, mean]) => ({ x, sessions: 1, mean, deviation: null, low: mean, high: mean })),
+});
+
+/** The launch analysed by `eval-1`, which ran `ANALYSIS`: its quantities and their presentations. */
+function answerResults(asked: URL[], measured: Response | null = null) {
+  return (url: URL) => {
+    if (url.pathname === "/api/v1/missions") {
+      return json(url.searchParams.get("active") === "true" ? NO_ANALYSES : { ...NO_ANALYSES, items: [{ mission: "eval-1", created: null }] });
+    }
+    if (!url.pathname.startsWith("/api/v1/presentation/analysis/")) return undefined;
+    asked.push(url);
+    const route = url.pathname.slice("/api/v1/presentation/analysis/".length);
+    if (route === "quantities") return measured ?? json(MEASURED);
+    if (route === "values") {
+      const entry = url.searchParams.get("entry");
+      return json(entry ? { ...VALUES, quantity: "norm", axis: "layer", cells: VALUES.cells.map((each) => ({ ...each, entry, value: each.value! * 10 })) } : VALUES);
+    }
+    const lines = [acrossLine(1, [[2, 0.5], [4, 0.71]]), acrossLine(2, [[4, 0.64]])];
+    if (route === "across-checkpoints") return json({ quantity: "acc", field: "mean", x: "source iteration", lines, notes: [] });
+    if (route === "change") return json({ quantity: "acc", field: "change from the previous checkpoint (mean)", x: "source iteration", lines, notes: [] });
+    if (route === "over-training") {
+      return json({
+        quantity: "norm", field: "mean", role: "sample", repeats: "newest", axis: "layer", entries: ["fc1", "fc2"], low: 0, high: 9, notes: [],
+        lines: [{ name: "lr=1, seed=1", settings: { lr: 1, seed: 1 }, checkpoints: [2, 4], analyses: [1, 1], values: [[1, 2], [3, 4]] },
+          { name: "lr=2, seed=1", settings: { lr: 2, seed: 1 }, checkpoints: [4], analyses: [1], values: [[5], [6]] }],
+      });
+    }
+    return undefined;
+  };
+}
+
+const numbers = async (quantity = "acc") => screen.findByRole("table", { name: `${quantity}: the numbers` });
+const rowsOf = (table: HTMLElement) => within(table).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent));
+
+test("an analysis's results: a quantity through training and how far it moved, and its numbers, a row per run", async () => {
   const asked: URL[] = [];
-  const { grid } = await resultsGrid(answerAnalyses(asked));
-  const result = await within(grid).findByRole("link", { name: "0.71" });
-  expect(result.getAttribute("href")).toBe("/launches/eval-1/experiments/eval/test/000");
-  expect(within(grid).getByRole("link", { name: "0.64" })).toBeTruthy();
-  expect(asked.find((url) => url.pathname === "/api/v1/missions")?.searchParams.get("analysing")).toBe(SOURCE);
-  const compared = asked.find((url) => url.pathname === "/api/v1/comparisons/summary")!;
-  expect([compared.searchParams.getAll("mission"), compared.searchParams.get("seed_groups")]).toEqual([["eval-1"], "false"]);
-  expect(within(screen.getByRole("group", { name: "Launches shown" })).getByText("2 checkpoints")).toBeTruthy();
+  resultsPage(answerResults(asked));
+  const table = await numbers();
+  expect(within(table).getAllByRole("columnheader").map((each) => each.textContent)).toEqual(["run", "2", "4"]);
+  expect(rowsOf(table)).toEqual([["lr=1", "0.5", "0.71"], ["lr=2", "—", "0.64(2)"]]);
+  expect(within(table).getByRole("link", { name: "0.71" }).getAttribute("href")).toBe("/launches/eval-1/experiments/eval/test/000");
+  const measured = asked.find((url) => url.pathname.endsWith("/quantities"))!;
+  expect([measured.searchParams.getAll("mission"), measured.searchParams.get("analysis"), measured.searchParams.get("seed_groups")]).toEqual([["eval-1"], ANALYSIS, "false"]);
+  const through = asked.find((url) => url.pathname.endsWith("/across-checkpoints"))!;
+  expect([through.searchParams.get("quantity"), through.searchParams.get("field"), through.searchParams.get("analysis")]).toEqual(["acc", "mean", ANALYSIS]);
+  expect(screen.getByRole("figure", { name: "acc through training" })).toBeTruthy();
+  expect(screen.getByRole("figure", { name: "acc: how far it moved" })).toBeTruthy();
+  expect(screen.getByText("each value of acc is weighed by n")).toBeTruthy();
+  expect(screen.getByText("of the training", { exact: false }).textContent).toContain("2 runs analysed");
 
-  fireEvent.click(screen.getByRole("combobox", { name: "Metric" }));
-  fireEvent.click(await screen.findByRole("option", { name: "loss", hidden: true }));
-  expect(await within(grid).findByRole("link", { name: "0.3" })).toBeTruthy();
-  fireEvent.click(screen.getByText("lowest best"));
-  expect(await within(grid).findByRole("link", { name: "0.3 ★" })).toBeTruthy();
-  expect(within(grid).queryByRole("checkbox", { name: "Pick lr1/s1 at 4" })).toBeNull();     // picked on the analysis page
+  fireEvent.click(screen.getByRole("radio", { name: "higher" }));
+  expect(rowsOf(table)).toEqual([["lr=1", "0.5 ★", "0.71 ★"], ["lr=2", "—", "0.64(2)"]]);
+  fireEvent.click(within(table).getByRole("button", { name: "Sort by the values at 4" }));     // highest first
+  fireEvent.click(within(table).getByRole("button", { name: "Sort by the values at 4" }));     // then lowest first
+  expect(rowsOf(table).map((row) => row[0])).toEqual(["lr=2", "lr=1"]);
+
+  fireEvent.click(screen.getByRole("radio", { name: "from the end of training" }));
+  await waitFor(() => expect(asked.some((url) => url.pathname.endsWith("/change") && url.searchParams.get("against") === "final")).toBe(true));
 });
 
-test("a launch no analysis has used yet says so, and that older analyses are not found here", async () => {
-  await listedGrid();
-  expect(await screen.findByText(/No analysis of these checkpoints found/)).toBeTruthy();
-  expect(screen.getByText(/launched before receipts named what they analyse/)).toBeTruthy();
-  expect(within(card()).getByText("Not analysed with yet.")).toBeTruthy();
+test("runs are shown by the settings they differ in", async () => {
+  resultsPage(answerResults([]));
+  const table = await numbers();
+  const shownWhere = screen.getByRole("group", { name: "Show runs where" });
+  expect(within(shownWhere).getByText("2 of 2 runs shown")).toBeTruthy();
+  fireEvent.click(within(shownWhere).getByRole("combobox", { name: "lr" }));
+  fireEvent.click(await screen.findByRole("option", { name: "2", hidden: true }));
+  expect(rowsOf(table)).toEqual([["lr=2", "0.64(2)"]]);
+  expect(within(shownWhere).getByText("1 of 2 runs shown")).toBeTruthy();
 });
 
-test("two results marked in the grid open a comparison of their recorded data", async () => {
-  const { grid } = await resultsGrid(answerAnalyses([]));
-  await within(grid).findByRole("link", { name: "0.71" });
-  const mark = (experiment: string) => within(grid).getByRole("button", { name: `Compare the recorded data of eval-1 · ${experiment}` });
+test("a quantity with an axis: each run's entries through training, every run at one point, and one entry as numbers", async () => {
+  const asked: URL[] = [];
+  resultsPage(answerResults(asked));
+  await numbers();
+  fireEvent.click(screen.getByRole("combobox", { name: "Quantity" }));
+  fireEvent.click(await screen.findByRole("option", { name: "norm · per layer", hidden: true }));
+  expect(await screen.findByRole("figure", { name: "norm of lr=1" })).toBeTruthy();
+  expect(screen.getByRole("figure", { name: "norm of lr=2" })).toBeTruthy();
+  expect(screen.getByRole("figure", { name: "norm at 4" })).toBeTruthy();
+  expect(asked.some((url) => url.pathname.endsWith("/values") && url.searchParams.get("quantity") === "norm")).toBe(false);   // not every cell
+  fireEvent.click(screen.getByRole("combobox", { name: "Show one layer" }));
+  fireEvent.click(await screen.findByRole("option", { name: "fc2", hidden: true }));
+  const table = await numbers("norm");
+  expect(rowsOf(table)).toEqual([["lr=1", "5", "7.1"], ["lr=2", "—", "6.4(2)"]]);
+  expect(asked.find((url) => url.pathname.endsWith("/values") && url.searchParams.get("entry") === "fc2")).toBeTruthy();
+});
+
+test("two results marked in the numbers open a comparison of their recorded data", async () => {
+  resultsPage(answerResults([]));
+  const table = await numbers();
+  const mark = (experiment: string) => within(table).getByRole("button", { name: `Compare the recorded data of eval-1 · ${experiment}` });
   fireEvent.click(mark("eval/test/000"));
   const bar = screen.getByRole("group", { name: "Marked to compare" });
   expect(within(bar).getByText("mark another result to compare with")).toBeTruthy();
@@ -375,29 +463,13 @@ test("two results marked in the grid open a comparison of their recorded data", 
   expect([search.get("a"), search.get("b")].map((value) => JSON.parse(value!))).toEqual([
     { mission: "eval-1", experiment: "eval/test/000" }, { mission: "eval-1", experiment: "eval/test/001" },
   ]);
-
   fireEvent.click(within(bar).getByRole("button", { name: "Clear" }));
   expect(screen.queryByRole("group", { name: "Marked to compare" })).toBeNull();
 });
 
-test("analyses without scalar metrics can be marked for comparison", async () => {
-  const { grid } = await resultsGrid(answerAnalyses([], {
-    ...ANALYSED,
-    metrics: [],
-    sessions: ANALYSED.sessions.map((session) => ({ ...session, metrics: {} })),
-  }));
-  const first = await within(grid).findByRole("button", { name: "Compare the recorded data of eval-1 · eval/test/000" });
-  const second = within(grid).getByRole("button", { name: "Compare the recorded data of eval-1 · eval/test/001" });
-  expect(within(grid).getAllByRole("link", { name: "Open analysis" })).toHaveLength(2);
-  expect(screen.queryByRole("combobox", { name: "Metric" })).toBeNull();
-
-  fireEvent.click(first);
-  fireEvent.click(second);
-  const link = screen.getByRole("link", { name: "Compare their recorded data" });
-  const search = new URL(link.getAttribute("href")!, "http://x").searchParams;
-  expect([search.get("a"), search.get("b")].map((value) => JSON.parse(value!))).toEqual([
-    { mission: "eval-1", experiment: "eval/test/000" }, { mission: "eval-1", experiment: "eval/test/001" },
-  ]);
+test("a launch whose analyses did not run this file says there are no results yet", async () => {
+  resultsPage(answerResults([], json({ code: "invalid", message: "no analysis ran configs/analysis.yaml; they ran: configs/other.yaml", problems: [] }, 422)));
+  expect(await screen.findByText(/No results of this analysis for this launch yet/)).toBeTruthy();
 });
 
 test("a launch is analysed when it ends: the builder opens with an analysis run after it", async () => {

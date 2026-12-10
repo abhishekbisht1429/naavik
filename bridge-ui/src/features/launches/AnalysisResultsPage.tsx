@@ -1,67 +1,194 @@
 /** One analysis's results over a training launch's checkpoints
- * (`/launches/$launch/analysis/results?file=`): which of the launches that
- * analysed with that session file are shown (by default all, a checkpoint
- * showing the newest's result; or those picked, kept in the address so
- * going back to an earlier analysis is one click), their results on the
- * checkpoint grid (a value per checkpoint, linking to the analysis
- * experiment, marked A/B to compare their recorded data), each metric
- * against the iteration of the checkpoint analysed (the Comparisons page's
- * Across checkpoints), and the same sessions opened on the Comparisons page. */
+ * (`/launches/$launch/analysis/results?file=`): "what did this analysis
+ * find as the model trained?". The launches that analysed with that
+ * session file (all, or those picked, kept in the address), the runs shown
+ * (by the settings they differ in), page-wide choices (the value of each
+ * analysis, each run or seeds averaged, what colours the lines), and one
+ * quantity at a time: a single value through training, how far it moved
+ * and its numbers; a quantity with an axis per run and at one point.
+ * Every number is the core's (`naavik.presentation`); the page arranges. */
 
-import { Button, Checkbox, Code, Group, Stack, Text, Title } from "@mantine/core";
+import { Button, Checkbox, Code, Group, MultiSelect, Popover, Select, SegmentedControl, Stack, Text, Title } from "@mantine/core";
 import { useMemo, useState } from "react";
 
+import { type AnalysisQuantities, type AnalysisSetting, useAnalysis } from "../../api/analysis";
 import { useDomain } from "../../api/hooks";
-import { ago } from "../../ui/format";
+import { ago, settingText } from "../../ui/format";
 import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
-import { Loading } from "../../ui/Loading";
-import { AcrossCheckpointsSection } from "../comparisons/AcrossCheckpointsSection";
 import { NotFetched } from "../comparisons/FetchMetrics";
-import { type ComparisonSearch, comparisonQuery, missionsToFetch } from "../comparisons/search";
+import { missionsToFetch } from "../comparisons/search";
 import { plural } from "../missions/describe";
-import { markOf, toggledMark, type ExperimentRef } from "../sessionData/compare";
-import { ResultsOf, ResultValue, useLaunchAnalyses } from "./AnalysisResults";
-import { CheckpointGrid, CheckpointsRead, MarkedBar } from "./Checkpoints";
+import { runSettings, settingLabels, type Where } from "./resultsTable";
+import { type Asking, AxisSections, SingleValueSections } from "./ResultsSections";
 
-type Item = { mission: string; created?: string | null; description?: string | null };
+/** At most this many analysis launches are read. */
+const ANALYSES_READ = 200;
+/** While analyses are still queued or running, how often they are looked up again (ms). */
+const PENDING_REFRESH = 60_000;
 
-/** The launches that analysed with the file, newest first, each with how
- * many checkpoints it analysed; those shown ticked. None ticked: all shown. */
-function LaunchesShown({ launches, items, covered, chosen, onChosen }: {
-  launches: string[];
-  items: Map<string, Item>;
-  covered: Map<string, number>;
-  chosen: string[];
-  onChosen: (next: string[]) => void;
+type Launch = { mission: string; created?: string | null; description?: string | null };
+
+/** The launches that analysed with the file, newest first; those shown ticked (none ticked: all shown). */
+function LaunchesShown({ launches, items, chosen, onChosen }: {
+  launches: string[]; items: Map<string, Launch>; chosen: string[]; onChosen: (next: string[]) => void;
 }) {
   const toggle = (launch: string) =>
     onChosen(chosen.includes(launch) ? chosen.filter((each) => each !== launch) : launches.filter((each) => each === launch || chosen.includes(each)));
   return (
-    <Stack gap={4} role="group" aria-label="Launches shown">
+    <Group gap="xs">
       <Text size="sm">
-        {chosen.length === 0
-          ? `All ${plural(launches.length, "launch", "launches")} that analysed with it; a checkpoint analysed by several shows the newest's result.`
-          : `${plural(chosen.length, "launch", "launches")} of ${launches.length} shown.`}
-        {chosen.length > 0 && (
-          <>
-            {" "}
-            <Button size="compact-xs" variant="subtle" onClick={() => onChosen([])}>Show all</Button>
-          </>
-        )}
+        {chosen.length === 0 ? `From ${plural(launches.length, "launch", "launches")} of this analysis` : `From ${chosen.length} of ${plural(launches.length, "launch", "launches")} of this analysis`}
       </Text>
-      {launches.map((launch) => {
-        const item = items.get(launch);
+      {launches.length > 1 && (
+        <Popover position="bottom-start" shadow="md" withinPortal={false}>
+          <Popover.Target><Button size="compact-xs" variant="light">Choose launches</Button></Popover.Target>
+          <Popover.Dropdown>
+            <Stack gap={4} role="group" aria-label="Launches shown">
+              <Text size="xs" c="dimmed">None ticked: all are shown; a checkpoint analysed by several shows the newest's result.</Text>
+              {launches.map((launch) => {
+                const item = items.get(launch);
+                return (
+                  <Checkbox key={launch} size="xs" checked={chosen.includes(launch)} onChange={() => toggle(launch)} aria-label={`Show ${launch}`}
+                    label={(
+                      <Text span size="xs" title={launch}>
+                        <Text span ff="monospace" size="xs">{launch}</Text>
+                        {item?.created ? ` · launched ${ago(item.created)}` : ""}{item?.description ? ` · ${item.description}` : ""}
+                      </Text>
+                    )} />
+                );
+              })}
+            </Stack>
+          </Popover.Dropdown>
+        </Popover>
+      )}
+      {chosen.length > 0 && <Button size="compact-xs" variant="subtle" onClick={() => onChosen([])}>Show all</Button>}
+    </Group>
+  );
+}
+
+/** Each setting with more than one value: which values are shown (none picked: all). */
+function ShowRunsWhere({ settings, labels, where, onWhere, shown, total }: {
+  settings: AnalysisSetting[]; labels: Map<string, string>; where: Where; onWhere: (next: Where) => void; shown: number; total: number;
+}) {
+  if (settings.length === 0) return null;
+  return (
+    <Group gap="sm" align="end" role="group" aria-label="Show runs where">
+      <Text size="sm" pb={4}>Show runs where</Text>
+      {settings.map((setting) => {
+        const label = labels.get(setting.name) ?? setting.name;
         return (
-          <Group key={launch} gap="xs" wrap="nowrap">
-            <Checkbox size="xs" aria-label={`Show ${launch}`} checked={chosen.includes(launch)} onChange={() => toggle(launch)} />
-            <AnchorLink to="/launches/$launch" params={{ launch }} size="xs" ff="monospace">{launch}</AnchorLink>
-            <Text size="xs" c="dimmed">
-              {item?.created ? `launched ${ago(item.created)} · ` : ""}{plural(covered.get(launch) ?? 0, "checkpoint")}
-              {item?.description ? ` · ${item.description}` : ""}
-            </Text>
-          </Group>
+          <MultiSelect key={setting.name} size="xs" label={label} aria-label={label} title={setting.name} placeholder={where[setting.name]?.length ? undefined : "all"}
+            data={setting.values.map((value) => settingText(value))} value={where[setting.name] ?? []} w={180} clearable
+            onChange={(values) => {
+              const next = { ...where };
+              if (values.length) next[setting.name] = values;
+              else delete next[setting.name];
+              onWhere(next);
+            }} />
         );
       })}
+      <Text size="xs" c="dimmed" pb={6}>{shown} of {plural(total, "run")} shown</Text>
+    </Group>
+  );
+}
+
+/** The analysis's own settings that differ between its runs: one value of each is shown. */
+function AnalysisSettings({ settings, labels, picked, onPicked }: {
+  settings: AnalysisSetting[]; labels: Map<string, string>; picked: Record<string, string>; onPicked: (next: Record<string, string>) => void;
+}) {
+  if (settings.length === 0) return null;
+  return (
+    <Group gap="sm" align="end" role="group" aria-label="Analysis settings">
+      <Text size="sm" pb={4}>Analysis settings</Text>
+      {settings.map((setting) => {
+        const label = labels.get(setting.name) ?? setting.name;
+        const values = setting.values.map((value) => settingText(value));
+        return (
+          <Select key={setting.name} size="xs" label={label} aria-label={`Analysis setting ${label}`} title={setting.name} data={values} w={160}
+            value={picked[setting.name] ?? values[0]!} allowDeselect={false}
+            onChange={(value) => value !== null && onPicked({ ...picked, [setting.name]: value })} />
+        );
+      })}
+    </Group>
+  );
+}
+
+/** The page's choices about one quantity and every view of it. */
+function Results({ measured, base, running }: {
+  measured: AnalysisQuantities; base: { mission: string[]; analysis?: string }; running: boolean;
+}) {
+  const quantities = measured.quantities;
+  const settings = measured.settings as AnalysisSetting[];
+  const labels = useMemo(() => settingLabels(settings), [settings]);
+  const varied = useMemo(() => runSettings(settings).filter((setting) => setting.values.length > 1), [settings]);
+  const own = useMemo(() => settings.filter((setting) => setting.of === "analysis" && setting.values.length > 1), [settings]);
+  const seeds = varied.some((setting) => setting.seed);
+  const colours = varied.filter((setting) => !setting.seed);
+  const [shownWhere, setShownWhere] = useState<Where>({});
+  const [ownPicked, setOwnPicked] = useState<Record<string, string>>({});
+  const [averaged, setAveraged] = useState(false);
+  const [colourPicked, setColourPicked] = useState<string | null>(null);
+  const [quantityPicked, setQuantityPicked] = useState<string | null>(null);
+  const [fieldPicked, setFieldPicked] = useState<string | null>(null);
+  // Opens on a quantity that is not only a weight of others.
+  const quantity = quantities.find((each) => each.name === quantityPicked) ?? quantities.find((each) => each.weighs.length === 0) ?? quantities[0];
+  const field = quantity && fieldPicked !== null && quantity.fields.includes(fieldPicked) ? fieldPicked : quantity?.fields[0];
+  // Lines open coloured by the varied setting with the fewest values.
+  const colourBy = colourPicked !== null && colours.some((setting) => setting.name === colourPicked) ? colourPicked
+    : [...colours].sort((a, b) => a.values.length - b.values.length)[0]?.name ?? null;
+  const where = useMemo(() => {
+    const kept: Where = { ...shownWhere };
+    for (const setting of own) kept[setting.name] = [ownPicked[setting.name] ?? settingText(setting.values[0])];
+    return kept;
+  }, [shownWhere, own, ownPicked]);
+  const runs = measured.runs as Asking["runs"];
+  const shown = runs.filter((run) => Object.entries(shownWhere).every(([name, allowed]) => !(name in run.settings) || allowed.includes(settingText(run.settings[name])))).length;
+  const order = useMemo(() => runSettings(settings).map((setting) => setting.name), [settings]);
+  if (!quantity || !field) return <Text size="sm">These analyses recorded nothing to show yet.</Text>;
+  const asking: Asking = {
+    base: { ...base, seed_groups: averaged }, quantity, field, runs, settings, where, order, colourBy, running,
+  };
+  const fieldLabel = (name: string) => (name === "mean" ? (quantity.role === "progress" ? "the last" : "mean over the data it went through")
+    : name === "min" ? "lowest" : name === "max" ? "highest" : name);
+  return (
+    <Stack gap="lg">
+      <Stack gap="xs" p="sm" style={{ border: "1px solid var(--mantine-color-default-border)", borderRadius: 8 }}>
+        <AnalysisSettings settings={own} labels={labels} picked={ownPicked} onPicked={setOwnPicked} />
+        <ShowRunsWhere settings={varied} labels={labels} where={shownWhere} onWhere={setShownWhere} shown={shown} total={runs.length} />
+        <Group gap="lg" align="end">
+          <Select size="xs" label="Quantity" aria-label="Quantity" searchable w={260} allowDeselect={false}
+            data={quantities.map((each) => ({ value: each.name, label: each.axis ? `${each.name} · per ${each.axis}` : each.name }))}
+            value={quantity.name} onChange={(value) => value !== null && setQuantityPicked(value)} />
+          {quantity.fields.length > 1 && (
+            <Stack gap={2}>
+              <Text size="xs" fw={500}>Value of each analysis</Text>
+              <SegmentedControl size="xs" aria-label="Value of each analysis" value={field} onChange={setFieldPicked}
+                data={quantity.fields.map((each) => ({ value: each, label: fieldLabel(each) }))} />
+            </Stack>
+          )}
+          {seeds && (
+            <Stack gap={2}>
+              <Text size="xs" fw={500}>Training runs</Text>
+              <SegmentedControl size="xs" aria-label="Training runs" value={averaged ? "averaged" : "each"} onChange={(value) => setAveraged(value === "averaged")}
+                data={[{ value: "each", label: "each run" }, { value: "averaged", label: "runs that differ only in seed, averaged" }]} />
+            </Stack>
+          )}
+          {colours.length > 1 && (
+            <Select size="xs" label="Colour lines by" aria-label="Colour lines by" w={180} allowDeselect={false}
+              data={colours.map((setting) => ({ value: setting.name, label: labels.get(setting.name) ?? setting.name }))}
+              value={colourBy} onChange={setColourPicked} />
+          )}
+        </Group>
+        {quantity.weight && <Text size="xs" c="dimmed">each value of {quantity.name} is weighed by {quantity.weight}</Text>}
+      </Stack>
+      <Title order={4} tt="uppercase" fz="sm">{quantity.name}{quantity.axis ? ` · per ${quantity.axis}` : ""}</Title>
+      {/* Keyed: another quantity starts with its own choices and zoom. */}
+      {quantity.axis ? <AxisSections key={quantity.name} asking={asking} /> : <SingleValueSections key={quantity.name} asking={asking} />}
+      {measured.notes.length > 0 && (
+        <Stack gap={2} aria-label="Notes">
+          {measured.notes.map((note) => <Text key={note} size="xs" c="dimmed">{note}</Text>)}
+        </Stack>
+      )}
     </Stack>
   );
 }
@@ -73,64 +200,43 @@ export function AnalysisResultsPage({ launch, file, launches: asked = [], onLaun
   launches?: string[];
   onLaunches: (next: string[]) => void;
 }) {
-  const { analyses, newestFirst, summary, placed, pending } = useLaunchAnalyses(launch);
-  const ofFile = useMemo(() => (placed?.results ?? []).filter((result) => result.file === file), [placed, file]);
-  const withFile = useMemo(() => newestFirst.filter((mission) => ofFile.some((result) => result.mission === mission)), [newestFirst, ofFile]);
+  const analyses = useDomain("/api/v1/missions", { params: { query: { analysing: launch, limit: ANALYSES_READ } } });
+  const newestFirst = useMemo(() => (analyses.data?.items ?? []).map((item) => item.mission), [analyses.data]);
+  // Analyses still queued or running: looked up on their hosts, apart, so the results do not wait for it.
+  const running = useDomain(
+    "/api/v1/missions",
+    { params: { query: { analysing: launch, active: true, limit: ANALYSES_READ } } },
+    { enabled: newestFirst.length > 0, refetchInterval: (query) => ((query.state.data?.items.length ?? 0) > 0 ? PENDING_REFRESH : false) },
+  );
+  const pending = running.data?.items ?? [];
+  const analysis = file || undefined;
+  // What every launch of the file measured: the launches to choose from, the runs and their settings.
+  const measured = useAnalysis("/api/v1/presentation/analysis/quantities",
+    { params: { query: { mission: newestFirst, seed_groups: false, analysis } } }, { enabled: newestFirst.length > 0, running: pending.length > 0 });
+  const withFile = useMemo(() => newestFirst.filter((mission) => measured.data?.launches.includes(mission)), [newestFirst, measured.data]);
   const chosen = asked.filter((mission) => withFile.includes(mission));
-  const shownLaunches = chosen.length ? chosen : withFile;
-  const results = useMemo(() => ofFile.filter((result) => shownLaunches.includes(result.mission)), [ofFile, shownLaunches]);
-  const covered = useMemo(() => {
-    const count = new Map<string, Set<string>>();
-    for (const result of ofFile) count.set(result.mission, (count.get(result.mission) ?? new Set()).add(`${result.iteration}@${result.sourceExperiment}`));
-    return new Map([...count].map(([mission, keys]) => [mission, keys.size]));
-  }, [ofFile]);
-  const items = useMemo(() => new Map<string, Item>((analyses.data?.items ?? []).map((item) => [item.mission, item])), [analyses.data]);
-  const [marked, setMarked] = useState<ExperimentRef[]>([]);
-  // Exactly the sessions shown: those of `file`, in the launches shown.
-  const search: ComparisonSearch = useMemo(() => ({
-    mission: shownLaunches, experiment: [...new Set(results.map((result) => `${result.mission}/${result.experiment}`))],
-    run: [], metric: [], seed_groups: true,
-  }), [shownLaunches, results]);
-  const compared = useDomain("/api/v1/comparisons/summary", { params: { query: comparisonQuery(search) } },
-    { enabled: results.length > 0 });
-  const toFetch = missionsToFetch(summary.error, newestFirst);
+  const items = useMemo(() => new Map<string, Launch>((analyses.data?.items ?? []).map((item) => [item.mission, item])), [analyses.data]);
+  const toFetch = missionsToFetch(measured.error, newestFirst);
   let body;
-  if (analyses.isPending || (newestFirst.length > 0 && !placed && !summary.error)) body = <Text size="sm" c="dimmed">Reading its analyses…</Text>;
+  if (analyses.isPending) body = <Text size="sm" c="dimmed">Finding its analyses…</Text>;
   else if (analyses.error) body = <Text size="sm" c="red">its analyses could not be listed: {analyses.error.message}</Text>;
+  else if (newestFirst.length === 0) body = <Text size="sm">No results of this analysis for this launch yet.</Text>;
   else if (toFetch.length > 0) body = <NotFetched missions={toFetch} />;
-  else if (summary.error) body = <Text size="sm" c="red">its analyses could not be compared: {summary.error.message}</Text>;
-  else if (!summary.data || withFile.length === 0) body = <Text size="sm">No results of this analysis for this launch yet.</Text>;
-  else {
+  else if (measured.error && !measured.waiting) {
+    body = /analysed|ran/.test(measured.error.message)
+      ? <Text size="sm">No results of this analysis for this launch yet. <Text span size="xs" c="dimmed">({measured.error.message})</Text></Text>
+      : <Text size="sm" c="red">its analyses could not be read: {measured.error.message}</Text>;
+  } else if (!measured.data) {
+    body = <Text size="sm" c="dimmed">{measured.slow ? `Reading the analyses of ${plural(newestFirst.length, "launch", "launches")} (the first time after the bridge starts, every analysis is read once)…` : "Reading its analyses…"}</Text>;
+  } else {
     body = (
-      <Stack gap="lg">
-        <LaunchesShown launches={withFile} items={items} covered={covered} chosen={chosen} onChosen={onLaunches} />
-        <Stack gap="xs" aria-label="Results on the checkpoints">
-          <Title order={4}>On the checkpoints</Title>
-          <ResultsOf summary={summary.data} results={results} file={file} newestFirst={newestFirst}>
-            {(shown) => (
-              <CheckpointsRead mission={launch}>
-                {(listed) => (
-                  <Stack gap="xs">
-                    {marked.length > 0 && <MarkedBar marked={marked} onMarked={setMarked} />}
-                    <CheckpointGrid listed={listed} rows={shown?.iterations}
-                      cell={(key) => {
-                        const result = shown?.cells.get(key);
-                        return result && (
-                          <ResultValue cell={result} mark={markOf(marked, result.result)}
-                            onMark={() => setMarked(toggledMark(marked, { mission: result.result.mission, experiment: result.result.experiment }))} />
-                        );
-                      }} />
-                  </Stack>
-                )}
-              </CheckpointsRead>
-            )}
-          </ResultsOf>
-        </Stack>
-        <Loading query={compared}>
-          {(data) => <AcrossCheckpointsSection summary={data} search={search} />}
-        </Loading>
+      <Stack gap="md">
+        <LaunchesShown launches={withFile} items={items} chosen={chosen} onChosen={onLaunches} />
+        <Results measured={measured.data} base={{ mission: chosen.length ? chosen : withFile, analysis }} running={pending.length > 0} />
         <Group>
-          <ButtonLink to="/comparisons" search={search} variant="light" size="xs">Open these sessions in Comparisons</ButtonLink>
+          <ButtonLink to="/comparisons" search={{ mission: chosen.length ? chosen : withFile, run: [], metric: [], seed_groups: true }} variant="light" size="xs">
+            Open these launches in Comparisons
+          </ButtonLink>
         </Group>
       </Stack>
     );
@@ -138,14 +244,15 @@ export function AnalysisResultsPage({ launch, file, launches: asked = [], onLaun
   return (
     <Stack>
       <BackLink to="/launches/$launch/analysis" params={{ launch }}>Back to analysing {launch}</BackLink>
-      <Title order={3} style={{ overflowWrap: "anywhere" }}>Results of <Code fz="inherit">{file}</Code></Title>
+      <Title order={3} style={{ overflowWrap: "anywhere" }}>Analysis results · <Code fz="inherit">{file}</Code></Title>
       <Text size="sm" c="dimmed">
-        analysing the checkpoints of{" "}
+        of the training{" "}
         <AnchorLink to="/launches/$launch" params={{ launch }} size="sm" ff="monospace">{launch}</AnchorLink>
+        {measured.data ? ` · ${plural(measured.data.runs.length, "run")} analysed` : ""}
       </Text>
       {pending.length > 0 && (
         <Group gap={6} aria-label="Analyses not ended">
-          <Text size="xs">Waiting or running, shown when they end:</Text>
+          <Text size="xs">Waiting or running, shown as they end:</Text>
           {pending.map((item) => (
             <AnchorLink key={item.mission} to="/launches/$launch" params={{ launch: item.mission }} size="xs" ff="monospace">
               {item.mission}

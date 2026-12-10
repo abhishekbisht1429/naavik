@@ -150,15 +150,18 @@ export function tableLines(table: ResultsTable, values: AnalysisValues): Across 
   };
 }
 
-/** `across`'s lines kept by `where`, named as the page names runs, ordered by `order` settings. */
-export function arrangedLines(across: Across, settings: AnalysisSetting[], where: Where, order: string[]): Across {
+/** Lines (a run or a seed group each) kept by `where`, ordered by `order` settings and named as the page
+ * names runs. */
+export function arrangedRuns<Line extends { name: string; settings: Record<string, unknown> }>(
+  lines: Line[], settings: AnalysisSetting[], where: Where, order: string[]): Line[] {
   const varied = runSettings(settings);
   const labels = settingLabels(settings);
   const compare = bySettings(order);
-  return {
-    ...across,
-    lines: across.lines.filter((line) => kept(line.settings, where))
-      .sort((a, b) => compare(a.settings, b.settings))
-      .map((line) => ({ ...line, name: runName(line.settings, varied, labels) })),
-  };
+  return lines.filter((line) => kept(line.settings, where)).sort((a, b) => compare(a.settings, b.settings))
+    .map((line) => ({ ...line, name: runName(line.settings, varied, labels) }));
+}
+
+/** `across` with its lines arranged (`arrangedRuns`). */
+export function arrangedLines(across: Across, settings: AnalysisSetting[], where: Where, order: string[]): Across {
+  return { ...across, lines: arrangedRuns(across.lines, settings, where, order) };
 }
