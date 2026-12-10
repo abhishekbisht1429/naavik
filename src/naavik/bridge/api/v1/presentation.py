@@ -258,6 +258,13 @@ class AnalysisCellView(FromDomain):
     deviation: float | None
     low: float | None
     high: float | None
+    #: The analysis session file it ran (None: its launch ran one file, not recorded per task).
+    file: str | None
+    #: The analysis's own launch and experiment (None: not found under a launch).
+    analysis_launch: str | None
+    analysis_experiment: str | None
+    #: The session ids of its older repeats.
+    others: list[str]
 
 
 class AnalysisValuesView(FromDomain):
@@ -271,6 +278,55 @@ class AnalysisValuesView(FromDomain):
     #: The axis the entries are along; None for a scalar.
     axis: str | None
     cells: list[AnalysisCellView]
+    notes: list[str]
+
+
+class AnalysisQuantityView(FromDomain):
+    """A quantity the analyses recorded, once (`presentation.AnalysisQuantity`)."""
+
+    name: str
+    #: `scalar`, `family`, `tensor` or `summary`.
+    kind: str
+    #: The axis its entries are along, and their labels; None and [] for a scalar.
+    axis: str | None
+    entries: list[str]
+    #: `sample` or `progress`, and the values it may be asked for (the first is given unasked).
+    role: str
+    fields: list[str]
+    #: The quantity weighing its values (None: 1 each); the quantities it is the weight of.
+    weight: str | None
+    weighs: list[str]
+    #: How many of the analyses shown recorded it.
+    analyses: int
+
+
+class AnalysedRunView(FromDomain):
+    """A training run whose checkpoints were analysed (`presentation.AnalysedRun`)."""
+
+    launch: str
+    experiment: str
+    #: Its settings by name, seeds among them.
+    settings: dict[str, Any]
+    checkpoints: list[int]
+
+
+class AnalysisSettingView(FromDomain):
+    """A setting the analyses differ in (`presentation.AnalysisSetting`)."""
+
+    name: str
+    #: `analysis` (the analysis's own) or `training` (its training run's).
+    of: str
+    values: list[Any]
+    seed: bool
+
+
+class AnalysisQuantitiesView(FromDomain):
+    """What the analyses measured, and over what (`presentation.AnalysisQuantities`)."""
+
+    analysis: str | None
+    quantities: list[AnalysisQuantityView]
+    runs: list[AnalysedRunView]
+    settings: list[AnalysisSettingView]
     notes: list[str]
 
 
@@ -306,39 +362,54 @@ _ANALYSIS_FIELD = Query(None, description="The value of each analysis over its s
                                           "role has.")
 _REPEATS = Query("newest", description="An analysis run again on a checkpoint: `newest` (its newest repeat stands "
                                        "for it) or `pooled` (every repeat's samples as one analysis's).")
+_ANALYSIS = Query(None, description="Only the analyses that ran this analysis session file; left out: every one.")
+
+
+@domain_route(router, "/presentation/analysis/quantities", AnalysisQuantitiesView)
+def presented_analysis_quantities(analysis: str | None = _ANALYSIS, compared: Compared = Depends()):
+    """What the analyses compared measured, each quantity once; the training
+    runs they analysed and the settings they differ in."""
+    from naavik.presentation import analysis_quantities
+
+    return analysis_quantities(compared.selection(), analysis=analysis)
 
 
 @domain_route(router, "/presentation/analysis/values", AnalysisValuesView)
 def presented_analysis_values(
         quantity: str = Query(..., description="The quantity: a scalar's tag, a family's name, or a tensor's."),
-        field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, compared: Compared = Depends()):
+        field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
+        entry: str | None = Query(None, description="Only this entry of a quantity with an axis (a family's key, "
+                                                    "a tensor's label)."),
+        compared: Compared = Depends()):
     """`quantity` of the analyses compared: a cell per analysis, checkpoint
     and entry, with its value and what it says over its samples."""
     from naavik.presentation import analysis_values
 
-    return analysis_values(compared.selection(), quantity, field=field, repeats=repeats)
+    return analysis_values(compared.selection(), quantity, field=field, repeats=repeats, analysis=analysis, entry=entry)
 
 
 @domain_route(router, "/presentation/analysis/across-checkpoints", AcrossView)
 def presented_across_checkpoints(
         quantity: str = Query(..., description="The quantity: a scalar's tag, a family's name, or a tensor's."),
-        field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, compared: Compared = Depends()):
+        field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
+        compared: Compared = Depends()):
     """`quantity` of the analyses compared against the training iteration of
     the checkpoint each analysed: a line per seed group (and per entry), each
     analysis counting once."""
     from naavik.presentation import across_checkpoints
 
-    return across_checkpoints(compared.selection(), quantity, field=field, repeats=repeats)
+    return across_checkpoints(compared.selection(), quantity, field=field, repeats=repeats, analysis=analysis)
 
 
 @domain_route(router, "/presentation/analysis/over-training", ValueOverTrainingView)
 def presented_value_over_training(
         quantity: str = Query(..., description="A quantity with an axis: a family's name, or a tensor's."),
-        field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, compared: Compared = Depends()):
+        field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
+        compared: Compared = Depends()):
     """A quantity with an axis as a grid per seed group: its entries against the checkpoints."""
     from naavik.presentation import value_over_training
 
-    return value_over_training(compared.selection(), quantity, field=field, repeats=repeats)
+    return value_over_training(compared.selection(), quantity, field=field, repeats=repeats, analysis=analysis)
 
 
 @domain_route(router, "/presentation/analysis/change", AcrossView)
@@ -346,12 +417,14 @@ def presented_change_between_checkpoints(
         quantity: str = Query(..., description="The quantity: a scalar's tag, a family's name, or a tensor's."),
         against: str = Query("previous", description="What each checkpoint is measured against: `previous` (the "
                                                      "checkpoint before it) or `final` (the last one)."),
-        field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, compared: Compared = Depends()):
+        field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
+        compared: Compared = Depends()):
     """How far `quantity` moved between checkpoints: a distance per analysed
     training session and checkpoint, placed as across checkpoints."""
     from naavik.presentation import change_between_checkpoints
 
-    return change_between_checkpoints(compared.selection(), quantity, against=against, field=field, repeats=repeats)
+    return change_between_checkpoints(compared.selection(), quantity, against=against, field=field, repeats=repeats,
+                                      analysis=analysis)
 
 
 def _experiment_session(mission: str, experiment: str, reading: Reading):

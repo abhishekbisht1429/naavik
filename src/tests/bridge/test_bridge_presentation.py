@@ -264,3 +264,22 @@ def test_what_the_analyses_cannot_be_asked_is_refused_saying_why(api, probed, se
     none = api.get("/api/v1/presentation/analysis/values", params={"mission": "sweep-1", "quantity": "acc"})   # a training launch
     assert none.status_code == 422 and "no selected session analysed a checkpoint" in none.json()["message"]
     assert api.get("/api/v1/presentation/analysis/values", params={"mission": "probe-1"}).status_code == 422   # no quantity
+
+
+def test_what_the_analyses_measured_one_file_and_one_entry_at_a_time(api, probed):
+    measured = api.get("/api/v1/presentation/analysis/quantities", params={"mission": "probe-1"})
+    assert measured.status_code == 200, measured.text
+    said = measured.json()
+    by_name = {each["name"]: each for each in said["quantities"]}
+    assert (by_name["norm"]["kind"], by_name["norm"]["entries"], by_name["n"]["weighs"]) == ("family", ["fc1", "fc2"], ["acc"])
+    assert len(said["runs"]) == 2 and said["runs"][0]["launch"] == "train-20261118T090000Z-9e04101571a2"
+    assert presentation.AnalysisQuantities.from_json(said).quantities[0].name == "acc"
+
+    one = api.get("/api/v1/presentation/analysis/values", params={
+        "mission": "probe-1", "quantity": "norm", "entry": "fc2", "analysis": "configs/probe.yaml"}).json()
+    assert {cell["entry"] for cell in one["cells"]} == {"fc2"} and len(one["cells"]) == 4
+    again = next(cell for cell in one["cells"] if cell["repeats"] == 2)
+    assert (again["file"], again["analysis_launch"], again["others"]) == ("configs/probe.yaml", "probe-1", ["eval/probe/000"])
+    other = api.get("/api/v1/presentation/analysis/across-checkpoints", params={
+        "mission": "probe-1", "quantity": "acc", "analysis": "configs/elsewhere.yaml"})
+    assert other.status_code == 422 and "they ran: configs/probe.yaml" in other.json()["message"]

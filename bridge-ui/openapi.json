@@ -7062,6 +7062,234 @@
         }
       }
     },
+    "/api/v1/presentation/analysis/quantities": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Analysis Quantities",
+        "description": "What the analyses compared measured, each quantity once; the training\nruns they analysed and the settings they differ in.",
+        "operationId": "presented_analysis_quantities_api_v1_presentation_analysis_quantities_get",
+        "parameters": [
+          {
+            "name": "analysis",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the analyses that ran this analysis session file; left out: every one.",
+              "title": "Analysis"
+            },
+            "description": "Only the analyses that ran this analysis session file; left out: every one."
+          },
+          {
+            "name": "mission",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A launch, by its ID (repeatable).",
+              "default": [],
+              "title": "Mission"
+            },
+            "description": "A launch, by its ID (repeatable)."
+          },
+          {
+            "name": "run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A recorded run, by its id or the start of it (repeatable).",
+              "default": [],
+              "title": "Run"
+            },
+            "description": "A recorded run, by its id or the start of it (repeatable)."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Only sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Include"
+            },
+            "description": "Only sessions whose id matches one of these globs."
+          },
+          {
+            "name": "exclude",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Not sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Exclude"
+            },
+            "description": "Not sessions whose id matches one of these globs."
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag.",
+              "default": [],
+              "title": "Metric"
+            },
+            "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag."
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Every tag matching this glob too (repeatable).",
+              "default": [],
+              "title": "Tag"
+            },
+            "description": "Every tag matching this glob too (repeatable)."
+          },
+          {
+            "name": "last_n",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Also the mean of each tag's last N points.",
+              "title": "Last N"
+            },
+            "description": "Also the mean of each tag's last N points."
+          },
+          {
+            "name": "seed_groups",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Group sessions that differ only in their seed.",
+              "default": true,
+              "title": "Seed Groups"
+            },
+            "description": "Group sessions that differ only in their seed."
+          },
+          {
+            "name": "seed_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The seed's config path (or `component:path`).",
+              "default": [
+                "session_config.rng_seed"
+              ],
+              "title": "Seed Key"
+            },
+            "description": "The seed's config path (or `component:path`)."
+          },
+          {
+            "name": "ignore_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Config keys left out of the comparison (each with what is under it).",
+              "default": [
+                "session_config.sessions_dir",
+                "ddp.master_addr",
+                "ddp.master_port",
+                "resources.ddp.master_addr",
+                "resources.ddp.master_port"
+              ],
+              "title": "Ignore Key"
+            },
+            "description": "Config keys left out of the comparison (each with what is under it)."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Order by this metric (it needs a direction).",
+              "title": "Sort"
+            },
+            "description": "Order by this metric (it needs a direction)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisQuantitiesView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/presentation/analysis/values": {
       "get": {
         "tags": [
@@ -7111,6 +7339,42 @@
               "title": "Repeats"
             },
             "description": "An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's)."
+          },
+          {
+            "name": "analysis",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the analyses that ran this analysis session file; left out: every one.",
+              "title": "Analysis"
+            },
+            "description": "Only the analyses that ran this analysis session file; left out: every one."
+          },
+          {
+            "name": "entry",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this entry of a quantity with an axis (a family's key, a tensor's label).",
+              "title": "Entry"
+            },
+            "description": "Only this entry of a quantity with an axis (a family's key, a tensor's label)."
           },
           {
             "name": "mission",
@@ -7364,6 +7628,24 @@
             "description": "An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's)."
           },
           {
+            "name": "analysis",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the analyses that ran this analysis session file; left out: every one.",
+              "title": "Analysis"
+            },
+            "description": "Only the analyses that ran this analysis session file; left out: every one."
+          },
+          {
             "name": "mission",
             "in": "query",
             "required": false,
@@ -7613,6 +7895,24 @@
               "title": "Repeats"
             },
             "description": "An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's)."
+          },
+          {
+            "name": "analysis",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the analyses that ran this analysis session file; left out: every one.",
+              "title": "Analysis"
+            },
+            "description": "Only the analyses that ran this analysis session file; left out: every one."
           },
           {
             "name": "mission",
@@ -7876,6 +8176,24 @@
               "title": "Repeats"
             },
             "description": "An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's)."
+          },
+          {
+            "name": "analysis",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the analyses that ran this analysis session file; left out: every one.",
+              "title": "Analysis"
+            },
+            "description": "Only the analyses that ran this analysis session file; left out: every one."
           },
           {
             "name": "mission",
@@ -8805,6 +9123,39 @@
         "title": "AfterMissionView",
         "description": "A launch another runs after, and the jobs of it that one waited for\nwhen it was launched (none: it had ended)."
       },
+      "AnalysedRunView": {
+        "properties": {
+          "launch": {
+            "type": "string",
+            "title": "Launch"
+          },
+          "experiment": {
+            "type": "string",
+            "title": "Experiment"
+          },
+          "settings": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Settings"
+          },
+          "checkpoints": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Checkpoints"
+          }
+        },
+        "type": "object",
+        "required": [
+          "launch",
+          "experiment",
+          "settings",
+          "checkpoints"
+        ],
+        "title": "AnalysedRunView",
+        "description": "A training run whose checkpoints were analysed (`presentation.AnalysedRun`)."
+      },
       "AnalysisAfter": {
         "properties": {
           "session_file": {
@@ -8965,6 +9316,46 @@
               }
             ],
             "title": "High"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File"
+          },
+          "analysis_launch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Launch"
+          },
+          "analysis_experiment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Experiment"
+          },
+          "others": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Others"
           }
         },
         "type": "object",
@@ -8984,7 +9375,11 @@
           "mean",
           "deviation",
           "low",
-          "high"
+          "high",
+          "file",
+          "analysis_launch",
+          "analysis_experiment",
+          "others"
         ],
         "title": "AnalysisCellView",
         "description": "One analysis of one checkpoint, as one value of its quantity (`presentation.AnalysisCell`)."
@@ -9018,6 +9413,166 @@
         ],
         "title": "AnalysisPicks",
         "description": "Checkpoints of `mission` picked to analyse with the analysis session\nfile `session_file` (the repository's): source experiment -> iterations."
+      },
+      "AnalysisQuantitiesView": {
+        "properties": {
+          "analysis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis"
+          },
+          "quantities": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisQuantityView"
+            },
+            "type": "array",
+            "title": "Quantities"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysedRunView"
+            },
+            "type": "array",
+            "title": "Runs"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysisSettingView"
+            },
+            "type": "array",
+            "title": "Settings"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "analysis",
+          "quantities",
+          "runs",
+          "settings",
+          "notes"
+        ],
+        "title": "AnalysisQuantitiesView",
+        "description": "What the analyses measured, and over what (`presentation.AnalysisQuantities`)."
+      },
+      "AnalysisQuantityView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "axis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Axis"
+          },
+          "entries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Entries"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fields"
+          },
+          "weight": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight"
+          },
+          "weighs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Weighs"
+          },
+          "analyses": {
+            "type": "integer",
+            "title": "Analyses"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "axis",
+          "entries",
+          "role",
+          "fields",
+          "weight",
+          "weighs",
+          "analyses"
+        ],
+        "title": "AnalysisQuantityView",
+        "description": "A quantity the analyses recorded, once (`presentation.AnalysisQuantity`)."
+      },
+      "AnalysisSettingView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "of": {
+            "type": "string",
+            "title": "Of"
+          },
+          "values": {
+            "items": {},
+            "type": "array",
+            "title": "Values"
+          },
+          "seed": {
+            "type": "boolean",
+            "title": "Seed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "of",
+          "values",
+          "seed"
+        ],
+        "title": "AnalysisSettingView",
+        "description": "A setting the analyses differ in (`presentation.AnalysisSetting`)."
       },
       "AnalysisValuesView": {
         "properties": {

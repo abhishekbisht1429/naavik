@@ -351,6 +351,13 @@ class AnalysisCell:
     deviation: float | None
     low: float | None
     high: float | None
+    #: The analysis session file it ran (None: its launch ran one file, not recorded per task).
+    file: str | None = None
+    #: The analysis's own launch and experiment (None: not found under a launch).
+    analysis_launch: str | None = None
+    analysis_experiment: str | None = None
+    #: The session ids of its older repeats (pooled in with `repeats="pooled"`).
+    others: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -378,9 +385,85 @@ class AnalysisValues:
         try:
             return cls(quantity=raw["quantity"], field=raw["field"], role=raw["role"], repeats=raw["repeats"],
                        axis=raw["axis"], notes=tuple(raw["notes"]),
-                       cells=tuple(AnalysisCell(**{**cell, "settings": dict(cell["settings"])}) for cell in raw["cells"]))
+                       cells=tuple(AnalysisCell(**{**cell, "settings": dict(cell["settings"]),
+                                                   "others": tuple(cell.get("others", ()))}) for cell in raw["cells"]))
         except (KeyError, TypeError) as error:
             raise ValueError(f"not an analysis values presentation: {error!r}") from None
+
+
+@dataclass(frozen=True)
+class AnalysisQuantity:
+    """A quantity the analyses recorded, as it is presented: once, whatever
+    its members or files."""
+
+    name: str
+    #: `scalar`, `family` (scalars by key, read as one), `tensor` or `summary` (a tensor reduced where recorded).
+    kind: str
+    #: The axis its entries are along, and their labels; None and () for a scalar.
+    axis: str | None
+    entries: tuple[str, ...]
+    #: What the analyses' iterations are to it (`sample` or `progress`), and the values it may be asked for.
+    role: str
+    fields: tuple[str, ...]
+    #: The quantity that weighs its values (None: 1 each); the quantities it is itself the weight of.
+    weight: str | None
+    weighs: tuple[str, ...]
+    #: How many of the analyses shown recorded it.
+    analyses: int
+
+
+@dataclass(frozen=True)
+class AnalysedRun:
+    """A training run whose checkpoints were analysed: its settings (seeds
+    among them) and the checkpoints analysed, in order."""
+
+    launch: str
+    experiment: str
+    settings: Mapping[str, Any]
+    checkpoints: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class AnalysisSetting:
+    """A setting the analyses shown differ in: the analysis's own (`of`:
+    `analysis`) or its training run's (`training`), each value it has, and
+    whether it is a seed."""
+
+    name: str
+    of: str
+    values: tuple
+    seed: bool
+
+
+@dataclass(frozen=True)
+class AnalysisQuantities:
+    """What the analyses of a training's checkpoints measured, and over what:
+    each quantity once, the training runs analysed, the settings they differ in."""
+
+    #: The analysis session file asked for (None: every one).
+    analysis: str | None
+    quantities: tuple[AnalysisQuantity, ...]
+    runs: tuple[AnalysedRun, ...]
+    settings: tuple[AnalysisSetting, ...]
+    notes: tuple[str, ...]
+
+    def as_json(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+    @classmethod
+    def from_json(cls, raw: dict[str, Any]) -> AnalysisQuantities:
+        try:
+            return cls(
+                analysis=raw["analysis"], notes=tuple(raw["notes"]),
+                quantities=tuple(AnalysisQuantity(**{**each, "entries": tuple(each["entries"]),
+                                                     "fields": tuple(each["fields"]), "weighs": tuple(each["weighs"])})
+                                 for each in raw["quantities"]),
+                runs=tuple(AnalysedRun(each["launch"], each["experiment"], dict(each["settings"]),
+                                       tuple(each["checkpoints"])) for each in raw["runs"]),
+                settings=tuple(AnalysisSetting(each["name"], each["of"], tuple(each["values"]), each["seed"])
+                               for each in raw["settings"]))
+        except (KeyError, TypeError) as error:
+            raise ValueError(f"not an analysis quantities presentation: {error!r}") from None
 
 
 @dataclass(frozen=True)

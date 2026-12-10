@@ -2364,6 +2364,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/presentation/analysis/quantities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Analysis Quantities
+         * @description What the analyses compared measured, each quantity once; the training
+         *     runs they analysed and the settings they differ in.
+         */
+        get: operations["presented_analysis_quantities_api_v1_presentation_analysis_quantities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/presentation/analysis/values": {
         parameters: {
             query?: never;
@@ -2602,6 +2623,22 @@ export interface components {
             jobs: string[];
         };
         /**
+         * AnalysedRunView
+         * @description A training run whose checkpoints were analysed (`presentation.AnalysedRun`).
+         */
+        AnalysedRunView: {
+            /** Launch */
+            launch: string;
+            /** Experiment */
+            experiment: string;
+            /** Settings */
+            settings: {
+                [key: string]: unknown;
+            };
+            /** Checkpoints */
+            checkpoints: number[];
+        };
+        /**
          * AnalysisAfter
          * @description An analysis of a mission when it ends: the analysis session file and
          *     the mission.
@@ -2671,6 +2708,14 @@ export interface components {
             low: number | null;
             /** High */
             high: number | null;
+            /** File */
+            file: string | null;
+            /** Analysis Launch */
+            analysis_launch: string | null;
+            /** Analysis Experiment */
+            analysis_experiment: string | null;
+            /** Others */
+            others: string[];
         };
         /**
          * AnalysisPicks
@@ -2686,6 +2731,60 @@ export interface components {
             picks: {
                 [key: string]: number[];
             };
+        };
+        /**
+         * AnalysisQuantitiesView
+         * @description What the analyses measured, and over what (`presentation.AnalysisQuantities`).
+         */
+        AnalysisQuantitiesView: {
+            /** Analysis */
+            analysis: string | null;
+            /** Quantities */
+            quantities: components["schemas"]["AnalysisQuantityView"][];
+            /** Runs */
+            runs: components["schemas"]["AnalysedRunView"][];
+            /** Settings */
+            settings: components["schemas"]["AnalysisSettingView"][];
+            /** Notes */
+            notes: string[];
+        };
+        /**
+         * AnalysisQuantityView
+         * @description A quantity the analyses recorded, once (`presentation.AnalysisQuantity`).
+         */
+        AnalysisQuantityView: {
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string;
+            /** Axis */
+            axis: string | null;
+            /** Entries */
+            entries: string[];
+            /** Role */
+            role: string;
+            /** Fields */
+            fields: string[];
+            /** Weight */
+            weight: string | null;
+            /** Weighs */
+            weighs: string[];
+            /** Analyses */
+            analyses: number;
+        };
+        /**
+         * AnalysisSettingView
+         * @description A setting the analyses differ in (`presentation.AnalysisSetting`).
+         */
+        AnalysisSettingView: {
+            /** Name */
+            name: string;
+            /** Of */
+            of: string;
+            /** Values */
+            values: unknown[];
+            /** Seed */
+            seed: boolean;
         };
         /**
          * AnalysisValuesView
@@ -10688,6 +10787,60 @@ export interface operations {
             };
         };
     };
+    presented_analysis_quantities_api_v1_presentation_analysis_quantities_get: {
+        parameters: {
+            query?: {
+                /** @description Only the analyses that ran this analysis session file; left out: every one. */
+                analysis?: string | null;
+                /** @description A launch, by its ID (repeatable). */
+                mission?: string[];
+                /** @description A recorded run, by its id or the start of it (repeatable). */
+                run?: string[];
+                /** @description Only sessions whose id matches one of these globs. */
+                include?: string[];
+                /** @description Not sessions whose id matches one of these globs. */
+                exclude?: string[];
+                /** @description A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag. */
+                metric?: string[];
+                /** @description Every tag matching this glob too (repeatable). */
+                tag?: string[];
+                /** @description Also the mean of each tag's last N points. */
+                last_n?: number | null;
+                /** @description Group sessions that differ only in their seed. */
+                seed_groups?: boolean;
+                /** @description The seed's config path (or `component:path`). */
+                seed_key?: string[];
+                /** @description Config keys left out of the comparison (each with what is under it). */
+                ignore_key?: string[];
+                /** @description Order by this metric (it needs a direction). */
+                sort?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisQuantitiesView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     presented_analysis_values_api_v1_presentation_analysis_values_get: {
         parameters: {
             query: {
@@ -10697,6 +10850,10 @@ export interface operations {
                 field?: string | null;
                 /** @description An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's). */
                 repeats?: string;
+                /** @description Only the analyses that ran this analysis session file; left out: every one. */
+                analysis?: string | null;
+                /** @description Only this entry of a quantity with an axis (a family's key, a tensor's label). */
+                entry?: string | null;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
@@ -10755,6 +10912,8 @@ export interface operations {
                 field?: string | null;
                 /** @description An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's). */
                 repeats?: string;
+                /** @description Only the analyses that ran this analysis session file; left out: every one. */
+                analysis?: string | null;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
@@ -10813,6 +10972,8 @@ export interface operations {
                 field?: string | null;
                 /** @description An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's). */
                 repeats?: string;
+                /** @description Only the analyses that ran this analysis session file; left out: every one. */
+                analysis?: string | null;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
@@ -10873,6 +11034,8 @@ export interface operations {
                 field?: string | null;
                 /** @description An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's). */
                 repeats?: string;
+                /** @description Only the analyses that ran this analysis session file; left out: every one. */
+                analysis?: string | null;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */

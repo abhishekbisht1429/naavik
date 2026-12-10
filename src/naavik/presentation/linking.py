@@ -48,6 +48,9 @@ class Analysed:
     training_seed: tuple
     #: When the session started, then its id: what makes one repeat newer than another.
     started: tuple
+    #: The analysis's own launch and experiment, when it was found under a launch.
+    launch: str | None = None
+    experiment: str | None = None
 
     @property
     def placement(self) -> tuple:
@@ -92,6 +95,8 @@ class Placed:
     placement: tuple
     sessions: tuple[Analysed, ...]
     repeats: int
+    #: Its repeats older than the newest, oldest first (pooled in `sessions` too with `repeats="pooled"`).
+    older: tuple[Analysed, ...] = ()
 
     @property
     def shown(self) -> Analysed:
@@ -111,7 +116,8 @@ def placed(analysed: Sequence[Analysed], repeats: str = "newest") -> list[Placed
     found = []
     for placement, members in by_placement.items():
         members.sort(key=lambda each: each.started)
-        found.append(Placed(placement, tuple(members) if repeats == "pooled" else (members[-1],), len(members)))
+        found.append(Placed(placement, tuple(members) if repeats == "pooled" else (members[-1],), len(members),
+                            tuple(members[:-1])))
     return found
 
 

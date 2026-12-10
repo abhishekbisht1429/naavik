@@ -115,10 +115,18 @@ def placed(selection: Selection) -> list[Placed]:
     """The sessions `selection` names, each with where it comes from: a
     session inside a launch's directory (or fetched copy) is of that launch,
     whose receipt says the file it was made from."""
+    summary, sources = _summary(selection)
+    return [Placed(_session(item), campaign, mission_file, launch, item.record.task)
+            for item, (launch, campaign, mission_file) in zip(summary.sessions, _launches_of(summary, sources))]
+
+
+def _launches_of(summary, sources) -> list[tuple[str | None, str | None, str | None]]:
+    """Each summarised session's (launch, its campaign, the file it was made
+    from): of the launch whose directory (or fetched copy) holds it; Nones
+    for a session under no launch."""
     from naavik.config_files.campaigns import launch_campaign, launched_file
     from naavik.launcher.actions.receipts import load_receipt
 
-    summary, sources = _summary(selection)
     launches = []
     for source in sources:
         _, receipt = load_receipt(source.mission)
@@ -126,10 +134,10 @@ def placed(selection: Selection) -> list[Placed]:
                          launch_campaign(receipt), launched_file(receipt)))
     found = []
     for item in summary.sessions:
-        real = os.path.realpath(item.record.session_dir)
+        real = os.path.realpath(item.record.session_dir) if launches else ""
         _, launch, campaign, mission_file = next((each for each in launches if real.startswith(each[0])),
                                                  (None, None, None, None))
-        found.append(Placed(_session(item), campaign, mission_file, launch, item.record.task))
+        found.append((launch, campaign, mission_file))
     return found
 
 
@@ -143,12 +151,12 @@ def settings_of(selection: Selection) -> tuple[list[str], list[tuple[RecordedSes
     the analysis's own, and the training's seeds, are kept as seeds."""
     selected = _selected(selection)
     if selected.settings is None:
-        selected.settings = _settings(selected.summary)
+        selected.settings = _settings(selected.summary, selected.sources)
     columns, rows, analysed = selected.settings
     return list(columns), list(rows), list(analysed)
 
 
-def _settings(summary) -> tuple[list[str], list[tuple[RecordedSession, dict[str, Any]]], list[Analysed]]:
+def _settings(summary, sources) -> tuple[list[str], list[tuple[RecordedSession, dict[str, Any]]], list[Analysed]]:
     from naavik.reporting.summary import SOURCE_PREFIX
 
     columns = [column.name for column in summary.columns if not column.seed]
@@ -157,7 +165,7 @@ def _settings(summary) -> tuple[list[str], list[tuple[RecordedSession, dict[str,
     trained = [column for column in summary.columns
                if column.name.startswith(SOURCE_PREFIX) and column.name != f"{SOURCE_PREFIX}iteration"]
     analysed = []
-    for item in summary.sessions:
+    for item, (launch, _, _) in zip(summary.sessions, _launches_of(summary, sources)):
         source = item.record.source
         iteration = source.get("iteration") if isinstance(source, dict) else None
         if isinstance(iteration, bool) or not isinstance(iteration, int):
@@ -175,7 +183,8 @@ def _settings(summary) -> tuple[list[str], list[tuple[RecordedSession, dict[str,
             training={column.name[len(SOURCE_PREFIX):]: item.hyperparameters.get(column.name)
                       for column in trained if not column.seed},
             training_seed=said([column for column in trained if column.seed]),
-            started=(os.path.basename(os.path.normpath(item.record.session_dir)), item.session_id)))
+            started=(os.path.basename(os.path.normpath(item.record.session_dir)), item.session_id),
+            launch=launch, experiment=item.record.task))
     return columns, rows, analysed
 
 
