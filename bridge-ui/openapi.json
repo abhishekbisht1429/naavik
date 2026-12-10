@@ -19470,6 +19470,42 @@
           "high": {
             "type": "number",
             "title": "High"
+          },
+          "row_axis": {
+            "type": "string",
+            "title": "Row Axis"
+          },
+          "column_axis": {
+            "type": "string",
+            "title": "Column Axis"
+          },
+          "row_labels": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row Labels"
+          },
+          "column_labels": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Column Labels"
           }
         },
         "type": "object",
@@ -19478,7 +19514,11 @@
           "columns",
           "values",
           "low",
-          "high"
+          "high",
+          "row_axis",
+          "column_axis",
+          "row_labels",
+          "column_labels"
         ],
         "title": "ValueCellsView",
         "description": "A grid of values, row by row, and the range its colours span (`presentation.ValueCells`)."

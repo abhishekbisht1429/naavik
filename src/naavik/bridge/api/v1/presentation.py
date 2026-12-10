@@ -416,6 +416,12 @@ class ValueCellsView(FromDomain):
     values: list[float | None]
     low: float
     high: float
+    #: The names of the axes down the rows and across the columns (`row` and `column` unless declared).
+    row_axis: str
+    column_axis: str
+    #: Each row's and column's label where declared (null: their index).
+    row_labels: list[str] | None
+    column_labels: list[str] | None
 
 
 class ValueHistogramView(FromDomain):

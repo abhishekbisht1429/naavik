@@ -41,7 +41,7 @@ test("points that claim no order are drawn without a line", () => {
 });
 
 test("a grid is a heatmap of [column, row, value], its colours by value, its rows top down", () => {
-  const option = of(gridScene({ rows: 2, columns: 2, values: [1, null, 3, 4], low: 1, high: 4 }, look));
+  const option = of(gridScene({ rows: 2, columns: 2, values: [1, null, 3, 4], low: 1, high: 4, row_axis: "row", column_axis: "column", row_labels: null, column_labels: null }, look));
   expect(option.series[0]!.data).toEqual([[0, 0, 1], [0, 1, 3], [1, 1, 4]]);
   expect(option.visualMap).toMatchObject({ show: false, min: 1, max: 4, inRange: { color: look.theme.sequential } });
   expect([option.xAxis.type, option.xAxis.data, option.dataZoom.map((each) => each.id)]).toEqual(["category", ["0", "1"], ["x", "y"]]);

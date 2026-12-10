@@ -36,7 +36,7 @@ function scenes(scheme: Scheme): Record<string, Scene> {
     curves: curvesScene(curves(100), look),
     "more curves": curvesScene(curves(120), look),
     lines: linesScene([{ name: "y", x: [0, 1, 2, 3, 4, 5], y: [0, 1, 4, 9, null, 25] }], "index", look),
-    grid: gridScene({ rows, columns, values, low: -1, high: 1 }, look, true),
+    grid: gridScene({ rows, columns, values, low: -1, high: 1, row_axis: "row", column_axis: "column", row_labels: null, column_labels: null }, look, true),
     bars: histogramScene({ edges: [0, 1, 2, 3, 4, 5], counts: [2, 7, 11, 6, 1], nonfinite: 0 }, look),
   };
 }

@@ -128,7 +128,7 @@ test("values against an x that does not only rise are points, not a line", () =>
 });
 
 test("a grid is coloured by magnitude, a difference by sign either side of zero; its axes name rows and columns", () => {
-  const cells = { rows: 2, columns: 2, values: [1, null, 3, 4], low: 1, high: 4 };
+  const cells = { rows: 2, columns: 2, values: [1, null, 3, 4], low: 1, high: 4, row_axis: "row", column_axis: "column", row_labels: null, column_labels: null };
   const scene = gridScene(cells, look);
   expect(scene.parts[0]).toMatchObject({ kind: "grid", rows: 2, columns: 2, values: [1, null, 3, 4], colours: look.theme.sequential, gaps: true });
   expect(scene.colourScale).toEqual({ low: 1, high: 4, colours: look.theme.sequential });
@@ -214,7 +214,7 @@ test("a figure says so where the browser cannot draw, and offers no controls", a
 const VALUE: RecordedValue = {
   quantity: "weights", kind: "tensor", iteration: 3, iterations: [3], shape: [2, 2], dtype: "float32", columns: null,
   view: "heatmap", views: ["line", "heatmap", "histogram", "table"], at: [], lines: [],
-  cells: { rows: 2, columns: 2, values: [1, 2, 3, 4], low: 1, high: 4 }, histogram: null, image: null, table: null, notes: ["pooled"],
+  cells: { rows: 2, columns: 2, values: [1, 2, 3, 4], low: 1, high: 4, row_axis: "row", column_axis: "column", row_labels: null, column_labels: null }, histogram: null, image: null, table: null, notes: ["pooled"],
 };
 
 test("a recorded value is drawn as its view: a grid with its colours, an image with its own controls", async () => {
@@ -232,6 +232,12 @@ test("a recorded value is drawn as its view: a grid with its colours, an image w
   const image = screen.getByRole("figure", { name: "picture as an image" });
   expect(within(image).getByText("this browser cannot draw images")).toBeTruthy();         // jsdom: no canvas
   expect(within(image).getByText("1 × 1; 0 is black, 255 white")).toBeTruthy();
+});
+
+test("a recorded grid says its axes as the recorder declared them, by index where it gave no labels", () => {
+  const scene = gridScene({ ...VALUE.cells!, row_axis: "layer", column_axis: "head", row_labels: null, column_labels: ["q", "k"] }, look);
+  expect([scene.axes.y.name, scene.axes.y.labels, scene.axes.x.name, scene.axes.x.labels]).toEqual(["layer", ["0", "1"], "head", ["q", "k"]]);
+  expect(readOutAt(scene, 1, 0)!.heading).toBe("layer 0, head k");
 });
 
 test("a grid is drawn flat or as a surface, the surface turned and read from its own controls", async () => {

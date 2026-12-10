@@ -6546,6 +6546,14 @@ export interface components {
             low: number;
             /** High */
             high: number;
+            /** Row Axis */
+            row_axis: string;
+            /** Column Axis */
+            column_axis: string;
+            /** Row Labels */
+            row_labels: string[] | null;
+            /** Column Labels */
+            column_labels: string[] | null;
         };
         /**
          * ValueHistogramView

@@ -58,7 +58,7 @@ function value(more: Partial<Model<"RecordedValueView">>): Model<"RecordedValueV
   };
 }
 
-const CELLS = { rows: 2, columns: 3, values: [0, 1, 2, 3, 4, 5], low: 0, high: 5 };
+const CELLS = { rows: 2, columns: 3, values: [0, 1, 2, 3, 4, 5], low: 0, high: 5, row_axis: "row", column_axis: "column", row_labels: null, column_labels: null };
 
 /** The experiment page with `recorded` events, `files` answered by `file`
  * and a recorded value by `presented` (from what was asked of it). */

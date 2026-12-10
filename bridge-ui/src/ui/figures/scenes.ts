@@ -133,10 +133,20 @@ export function indexAxes(rows: number, columns: number): GridAxes {
   return { rows: { name: "row", labels: numbers(rows) }, columns: { name: "column", labels: numbers(columns) } };
 }
 
+/** A recorded grid's axes as the recorder declared them: their names, and their labels where it gave
+ * them (else the indices). */
+export function cellAxes(cells: NonNullable<RecordedValue["cells"]>): GridAxes {
+  const indices = indexAxes(cells.rows, cells.columns);
+  return {
+    rows: { name: cells.row_axis, labels: cells.row_labels ?? indices.rows.labels },
+    columns: { name: cells.column_axis, labels: cells.column_labels ?? indices.columns.labels },
+  };
+}
+
 /** A grid of values coloured by magnitude, or (`diverging`: a difference)
  * by sign either side of a neutral zero. */
 export function gridScene(cells: NonNullable<RecordedValue["cells"]>, look: Look, diverging = false,
-  axes: GridAxes = indexAxes(cells.rows, cells.columns)): Scene {
+  axes: GridAxes = cellAxes(cells)): Scene {
   const { theme } = look;
   const colours = diverging ? theme.diverging : theme.sequential;
   return {

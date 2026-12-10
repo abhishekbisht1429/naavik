@@ -455,6 +455,14 @@ class ValueCells:
     values: tuple[float | None, ...]
     low: float
     high: float
+    #: The names of the axes down the rows and across the columns: those the recorder declared
+    #: (`QuantityDeclaration.axes`), else `row` and `column`.
+    row_axis: str = "row"
+    column_axis: str = "column"
+    #: The label of each row and each column where the recorder declared them (None: their index; also
+    #: when the grid is pooled, as a cell is then a block of them).
+    row_labels: tuple[str, ...] | None = None
+    column_labels: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)

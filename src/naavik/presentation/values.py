@@ -28,6 +28,7 @@ from naavik.presentation.presentations import (VIEWS, Budget, ComparedTable, Dif
                                                ValueImage, ValueLine, ValuesCompared, ValueTable)
 from naavik.presentation.reading import read_data_file, recorded_scalars
 from naavik.presentation.series import Series
+from naavik.quantities import QuantityDeclaration
 
 #: The bins of a histogram unless asked otherwise.
 DEFAULT_BINS = 30
@@ -68,7 +69,7 @@ def recorded_value(session: RecordedSession, quantity: str, *, iteration: int | 
     table drawn as lines, `across` is the column on x (None: the row number)
     and `columns` the ones drawn; as a histogram, `columns` names the one
     counted."""
-    saved, files = _saved(session, quantity)
+    saved, files, declared = _saved(session, quantity)
     iteration = max(files) if iteration is None else iteration
     if iteration not in files:
         raise PresentationError(f"{session.session_id} did not record {quantity} at iteration {iteration} "
@@ -84,7 +85,7 @@ def recorded_value(session: RecordedSession, quantity: str, *, iteration: int | 
         dtype=value.dtype.name if saved.kind != "table" else None,
         columns=None if saved.kind != "table" else tuple(value[0]), view=view, views=possible, at=())
     if saved.kind != "table":
-        drawn = _tensor(shown, value, at, _bins(bins), over, budget)
+        drawn = _tensor(shown, value, at, _bins(bins), over, budget, declared)
         return replace(drawn, notes=said + drawn.notes)
     return _table(shown, value, _bins(bins), across, columns, budget)
 
@@ -96,7 +97,9 @@ def compared_values(a: RecordedSession, b: RecordedSession, quantity: str, *, it
     (None: the latest such). Two tensors are drawn as `view` on one scale,
     with A − B when their shapes are equal; two tables are matched row by
     row."""
-    (saved_a, files_a), (saved_b, files_b) = _saved(a, quantity), _saved(b, quantity)
+    (saved_a, files_a, declared_a), (saved_b, files_b, declared_b) = _saved(a, quantity), _saved(b, quantity)
+    # Their axes are named as both declare them; as they declare them differently, by index.
+    declared = declared_a if declared_a == declared_b else None
     if saved_a.kind != saved_b.kind:
         raise PresentationError(f"A's {quantity} is a {saved_a.kind} and B's a {saved_b.kind}: they are not compared")
     shared = tuple(sorted(set(files_a) & set(files_b)))
@@ -122,7 +125,7 @@ def compared_values(a: RecordedSession, b: RecordedSession, quantity: str, *, it
         shown = RecordedValue(quantity=quantity, kind="tensor", iteration=iteration, iterations=shared,
                               shape=tuple(value.shape), dtype=value.dtype.name, columns=None, view=as_view,
                               views=views, at=())
-        return _tensor(shown, value, at, _bins(bins), scale, budget)
+        return _tensor(shown, value, at, _bins(bins), scale, budget, declared)
 
     scale = operators().finite_range(np.concatenate([np.asarray(value_a, np.float64).ravel(),
                                                      np.asarray(value_b, np.float64).ravel()]))
@@ -143,13 +146,14 @@ def compared_values(a: RecordedSession, b: RecordedSession, quantity: str, *, it
 
 
 def _saved(session: RecordedSession, quantity: str):
-    """(what the session's events say of the quantity's files, its file by iteration)."""
+    """(what the session's events say of the quantity's files, its file by iteration, what the session
+    declares of it: None if nothing)."""
     with recorded_scalars(session.session_dir, store=session.store, host=session.host) as recorded:
         saved = recorded.saved.get(quantity)
         if saved is None:
             raise PresentationError(f"{session.session_id} recorded no tensor or table named {quantity} "
                                     f"(it recorded: {', '.join(sorted(recorded.saved)) or 'none'})")
-        return saved, dict(saved.files)
+        return saved, dict(saved.files), recorded.declared.get(quantity)
 
 
 def _bins(bins: int) -> int:
@@ -181,7 +185,8 @@ def _image_shape(shape) -> tuple[int, int, int] | None:
     return tuple(shape) if len(shape) == 3 and shape[0] in (1, 3, 4) else None
 
 
-def _tensor(shown: RecordedValue, array: np.ndarray, at, bins: int, over, budget: Budget) -> RecordedValue:
+def _tensor(shown: RecordedValue, array: np.ndarray, at, bins: int, over, budget: Budget,
+            declared: QuantityDeclaration | None = None) -> RecordedValue:
     rank = array.ndim
     drawn = {"line": min(1, rank), "heatmap": min(2, rank)}.get(shown.view, rank)
     at = tuple(min(max(int(at[axis]) if axis < len(at) else 0, 0), array.shape[axis] - 1) for axis in range(rank - drawn))
@@ -190,7 +195,7 @@ def _tensor(shown: RecordedValue, array: np.ndarray, at, bins: int, over, budget
         line, notes = _line(shown.quantity, np.asarray(array[at], np.float64), budget)
         return replace(shown, lines=(line,), notes=notes)
     if shown.view == "heatmap":
-        cells, notes = _cells(np.asarray(array[at], np.float64), over, budget)
+        cells, notes = _cells(np.asarray(array[at], np.float64), over, budget, _grid_axes(declared, array.shape))
         return replace(shown, cells=cells, notes=notes)
     if shown.view == "histogram":
         return replace(shown, histogram=_histogram(np.asarray(array, np.float64).ravel(), bins, over))
@@ -225,18 +230,31 @@ def _line(name: str, values: np.ndarray, budget: Budget) -> tuple[ValueLine, tup
             (f"{count} values shown as {len(kept)}: the first, lowest, highest and last of every {width}",))
 
 
-def _cells(grid: np.ndarray, over, budget: Budget) -> tuple[ValueCells, tuple[str, ...]]:
-    """A grid's cells; with more than the budget's, pooled: each cell shown
-    is the mean of the finite values of a block."""
+def _grid_axes(declared: QuantityDeclaration | None, shape) -> dict:
+    """What a grid of the last two axes of a tensor of `shape` is told of them: the names and labels the
+    recorder declared, when it declared as many axes as the tensor has and labels one per index."""
+    if declared is None or declared.axes is None or len(declared.axes) != len(shape) or len(shape) < 2:
+        return {}
+    (row_axis, rows), (column_axis, columns) = zip(declared.axes[-2:], shape[-2:])
+    labels = lambda axis, count: declared.labels.get(axis) if len(declared.labels.get(axis, ())) == count else None  # noqa: E731
+    return dict(row_axis=row_axis, column_axis=column_axis, row_labels=labels(row_axis, rows),
+                column_labels=labels(column_axis, columns))
+
+
+def _cells(grid: np.ndarray, over, budget: Budget, axes: dict | None = None) -> tuple[ValueCells, tuple[str, ...]]:
+    """A grid's cells, its axes named and labelled as `axes` says; with more than the budget's, pooled:
+    each cell shown is the mean of the finite values of a block (and its labels are left out)."""
     rows, columns = grid.shape
+    axes = dict(axes or {})
     notes: tuple[str, ...] = ()
     if rows * columns > budget.cells:
         block = math.ceil(math.sqrt(rows * columns / budget.cells))
         grid = operators().block_means(grid, block)
         notes = (f"{rows} × {columns} cells shown as {grid.shape[0]} × {grid.shape[1]}: each the mean of a block "
                  f"of up to {block} × {block}",)
+        axes.update(row_labels=None, column_labels=None)
     low, high = over or operators().finite_range(grid) or (0.0, 1.0)
-    return ValueCells(grid.shape[0], grid.shape[1], numbers(grid), float(low), float(high)), notes
+    return ValueCells(grid.shape[0], grid.shape[1], numbers(grid), float(low), float(high), **axes), notes
 
 
 def _histogram(values: np.ndarray, bins: int, over) -> ValueHistogram:
