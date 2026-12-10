@@ -3,6 +3,8 @@ array, a field per part of `layout.PARTS`."""
 
 from __future__ import annotations
 
+import math
+
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -242,6 +244,14 @@ class NumpyOperators(SummaryOperators):
         apart = self.difference(a, b)
         finite = apart[np.isfinite(apart)]
         return float(np.sqrt(np.sum(finite * finite))) if finite.size else float("nan")
+
+    def distances(self, a, b) -> np.ndarray:
+        apart = self.difference(a, b)
+        apart = apart.reshape(apart.shape[0], math.prod(apart.shape[1:]))
+        finite = np.isfinite(apart)
+        squares = np.where(finite, apart, 0.0) ** 2
+        with np.errstate(invalid="ignore"):
+            return np.where(finite.any(axis=1), np.sqrt(squares.sum(axis=1)), np.nan)
 
     def difference_size(self, apart) -> Mapping[str, float]:
         apart = np.asarray(apart, np.float64)

@@ -135,6 +135,12 @@ class SummaryOperators(ABC):
         when there is none."""
 
     @abstractmethod
+    def distances(self, a, b) -> np.ndarray:
+        """`distance` of each row of `a` from the same row of `b` (two arrays of
+        one shape, a row per pair compared): one number per row, NaN for a row
+        with no entry finite in both."""
+
+    @abstractmethod
     def difference_size(self, apart) -> Mapping[str, float]:
         """How far apart a difference says two tensors are: its `elements`,
         how many of them are `differing` (finite and not zero) and how many

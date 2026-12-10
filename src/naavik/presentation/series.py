@@ -160,19 +160,27 @@ class Series:
         low = 0 if last_points is None else max(0, self._size - last_points)
         if self._size == low:
             return operators().joined([])
-        iteration = self.iterations[low:]
-        weight = None
-        if weights is not None:
-            at = np.searchsorted(weights.iterations, iteration)
-            held = at < len(weights)
-            held[held] = weights.iterations[at[held]] == iteration[held]
-            weight = np.full(len(iteration), math.nan)        # nothing held there: a missing weight
-            weight[held] = weights.values[at[held]]
-        return operators().of_runs(
-            iteration, self._column("value")[low:self._size], np.array([0], np.int64),
-            attempt=self._column("attempt")[low:], position=self._column("position")[low:],
-            wall_time=self._column("wall_time")[low:], weight=weight,
-            reference=0.0 if self._reference is None else self._reference)
+        return operators().of_runs(**self.stamped(weights, last_points), starts=np.array([0], np.int64),
+                                   reference=0.0 if self._reference is None else self._reference)
+
+    def stamped(self, weights: Series | None = None, last_points: int | None = None) -> dict[str, np.ndarray]:
+        """Its values (or its last `last_points`) and their stamps, a column each, as the summary operators
+        take them (`iteration`, `attempt`, `position`, `value`, `wall_time`), and `weight`: with `weights`,
+        what that series holds at each value's iteration, NaN (a missing weight) where it holds nothing; 1
+        each without. The columns of many series, joined, are one field's values (`field_of_values`)."""
+        low = 0 if last_points is None else max(0, self._size - last_points)
+        columns = {name: self._column(name)[low:] for name, _ in _COLUMNS}
+        iteration = columns["iteration"]
+        if weights is None:
+            columns["weight"] = np.ones(len(iteration), np.float64)
+            return columns
+        at = np.searchsorted(weights.iterations, iteration)
+        held = at < len(weights)
+        held[held] = weights.iterations[at[held]] == iteration[held]
+        weight = np.full(len(iteration), math.nan)        # nothing held there: a missing weight
+        weight[held] = weights.values[at[held]]
+        columns["weight"] = weight
+        return columns
 
     def _level(self, width: int) -> _Level:
         level = self._levels.get(width)

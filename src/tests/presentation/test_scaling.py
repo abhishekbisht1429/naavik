@@ -152,11 +152,6 @@ NOT_YET_WHOLE = {
     "curves": "step 4: each session's buckets made by its own series",
     "across": "step 4: a summary per session's series",
     "a report": "step 4: a summary per session and metric",
-    "analysis values": "step 3: a summary per session and entry",
-    "analysis values of a family": "step 3: a summary per session and entry",
-    "across checkpoints": "step 3: a summary per session and entry",
-    "value over training": "step 3: a summary per session and entry, a field per seed group",
-    "change between checkpoints": "step 3: a summary per session and entry, a distance per checkpoint",
 }
 
 

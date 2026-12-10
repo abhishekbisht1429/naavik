@@ -75,16 +75,19 @@ def band_buckets(across: fields.Field, pooled: fields.Field, entries, members: i
     return made
 
 
-def across_points(field: fields.Field, entries) -> tuple[AcrossPoint, ...]:
-    """The points of one line: `entries` of a field over (line, x) of single
-    values, one per session, merged where they share an x."""
+def points_of_lines(field: fields.Field, lines: int) -> list[tuple[AcrossPoint, ...]]:
+    """The points of each of `lines` lines, from a field over (line, x) of
+    single values, one per session, merged where they share an x: its
+    statistics read once, for every line."""
     mean, deviation = fields.mean(field.summaries), fields.sample_deviation(field.summaries)
     said = fields.parts(field.summaries)
-    return tuple(
-        AcrossPoint(x=float(field.coordinates["x"][entry]), sessions=int(said["count"][entry]),
-                    mean=float(mean[entry]), deviation=float(deviation[entry]) if said["count"][entry] > 1 else None,
-                    low=float(said["low"][entry]), high=float(said["high"][entry]))
-        for entry in entries)
+    points: list[list[AcrossPoint]] = [[] for _ in range(lines)]
+    for entry, line in enumerate(field.coordinates["line"]):
+        points[int(line)].append(AcrossPoint(
+            x=float(field.coordinates["x"][entry]), sessions=int(said["count"][entry]), mean=float(mean[entry]),
+            deviation=float(deviation[entry]) if said["count"][entry] > 1 else None,
+            low=float(said["low"][entry]), high=float(said["high"][entry])))
+    return [tuple(of_line) for of_line in points]
 
 
-__all__ = ["across_points", "band_buckets", "counted", "finite", "line_buckets", "numbers"]
+__all__ = ["band_buckets", "counted", "finite", "line_buckets", "numbers", "points_of_lines"]

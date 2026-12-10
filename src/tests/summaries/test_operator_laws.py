@@ -229,6 +229,18 @@ def test_the_values_of_one_tensor_are_ranged_pooled_counted_levelled_and_differe
     assert operators.distance([1.5], [1.5]) == 0.0 and math.isnan(operators.distance([nan], [1.0]))
 
 
+def test_distances_are_each_rows_distance(operators):
+    nan, inf = math.nan, math.inf
+    a = [[[3.0, nan], [0.0, 1.0]], [[1.5, 1.5], [1.5, 1.5]], [[nan, nan], [nan, nan]], [[inf, 2.0], [1.0, 1.0]]]
+    b = [[[0.0, 2.0], [4.0, 1.0]], [[1.5, 1.5], [1.5, 1.5]], [[1.0, 1.0], [1.0, 1.0]], [[0.0, 0.0], [1.0, 1.0]]]
+    found = operators.distances(a, b)
+    one_by_one = [operators.distance(row_a, row_b) for row_a, row_b in zip(a, b)]
+    assert found.shape == (4,) and found[:2].tolist() == one_by_one[:2] == [5.0, 0.0]
+    assert math.isnan(found[2]) and math.isnan(one_by_one[2])                       # nothing finite in both
+    assert found[3] == one_by_one[3] == 2.0                                          # the infinite entry left out
+    assert operators.distances(np.empty((0, 3)), np.empty((0, 3))).shape == (0,)
+
+
 def test_summaries_are_taken_joined_and_given_as_their_parts(operators):
     rng = random.Random(17)
     single = made(operators, random_records(rng, 12, weighted=True), True)

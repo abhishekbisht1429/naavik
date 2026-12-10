@@ -126,9 +126,8 @@ def across(selection: Selection, quantity: str, x: str, *, field: str = "last", 
     # Each session's value is one value of its line at its x: the lift is done, they are pushed forward.
     merged = fields.field_of_values({"line": np.array(line, np.int64), "x": np.array(at, np.float64)},
                                     np.ones(len(values), np.int64), values)
-    lines = tuple(AcrossLine(name or quantity, settings[index],
-                             decoding.across_points(merged, np.flatnonzero(merged.coordinates["line"] == index)))
-                  for index, name in enumerate(names))
+    lines = tuple(AcrossLine(name or quantity, settings[index], points)
+                  for index, (name, points) in enumerate(zip(names, decoding.points_of_lines(merged, len(names)))))
     return Across(quantity=quantity, field=field, x=x, lines=lines, notes=tuple(notes))
 
 

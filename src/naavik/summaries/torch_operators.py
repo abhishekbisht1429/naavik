@@ -9,6 +9,8 @@ operators are made, not when a statistic comes out wrong.
 
 from __future__ import annotations
 
+import math
+
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -261,6 +263,14 @@ class TorchOperators(SummaryOperators):
         apart = self._real(a) - self._real(b)
         finite = apart[torch.isfinite(apart)]
         return float(torch.sqrt(torch.sum(finite * finite))) if finite.numel() else float("nan")
+
+    def distances(self, a, b) -> np.ndarray:
+        apart = self._real(a) - self._real(b)
+        apart = apart.reshape(apart.shape[0], math.prod(apart.shape[1:]))
+        finite = torch.isfinite(apart)
+        squares = torch.where(finite, apart, torch.zeros_like(apart)) ** 2
+        found = torch.sqrt(squares.sum(dim=1))
+        return torch.where(finite.any(dim=1), found, torch.full_like(found, float("nan"))).cpu().numpy()
 
     def difference_size(self, apart) -> Mapping[str, float]:
         apart = self._real(apart)
