@@ -44,7 +44,7 @@ def test_quantities_are_what_the_sessions_recorded_by_name(tmp_path):
                  views=("line", "heatmap", "image", "histogram", "table")),
         Quantity("optimizer/last_loss", "scalar", sessions=1, recordings=2, first_iteration=1, last_iteration=5),
         Quantity("stats", "table", sessions=1, recordings=1, first_iteration=5, last_iteration=5,
-                 shape=(3, 2), columns=("class", "support"), views=("line", "histogram", "table")),
+                 shape=(3, 2), columns=("class", "support"), views=("line", "histogram", "scatter", "table")),
     ]
     assert presentation.quantities([]) == [] and presentation.quantities([RecordedSession("none", str(tmp_path))]) == []
 

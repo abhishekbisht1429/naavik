@@ -47,7 +47,7 @@ def test_a_tensor_opens_as_its_config_suggests_or_as_its_shape_does(tmp_path):
         "scalar": "table", "vector": "line", "matrix": "heatmap", "picture": "image", "stack": "heatmap",
         "counted": "histogram", "mistaken": "line"}
     assert opened["scalar"].views == ("histogram", "table") and opened["vector"].views == ("line", "histogram", "table")
-    assert opened["matrix"].views == ("line", "heatmap", "image", "histogram", "table")
+    assert opened["matrix"].views == ("line", "heatmap", "image", "histogram", "scatter", "table")
     assert opened["stack"].views == ("line", "heatmap", "histogram")
     assert {quantity.name: quantity.views for quantity in presentation.quantities([a])}["picture"] == opened["picture"].views
     assert (opened["scalar"].table.columns, opened["scalar"].table.rows, opened["scalar"].dtype) == (("value",), ((2.5,),), "float32")
@@ -139,7 +139,7 @@ def test_a_table_is_its_rows_its_columns_as_lines_or_a_column_counted(tmp_path):
     a = saved(tmp_path, "stats", 3, TABLE)
     opened = presentation.recorded_value(a, "stats")
     assert (opened.kind, opened.view, opened.views, opened.shape, opened.dtype) == (
-        "table", "table", ("line", "histogram", "table"), (3, 4), None)
+        "table", "table", ("line", "histogram", "scatter", "table"), (3, 4), None)
     assert opened.columns == ("class", "support", "accuracy", "note") and opened.table.rows[1] == ("b", "12", "0.75", "")
     cut = presentation.recorded_value(a, "stats", budget=Budget(rows=2))
     assert (len(cut.table.rows), cut.table.total_rows, cut.notes) == (2, 3, ("the first 2 of 3 rows",))
@@ -213,7 +213,7 @@ def test_two_tensors_are_drawn_on_one_scale_with_their_difference(tmp_path):
     saved(tmp_path / "b", "weights", 8, np.zeros((2, 2)))
     compared = presentation.compared_values(a, b, "weights")
     assert (compared.iteration, compared.iterations, compared.table, compared.notes) == (5, (5,), None, ())
-    assert (compared.a.view, compared.a.views) == ("heatmap", ("line", "heatmap", "image", "histogram"))
+    assert (compared.a.view, compared.a.views) == ("heatmap", ("line", "heatmap", "image", "histogram", "scatter"))
     assert (compared.a.cells.low, compared.a.cells.high) == (compared.b.cells.low, compared.b.cells.high) == (0.0, 9.0)
     assert compared.difference.cells.values == (0.0, 2.0, -6.0, None)
     assert (compared.difference.cells.low, compared.difference.cells.high) == (-6.0, 6.0)          # centred on 0
