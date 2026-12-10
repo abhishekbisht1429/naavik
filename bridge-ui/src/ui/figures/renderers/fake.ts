@@ -1,8 +1,10 @@
 /** A renderer for tests: draws nothing, remembers every scene and view
  * command, and lets a test play the reader (move the view, point at a
- * place). Figures are tested with it, never with a library. */
+ * place). It keeps the renderer contract as the conformance suite checks
+ * it of a real one (what is shown, following the latest), zoom aside: a
+ * zoom is only remembered. Figures are tested with it, never with a library. */
 
-import type { Scene } from "../scene";
+import { type Scene, xExtent } from "../scene";
 import type { Drawing2D, PointerAt, Renderer2D, Shown2D } from "./renderer";
 import type { Renderers } from "./registry";
 
@@ -29,23 +31,35 @@ export function fakeRenderers(available = true): { renderers: Renderers; drawing
       const viewListeners = new Set<(shown: Shown2D, byReader: boolean) => void>();
       const pointerListeners = new Set<(at: PointerAt | null) => void>();
       let range: Shown2D | null = null;
+      let following: number | null = null;
+      let extent: [number, number] | null = null;
+      const shows = (shown: Shown2D | null) => {
+        range = shown;
+        for (const listener of viewListeners) listener(shown ?? { first: extent?.[0] ?? 0, last: extent?.[1] ?? 0 }, false);
+      };
+      const followed = () => { if (following !== null && extent) shows({ first: Math.max(extent[0], extent[1] - following), last: extent[1] }); };
       const fake: FakeDrawing = {
         scenes: [], commands: [], disposed: false,
         move: (shown, byReader = true) => {
           range = shown;
+          if (byReader) following = null;
           for (const listener of viewListeners) listener(shown, byReader);
         },
         point: (at) => { for (const listener of pointerListeners) listener(at); },
       };
       drawings.push(fake);
       return {
-        draw: (scene) => { fake.scenes.push(scene); },
+        draw: (scene) => {
+          fake.scenes.push(scene);
+          extent = xExtent(scene);
+          followed();
+        },
         view: {
-          zoomBy: (factor) => { fake.commands.push(`zoomBy ${factor}`); },
-          reset: () => { fake.commands.push("reset"); range = null; },
+          zoomBy: (factor) => { fake.commands.push(`zoomBy ${factor}`); following = null; },
+          reset: () => { fake.commands.push("reset"); following = null; shows(null); },
           selectToZoom: (active) => { fake.commands.push(`selectToZoom ${active}`); },
-          show: (first, last) => { fake.commands.push(`show ${first} ${last}`); range = { first, last }; },
-          follow: (width) => { fake.commands.push(`follow ${width}`); },
+          show: (first, last) => { fake.commands.push(`show ${first} ${last}`); following = null; shows({ first, last }); },
+          follow: (width) => { fake.commands.push(`follow ${width}`); following = width; followed(); },
         },
         shown: () => range,
         onViewChange: (listener) => { viewListeners.add(listener); return () => { viewListeners.delete(listener); }; },

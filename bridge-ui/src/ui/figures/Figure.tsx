@@ -5,22 +5,26 @@
  * along both). The controls zoom in and out about the middle, switch
  * dragging to selecting the part to zoom to, put everything back, and turn
  * the y axis into a logarithm where that means something. A reader's view
- * survives the data changing under it. What draws it is a renderer
+ * survives the data changing under it. A long or running curve has a range
+ * row under it: step back and on, the last so many, everything, follow the
+ * latest. Figures in one `SharedRange` move together. What draws it is a renderer
  * (`renderers/`); everything a reader sees besides the plot is drawn here,
  * the same whichever renderer draws. */
 
-import { ActionIcon, Box, Group, List, Text, Tooltip, UnstyledButton } from "@mantine/core";
-import { IconFocusCentered, IconMathFunction, IconZoomIn, IconZoomInArea, IconZoomOut } from "@tabler/icons-react";
-import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { ActionIcon, Box, Button, Group, List, Text, Tooltip, UnstyledButton } from "@mantine/core";
+import { IconChevronLeft, IconChevronRight, IconFocusCentered, IconMathFunction, IconZoomIn, IconZoomInArea, IconZoomOut } from "@tabler/icons-react";
+import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 
 import { useShownScheme } from "../appearance";
 import { canvasDrawn } from "../canvas";
 import { valueText } from "../format";
 import { ImageViewer } from "./ImageViewer";
 import { type ReadOut, readOutAt } from "./readout";
-import type { Drawing2D, Renderer2D, View, View2D } from "./renderers/renderer";
+import { rangeText, type ShownRange, stepped, widthsWithin, widthText } from "./range";
+import type { Drawing2D, Renderer2D, Shown2D, View, View2D } from "./renderers/renderer";
 import { useRenderer2D } from "./renderers/registry";
-import { type LegendEntry, type Scene, withoutHidden } from "./scene";
+import { type LegendEntry, type Scene, withoutHidden, xExtent } from "./scene";
+import { type RangeCommand, useSharedRange } from "./sharedRange";
 import { type FigureTheme, figureTheme } from "./theme";
 
 export function useFigureTheme(): FigureTheme {
@@ -53,19 +57,76 @@ function Frame({ label, notes, controls, children }: { label: string; notes: str
   );
 }
 
-function Zooming({ view, select }: { view: RefObject<View | null>; select?: { active: boolean; set: (active: boolean) => void } }) {
+function Zooming({ view, select, onMoved }: {
+  view: RefObject<View | null>; select?: { active: boolean; set: (active: boolean) => void };
+  /** Called after a control moved the view. */
+  onMoved?: () => void;
+}) {
   return (
     <>
-      <Control label="Zoom in" onClick={() => view.current?.zoomBy(0.5)}><IconZoomIn size={15} /></Control>
-      <Control label="Zoom out" onClick={() => view.current?.zoomBy(2)}><IconZoomOut size={15} /></Control>
+      <Control label="Zoom in" onClick={() => { view.current?.zoomBy(0.5); onMoved?.(); }}><IconZoomIn size={15} /></Control>
+      <Control label="Zoom out" onClick={() => { view.current?.zoomBy(2); onMoved?.(); }}><IconZoomOut size={15} /></Control>
       {select && (
         <Control label="Drag to select what to zoom to" pressed={select.active} onClick={() => {
           (view.current as View2D | null)?.selectToZoom(!select.active);
           select.set(!select.active);
         }}><IconZoomInArea size={15} /></Control>
       )}
-      <Control label="Show everything" onClick={() => view.current?.reset()}><IconFocusCentered size={15} /></Control>
+      <Control label="Show everything" onClick={() => { view.current?.reset(); onMoved?.(); }}><IconFocusCentered size={15} /></Control>
     </>
+  );
+}
+
+/** A figure with a range row: what it needs to know of its x. */
+export interface Ranged {
+  /** More arrives while it is shown: following the latest is offered. */
+  live: boolean;
+  /** A live figure longer than this opens following the last this many of x (null: on everything). */
+  opensOn: number | null;
+  /** What x counts, as the row says it ("iterations"). */
+  unit: string;
+}
+
+/** The range row: step back and on, everything or the last so many, what is shown, following the latest.
+ * Focused, ← → step, Home goes to the start and End to the latest. */
+function RangeRow({ label, ranged, extent, shown, following, newer, onCommand }: {
+  label: string; ranged: Ranged; extent: [number, number]; shown: Shown2D | null; following: boolean;
+  /** More has arrived since the reader last moved by hand. */
+  newer: boolean;
+  onCommand: (command: RangeCommand) => void;
+}) {
+  const width = shown === null ? null : shown.last - shown.first;
+  const step = (direction: -1 | 1) => { if (shown) onCommand({ kind: "show", ...stepped(shown, direction, extent) }); };
+  const latest = (last: number) => onCommand(ranged.live ? { kind: "follow", width: last } : { kind: "show", first: extent[1] - last, last: extent[1] });
+  const keyed = (event: KeyboardEvent) => {
+    const act = { ArrowLeft: () => step(-1), ArrowRight: () => step(1),
+      Home: () => width !== null && onCommand({ kind: "show", first: extent[0], last: extent[0] + width }),
+      End: () => width !== null && latest(width) }[event.key];
+    if (!act) return;
+    event.preventDefault();
+    act();
+  };
+  const atEnd = following || (shown !== null && shown.last >= extent[1]);
+  return (
+    <Group gap={4} wrap="wrap" role="group" aria-label={`${label}: range`} tabIndex={0} onKeyDown={keyed} style={{ rowGap: 2 }}>
+      <Control label="Show earlier" onClick={() => step(-1)}><IconChevronLeft size={15} /></Control>
+      <Control label="Show later" onClick={() => step(1)}><IconChevronRight size={15} /></Control>
+      <Button size="compact-xs" variant={shown === null ? "light" : "subtle"} color="gray" aria-pressed={shown === null}
+        onClick={() => onCommand({ kind: "everything" })}>Everything</Button>
+      {widthsWithin(extent).map((each) => {
+        const pressed = atEnd && width !== null && Math.abs(width - each) < 1;
+        return <Button key={each} size="compact-xs" variant={pressed ? "light" : "subtle"} color="gray" aria-pressed={pressed}
+          onClick={() => latest(each)}>{widthText(each)}</Button>;
+      })}
+      {ranged.live && (
+        <Button size="compact-xs" variant={following || shown === null ? "light" : "subtle"} color="gray"
+          aria-pressed={following || shown === null} onClick={() => { if (width !== null) onCommand({ kind: "follow", width }); }}>
+          Follow latest
+        </Button>
+      )}
+      <Text size="xs" c="dimmed" px={4}>{rangeText(shown, extent, ranged.unit)}</Text>
+      {ranged.live && newer && <Text size="xs" c="blue">new {ranged.unit}</Text>}
+    </Group>
   );
 }
 
@@ -120,17 +181,18 @@ function ReadOutBox({ label, readOut, left, top, theme }: { label: string; readO
 }
 
 /** A scene drawn by the 2-D renderer into a box of `height`, its read-out over it. */
-function Drawn2D({ renderer, label, scene, height, view, onShown, theme }: {
+function Drawn2D({ renderer, label, scene, height, view, onView, theme }: {
   renderer: Renderer2D; label: string; scene: Scene; height: number; view: RefObject<View2D | null>;
-  onShown?: (first: number, last: number) => void; theme: FigureTheme;
+  /** Called with what is shown (null: everything) whenever it changes, and whether the reader did it. */
+  onView: (shown: Shown2D | null, byReader: boolean) => void; theme: FigureTheme;
 }) {
   const element = useRef<HTMLDivElement>(null);
   const drawing = useRef<Drawing2D | null>(null);
   const [pointer, setPointer] = useState<{ left: number; top: number; readOut: ReadOut } | null>(null);
   const shown = useRef(scene);
   shown.current = scene;
-  const told = useRef(onShown);
-  told.current = onShown;
+  const told = useRef(onView);
+  told.current = onView;
 
   useEffect(() => {
     if (!element.current) return;
@@ -138,7 +200,7 @@ function Drawn2D({ renderer, label, scene, height, view, onShown, theme }: {
     drawing.current = drawn;
     view.current = drawn.view;
     const left = [
-      drawn.onViewChange((range) => told.current?.(range.first, range.last)),
+      drawn.onViewChange((_, byReader) => told.current(drawn.shown(), byReader)),
       drawn.onPointer((at) => {
         const readOut = at && at.x !== undefined && at.y !== undefined ? readOutAt(shown.current, at.x, at.y) : null;
         setPointer(at && readOut ? { left: at.left, top: at.top, readOut } : null);
@@ -167,7 +229,7 @@ function Drawn2D({ renderer, label, scene, height, view, onShown, theme }: {
 }
 
 /** A figure of the scene `scene(logY)`. */
-export function SceneFigure({ label, scene, notes = [], height = 300, logScale = false, onShown }: {
+export function SceneFigure({ label, scene, notes = [], height = 300, logScale = false, ranged, settings, onShown }: {
   label: string;
   /** The scene to draw; called again with the y axis as a logarithm when the reader asks. */
   scene: (logY: boolean) => Scene;
@@ -175,7 +237,12 @@ export function SceneFigure({ label, scene, notes = [], height = 300, logScale =
   height?: number;
   /** Whether a logarithmic y axis is offered. */
   logScale?: boolean;
-  onShown?: (first: number, last: number) => void;
+  /** Given: a range row under it. */
+  ranged?: Ranged;
+  /** Controls of the figure's settings, first in its toolbar. */
+  settings?: ReactNode;
+  /** Called with what is shown along x (null: everything) whenever it changes. */
+  onShown?: (shown: ShownRange | null) => void;
 }) {
   const theme = useFigureTheme();
   const renderer = useRenderer2D();
@@ -186,6 +253,8 @@ export function SceneFigure({ label, scene, notes = [], height = 300, logScale =
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const whole = useMemo(() => scene(logY), [scene, logY]);
   const drawn = useMemo(() => withoutHidden(whole, hidden), [whole, hidden]);
+  const extent = useMemo(() => xExtent(whole), [whole]);
+  const range = useRange(view, drawable, extent, ranged, onShown);
   const toggle = (key: string) => setHidden((now) => {
     const next = new Set(now);
     if (!next.delete(key)) next.add(key);
@@ -195,18 +264,88 @@ export function SceneFigure({ label, scene, notes = [], height = 300, logScale =
     <Frame label={label} notes={notes} controls={drawable && (
       <>
         {logScale && <Control label="Logarithmic y axis" pressed={logY} onClick={() => setLogY(!logY)}><IconMathFunction size={15} /></Control>}
-        <Zooming view={view} select={{ active: selecting, set: setSelecting }} />
+        {settings}
+        <Zooming view={view} select={{ active: selecting, set: setSelecting }} onMoved={range.moved} />
       </>
     )}>
       {renderer === null ? <div style={{ height }} /> : !drawable ? <Text size="sm" c="dimmed">this browser cannot draw figures</Text> : (
         <>
           <Legend label={label} entries={whole.legend} hidden={hidden} onToggle={toggle} />
-          <Drawn2D renderer={renderer} label={label} scene={drawn} height={height} view={view} onShown={onShown} theme={theme} />
+          <Drawn2D renderer={renderer} label={label} scene={drawn} height={height} view={view} onView={range.viewed} theme={theme} />
+          {ranged && extent && <RangeRow label={label} ranged={ranged} extent={extent} shown={range.shown} following={range.following}
+            newer={range.newer} onCommand={(command) => range.command(command, true)} />}
           {whole.colourScale && <ColourScale label={label} scale={whole.colourScale} />}
         </>
       )}
     </Frame>
   );
+}
+
+/** What a figure shows along x, kept as the view reports it, moved by commands (its own and its
+ * `SharedRange`'s), opened on the latest when `ranged` says so, and told to `onShown`. */
+function useRange(view: RefObject<View2D | null>, drawable: boolean, extent: [number, number] | null, ranged: Ranged | undefined,
+  onShown: ((shown: ShownRange | null) => void) | undefined) {
+  const channel = useSharedRange();
+  const [me] = useState(() => Symbol("figure"));
+  const [shown, setShown] = useState<Shown2D | null>(null);
+  const [following, setFollowing] = useState(false);
+  /** The last x there was when the reader last moved by hand (null: following, or everything). */
+  const [movedAt, setMovedAt] = useState<number | null>(null);
+  const latest = useRef<Shown2D | null>(null);
+  const opened = useRef(false);
+  const last = extent?.[1] ?? null;
+  const lastRef = useRef(last);
+  lastRef.current = last;
+
+  const told = (from: Shown2D | null): RangeCommand => from === null ? { kind: "everything" } : { kind: "show", ...from };
+  const command = (given: RangeCommand, tell: boolean) => {
+    const drawing = view.current;
+    if (!drawing) return;
+    opened.current = true;
+    if (given.kind === "show") drawing.show(given.first, given.last);
+    else if (given.kind === "follow") drawing.follow(given.width);
+    else drawing.reset();
+    setFollowing(given.kind === "follow");
+    setMovedAt(given.kind === "show" ? lastRef.current : null);
+    if (tell) channel?.tell(me, given);
+  };
+  const commandRef = useRef(command);
+  commandRef.current = command;
+
+  // Listening once drawn: told at once what the others show.
+  useEffect(() => (drawable ? channel?.listen(me, (given) => commandRef.current(given, false)) : undefined), [channel, me, drawable]);
+
+  useEffect(() => {
+    if (opened.current || extent === null || !view.current) return;
+    opened.current = true;
+    if (ranged?.live && ranged.opensOn !== null && extent[1] - extent[0] > ranged.opensOn) commandRef.current({ kind: "follow", width: ranged.opensOn }, false);
+  }, [extent, ranged, view, drawable]);
+
+  const report = useRef(onShown);
+  report.current = onShown;
+  useEffect(() => { report.current?.(shown === null ? null : { ...shown, following }); }, [shown, following]);
+
+  return {
+    shown, following,
+    newer: !following && movedAt !== null && last !== null && last > movedAt,
+    command,
+    /** The view changed: kept; by the reader's hand, it no longer follows and the others are told. */
+    viewed: (now: Shown2D | null, byReader: boolean) => {
+      latest.current = now;
+      setShown(now);
+      if (!byReader) return;
+      opened.current = true;
+      setFollowing(false);
+      setMovedAt(now === null ? null : lastRef.current);
+      channel?.tell(me, told(now));
+    },
+    /** A zoom control moved the view: as a move by hand. */
+    moved: () => {
+      setFollowing(false);
+      setMovedAt(latest.current === null ? null : lastRef.current);
+      channel?.tell(me, told(latest.current));
+    },
+  };
 }
 
 /** An image's pixels as a figure. */

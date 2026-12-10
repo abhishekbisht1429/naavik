@@ -24,7 +24,7 @@ export interface View2D extends View {
   /** Shows x from `first` to `last` (values of x, not shares of the range); it stays there as the scene grows. */
   show: (first: number, last: number) => void;
   /** Keeps the last `width` of x shown, moving with every scene drawn after (null: stays where it is). A reader's
-   * own zoom or pan stops it. */
+   * own zoom or pan stops it, and so does any other command that moves the view. */
   follow: (width: number | null) => void;
 }
 

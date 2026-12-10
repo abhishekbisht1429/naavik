@@ -3,26 +3,35 @@
  * knows nothing of how it is drawn. */
 
 import { Stack, Table, Text } from "@mantine/core";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 
 import { valueText } from "../format";
 import type { Across, Curves, RecordedValue } from "../../api/presentation";
 import { withDetail } from "./data";
 import { ImageFigure, SceneFigure, useFigureTheme } from "./Figure";
+import { FigureSettings } from "./FigureSettings";
+import { useFigurePreferences } from "./preferences";
+import type { ShownRange } from "./range";
 import { acrossScene, curvesScene, drawnAsPoints, gridScene, histogramScene, linesScene } from "./scenes";
 
 /** Curves: a line per session and a band per seed group over iterations.
  * `detail`: the same curves of the range zoomed into, drawn in place of
- * the reduced ones there; `onShown` says the range the reader looks at. */
-export function CurvesFigure({ curves, detail = null, label, onShown }: {
+ * the reduced ones there; `onShown` says the range the reader looks at.
+ * `live`: the sessions still run, so the latest can be followed. A long or
+ * live curve has a range row; every curves figure has "Figure settings". */
+export function CurvesFigure({ curves, detail = null, label, live = false, onShown }: {
   curves: Curves;
   detail?: Curves | null;
   label: string;
-  onShown?: (first: number, last: number) => void;
+  live?: boolean;
+  onShown?: (shown: ShownRange | null) => void;
 }) {
   const theme = useFigureTheme();
+  const [{ runningOpensOn }] = useFigurePreferences();
   const scene = useCallback((logY: boolean) => curvesScene(withDetail(curves, detail), { theme, logY }), [curves, detail, theme]);
-  return <SceneFigure label={label} scene={scene} notes={curves.notes} logScale onShown={onShown} />;
+  const ranged = useMemo(() => ({ live, opensOn: runningOpensOn, unit: "iterations" }), [live, runningOpensOn]);
+  return <SceneFigure label={label} scene={scene} notes={curves.notes} logScale onShown={onShown}
+    ranged={live || curves.bucket_width > 1 ? ranged : undefined} settings={<FigureSettings />} />;
 }
 
 /** One value per session against a setting the sessions differ in. */

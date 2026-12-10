@@ -128,3 +128,37 @@ test("a disposed drawing leaves its element as it was", async ({ page }) => {
     expect(await lab(page, (it) => it.dispose()), adapter).toBe(0);
   }
 });
+
+test("running curves in one shared range follow the latest together, step back together, and keep their settings", async ({ page }) => {
+  await page.goto(address.replace("figures.html", "curves.html?every=300&scheme=dark"));
+  const row = (label: string) => page.getByRole("group", { name: `${label}: range` });
+  const said = async (label: string) => {
+    const text = (await row(label).getByText(/^iterations /).textContent())!;
+    const [first, last, of] = [...text.matchAll(/[\d,]+/g)].map((each) => Number(each[0].replace(/,/g, "")));
+    return { first: first!, last: last!, of: of!, text };
+  };
+  await expect(row("loss").getByRole("button", { name: "Follow latest" })).toHaveAttribute("aria-pressed", "true");
+  const opened = await said("loss");
+  expect([opened.last, Math.round((opened.last - opened.first) / 1000)]).toEqual([opened.of, 10]);   // the last 10k
+  await expect.poll(async () => (await said("loss")).last, "it follows as the run goes on").toBeGreaterThan(opened.last);
+
+  await row("loss").getByRole("button", { name: "Show earlier" }).click();
+  const back = await said("loss");
+  expect(back.last).toBeLessThan(back.of);
+  await expect.poll(async () => (await said("grad norm")).text, "the other figure shows the same").toBe(back.text.replace(/of [\d,]+/, `of ${back.of.toLocaleString("en-US")}`));
+  await expect(row("grad norm").getByText("new iterations")).toBeVisible();                // more arrives; what is shown stays
+  expect((await said("loss")).first).toBe(back.first);
+
+  await row("grad norm").getByRole("button", { name: "Follow latest" }).click();
+  await expect(row("loss").getByRole("button", { name: "Follow latest" })).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(async () => (await said("loss")).last === (await said("loss")).of).toBe(true);
+
+  await page.getByRole("figure", { name: "loss" }).getByRole("button", { name: "Figure settings" }).click();
+  const settings = page.getByRole("dialog", { name: "Figure settings" });
+  await expect(settings.getByRole("combobox")).toHaveCount(4);
+  await settings.getByRole("combobox", { name: "A long running curve opens on" }).click();
+  await page.getByRole("option", { name: "everything" }).click();
+  await page.reload();                                                                      // kept in this browser
+  await expect(row("loss").getByText(/all of them/)).toBeVisible();
+  await page.evaluate(() => localStorage.clear());
+});

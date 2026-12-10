@@ -102,7 +102,7 @@ export function optionOf(scene: Scene): echarts.EChartsCoreOption {
   const grid = scene.parts.find((part) => part.kind === "grid");
   return {
     animation: false,
-    grid: { left: 60, right: 20, top: 14, bottom: scene.overview ? 62 : 44 },
+    grid: { left: 60, right: 20, top: 14, bottom: scene.overview ? 72 : 44 },
     tooltip: scene.readOut === "along x"
       ? { trigger: "axis", showContent: false, axisPointer: { type: "line", lineStyle: { color: scene.look.text, width: 1, type: "solid" } } }
       : { trigger: "item", showContent: false },
@@ -171,6 +171,7 @@ function mount(element: HTMLElement): Drawing2D {
     },
     view: {
       zoomBy: (factor) => command(() => {
+        following = null;
         for (const each of zoomsOf(chart)) {
           if (each.id === "y" && !(each as { zoomOnMouseWheel?: unknown }).zoomOnMouseWheel) continue;
           const [start, end] = [each.start ?? 0, each.end ?? 100];

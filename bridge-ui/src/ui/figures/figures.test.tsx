@@ -4,7 +4,8 @@ import { afterEach, expect, test } from "vitest";
 
 import type { Across, Curves, LineBucket, RecordedValue, ValueLine } from "../../api/presentation";
 import { inOrder, linePoints, withDetail } from "./data";
-import { AcrossFigure, CurvesFigure, ValueFigure } from "./index";
+import { AcrossFigure, CurvesFigure, type ShownRange, SharedRange, ValueFigure } from "./index";
+import { FIGURE_PREFERENCES_KEY, preferencesOf } from "./preferences";
 import { readOutAt } from "./readout";
 import { fakeRenderers } from "./renderers/fake";
 import { RenderersContext } from "./renderers/registry";
@@ -160,8 +161,8 @@ function shown(ui: React.ReactNode, renderers = fakeRenderers()) {
 }
 
 test("a figure draws its scene with the renderer, and its controls, legend and read-out are its own", async () => {
-  let looked: [number, number] | null = null;
-  const { drawings, unmount } = shown(<CurvesFigure curves={CURVES} label="loss curves" onShown={(first, last) => { looked = [first, last]; }} />);
+  let looked: ShownRange | null = null;
+  const { drawings, unmount } = shown(<CurvesFigure curves={CURVES} label="loss curves" onShown={(range) => { looked = range; }} />);
   const figure = screen.getByRole("figure", { name: "loss curves" });
   await within(figure).findByRole("button", { name: "Zoom in" });
   const drawing = drawings[0]!;
@@ -192,7 +193,8 @@ test("a figure draws its scene with the renderer, and its controls, legend and r
   expect(within(figure).queryByRole("status")).toBeNull();
 
   act(() => drawing.move({ first: 2, last: 9 }));
-  expect(looked).toEqual([2, 9]);
+  expect(looked).toEqual({ first: 2, last: 9, following: false });
+  expect(within(figure).queryByRole("group", { name: "loss curves: range" })).toBeNull();   // short and finished: no range row
   unmount();
   expect(drawing.disposed).toBe(true);
 });
@@ -262,4 +264,114 @@ test("only a renderer's adapter knows its drawing library, and pages use the mod
   // Inside the module, only the adapters in `renderers/` import a library.
   const inside = Object.entries(sources).filter(([path]) => path.startsWith("./") && !path.startsWith("./renderers/echarts"));
   expect(inside.flatMap(([path, text]) => imports(text).filter(library).map((name) => `${path} imports ${name}`))).toEqual([]);
+});
+
+/** Curves of `last` iterations, reduced: a bucket per 1,000. */
+const long = (last: number): Curves => ({
+  ...CURVES, bucket_width: 1000, bands: [],
+  lines: [{ session_id: "run", group: null, values: last, nonfinite: 0, removed: [],
+    buckets: Array.from({ length: Math.floor((last - 1) / 1000) + 1 }, (_, index) => bucket(index * 1000 + 1)) }],
+});
+
+test("a long running curve opens on its latest iterations and its range row steps, jumps and follows", async () => {
+  localStorage.removeItem(FIGURE_PREFERENCES_KEY);
+  let looked: ShownRange | null = null;
+  const onShown = (range: ShownRange | null) => { looked = range; };
+  const renderers = fakeRenderers();
+  const drawn = (curves: Curves) => (
+    <MantineProvider><RenderersContext.Provider value={renderers.renderers}><CurvesFigure curves={curves} label="loss" live onShown={onShown} /></RenderersContext.Provider></MantineProvider>
+  );
+  const { rerender } = render(drawn(long(50_001)));
+  const drawings = renderers.drawings;
+  const row = await screen.findByRole("group", { name: "loss: range" });
+  const drawing = drawings[0]!;
+  const pressed = (name: string) => within(row).getByRole("button", { name }).getAttribute("aria-pressed");
+  expect(drawing.commands).toEqual(["follow 10000"]);                                     // longer than 10k: opens following the last 10k
+  expect(within(row).getByText("iterations 40,001 – 50,001 of 50,001")).toBeTruthy();
+  expect([pressed("Follow latest"), pressed("Last 10k"), pressed("Last 1k"), pressed("Everything")]).toEqual(["true", "true", "false", "false"]);
+  expect(within(row).queryByRole("button", { name: "Last 100k" })).toBeNull();            // not shorter than the run
+  expect(looked).toEqual({ first: 40_001, last: 50_001, following: true });
+
+  fireEvent.click(within(row).getByRole("button", { name: "Show earlier" }));              // half a range back
+  expect(drawing.commands.at(-1)).toBe("show 35001 45001");
+  expect([pressed("Follow latest"), looked]).toEqual(["false", { first: 35_001, last: 45_001, following: false }]);
+  expect(within(row).queryByText("new iterations")).toBeNull();
+  rerender(drawn(long(60_001)));
+  expect(within(row).getByText("new iterations")).toBeTruthy();                           // more arrived since the reader moved
+  expect(within(row).getByText("iterations 35,001 – 45,001 of 60,001")).toBeTruthy();       // and what is shown stays
+  fireEvent.click(within(row).getByRole("button", { name: "Follow latest" }));
+  expect(drawing.commands.at(-1)).toBe("follow 10000");
+  expect(within(row).getByText("iterations 50,001 – 60,001 of 60,001")).toBeTruthy();
+  expect(within(row).queryByText("new iterations")).toBeNull();
+
+  fireEvent.keyDown(row, { key: "Home" });
+  expect(drawing.commands.at(-1)).toBe("show 1 10001");
+  fireEvent.keyDown(row, { key: "ArrowRight" });
+  expect(drawing.commands.at(-1)).toBe("show 5001 15001");
+  fireEvent.keyDown(row, { key: "ArrowLeft" });
+  fireEvent.keyDown(row, { key: "ArrowLeft" });                                             // not before the first
+  expect(drawing.commands.at(-1)).toBe("show 1 10001");
+  fireEvent.keyDown(row, { key: "End" });
+  expect(drawing.commands.at(-1)).toBe("follow 10000");
+  fireEvent.click(within(row).getByRole("button", { name: "Last 1k" }));
+  expect(drawing.commands.at(-1)).toBe("follow 1000");
+  fireEvent.click(within(row).getByRole("button", { name: "Everything" }));
+  expect([drawing.commands.at(-1), looked]).toEqual(["reset", null]);
+  expect(within(row).getByText("iterations 1 – 60,001, all of them")).toBeTruthy();
+  expect(pressed("Follow latest")).toBe("true");                                           // everything grows with the run
+
+  act(() => drawing.move({ first: 100, last: 200 }));                                      // the reader's own zoom
+  expect([pressed("Follow latest"), looked]).toEqual(["false", { first: 100, last: 200, following: false }]);
+});
+
+test("a long finished curve has a range row without following; a reader's setting of how one opens is kept", async () => {
+  localStorage.setItem(FIGURE_PREFERENCES_KEY, JSON.stringify({ runningOpensOn: null, pointsPerLine: 3 }));
+  const { drawings } = shown(<><CurvesFigure curves={long(50_001)} label="finished" /><CurvesFigure curves={long(50_001)} label="running" live /></>);
+  const finished = await screen.findByRole("group", { name: "finished: range" });
+  expect(within(finished).queryByRole("button", { name: "Follow latest" })).toBeNull();
+  fireEvent.click(within(finished).getByRole("button", { name: "Last 10k" }));
+  expect(drawings[0]!.commands).toEqual(["show 40001 50001"]);
+  expect(drawings[1]!.commands).toEqual([]);                                               // set to open on everything
+  expect(within(screen.getByRole("group", { name: "running: range" })).getByText("iterations 1 – 50,001, all of them")).toBeTruthy();
+
+  fireEvent.click(within(screen.getByRole("figure", { name: "finished" })).getByRole("button", { name: "Figure settings" }));
+  const settings = await screen.findByRole("dialog", { name: "Figure settings", hidden: true });  // shown once its fade ends, which jsdom never runs
+  expect((within(settings).getByRole("combobox", { name: "A long running curve opens on", hidden: true }) as HTMLInputElement).value).toBe("everything");
+  expect((within(settings).getByRole("combobox", { name: "Points drawn per line", hidden: true }) as HTMLInputElement).value).toBe("2,000");   // 3 is not offered
+  localStorage.removeItem(FIGURE_PREFERENCES_KEY);
+});
+
+test("preferences read from storage keep each value offered and put back the default of any other", () => {
+  expect(preferencesOf({ pointsPerLine: 5000, runningEveryMs: null, comparedEveryMs: 7, runningOpensOn: "all", other: 1 }))
+    .toEqual({ pointsPerLine: 5000, runningEveryMs: null, comparedEveryMs: 10_000, runningOpensOn: 10_000 });
+  expect(preferencesOf("not an object")).toEqual({ pointsPerLine: 2000, runningEveryMs: 3000, comparedEveryMs: 10_000, runningOpensOn: 10_000 });
+});
+
+test("figures in one shared range move together; one shown later starts where the others are", async () => {
+  localStorage.removeItem(FIGURE_PREFERENCES_KEY);
+  const renderers = fakeRenderers();
+  const both = (third: boolean) => (
+    <MantineProvider><RenderersContext.Provider value={renderers.renderers}>
+      <SharedRange>
+        <CurvesFigure curves={long(5_001)} label="loss" />
+        <CurvesFigure curves={long(5_001)} label="grad norm" />
+        {third && <CurvesFigure curves={long(5_001)} label="learning rate" />}
+      </SharedRange>
+      <CurvesFigure curves={long(5_001)} label="elsewhere" />
+    </RenderersContext.Provider></MantineProvider>
+  );
+  const { rerender } = render(both(false));
+  await screen.findByRole("group", { name: "grad norm: range" });
+  const [loss, grad, elsewhere] = renderers.drawings;
+  act(() => loss!.move({ first: 10, last: 20 }));                                          // the reader zooms one
+  expect(grad!.commands).toEqual(["show 10 20"]);
+  fireEvent.click(within(screen.getByRole("figure", { name: "grad norm" })).getByRole("button", { name: "Zoom in" }));
+  expect(loss!.commands).toEqual(["show 10 20"]);                                          // a zoom of the fake shows what it showed
+  fireEvent.click(within(screen.getByRole("group", { name: "grad norm: range" })).getByRole("button", { name: "Everything" }));
+  expect(loss!.commands.at(-1)).toBe("reset");
+  fireEvent.click(within(screen.getByRole("group", { name: "loss: range" })).getByRole("button", { name: "Last 1k" }));
+  rerender(both(true));
+  await screen.findByRole("group", { name: "learning rate: range" });
+  expect([grad!.commands.at(-1), renderers.drawings[3]!.commands]).toEqual(["show 4001 5001", ["show 4001 5001"]]);
+  expect(elsewhere!.commands).toEqual([]);                                                 // outside the shared range: alone
 });

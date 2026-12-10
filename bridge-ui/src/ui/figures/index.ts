@@ -7,3 +7,6 @@
  * this module's own: nothing outside it imports a chart library. */
 
 export { AcrossFigure, CurvesFigure, ValueFigure } from "./figures";
+export { type FigurePreferences, useFigurePreferences } from "./preferences";
+export type { ShownRange } from "./range";
+export { SharedRange } from "./sharedRange";
