@@ -388,6 +388,49 @@ for the format by that name and never guesses it from the file's name.
 or `csv` by their kind; those written before tensors were named so say
 `kind: array`, and are read as `tensor`.)
 
+**What an entry declares of its quantity.** The numbers a session records
+do not say what they are, so an entry may say it, beside its `key`:
+
+| Key | Under | Says |
+|---|---|---|
+| `role` | `scalars`, `tensors` | What the session's iterations are to this quantity: `progress` (the ordered steps of one process: its last and its best value mean something) or `sample` (passes over data in no order: its mean and spread do). Left out: `progress` in a training session, `sample` in an analysis |
+| `weight` | `scalars`, `tensors` | The scalar (by its name under `scalars.values`) holding how many samples each value stands for: a batch's size, for a batch's mean. A mean over the session then weighs each value by it, so a smaller last batch does not count as much as a full one |
+| `family` | `scalars`, `tensors` | The value is a dict, recorded as one entry per key as always (`norm/fc1`, `norm/fc2`); with this, they are read as one quantity with an axis of this name (`family: layer`) |
+| `axes` | `tensors` | A name for each of the tensor's axes, in order (`[sample, layer, head]`) |
+| `labels` | `tensors` | The labels along an axis, by its name, one per index (`{layer: [fc1, fc2]}`) |
+| `sample_axis` | `tensors` | The axis that holds the samples the value was computed for (a batch): its length may differ from one iteration to the next, and every sample counts once |
+
+```yaml
+data_recorder:
+  scalars:
+    values:
+      acc: {key: batch_accuracy, weight: batch_size}     # a batch's mean, weighed by its size
+      batch_size: batch_size
+      norm: {key: layer_norms, family: layer}            # a dict: one value per layer
+  tensors:
+    values:
+      attention:
+        key: attention_per_sample                         # [batch, layer, head]
+        axes: [sample, layer, head]
+        sample_axis: sample
+        labels: {layer: [fc1, fc2]}
+```
+
+What is declared is said once, in a `session.quantities_declared{quantities}`
+event before anything is recorded (a recorder that declares nothing emits
+none), so whoever reads the session's events knows how to read what
+follows; nothing is inferred from a name or a shape. A declaration that
+cannot hold is refused when the session is built, saying where: a `weight`
+that is not a scalar this recorder records (or is a family, or the quantity
+itself), a tensor recorded more often than its weight, a `sample_axis` or
+`labels` of an axis not among `axes`, a quantity with both a sample axis
+and a weight (with its samples in the value, each counts once). A value
+that is not what its entry declares is refused when it is recorded: not a
+dict for a `family` (or a dict of dicts), another number of axes than
+`axes` names, another number of indices than an axis has `labels`. The
+types are in `naavik.quantities` (`QuantityDeclaration`, `ROLES`,
+`SessionQuantitiesDeclared`), which recording and presenting share.
+
 The values are read from the iteration context the way a step reads its
 inputs, so a key no step writes is an error when the session is built, and
 so is a key a hook writes less often than the recorder runs. A value

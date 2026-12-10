@@ -405,3 +405,119 @@ def test_a_restored_session_keeps_its_recorder_and_an_extension_changes_a_sectio
         restored.apply_extension_overrides(("data_recorder.tensors.values.r=other",))
     with pytest.raises(ValueError, match=r"does not allow changes to: tables"):
         restored.apply_extension_overrides(("data_recorder.tables.call_every=3",))
+
+
+# What is declared of the quantities ---------------------------------------------------------
+
+
+def _declared(session) -> list:
+    return _events(session, "session.quantities_declared")
+
+
+def test_what_an_entry_declares_of_its_quantity_is_said_once_before_anything_is_recorded(tmp_path):
+    from naavik.quantities import QuantityDeclaration
+
+    declare_results(accuracy=lambda i: 0.5 + 0.1 * i, batch=lambda i: 4, norms=lambda i: {"fc1": 1.0 * i, "fc2": 2.0 * i},
+                    attention=lambda i: torch.zeros(3 + i, 2, 5), fitted=lambda i: 0.25 * i)
+    session = build_session(tmp_path, recorder(
+        scalars=scalars({"acc": {"key": "accuracy", "weight": "batch_size"}, "batch_size": "batch",
+                         "norm": {"key": "norms", "family": "layer"}, "probe": {"key": "fitted", "role": "progress"}}),
+        tensors={"call_every": 1, "values": {"attention": {
+            "key": "attention", "view": "heatmap", "axes": ["sample", "layer", "head"], "sample_axis": "sample",
+            "labels": {"layer": ["fc1", "fc2"]}}}}))
+    _run(session, 2)
+
+    (said,) = _declared(session)
+    assert said.quantities == {
+        "acc": {"weight": "batch_size"}, "norm": {"family": "layer"}, "probe": {"role": "progress"},
+        "attention": {"sample_axis": "sample", "axes": ["sample", "layer", "head"], "labels": {"layer": ["fc1", "fc2"]}}}
+    assert said.declarations()["attention"] == QuantityDeclaration(
+        axes=("sample", "layer", "head"), labels={"layer": ("fc1", "fc2")}, sample_axis="sample")
+    # A family is recorded as it always was, a name per key; the sample axis's length differs by iteration.
+    assert _metrics(session)[1].values == {"acc": 0.7, "batch_size": 4.0, "norm/fc1": 2.0, "norm/fc2": 4.0, "probe": 0.5}
+    assert [saved.shape for saved in _saved(session)] == [(4, 2, 5), (5, 2, 5)]
+    # Said before the first value: whoever reads the events knows how to read what follows.
+    kinds = [event.type for event in session.events.read(None).events
+             if event.type in ("session.quantities_declared", "session.metrics", "session.data_saved")]
+    assert kinds[0] == "session.quantities_declared" and kinds.count("session.quantities_declared") == 1
+
+
+def test_a_recorder_that_declares_nothing_says_nothing(tmp_path):
+    declare_results(accuracy=lambda i: 0.5)
+    session = build_session(tmp_path, recorder(scalars=scalars({"acc": "accuracy"})))
+    _run(session, 1)
+    assert _declared(session) == [] and _metrics(session)[0].values == {"acc": 0.5}
+
+
+def test_a_declaration_reads_back_the_same_from_plain_data_and_from_the_session_event_file(tmp_path):
+    from naavik.quantities import ROLES, QuantityDeclaration, SessionQuantitiesDeclared
+
+    assert ROLES == ("progress", "sample")
+    whole = QuantityDeclaration(role="sample", family="layer", axes=("sample", "head"), labels={"head": ("a", "b")},
+                                sample_axis="sample")
+    assert QuantityDeclaration.from_json(json_round_trip(whole.as_json())) == whole
+    assert QuantityDeclaration().as_json() == {} and not QuantityDeclaration().declares and whole.declares
+    assert QuantityDeclaration.from_json({"weight": "n"}) == QuantityDeclaration(weight="n")
+    said = SessionQuantitiesDeclared(quantities={"acc": {"weight": "n"}, "attention": whole.as_json()})
+    store = events.FileStore(tmp_path / "events.jsonl")
+    with events.EventWriter(store) as writer:
+        writer.emit(said)
+    (stored,) = [events.decode(e) for e in store.read(None).events if e.type == "session.quantities_declared"]
+    assert stored.declarations() == {"acc": QuantityDeclaration(weight="n"), "attention": whole}
+    for wrong, why in (({"role": "time"}, "role is one of progress, sample"), ({"colour": "red"}, "got \\['colour'\\]"),
+                       ("acc", "is a mapping")):
+        with pytest.raises(ValueError, match=why):
+            QuantityDeclaration.from_json(wrong)
+
+
+def json_round_trip(data):
+    import json
+
+    return json.loads(json.dumps(data))
+
+
+@pytest.mark.parametrize("config, problem", [
+    ({"scalars": {"values": {"acc": {"key": "x", "role": "time"}}}}, r"scalars.values.acc: role is one of progress, sample; got 'time'"),
+    ({"scalars": {"values": {"acc": {"key": "x", "weight": "n"}}}},
+     r"scalars.values.acc.weight names 'n', which is not a scalar this recorder records \(scalars.values has: acc\)"),
+    ({"scalars": {"values": {"acc": {"key": "x", "weight": "acc"}}}}, r"a quantity is not its own weight"),
+    ({"scalars": {"values": {"acc": {"key": "x", "weight": "n"}, "n": {"key": "y", "family": "layer"}}}},
+     r"names 'n', a family: a weight is one scalar"),
+    ({"scalars": {"values": {"acc": {"key": "x", "view": "line"}}}}, r"scalars.values.acc is \{key, weight, role, family\}, key required"),
+    ({"scalars": {"values": {"acc": {"weight": "n"}}}}, r"key required"),
+    ({"scalars": {"values": {"acc": {"key": "x", "family": "a/b"}}}}, r"family names an axis, not a path"),
+    ({"scalars": {"call_every": 4, "values": {"n": "y"}}, "tensors": {"call_every": 6, "values": {"t": {"key": "x", "weight": "n"}}}},
+     r"t is recorded every 6 iterations and its weight n every 4.*make tensors.call_every a multiple of scalars.call_every"),
+    ({"tensors": {"values": {"t": {"key": "x", "weight": "n"}}}}, r"which is not a scalar this recorder records \(scalars.values has: none\)"),
+    ({"tensors": {"values": {"t": {"key": "x", "sample_axis": "sample"}}}}, r"sample_axis is one of the value's axes \(none declared\)"),
+    ({"tensors": {"values": {"t": {"key": "x", "axes": ["a", "a"]}}}}, r"axes names each once; a is there twice"),
+    ({"tensors": {"values": {"t": {"key": "x", "axes": "a"}}}}, r"axes is a list of names"),
+    ({"tensors": {"values": {"t": {"key": "x", "axes": ["a"], "labels": {"b": ["u"]}}}}}, r"got labels of b"),
+    ({"tensors": {"values": {"t": {"key": "x", "axes": ["a"], "sample_axis": "a", "labels": {"a": ["u"]}}}}},
+     r"the sample axis 'a' has no labels"),
+    ({"tensors": {"values": {"t": {"key": "x", "axes": ["a"], "family": "a"}}}}, r"the family's axis 'a' is not one of the value's own axes"),
+    ({"scalars": {"values": {"n": "y"}}, "tensors": {"values": {"t": {"key": "x", "axes": ["a"], "sample_axis": "a", "weight": "n"}}}},
+     r"a sample axis or a weight, not both"),
+    ({"tables": {"values": {"r": {"key": "x", "role": "sample"}}}}, r"tables.values.r is \{key, view\}, key required"),
+])
+def test_a_declaration_that_cannot_be_read_is_refused_when_the_session_is_built(tmp_path, config, problem):
+    with pytest.raises(ValueError, match=problem):
+        build_session(tmp_path, {"data_recorder": config})
+
+
+@pytest.mark.parametrize("section, spec, value, problem", [
+    ("scalars", {"key": "result", "family": "layer"}, 0.5, "declares the family 'layer': its value is a dict with an entry per layer; got a float"),
+    ("scalars", {"key": "result", "family": "layer"}, {"a": {"b": 1.0}}, "a value per layer, not dicts of dicts \\(r/a/b\\)"),
+    ("tensors", {"key": "result", "family": "layer"}, torch.zeros(2), "declares the family 'layer'.*got a Tensor"),
+    ("tensors", {"key": "result", "axes": ["layer", "head"]}, torch.zeros(2), "declares 2 axes \\(layer, head\\) and has 1: shape \\(2,\\)"),
+    ("tensors", {"key": "result", "axes": ["layer"], "labels": {"layer": ["a", "b"]}}, torch.zeros(3),
+     "declares 2 labels along layer and has 3 there"),
+    ("tensors", {"key": "result", "family": "layer", "axes": ["head"]}, {"fc1": torch.zeros(2), "fc2": torch.zeros(2, 2)},
+     "r/fc2 declares 1 axes \\(head\\) and has 2"),
+])
+def test_a_value_that_is_not_what_its_entry_declares_is_refused_naming_it(tmp_path, section, spec, value, problem):
+    declare_results(result=lambda i: value)
+    sections = {section: {"call_every": 1, "values": {"r": spec}, **({"optimizer": False} if section == "scalars" else {})}}
+    session = build_session(tmp_path, recorder(**sections))
+    with pytest.raises((TypeError, ValueError), match=problem):
+        _run(session, 1)

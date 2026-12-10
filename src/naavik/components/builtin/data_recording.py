@@ -20,7 +20,7 @@ import os
 import re
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, NotRequired, TypedDict, override
 
@@ -34,6 +34,7 @@ from naavik.components.builtin.observability import (
 )
 from naavik.components.config_schema import parse_component_config, positive_every
 from naavik.components.json_schema import Description, Minimum
+from naavik.quantities import ROLES, QuantityDeclaration, SessionQuantitiesDeclared
 from naavik.data_files import (  # noqa: F401  (the formats and the event are kept importable from here)
     EARLIER_TENSOR_KIND,
     CsvFormat,
@@ -51,14 +52,51 @@ DATA_FOLDER = "data"
 #: The charts a recorded value may suggest (`view`); the UI can switch.
 DATA_VIEWS = ("line", "heatmap", "histogram", "image", "table")
 DataView = Literal[DATA_VIEWS]
+QuantityRole = Literal[ROLES]
 
 _NAME_PART = re.compile(r"[A-Za-z0-9_.-]+")
+_ROLE = Annotated[QuantityRole, Description(
+    "What the session's iterations are to this quantity: progress (the ordered steps of one process: its last"
+    " and best value mean something) or sample (passes over data in no order: its mean and spread do). When"
+    " left out: progress in a training session, sample in an analysis.")]
+_WEIGHT = Annotated[str, Description(
+    "The scalar recorded here (by its name under scalars.values) that holds how many samples each value stands"
+    " for: a batch's size, for a batch's mean. A mean over the session then weighs each value by it.")]
+_FAMILY = Annotated[str, Description(
+    "The value is a dict, recorded as one entry per key: with this, its entries are read as one quantity with"
+    " an axis of this name (a value per layer: layer).")]
+
+
+class ScalarValueSpec(TypedDict):
+    """A recorded scalar with what is declared of it."""
+
+    key: Annotated[str, Description("The iteration_context key whose value is recorded.")]
+    weight: NotRequired[_WEIGHT]
+    role: NotRequired[_ROLE]
+    family: NotRequired[_FAMILY]
+
+
 class DataValueSpec(TypedDict):
-    """A recorded tensor or table with a suggested chart."""
+    """A recorded table with a suggested chart."""
 
     key: Annotated[str, Description("The iteration_context key whose value is recorded.")]
     view: NotRequired[Annotated[DataView, Description(
         "The chart suggested for it: line, heatmap, histogram, image or table; the viewer may switch.")]]
+
+
+class TensorValueSpec(DataValueSpec):
+    """A recorded tensor with a suggested chart and what is declared of it."""
+
+    axes: NotRequired[Annotated[list[str], Description(
+        "A name for each of the tensor's axes, in order (layer, head): what its charts call them.")]]
+    labels: NotRequired[Annotated[dict[str, list[str]], Description(
+        "The labels along an axis, by the axis's name: one per index.")]]
+    sample_axis: NotRequired[Annotated[str, Description(
+        "The axis (one of axes) that holds the samples the value was computed for, a batch: its length may"
+        " differ from one iteration to the next, and every sample counts once.")]]
+    weight: NotRequired[_WEIGHT]
+    role: NotRequired[_ROLE]
+    family: NotRequired[_FAMILY]
 
 
 #: A section's `call_every` when it leaves it out.
@@ -76,18 +114,19 @@ class ScalarsSection(TypedDict, total=False):
         " them; true when left out.")]
     log_file: Annotated[str | None, Description(
         "File the printed lines are written to (appended to when a run resumes); stdout when left out.")]
-    values: Annotated[dict[str, str], Description(
-        "What to record, as {name: iteration_context key}; each value is a number, a one-element tensor, or a"
-        " dict of them (recorded as name/<key>).")]
+    values: Annotated[dict[str, str | ScalarValueSpec], Description(
+        "What to record, as {name: iteration_context key} or {name: {key, weight, role, family}}; each value is"
+        " a number, a one-element tensor, or a dict of them (recorded as name/<key>).")]
 
 
 class TensorsSection(TypedDict, total=False):
     """`data_recorder.tensors`: tensors and numpy arrays, as `.npy` files."""
 
     call_every: _CALL_EVERY
-    values: Annotated[dict[str, str | DataValueSpec], Description(
-        "What to record, as {name: iteration_context key} or {name: {key, view}}; each value is a tensor or"
-        " numpy array, or a dict of them (one file each, as name/<key>).")]
+    values: Annotated[dict[str, str | TensorValueSpec], Description(
+        "What to record, as {name: iteration_context key} or {name: {key, view, axes, labels, sample_axis,"
+        " weight, role, family}}; each value is a tensor or numpy array, or a dict of them (one file each, as"
+        " name/<key>).")]
 
 
 class TablesSection(TypedDict, total=False):
@@ -120,6 +159,8 @@ class RecordedValue:
     name: str
     key: str
     view: str | None = None
+    #: What is declared of the quantity (`naavik.quantities`); nothing unless the entry says.
+    declaration: QuantityDeclaration = field(default_factory=QuantityDeclaration)
 
 
 @dataclass(frozen=True)
@@ -170,6 +211,7 @@ class DataRecorderConfig:
         # Tensors and tables share data/: one name's folder holds its files only.
         _check_folders_apart([value.name for section in sections if section.name != "scalars"
                               for value in section.values])
+        _check_weights(sections)
 
     @property
     def sections(self) -> tuple[RecordedSection, ...]:
@@ -192,7 +234,7 @@ def _section(name: str, entry: Any) -> RecordedSection:
     if not isinstance(values, Mapping):
         raise ValueError(f"{where}.values must be a mapping of name to iteration_context key; got {values!r}")
     if name != "scalars":
-        recorded = tuple(_data_value(where, value_name, value) for value_name, value in values.items())
+        recorded = tuple(_data_value(where, value_name, value, _DECLARED[name]) for value_name, value in values.items())
         if not recorded:
             raise ValueError(f"{where} records nothing: give values")
         return RecordedSection(name=name, call_every=call_every, values=recorded)
@@ -202,19 +244,70 @@ def _section(name: str, entry: Any) -> RecordedSection:
     log_file = entry.get("log_file")
     if log_file is not None and (not isinstance(log_file, str) or not log_file):
         raise ValueError(f"{where}.log_file must be a file path; got {log_file!r}")
-    recorded = tuple(_scalar_value(where, value_name, key) for value_name, key in values.items())
+    recorded = tuple(_scalar_value(where, value_name, entry) for value_name, entry in values.items())
     if not recorded and not optimizer:
         raise ValueError(f"{where} records nothing: give values, or leave optimizer true")
     return RecordedSection(name=name, call_every=call_every, values=recorded, optimizer=optimizer,
                            log_file=log_file)
 
 
-def _scalar_value(where: str, name: Any, key: Any) -> RecordedValue:
+#: What an entry of each section may declare of its quantity, beside its key (and a file's view).
+_DECLARED: dict[str, tuple[str, ...]] = {
+    "scalars": ("weight", "role", "family"),
+    "tensors": ("axes", "labels", "sample_axis", "weight", "role", "family"),
+    "tables": (),
+}
+
+
+def _declaration(where: str, name: str, entry: Mapping, declared: tuple[str, ...]) -> QuantityDeclaration:
+    """What the entry `name` declares of its quantity; a ValueError says where it is wrong."""
+    said = {key: entry[key] for key in declared if entry.get(key) is not None}
+    if isinstance(said.get("axes"), list):
+        said["axes"] = tuple(said["axes"])
+    try:
+        return QuantityDeclaration(**said)
+    except ValueError as error:
+        raise ValueError(f"{where}.values.{name}: {error}") from None
+
+
+def _scalar_value(where: str, name: Any, entry: Any) -> RecordedValue:
+    declaration = QuantityDeclaration()
+    key = entry
+    if isinstance(name, str) and name and isinstance(entry, Mapping):
+        accepted = ("key", *_DECLARED["scalars"])
+        unknown = sorted(set(entry) - set(accepted), key=str)
+        if unknown or "key" not in entry:
+            raise ValueError(f"{where}.values.{name} is {{{', '.join(accepted)}}}, key required; got {dict(entry)!r}")
+        key, declaration = entry["key"], _declaration(where, name, entry, _DECLARED["scalars"])
     for kind, text in (("name", name), ("key", key)):
         if not isinstance(text, str) or not text:
             raise ValueError(f"{where}.values maps non-empty names to non-empty iteration_context keys; "
                              f"got {kind} {text!r}")
-    return RecordedValue(name=name, key=key)
+    return RecordedValue(name=name, key=key, declaration=declaration)
+
+
+def _check_weights(sections: tuple[RecordedSection, ...]) -> None:
+    """A weight names a scalar this recorder records, at every iteration the weighed value is."""
+    scalars = next((section for section in sections if section.name == "scalars"), None)
+    of_name = {value.name: value for value in (scalars.values if scalars is not None else ())}
+    for section in sections:
+        for value in section.values:
+            weight = value.declaration.weight
+            if weight is None:
+                continue
+            where = f"data_recorder.{section.name}.values.{value.name}.weight"
+            if weight not in of_name:
+                raise ValueError(f"{where} names {weight!r}, which is not a scalar this recorder records "
+                                 f"(scalars.values has: {', '.join(of_name) or 'none'})")
+            if weight == value.name and section.name == "scalars":
+                raise ValueError(f"{where}: a quantity is not its own weight")
+            if of_name[weight].declaration.family is not None:
+                raise ValueError(f"{where} names {weight!r}, a family: a weight is one scalar")
+            if section.call_every % scalars.call_every:
+                raise ValueError(
+                    f"{where}: {value.name} is recorded every {section.call_every} iterations and its weight "
+                    f"{weight} every {scalars.call_every}: a value recorded without its weight is not counted; "
+                    f"make {section.name}.call_every a multiple of scalars.call_every")
 
 
 def _folder_name_problem(name: Any) -> str | None:
@@ -229,24 +322,27 @@ def _folder_name_problem(name: Any) -> str | None:
     return None
 
 
-def _data_value(where: str, name: Any, entry: Any) -> RecordedValue:
+def _data_value(where: str, name: Any, entry: Any, declared: tuple[str, ...] = ()) -> RecordedValue:
     problem = _folder_name_problem(name)
     if problem is not None:
         raise ValueError(f"{where}.values {problem}")
+    declaration = QuantityDeclaration()
     if isinstance(entry, str):
         key, view = entry, None
     elif isinstance(entry, Mapping):
-        unknown = sorted(set(entry) - {"key", "view"})
+        accepted = ("key", "view", *declared)
+        unknown = sorted(set(entry) - set(accepted), key=str)
         if unknown or "key" not in entry:
-            raise ValueError(f"{where}.values.{name} is {{key, view}}, key required; got {dict(entry)!r}")
+            raise ValueError(f"{where}.values.{name} is {{{', '.join(accepted)}}}, key required; got {dict(entry)!r}")
         key, view = entry["key"], entry.get("view")
+        declaration = _declaration(where, name, entry, declared)
         if view is not None and view not in DATA_VIEWS:
             raise ValueError(f"{where}.values.{name}.view must be one of {list(DATA_VIEWS)}; got {view!r}")
     else:
         raise ValueError(f"{where}.values.{name} must be a key or {{key, view}}; got {entry!r}")
     if not isinstance(key, str) or not key:
         raise ValueError(f"{where}.values.{name} needs a non-empty iteration_context key; got {key!r}")
-    return RecordedValue(name=name, key=key, view=view)
+    return RecordedValue(name=name, key=key, view=view, declaration=declaration)
 
 
 def _check_folders_apart(names: list[str]) -> None:
@@ -263,6 +359,34 @@ def _check_folders_apart(names: list[str]) -> None:
             if other.startswith(name + "/"):
                 raise ValueError(f"data_recorder names {name!r} and {other!r} would share the folder "
                                  f"{DATA_FOLDER}/{name}; rename one")
+
+
+def _check_family(what: str, recorded: RecordedValue, value: Any, members: list[str]) -> None:
+    """A quantity declared a family is a dict with one value per key."""
+    family = recorded.declaration.family
+    if family is None:
+        return
+    if not isinstance(value, Mapping):
+        raise TypeError(f"{what} declares the family {family!r}: its value is a dict with an entry per {family}; "
+                        f"got a {type(value).__name__}")
+    deeper = [member for member in members if "/" in member[len(recorded.name) + 1:]]
+    if deeper:
+        raise ValueError(f"{what} declares the family {family!r}: its dict holds a value per {family}, not dicts "
+                         f"of dicts ({deeper[0]})")
+
+
+def _check_axes(what: str, declaration: QuantityDeclaration, value: Any) -> None:
+    """A tensor has the axes its entry declares, and as many indices along one as it has labels."""
+    axes = declaration.axes
+    if axes is None:
+        return
+    shape = tuple(int(size) for size in value.shape)
+    if len(shape) != len(axes):
+        raise ValueError(f"{what} declares {len(axes)} axes ({', '.join(axes)}) and has {len(shape)}: shape {shape}")
+    for axis, labels in declaration.labels.items():
+        size = shape[axes.index(axis)]
+        if size != len(labels):
+            raise ValueError(f"{what} declares {len(labels)} labels along {axis} and has {size} there")
 
 
 def _tensor_files(name: str, value: Any, what: str) -> list[tuple[str, Any]]:
@@ -365,6 +489,11 @@ class DataRecorder(LifecycleHook, ExtendableComponent):
         scalars = self._scalars_section()
         if scalars is not None and scalars.log_file is not None:
             self._log_file = open_log_file(scalars.log_file, session, "data_recorder")
+        # What is declared of the quantities, said once before any is recorded (nothing: no event).
+        declared = {value.name: value.declaration.as_json() for section in self._sections
+                    for value in section.values if value.declaration.declares}
+        if declared:
+            self.get_dependency("event_emitter").emit(SessionQuantitiesDeclared(quantities=declared))
 
     def post_session(self, session: Session) -> None:
         log_file, self._log_file = self._log_file, sys.stdout
@@ -393,7 +522,10 @@ class DataRecorder(LifecycleHook, ExtendableComponent):
         """The scalars recorded at this iteration."""
         values: dict[str, float] = {}
         for recorded in section.values:
-            values.update(scalar_pairs(recorded.name, reads[recorded.key], "data_recorder.scalars value"))
+            pairs = scalar_pairs(recorded.name, reads[recorded.key], "data_recorder.scalars value")
+            _check_family(f"data_recorder.scalars value {recorded.name!r}", recorded, reads[recorded.key],
+                          [tag for tag, _ in pairs])
+            values.update(pairs)
         lrs = grad_norm = loss = completed_steps = None
         if section.optimizer:
             reported_lrs = reported(session, "current_lrs")
@@ -416,6 +548,9 @@ class DataRecorder(LifecycleHook, ExtendableComponent):
         file_format = self.file_formats[section.name]
         if section.name == "tensors":
             files = _tensor_files(recorded.name, value, what)
+            _check_family(what, recorded, value, [name for name, _ in files])
+            for name, item in files:
+                _check_axes(f"{what}, {name}" if name != recorded.name else what, recorded.declaration, item)
         elif file_format.accepts(value):
             files = [(recorded.name, value)]
         else:

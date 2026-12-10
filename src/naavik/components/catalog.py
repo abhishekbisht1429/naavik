@@ -39,6 +39,7 @@ EVENT_TYPE_MODULES = (
     "naavik.events.event_types",
     "naavik.components.builtin.checkpointing",
     "naavik.data_files",
+    "naavik.quantities",
     "naavik.components.builtin.observability",
     "naavik.engine.session_events",
     "naavik.launcher.actions.reporting",
