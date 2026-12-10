@@ -1,8 +1,9 @@
 // A trained mission's checkpoints, against a real bridge serving the
 // repository it was trained from (src/tests/bridge/test_bridge_e2e.py):
-// listed on its mission page, one picked, and an analysis mission over it
-// drafted in the builder, previewed (each experiment naming the checkpoint
-// it analyses) and saved. The test commits it; analysis-launch.spec.ts
+// listed on its launch's analysis page, one picked and checked with the
+// analysis session file, and an analysis mission over it drafted in the
+// builder, previewed (each experiment naming the checkpoint it analyses)
+// and saved. The test commits it; analysis-launch.spec.ts
 // then launches it.
 import { expect, test } from "@playwright/test";
 
@@ -21,17 +22,16 @@ test("a trained mission's checkpoint is picked and an analysis over it is drafte
   await page.goto(address);
   await page.goto(new URL("/launches", address).toString());
   await page.getByRole("link", { name: mission }).click();
-  await page.getByRole("button", { name: "Checkpoints", exact: true }).click();
+  await page.getByRole("link", { name: "Analyse this launch" }).click();
   const checkpoints = page.getByRole("table", { name: "Checkpoints" });
   await expect(checkpoints).toContainText("cpu/seeds/001", { timeout: 60_000 });
   await expect(checkpoints).toContainText("session_config.rng_seed=2");
 
   await page.getByRole("checkbox", { name: "Pick cpu/seeds/000 at 2" }).check();
-  const session = page.getByRole("combobox", { name: "Analyse with the session file" });
-  await session.click();
-  await session.fill("analysis");
-  await page.getByRole("option", { name: sessionFile, exact: true }).click();
-  await page.getByRole("link", { name: "Analyse picked (1)" }).click();
+  const analysis = page.getByRole("region", { name: `Analysis ${sessionFile}` });
+  // Opened (the only analysis session file), it is checked as a launch would be.
+  await expect(analysis).toContainText(/Would launch 1 experiment/, { timeout: 60_000 });
+  await analysis.getByRole("link", { name: "Analyse picked (1)" }).click();
 
   await expect(page.getByRole("heading", { name: "New mission" })).toBeVisible();
   await expect(page.getByLabel("Checkpoints analysed")).toContainText(mission);
