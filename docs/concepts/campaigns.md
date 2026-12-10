@@ -71,7 +71,13 @@ naavik campaigns show vit-scaling
 In the control room ([`naavik bridge`](../reference/cli.md#naavik-bridge)),
 the entry page lists the campaigns; a campaign's page has its missions, its
 sessions, its shared components (what each file defines, and what uses
-it) and its launches, with **New session** and **New mission** there. The
+it) and its launches, with **New session** and **New mission** there. Its
+missions and its sessions are in side tabs by session type (**Training**,
+**Analysis**, ...): a mission in that of the sessions it runs, **Mixed**
+for one running sessions of more than one type, **Not known** for one
+running a session that does not load -- each shown only when it holds
+one -- by what it runs, never by its folder (new analyses of a launch are
+made in `missions/launch-analysis/`). The
 **Components** page shows the components configured in the repository, a
 campaign or one of its sessions, and makes a new shared component: its
 values are filled in the same form as a component's on the session canvas,

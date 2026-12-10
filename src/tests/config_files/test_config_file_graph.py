@@ -131,6 +131,32 @@ def test_mission_project_and_requirements_files_are_kinds_of_their_own(repositor
         "missions/sweep.yml": MISSION, "naavik-project.yaml": PROJECT}
 
 
+def test_a_mission_says_the_session_types_it_runs(repository):
+    write(repository, "configs/train.yaml", {"session_config": {}})
+    write(repository, "configs/probe.yaml", {"session_type": "analysis", "session_config": {}})
+    write(repository, "configs/broken.yaml", {"includes": ["nowhere.yaml"]})
+    mission = lambda base, *recipes: {"name": "m", "base": {"config_file": base},
+                                      "jobs": {"j": {"recipes": [{"name": f"r{index}", "config_file": recipe}
+                                                                 for index, recipe in enumerate(recipes)]}}}
+    write(repository, "missions/sweep.yaml", mission("configs/train.yaml"))
+    write(repository, "missions/analysis/probe.yaml", mission("configs/probe.yaml"))
+    write(repository, "missions/mixed.yaml", mission("configs/train.yaml", "configs/probe.yaml"))
+    write(repository, "missions/broken.yaml", mission("configs/train.yaml", "configs/broken.yaml"))
+    write(repository, "missions/none.yaml", {"name": "none", "jobs": {}})
+
+    graph = graph_of(repository)
+
+    assert {path: graph.file(path).runs_session_types for path in (
+        "missions/sweep.yaml", "missions/analysis/probe.yaml", "missions/mixed.yaml", "missions/broken.yaml",
+        "missions/none.yaml")} == {
+        "missions/sweep.yaml": ("training",), "missions/analysis/probe.yaml": ("analysis",),
+        "missions/mixed.yaml": ("analysis", "training"),
+        # One that does not load as a session, or none run: not known.
+        "missions/broken.yaml": None, "missions/none.yaml": None}
+    # Only missions say it.
+    assert graph.file("configs/train.yaml").runs_session_types is None
+
+
 def test_without_the_launchers_kinds_missions_and_the_project_file_are_other(repository):
     write(repository, "mission.yaml", {"jobs": {}})
     write(repository, "naavik-project.yaml", {"code": {}})

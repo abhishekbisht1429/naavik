@@ -2957,8 +2957,10 @@ export interface components {
          * ConfigFileView
          * @description A config file of the repository (`graph.ConfigFile`): its `kind`
          *     (session, fragment, mission, project, requirements, other, missing), why
-         *     it cannot be used (`problem`), a session's `session_type`, and when it
-         *     was last changed on disk (`modified`, ISO 8601; null: missing).
+         *     it cannot be used (`problem`), a session's `session_type`, a mission's
+         *     `runs_session_types` (those of the session files it runs, sorted; null:
+         *     not a mission, or one running none or one that does not load), and when
+         *     it was last changed on disk (`modified`, ISO 8601; null: missing).
          */
         ConfigFileView: {
             /** Path */
@@ -2971,6 +2973,8 @@ export interface components {
             session_type: string | null;
             /** Modified */
             modified: string | null;
+            /** Runs Session Types */
+            runs_session_types: string[] | null;
         };
         /**
          * ConfigSourceView
