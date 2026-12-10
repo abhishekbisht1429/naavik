@@ -58,7 +58,7 @@ if TYPE_CHECKING:
 #: The session directory's folder data files are written in.
 DATA_FOLDER = "data"
 #: The charts a recorded value may suggest (`view`); the UI can switch.
-DATA_VIEWS = ("line", "heatmap", "histogram", "image", "table")
+DATA_VIEWS = ("line", "heatmap", "histogram", "image", "scatter", "table")
 DataView = Literal[DATA_VIEWS]
 QuantityRole = Literal[ROLES]
 

@@ -4,7 +4,10 @@
 recorded iteration. `recorded_value` reads one and gives it as a view draws
 it: a line, a grid of cells, a histogram, an image, or rows of a table,
 within a budget (a long line keeps its extremes, a large grid is pooled, a
-long table is cut, each said in the notes). `compared_values` gives one
+long table is cut, a crowd of points is thinned, each said in the notes).
+A tensor of points (N × 2 or N × 3) or a table of two or three columns of
+numbers is drawn as a scatter, its points coloured by a column, or by
+another quantity recorded with it (one value per point: class labels). `compared_values` gives one
 quantity of two sessions side by side, with their difference.
 
 A tensor of any rank is drawn as a line or grid of a slice: the view draws
@@ -25,7 +28,7 @@ from naavik.presentation.decoding import counted as counted_of
 from naavik.presentation.decoding import numbers
 from naavik.presentation.presentations import (VIEWS, Budget, ComparedTable, Difference, PresentationError,
                                                RecordedSession, RecordedValue, ValueCells, ValueHistogram,
-                                               ValueImage, ValueLine, ValuesCompared, ValueTable)
+                                               ValueImage, ValueLine, ValueScatter, ValuesCompared, ValueTable)
 from naavik.presentation.reading import read_data_file, recorded_scalars
 from naavik.presentation.series import Series
 from naavik.quantities import QuantityDeclaration
@@ -37,10 +40,11 @@ DEFAULT_BINS = 30
 def views_of(kind: str, shape) -> tuple[str, ...]:
     """What a tensor or table of `shape` can be drawn as."""
     if kind == "table":
-        return ("line", "histogram", "table")
+        return tuple(view for view in VIEWS if view in {"line", "histogram", "table"} | ({"scatter"} if shape[1] >= 2 else set()))
     rank = len(shape)
     can = {"histogram"} | ({"line"} if rank >= 1 else set()) | ({"heatmap"} if rank >= 2 else set()) \
-        | ({"image"} if _image_shape(shape) else set()) | ({"table"} if rank <= 2 else set())
+        | ({"image"} if _image_shape(shape) else set()) | ({"table"} if rank <= 2 else set()) \
+        | ({"scatter"} if rank == 2 and shape[1] in (2, 3) else set())
     return tuple(view for view in VIEWS if view in can)
 
 
@@ -59,7 +63,8 @@ def suggested_view(kind: str, shape, configured: str | None) -> str:
 
 def recorded_value(session: RecordedSession, quantity: str, *, iteration: int | None = None, view: str | None = None,
                    at=(), bins: int = DEFAULT_BINS, over: tuple[float, float] | None = None,
-                   across: str | None = None, columns=None, budget: Budget = Budget()) -> RecordedValue:
+                   across: str | None = None, columns=None, colour_by: str | None = None,
+                   budget: Budget = Budget()) -> RecordedValue:
     """The tensor or table `quantity` that `session` recorded at `iteration`
     (None: its latest), as `view` draws it (None: the suggested one).
 
@@ -68,7 +73,10 @@ def recorded_value(session: RecordedSession, quantity: str, *, iteration: int | 
     grey levels or a histogram's bins span (None: the values' own). For a
     table drawn as lines, `across` is the column on x (None: the row number)
     and `columns` the ones drawn; as a histogram, `columns` names the one
-    counted."""
+    counted; as a scatter, `columns` names the two or three coordinates
+    (None: its first two columns of numbers). `colour_by`, as a scatter: a
+    table's column, or another quantity the session recorded at the same
+    iteration with one value per point (None: no colour)."""
     saved, files, declared = _saved(session, quantity)
     iteration = max(files) if iteration is None else iteration
     if iteration not in files:
@@ -84,10 +92,17 @@ def recorded_value(session: RecordedSession, quantity: str, *, iteration: int | 
         quantity=quantity, kind=saved.kind, iteration=iteration, iterations=tuple(sorted(files)), shape=shape,
         dtype=value.dtype.name if saved.kind != "table" else None,
         columns=None if saved.kind != "table" else tuple(value[0]), view=view, views=possible, at=())
+    if colour_by is not None and view != "scatter":
+        raise PresentationError(f"only a scatter is coloured by another value; {quantity} is drawn as {view!r}")
     if saved.kind != "table":
         drawn = _tensor(shown, value, at, _bins(bins), over, budget, declared)
+        if colour_by is not None:
+            drawn = _coloured(drawn, colour_by, _quantity_colours(session, colour_by, iteration, value.shape[0]), budget)
         return replace(drawn, notes=said + drawn.notes)
-    return _table(shown, value, _bins(bins), across, columns, budget)
+    drawn = _table(shown, value, _bins(bins), across, columns, budget)
+    if colour_by is not None:
+        drawn = _coloured(drawn, colour_by, _column_colours(value, colour_by, quantity), budget)
+    return drawn
 
 
 def compared_values(a: RecordedSession, b: RecordedSession, quantity: str, *, iteration: int | None = None,
@@ -130,6 +145,8 @@ def compared_values(a: RecordedSession, b: RecordedSession, quantity: str, *, it
     scale = operators().finite_range(np.concatenate([np.asarray(value_a, np.float64).ravel(),
                                                      np.asarray(value_b, np.float64).ravel()]))
     shown_a, shown_b = drawn(a.session_id, value_a, view, scale), drawn(b.session_id, value_b, view, scale)
+    if view == "scatter":                           # two crowds of points, drawn together: no difference
+        return ValuesCompared(quantity, iteration, shared, shown_a, shown_b, None, None, None, ())
     if value_a.shape != value_b.shape:
         return ValuesCompared(quantity, iteration, shared, shown_a, shown_b, None, None, None,
                               ("their shapes differ: no difference is drawn",))
@@ -201,6 +218,9 @@ def _tensor(shown: RecordedValue, array: np.ndarray, at, bins: int, over, budget
         return replace(shown, histogram=_histogram(np.asarray(array, np.float64).ravel(), bins, over))
     if shown.view == "image":
         return replace(shown, image=_image(array, over))
+    if shown.view == "scatter":
+        named = _grid_axes(declared, array.shape).get("column_labels") or ("x", "y", "z")[:array.shape[1]]
+        return _scattered(shown, [np.asarray(array[:, axis], np.float64) for axis in range(array.shape[1])], named, budget)
     rows = array.shape[0] if rank >= 1 else 1
     grid = np.asarray(array, np.float64).reshape(rows, -1)[:budget.rows]
     return replace(shown, table=ValueTable(
@@ -321,11 +341,89 @@ def _table(shown: RecordedValue, table, bins: int, across: str | None, columns, 
                                 + (f" among {', '.join(wanted)}" if wanted else ""))
     if shown.view == "histogram":
         return replace(shown, histogram=_histogram(np.array(_column(table, wanted[0]), np.float64), bins, None))
+    if shown.view == "scatter":
+        named = list(columns) if columns else numeric[:2]
+        if len(named) not in (2, 3) or any(name not in numeric for name in named):
+            raise PresentationError(f"{shown.quantity}: a scatter takes two or three columns of numbers"
+                                    + (f"; got {', '.join(named)}" if columns else f" (its columns of numbers: {', '.join(numeric) or 'none'})"))
+        return _scattered(shown, [np.asarray(_column(table, name), np.float64) for name in named], named, budget)
     x = list(range(len(rows))) if across is None else _column(table, across)
     notes = (f"the first {budget.points} of {len(rows)} rows",) if len(rows) > budget.points else ()
     return replace(shown, notes=notes, lines=tuple(
         ValueLine(name, tuple(float(value) for value in x[:budget.points]), numbers(_column(table, name)[:budget.points]))
         for name in wanted))
+
+
+# -- scatters --------------------------------------------------------------------------------
+
+
+def _thinned(count: int, budget: Budget) -> np.ndarray:
+    """The indices of the points shown of `count`: every one, or past the budget, evenly spread."""
+    shown = budget.scatter_points
+    if count <= shown:
+        return np.arange(count)
+    # Whole indices, evenly from the first to the last (an index, never a value, is computed here).
+    return np.unique(np.asarray([index * (count - 1) // max(1, shown - 1) for index in range(shown)], np.int64))
+
+
+def _scattered(shown: RecordedValue, coordinates: list[np.ndarray], named, budget: Budget) -> RecordedValue:
+    """Points of two or three coordinates (`named` so), thinned to the budget."""
+    count = len(coordinates[0])
+    kept = _thinned(count, budget)
+    third = len(coordinates) == 3
+    notes = (f"{count} points shown as {len(kept)}, spread evenly",) if len(kept) < count else ()
+    return replace(shown, notes=notes, scatter=ValueScatter(
+        x_axis=named[0], y_axis=named[1], z_axis=named[2] if third else None,
+        x=numbers(coordinates[0][kept]), y=numbers(coordinates[1][kept]),
+        z=numbers(coordinates[2][kept]) if third else None, recorded=count))
+
+
+#: A colouring of whole numbers with at most this many distinct values names classes; more is a scale.
+MOST_CLASSES = 20
+
+
+def _colours(values: list) -> dict:
+    """Each point's colour: names, or whole numbers with few distinct values, as labels; else numbers."""
+    as_numbers = [_number(value) if isinstance(value, str) else float(value) for value in values]
+    if any(number is None for number in as_numbers):
+        return {"labels": tuple(str(value) for value in values)}
+    finite = [number for number in as_numbers if math.isfinite(number)]
+    if finite and all(number.is_integer() for number in finite) and len(set(finite)) <= MOST_CLASSES:
+        return {"labels": tuple(str(int(number)) if math.isfinite(number) else "not finite" for number in as_numbers)}
+    return {"shades": numbers(np.asarray(as_numbers, np.float64))}
+
+
+def _quantity_colours(session: RecordedSession, colour_by: str, iteration: int, count: int) -> dict:
+    """The colours of `count` points from another quantity the session recorded at `iteration`."""
+    saved, files, _ = _saved(session, colour_by)
+    if iteration not in files:
+        raise PresentationError(f"{session.session_id} did not record {colour_by} at iteration {iteration}, "
+                                "so the points cannot be coloured by it")
+    value, _ = _drawn_as(saved, read_data_file(session, saved, files[iteration]))
+    if saved.kind == "table" or value.ndim != 1 or len(value) != count:
+        shape = (len(value[1]), len(value[0])) if saved.kind == "table" else tuple(value.shape)
+        raise PresentationError(f"{colour_by} does not hold one value per point ({count}), so the points cannot be "
+                                f"coloured by it (its shape: {shape})")
+    return _colours(list(np.asarray(value).tolist()))
+
+
+def _column_colours(table, colour_by: str, quantity: str) -> dict:
+    header, rows = table
+    if colour_by not in header:
+        raise PresentationError(f"{quantity} has no column {colour_by!r} to colour by (it has: {', '.join(header)})")
+    index = header.index(colour_by)
+    return _colours([row[index] for row in rows])
+
+
+def _coloured(drawn: RecordedValue, colour_by: str, colours: dict, budget: Budget) -> RecordedValue:
+    """The scatter with each point shown given its colour."""
+    kept = _thinned(drawn.scatter.recorded, budget)
+    labels = colours.get("labels")
+    shades = colours.get("shades")
+    labels = None if labels is None else tuple(labels[index] for index in kept)
+    return replace(drawn, scatter=replace(
+        drawn.scatter, colour_by=colour_by, labels=labels, label_order=tuple(dict.fromkeys(labels or ())),
+        shades=None if shades is None else tuple(shades[index] for index in kept)))
 
 
 def _joined(a, b, budget: Budget) -> ComparedTable:

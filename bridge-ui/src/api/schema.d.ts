@@ -5460,6 +5460,7 @@ export interface components {
             histogram: components["schemas"]["ValueHistogramView"] | null;
             image: components["schemas"]["ValueImageView"] | null;
             table: components["schemas"]["ValueTableView"] | null;
+            scatter: components["schemas"]["ValueScatterView"] | null;
             /** Notes */
             notes: string[];
         };
@@ -6633,6 +6634,34 @@ export interface components {
             high: number | null;
             /** Notes */
             notes: string[];
+        };
+        /**
+         * ValueScatterView
+         * @description Points of two or three coordinates and what colours them (`presentation.ValueScatter`).
+         */
+        ValueScatterView: {
+            /** X Axis */
+            x_axis: string;
+            /** Y Axis */
+            y_axis: string;
+            /** Z Axis */
+            z_axis: string | null;
+            /** X */
+            x: (number | null)[];
+            /** Y */
+            y: (number | null)[];
+            /** Z */
+            z: (number | null)[] | null;
+            /** Colour By */
+            colour_by: string | null;
+            /** Labels */
+            labels: string[] | null;
+            /** Label Order */
+            label_order: string[];
+            /** Shades */
+            shades: (number | null)[] | null;
+            /** Recorded */
+            recorded: number;
         };
         /**
          * ValueTableView
@@ -10993,8 +11022,10 @@ export interface operations {
                 high?: number | null;
                 /** @description A table drawn as lines: the column on x (the row number when left out). */
                 across?: string | null;
-                /** @description A table's columns drawn, or the one counted (repeatable). */
+                /** @description A table's columns drawn, or the one counted, or a scatter's coordinates (repeatable). */
                 column?: string[];
+                /** @description A scatter: the table's column, or another quantity recorded at the same iteration (one value per point), its points are coloured by. */
+                colour_by?: string | null;
             };
             header?: never;
             path?: never;

@@ -442,6 +442,26 @@ class ValueImageView(FromDomain):
     high: float
 
 
+class ValueScatterView(FromDomain):
+    """Points of two or three coordinates and what colours them (`presentation.ValueScatter`)."""
+
+    x_axis: str
+    y_axis: str
+    #: Null: the points are 2-D.
+    z_axis: str | None
+    x: list[float | None]
+    y: list[float | None]
+    z: list[float | None] | None
+    #: What the colours say (null: no colour); a label per point (classes) or a number per point (a scale).
+    colour_by: str | None
+    labels: list[str] | None
+    #: The labels, as they first appear.
+    label_order: list[str]
+    shades: list[float | None] | None
+    #: How many points were recorded (more than shown, when thinned).
+    recorded: int
+
+
 class ValueTableView(FromDomain):
     """Rows of cells under column names (`presentation.ValueTable`)."""
 
@@ -468,6 +488,7 @@ class RecordedValueView(FromDomain):
     histogram: ValueHistogramView | None
     image: ValueImageView | None
     table: ValueTableView | None
+    scatter: ValueScatterView | None
     notes: list[str]
 
 
@@ -521,7 +542,11 @@ def presented_experiment_value(
         low: float | None = Query(None, description="With `high`: the range colours, grey levels or bins span."),
         high: float | None = Query(None),
         across: str | None = Query(None, description="A table drawn as lines: the column on x (the row number when left out)."),
-        column: list[str] = Query([], description="A table's columns drawn, or the one counted (repeatable)."),
+        column: list[str] = Query([], description="A table's columns drawn, or the one counted, or a scatter's "
+                                                  "coordinates (repeatable)."),
+        colour_by: str | None = Query(None, description="A scatter: the table's column, or another quantity recorded "
+                                                         "at the same iteration (one value per point), its points are "
+                                                         "coloured by."),
         reading: Reading = Depends()):
     """A tensor or table one experiment's latest session recorded, read on
     its host and given as `view` draws it."""
@@ -529,7 +554,7 @@ def presented_experiment_value(
 
     return recorded_value(_experiment_session(mission, experiment, reading), quantity, iteration=iteration, view=view,
                           at=at, bins=bins, over=None if low is None or high is None else (low, high),
-                          across=across, columns=column or None)
+                          across=across, columns=column or None, colour_by=colour_by)
 
 
 @domain_route(router, "/presentation/experiment/values-compared", ValuesComparedView)

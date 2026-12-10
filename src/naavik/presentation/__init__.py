@@ -29,7 +29,8 @@ from naavik.presentation.presentations import (DEFAULT_POINTS, VIEWS, Across, Ac
                                                CurvesUpdate, Difference, IterationRange, Line, LineBucket,
                                                MissingLaunch, NotFetched, OverTrainingLine, PresentationError,
                                                RecordedSession, RecordedValue, Selection, ValueCells, ValueHistogram,
-                                               ValueImage, ValueLine, ValueOverTraining, ValuesCompared, ValueTable)
+                                               ValueImage, ValueLine, ValueOverTraining, ValueScatter, ValuesCompared,
+                                               ValueTable)
 from naavik.presentation.space import (Provenance, ProvenanceNode, Quantity, SessionsProvenance, provenance,
                                        quantities)
 from naavik.presentation.updates import apply_update
@@ -39,7 +40,7 @@ __all__ = ["Across", "AcrossLine", "AcrossPoint", "AnalysisCell", "AnalysisValue
            "ComparedTable", "Curves", "CurvesUpdate", "DEFAULT_POINTS", "Difference", "IterationRange", "Line",
            "LineBucket", "MissingLaunch", "NotFetched", "OverTrainingLine", "PresentationError", "Provenance",
            "ProvenanceNode", "Quantity", "RecordedSession", "RecordedValue", "Selection", "SessionsProvenance", "VIEWS",
-           "ValueCells", "ValueHistogram", "ValueImage", "ValueLine", "ValueOverTraining", "ValueTable",
+           "ValueCells", "ValueHistogram", "ValueImage", "ValueLine", "ValueOverTraining", "ValueScatter", "ValueTable",
            "ValuesCompared", "across", "across_checkpoints", "analysis_values", "apply_update",
            "change_between_checkpoints", "compared_values", "curves", "curves_update", "provenance", "quantities",
            "recorded_value", "value_over_training"]
