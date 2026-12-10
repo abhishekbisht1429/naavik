@@ -125,6 +125,51 @@ def test_an_analysis_draft_has_a_recipe_per_set_of_picked_iterations(tmp_path):
             analysis_draft(root / "configs/model/base.yaml", mission_id, picks)
 
 
+def test_how_a_job_is_launched_not_fitting_its_session_is_a_launch_setting(tmp_path, here):
+    root = repo(tmp_path, session(tmp_path / "progress"), [1])
+    mission = in_current_names(committed(root))
+    (job,) = mission["jobs"].values()
+    # A session on a GPU, in a job that asks for none.
+    job["recipes"][0]["vary"].append({"path": "session_config.device", "values": ["cuda"]})
+    result = preview(root, here, mission)
+    unfit = [problem for problem in result.problems if "requests no GPUs" in problem.message]
+    assert unfit and all(problem.kind is ProblemKind.LAUNCH_SETTING for problem in unfit)
+
+
+def test_an_analysis_draft_asks_for_the_gpus_its_session_needs(tmp_path):
+    from tests.launcher.test_from_mission import SOURCE
+    from tests.launcher.test_launch_session import project
+    from naavik.launcher.actions.missions import analysis_after_draft, analysis_by_rule_draft, analysis_draft
+
+    root = project(tmp_path)
+    file = root / "configs/model/base.yaml"
+    drafts = lambda: [analysis_draft(file, SOURCE, {"cpu/seeds/000": [2]}),
+                      analysis_by_rule_draft(file, SOURCE, {"multiple_of": 2}),
+                      analysis_after_draft(file, SOURCE)]
+    # On the CPU: the project's defaults, no GPU.
+    assert all("gpus" not in next(iter(draft["jobs"].values()))["per_experiment"] for draft in drafts())
+    text = yaml.safe_load(file.read_text())
+    text["sessions"][0].setdefault("session_config", {})["device"] = "cuda"
+    file.write_text(yaml.safe_dump(text))
+    assert [next(iter(draft["jobs"].values()))["per_experiment"]["gpus"] for draft in drafts()] == [1, 1, 1]
+
+
+def test_an_analysis_draft_names_a_recipe_of_many_iterations_by_their_count_and_range(tmp_path):
+    from tests.launcher.test_from_mission import SOURCE
+    from tests.launcher.test_launch_session import project
+    from naavik.launcher.actions.missions import analysis_draft
+
+    root = project(tmp_path)
+    many = list(range(2000, 40000, 2000))                # 19 iterations
+    other = [2000, 3000, *range(6000, 38000, 2000), 38000]   # 19 too, from and to the same
+    draft = analysis_draft(root / "configs/model/base.yaml", SOURCE,
+                           {"cpu/seeds/000": many, "cpu/seeds/001": other, "cpu/seeds/002": [2000, 4000, 6000]})
+    (job,) = draft["jobs"].values()
+    assert [recipe["name"] for recipe in job["recipes"]] == [
+        "at-19-from-2000-to-38000", "at-19-from-2000-to-38000-2", "at-2000-4000-6000"]
+    assert job["recipes"][1]["from_mission"]["checkpoint"] == sorted(set(other))
+
+
 def test_an_analysis_draft_by_rule_keeps_the_rule_in_one_recipe(tmp_path):
     from tests.launcher.test_from_mission import SOURCE
     from tests.launcher.test_launch_session import project

@@ -18,9 +18,9 @@ import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { Launches } from "../launches/Launches";
 import { useGeneratedMissionFiles, useLaunchedFiles } from "../missions/launchedFiles";
 import { MissionCard } from "../missions/MissionCard";
-import { nameOf } from "../sessions/sessions";
+import { nameOf, typeLabel } from "../sessions/sessions";
 import { SessionList } from "../sessions/SessionList";
-import { type Campaign, usedBy } from "./campaigns";
+import { type Campaign, MISSIONS_NOT_KNOWN, MIXED_MISSIONS, missionTabOf, missionTabs, usedBy } from "./campaigns";
 import { SharedComponents } from "./CampaignsPage";
 import { SideTabList } from "../../ui/SideTabList";
 
@@ -62,14 +62,33 @@ function missionFilesOf(campaign: Campaign, generated: Set<string>): string[] {
   return [...campaign.missions, ...campaign.sessions.filter((path) => generated.has(path))];
 }
 
+/** A mission tab's name: its session type's, or Mixed, or Not known. */
+function missionTabLabel(tab: string): string {
+  return tab === MIXED_MISSIONS ? "Mixed" : tab === MISSIONS_NOT_KNOWN ? "Not known" : typeLabel(tab);
+}
+
+/** What a mission tab holds, said when it holds none. */
+function noMissionsIn(tab: string, campaign: Campaign): string {
+  return tab === MIXED_MISSIONS || tab === MISSIONS_NOT_KNOWN ? "none here now"
+    : `No ${tab} missions in ${campaign.name} yet`;
+}
+
+/** The campaign's mission files in vertical tabs by the session type they run (`missionTabOf`). */
 function Missions({ campaign, generated }: { campaign: Campaign; generated: Set<string> }) {
   const launched = useLaunchedFiles();
   const graph = useDomain("/api/v1/config-graph", {});
+  const types = useDomain("/api/v1/session-types", {}, { staleTime: Infinity });
   const [creating, setCreating] = useState(false);
+  const [open, setOpen] = useState("training");
   const times = useFileTimes();
   const pins = usePinnedFiles();
+  const graphFiles = graph.data?.files ?? [];
   const files = missionFilesOf(campaign, generated);
-  const { shown, pinned, older, showOlder } = useRecent(files, times, pins.isPinned);
+  const tabOf = new Map(files.map((path) => [path, missionTabOf(path, graphFiles, generated.has(path))]));
+  const tabs = missionTabs(types.data ?? ["training"], [...tabOf.values()]);
+  // A tab that emptied (its last mission moved on) gives way to the first.
+  const current = tabs.some((tab) => tab.value === open) ? open : tabs[0]!.value;
+  const { shown, pinned, older, showOlder } = useRecent(files.filter((path) => tabOf.get(path) === current), times, pins.isPinned);
   return (
     <Stack gap="sm">
       <Group>
@@ -82,22 +101,26 @@ function Missions({ campaign, generated }: { campaign: Campaign; generated: Set<
           </Text>
         )}
       </Group>
-      <Stack gap="xs" aria-label="Mission files">
-        {files.length === 0 && (
-          <Text size="sm" c="dimmed">
-            no mission files yet
-          </Text>
-        )}
-        <PinnedFirst items={shown} pinned={pinned}>{(path) => (
-          <MissionCard key={path} path={path} generated={generated.has(path)} pin={<PinFile path={path} pins={pins} />}
-            runs={[...new Set((graph.data?.references ?? []).filter((item) => item.source === path && item.relation === "runs")
-              .map((item) => item.target))].sort()}
-            modified={graph.data?.files.find((file) => file.path === path)?.modified}
-            launched={launched.byPath.get(path)} />
-        )}</PinnedFirst>
-        {pins.error && <Text size="xs" c="red">This browser could not save the pinned files.</Text>}
-        <LoadOlder older={older} onClick={showOlder} />
-      </Stack>
+      <Tabs orientation="vertical" variant="pills" value={current} onChange={(value) => value && setOpen(value)}>
+        <SideTabList label="Missions by session type"
+          tabs={tabs.map((tab) => ({ value: tab.value, label: missionTabLabel(tab.value), count: tab.count }))} />
+        <Stack gap="xs" pl="md" style={{ flex: 1, minWidth: 0 }} aria-label="Mission files">
+          {shown.length === 0 && older === 0 && (
+            <Text size="sm" c="dimmed">
+              {files.length === 0 ? "no mission files yet" : noMissionsIn(current, campaign)}
+            </Text>
+          )}
+          <PinnedFirst items={shown} pinned={pinned}>{(path) => (
+            <MissionCard key={path} path={path} generated={generated.has(path)} pin={<PinFile path={path} pins={pins} />}
+              runs={[...new Set((graph.data?.references ?? []).filter((item) => item.source === path && item.relation === "runs")
+                .map((item) => item.target))].sort()}
+              modified={graphFiles.find((file) => file.path === path)?.modified}
+              launched={launched.byPath.get(path)} />
+          )}</PinnedFirst>
+          {pins.error && <Text size="xs" c="red">This browser could not save the pinned files.</Text>}
+          <LoadOlder older={older} onClick={showOlder} />
+        </Stack>
+      </Tabs>
       <Modal opened={creating} onClose={() => setCreating(false)} title="New mission" overlayProps={{ blur: 2 }}>
         <NewMission campaign={campaign} onClose={() => setCreating(false)} />
       </Modal>

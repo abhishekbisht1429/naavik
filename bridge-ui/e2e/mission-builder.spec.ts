@@ -48,7 +48,7 @@ test("a mission file is built from a session file, previewed and saved", async (
   await page.getByRole("button", { name: "Advanced" }).click();
   await page.getByRole("group", { name: "Code to run" }).getByLabel("Code", { exact: true }).click();
   await page.getByRole("option", { name: "the commit" }).click();
-  await page.getByRole("button", { name: "Save mission" }).click();
+  await page.getByRole("button", { name: "Create mission" }).click();
   const where = page.getByLabel("Where it is launched");
   await expect(where.getByRole("link", { name: "its mission page" })).toHaveAttribute("href", "/missions/missions/base.yaml");
   await expect(page.getByRole("button", { name: "Launch", exact: true })).toHaveCount(0);

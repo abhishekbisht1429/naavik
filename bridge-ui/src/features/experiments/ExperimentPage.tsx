@@ -217,9 +217,9 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
                   />
                   {data.checkpoints.length > 0 && (
                     <Group>
-                      <ButtonLink to="/launches/$launch" params={{ launch: mission }} search={{ analyseExperiment: experiment }} size="xs"
-                        title="Pick checkpoints in the launch's checkpoint grid">
-                        Analyze
+                      <ButtonLink to="/launches/$launch/analysis" params={{ launch: mission }} search={{ experiment }} size="xs"
+                        title="Pick checkpoints on the launch's analysis page, its newest picked">
+                        Analyse
                       </ButtonLink>
                     </Group>
                   )}

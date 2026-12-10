@@ -12,14 +12,14 @@ import { useMemo, useState } from "react";
 import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain, useDomainChange, useDomainPost, usePaged } from "../../api/hooks";
 import type { Model } from "../../api/models";
-import { DataTable, columnsOf } from "../../ui/DataTable";
+import { DataTable, LONG_LIST_HEIGHT, columnsOf } from "../../ui/DataTable";
 import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink, ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { LoadOlder, PinnedFirst, useRecent } from "../../ui/recent";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
-import { newMissionPath } from "../campaigns/campaigns";
+import { newAnalysisMissionPath, newMissionPath } from "../campaigns/campaigns";
 import { useFileTimes } from "../configs/fileTimes";
 import { plural } from "./describe";
 import { HostChoice, useLaunchChoices } from "./LaunchChoices";
@@ -436,7 +436,7 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
       <Problems problems={YAML_PROBLEM_KEYS.flatMap((key) => problemsAt(problems, [key], true))} />
       <Group justify="flex-end" aria-label="Mission form actions">
         <Button leftSection={<ActionGlyph action="save" />} onClick={onSave} loading={save.isPending} disabled={!unsaved}>
-          {saved && saved.path !== path ? "Save mission as" : "Save mission"}
+          {!saved ? "Create mission" : saved.path !== path ? "Save mission as" : "Save mission"}
         </Button>
       </Group>
       {saved && <SavedMissionYaml path={saved.path} sha256={saved.sha256} />}
@@ -481,7 +481,7 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
           </Title>
           {preview.error && <ErrorPanel error={preview.error} title="Preview failed" />}
           <Problems problems={unplaced} />
-          <DataTable rows={preview.data?.experiments ?? []} columns={experimentColumns()} rowKey={(row) => row.name} label="Experiments" empty="No experiments to preview" />
+          <DataTable rows={preview.data?.experiments ?? []} columns={experimentColumns()} rowKey={(row) => row.name} label="Experiments" empty="No experiments to preview" maxHeight={LONG_LIST_HEIGHT} />
         </Stack>
       </Paper>
     </Stack>
@@ -505,16 +505,20 @@ export function NewMissionFilePage({ from, analyse, picks, rule, experiments, af
 
 /** The builder on a new mission file drafted from the session file `from`,
  * saved by default in the missions folder of that session's campaign (a
- * campaign's session runs only from its own campaign's mission files). */
-function NewFileBuilder({ initial, from, suggestedHost = null }: {
-  initial: Mission; from: string; suggestedHost?: string | null;
+ * campaign's session runs only from its own campaign's mission files); an
+ * analysis of the launch `analysed`, in its `launch-analysis/` folder, a file
+ * of its own named by when it was opened. */
+function NewFileBuilder({ initial, from, suggestedHost = null, analysed = null }: {
+  initial: Mission; from: string; suggestedHost?: string | null; analysed?: string | null;
 }) {
   const campaigns = useDomain("/api/v1/campaigns", {}, { refetchOnWindowFocus: false });
+  const [openedAt] = useState(() => new Date());
+  const name = String(initial.name ?? "mission");
   return (
     <Loading query={campaigns}>
       {(known) => (
         <Builder initial={initial} path={null} sha256={null} suggestedHost={suggestedHost}
-          newPath={newMissionPath(known, from, String(initial.name ?? "mission"))} />
+          newPath={analysed === null ? newMissionPath(known, from, name) : newAnalysisMissionPath(known, from, name, analysed, openedAt)} />
       )}
     </Loading>
   );
@@ -539,7 +543,7 @@ export function sourceCheckpointText(source: Record<string, unknown>): string {
 function NewAnalysisAfterPage({ from, mission, host }: { from: string; mission: string; host: string | null }) {
   const draft = useDomainPost("/api/v1/mission-draft/analysis-after", { session_file: from, mission });
   return (
-    <Loading query={draft}>{(data) => <NewFileBuilder initial={data} from={from} suggestedHost={host} />}</Loading>
+    <Loading query={draft}>{(data) => <NewFileBuilder initial={data} from={from} suggestedHost={host} analysed={mission} />}</Loading>
   );
 }
 
@@ -558,7 +562,7 @@ function NewAnalysisByRulePage({ from, mission, rule, experiments, host }: {
     );
   }
   return (
-    <Loading query={draft}>{(data) => <NewFileBuilder initial={data} from={from} suggestedHost={host} />}</Loading>
+    <Loading query={draft}>{(data) => <NewFileBuilder initial={data} from={from} suggestedHost={host} analysed={mission} />}</Loading>
   );
 }
 
@@ -572,7 +576,7 @@ function NewAnalysisPage({ from, mission, picks, host }: { from: string; mission
     );
   }
   return (
-    <Loading query={draft}>{(data) => <NewFileBuilder initial={data} from={from} suggestedHost={host} />}</Loading>
+    <Loading query={draft}>{(data) => <NewFileBuilder initial={data} from={from} suggestedHost={host} analysed={mission} />}</Loading>
   );
 }
 

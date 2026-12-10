@@ -8,7 +8,7 @@ import { bridgeClient } from "../../api/client";
 import { BridgeProvider } from "../../api/hooks";
 import { fakeBridge, json, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
-import { type Campaign, campaignOf, type ConfigFile, lengthLabel, newMissionPath, usedBy } from "./campaigns";
+import { type Campaign, campaignOf, type ConfigFile, lengthLabel, MISSIONS_NOT_KNOWN, MIXED_MISSIONS, missionTabOf, missionTabs, newAnalysisMissionPath, newMissionPath, usedBy } from "./campaigns";
 
 const META = { naavik_version: "0.9", api_version: 1, repository: "/work/repo" };
 
@@ -17,11 +17,25 @@ function campaign(name: string, extra: Partial<Campaign> = {}): Campaign {
 }
 
 function file(path: string, kind: string): ConfigFile {
-  return { path, kind, problem: null, session_type: kind === "session" ? "training" : null, modified: null };
+  return { path, kind, problem: null, session_type: kind === "session" ? "training" : null, modified: null,
+    runs_session_types: kind === "mission" ? ["training"] : null };
 }
 
 describe("campaigns as the control room shows them", () => {
   const campaigns = [campaign("vit"), campaign("vit-large")];
+
+  it("put a mission in the tab of the session type it runs, by what it runs, not where it is", () => {
+    const files = [{ ...file("campaigns/vit/missions/launch-analysis/a.yaml", "mission"), runs_session_types: ["training"] },
+      { ...file("m/both.yaml", "mission"), runs_session_types: ["analysis", "training"] }, file("s/probe.yaml", "session")];
+    expect(missionTabOf("campaigns/vit/missions/launch-analysis/a.yaml", files, false)).toBe("training");
+    expect(missionTabOf("m/both.yaml", files, false)).toBe(MIXED_MISSIONS);
+    expect(missionTabOf("s/probe.yaml", files, true)).toBe("training");          // a session launched alone: its own
+    expect(missionTabOf("not/in/the/graph.yaml", files, false)).toBe(MISSIONS_NOT_KNOWN);
+    // Training first, then the other types, one no longer listed, then Mixed and Not known when any.
+    expect(missionTabs(["analysis", "training"], ["probing", "training", MIXED_MISSIONS])).toEqual([
+      { value: "training", count: 1 }, { value: "analysis", count: 0 }, { value: "probing", count: 1 },
+      { value: MIXED_MISSIONS, count: 1 }]);
+  });
 
   it("place a file in the campaign whose folder holds it", () => {
     expect(campaignOf(campaigns, "campaigns/vit-large/sessions/a.yaml")?.name).toBe("vit-large");
@@ -32,6 +46,18 @@ describe("campaigns as the control room shows them", () => {
   it("put a new mission in its session's campaign", () => {
     expect(newMissionPath(campaigns, "campaigns/vit/sessions/a.yaml", "sweep")).toBe("campaigns/vit/missions/sweep.yaml");
     expect(newMissionPath(campaigns, "configs/a.yaml", "sweep")).toBe("missions/sweep.yaml");
+  });
+
+  it("put a new analysis of a launch in a file of its own, in its session's campaign's launch-analysis folder", () => {
+    const at = new Date("2026-12-10T14:30:05.123Z");
+    expect(newAnalysisMissionPath(campaigns, "campaigns/vit/sessions/probe.yaml", "probe", "train-20261129T090000Z-0123456789ab", at))
+      .toBe("campaigns/vit/missions/launch-analysis/probe-train-20261210T143005Z.yaml");
+    // A session in no campaign: the repository's missions folder; an older launch ID is its own name.
+    expect(newAnalysisMissionPath(campaigns, "configs/probe.yaml", "probe", "old-launch", at))
+      .toBe("missions/launch-analysis/probe-old-launch-20261210T143005Z.yaml");
+    // Opened a second later, another file: never in an earlier one's way.
+    expect(newAnalysisMissionPath(campaigns, "configs/probe.yaml", "probe", "old-launch", new Date("2026-12-10T14:30:06Z")))
+      .not.toBe(newAnalysisMissionPath(campaigns, "configs/probe.yaml", "probe", "old-launch", at));
   });
 
   it("say what uses a shared component: the sessions including it and the missions running those", () => {
@@ -223,6 +249,34 @@ test("a campaign's missions are its mission files and those generated from its s
   expect(within(missions.getByLabelText("Mission campaigns/vit/missions/sweep.yaml")).queryByText("generated")).toBeNull();
   expect(missions.queryByLabelText("Mission configs/old.yaml")).toBeNull();
   expect(screen.getByRole("tab", { name: /^Missions/ }).textContent).toContain("2");
+});
+
+test("a campaign's missions are in tabs by the session types they run, Mixed and Not known only when any", async () => {
+  const answer = repository();
+  const mission = (path: string, runs: string[] | null): ConfigFile => ({ ...file(path, "mission"), runs_session_types: runs });
+  const paths = ["sweep", "probe", "both", "broken"].map((name) => `campaigns/vit/missions/${name}.yaml`);
+  renderAt("/campaigns/vit", (url, sent) => {
+    if (url.pathname === "/api/v1/campaigns/vit") return json({ ...VIT, missions: paths });
+    if (url.pathname === "/api/v1/session-types") return json(["analysis", "training"]);
+    if (url.pathname === "/api/v1/config-graph") {
+      return json({ ...GRAPH, files: [...GRAPH.files.filter((item) => item.kind !== "mission"),
+        mission(paths[0]!, ["training"]), mission(paths[1]!, ["analysis"]), mission(paths[2]!, ["analysis", "training"]),
+        mission(paths[3]!, null)] });
+    }
+    return answer(url, sent);
+  });
+  const tabs = within(await screen.findByRole("tablist", { name: "Missions by session type" }));
+  await waitFor(() => expect(tabs.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Training1", "Analysis1", "Mixed1", "Not known1"]));
+  const missions = within(screen.getByLabelText("Mission files"));
+  expect(missions.getByLabelText(`Mission ${paths[0]}`)).toBeTruthy();
+  expect(missions.queryByLabelText(`Mission ${paths[1]}`)).toBeNull();
+  fireEvent.click(tabs.getByRole("tab", { name: /^Analysis/ }));
+  expect(await missions.findByLabelText(`Mission ${paths[1]}`)).toBeTruthy();
+  expect(missions.queryByLabelText(`Mission ${paths[0]}`)).toBeNull();
+  fireEvent.click(tabs.getByRole("tab", { name: /^Mixed/ }));
+  expect(await missions.findByLabelText(`Mission ${paths[2]}`)).toBeTruthy();
+  fireEvent.click(tabs.getByRole("tab", { name: /^Not known/ }));
+  expect(await missions.findByLabelText(`Mission ${paths[3]}`)).toBeTruthy();
 });
 
 test("a campaign page opens the tab its address names, and keeps the tab it shows in its address", async () => {

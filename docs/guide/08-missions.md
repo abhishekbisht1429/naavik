@@ -330,10 +330,11 @@ Then, as forms:
   (an earlier name, say) is shown with that section as YAML.
 
 As typing settles, its **Preview** shows the experiments the mission would
-make (**Experiments preview**) on the **Preview host** and every problem, each on the row it is about (an
+make (**Experiments preview**, scrolling inside when it is long) on the **Preview host** and every problem, each on the row it is about (an
 address the session refuses, for one). It checks the file with your files as
 they are: that it is not committed yet matters only to launching it, which
-its mission page does. **Save** writes the mission file (**Save as** under
+its mission page does. **Create mission** writes a new mission file; for
+one already written it is **Save mission** (**Save mission as** under
 another path); an existing one keeps its comments and the text of what you
 did not change, and is written over only when it is as you opened it.
 **Back to its mission page** (**Back to missions** for a file not saved yet)
@@ -389,23 +390,43 @@ generated, then the session file it was generated from as it was then (a
 launch from before naavik kept the generated text shows only the latter).
 
 **Analysing a launch's checkpoints from the control room.** On a
-launch's page, **List checkpoints** reads them as `naavik checkpoints`
-does (where the launch ran, read-only, or from its fetched copy here), as
-a grid: a row per iteration any experiment saved a checkpoint at, a column
-per experiment with what it varied (hover a checkpoint for its path and when
-it was written). When the launch varies several settings, **Group columns
-by** puts the experiments sharing one setting's value side by side under
-it. Tick the checkpoints to analyse, one by one, or a whole row (every
-experiment at that iteration), column (every checkpoint of that experiment)
-or group at once; **Pick the latest of each** ticks each experiment's
-newest. **Pick by rule** takes a rule instead (an iteration a multiple of
-n, from and to an iteration, only each experiment's newest few; of every
-experiment or the ones named), says how many checkpoints it matches, and
-**Pick matching** ticks them (to adjust by hand). Choose the analysis session file (only the repository's analysis
-session files are offered; one that does not load is shown with why), and
-**Analyse picked** opens the builder on a new mission file analysing
-exactly those: a recipe per set of iterations, each with its
-[`from_mission`](#analysing-another-missions-checkpoints-from_mission)
+launch's page, **Analyse this launch** (after its experiments; the
+Checkpoints section's **Analyse these checkpoints** too) opens its analysis
+page. At its top, the launch in short: its state, how many experiments, the
+mission file it ran, where and when. Then its checkpoints, read as
+`naavik checkpoints` reads them (where the launch ran, read-only, or from
+its fetched copy here), as a grid: a row per iteration any experiment saved
+a checkpoint at, a column per experiment with what it varied (hover a
+checkpoint for its path and when it was written). When the launch varies
+several settings, **Group columns by** puts the experiments sharing one
+setting's value side by side under it. Tick the checkpoints to analyse, one
+by one, or a whole row (every experiment at that iteration), column (every
+checkpoint of that experiment) or group at once; **Pick the latest of each**
+ticks each experiment's newest. **Pick by rule** takes a rule instead (an
+iteration a multiple of n, from and to an iteration, only each experiment's
+newest few; of every experiment or the ones named), says how many
+checkpoints it matches, and **Pick matching** ticks them (to adjust by
+hand). A cell also says how many analyses have analysed that checkpoint.
+
+Below the grid, **Analyses**: a card for each analysis session file of the
+repository, those analysed with first (then those of the launch's
+campaign). A card says how many checkpoints it analysed, in how many
+launches, and how many of the picked ones; the opened card's checkpoints
+are lit on the grid. The opened card (the first, or the one whose **Check**
+you click) is checked against the picked checkpoints -- or, none picked,
+the rule's -- as a launch would be: its draft previewed on the host the
+training ran on, saying how many experiments it would launch, or each
+problem (a checkpoint missing, a session check failing, the host unable to
+read the training's checkpoints), a problem of many experiments said once
+with how many, at most five listed. Only what this page decides is
+checked: how it is launched -- its job's GPUs, CPUs and walltime, how many
+experiments a job holds, uncommitted files -- is the builder's, so it is
+left out here. A card's **Analyse picked** opens the builder on a new
+mission file analysing exactly those, its job asking for the GPUs the
+session needs (none for one on the CPU): a recipe per set of iterations
+(more than three named by how many and their range,
+`at-19-from-2000-to-38000`), each
+with its [`from_mission`](#analysing-another-missions-checkpoints-from_mission)
 (`checkpoint: [iterations]`). With the rule open, **Analyse matching**
 opens it on a new mission file that keeps the rule instead (one recipe,
 `checkpoint: {multiple_of: ...}`, see
@@ -414,25 +435,43 @@ file again later analyses the checkpoints that match then. The builder shows eac
 and, for each experiment it would launch, the checkpoint it analyses. It
 is previewed for the host the training launch ran on (where
 its checkpoints are; it says so when your hosts file no longer lists that
-host), and you can pick another; then save, commit and launch it as any
-mission file. The new file is saved by default in the missions folder of
-the analysis session file's campaign (`campaigns/<name>/missions/`), since
-a campaign's session runs only from its own campaign's mission files; a
-session file outside every campaign gives `missions/`.
+host), and you can pick another; then create, commit and launch it as any
+mission file. Each analysis is a new file of its own, saved by default in
+the `launch-analysis/` folder of the missions folder of the analysis
+session file's campaign (`campaigns/<name>/missions/launch-analysis/`),
+since a campaign's session runs only from its own campaign's mission files;
+a session file outside every campaign gives `missions/launch-analysis/`.
+It is named by the session file, the analysed launch's mission name and
+the UTC time the builder opened (`probe-train-20261210T143005Z.yaml`), so
+another analysis never needs a new name; its mission `name` stays the
+session file's, so its launch IDs carry one time only. An analysis whose
+session file the repository no longer has (as an analysis session file)
+keeps its card, to see its results, but cannot start another. The page
+names the analyses not ended yet.
 
-An experiment's page links here: **Analyze**, under **Checkpoints and
-attempts**, opens its launch's Checkpoints listed, with that experiment's
-newest complete checkpoint picked.
+An experiment's page links here: **Analyse**, under **Checkpoints and
+attempts**, opens its launch's analysis page with that experiment's newest
+complete checkpoint picked.
 
-The grid also shows what the launches analysing this one found: the
-results of every launch found by `naavik launches --analysing` (read as the
-Comparisons page reads them; one that ran elsewhere and is not fetched here
-is offered to fetch). Pick the **Analysis** (its session file; when it
-varied settings of its own, which of them), the **Metric** and the value
-shown (last, best), and whether the highest or the lowest is best (marked
-★). Each result links to its analysis experiment; a checkpoint analysed by
-several launches shows the newest one's result and how many there are. A
-checkpoint whose result is shown can still be picked to analyse again.
+**View results** on a card opens what that analysis found: the results of
+every launch that analysed with its session file (found as
+`naavik launches --analysing` finds them, read as the Comparisons page
+reads them; one that ran elsewhere and is not fetched here is offered to
+fetch). Each experiment records the session file it ran; for one launched
+before (2026-12-10) its launch's mission file says it, and when that
+cannot be read either, its launch is an analysis of its own ("session file
+not recorded"). **Launches shown** lists those launches: all of them by
+default, a checkpoint analysed by several showing the newest one's
+result; tick some to see only theirs (to compare a fresh analysis with an
+earlier one; the address keeps the choice, **Show all** goes back). The
+grid shows a value per checkpoint: pick the **Metric** and the value shown
+(last, best), and whether the highest or the lowest is best (marked ★);
+when its launches ran it with different settings of its own, **Analysis
+settings** picks the combination shown. Each result links to its analysis
+experiment. Below, each metric against the iteration of the checkpoint
+analysed (the Comparisons page's
+[Across checkpoints](12-comparing-sessions.md)), and **Open these sessions
+in Comparisons** for everything else Comparisons shows of them.
 
 To compare what two analyses recorded with
 [`data_recorder`](07-analysis-sessions.md#recording-results) -- say an
@@ -520,7 +559,7 @@ ok: 6 experiment(s) in 1 job(s); commit ...
 - **A training launch's analyses are found by it.** The receipt of an
   analysis launch names the launches it analyses (`source_missions`), so
   `naavik launches --analysing <id>` lists the launches analysing `<id>`'s
-  checkpoints, as the control room's checkpoint grid does. An analysis
+  checkpoints, as the control room's analysis page does. An analysis
   launch whose receipt was written before receipts recorded this is not
   found; compare it by its id instead.
 - **A launch's receipt records its experiments' sessions.** Each
@@ -927,11 +966,11 @@ which iterations the experiment has. `checkpoint: all` is refused: how many
 experiments it would make is not known before the training has run. The
 training must be on the same host (as `after` requires), and the launch's
 naavik must be one that chooses checkpoints at start (its setup says so
-otherwise). In the control room, a training launch's checkpoint grid has
-**Analyse when it ends** (beside **Analyse picked**): it opens the builder
-with such an analysis, and the builder's **Run after it** on a recipe's
-`from_mission` turns the waiting on or off. The grid names the analyses not
-ended yet; their results are placed when they end.
+otherwise). In the control room, a running training launch's analysis
+page has **Analyse when it ends** on each card (beside **Analyse picked**):
+it opens the builder with such an analysis, and the builder's **Run after
+it** on a recipe's `from_mission` turns the waiting on or off. The page
+names the analyses not ended yet; their results are shown when they end.
 
 In the control room, the sweep builder's **After** picks the launches a
 mission file runs after, and a mission's page says what it runs after and

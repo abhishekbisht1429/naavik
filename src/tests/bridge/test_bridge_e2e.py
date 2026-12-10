@@ -160,7 +160,9 @@ def test_a_trained_missions_checkpoint_is_picked_and_analysed_in_a_browser(tmp_p
     wait_for(lambda: all(record(train_dir, name) for name in names), "the training records")
 
     run_flows(root, "analysis-builder.spec.ts", MISSION=receipt["batch_id"], SESSION_FILE="configs/analysis.yaml")
-    (saved,) = (root / "missions").glob("*.yaml")
+    # A new analysis is a file of its own in launch-analysis/, named by the session, the launch, when made.
+    (saved,) = (root / "missions" / "launch-analysis").glob("*.yaml")
+    assert saved.name.startswith(f"analysis-{receipt['batch_id'].rsplit('-', 2)[0]}-")
     assert yaml.safe_load(saved.read_text())["jobs"]
     subprocess.run(["git", "add", "-A"], cwd=root, check=True)
     subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "the analysis"],

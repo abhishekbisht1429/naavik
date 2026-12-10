@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import type { Model } from "../../api/models";
 import type { Summary } from "../comparisons/tables";
-import { analysisFiles, NO_FILE, placeResults, resultCells, settingChoices } from "./analysisResults";
+import { analysisFiles, notRecorded, placeResults, resultCells, settingChoices } from "./analysisResults";
 
 const TRAIN = "train-1";
 
@@ -30,7 +30,7 @@ function summary(sessions: Summary["sessions"], columns: string[] = []): Summary
     metrics: [{ tag: "acc", direction: null }], last_n: null, fields: ["last", "best"],
     columns: columns.map((name) => ({ name, source: "config", seed: false })), sessions, groups: null, seed_keys: [], shared: {},
     unknown_config_sessions: [], ignored_keys: [], sort: null, problems: [], tensorboard_command: null,
-    sources: ["eval-old", "eval-new", "other"].map((mission) => ({ mission, path: `/fetched/${mission}`, fetched: true, host: null, fetched_at: null })),
+    sources: ["eval-old", "eval-older", "eval-oldest", "eval-new", "other"].map((mission) => ({ mission, path: `/fetched/${mission}`, fetched: true, host: null, fetched_at: null })),
   };
 }
 
@@ -64,9 +64,25 @@ test("an analysis is its session file, and its own differing settings are its ch
     session("b", "eval-old", "e/1", at("lr1", 100), { hyperparameters: { "data.split": "test", "source iteration": 100 } }),
     session("c", "eval-old", "e/2", at("lr1", 200), { file: null, hyperparameters: { "data.split": "test", "source iteration": 200 } }),
   ], ["data.split", "source iteration"]), TRAIN);
-  expect(analysisFiles(results)).toEqual([NO_FILE, "configs/probe.yaml"]);
+  expect(analysisFiles(results)).toEqual(["configs/probe.yaml", notRecorded("eval-old")]);
   expect(settingChoices(results, "configs/probe.yaml")).toEqual(["data.split=test", "data.split=val"]);
-  expect(settingChoices(results, NO_FILE)).toEqual([""]);                     // its one session differs in nothing
+  expect(settingChoices(results, notRecorded("eval-old"))).toEqual([""]);                     // its one session differs in nothing
+});
+
+test("a session that names no session file takes the one its launch ran; unknown, its launch's own entry", () => {
+  const { results } = placeResults(summary([
+    session("a", "eval-old", "e/0", at("lr1", 100), { file: null }),
+    session("b", "eval-older", "e/0", at("lr1", 200), { file: null }),
+    session("c", "eval-oldest", "e/0", at("lr1", 300), { file: null }),
+    session("d", "eval-new", "e/0", at("lr1", 400)),
+  ]), TRAIN, (mission) => (mission === "eval-old" ? "configs/probe.yaml" : null));
+  expect(results.map((result) => [result.mission, result.file])).toEqual([
+    ["eval-old", "configs/probe.yaml"],
+    ["eval-older", notRecorded("eval-older")],
+    ["eval-oldest", notRecorded("eval-oldest")],
+    ["eval-new", "configs/probe.yaml"],
+  ]);
+  expect(analysisFiles(results)).toEqual(["configs/probe.yaml", notRecorded("eval-older"), notRecorded("eval-oldest")]);
 });
 
 test("a checkpoint analysed again shows the newest mission's value and how many there are; the best is marked when asked", () => {

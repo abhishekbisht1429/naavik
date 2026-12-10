@@ -13,7 +13,7 @@ import { type ConfigFile, countsByType, folderOf, nameOf, sessionFolders, typeLa
 const META = { naavik_version: "0.9", api_version: 1, repository: "/work/repo" };
 
 function file(path: string, extra: Partial<ConfigFile> = {}): ConfigFile {
-  return { path, kind: "session", problem: null, session_type: "training", modified: null, ...extra };
+  return { path, kind: "session", problem: null, session_type: "training", modified: null, runs_session_types: null, ...extra };
 }
 
 const FILES: ConfigFile[] = [

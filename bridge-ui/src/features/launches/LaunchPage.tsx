@@ -95,7 +95,7 @@ function useLaunchedFile(file: string | null) {
   return { there, generated };
 }
 
-function LaunchedFrom({ file, version }: { file: string | null; version: string | null }) {
+export function LaunchedFrom({ file, version }: { file: string | null; version: string | null }) {
   const { there, generated } = useLaunchedFile(file);
   if (file === null) return null;
   // The version of the file it ran: the ID Git gives its content, shortened as Git shortens it.
@@ -220,16 +220,12 @@ function MissionPhase({ phase, status, children }: { phase: Phase; status: Phase
   );
 }
 
-function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
-  mission: string; data: Model<"MissionStatus">; openSetup?: string; analyseExperiment?: string;
+function MissionDetail({ mission, data, openSetup }: {
+  mission: string; data: Model<"MissionStatus">; openSetup?: string;
 }) {
   const content = useRef<HTMLDivElement>(null);
   const [annotations, setAnnotations] = useState(false);
-  // The sections open: an experiment to analyse opens Checkpoints.
-  const [sections, setSections] = useState<string[]>(analyseExperiment ? ["Checkpoints"] : []);
-  useEffect(() => {
-    if (analyseExperiment) setSections((open) => (open.includes("Checkpoints") ? open : [...open, "Checkpoints"]));
-  }, [analyseExperiment]);
+  const [sections, setSections] = useState<string[]>([]);
   const phases = launchPhases(data);
   const active = launching(data.mission) || [...data.steps, ...data.experiments].some(isActive);
   const goTo = (phase: Phase) => {
@@ -240,9 +236,6 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
   useEffect(() => {
     if (openSetup) goTo("setup");
   }, [openSetup]);
-  useEffect(() => {
-    if (analyseExperiment) content.current?.querySelector('[data-mission-section="Checkpoints"]')?.scrollIntoView?.({ block: "start" });
-  }, [analyseExperiment]);
   const running = data.experiments.filter(isRunning).length;
   // Resume's own choice (interrupted, ended without a record), and cancelled: its job may still be
   // ending, after which resume reads it as interrupted. This page stops refreshing once nothing is
@@ -320,11 +313,17 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
         <LaunchRunEvents mission={mission} />
         {data.experiments.some(hasExperimentError) && <LaunchFailures mission={mission} />}
       </MissionPhase>
+      <Group gap="sm">
+        <ButtonLink to="/launches/$launch/analysis" params={{ launch: mission }} size="xs" variant="light"
+          leftSection={<ActionGlyph action="analyse" />}>
+          Analyse this launch
+        </ButtonLink>
+        <Text size="xs" c="dimmed">Pick its checkpoints, see what analysed them, and start an analysis.</Text>
+      </Group>
       <Accordion multiple variant="separated" transitionDuration={0} value={sections} onChange={setSections}>
         <MissionSection title="Usage"><LaunchUsage mission={mission} /></MissionSection>
         <MissionSection title="Checkpoints">
-          <LaunchCheckpoints mission={mission} host={data.mission.launched_with_host} shown={sections.includes("Checkpoints")}
-            analyseExperiment={analyseExperiment} />
+          <LaunchCheckpoints mission={mission} shown={sections.includes("Checkpoints")} />
         </MissionSection>
         <MissionSection title="Action history"><OperationsTable mission={mission} /></MissionSection>
         <LaunchChain mission={mission} />
@@ -356,11 +355,10 @@ function useSlow(pending: boolean, ms: number): boolean {
 
 /** A mission's page. When its host is slow to answer (a transfer keeps it
  * busy) or cannot, its launch shows as this machine knows it. */
-/** `analyseExperiment`: open its Checkpoints with that experiment's newest picked. */
-export function LaunchPage({ mission, openSetup, analyseExperiment }: { mission: string; openSetup?: string; analyseExperiment?: string }) {
+export function LaunchPage({ mission, openSetup }: { mission: string; openSetup?: string }) {
   const status = useMissionStatus(mission, true);
   const slow = useSlow(status.data === undefined && !status.error, HOST_SLOW_MS);
-  if (status.data !== undefined) return <MissionDetail mission={mission} data={status.data} openSetup={openSetup} analyseExperiment={analyseExperiment} />;
+  if (status.data !== undefined) return <MissionDetail mission={mission} data={status.data} openSetup={openSetup} />;
   if (status.error?.code === "not_found" || (!status.error && !slow)) {
     return <Loading query={status}>{() => null}</Loading>;
   }

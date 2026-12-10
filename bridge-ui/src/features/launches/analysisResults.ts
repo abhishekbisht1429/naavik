@@ -14,8 +14,12 @@ import { pickKey } from "./checkpointGrid";
 /** How the summary names a source's settings (`reporting/summary.py`). */
 const SOURCE_PREFIX = "source ";
 
-/** The analysis of a session whose record names no session file. */
-export const NO_FILE = "(no session file recorded)";
+/** The analysis of a session when neither it nor its launch says which
+ * session file it ran (launched before experiments recorded it, and its
+ * mission file cannot be read): its launch's own entry, never another's. */
+export function notRecorded(mission: string): string {
+  return `${mission}: session file not recorded`;
+}
 
 export interface AnalysisResult {
   /** The analysis mission and its experiment (the session's task). */
@@ -42,8 +46,15 @@ function missionOf(row: SessionRow, sources: Model<"MissionSourceView">[]): stri
   return sources.find((source) => dir === source.path || dir.startsWith(`${source.path}/`))?.mission ?? null;
 }
 
-/** The sessions of `summary` that analysed checkpoints of `trainingMission`. */
-export function placeResults(summary: Summary, trainingMission: string): PlacedResults {
+/** The sessions of `summary` that analysed checkpoints of `trainingMission`.
+ * A session's analysis is the session file its record names, else the one
+ * every experiment of its launch ran (`oneSessionFile`: by launch, the
+ * missions' `one_session_file`), else `notRecorded`. */
+export function placeResults(
+  summary: Summary,
+  trainingMission: string,
+  oneSessionFile: (mission: string) => string | null = () => null,
+): PlacedResults {
   const notes: string[] = [];
   const found: Omit<AnalysisResult, "settings">[] = [];
   for (const row of summary.sessions) {
@@ -56,7 +67,8 @@ export function placeResults(summary: Summary, trainingMission: string): PlacedR
     } else if (mission === null || row.record.task === null) {
       notes.push(`${row.session_id}: not known as an experiment of an analysis mission`);
     } else {
-      found.push({ mission, experiment: row.record.task, row, sourceExperiment: experiment, iteration, file: row.record.config_file ?? NO_FILE });
+      found.push({ mission, experiment: row.record.task, row, sourceExperiment: experiment, iteration,
+                   file: row.record.config_file ?? oneSessionFile(mission) ?? notRecorded(mission) });
     }
   }
   // An analysis's own settings: the non-source columns its sessions differ in.

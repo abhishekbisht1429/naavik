@@ -204,3 +204,29 @@ def test_a_mission_file_has_the_version_a_launch_of_it_now_would_record(api, bri
 
     assert unchanged == listed(api)["on-first"]["mission_file_version"]
     assert edited == git(bridge_repository, "hash-object", MISSION) != unchanged
+
+
+def test_a_launch_names_the_one_session_file_its_experiments_ran(api, bridge_repository, receipts):
+    from naavik.launcher.actions.missions import SESSION_LAUNCH_LABEL
+
+    one = commit(bridge_repository, "campaigns/vit/missions/one.yaml",
+                 "format_version: 1\nname: one\nbase: {config_file: campaigns/vit/sessions/probe.yaml}\n"
+                 "jobs: {eval: {recipes: [{name: a}, {name: b, vary: []}]}}\n")
+    own = commit(bridge_repository, "campaigns/vit/missions/own.yaml",
+                 "format_version: 1\nname: own\nbase: {config_file: campaigns/vit/sessions/probe.yaml}\n"
+                 "jobs: {eval: {recipes: [{name: a}, {name: b, config_file: campaigns/vit/sessions/other.yaml}]}}\n")
+    write_receipt(receipts, "one", bridge_repository, manifest="campaigns/vit/missions/one.yaml", sha=one)
+    write_receipt(receipts, "own", bridge_repository, manifest="campaigns/vit/missions/own.yaml", sha=own)
+    write_receipt(receipts, "session", bridge_repository,
+                  manifest=SESSION_LAUNCH_LABEL + "campaigns/vit/sessions/small.yaml", sha=one)
+    write_receipt(receipts, "gone", bridge_repository, manifest="campaigns/vit/missions/one.yaml", sha="0" * 40)
+    write_receipt(receipts, "unrecorded", bridge_repository, manifest=None, sha=one)
+
+    files = {launch: item["one_session_file"] for launch, item in listed(api).items()}
+    assert files == {
+        "one": "campaigns/vit/sessions/probe.yaml",
+        "own": None,                                        # its recipes name their own: each experiment records it
+        "session": "campaigns/vit/sessions/small.yaml",     # a session file launched by itself
+        "gone": None,                                       # its commit cannot be read
+        "unrecorded": None,                                 # its receipt names no file
+    }

@@ -220,10 +220,14 @@ session's code is known, the report is as it was. `--ignore-key code` leaves
 the code out. A config that has a `code` setting of its own is reported as a
 problem and the code is not compared.
 
-**So is the config file**, for launches whose recipes use more than one
-session config (a recipe's `config_file:`, or its `config_files:` list): a setting `config`, the file
-each experiment was made from, under the same rules (`unknown` when not
-recorded, `--ignore-key config` to leave it out).
+**So is the config file**: a setting `config`, the session file each
+experiment was made from (every launched experiment records it; before
+2026-12-10, only those of launches whose recipes used more than one, with a
+recipe's `config_file:` or `config_files:`), under the same rules (`unknown`
+when not recorded, `--ignore-key config` to leave it out), except that
+sessions that did not record theirs are not parted by it from sessions that
+agree on one: it is compared when the recorded files differ, or when every
+session recorded its own.
 
 **Notes are shown, not compared.** A session whose launch has a note
 (`naavik launch --session --note`, a mission file's `note`), or whose run record has one

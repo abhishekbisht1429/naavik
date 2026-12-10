@@ -205,6 +205,12 @@ export function launchOnly(problem: Problem): boolean {
   return problem.kind === "launch_only";
 }
 
+/** Whether a problem is how it is launched not fitting what it runs (a job's resources, how many
+ * experiments a job holds): mended in the mission file's jobs, not in what a session runs. */
+export function launchSetting(problem: Problem): boolean {
+  return problem.kind === "launch_setting";
+}
+
 /** Checkpoints picked to analyse: source experiment -> iterations. */
 export type Picks = Record<string, number[]>;
 

@@ -464,8 +464,6 @@ def compile_plan(
                 if path not in configs:
                     configs[path] = _training_config(path, repository, sha, problems,
                                                      earlier_form, where=where)
-    several_configs = any(experiment.config is not None or experiment.configs
-                          for group in manifest.groups for experiment in group.experiments)
 
     def files_of(experiment) -> tuple[str, ...]:
         """A recipe's session config files: its `config_files`, its
@@ -655,7 +653,7 @@ def compile_plan(
         tasks.append(Task(
             group.name, experiment.name, number, array_index, tuple(variant),
             config, hash_value(config),
-            config_file if several_configs else None,
+            config_file,
             source,
         ))
     problems.raise_if_any()
@@ -700,7 +698,7 @@ def compile_plan(
             where = (f"python_environment.{profile.env.backend}.build_on.compute_node" if node.kind == "setup"
                      else f"data preparation step {node.id}")
             for problem in dialect.check_resources(node.resources, where):
-                problems.add(problem)
+                problems.add(problem, kind=ProblemKind.LAUNCH_SETTING)
 
     rendered = []
     for node in nodes:
@@ -717,7 +715,7 @@ def compile_plan(
                 problems.add(
                     f"job '{node.group}': the shutdown signal lead ({lead}s "
                     "= process_timeout_on_join + stop_grace_period) is not shorter "
-                    f"than the walltime ({node.resources.walltime})"
+                    f"than the walltime ({node.resources.walltime})", kind=ProblemKind.LAUNCH_SETTING
                 )
         elif node.kind == "prepare":
             command = [
@@ -1483,12 +1481,13 @@ def _expand(manifest, session_of, dialect, problems, fill, chosen=None, files_of
         for problem in dialect.check_resources(group.resources, where):
             # The check names the job, or one of its keys beside per_experiment.
             at = Location(path=("jobs", group.name), file_in_text=False)
+            setting = ProblemKind.LAUNCH_SETTING
             if problem.startswith(f"{where}: "):
-                problems.add(f"{where}.per_experiment{problem[len(where):]}", at=at / "per_experiment")
+                problems.add(f"{where}.per_experiment{problem[len(where):]}", kind=setting, at=at / "per_experiment")
             elif problem.startswith(f"{where}.scheduler_options"):
-                problems.add(problem, at=at / "scheduler_options")
+                problems.add(problem, kind=setting, at=at / "scheduler_options")
             else:
-                problems.add(problem)
+                problems.add(problem, kind=setting)
         array_index = 0
         for recipe_index, experiment in enumerate(group.experiments):
             e_where = f"{where}.recipes[{experiment.name}]"
@@ -1553,14 +1552,15 @@ def _expand(manifest, session_of, dialect, problems, fill, chosen=None, files_of
                         written = task_session
                         task_session = fill(written, f"{group.name}/{experiment.name}/{number:03d}")
                         for problem in check_topology(task_session, group.resources, pool):
-                            problems.add(f"{group.name}/{experiment.name}/{number:03d}: {problem}")
+                            problems.add(f"{group.name}/{experiment.name}/{number:03d}: {problem.message}",
+                                         kind=problem.kind)
                         tasks.append((group, experiment, number, array_index, task_session, variant,
                                       source, path, written))
                         array_index += 1
         if array_index > dialect.max_task_set_size:
             problems.add(
                 f"job '{group.name}' has {array_index} experiments, more than the "
-                f"most one job may hold ({dialect.max_task_set_size}); split it"
+                f"most one job may hold ({dialect.max_task_set_size}); split it", kind=ProblemKind.LAUNCH_SETTING
             )
     return tasks
 

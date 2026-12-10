@@ -8944,6 +8944,20 @@
               }
             ],
             "title": "Modified"
+          },
+          "runs_session_types": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runs Session Types"
           }
         },
         "type": "object",
@@ -8952,10 +8966,11 @@
           "kind",
           "problem",
           "session_type",
-          "modified"
+          "modified",
+          "runs_session_types"
         ],
         "title": "ConfigFileView",
-        "description": "A config file of the repository (`graph.ConfigFile`): its `kind`\n(session, fragment, mission, project, requirements, other, missing), why\nit cannot be used (`problem`), a session's `session_type`, and when it\nwas last changed on disk (`modified`, ISO 8601; null: missing)."
+        "description": "A config file of the repository (`graph.ConfigFile`): its `kind`\n(session, fragment, mission, project, requirements, other, missing), why\nit cannot be used (`problem`), a session's `session_type`, a mission's\n`runs_session_types` (those of the session files it runs, sorted; null:\nnot a mission, or one running none or one that does not load), and when\nit was last changed on disk (`modified`, ISO 8601; null: missing)."
       },
       "ConfigSourceView": {
         "properties": {
@@ -12904,6 +12919,17 @@
             ],
             "title": "Mission File Version"
           },
+          "one_session_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "One Session File"
+          },
           "campaign": {
             "anyOf": [
               {
@@ -12959,6 +12985,7 @@
           "attempts",
           "launched_file",
           "mission_file_version",
+          "one_session_file",
           "campaign",
           "source_missions",
           "session_values"

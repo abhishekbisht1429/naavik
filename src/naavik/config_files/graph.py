@@ -132,14 +132,18 @@ class ConfigFile:
     """One node: `path` relative to the repository's root, its `kind`, why it
     cannot be used (`problem`; None when it can), and a session's
     `session_type` (None for the other kinds, and a session that does not
-    load), and when it was last changed on disk (`modified`: ISO 8601, UTC;
-    None for a missing file, or one not on disk)."""
+    load), a mission's `runs_session_types` (the session types of the
+    session files it runs, sorted: several for a mission mixing them; None
+    for the other kinds, and a mission running none or one that does not
+    load as a session), and when it was last changed on disk (`modified`:
+    ISO 8601, UTC; None for a missing file, or one not on disk)."""
 
     path: str
     kind: str
     problem: str | None = None
     session_type: str | None = None
     modified: str | None = None
+    runs_session_types: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -293,6 +297,7 @@ class _Reading:
                     waiting.append(reference.target)
         files = tuple(replace(self._classified(self.nodes[path]), modified=self._modified(path))
                       for path in sorted(self.nodes))
+        files = self._with_run_session_types(files)
         kinds = {item.path: item.kind for item in files}
         self._check_references(kinds)
         self._check_cycles()
@@ -399,6 +404,21 @@ class _Reading:
         if node.includes_at is not None:
             return self._session(node, unless_without_session_config=True)
         return ConfigFile(node.path, OTHER, node.unreadable)
+
+    def _with_run_session_types(self, files: tuple[ConfigFile, ...]) -> tuple[ConfigFile, ...]:
+        """`files`, each mission's `runs_session_types` filled from the session files it runs."""
+        types = {item.path: item.session_type for item in files if item.kind == SESSION}
+        runs: dict[str, set[str]] = {}
+        for reference in self.references:
+            if reference.relation == RUNS:
+                runs.setdefault(reference.source, set()).add(reference.target)
+
+        def run_types(path: str) -> tuple[str, ...] | None:
+            found = [types.get(target) for target in runs.get(path, ())]
+            return tuple(sorted(set(found))) if found and None not in found else None  # type: ignore[arg-type]
+
+        return tuple(replace(item, runs_session_types=run_types(item.path)) if item.kind == MISSION else item
+                     for item in files)
 
     def _implied(self, path: str) -> str | None:
         relations = {reference.relation for reference in self.references

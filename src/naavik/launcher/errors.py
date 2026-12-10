@@ -69,6 +69,12 @@ class ProblemKind(str, Enum):
     #: Blocks only launching what was checked (a mission file not committed,
     #: a repository with uncommitted changes); what it makes is still known.
     LAUNCH_ONLY = "launch_only"
+    #: How it is launched does not fit what it runs: a job's resources (its
+    #: GPUs against a session's device and ddp, its CPUs, its walltime, what
+    #: the scheduler allows) or how many experiments a job holds. Mended where
+    #: the launch is set (a mission file's job), not in the session; a check of
+    #: only what a session runs (an analysis of checkpoints) leaves it out.
+    LAUNCH_SETTING = "launch_setting"
     OTHER = "other"
 
 
