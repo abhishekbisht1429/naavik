@@ -13,22 +13,26 @@ import { ButtonLink } from "../../ui/links";
 import { plural } from "../missions/describe";
 import type { RanAnalysis } from "./analysisCards";
 import { StateBadge } from "../../ui/StateBadge";
-import { LaunchLink } from "./Launches";
+import { LaunchLink, statesText } from "./Launches";
 import { FileComparison } from "./MissionLaunches";
 
 type Launch = Model<"Mission">;
 
-/** `launch`: its listing; its state said when known (looked up on its host while it is not ended). */
-function RanCard({ ran, launch, training }: { ran: RanAnalysis; launch?: Launch; training: string }) {
+/** `live`: as its host says now, while it is queued or running; else `listed`, as last observed: its state
+ * said only when final (one last seen running may have ended since). */
+function RanCard({ ran, live, listed, training }: { ran: RanAnalysis; live?: Launch; listed?: Launch; training: string }) {
   const [fileOpen, setFileOpen] = useState(false);
   const analysed = ran.checkpoints.size > 0;
+  const launch = live ?? listed;
+  const state = live?.state ?? (listed?.state_is_final ? listed.state : null);
+  const experiments = live ? statesText(live.experiment_states, live.experiment_count ?? null) : "";
   return (
     <Paper component="section" withBorder p="xs" aria-label={`Analysis launch ${ran.mission}`}>
       <Stack gap={6}>
         <Group gap="xs" justify="space-between" wrap="nowrap">
           <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
             <LaunchLink mission={ran.mission} />
-            {launch?.state && <StateBadge state={launch.state} />}
+            {state && <StateBadge state={state} />}
           </Group>
           {launch?.created && <Text size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>launched {ago(launch.created)}</Text>}
         </Group>
@@ -40,8 +44,9 @@ function RanCard({ ran, launch, training }: { ran: RanAnalysis; launch?: Launch;
         </Group>
         <Text size="xs" c="dimmed">
           {analysed
-            ? `Analysed ${plural(ran.checkpoints.size, "checkpoint")} of ${plural(ran.runs.size, "run")}.`
+            ? `Analysed ${plural(ran.checkpoints.size, "checkpoint")} of ${plural(ran.runs.size, "run")}${live ? " so far" : ""}.`
             : "No results yet."}
+          {experiments && ` Its experiments: ${experiments}.`}
         </Text>
         <details onToggle={(event) => setFileOpen((event.currentTarget as HTMLDetailsElement).open)}>
           <summary><Text span size="xs">Mission YAML as it ran</Text></summary>
@@ -74,7 +79,7 @@ export function AnalysesRun({ ran, launches, pending, training }: {
     <Stack gap="xs" role="list" aria-label="Analyses run">
       {ran.map((each) => (
         <Box key={each.mission} role="listitem">
-          <RanCard ran={each} training={training} launch={live.get(each.mission) ?? listed.get(each.mission)} />
+          <RanCard ran={each} training={training} live={live.get(each.mission)} listed={listed.get(each.mission)} />
         </Box>
       ))}
       {ran.length > 0 && pending.length > 0 && (

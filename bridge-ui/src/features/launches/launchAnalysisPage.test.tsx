@@ -433,3 +433,23 @@ test("an analysis's own page offers only its own settings, not those of the file
   await waitFor(() => expect(screen.queryByRole("combobox", { name: "Analysis setting split" })).toBeNull());
   await waitFor(async () => expect(valuesShown(await numbers())).toEqual(["0.5"]));
 });
+
+test("the analysis page is as it was left when come back to: the picks, the file picked, what of the tree is open", async () => {
+  const { router } = renderAt(`/launches/${SOURCE}/analysis`, { ...ANALYSED, presented: probed() });
+  await screen.findByRole("tree");
+  fireEvent.click(box("Pick lr1/s1 at 2"));
+  await pickFile(ATTENTION);
+  const top = screen.getAllByRole("treeitem")[0]!;
+  top.focus();
+  fireEvent.keyDown(top, { key: "Enter" });                                                   // the whole tree closed
+  expect(screen.queryByRole("checkbox", { name: "Pick lr1/s1 at 2" })).toBeNull();
+  fireEvent.click(await within(await screen.findByRole("region", { name: "Analysis launch eval-1" })).findByRole("link", { name: `View results of ${PROBE}` }));
+  await screen.findByRole("heading", { name: "Analysis results · eval-1" });
+  router.history.back();
+  await screen.findByRole("tree");
+  expect(screen.getByLabelText("Picked").textContent).toBe("1 checkpoint picked");
+  expect((screen.getByRole("combobox", { name: "Analysis session file" }) as HTMLInputElement).value).toBe(ATTENTION);
+  expect(screen.queryByRole("checkbox", { name: "Pick lr1/s1 at 2" })).toBeNull();       // still collapsed
+  fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
+  expect(box("Pick lr1/s1 at 2").getAttribute("aria-checked")).toBe("true");
+});

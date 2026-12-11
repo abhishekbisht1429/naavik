@@ -11,6 +11,7 @@ import { useMemo, useState } from "react";
 
 import { useDomain, useDomainPost } from "../../api/hooks";
 import { useDebounced } from "../../ui/debounce";
+import { useKept } from "../../ui/kept";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ago } from "../../ui/format";
 import { BackLink, ButtonLink } from "../../ui/links";
@@ -174,13 +175,15 @@ function Analysing({ listed, host, campaign, experiment, active }: {
   listed: Listed; host: string | null; campaign: string | null; experiment?: string; active: boolean;
 }) {
   const mission = listed.mission;
-  const [picked, setPicked] = useState<Set<string>>(() => (experiment ? latestOf(listed, experiment) : new Set()));
-  const [ruleShown, setRuleShown] = useState(false);
-  const [rule, setRule] = useState<CheckpointRule>({});
-  const [ruleExperiments, setRuleExperiments] = useState<string[]>([]);
-  const [opened, setOpened] = useState<string | null>(null);
+  // The page's choices are kept: come back to (from an analysis's results, say), it is as it was left.
+  const kept = `analyse:${mission}:${experiment ?? ""}`;
+  const [picked, setPicked] = useKept<Set<string>>(`${kept}:picked`, () => (experiment ? latestOf(listed, experiment) : new Set()));
+  const [ruleShown, setRuleShown] = useKept(`${kept}:rule-shown`, false);
+  const [rule, setRule] = useKept<CheckpointRule>(`${kept}:rule`, {});
+  const [ruleExperiments, setRuleExperiments] = useKept<string[]>(`${kept}:rule-runs`, []);
+  const [opened, setOpened] = useKept<string | null>(`${kept}:file`, null);
   /** The branch of the tree the picking buttons act on (none: every run). */
-  const [branch, setBranch] = useState<TreeNode | null>(null);
+  const [branch, setBranch] = useKept<TreeNode | null>(`${kept}:branch`, null);
   const onBranch = (node: TreeNode | null) => {
     setBranch(node);
     setRuleExperiments(node && node.depth > 0 ? node.experiments : []);

@@ -12,6 +12,8 @@
 import { Box, Button, Group, RangeSlider, SegmentedControl, Stack, Text } from "@mantine/core";
 import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 
+import { useKept } from "../../ui/kept";
+
 import { LONG_LIST_HEIGHT } from "../../ui/DataTable";
 import { ago } from "../../ui/format";
 import { useScrolled } from "../../ui/windowed";
@@ -68,10 +70,10 @@ function fitShown(from: number, width: number): [number, number] {
 }
 
 function useAxis(listed: Listed) {
-  const [kind, setKind] = useState<AxisKind>(() => defaultAxis(listed));
+  const [kind, setKind] = useKept<AxisKind>(`tree-axis:${listed.mission}`, () => defaultAxis(listed));
   const axis = useMemo(() => checkpointAxis(listed, kind), [listed, kind]);
   /** The part of the axis shown, as fractions of it. */
-  const [shown, setShown] = useState<[number, number]>([0, 1]);
+  const [shown, setShown] = useKept<[number, number]>(`tree-zoom:${listed.mission}`, [0, 1]);
   const range: [number, number] = [axis.low + shown[0] * (axis.high - axis.low), axis.low + shown[1] * (axis.high - axis.low)];
   return { kind, setKind: (next: AxisKind) => { setKind(next); setShown([0, 1]); }, axis, shown, setShown, range };
 }
@@ -90,7 +92,8 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
   const root = useMemo(() => experimentTree(listed), [listed]);
   const names = useMemo(() => levelNames(listed), [listed]);
   const parentOf = useMemo(() => parents(root), [root]);
-  const [expanded, setExpanded] = useState<Set<string>>(() => firstExpanded(root));
+  // What is open, zoomed and the axis are kept: the tree is as it was left, on this page or the launch's.
+  const [expanded, setExpanded] = useKept<Set<string>>(`tree-open:${listed.mission}`, () => firstExpanded(root));
   const layout = useMemo(() => treeLayout(root, expanded), [root, expanded]);
   const { kind, setKind, axis, shown, setShown, range } = useAxis(listed);
   const byExperiment = useMemo(() => new Map(listed.experiments.map((item) => [item.experiment, item])), [listed]);

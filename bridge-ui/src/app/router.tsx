@@ -29,12 +29,13 @@ import { MissionRunDiffPage, RunDiffPage } from "../features/runs/RunDiffPage";
 import { MissionRunPage, RunPage } from "../features/runs/RunPage";
 import { HostSettingsPage } from "../features/settings/SettingsForm";
 import { SessionPage } from "../features/sessions/SessionPage";
+import { KeptStore } from "../ui/kept";
 import { InPageTab } from "./PageTabs";
 import { NotFound, Shell } from "./Shell";
 
 /** The control room's frame; in a page tab, the page alone. */
 function Root() {
-  return useContext(InPageTab) ? <Outlet /> : <Shell />;
+  return <KeptStore>{useContext(InPageTab) ? <Outlet /> : <Shell />}</KeptStore>;
 }
 
 const root = createRootRoute({ component: Root, notFoundComponent: NotFound, staticData: { title: () => "No such page" } });

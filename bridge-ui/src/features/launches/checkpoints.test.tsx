@@ -532,12 +532,16 @@ test("an analysis not ended yet (one run after the mission waits for it) says so
   await listedTree((url) => {
     if (url.pathname !== "/api/v1/missions") return answer(url);
     return url.searchParams.get("active") === "true"
-      ? json({ ...NO_ANALYSES, items: [{ mission: "eval-2", active: true, state: "running" }] })
-      : json({ ...NO_ANALYSES, items: [{ mission: "eval-1", active: null, state: null }, { mission: "eval-2", active: null, state: null }] });
+      ? json({ ...NO_ANALYSES, items: [{ mission: "eval-2", active: true, state: "running", experiment_count: 3, experiment_states: { completed: 2, running: 1 } }] })
+      // As last observed: eval-1 last seen running (ended since: not among those running), eval-3 seen ended.
+      : json({ ...NO_ANALYSES, items: [{ mission: "eval-1", active: null, state: "running", state_is_final: false },
+        { mission: "eval-2", active: null, state: null, state_is_final: false }, { mission: "eval-3", active: false, state: "completed", state_is_final: true }] });
   });
-  // Its card says its state as its host has it; the ended one's says none.
+  // Its card says its state as its host has it, and its experiments'; one last seen running says nothing it may no longer be.
   const running = await screen.findByRole("region", { name: "Analysis launch eval-2" });
   expect(await within(running).findByText("running")).toBeTruthy();
+  expect(within(running).getByText(/Its experiments: 2 completed, 1 running\./)).toBeTruthy();
+  expect(within(screen.getByRole("region", { name: "Analysis launch eval-3" })).getByText("completed")).toBeTruthy();
   expect(within(running).getByRole("link", { name: "eval-2" }).getAttribute("href")).toBe("/launches/eval-2");
   expect(within(screen.getByRole("region", { name: "Analysis launch eval-1" })).queryByText("running")).toBeNull();
   expect(screen.getByText("1 analysis waiting or running: their results show as they end")).toBeTruthy();
