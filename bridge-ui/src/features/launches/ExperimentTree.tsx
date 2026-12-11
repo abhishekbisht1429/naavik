@@ -34,8 +34,15 @@ const HEADER = 34;
 const OVERSCAN = 8;
 /** What is drawn before the view's size is known. */
 const FIRST_ROWS = 40;
-const LEVEL_GAP = 28;
-const CHAR = 7;
+const LEVEL_GAP = 18;
+/** About a character's width at the labels' size (px). */
+const CHAR = 6.6;
+/** The launch's label at most (px): clipped, whole on hover. */
+const ROOT_MAX = 150;
+/** The smallest part of training shown (zoomed in fully). */
+const MIN_SHOWN = 0.01;
+/** How much one step of the wheel (or of a pinch) zooms. */
+const WHEEL_ZOOM = 0.005;
 const LABEL_MAX = 220;
 const AXIS_MIN = 360;
 const PICKED_COLUMN = 84;
@@ -52,6 +59,13 @@ const RING_SPACING = 14;
 const DOT_SPACING = 2;
 
 type Checkpoint = Listed["experiments"][number]["checkpoints"][number];
+
+/** The part `[from, from + width]` of the axis (fractions), kept inside it. */
+function fitShown(from: number, width: number): [number, number] {
+  const kept = Math.max(MIN_SHOWN, Math.min(1, width));
+  const start = Math.max(0, Math.min(1 - kept, from));
+  return [start, start + kept];
+}
 
 function useAxis(listed: Listed) {
   const [kind, setKind] = useState<AxisKind>(() => defaultAxis(listed));
@@ -87,17 +101,69 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
     if (node.depth === 0 || node.level === null) return node.label;
     return layout.levels[node.depth] === null ? `${levelOf(node)}=${node.label}` : node.label;
   };
-  const countText = (node: TreeNode) => (node.children.length > 0 && !expanded.has(node.id) ? plural(node.experiments.length, "run") : "");
-  const widthOf = (node: TreeNode) => Math.min(LABEL_MAX,
-    (labelText(node).length + (countText(node) ? countText(node).length + 3 : 0)) * CHAR + (node.children.length ? 16 : 0) + 8);
-  const widths = new Array<number>(layout.depth + 1).fill(40);
-  for (const placed of layout.nodes) widths[placed.node.depth] = Math.max(widths[placed.node.depth]!, widthOf(placed.node));
+  const countText = (node: TreeNode) => (node.children.length > 0 && !expanded.has(node.id) ? ` · ${plural(node.experiments.length, "run")}` : "");
+  const maxOf = (node: TreeNode) => (node.depth === 0 ? ROOT_MAX : LABEL_MAX);
+  /** A label's width (its value, and its branch's arrow). */
+  const widthOf = (node: TreeNode) => Math.min(maxOf(node), labelText(node).length * CHAR + (node.children.length ? 14 : 0) + 8);
+  const countWidth = (node: TreeNode) => countText(node).length * CHAR * 0.92;
+  // A column is as wide as its labels; a closed branch's count runs on into the columns to its right, empty
+  // on its row, but in the last column it would run into the checkpoints: there it counts.
+  const widths = new Array<number>(layout.depth + 1).fill(24);
+  for (const placed of layout.nodes) {
+    const { node } = placed;
+    widths[node.depth] = Math.max(widths[node.depth]!, widthOf(node) + (node.depth === layout.depth ? countWidth(node) : 0));
+  }
   const xs = widths.reduce<number[]>((at, _, depth) => [...at, depth === 0 ? 8 : at[depth - 1]! + widths[depth - 1]! + LEVEL_GAP], []);
-  const axisStart = xs[layout.depth]! + widths[layout.depth]! + 16;
+  const axisStart = xs[layout.depth]! + widths[layout.depth]! + 12;
 
   const box = useRef<HTMLDivElement>(null);
   const at = useScrolled(box);
   const axisWidth = Math.max(AXIS_MIN, at.width - axisStart - PICKED_COLUMN - 12);
+  const zoomed = shown[0] > 0 || shown[1] < 1;
+  /** The fraction of the axis at `x` (px, in the drawing). */
+  const fractionAt = (x: number) => shown[0] + ((x - axisStart) / axisWidth) * (shown[1] - shown[0]);
+  const wheeling = useRef({ shown, axisStart, axisWidth });
+  wheeling.current = { shown, axisStart, axisWidth };
+  useEffect(() => {
+    const element = box.current;
+    if (!element) return undefined;
+    const onWheel = (event: WheelEvent) => {
+      const now = wheeling.current;
+      const x = event.clientX - element.getBoundingClientRect().left + element.scrollLeft;
+      const span = now.shown[1] - now.shown[0];
+      if (event.ctrlKey || event.metaKey) {
+        if (x < now.axisStart || x > now.axisStart + now.axisWidth) return;
+        event.preventDefault();
+        const along = (x - now.axisStart) / now.axisWidth;
+        const width = span * Math.exp(event.deltaY * WHEEL_ZOOM);
+        setShown(fitShown(now.shown[0] + along * span - along * Math.max(MIN_SHOWN, Math.min(1, width)), width));
+      } else if (span < 1 && (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY))) {
+        event.preventDefault();
+        const sideways = event.deltaX !== 0 ? event.deltaX : event.deltaY;
+        setShown(fitShown(now.shown[0] + (sideways / now.axisWidth) * span, span));
+      }
+    };
+    element.addEventListener("wheel", onWheel, { passive: false });
+    return () => element.removeEventListener("wheel", onWheel);
+  }, [setShown]);
+  const [zoomBand, setZoomBand] = useState<{ x0: number; x1: number } | null>(null);
+  const onScaleDown = (event: ReactPointerEvent<SVGSVGElement>) => {
+    const x = event.clientX - event.currentTarget.getBoundingClientRect().left;
+    if (event.button !== 0 || x < axisStart || x > axisStart + axisWidth) return;
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    setZoomBand({ x0: x, x1: x });
+  };
+  const onScaleMove = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (!zoomBand) return;
+    const x = event.clientX - event.currentTarget.getBoundingClientRect().left;
+    setZoomBand({ ...zoomBand, x1: Math.min(axisStart + axisWidth, Math.max(axisStart, x)) });
+  };
+  const onScaleUp = () => {
+    if (!zoomBand) return;
+    setZoomBand(null);
+    const [from, to] = [Math.min(zoomBand.x0, zoomBand.x1), Math.max(zoomBand.x0, zoomBand.x1)];
+    if (to - from >= 4) setShown(fitShown(fractionAt(from), fractionAt(to) - fractionAt(from)));
+  };
   const width = axisStart + axisWidth + PICKED_COLUMN;
   const xOf = (value: number) => axisStart + ((value - range[0]) / (range[1] - range[0] || 1)) * axisWidth;
   const valueOf = (x: number) => range[0] + ((x - axisStart) / axisWidth) * (range[1] - range[0]);
@@ -209,12 +275,16 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
     const { x, y } = local(event);
     dragged.current = false;
     if (x < axisStart - DOT * 2 || x > axisStart + axisWidth + DOT * 2) return;
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    // Not captured yet: a press let go in place is a click on the dot under it (captured, the click would go to
+    // the drawing instead); captured once it moves far enough to be a drag.
     setBand({ x0: x, y0: y, x1: x, y1: y, remove: event.altKey });
   };
   const onPointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (!band) return;
     const { x, y } = local(event);
+    if (Math.abs(x - band.x0) >= 3 && !event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    }
     setBand({ ...band, x1: Math.min(axisStart + axisWidth, Math.max(axisStart, x)), y1: Math.max(0, Math.min(rows * ROW, y)) });
   };
   const onPointerUp = () => {
@@ -224,7 +294,8 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
     // The click the release makes (on a dot, if it ends on one) comes before this clears.
     dragged.current = true;
     window.setTimeout(() => { dragged.current = false; }, 0);
-    const [low, high] = [valueOf(Math.min(band.x0, band.x1)), valueOf(Math.max(band.x0, band.x1))];
+    // Half a pixel more each side: a drag from or to a dot takes it in.
+    const [low, high] = [valueOf(Math.min(band.x0, band.x1) - 0.5), valueOf(Math.max(band.x0, band.x1) + 0.5)];
     const from = Math.max(0, Math.floor(Math.min(band.y0, band.y1) / ROW));
     const to = Math.min(rows - 1, Math.floor(Math.max(band.y0, band.y1) / ROW));
     const keys: string[] = [];
@@ -260,22 +331,34 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
           aria-label="Place the checkpoints by"
           data={[{ value: "share", label: "share of training" }, { value: "iteration", label: "training iteration" }]} />
         <Box w={240}>
-          <RangeSlider size="xs" min={0} max={1} step={0.01} minRange={0.02} value={shown} onChange={setShown}
+          <RangeSlider size="xs" min={0} max={1} step={0.005} minRange={MIN_SHOWN} value={shown} onChange={setShown}
             label={(value) => axisText(kind, axis.low + value * (axis.high - axis.low))}
             thumbFromLabel="Show from" thumbToLabel="Show to" aria-label="Part of training shown" />
         </Box>
+        {zoomed && <Button size="compact-xs" variant="light" onClick={() => setShown([0, 1])}>Show all of training</Button>}
         <Button size="compact-xs" variant="subtle" onClick={() => setExpanded(allExpanded(root))}>Expand all</Button>
         <Button size="compact-xs" variant="subtle" onClick={() => setExpanded(collapsed(root))}>Collapse all</Button>
       </Group>
       <Text size="xs" c="dimmed">
         {plural(listed.experiments.length, "run")}, split by what they differ in. Open a branch to see its runs
         {pick ? "; click a checkpoint to pick it, or drag across the checkpoints of runs to pick that part of their training (Alt: unpick)." : "."}
+        {" Zoom: drag across the scale above the checkpoints, or Ctrl/⌘ + scroll over them; scroll sideways to move along."}
         {kind === "share" && axis.unknownLength.length > 0 && ` ${plural(axis.unknownLength.length, "run")} without a recorded length end at their last checkpoint.`}
         {withoutIteration > 0 && ` ${plural(withoutIteration, "checkpoint")} without an iteration cannot be placed.`}
       </Text>
-      <Box ref={box} mah={LONG_LIST_HEIGHT} h={`min(${LONG_LIST_HEIGHT}, ${HEADER + height + 12}px)`} style={{ overflow: "auto", position: "relative" }}>
+      <Box ref={box} mah={LONG_LIST_HEIGHT} h={`min(${LONG_LIST_HEIGHT}, ${HEADER + height + 12}px)`}
+        style={{ overflow: "auto", position: "relative", userSelect: "none", WebkitUserSelect: "none" }}>
         <Box style={{ position: "sticky", top: 0, zIndex: 1, background: "var(--mantine-color-body)", width }}>
-          <svg width={width} height={HEADER} aria-hidden="true" style={{ display: "block" }}>
+          <svg width={width} height={HEADER} role="group" aria-label="The scale of training: drag across it to zoom in"
+            style={{ display: "block", touchAction: "none" }} onPointerDown={onScaleDown} onPointerMove={onScaleMove}
+            onPointerUp={onScaleUp} onPointerCancel={() => setZoomBand(null)} onDoubleClick={() => setShown([0, 1])}>
+            <rect x={axisStart} y={0} width={axisWidth} height={HEADER} fill="transparent" style={{ cursor: "zoom-in" }}>
+              <title>Drag across to show that part of training; double-click to show all of it</title>
+            </rect>
+            {zoomBand && Math.abs(zoomBand.x1 - zoomBand.x0) >= 4 && (
+              <rect x={Math.min(zoomBand.x0, zoomBand.x1)} y={2} width={Math.abs(zoomBand.x1 - zoomBand.x0)} height={HEADER - 4}
+                fill="var(--mantine-primary-color-light)" stroke="var(--mantine-primary-color-filled)" pointerEvents="none" />
+            )}
             {layout.levels.map((level, depth) => level !== null && (
               <text key={depth} x={xs[depth]} y={HEADER - 10} fontSize={11} fontWeight={600} fill="var(--mantine-color-dimmed)">
                 {names.get(level) ?? level}
@@ -337,7 +420,7 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
                     );
                   })()}
                   {isRow && (
-                    <line x1={x + widthOf(node) - 4} x2={axisStart - 6} y1={y} y2={y} stroke="var(--mantine-color-gray-4)"
+                    <line x1={x + widthOf(node) + countWidth(node) - 2} x2={axisStart - 6} y1={y} y2={y} stroke="var(--mantine-color-gray-4)"
                       strokeDasharray="1 3" aria-hidden="true" />
                   )}
                   <g className="tree-node" role="treeitem" aria-level={node.depth + 1} aria-label={label} aria-selected={onSelected ? isSelected : undefined}
@@ -348,13 +431,13 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
                     onClick={() => { toggle(node); onSelected?.(node.children.length === 0 && isSelected ? null : node); setFocus({ node: node.id, dot: null }); }}
                     style={{ cursor: "pointer", outline: "none" }}>
                     <title>{node.experiment ?? `${name}: ${plural(node.experiments.length, "run")}`}</title>
-                    <rect className="node-box" x={x - 4} y={y - ROW / 2 + 2} width={widthOf(node)} height={ROW - 4} rx={4}
+                    <rect className="node-box" x={x - 4} y={y - ROW / 2 + 2} width={widthOf(node) + countWidth(node)} height={ROW - 4} rx={4}
                       fill={isSelected ? "var(--mantine-primary-color-light)" : "transparent"} />
                     <text x={x} y={y + 4} fontSize={12} fill="var(--mantine-color-text)"
                       fontFamily={node.experiment !== null && node.level === null ? "var(--mantine-font-family-monospace)" : undefined}>
                       {node.children.length > 0 && <tspan fill="var(--mantine-color-dimmed)">{open ? "▾ " : "▸ "}</tspan>}
-                      {clip(labelText(node), LABEL_MAX / CHAR - 2)}
-                      {countText(node) && <tspan fill="var(--mantine-color-dimmed)" fontSize={11}>{` · ${countText(node)}`}</tspan>}
+                      {clip(labelText(node), (maxOf(node) - 22) / CHAR)}
+                      {countText(node) && <tspan fill="var(--mantine-color-dimmed)" fontSize={11}>{countText(node)}</tspan>}
                     </text>
                   </g>
                   {isRow && pick && picked > 0 && (

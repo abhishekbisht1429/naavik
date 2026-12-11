@@ -135,10 +135,13 @@ export function experimentTree(listed: Listed, order: string[] = []): TreeNode {
 /** A launch of at most this many runs opens with every branch open (they fit in view). */
 export const OPEN_WHOLE_UP_TO = 16;
 
-/** The ids of the nodes open when the tree is first shown: every one for a small launch, else the root
- * (each first-level branch closed). */
+/** The ids of the nodes open when the tree is first shown: every one for a small launch; else the root and
+ * its first branch at every level down to its runs (some runs' checkpoints in view, the rest closed). */
 export function firstExpanded(root: TreeNode): Set<string> {
-  return root.experiments.length <= OPEN_WHOLE_UP_TO ? allExpanded(root) : new Set([root.id]);
+  if (root.experiments.length <= OPEN_WHOLE_UP_TO) return allExpanded(root);
+  const open = new Set<string>();
+  for (let node: TreeNode | undefined = root; node && node.children.length > 0; node = node.children[0]) open.add(node.id);
+  return open;
 }
 
 /** Only the root open: "Collapse all". */

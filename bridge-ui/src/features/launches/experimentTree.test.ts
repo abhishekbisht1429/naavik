@@ -61,7 +61,10 @@ test("laid out: a row per leaf or collapsed node, each parent at the middle of i
   expect(firstExpanded(root)).toEqual(allExpanded(root));                                     // 12 runs: open whole
   const big: Listed = { ...SWEEP, experiments: Array.from({ length: 3 }, () => SWEEP.experiments).flat()
     .map((item, index) => ({ ...item, experiment: `cpu/sweep/${String(index).padStart(3, "0")}`, variant: [...item.variant, { address: { path: ["x"] }, value: Math.floor(index / 12) }] })) };
-  expect(firstExpanded(experimentTree(big))).toEqual(collapsed(experimentTree(big)));        // 36: the first level closed
+  const bigRoot = experimentTree(big);                                                          // 36: its first path open
+  const firstPath = [bigRoot, bigRoot.children[0]!, bigRoot.children[0]!.children[0]!, bigRoot.children[0]!.children[0]!.children[0]!];
+  expect(firstExpanded(bigRoot)).toEqual(new Set(firstPath.filter((node) => node.children.length > 0).map((node) => node.id)));
+  expect(treeLayout(bigRoot, firstExpanded(bigRoot)).rows.filter((node) => node.experiment !== null).length).toBe(2);   // its first two seeds
   const first = treeLayout(root, collapsed(root));
   expect([labels(first.rows), first.depth]).toEqual([["0.01", "0.1"], 1]);
   expect(first.nodes.map((placed) => [placed.node.label, placed.y])).toEqual([["train-1", 0.5], ["0.01", 0], ["0.1", 1]]);

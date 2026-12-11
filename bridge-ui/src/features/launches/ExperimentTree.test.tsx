@@ -150,3 +150,29 @@ test("a launch of 230 runs and 19,000 checkpoints draws what is in view, fast", 
   expect(document.querySelectorAll("*").length).toBeLessThan(20_000);
   expect(screen.queryByRole("checkbox", { name: "Pick cpu/sweep/229 at 8300" })).toBeNull();     // far below: not drawn
 });
+
+test("the checkpoints zoom in to a part of training dragged across on the scale, or with Ctrl and the wheel, and back", () => {
+  show(<Picking listed={sweep([0.1], 1, 8)} />);                                              // at 100..800: on the iteration
+  const scale = screen.getByRole("group", { name: "The scale of training: drag across it to zoom in" });
+  const tick = (text: string) => Number(within(scale).getByText(text).getAttribute("x"));
+  const shown = () => screen.getAllByRole("checkbox", { name: /^Pick cpu\/sweep\/000 at / })
+    .map((dot) => Number(dot.getAttribute("aria-label")!.split(" at ")[1]));
+  expect(shown()).toEqual([100, 200, 300, 400, 500, 600, 700, 800]);
+  fireEvent.pointerDown(scale, { button: 0, clientX: tick("200"), pointerId: 1 });
+  fireEvent.pointerMove(scale, { clientX: tick("400"), pointerId: 1 });
+  fireEvent.pointerUp(scale, { clientX: tick("400"), pointerId: 1 });
+  expect(shown()).toEqual([200, 300, 400]);
+  fireEvent.click(screen.getByRole("button", { name: "Show all of training" }));
+  expect(shown()).toHaveLength(8);
+  expect(screen.queryByRole("button", { name: "Show all of training" })).toBeNull();
+
+  const box = scale.closest("div[style*='overflow']")!;
+  const middle = (tick("0") + tick("800")) / 2;
+  fireEvent.wheel(box, { ctrlKey: true, deltaY: -400, clientX: middle });                      // zoom in at the middle
+  expect(shown().length).toBeLessThan(8);
+  expect(shown()).toContain(400);
+  fireEvent.wheel(box, { deltaX: -2000, clientX: middle });                                     // sideways: along training
+  expect(shown()).toContain(100);
+  fireEvent.doubleClick(scale);
+  expect(shown()).toHaveLength(8);
+});
