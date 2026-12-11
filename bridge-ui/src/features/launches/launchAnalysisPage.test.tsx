@@ -369,22 +369,32 @@ test("a file's analyses open their results together: each run's value of the new
   expect(router.state.location.search).toEqual({ file: PROBE });
   expect(await screen.findByRole("heading", { name: `Analysis results · ${PROBE}` })).toBeTruthy();
   await waitFor(async () => expect(valuesShown(await numbers())).toEqual(["0.9", "0.6"]));     // lr1/s1 at 4: eval-2's, the newer
-  expect(screen.getByText("From 2 launches of this analysis")).toBeTruthy();
+  // Each analysis together is named, linked to its own page.
+  const together = screen.getByLabelText("Analyses shown");
+  expect(within(together).getByText("2 analyses with this file, together:")).toBeTruthy();
+  expect(within(together).getAllByRole("link").map((link) => link.textContent)).toEqual(["eval-2", "eval-1"]);
   const measured = asked.find((url) => url.pathname.endsWith("/quantities"))!;
   expect([measured.searchParams.getAll("mission"), measured.searchParams.get("analysis")]).toEqual([["eval-2", "eval-1"], PROBE]);
 });
 
-test("the launches shown are picked, kept in the address, and all shown again in one click", async () => {
-  const { router } = renderAt(results, { ...TWO, presented: probed() });
-  await waitFor(async () => expect(valuesShown(await numbers())).toEqual(["0.9", "0.6"]));
-  fireEvent.click(screen.getByRole("button", { name: "Choose launches" }));
-  fireEvent.click(await screen.findByRole("checkbox", { name: "Show eval-1" }));
+test("an analysis run's card opens its own results page; from it, the file's other analyses together, and back", async () => {
+  const { router } = renderAt(`/launches/${SOURCE}/analysis`, { ...TWO, presented: probed() });
+  const ran = await screen.findByRole("region", { name: "Analysis launch eval-1" });
+  fireEvent.click(await within(ran).findByRole("link", { name: "View results" }));
   await waitFor(() => expect(router.state.location.search).toEqual({ file: PROBE, launches: ["eval-1"] }));
-  await waitFor(async () => expect(valuesShown(await numbers())).toEqual(["0.5", "0.6"]));     // eval-1's own, the newer hidden
-  expect(screen.getByText("From 1 of 2 launches of this analysis")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+  expect(await screen.findByRole("heading", { name: "Analysis results · eval-1" })).toBeTruthy();
+  await waitFor(async () => expect(valuesShown(await numbers())).toEqual(["0.5", "0.6"]));     // its own: not eval-2's newer one
+  expect(screen.queryByText(/analyses with this file, together/)).toBeNull();
+  fireEvent.click(screen.getByRole("link", { name: "Show together with the 1 other analysis with this file" }));
   await waitFor(() => expect(router.state.location.search).toEqual({ file: PROBE }));
   await waitFor(async () => expect(valuesShown(await numbers())).toEqual(["0.9", "0.6"]));
+  fireEvent.click(within(screen.getByLabelText("Analyses shown")).getByRole("link", { name: "eval-2" }));
+  await waitFor(() => expect(router.state.location.search).toEqual({ file: PROBE, launches: ["eval-2"] }));
+  // Each a page of its own: back goes through them.
+  router.history.back();
+  await waitFor(() => expect(router.state.location.search).toEqual({ file: PROBE }));
+  router.history.back();
+  await waitFor(() => expect(router.state.location.search).toEqual({ file: PROBE, launches: ["eval-1"] }));
 });
 
 test("the results open on the Comparisons page as the launches of that analysis", async () => {
@@ -399,17 +409,18 @@ test("an analysis this launch has no results of says so", async () => {
   expect(await screen.findByText(/No results of this analysis for this launch yet/)).toBeTruthy();
 });
 
-test("an analysis run with different settings shows one of them at a time, named as its setting", async () => {
+test("analyses run with different settings show one of them at a time, named as its setting", async () => {
   const split = [{ name: "data.split", of: "analysis", values: ["test", "val"], seed: false }];
   renderAt(results, { ...TWO, presented: probed([], {
     settings: split, cells: () => [acc("eval-2", "lr1/s1", 0.9, { "data.split": "test" }), acc("eval-1", "lr1/s1", 0.5, { "data.split": "val" })],
   }) });
   const settings = await screen.findByRole("combobox", { name: "Analysis setting split" });
   expect((settings as HTMLInputElement).value).toBe("test");
+  expect(screen.getByText("These analyses ran with several values of")).toBeTruthy();
   await waitFor(async () => expect(valuesShown(await numbers())).toEqual(["0.9"]));            // not the val one
 });
 
-test("the analysis settings offered are those of the launches chosen, not of every launch of the analysis", async () => {
+test("an analysis's own page offers only its own settings, not those of the file's other analyses", async () => {
   const split = (missions: string[]) => [{ name: "data.split", of: "analysis", values: missions.includes("eval-2") ? ["test", "val"] : ["val"], seed: false }];
   renderAt(results, { ...TWO, presented: probed([], {
     settings: split, cells: (missions) => missions.includes("eval-2")
@@ -417,8 +428,7 @@ test("the analysis settings offered are those of the launches chosen, not of eve
       : [acc("eval-1", "lr1/s1", 0.5, { "data.split": "val" })],
   }) });
   expect(((await screen.findByRole("combobox", { name: "Analysis setting split" })) as HTMLInputElement).value).toBe("test");
-  fireEvent.click(screen.getByRole("button", { name: "Choose launches" }));
-  fireEvent.click(await screen.findByRole("checkbox", { name: "Show eval-1" }));
+  fireEvent.click(within(screen.getByLabelText("Analyses shown")).getByRole("link", { name: "eval-1" }));
   // eval-1 ran only on val: the box has nothing to choose, and its own result shows.
   await waitFor(() => expect(screen.queryByRole("combobox", { name: "Analysis setting split" })).toBeNull());
   await waitFor(async () => expect(valuesShown(await numbers())).toEqual(["0.5"]));

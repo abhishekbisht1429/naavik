@@ -418,20 +418,26 @@ adjust by hand). The keyboard moves through the tree too: the arrows go up,
 down, into and out of branches and along a run's checkpoints; Enter opens or
 closes a branch, Space selects it or picks a checkpoint.
 
-Below the tree, **Analyses**: a card for each analysis session file of the
-repository, those analysed with first (then those of the launch's
-campaign). A card says how many checkpoints it analysed, in how many
-launches, and how many of the picked ones; the opened card's checkpoints
-are lit among the runs' checkpoints. The opened card (the first, or the one whose **Check**
-you click) is checked against the picked checkpoints -- or, none picked,
-the rule's -- as a launch would be: its draft previewed on the host the
+Below the tree, **Analyses run**: a card for each analysis launched on
+these checkpoints, the newest first. A card names its launch (linked), its
+state while it has not ended, when it was launched, the session files it
+analysed with and how many checkpoints of how many runs it analysed;
+**Mission YAML as it ran** shows the mission file as that launch ran it
+(not the file as it is now), and **View results** opens its own results.
+
+Then **New analysis**: pick its **Analysis session file** (the repository's
+analysis session files, those analysed with first, then those of the
+launch's campaign); the page says how many checkpoints it analysed before,
+and how many of the picked ones, and its checkpoints are lit among the
+runs' checkpoints. It is checked against the picked checkpoints -- or, none
+picked, the rule's -- as a launch would be: its draft previewed on the host the
 training ran on, saying how many experiments it would launch, or each
 problem (a checkpoint missing, a session check failing, the host unable to
 read the training's checkpoints), a problem of many experiments said once
 with how many, at most five listed. Only what this page decides is
 checked: how it is launched -- its job's GPUs, CPUs and walltime, how many
 experiments a job holds, uncommitted files -- is the builder's, so it is
-left out here. A card's **Analyse picked** opens the builder on a new
+left out here. **Analyse picked** opens the builder on a new
 mission file analysing exactly those, its job asking for the GPUs the
 session needs (none for one on the CPU): a recipe per set of iterations
 (more than three named by how many and their range,
@@ -456,28 +462,26 @@ the UTC time the builder opened (`probe-train-20261210T143005Z.yaml`), so
 another analysis never needs a new name; its mission `name` stays the
 session file's, so its launch IDs carry one time only. An analysis whose
 session file the repository no longer has (as an analysis session file)
-keeps its card, to see its results, but cannot start another. The page
-names the analyses not ended yet.
+keeps its card, to see its results, but cannot be picked for another.
 
 An experiment's page links here: **Analyse**, under **Checkpoints and
 attempts**, opens its launch's analysis page with that experiment's newest
 complete checkpoint picked.
 
-**View results** on a card opens what that analysis found: the results of
-every launch that analysed with its session file (found as
+**View results** on a card opens what that analysis found, on a page of its
+own; **Show together with the other analyses with this file** shows the
+results of every launch that analysed with its session file (found as
 `naavik launches --analysing` finds them, read as the Comparisons page
 reads them; one that ran elsewhere and is not fetched here is offered to
 fetch). Each experiment records the session file it ran; for one launched
 before (2026-12-10) its launch's mission file says it, and when that
 cannot be read either, its launch is an analysis of its own ("session file
-not recorded"). **Launches shown** lists those launches: all of them by
-default, a checkpoint analysed by several showing the newest one's
-result; tick some to see only theirs (to compare a fresh analysis with an
-earlier one; the address keeps the choice, **Show all** goes back). The
+not recorded"). Together, a checkpoint analysed by several shows the newest
+one's result, and each analysis is named and linked to its own page. The
 grid shows a value per checkpoint: pick the **Metric** and the value shown
 (last, best), and whether the highest or the lowest is best (marked ★);
-when its launches ran it with different settings of its own, **Analysis
-settings** picks the combination shown. Each result links to its analysis
+when the analyses shown ran with several values of a setting of their own,
+one value of each is shown at a time, picked above the results. Each result links to its analysis
 experiment. Below, each metric against the iteration of the checkpoint
 analysed (the Comparisons page's
 [Across checkpoints](12-comparing-sessions.md)), and **Open these sessions
@@ -977,10 +981,10 @@ experiments it would make is not known before the training has run. The
 training must be on the same host (as `after` requires), and the launch's
 naavik must be one that chooses checkpoints at start (its setup says so
 otherwise). In the control room, a running training launch's analysis
-page has **Analyse when it ends** on each card (beside **Analyse picked**):
+page has **Analyse when it ends** under **New analysis** (beside **Analyse picked**):
 it opens the builder with such an analysis, and the builder's **Run after
-it** on a recipe's `from_mission` turns the waiting on or off. The page
-names the analyses not ended yet; their results are shown when they end.
+it** on a recipe's `from_mission` turns the waiting on or off. The cards of
+analyses not ended yet say their state; their results are shown when they end.
 
 In the control room, the sweep builder's **After** picks the launches a
 mission file runs after, and a mission's page says what it runs after and

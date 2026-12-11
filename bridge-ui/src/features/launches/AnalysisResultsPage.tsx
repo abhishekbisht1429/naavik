@@ -1,13 +1,14 @@
-/** One analysis's results over a training launch's checkpoints
- * (`/launches/$launch/analysis/results?file=`): "what did this analysis
- * find as the model trained?". The launches that analysed with that
- * session file (all, or those picked, kept in the address), the runs shown
+/** An analysis's results over a training launch's checkpoints
+ * (`/launches/$launch/analysis/results?file=&launches=`): "what did this
+ * analysis find as the model trained?". One analysis launch's own page
+ * (`launches` one), or every launch that analysed with that session file
+ * together (none; several: those), each linked to its own; the runs shown
  * (by the settings they differ in), page-wide choices (the value of each
  * analysis, each run or seeds averaged, what colours the lines), and one
  * quantity at a time: a single value through training and its numbers; a quantity with an axis per run and at one point.
  * Every number is the core's (`naavik.presentation`); the page arranges. */
 
-import { Button, Checkbox, Code, Group, MultiSelect, Popover, Select, SegmentedControl, Stack, Text, Title } from "@mantine/core";
+import { Code, Group, MultiSelect, Select, SegmentedControl, Stack, Text, Title } from "@mantine/core";
 import { useMemo, useState } from "react";
 
 import { type AnalysisQuantities, type AnalysisSetting, useAnalysis } from "../../api/analysis";
@@ -27,41 +28,40 @@ const PENDING_REFRESH = 60_000;
 
 type Launch = { mission: string; created?: string | null; description?: string | null };
 
-/** The launches that analysed with the file, newest first; those shown ticked (none ticked: all shown). */
-function LaunchesShown({ launches, items, chosen, onChosen }: {
-  launches: string[]; items: Map<string, Launch>; chosen: string[]; onChosen: (next: string[]) => void;
+/** The analyses shown: one (its own page, with the way to see it with the file's others), or several
+ * together, each linked to its own page. */
+function ShownAnalyses({ training, file, launches, items, own, shown }: {
+  training: string; file: string; launches: string[]; items: Map<string, Launch>; own: string | null; shown: string[];
 }) {
-  const toggle = (launch: string) =>
-    onChosen(chosen.includes(launch) ? chosen.filter((each) => each !== launch) : launches.filter((each) => each === launch || chosen.includes(each)));
+  if (own !== null) {
+    const item = items.get(own);
+    const others = launches.filter((launch) => launch !== own).length;
+    return (
+      <Group gap="xs" aria-label="Analyses shown">
+        <Text size="sm">
+          {item?.created ? `Launched ${ago(item.created)}` : "This analysis"}{item?.description ? ` · ${item.description}` : ""}
+        </Text>
+        {others > 0 && (
+          <ButtonLink to="/launches/$launch/analysis/results" params={{ launch: training }} search={{ file }} size="compact-xs" variant="light">
+            {`Show together with the ${plural(others, "other analysis", "other analyses")} with this file`}
+          </ButtonLink>
+        )}
+      </Group>
+    );
+  }
   return (
-    <Group gap="xs">
-      <Text size="sm">
-        {chosen.length === 0 ? `From ${plural(launches.length, "launch", "launches")} of this analysis` : `From ${chosen.length} of ${plural(launches.length, "launch", "launches")} of this analysis`}
-      </Text>
-      {launches.length > 1 && (
-        <Popover position="bottom-start" shadow="md" withinPortal={false}>
-          <Popover.Target><Button size="compact-xs" variant="light">Choose launches</Button></Popover.Target>
-          <Popover.Dropdown>
-            <Stack gap={4} role="group" aria-label="Launches shown">
-              <Text size="xs" c="dimmed">None ticked: all are shown; a checkpoint analysed by several shows the newest's result.</Text>
-              {launches.map((launch) => {
-                const item = items.get(launch);
-                return (
-                  <Checkbox key={launch} size="xs" checked={chosen.includes(launch)} onChange={() => toggle(launch)} aria-label={`Show ${launch}`}
-                    label={(
-                      <Text span size="xs" title={launch}>
-                        <Text span ff="monospace" size="xs">{launch}</Text>
-                        {item?.created ? ` · launched ${ago(item.created)}` : ""}{item?.description ? ` · ${item.description}` : ""}
-                      </Text>
-                    )} />
-                );
-              })}
-            </Stack>
-          </Popover.Dropdown>
-        </Popover>
-      )}
-      {chosen.length > 0 && <Button size="compact-xs" variant="subtle" onClick={() => onChosen([])}>Show all</Button>}
-    </Group>
+    <Stack gap={2} aria-label="Analyses shown">
+      <Group gap={6}>
+        <Text size="sm">{`${shown.length} analyses with this file, together:`}</Text>
+        {shown.map((launch) => (
+          <AnchorLink key={launch} to="/launches/$launch/analysis/results" params={{ launch: training }} search={{ file, launches: [launch] }}
+            size="sm" ff="monospace" title={items.get(launch)?.created ? `launched ${ago(items.get(launch)!.created!)}` : undefined}>
+            {launch}
+          </AnchorLink>
+        ))}
+      </Group>
+      <Text size="xs" c="dimmed">A checkpoint analysed by several shows the newest's result. Each opens on its own page.</Text>
+    </Stack>
   );
 }
 
@@ -99,13 +99,14 @@ function pickedOf(setting: AnalysisSetting, picked: Record<string, string>): str
 }
 
 /** The analysis's own settings that differ between its runs: one value of each is shown. */
-function AnalysisSettings({ settings, labels, picked, onPicked }: {
+function AnalysisSettings({ settings, labels, picked, onPicked, together }: {
   settings: AnalysisSetting[]; labels: Map<string, string>; picked: Record<string, string>; onPicked: (next: Record<string, string>) => void;
+  together: boolean;
 }) {
   if (settings.length === 0) return null;
   return (
     <Group gap="sm" align="end" role="group" aria-label="Analysis settings">
-      <Text size="sm" pb={4}>Analysis settings</Text>
+      <Text size="sm" pb={4}>{together ? "These analyses ran with several values of" : "This analysis ran with several values of"}</Text>
       {settings.map((setting) => {
         const label = labels.get(setting.name) ?? setting.name;
         const values = setting.values.map((value) => settingText(value));
@@ -120,8 +121,8 @@ function AnalysisSettings({ settings, labels, picked, onPicked }: {
 }
 
 /** The page's choices about one quantity and every view of it. */
-function Results({ measured, base, running }: {
-  measured: AnalysisQuantities; base: { mission: string[]; analysis?: string }; running: boolean;
+function Results({ measured, base, running, together }: {
+  measured: AnalysisQuantities; base: { mission: string[]; analysis?: string }; running: boolean; together: boolean;
 }) {
   const quantities = measured.quantities;
   const settings = measured.settings as AnalysisSetting[];
@@ -159,7 +160,7 @@ function Results({ measured, base, running }: {
   return (
     <Stack gap="lg">
       <Stack gap="xs" p="sm" style={{ border: "1px solid var(--mantine-color-default-border)", borderRadius: 8 }}>
-        <AnalysisSettings settings={own} labels={labels} picked={ownPicked} onPicked={setOwnPicked} />
+        <AnalysisSettings settings={own} labels={labels} picked={ownPicked} onPicked={setOwnPicked} together={together} />
         <ShowRunsWhere settings={varied} labels={labels} where={shownWhere} onWhere={setShownWhere} shown={shown} total={runs.length} />
         <Group gap="lg" align="end">
           <Select size="xs" label="Quantity" aria-label="Quantity" searchable w={260} allowDeselect={false}
@@ -199,12 +200,11 @@ function Results({ measured, base, running }: {
   );
 }
 
-export function AnalysisResultsPage({ launch, file, launches: asked = [], onLaunches }: {
+export function AnalysisResultsPage({ launch, file, launches: asked = [] }: {
   launch: string;
   file: string;
-  /** The launches shown; none: every one that analysed with `file`. */
+  /** The analysis launches shown: one, its own page; none, every one that analysed with `file`. */
   launches?: string[];
-  onLaunches: (next: string[]) => void;
 }) {
   const analyses = useDomain("/api/v1/missions", { params: { query: { analysing: launch, limit: ANALYSES_READ } } });
   const newestFirst = useMemo(() => (analyses.data?.items ?? []).map((item) => item.mission), [analyses.data]);
@@ -225,6 +225,9 @@ export function AnalysisResultsPage({ launch, file, launches: asked = [], onLaun
   const chosenMeasured = useAnalysis("/api/v1/presentation/analysis/quantities",
     { params: { query: { mission: chosen, seed_groups: false, analysis } } }, { enabled: chosen.length > 0, running: pending.length > 0 });
   const shownMeasured = chosen.length > 0 ? chosenMeasured : measured;
+  const shown = chosen.length ? chosen : withFile;
+  // One analysis's own page (also when it is the file's only one).
+  const own = shown.length === 1 ? shown[0]! : null;
   const items = useMemo(() => new Map<string, Launch>((analyses.data?.items ?? []).map((item) => [item.mission, item])), [analyses.data]);
   const toFetch = missionsToFetch(measured.error, newestFirst);
   let body;
@@ -243,11 +246,12 @@ export function AnalysisResultsPage({ launch, file, launches: asked = [], onLaun
   } else {
     body = (
       <Stack gap="md">
-        <LaunchesShown launches={withFile} items={items} chosen={chosen} onChosen={onLaunches} />
-        <Results key={chosen.join(" ")} measured={shownMeasured.data} base={{ mission: chosen.length ? chosen : withFile, analysis }} running={pending.length > 0} />
+        <ShownAnalyses training={launch} file={file} launches={withFile} items={items} own={own} shown={shown} />
+        <Results key={chosen.join(" ")} measured={shownMeasured.data} base={{ mission: shown, analysis }} running={pending.length > 0}
+          together={own === null} />
         <Group>
-          <ButtonLink to="/comparisons" search={{ mission: chosen.length ? chosen : withFile, run: [], metric: [], seed_groups: true }} variant="light" size="xs">
-            Open these launches in Comparisons
+          <ButtonLink to="/comparisons" search={{ mission: shown, run: [], metric: [], seed_groups: true }} variant="light" size="xs">
+            {own === null ? "Open these launches in Comparisons" : "Open this launch in Comparisons"}
           </ButtonLink>
         </Group>
       </Stack>
@@ -256,8 +260,11 @@ export function AnalysisResultsPage({ launch, file, launches: asked = [], onLaun
   return (
     <Stack>
       <BackLink to="/launches/$launch/analysis" params={{ launch }}>Back to analysing {launch}</BackLink>
-      <Title order={3} style={{ overflowWrap: "anywhere" }}>Analysis results · <Code fz="inherit">{file}</Code></Title>
+      <Title order={3} style={{ overflowWrap: "anywhere" }}>
+        Analysis results · <Code fz="inherit">{chosen.length === 1 ? chosen[0] : file}</Code>
+      </Title>
       <Text size="sm" c="dimmed">
+        {chosen.length === 1 && <>with <Code fz="inherit">{file}</Code>{" "}</>}
         of the training{" "}
         <AnchorLink to="/launches/$launch" params={{ launch }} size="sm" ff="monospace">{launch}</AnchorLink>
         {shownMeasured.data ? ` · ${plural(shownMeasured.data.runs.length, "run")} analysed` : ""}

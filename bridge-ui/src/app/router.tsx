@@ -127,11 +127,7 @@ const launchAnalysisResults = createRoute({
   component: function LaunchAnalysisResults() {
     const { launch: name } = launchAnalysisResults.useParams();
     const { file, launches: shown } = launchAnalysisResults.useSearch();
-    const navigate = launchAnalysisResults.useNavigate();
-    return (
-      <AnalysisResultsPage key={`${name} ${file}`} launch={name} file={file} launches={shown}
-        onLaunches={(next) => void navigate({ search: { file, ...(next.length ? { launches: next } : {}) }, replace: true })} />
-    );
+    return <AnalysisResultsPage key={`${name} ${file}`} launch={name} file={file} launches={shown} />;
   },
 });
 
