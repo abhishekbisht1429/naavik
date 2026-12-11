@@ -99,24 +99,20 @@ def fetched_copy(mission_id: str, fetched: str | os.PathLike = FETCHED, *, missi
 
 def read_checkpoints(executor, mission_dir: str, names: list[str], mission_id: str):
     """({experiment: [FoundCheckpoint]}, {experiment: its varied values}) of a
-    mission's folder, read-only (two commands; no tensor is read)."""
+    mission's folder, read-only (one command; no tensor is read)."""
     from naavik.launcher.services.checkpoints import find_checkpoints
 
-    found, _ = find_checkpoints(executor, mission_dir, names)
-    return found, _variants(executor, mission_dir, mission_id)
+    listed = find_checkpoints(executor, mission_dir, names, configs=False, plan=True)
+    return listed.checkpoints, _variants(listed.plan, listed.plan_problem, mission_dir, mission_id)
 
 
-def _variants(executor, mission_dir, mission_id) -> dict[str, tuple[dict, ...]]:
+def _variants(plan: dict | None, problem: str, mission_dir, mission_id) -> dict[str, tuple[dict, ...]]:
     """Each experiment's varied values, from the mission's plan."""
-    import json
-
-    result = executor.run(["cat", f"{mission_dir}/plan.json"])
     try:
-        plan = json.loads(result.stdout) if result.status == 0 else None
         return {task["name"]: tuple(task.get("variant", ())) for task in plan["tasks"]}
-    except (ValueError, TypeError, KeyError):
+    except (TypeError, KeyError):
         raise HpcError(f"the plan of {mission_id} ({mission_dir}/plan.json) cannot be read"
-                       + (f": {result.stderr.strip()}" if result.stderr.strip() else "")) from None
+                       + (f": {problem}" if problem else "")) from None
 
 
 def _receipt(mission_id, receipts_dir) -> dict:

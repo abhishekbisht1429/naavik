@@ -135,7 +135,8 @@ def prepare_resume(mission: str, *, receipts_dir: Path | None, selection: HostSe
     if unknown := sorted(set(explicit) - {c.task for c in candidates}):
         raise HpcError(f"--checkpoint names {', '.join(unknown)}, which this command does not "
                        "resume; name it with --experiment too, or fix the experiment name")
-    found, configs = resuming.find_checkpoints(executor, batch_dir, [c.task for c in candidates])
+    listed = resuming.find_checkpoints(executor, batch_dir, [c.task for c in candidates], configs=True)
+    found, configs = listed.checkpoints, listed.configs
     resuming.choose_checkpoints(candidates, found, configs, explicit, extending=bool(overrides))
     if overrides:
         resuming.check_extensions(candidates, overrides)
@@ -695,7 +696,8 @@ def experiment_detail(mission: str, experiment: str, *, receipts_dir: Path | Non
     # An experiment is named <job>/<recipe>/<NNN>.
     before = steps_before(data["nodes"], f"group-{experiment.split('/', 1)[0]}")
     steps = [ExperimentStep(rows[name], control.step_log(data, name)) for name in before]
-    checkpoints, configs = find_checkpoints(found.ports.executor, data["batch_dir"], [experiment])
+    listed = find_checkpoints(found.ports.executor, data["batch_dir"], [experiment], configs=True)
+    checkpoints, configs = listed.checkpoints, listed.configs
     return ExperimentDetail(found.target, rows[experiment], configs.get(experiment),
                             configs.texts.get(experiment), jobs[experiment],
                             checkpoints[experiment], steps)
