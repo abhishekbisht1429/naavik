@@ -1,5 +1,5 @@
 /** The results page's view of one quantity: for a single value, it through
- * training, how far it moved, and the numbers (a row per run, a column per
+ * training and the numbers (a row per run, a column per
  * checkpoint); for a quantity with an axis (a layer, a head), its entries
  * against training per run, every run at one point, and one entry as lines
  * and numbers. Each region asks only for itself (`useAnalysis`) and says
@@ -75,31 +75,20 @@ function useArranged(across: Across | undefined, asking: Asking): Across | undef
   return useMemo(() => across && { ...arrangedLines(across, settings, where, order), x: "training iteration" }, [across, settings, where, order]);
 }
 
-/** A single value: through training, how far it moved, the numbers. */
+/** A single value: through training, and the numbers. */
 export function SingleValueSections({ asking }: { asking: Asking }) {
   const { base, quantity, field, running } = asking;
-  const [against, setAgainst] = useState<"previous" | "final">("previous");
   const [better, setBetter] = useState<Better>(null);
   const asked = { ...base, quantity: quantity.name, field };
   const through = useAnalysis("/api/v1/presentation/analysis/across-checkpoints", { params: { query: asked } }, { running });
-  const change = useAnalysis("/api/v1/presentation/analysis/change", { params: { query: { ...asked, against } } }, { running });
   const values = useAnalysis("/api/v1/presentation/analysis/values", { params: { query: asked } }, { running });
   const lines = useArranged(through.data, asking);
-  const moved = useArranged(change.data, asking);
   return (
     <Stack gap="lg">
       <SharedRange>
         <Region title="Through training">
           <Answered query={{ ...through, data: lines }} what="its values through training">
             {(shown) => <AcrossFigure across={shown} label={`${quantity.name} through training`} colourBy={asking.colourBy} />}
-          </Answered>
-        </Region>
-        <Region title="How far it moved" controls={(
-          <SegmentedControl size="xs" aria-label="Moved since" value={against} onChange={(value) => setAgainst(value as "previous" | "final")}
-            data={[{ value: "previous", label: "since the point before" }, { value: "final", label: "from the end of training" }]} />
-        )}>
-          <Answered query={{ ...change, data: moved }} what="how far it moved">
-            {(shown) => <AcrossFigure across={shown} label={`${quantity.name}: how far it moved`} colourBy={asking.colourBy} diverging />}
           </Answered>
         </Region>
       </SharedRange>

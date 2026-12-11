@@ -404,7 +404,7 @@ function answerResults(asked: URL[], measured: Response | null = null) {
 const numbers = async (quantity = "acc") => screen.findByRole("table", { name: `${quantity}: the numbers` });
 const rowsOf = (table: HTMLElement) => within(table).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent));
 
-test("an analysis's results: a quantity through training and how far it moved, and its numbers, a row per run", async () => {
+test("an analysis's results: a quantity through training and its numbers, a row per run", async () => {
   const asked: URL[] = [];
   resultsPage(answerResults(asked));
   const table = await numbers();
@@ -416,7 +416,6 @@ test("an analysis's results: a quantity through training and how far it moved, a
   const through = asked.find((url) => url.pathname.endsWith("/across-checkpoints"))!;
   expect([through.searchParams.get("quantity"), through.searchParams.get("field"), through.searchParams.get("analysis")]).toEqual(["acc", "mean", ANALYSIS]);
   expect(screen.getByRole("figure", { name: "acc through training" })).toBeTruthy();
-  expect(screen.getByRole("figure", { name: "acc: how far it moved" })).toBeTruthy();
   expect(screen.getByText("each value of acc is weighed by n")).toBeTruthy();
   expect(screen.getByText("of the training", { exact: false }).textContent).toContain("2 runs analysed");
 
@@ -425,9 +424,6 @@ test("an analysis's results: a quantity through training and how far it moved, a
   fireEvent.click(within(table).getByRole("button", { name: "Sort by the values at 4" }));     // highest first
   fireEvent.click(within(table).getByRole("button", { name: "Sort by the values at 4" }));     // then lowest first
   expect(rowsOf(table).map((row) => row[0])).toEqual(["lr=2", "lr=1"]);
-
-  fireEvent.click(screen.getByRole("radio", { name: "from the end of training" }));
-  await waitFor(() => expect(asked.some((url) => url.pathname.endsWith("/change") && url.searchParams.get("against") === "final")).toBe(true));
 });
 
 test("runs are shown by the settings they differ in", async () => {

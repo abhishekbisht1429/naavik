@@ -4,8 +4,7 @@
  * session file (all, or those picked, kept in the address), the runs shown
  * (by the settings they differ in), page-wide choices (the value of each
  * analysis, each run or seeds averaged, what colours the lines), and one
- * quantity at a time: a single value through training, how far it moved
- * and its numbers; a quantity with an axis per run and at one point.
+ * quantity at a time: a single value through training and its numbers; a quantity with an axis per run and at one point.
  * Every number is the core's (`naavik.presentation`); the page arranges. */
 
 import { Button, Checkbox, Code, Group, MultiSelect, Popover, Select, SegmentedControl, Stack, Text, Title } from "@mantine/core";
