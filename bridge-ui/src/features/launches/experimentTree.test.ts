@@ -1,0 +1,94 @@
+import { expect, test } from "vitest";
+
+import type { Listed } from "./checkpointGrid";
+import {
+  allExpanded, checkpointAxis, defaultAxis, experimentTree, firstExpanded, labelRow, levelNames, nodeOf, strip, treeLayout,
+  type TreeNode,
+} from "./experimentTree";
+
+const LR = { component: "optimizer", path: ["optimizer", "kwargs", "lr"] };
+const WD = { component: "optimizer", path: ["optimizer", "kwargs", "weight_decay"] };
+const SEED = { path: ["session_config", "rng_seed"] };
+
+type Experiment = Listed["experiments"][number];
+
+function experiment(name: string, variant: [object, unknown][], iterations: (number | null)[] = [100, 200], total: number | null = 200): Experiment {
+  return {
+    experiment: name, variant: variant.map(([address, value]) => ({ address, value })),
+    checkpoints: iterations.map((iteration, index) => ({ path: `/p/${name}/${index}`, iteration, total_iterations: total, created_at: null })),
+  };
+}
+
+/** lr (2) x weight decay (3) x seed (2), in the order a recipe expands them (seed fastest). */
+const SWEEP: Listed = {
+  warnings: [], mission: "train-1", where: "here",
+  experiments: [0.1, 0.01].flatMap((lr, l) => [0, 1e-4, 1e-3].flatMap((wd, w) => [1, 2].map((seed, s) =>
+    experiment(`cpu/sweep/${String(l * 6 + w * 2 + s).padStart(3, "0")}`, [[LR, lr], [WD, wd], [SEED, seed]])))),
+};
+
+const labels = (nodes: TreeNode[]) => nodes.map((node) => node.label);
+
+test("the tree splits by the setting with the fewest values first, seeds last, values in order", () => {
+  const root = experimentTree(SWEEP);
+  expect([root.label, root.experiments.length]).toEqual(["train-1", 12]);
+  expect([root.children[0]!.level, labels(root.children)]).toEqual(["optimizer: optimizer.kwargs.lr", ["0.01", "0.1"]]);
+  const wd = root.children[0]!.children;
+  expect([wd[0]!.level, labels(wd)]).toEqual(["optimizer: optimizer.kwargs.weight_decay", ["0", "0.0001", "0.001"]]);
+  const seeds = wd[0]!.children;
+  expect([seeds[0]!.level, labels(seeds), seeds.map((node) => node.experiment)]).toEqual(["session_config.rng_seed", ["1", "2"], ["cpu/sweep/006", "cpu/sweep/007"]]);
+  expect(levelNames(SWEEP).get("session_config.rng_seed")).toBe("seed");
+  expect(levelNames(SWEEP).get("optimizer: optimizer.kwargs.weight_decay")).toBe("weight_decay");
+  // Asked to split by weight decay first:
+  expect(labels(experimentTree(SWEEP, ["optimizer: optimizer.kwargs.weight_decay"]).children)).toEqual(["0", "0.0001", "0.001"]);
+});
+
+test("recipes and jobs are levels where a launch has several; each branch has the levels its experiments differ in", () => {
+  const listed: Listed = { ...SWEEP, experiments: [
+    experiment("cpu/sweep/000", [[LR, 0.1]]), experiment("cpu/sweep/001", [[LR, 0.2]]),
+    experiment("cpu/seeds/000", [[SEED, 1]]), experiment("cpu/seeds/001", [[SEED, 2]]), experiment("cpu/seeds/002", []),
+  ] };
+  const root = experimentTree(listed);
+  expect([root.children[0]!.level, labels(root.children)]).toEqual(["recipe", ["seeds", "sweep"]]);
+  expect(labels(root.children[0]!.children)).toEqual(["1", "2", "not set"]);
+  expect([root.children[1]!.children[0]!.level, labels(root.children[1]!.children)]).toEqual(["optimizer: optimizer.kwargs.lr", ["0.1", "0.2"]]);
+  const same: Listed = { ...SWEEP, experiments: [experiment("a/b/000", [[LR, 1]]), experiment("a/b/001", [[LR, 1]])] };
+  expect(experimentTree(same).children.map((node) => [node.label, node.experiment])).toEqual([["a/b/000", "a/b/000"], ["a/b/001", "a/b/001"]]);
+});
+
+test("laid out: a row per leaf or collapsed node, each parent at the middle of its children", () => {
+  const root = experimentTree(SWEEP);
+  const first = treeLayout(root, firstExpanded(root));
+  expect([labels(first.rows), first.depth]).toEqual([["0.01", "0.1"], 1]);
+  expect(first.nodes.map((placed) => [placed.node.label, placed.y])).toEqual([["train-1", 0.5], ["0.01", 0], ["0.1", 1]]);
+  const open = new Set([root.id, root.children[0]!.id]);
+  const some = treeLayout(root, open);
+  expect(labels(some.rows)).toEqual(["0", "0.0001", "0.001", "0.1"]);
+  expect(some.nodes.find((placed) => placed.node.label === "0.01")!.y).toBe(1);             // the middle of rows 0..2
+  expect(some.levels).toEqual([null, "optimizer: optimizer.kwargs.lr", "optimizer: optimizer.kwargs.weight_decay"]);
+  const all = treeLayout(root, allExpanded(root));
+  expect([all.rows.length, all.depth, all.nodes[0]!.y, all.nodes[0]!.span]).toEqual([12, 3, 5.5, [0, 11]]);
+  expect(nodeOf(root, root.children[1]!.children[2]!.id)!.experiments).toEqual(["cpu/sweep/004", "cpu/sweep/005"]);
+});
+
+test("a parent's label stays in view while some of its children are", () => {
+  const root = experimentTree(SWEEP);
+  const all = treeLayout(root, allExpanded(root));
+  const top = all.nodes[0]!;                                                                   // rows 0..11, at 5.5
+  expect([labelRow(top, 0, 3), labelRow(top, 4, 8), labelRow(top, 9, 20)]).toEqual([3, 5.5, 9]);
+  expect(labelRow(top, 20, 30)).toBe(5.5);                                                     // none in view: where it is
+});
+
+test("checkpoints on share of training when the runs' lengths differ, on the iteration when they are the same", () => {
+  expect(defaultAxis(SWEEP)).toBe("iteration");
+  const mixed: Listed = { ...SWEEP, experiments: [
+    experiment("a/b/000", [[LR, 1]], [100, 200], 200), experiment("a/b/001", [[LR, 2]], [100, 400], 400),
+    experiment("a/b/002", [[LR, 3]], [50, 150, null], null),
+  ] };
+  expect(defaultAxis(mixed)).toBe("share");
+  const share = checkpointAxis(mixed, "share");
+  expect([share.x("a/b/000", 100), share.x("a/b/001", 100), share.x("a/b/002", 150), share.x("a/b/002", null)]).toEqual([0.5, 0.25, 1, null]);
+  expect(share.unknownLength).toEqual(["a/b/002"]);                                            // its last checkpoint stands for its end
+  const iteration = checkpointAxis(mixed, "iteration");
+  expect([iteration.x("a/b/001", 400), iteration.high]).toEqual([400, 400]);
+  expect(strip(mixed, ["a/b/000", "a/b/001"], share, 4)).toEqual([0, 1, 1, 2]);              // .25 / .5, and both at their end
+});

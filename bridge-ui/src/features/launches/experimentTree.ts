@@ -1,0 +1,278 @@
+/** A launch's experiments as a tree: a level per thing they differ in (a
+ * job, a recipe, then each setting the sweep varies, fewest values first,
+ * seeds last), each node a value of its level, the leaves the experiments.
+ * Laid out left to right: a column per depth, a row per leaf shown (an
+ * experiment, or a collapsed node standing for its experiments), each
+ * parent at the middle of its children's rows. Each experiment's
+ * checkpoints are placed on one axis: share of training when the runs'
+ * lengths differ, training iteration otherwise. Pure: drawn by
+ * `ExperimentTree`. */
+
+import { settingLabels } from "./resultsTable";
+import type { Listed } from "./checkpointGrid";
+import { addressLabel, type MissionAddress, valueText } from "../missions/draft";
+
+type Listing = Listed["experiments"][number];
+
+/** The settings that are seeds (the core's default seed keys, `reporting/summary.py`): their level comes last. */
+export const SEED_SETTINGS = ["session_config.rng_seed"];
+
+const JOB = "job";
+const RECIPE = "recipe";
+const NOT_SET = "not set";
+
+export interface TreeNode {
+  /** Unique in the tree: the path of `level=value` from the root. */
+  id: string;
+  /** What its level is (a setting's label, "job", "recipe"); null for the root and for a leaf of its own. */
+  level: string | null;
+  /** Its value of its level, as said ("0.1"); the launch for the root; an experiment's name for a leaf of its own. */
+  label: string;
+  depth: number;
+  children: TreeNode[];
+  /** Every experiment under it, in the order of the tree. */
+  experiments: string[];
+  /** A leaf's experiment; null for a node with children. */
+  experiment: string | null;
+}
+
+interface Run {
+  experiment: string;
+  /** Each level's value for it (absent: not set). */
+  values: Map<string, unknown>;
+}
+
+function runsOf(listed: Listed): Run[] {
+  return listed.experiments.map((item: Listing) => {
+    const values = new Map<string, unknown>();
+    const parts = item.experiment.split("/");
+    if (parts.length >= 3) {
+      values.set(JOB, parts[0]);
+      values.set(RECIPE, parts[1]);
+    }
+    for (const entry of item.variant) values.set(addressLabel(entry.address as MissionAddress), entry.value);
+    return { experiment: item.experiment, values };
+  });
+}
+
+/** The short name of each setting (`optimizer: optimizer.kwargs.lr` -> `lr`; a seed is "seed"). */
+export function levelNames(listed: Listed): Map<string, string> {
+  const names = [...new Set(listed.experiments.flatMap((item) => item.variant.map((entry) => addressLabel(entry.address as MissionAddress))))];
+  const labels = settingLabels(names.map((name) => ({ name, of: "training", values: [], seed: SEED_SETTINGS.includes(name) })));
+  return new Map([[JOB, JOB], [RECIPE, RECIPE], ...labels]);
+}
+
+const said = (value: unknown) => (value === undefined ? NOT_SET : valueText(value));
+
+/** Values in order: numbers by size, then text naturally; "not set" last. */
+function ordered(values: unknown[]): unknown[] {
+  return [...values].sort((a, b) => {
+    if (a === undefined || b === undefined) return a === b ? 0 : a === undefined ? 1 : -1;
+    if (typeof a === "number" && typeof b === "number") return a - b;
+    return said(a).localeCompare(said(b), undefined, { numeric: true });
+  });
+}
+
+/** The level `runs` are split by next: the first of `order` they differ in; else a job, a recipe, then the
+ * setting with the fewest values (seeds last). Null: they differ in nothing more. */
+function nextLevel(runs: Run[], used: Set<string>, order: string[]): string | null {
+  const differing = new Map<string, number>();
+  for (const run of runs) {
+    for (const level of run.values.keys()) if (!used.has(level)) differing.set(level, 0);
+  }
+  for (const level of differing.keys()) differing.set(level, new Set(runs.map((run) => said(run.values.get(level)))).size);
+  const candidates = [...differing].filter(([, count]) => count > 1).map(([level]) => level);
+  if (candidates.length === 0) return null;
+  const preferred = order.find((level) => candidates.includes(level));
+  if (preferred) return preferred;
+  for (const level of [JOB, RECIPE]) if (candidates.includes(level)) return level;
+  const rank = (level: string) => (SEED_SETTINGS.includes(level) ? 1 : 0);
+  return [...candidates].sort((a, b) => rank(a) - rank(b) || differing.get(a)! - differing.get(b)!)[0]!;
+}
+
+/** The tree of `listed`'s experiments; `order`: levels to split by first, in this order, where the
+ * experiments under a node differ in them. */
+export function experimentTree(listed: Listed, order: string[] = []): TreeNode {
+  const build = (runs: Run[], used: Set<string>, id: string, level: string | null, label: string, depth: number): TreeNode => {
+    const next = runs.length > 1 ? nextLevel(runs, used, order) : null;
+    let children: TreeNode[];
+    if (runs.length === 1 && depth > 0) {
+      return { id, level, label, depth, children: [], experiments: [runs[0]!.experiment], experiment: runs[0]!.experiment };
+    }
+    if (next === null) {
+      // Nothing more tells them apart: each is a leaf of its own, named.
+      children = runs.map((run) => ({
+        id: `${id}\u0000${run.experiment}`, level: null, label: run.experiment, depth: depth + 1, children: [],
+        experiments: [run.experiment], experiment: run.experiment,
+      }));
+    } else {
+      const groups = new Map<string, { value: unknown; runs: Run[] }>();
+      for (const run of runs) {
+        const value = run.values.get(next);
+        const key = said(value);
+        if (!groups.has(key)) groups.set(key, { value, runs: [] });
+        groups.get(key)!.runs.push(run);
+      }
+      const values = ordered([...groups.values()].map((group) => group.value));
+      const deeper = new Set([...used, next]);
+      children = values.map((value) => {
+        const group = groups.get(said(value))!;
+        return build(group.runs, deeper, `${id}\u0000${next}=${said(value)}`, next, said(value), depth + 1);
+      });
+    }
+    return { id, level, label, depth, children, experiments: children.flatMap((child) => child.experiments), experiment: null };
+  };
+  return build(runsOf(listed), new Set(), "", null, listed.mission, 0);
+}
+
+/** The ids of the nodes open when the tree is first shown: the root (each first-level node collapsed). */
+export function firstExpanded(root: TreeNode): Set<string> {
+  return new Set([root.id]);
+}
+
+/** Every node with children, open: "Expand all". */
+export function allExpanded(root: TreeNode): Set<string> {
+  const ids = new Set<string>();
+  const walk = (node: TreeNode) => {
+    if (node.children.length === 0) return;
+    ids.add(node.id);
+    node.children.forEach(walk);
+  };
+  walk(root);
+  return ids;
+}
+
+export interface Placed {
+  node: TreeNode;
+  /** Its row (a fraction for a parent: the middle of its children's rows). */
+  y: number;
+  /** The rows its shown descendants span [first, last] (its own row for a row). */
+  span: [number, number];
+}
+
+export interface TreeLayout {
+  /** Each shown node, parents before their children. */
+  nodes: Placed[];
+  /** The rows, top down: a leaf, or a collapsed node standing for its experiments. */
+  rows: TreeNode[];
+  /** How many depths are shown (columns of the tree). */
+  depth: number;
+  /** Each shown depth's level name, when every node shown there has the same level (null: they differ). */
+  levels: (string | null)[];
+}
+
+/** The tree laid out with `expanded` nodes open: a row per leaf or collapsed node, parents centred on
+ * their children. */
+export function treeLayout(root: TreeNode, expanded: ReadonlySet<string>): TreeLayout {
+  const nodes: Placed[] = [];
+  const rows: TreeNode[] = [];
+  let depth = 0;
+  const levels = new Map<number, Set<string | null>>();
+  const place = (node: TreeNode): Placed => {
+    depth = Math.max(depth, node.depth);
+    if (node.depth > 0) levels.set(node.depth, (levels.get(node.depth) ?? new Set()).add(node.level));
+    const at = nodes.length;
+    nodes.push(undefined as unknown as Placed);
+    let placed: Placed;
+    if (node.children.length === 0 || !expanded.has(node.id)) {
+      rows.push(node);
+      placed = { node, y: rows.length - 1, span: [rows.length - 1, rows.length - 1] };
+    } else {
+      const children = node.children.map(place);
+      const first = children[0]!;
+      const last = children.at(-1)!;
+      placed = { node, y: (first.y + last.y) / 2, span: [first.span[0], last.span[1]] };
+    }
+    nodes[at] = placed;
+    return placed;
+  };
+  place(root);
+  const shownLevels = Array.from({ length: depth + 1 }, (_, at) => {
+    if (at === 0) return null;
+    const seen = levels.get(at);
+    return seen && seen.size === 1 ? [...seen][0]! : null;
+  });
+  return { nodes, rows, depth, levels: shownLevels };
+}
+
+/** Where a node's label is drawn so it stays in view: its row, moved inside the shown part of its span
+ * (rows [top, bottom]) when its row is scrolled away but some of its children are not. */
+export function labelRow(placed: Placed, top: number, bottom: number): number {
+  const [first, last] = placed.span;
+  if (last < top || first > bottom) return placed.y;
+  return Math.min(Math.max(placed.y, Math.max(first, top)), Math.min(last, bottom));
+}
+
+/** The axis the checkpoints are placed on: share of training (0..1) or training iteration. */
+export type AxisKind = "share" | "iteration";
+
+export interface Axis {
+  kind: AxisKind;
+  /** Where each experiment's checkpoint at `iteration` is placed; null: it cannot be (no iteration). */
+  x: (experiment: string, iteration: number | null) => number | null;
+  /** The axis's extent. */
+  low: number;
+  high: number;
+  /** The experiments whose length is not recorded: on share, their last checkpoint stands for the end. */
+  unknownLength: string[];
+}
+
+/** Each experiment's length: the total iterations its checkpoints record (null: none does). */
+function lengths(listed: Listed): Map<string, number | null> {
+  return new Map(listed.experiments.map((item) => {
+    const totals = item.checkpoints.map((checkpoint) => checkpoint.total_iterations).filter((total): total is number => total !== null && total > 0);
+    return [item.experiment, totals.length ? Math.max(...totals) : null];
+  }));
+}
+
+/** The axis opened on: share of training when the runs' recorded lengths differ, training iteration when
+ * they are the same or none is recorded. */
+export function defaultAxis(listed: Listed): AxisKind {
+  return new Set([...lengths(listed).values()].filter((length) => length !== null)).size > 1 ? "share" : "iteration";
+}
+
+export function checkpointAxis(listed: Listed, kind: AxisKind): Axis {
+  const length = lengths(listed);
+  const last = new Map(listed.experiments.map((item) => [item.experiment,
+    Math.max(0, ...item.checkpoints.map((checkpoint) => checkpoint.iteration ?? 0))]));
+  const unknownLength = listed.experiments.filter((item) => length.get(item.experiment) === null).map((item) => item.experiment);
+  if (kind === "share") {
+    return {
+      kind, low: 0, high: 1, unknownLength,
+      x: (experiment, iteration) => {
+        if (iteration === null) return null;
+        const end = length.get(experiment) ?? last.get(experiment) ?? 0;
+        return end > 0 ? Math.min(1, iteration / end) : 0;
+      },
+    };
+  }
+  const high = Math.max(1, ...listed.experiments.map((item) => Math.max(length.get(item.experiment) ?? 0, last.get(item.experiment) ?? 0)));
+  return { kind, low: 0, high, unknownLength, x: (_, iteration) => iteration };
+}
+
+/** How many of `experiments` have a checkpoint in each of `bins` equal parts of the axis (a collapsed
+ * node's strip). */
+export function strip(listed: Listed, experiments: string[], axis: Axis, bins: number): number[] {
+  const counts = new Array<number>(bins).fill(0);
+  const wanted = new Set(experiments);
+  for (const item of listed.experiments) {
+    if (!wanted.has(item.experiment)) continue;
+    const seen = new Set<number>();
+    for (const checkpoint of item.checkpoints) {
+      const x = axis.x(item.experiment, checkpoint.iteration);
+      if (x === null) continue;
+      seen.add(Math.min(bins - 1, Math.max(0, Math.floor(((x - axis.low) / (axis.high - axis.low || 1)) * bins))));
+    }
+    for (const bin of seen) counts[bin] = (counts[bin] ?? 0) + 1;
+  }
+  return counts;
+}
+
+/** The node with `id`, or null. */
+export function nodeOf(root: TreeNode, id: string): TreeNode | null {
+  if (root.id === id) return root;
+  for (const child of root.children) {
+    if (id === child.id || id.startsWith(`${child.id}\u0000`)) return nodeOf(child, id);
+  }
+  return null;
+}
