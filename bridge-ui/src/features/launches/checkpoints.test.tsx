@@ -659,3 +659,19 @@ test("the checkpoints a rule matches are analysed with the rule kept", async () 
   expect(router.state.location.search).not.toHaveProperty("experiments");
   expect(router.state.location.search).not.toHaveProperty("picks");
 });
+
+test("the numbers of 230 runs at 40 checkpoints draw those in view", async () => {
+  const runs = Array.from({ length: 230 }, (_, index) => ({ launch: SOURCE, experiment: `cpu/${String(index).padStart(3, "0")}`, settings: { lr: index }, checkpoints: [] }));
+  const many: Model<"AnalysisQuantitiesView"> = { ...MEASURED, runs, settings: [{ name: "lr", of: "training", values: runs.map((_, index) => index), seed: false }] };
+  const cells = runs.flatMap((run, index) => Array.from({ length: 40 }, (_, k) => resultCell(run.experiment, (k + 1) * 100, index + k / 100)));
+  resultsPage((url) => {
+    if (url.pathname.endsWith("/analysis/quantities")) return json(many);
+    if (url.pathname.endsWith("/analysis/values")) return json({ ...VALUES, cells });
+    return answerResults([])(url);
+  });
+  const table = await numbers();
+  expect(within(table).getByRole("button", { name: "Sort by the values at 100" })).toBeTruthy();
+  expect(within(table).queryByRole("button", { name: "Sort by the values at 4000" })).toBeNull();   // out of view
+  expect(within(table).getAllByRole("row").length).toBeLessThan(60);
+  expect(rowsOf(table)[0]![0]).toBe("lr=0");
+});

@@ -5,9 +5,9 @@
  * and numbers. Each region asks only for itself (`useAnalysis`) and says
  * when it is still reading. */
 
-import { ActionIcon, Group, Select, SegmentedControl, SimpleGrid, Stack, Table, Text, Title, UnstyledButton } from "@mantine/core";
+import { ActionIcon, Box, Group, Select, SegmentedControl, SimpleGrid, Stack, Table, Text, Title, UnstyledButton } from "@mantine/core";
 import { IconArrowsLeftRight } from "@tabler/icons-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 
 import { type AnalysedRun, type AnalysisQuantity, type AnalysisSetting, type AnalysisValues, useAnalysis } from "../../api/analysis";
 import type { ApiError } from "../../api/client";
@@ -15,9 +15,10 @@ import type { Across, ValueOverTraining } from "../../api/presentation";
 import { AcrossFigure, OverTrainingFigure, SharedRange } from "../../ui/figures";
 import { valueText } from "../../ui/format";
 import { AnchorLink } from "../../ui/links";
+import { inView, type Sizes, useScrolled } from "../../ui/windowed";
 import { markOf, toggledMark, type ExperimentRef } from "../sessionData/compare";
 import { MarkedBar } from "./Checkpoints";
-import { arrangedLines, arrangedRuns, resultsTable, tableLines, type Where } from "./resultsTable";
+import { arrangedLines, arrangedRuns, type ResultsTable, resultsTable, tableLines, type Where } from "./resultsTable";
 
 /** Up to this many runs, each is drawn on its own (a small grid each); past it, one at a time. */
 export const EACH_RUN_UP_TO = 12;
@@ -138,38 +139,11 @@ function Numbers({ values, asking, better, entry }: { values: AnalysisValues; as
   return (
     <Stack gap={4}>
       {marked.length > 0 && <MarkedBar marked={marked} onMarked={setMarked} />}
-      <Table.ScrollContainer minWidth={0} maxHeight={520}>
-        <Table striped withTableBorder stickyHeader aria-label={`${values.quantity}: the numbers`} fz="xs">
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>run</Table.Th>
-              {table.columns.map((checkpoint) => (
-                <Table.Th key={checkpoint} ta="right">
-                  <UnstyledButton fz="xs" fw={700} onClick={() => sortBy(checkpoint)} title="Sort the runs by their values here"
-                    aria-label={`Sort by the values at ${valueText(checkpoint)}`}>
-                    {valueText(checkpoint)}{byColumn?.checkpoint === checkpoint ? (byColumn.ascending ? " ↑" : " ↓") : ""}
-                  </UnstyledButton>
-                </Table.Th>
-              ))}
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {table.rows.map((row, index) => (
-              <Table.Tr key={`${row.run.launch} ${row.run.experiment}`}>
-                <Table.Td ff="monospace" style={{ whiteSpace: "nowrap" }} title={`${row.run.launch} · ${row.run.experiment}`}>{row.name}</Table.Td>
-                {row.cells.map((cell, column) => (
-                  <Table.Td key={column} ta="right" style={{ whiteSpace: "nowrap" }}>
-                    {cell === null ? <Text span size="xs" c="dimmed" title="not analysed here">—</Text> : (
-                      <NumberCell cell={cell} best={table.best[column]!.has(index)} mark={cell.analysis_launch ? markOf(marked, ref(cell)) : null}
-                        onMark={cell.analysis_launch ? () => setMarked(toggledMark(marked, ref(cell))) : undefined} />
-                    )}
-                  </Table.Td>
-                ))}
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
+      <NumbersTable table={table} quantity={values.quantity} byColumn={byColumn} onSort={sortBy}
+        cellOf={(cell, best) => (
+          <NumberCell cell={cell} best={best} mark={cell.analysis_launch ? markOf(marked, ref(cell)) : null}
+            onMark={cell.analysis_launch ? () => setMarked(toggledMark(marked, ref(cell))) : undefined} />
+        )} />
       <Text size="xs" c="dimmed">
         the iteration of each checkpoint across · "—" not analysed there · (2) analysed twice, the newest shown
         {better ? ` · ★ the ${better === "higher" ? "highest" : "lowest"} in its column` : ""} · click a column to sort by it
@@ -179,6 +153,82 @@ function Numbers({ values, asking, better, entry }: { values: AnalysisValues; as
 }
 
 type Cell = AnalysisValues["cells"][number];
+
+/** The numbers' rows and columns (px), fixed: only those in view are drawn (230 runs x 80 checkpoints and more). */
+const NUMBERS: Sizes = { row: 30, column: 120, leading: 220, firstRows: 40, firstColumns: 10 };
+const STICKY = { position: "sticky", left: 0, zIndex: 1, background: "var(--mantine-color-body)" } as const;
+
+/** The table of numbers, drawing only the rows and columns in view; the run column and the header stay. */
+function NumbersTable({ table, quantity, byColumn, onSort, cellOf }: {
+  table: ResultsTable;
+  quantity: string;
+  byColumn: { checkpoint: number; ascending: boolean } | null;
+  onSort: (checkpoint: number) => void;
+  cellOf: (cell: Cell, best: boolean) => ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const at = useScrolled(box);
+  const view = inView(at, table.rows.length, table.columns.length, NUMBERS);
+  const [firstRow, lastRow] = view.rows;
+  const [firstColumn, lastColumn] = view.columns;
+  const columns = table.columns.slice(firstColumn, lastColumn);
+  const before = firstColumn * NUMBERS.column;
+  const after = (table.columns.length - lastColumn) * NUMBERS.column;
+  const width = NUMBERS.leading + NUMBERS.column * table.columns.length;
+  const span = columns.length + 1 + (before > 0 ? 1 : 0) + (after > 0 ? 1 : 0);
+  const gap = (key: string, px: number, head = false) => px > 0 && (head
+    ? <Table.Th key={key} p={0} style={{ width: px }} /> : <Table.Td key={key} p={0} style={{ width: px }} />);
+  return (
+    <Box ref={box} mah={520} style={{ overflow: "auto" }}>
+      <Table striped withTableBorder stickyHeader aria-label={`${quantity}: the numbers`} fz="xs" style={{ tableLayout: "fixed", width, minWidth: width }}>
+        <colgroup>
+          <col style={{ width: NUMBERS.leading }} />
+          {before > 0 && <col style={{ width: before }} />}
+          {columns.map((checkpoint) => <col key={checkpoint} style={{ width: NUMBERS.column }} />)}
+          {after > 0 && <col style={{ width: after }} />}
+        </colgroup>
+        <Table.Thead>
+          <Table.Tr>
+            <Table.Th style={STICKY}>run</Table.Th>
+            {gap("before", before, true)}
+            {columns.map((checkpoint) => (
+              <Table.Th key={checkpoint} ta="right">
+                <UnstyledButton fz="xs" fw={700} onClick={() => onSort(checkpoint)} title="Sort the runs by their values here"
+                  aria-label={`Sort by the values at ${valueText(checkpoint)}`}>
+                  {valueText(checkpoint)}{byColumn?.checkpoint === checkpoint ? (byColumn.ascending ? " ↑" : " ↓") : ""}
+                </UnstyledButton>
+              </Table.Th>
+            ))}
+            {gap("after", after, true)}
+          </Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {firstRow > 0 && <Table.Tr style={{ height: firstRow * NUMBERS.row }}><Table.Td p={0} colSpan={span} /></Table.Tr>}
+          {table.rows.slice(firstRow, lastRow).map((row, offset) => {
+            const index = firstRow + offset;
+            return (
+              <Table.Tr key={`${row.run.launch} ${row.run.experiment}`} style={{ height: NUMBERS.row }}>
+                <Table.Td ff="monospace" style={{ ...STICKY, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
+                  title={`${row.name}\n${row.run.launch} · ${row.run.experiment}`}>{row.name}</Table.Td>
+                {gap("before", before)}
+                {row.cells.slice(firstColumn, lastColumn).map((cell, offsetColumn) => (
+                  <Table.Td key={offsetColumn} ta="right" style={{ whiteSpace: "nowrap" }}>
+                    {cell === null ? <Text span size="xs" c="dimmed" title="not analysed here">—</Text>
+                      : cellOf(cell, table.best[firstColumn + offsetColumn]!.has(index))}
+                  </Table.Td>
+                ))}
+                {gap("after", after)}
+              </Table.Tr>
+            );
+          })}
+          {lastRow < table.rows.length && (
+            <Table.Tr style={{ height: (table.rows.length - lastRow) * NUMBERS.row }}><Table.Td p={0} colSpan={span} /></Table.Tr>
+          )}
+        </Table.Tbody>
+      </Table>
+    </Box>
+  );
+}
 
 const ref = (cell: Cell): ExperimentRef => ({ mission: cell.analysis_launch!, experiment: cell.analysis_experiment! });
 

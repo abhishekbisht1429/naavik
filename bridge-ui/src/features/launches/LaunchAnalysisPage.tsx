@@ -305,7 +305,7 @@ export function LaunchAnalysisPage({ launch, experiment }: { launch: string; exp
       {data ? <LaunchSummary data={data} />
         : status.error ? <Text size="xs" c="dimmed">its status could not be read: {status.error.message}</Text>
         : <Text size="xs" c="dimmed">Reading its status…</Text>}
-      <CheckpointsRead mission={launch}>
+      <CheckpointsRead mission={launch} experiments={data?.mission.experiment_count ?? null} host={data?.mission.launched_with_host ?? null}>
         {(listed) => (
           <Analysing listed={listed} host={data?.mission.launched_with_host ?? null} campaign={data?.mission.campaign ?? null}
             experiment={experiment} active={active} />

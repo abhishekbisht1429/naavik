@@ -6,13 +6,15 @@
  * page shows them (`LaunchCheckpoints`); its analysis page picks them. */
 
 import { LONG_LIST_HEIGHT } from "../../ui/DataTable";
-import { Box, Button, Checkbox, Code, Group, Select, Stack, Switch, Table, Text } from "@mantine/core";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { Box, Button, Checkbox, Code, Group, Loader, Select, Stack, Switch, Table, Text } from "@mantine/core";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { useDomain } from "../../api/hooks";
 import { ago } from "../../ui/format";
 import type { ExperimentRef } from "../sessionData/compare";
 import { ButtonLink } from "../../ui/links";
+import { inView, type Sizes, useScrolled } from "../../ui/windowed";
+import { plural } from "../missions/describe";
 import { Loading } from "../../ui/Loading";
 import {
   checkpointGrid,
@@ -42,8 +44,12 @@ function PickAll({ label, keys, picked, onPicked }: { label: string; keys: strin
 
 const STICKY = { position: "sticky", left: 0, zIndex: 1, background: "var(--mantine-color-body)" } as const;
 
-/** The grid's height at most: taller, it scrolls inside, its header row and
- * iteration column staying in view. */
+/** Each row's height and each experiment column's width (px), fixed: only the rows and columns in view are
+ * drawn, so a launch of tens of thousands of checkpoints draws as fast as a small one. */
+const ROW_HEIGHT = 34;
+const COLUMN_WIDTH = 150;
+const ITERATION_WIDTH = 170;
+const SIZES: Sizes = { row: ROW_HEIGHT, column: COLUMN_WIDTH, leading: ITERATION_WIDTH, firstRows: 40, firstColumns: 12 };
 
 function cellTitle(column: GridColumn, iteration: number): string {
   const checkpoint = column.at.get(iteration)!;
@@ -75,7 +81,27 @@ export function CheckpointGrid({ listed, pick, rows, cell, highlighted }: {
   const [groupBy, setGroupBy] = useState<string | null>(null);
   const grouping = groupBy !== null && settings.includes(groupBy) ? groupBy : null;
   const grid = useMemo(() => checkpointGrid(listed, grouping, rows), [listed, grouping, rows]);
+  const box = useRef<HTMLDivElement>(null);
+  const at = useScrolled(box);
+  const view = inView(at, grid.iterations.length, grid.columns.length, SIZES);
+  const [firstColumn, lastColumn] = view.columns;
+  const [firstRow, lastRow] = view.rows;
+  const columns = grid.columns.slice(firstColumn, lastColumn);
+  const iterations = grid.iterations.slice(firstRow, lastRow);
+  const before = firstColumn * COLUMN_WIDTH;
+  const after = (grid.columns.length - lastColumn) * COLUMN_WIDTH;
+  const width = ITERATION_WIDTH + COLUMN_WIDTH * grid.columns.length;
+  const shownColumns = columns.length + (before > 0 ? 1 : 0) + (after > 0 ? 1 : 0) + 1;
+  // The groups over the columns drawn: each its part in view.
+  const groupsShown: { group: string; members: GridColumn[] }[] = [];
   let start = 0;
+  for (const group of grid.groups) {
+    const from = Math.max(firstColumn, start);
+    const to = Math.min(lastColumn, (start += group.span));
+    if (to > from) groupsShown.push({ group: group.group, members: grid.columns.slice(from, to) });
+  }
+  const spacer = (key: string, px: number) => px > 0 && <Table.Td key={key} p={0} style={{ width: px }} />;
+  const headSpacer = (key: string, px: number) => px > 0 && <Table.Th key={key} p={0} style={{ width: px }} />;
   return (
     <Stack gap="xs">
       {settings.length > 1 && (
@@ -90,33 +116,43 @@ export function CheckpointGrid({ listed, pick, rows, cell, highlighted }: {
           w={320}
         />
       )}
-      <Box mah={LONG_LIST_HEIGHT} style={{ overflow: "auto" }}>
-        <Table withTableBorder withColumnBorders stickyHeader miw={160 + 150 * grid.columns.length} aria-label="Checkpoints">
+      <Text size="xs" c="dimmed">
+        {grid.iterations.length} iterations by {grid.columns.length} experiments; scroll to see them all.
+      </Text>
+      <Box ref={box} mah={LONG_LIST_HEIGHT} h={LONG_LIST_HEIGHT} style={{ overflow: "auto" }}>
+        <Table withTableBorder withColumnBorders stickyHeader aria-label="Checkpoints"
+          style={{ tableLayout: "fixed", width, minWidth: width }}>
+          <colgroup>
+            <col style={{ width: ITERATION_WIDTH }} />
+            {before > 0 && <col style={{ width: before }} />}
+            {columns.map((column) => <col key={column.experiment} style={{ width: COLUMN_WIDTH }} />)}
+            {after > 0 && <col style={{ width: after }} />}
+          </colgroup>
           <Table.Thead>
             {grid.groups.length > 0 && (
               <Table.Tr>
                 <Table.Th style={STICKY} />
-                {grid.groups.map((group) => {
-                  const members = grid.columns.slice(start, (start += group.span));
-                  return (
-                    <Table.Th key={group.group} colSpan={group.span}>
-                      <Group gap={6} wrap="nowrap">
-                        {pick && <PickAll label={`Pick every checkpoint of ${group.group}`} keys={keysIn(members, grid.iterations)} {...pick} />}
-                        <Text size="xs" fw={600}>{group.group}</Text>
-                      </Group>
-                    </Table.Th>
-                  );
-                })}
+                {headSpacer("before", before)}
+                {groupsShown.map(({ group, members }) => (
+                  <Table.Th key={group} colSpan={members.length}>
+                    <Group gap={6} wrap="nowrap">
+                      {pick && <PickAll label={`Pick every checkpoint of ${group}`} keys={keysIn(grid.columns.filter((column) => column.group === group), grid.iterations)} {...pick} />}
+                      <Text size="xs" fw={600} truncate>{group}</Text>
+                    </Group>
+                  </Table.Th>
+                ))}
+                {headSpacer("after", after)}
               </Table.Tr>
             )}
             <Table.Tr>
               <Table.Th style={STICKY}>Iteration</Table.Th>
-              {grid.columns.map((column) => (
+              {headSpacer("before", before)}
+              {columns.map((column) => (
                 <Table.Th key={column.experiment}>
                   <Group gap={6} wrap="nowrap" align="flex-start">
                     {pick && <PickAll label={`Pick every checkpoint of ${column.experiment}`} keys={keysIn([column], grid.iterations)} {...pick} />}
-                    <Stack gap={0}>
-                      <Code>{column.experiment}</Code>
+                    <Stack gap={0} style={{ minWidth: 0 }}>
+                      <Code style={{ overflowWrap: "anywhere" }}>{column.experiment}</Code>
                       {column.settings && <Text size="xs">{column.settings}</Text>}
                       {column.at.size === 0 && column.unknown === 0 && (
                         <Text size="xs" c="dimmed">no complete checkpoint yet</Text>
@@ -125,18 +161,21 @@ export function CheckpointGrid({ listed, pick, rows, cell, highlighted }: {
                   </Group>
                 </Table.Th>
               ))}
+              {headSpacer("after", after)}
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {grid.iterations.map((iteration) => (
-              <Table.Tr key={iteration}>
+            {firstRow > 0 && <Table.Tr style={{ height: firstRow * ROW_HEIGHT }}><Table.Td p={0} colSpan={shownColumns} /></Table.Tr>}
+            {iterations.map((iteration) => (
+              <Table.Tr key={iteration} style={{ height: ROW_HEIGHT }}>
                 <Table.Th scope="row" style={STICKY}>
                   <Group gap={6} wrap="nowrap">
                     {pick && <PickAll label={`Pick every checkpoint at ${iteration}`} keys={keysIn(grid.columns, [iteration])} {...pick} />}
                     <Text size="sm">{iteration}</Text>
                   </Group>
                 </Table.Th>
-                {grid.columns.map((column) => {
+                {spacer("before", before)}
+                {columns.map((column) => {
                   const key = pickKey(column.experiment, iteration);
                   const more = cell?.(key);
                   const listedHere = column.at.has(iteration);
@@ -163,14 +202,19 @@ export function CheckpointGrid({ listed, pick, rows, cell, highlighted }: {
                     </Table.Td>
                   );
                 })}
+                {spacer("after", after)}
               </Table.Tr>
             ))}
+            {lastRow < grid.iterations.length && (
+              <Table.Tr style={{ height: (grid.iterations.length - lastRow) * ROW_HEIGHT }}><Table.Td p={0} colSpan={shownColumns} /></Table.Tr>
+            )}
             {grid.columns.some((column) => column.unknown > 0) && (
               <Table.Tr>
                 <Table.Th scope="row" style={STICKY}>
                   <Text size="sm" c="dimmed">unknown</Text>
                 </Table.Th>
-                {grid.columns.map((column) => (
+                {spacer("before", before)}
+                {columns.map((column) => (
                   <Table.Td key={column.experiment}>
                     {column.unknown > 0 && (
                       <Text size="xs" c="dimmed">
@@ -179,6 +223,7 @@ export function CheckpointGrid({ listed, pick, rows, cell, highlighted }: {
                     )}
                   </Table.Td>
                 ))}
+                {spacer("after", after)}
               </Table.Tr>
             )}
           </Table.Tbody>
@@ -233,8 +278,11 @@ function Listing({ listed }: { listed: Listed }) {
  * here), then `children` given them. `shown`: whether they are in view.
  * Listing them reads the host, so it waits until they first are, and keeps
  * what it read after they are hidden; read again only on Refresh. */
-export function CheckpointsRead({ mission, shown = true, children }: {
-  mission: string; shown?: boolean; children: (listed: Listed) => ReactNode;
+export function CheckpointsRead({ mission, shown = true, experiments = null, host = null, children }: {
+  mission: string; shown?: boolean;
+  /** How many experiments it has and the host it ran on, when known: said while they are listed. */
+  experiments?: number | null; host?: string | null;
+  children: (listed: Listed) => ReactNode;
 }) {
   const [asked, setAsked] = useState(shown);
   useEffect(() => {
@@ -260,7 +308,16 @@ export function CheckpointsRead({ mission, shown = true, children }: {
           onChange={(event) => setFetchedCopy(event.currentTarget.checked)}
         />
       </Group>
-      {asked && <Loading query={listed}>{(data) => children(data)}</Loading>}
+      {asked && listed.data === undefined && !listed.error && (
+        <Group gap="xs" role="status">
+          <Loader size="xs" />
+          <Text size="sm" c="dimmed">
+            Listing the checkpoints{experiments !== null ? ` of ${plural(experiments, "experiment")}` : ""}
+            {fetchedCopy ? " from its fetched copy here" : host ? ` on ${host}` : " where it ran"}…
+          </Text>
+        </Group>
+      )}
+      {asked && (listed.data !== undefined || listed.error) && <Loading query={listed}>{(data) => children(data)}</Loading>}
     </Stack>
   );
 }
