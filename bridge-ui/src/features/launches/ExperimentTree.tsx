@@ -41,6 +41,13 @@ const AXIS_MIN = 360;
 const PICKED_COLUMN = 84;
 const DOT = 4;
 const BINS = 64;
+/** The keyboard's place, shown only while it is there. */
+const FOCUS_STYLE = `
+.tree-node:focus-visible > .node-box { stroke: var(--mantine-primary-color-filled); stroke-width: 1.5; }
+.tree-dot:focus-visible > .dot { stroke: var(--mantine-color-text); stroke-width: 2; }
+`;
+/** Dots further apart than this (px) are drawn as rings; closer, as smaller filled dots. */
+const RING_SPACING = 14;
 /** Two dots closer than this (px) on one row: one is drawn (the picked or lit one first). */
 const DOT_SPACING = 2;
 
@@ -182,7 +189,7 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
     else if (event.key === " " || event.key === "Enter") { event.preventDefault(); flip(key); }
   };
   const flip = (key: string) => {
-    if (!pick) return;
+    if (!pick || dragged.current) return;
     const next = new Set(pick.picked);
     if (next.has(key)) next.delete(key);
     else next.add(key);
@@ -191,6 +198,8 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
 
   // Dragging across the axis: a band over rows and a part of training.
   const [band, setBand] = useState<{ x0: number; y0: number; x1: number; y1: number; remove: boolean } | null>(null);
+  /** Whether the press just ended picked by dragging (the click that follows it then picks nothing more). */
+  const dragged = useRef(false);
   const local = (event: ReactPointerEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
@@ -198,7 +207,8 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
   const onPointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (!pick || event.button !== 0) return;
     const { x, y } = local(event);
-    if (x < axisStart || x > axisStart + axisWidth || (event.target as Element).closest("[data-dot]")) return;
+    dragged.current = false;
+    if (x < axisStart - DOT * 2 || x > axisStart + axisWidth + DOT * 2) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
     setBand({ x0: x, y0: y, x1: x, y1: y, remove: event.altKey });
   };
@@ -211,6 +221,9 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
     if (!band || !pick) return;
     setBand(null);
     if (Math.abs(band.x1 - band.x0) < 3) return;
+    // The click the release makes (on a dot, if it ends on one) comes before this clears.
+    dragged.current = true;
+    window.setTimeout(() => { dragged.current = false; }, 0);
     const [low, high] = [valueOf(Math.min(band.x0, band.x1)), valueOf(Math.max(band.x0, band.x1))];
     const from = Math.max(0, Math.floor(Math.min(band.y0, band.y1) / ROW));
     const to = Math.min(rows - 1, Math.floor(Math.max(band.y0, band.y1) / ROW));
@@ -271,18 +284,22 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
             {ticks.map((tick) => (
               <g key={tick}>
                 <line x1={xOf(tick)} x2={xOf(tick)} y1={HEADER - 6} y2={HEADER} stroke="var(--mantine-color-gray-5)" />
-                <text x={xOf(tick)} y={HEADER - 10} fontSize={10} textAnchor="middle" fill="var(--mantine-color-dimmed)">{axisText(kind, tick)}</text>
+                <text x={xOf(tick)} y={HEADER - 10} fontSize={10} fill="var(--mantine-color-dimmed)"
+                  textAnchor={xOf(tick) > axisStart + axisWidth - 20 ? "end" : xOf(tick) < axisStart + 20 ? "start" : "middle"}>
+                  {axisText(kind, tick)}
+                </text>
               </g>
             ))}
-            {pick && <text x={axisStart + axisWidth + 12} y={HEADER - 10} fontSize={11} fontWeight={600} fill="var(--mantine-color-dimmed)">picked</text>}
+            {pick && <text x={axisStart + axisWidth + 16} y={HEADER - 10} fontSize={11} fontWeight={600} fill="var(--mantine-color-dimmed)">picked</text>}
           </svg>
         </Box>
         <svg width={width} height={height} style={{ display: "block", touchAction: "none", userSelect: "none" }}
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={() => setBand(null)}>
+          <style>{FOCUS_STYLE}</style>
           {/* tick lines down the axis */}
           {ticks.map((tick) => (
             <line key={tick} x1={xOf(tick)} x2={xOf(tick)} y1={firstDrawn * ROW} y2={(lastDrawn + 1) * ROW}
-              stroke="var(--mantine-color-gray-3)" strokeDasharray="2 4" />
+              stroke="var(--mantine-color-default-border)" strokeDasharray="2 4" />
           ))}
           <g role="tree" aria-label={`The runs of ${listed.mission}`}>
             {drawn.map((placed) => {
@@ -323,7 +340,7 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
                     <line x1={x + widthOf(node) - 4} x2={axisStart - 6} y1={y} y2={y} stroke="var(--mantine-color-gray-4)"
                       strokeDasharray="1 3" aria-hidden="true" />
                   )}
-                  <g role="treeitem" aria-level={node.depth + 1} aria-label={label} aria-selected={onSelected ? isSelected : undefined}
+                  <g className="tree-node" role="treeitem" aria-level={node.depth + 1} aria-label={label} aria-selected={onSelected ? isSelected : undefined}
                     aria-expanded={node.children.length > 0 ? open : undefined} data-node={entry.index}
                     tabIndex={focus.node === node.id && focus.dot === null ? 0 : -1}
                     onKeyDown={(event) => onTreeKey(event, placed, entry.index)}
@@ -331,9 +348,8 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
                     onClick={() => { toggle(node); onSelected?.(node.children.length === 0 && isSelected ? null : node); setFocus({ node: node.id, dot: null }); }}
                     style={{ cursor: "pointer", outline: "none" }}>
                     <title>{node.experiment ?? `${name}: ${plural(node.experiments.length, "run")}`}</title>
-                    <rect x={x - 4} y={y - ROW / 2 + 2} width={widthOf(node)} height={ROW - 4} rx={4}
-                      fill={isSelected ? "var(--mantine-primary-color-light)" : "transparent"}
-                      stroke={focus.node === node.id && focus.dot === null ? "var(--mantine-primary-color-filled)" : "none"} />
+                    <rect className="node-box" x={x - 4} y={y - ROW / 2 + 2} width={widthOf(node)} height={ROW - 4} rx={4}
+                      fill={isSelected ? "var(--mantine-primary-color-light)" : "transparent"} />
                     <text x={x} y={y + 4} fontSize={12} fill="var(--mantine-color-text)"
                       fontFamily={node.experiment !== null && node.level === null ? "var(--mantine-font-family-monospace)" : undefined}>
                       {node.children.length > 0 && <tspan fill="var(--mantine-color-dimmed)">{open ? "▾ " : "▸ "}</tspan>}
@@ -342,7 +358,7 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
                     </text>
                   </g>
                   {isRow && pick && picked > 0 && (
-                    <text x={axisStart + axisWidth + 12} y={y + 4} fontSize={11} fill="var(--mantine-primary-color-filled)" aria-hidden="true">
+                    <text x={axisStart + axisWidth + 16} y={y + 4} fontSize={11} fill="var(--mantine-primary-color-filled)" aria-hidden="true">
                       {picked}
                     </text>
                   )}
@@ -375,7 +391,7 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
                 onFlip={flip} />
             );
           })}
-          {band && (
+          {band && Math.abs(band.x1 - band.x0) >= 3 && (
             <rect x={Math.min(band.x0, band.x1)} y={Math.floor(Math.min(band.y0, band.y1) / ROW) * ROW}
               width={Math.abs(band.x1 - band.x0)}
               height={(Math.floor(Math.max(band.y0, band.y1) / ROW) - Math.floor(Math.min(band.y0, band.y1) / ROW) + 1) * ROW}
@@ -445,6 +461,10 @@ function LeafDots({ experiment, index, y, dots, removed, xOf, pick, lit, analyse
   }
   const first = placed[0];
   const last = placed.at(-1);
+  // Dots as far apart as they are here: rings when there is room, smaller filled dots when crowded.
+  const spacing = placed.length > 1 ? (last!.x - first!.x) / (placed.length - 1) : RING_SPACING;
+  const dense = spacing < RING_SPACING;
+  const radius = dense ? Math.max(1.6, Math.min(DOT, spacing / 2.6)) : DOT;
   return (
     <g role="group" aria-label={`Checkpoints of ${experiment}`} data-row-of={index}>
       {first && last && <line x1={first.x} x2={last.x} y1={y} y2={y} stroke="var(--mantine-color-gray-5)" aria-hidden="true" />}
@@ -455,7 +475,7 @@ function LeafDots({ experiment, index, y, dots, removed, xOf, pick, lit, analyse
         </circle>
       ))}
       {[...kept.values()].map((item) => (
-        <g key={item.key} data-dot={item.dot} data-lit={item.lit || undefined}
+        <g key={item.key} className="tree-dot" data-dot={item.dot} data-lit={item.lit || undefined}
           role={pick ? "checkbox" : "img"} aria-checked={pick ? item.picked : undefined}
           aria-label={pick ? `Pick ${experiment} at ${item.checkpoint.iteration}` : `${experiment} at ${item.checkpoint.iteration}`}
           tabIndex={pick ? (focused === item.dot ? 0 : -1) : undefined}
@@ -464,12 +484,13 @@ function LeafDots({ experiment, index, y, dots, removed, xOf, pick, lit, analyse
           style={{ cursor: pick ? "pointer" : undefined, outline: "none" }}>
           <title>{dotTitle(experiment, item.checkpoint, analysed?.get(item.key))}</title>
           {/* a wider target than the dot */}
-          <circle cx={item.x} cy={y} r={DOT + 4} fill="transparent" />
-          {item.lit && <circle cx={item.x} cy={y} r={DOT + 3} fill="var(--mantine-color-yellow-filled)" fillOpacity={0.55} />}
-          <circle cx={item.x} cy={y} r={item.picked ? DOT + 1 : DOT}
-            fill={item.picked ? "var(--mantine-primary-color-filled)" : analysed?.has(item.key) ? "var(--mantine-color-gray-5)" : "var(--mantine-color-body)"}
-            stroke={focused === item.dot ? "var(--mantine-color-text)" : item.picked ? "var(--mantine-primary-color-filled)" : "var(--mantine-color-gray-6)"}
-            strokeWidth={focused === item.dot ? 2 : 1.25} />
+          <circle cx={item.x} cy={y} r={Math.max(radius + 3, Math.min(8, spacing / 2))} fill="transparent" />
+          {item.lit && <circle cx={item.x} cy={y} r={radius + 3} fill="var(--mantine-color-yellow-filled)" fillOpacity={0.55} />}
+          <circle className="dot" cx={item.x} cy={y} r={item.picked ? radius + 1.5 : radius}
+            fill={item.picked ? "var(--mantine-primary-color-filled)" : analysed?.has(item.key) ? "var(--mantine-color-gray-6)"
+              : dense ? "var(--mantine-color-gray-5)" : "var(--mantine-color-body)"}
+            stroke={item.picked ? "var(--mantine-primary-color-filled)" : dense ? "none" : "var(--mantine-color-gray-6)"}
+            strokeWidth={1.25} />
         </g>
       ))}
     </g>

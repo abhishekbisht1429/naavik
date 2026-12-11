@@ -280,10 +280,18 @@ export function strip(listed: Listed, experiments: string[], axis: Axis, bins: n
       if (x === null || x < low || x > high) continue;
       seen.add(Math.min(bins - 1, Math.max(0, Math.floor(((x - low) / (high - low || 1)) * bins))));
     }
+    // Checkpoints a few bins apart cover the bins between them: a strip shows gaps in training, not in binning.
+    const marked = [...seen].sort((a, b) => a - b);
+    for (let at = 1; at < marked.length; at++) {
+      if (marked[at]! - marked[at - 1]! <= STRIP_JOIN) for (let bin = marked[at - 1]! + 1; bin < marked[at]!; bin++) seen.add(bin);
+    }
     for (const bin of seen) counts[bin] = (counts[bin] ?? 0) + 1;
   }
   return counts;
 }
+
+/** Bins at most this far apart, both with a checkpoint of a run, count the run in the bins between them too. */
+const STRIP_JOIN = 3;
 
 /** About `count` round values from `low` to `high` for an axis's ticks (steps of 1, 2, 2.5 or 5 x 10^k). */
 export function niceTicks(low: number, high: number, count: number): number[] {

@@ -95,7 +95,9 @@ test("checkpoints on share of training when the runs' lengths differ, on the ite
   expect(share.unknownLength).toEqual(["a/b/002"]);                                            // its last checkpoint stands for its end
   const iteration = checkpointAxis(mixed, "iteration");
   expect([iteration.x("a/b/001", 400), iteration.high]).toEqual([400, 400]);
-  expect(strip(mixed, ["a/b/000", "a/b/001"], share, 4)).toEqual([0, 1, 1, 2]);              // .25 / .5, and both at their end
+  // .5 and its end; .25 and its end, the bin between joined (a gap of binning, not of training):
+  expect(strip(mixed, ["a/b/000", "a/b/001"], share, 4)).toEqual([0, 1, 2, 2]);
+  expect(strip(mixed, ["a/b/001"], share, 8)).toEqual([0, 0, 1, 0, 0, 0, 0, 1]);              // far apart: a gap
 });
 
 test("the axis has round ticks and says where they are briefly", () => {

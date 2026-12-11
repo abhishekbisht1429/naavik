@@ -93,7 +93,7 @@ test("a branch clicked is selected for the page's picking; the keyboard moves th
   expect(selected!.label).toBe("0.01");
 });
 
-test("dragging across the checkpoints of runs picks that part of their training; with Alt it unpicks", () => {
+test("dragging across the checkpoints of runs picks that part of their training; with Alt it unpicks", async () => {
   show(<Picking listed={sweep([0.1, 0.01], 2, 4)} />);
   fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
   const x = (name: string) => Number(screen.getByRole("checkbox", { name }).querySelector("circle:last-child")!.getAttribute("cx"));
@@ -113,6 +113,19 @@ test("dragging across the checkpoints of runs picks that part of their training;
   expect(picked()).toBe("200@cpu/sweep/000 200@cpu/sweep/001 300@cpu/sweep/000 300@cpu/sweep/001");
   drag([right, row("Pick cpu/sweep/001 at 100")], [(left + right) / 2, row("Pick cpu/sweep/001 at 100")], true);
   expect(picked()).toBe("200@cpu/sweep/000 200@cpu/sweep/001 300@cpu/sweep/000");
+
+  // Pressed on a dot (on a crowded row every press is): a drag still, and the click after it picks nothing more.
+  const dot = screen.getByRole("checkbox", { name: "Pick cpu/sweep/002 at 100" });
+  fireEvent.pointerDown(dot, { button: 0, clientX: x("Pick cpu/sweep/002 at 100"), clientY: row("Pick cpu/sweep/002 at 100"), pointerId: 2 });
+  fireEvent.pointerMove(surface, { clientX: x("Pick cpu/sweep/002 at 200"), clientY: row("Pick cpu/sweep/002 at 100"), pointerId: 2 });
+  fireEvent.pointerUp(surface, { clientX: x("Pick cpu/sweep/002 at 200"), clientY: row("Pick cpu/sweep/002 at 100"), pointerId: 2 });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Pick cpu/sweep/002 at 200" }));     // the release's click, on the dot it ended on
+  expect(picked()).toBe("100@cpu/sweep/002 200@cpu/sweep/000 200@cpu/sweep/001 200@cpu/sweep/002 300@cpu/sweep/000");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  fireEvent.pointerDown(dot, { button: 0, clientX: x("Pick cpu/sweep/002 at 100"), clientY: row("Pick cpu/sweep/002 at 100"), pointerId: 3 });
+  fireEvent.pointerUp(dot, { clientX: x("Pick cpu/sweep/002 at 100"), clientY: row("Pick cpu/sweep/002 at 100"), pointerId: 3 });
+  fireEvent.click(dot);                                                                         // pressed and let go: a click
+  expect(picked()).toBe("200@cpu/sweep/000 200@cpu/sweep/001 200@cpu/sweep/002 300@cpu/sweep/000");
 });
 
 test("shown only: the checkpoints say where they are, analysed ones since removed among them, the opened analysis's lit", () => {
