@@ -91,6 +91,13 @@ function ShowRunsWhere({ settings, labels, where, onWhere, shown, total }: {
   );
 }
 
+/** The value of `setting` shown: the one picked while it is one of its values, else its first. */
+function pickedOf(setting: AnalysisSetting, picked: Record<string, string>): string {
+  const values = setting.values.map((value) => settingText(value));
+  const chosen = picked[setting.name];
+  return chosen !== undefined && values.includes(chosen) ? chosen : values[0]!;
+}
+
 /** The analysis's own settings that differ between its runs: one value of each is shown. */
 function AnalysisSettings({ settings, labels, picked, onPicked }: {
   settings: AnalysisSetting[]; labels: Map<string, string>; picked: Record<string, string>; onPicked: (next: Record<string, string>) => void;
@@ -104,7 +111,7 @@ function AnalysisSettings({ settings, labels, picked, onPicked }: {
         const values = setting.values.map((value) => settingText(value));
         return (
           <Select key={setting.name} size="xs" label={label} aria-label={`Analysis setting ${label}`} title={setting.name} data={values} w={160}
-            value={picked[setting.name] ?? values[0]!} allowDeselect={false}
+            value={pickedOf(setting, picked)} allowDeselect={false}
             onChange={(value) => value !== null && onPicked({ ...picked, [setting.name]: value })} />
         );
       })}
@@ -137,7 +144,7 @@ function Results({ measured, base, running }: {
     : [...colours].sort((a, b) => a.values.length - b.values.length)[0]?.name ?? null;
   const where = useMemo(() => {
     const kept: Where = { ...shownWhere };
-    for (const setting of own) kept[setting.name] = [ownPicked[setting.name] ?? settingText(setting.values[0])];
+    for (const setting of own) kept[setting.name] = [pickedOf(setting, ownPicked)];
     return kept;
   }, [shownWhere, own, ownPicked]);
   const runs = measured.runs as Asking["runs"];
@@ -214,6 +221,10 @@ export function AnalysisResultsPage({ launch, file, launches: asked = [], onLaun
     { params: { query: { mission: newestFirst, seed_groups: false, analysis } } }, { enabled: newestFirst.length > 0, running: pending.length > 0 });
   const withFile = useMemo(() => newestFirst.filter((mission) => measured.data?.launches.includes(mission)), [newestFirst, measured.data]);
   const chosen = asked.filter((mission) => withFile.includes(mission));
+  // The chosen launches' own runs and settings (of every launch: values none of them has, matching nothing).
+  const chosenMeasured = useAnalysis("/api/v1/presentation/analysis/quantities",
+    { params: { query: { mission: chosen, seed_groups: false, analysis } } }, { enabled: chosen.length > 0, running: pending.length > 0 });
+  const shownMeasured = chosen.length > 0 ? chosenMeasured : measured;
   const items = useMemo(() => new Map<string, Launch>((analyses.data?.items ?? []).map((item) => [item.mission, item])), [analyses.data]);
   const toFetch = missionsToFetch(measured.error, newestFirst);
   let body;
@@ -225,13 +236,15 @@ export function AnalysisResultsPage({ launch, file, launches: asked = [], onLaun
     body = /analysed|ran/.test(measured.error.message)
       ? <Text size="sm">No results of this analysis for this launch yet. <Text span size="xs" c="dimmed">({measured.error.message})</Text></Text>
       : <Text size="sm" c="red">its analyses could not be read: {measured.error.message}</Text>;
-  } else if (!measured.data) {
+  } else if (chosen.length > 0 && chosenMeasured.error && !chosenMeasured.waiting) {
+    body = <Text size="sm" c="red">the launches chosen could not be read: {chosenMeasured.error.message}</Text>;
+  } else if (!shownMeasured.data) {
     body = <Text size="sm" c="dimmed">{measured.slow ? `Reading the analyses of ${plural(newestFirst.length, "launch", "launches")} (the first time after the bridge starts, every analysis is read once)…` : "Reading its analyses…"}</Text>;
   } else {
     body = (
       <Stack gap="md">
         <LaunchesShown launches={withFile} items={items} chosen={chosen} onChosen={onLaunches} />
-        <Results measured={measured.data} base={{ mission: chosen.length ? chosen : withFile, analysis }} running={pending.length > 0} />
+        <Results key={chosen.join(" ")} measured={shownMeasured.data} base={{ mission: chosen.length ? chosen : withFile, analysis }} running={pending.length > 0} />
         <Group>
           <ButtonLink to="/comparisons" search={{ mission: chosen.length ? chosen : withFile, run: [], metric: [], seed_groups: true }} variant="light" size="xs">
             Open these launches in Comparisons
@@ -247,7 +260,7 @@ export function AnalysisResultsPage({ launch, file, launches: asked = [], onLaun
       <Text size="sm" c="dimmed">
         of the training{" "}
         <AnchorLink to="/launches/$launch" params={{ launch }} size="sm" ff="monospace">{launch}</AnchorLink>
-        {measured.data ? ` · ${plural(measured.data.runs.length, "run")} analysed` : ""}
+        {shownMeasured.data ? ` · ${plural(shownMeasured.data.runs.length, "run")} analysed` : ""}
       </Text>
       {pending.length > 0 && (
         <Group gap={6} aria-label="Analyses not ended">

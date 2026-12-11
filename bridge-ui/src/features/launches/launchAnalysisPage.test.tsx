@@ -300,7 +300,7 @@ const acc = (launch: string, experiment: string, value: number, settings: Record
  * chosen finds (the core keeps the newest of a checkpoint). */
 function probed(asked: URL[] = [], { cells = (missions: string[]) => missions.includes("eval-2")
   ? [acc("eval-2", "lr1/s1", 0.9), acc("eval-1", "lr2/s1", 0.6)] : [acc("eval-1", "lr1/s1", 0.5), acc("eval-1", "lr2/s1", 0.6)],
-settings = [] as Model<"AnalysisSettingView">[] } = {}) {
+settings = [] as Model<"AnalysisSettingView">[] | ((missions: string[]) => Model<"AnalysisSettingView">[]) } = {}) {
   return (url: URL) => {
     asked.push(url);
     const missions = url.searchParams.getAll("mission");
@@ -312,7 +312,7 @@ settings = [] as Model<"AnalysisSettingView">[] } = {}) {
         analysis: PROBE, launches: ["eval-1", "eval-2"].filter((each) => missions.includes(each)), notes: [],
         quantities: [{ name: "acc", kind: "scalar", axis: null, entries: [], role: "sample", fields: ["mean"], weight: null, weighs: [], analyses: 3 }],
         runs: [{ launch: SOURCE, experiment: "lr1/s1", settings: { lr: 1 }, checkpoints: [4] }, { launch: SOURCE, experiment: "lr2/s1", settings: { lr: 2 }, checkpoints: [4] }],
-        settings: [{ name: "lr", of: "training", values: [1, 2], seed: false }, ...settings],
+        settings: [{ name: "lr", of: "training", values: [1, 2], seed: false }, ...(typeof settings === "function" ? settings(missions) : settings)],
       });
     }
     if (url.pathname.endsWith("/values")) {
@@ -371,4 +371,19 @@ test("an analysis run with different settings shows one of them at a time, named
   const settings = await screen.findByRole("combobox", { name: "Analysis setting split" });
   expect((settings as HTMLInputElement).value).toBe("test");
   await waitFor(async () => expect(valuesShown(await numbers())).toEqual(["0.9"]));            // not the val one
+});
+
+test("the analysis settings offered are those of the launches chosen, not of every launch of the analysis", async () => {
+  const split = (missions: string[]) => [{ name: "data.split", of: "analysis", values: missions.includes("eval-2") ? ["test", "val"] : ["val"], seed: false }];
+  renderAt(results, { ...TWO, presented: probed([], {
+    settings: split, cells: (missions) => missions.includes("eval-2")
+      ? [acc("eval-2", "lr1/s1", 0.9, { "data.split": "test" }), acc("eval-1", "lr1/s1", 0.5, { "data.split": "val" })]
+      : [acc("eval-1", "lr1/s1", 0.5, { "data.split": "val" })],
+  }) });
+  expect(((await screen.findByRole("combobox", { name: "Analysis setting split" })) as HTMLInputElement).value).toBe("test");
+  fireEvent.click(screen.getByRole("button", { name: "Choose launches" }));
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Show eval-1" }));
+  // eval-1 ran only on val: the box has nothing to choose, and its own result shows.
+  await waitFor(() => expect(screen.queryByRole("combobox", { name: "Analysis setting split" })).toBeNull());
+  await waitFor(async () => expect(valuesShown(await numbers())).toEqual(["0.5"]));
 });
