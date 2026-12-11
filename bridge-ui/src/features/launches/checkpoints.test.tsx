@@ -207,7 +207,7 @@ function resultsPage(analyses: (url: URL) => Response | undefined) {
   return renderWithRouter(`/launches/${SOURCE}/analysis/results?file=${encodeURIComponent(ANALYSIS)}`, answering(analyses));
 }
 
-const card = () => screen.getByRole("region", { name: `Analysis ${ANALYSIS}` });
+const card = () => screen.getByRole("region", { name: "New analysis" });
 
 function renderWithRouter(path: string, answer: (url: URL, sent: Sent) => Response | undefined) {
   const bridge = fakeBridge((url, sent) => (url.pathname === "/api/v1/meta" ? json(META) : answer(url, sent)));
@@ -267,7 +267,7 @@ test("the checkpoints picked open the analysis builder with each experiment's it
   fireEvent.click(box("Pick lr1/s1 at 4"));
   fireEvent.click(box("Pick lr2/s1 at 4"));
   fireEvent.click(box("Pick lr1/s2 at 2"));
-  expect(screen.queryByRole("region", { name: "Analysis configs/train.yaml" })).toBeNull();      // only analysis files
+  expect((screen.getByRole("combobox", { name: "Analysis session file" }) as HTMLInputElement).value).toBe(ANALYSIS);    // not the training file
   fireEvent.click(await within(card()).findByRole("link", { name: "Analyse picked (3)" }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/missions/new"));
   expect(router.state.location.search).toMatchObject({
@@ -526,18 +526,21 @@ test("an analysis run after its training says each checkpoint is chosen when its
   expect((last?.body as { mission: Mission }).mission).not.toHaveProperty("after");
 });
 
-test("an analysis not ended yet (one run after the mission waits for it) is named, looked up on its host", async () => {
+test("an analysis not ended yet (one run after the mission waits for it) says so on its card, looked up on its host", async () => {
   const answer = answerAnalyses([]);
   // As the bridge lists them: `active` is known only to a listing that looks on the hosts.
   await listedTree((url) => {
     if (url.pathname !== "/api/v1/missions") return answer(url);
     return url.searchParams.get("active") === "true"
-      ? json({ ...NO_ANALYSES, items: [{ mission: "eval-2", active: true }] })
-      : json({ ...NO_ANALYSES, items: [{ mission: "eval-1", active: null }, { mission: "eval-2", active: null }] });
+      ? json({ ...NO_ANALYSES, items: [{ mission: "eval-2", active: true, state: "running" }] })
+      : json({ ...NO_ANALYSES, items: [{ mission: "eval-1", active: null, state: null }, { mission: "eval-2", active: null, state: null }] });
   });
-  const pending = await screen.findByLabelText("Analyses not ended");
-  expect(within(pending).getByRole("link", { name: "eval-2" }).getAttribute("href")).toBe("/launches/eval-2");
-  expect(within(pending).queryByRole("link", { name: "eval-1" })).toBeNull();
+  // Its card says its state as its host has it; the ended one's says none.
+  const running = await screen.findByRole("region", { name: "Analysis launch eval-2" });
+  expect(await within(running).findByText("running")).toBeTruthy();
+  expect(within(running).getByRole("link", { name: "eval-2" }).getAttribute("href")).toBe("/launches/eval-2");
+  expect(within(screen.getByRole("region", { name: "Analysis launch eval-1" })).queryByText("running")).toBeNull();
+  expect(screen.getByText("1 analysis waiting or running: their results show as they end")).toBeTruthy();
 });
 
 test("a mission no analysis analyses is not looked up on its host", async () => {
@@ -653,7 +656,7 @@ test("a rule that cannot be read is said, not guessed", async () => {
 
 test("the checkpoints a rule matches are analysed with the rule kept", async () => {
   const { router } = await listedTree();
-  await screen.findByRole("region", { name: `Analysis ${ANALYSIS}` });
+  await screen.findByRole("region", { name: "New analysis" });
   expect(within(card()).queryByRole("link", { name: /Analyse matching/ })).toBeNull();     // only with the rule open
   fireEvent.click(screen.getByRole("button", { name: "Pick by rule" }));
   expect(within(card()).queryByRole("link", { name: /Analyse matching/ })).toBeNull();     // no rule given yet

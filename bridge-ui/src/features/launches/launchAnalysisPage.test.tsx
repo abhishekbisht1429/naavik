@@ -116,6 +116,11 @@ function renderAt(path: string, { analyses = [], preview = () => PREVIEWED, acti
       return json({ format_version: 1, name: "analysis", base: { config_file: (sent.body as { session_file: string }).session_file }, jobs: {} });
     }
     if (url.pathname === "/api/v1/mission-files/preview") return json(preview(sent.body as Record<string, unknown>));
+    const ranFile = url.pathname.match(/^\/api\/v1\/missions\/([^/]+)\/mission-file$/);
+    if (ranFile) {
+      return json({ launch: ranFile[1], path: "missions/probe.yaml", commit: "c9bc1aca41a7", version: "v1", text: "base: {}\n", problem: null,
+        generated_from: PROBE, generated_mission_file: `name: ${ranFile[1]} as it ran\n` });
+    }
     return undefined;
   });
   const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [path] }) });
@@ -136,7 +141,13 @@ const ANALYSED = { analyses: [{ mission: "eval-1", one_session_file: ATTENTION }
 const box = (name: string) => screen.getByRole("checkbox", { name });
 /** The analyses a checkpoint says analysed it (its hover text), or null. */
 const analysedBy = (name: string) => box(name).querySelector("title")?.textContent?.match(/analysed by (.*)/)?.[1] ?? null;
-const card = (file: string) => screen.getByRole("region", { name: `Analysis ${file}` });
+/** The new analysis's part of the page, and its session file picked. */
+const newAnalysis = () => screen.getByRole("region", { name: "New analysis" });
+async function pickFile(file: string) {
+  fireEvent.click(screen.getByRole("combobox", { name: "Analysis session file" }));
+  fireEvent.click(await screen.findByRole("option", { name: file, hidden: true }));
+}
+const ranCard = (launch: string) => screen.getByRole("region", { name: `Analysis launch ${launch}` });
 
 test("a launch's page offers to analyse it, on its analysis page", async () => {
   const { router } = renderAt(`/launches/${SOURCE}`);
@@ -148,61 +159,85 @@ test("a launch's page offers to analyse it, on its analysis page", async () => {
   expect(within(summary).getByText(/lr sweep/)).toBeTruthy();
 });
 
-test("each checkpoint says what analysed it, and the analyses are cards, those analysed with first", async () => {
-  renderAt(`/launches/${SOURCE}/analysis`, ANALYSED);
+test("each checkpoint says what analysed it; each analysis run is a card, newest first, saying what it analysed", async () => {
+  renderAt(`/launches/${SOURCE}/analysis`, { analyses: [{ mission: "eval-2", one_session_file: PROBE }, ...ANALYSED.analyses] });
   await screen.findByRole("tree");
   await waitFor(() => expect(analysedBy("Pick lr2/s1 at 4")).toBe(`${PROBE}, ${ATTENTION}`));
   expect([analysedBy("Pick lr1/s1 at 4"), analysedBy("Pick lr1/s1 at 2")]).toEqual([PROBE, GONE]);
-  const cards = screen.getAllByRole("region", { name: /^Analysis / }).map((item) => item.getAttribute("aria-label"));
-  // All analysed with by one launch: the launch's campaign's first, then by file.
-  expect(cards).toEqual([`Analysis ${PROBE}`, `Analysis ${ATTENTION}`, `Analysis ${GONE}`]);
-  expect(within(card(PROBE)).getByText("Analysed 2 checkpoints in 1 launch.")).toBeTruthy();
-  expect(within(card(PROBE)).getByText("vit")).toBeTruthy();                                // its campaign
-  expect(within(card(ATTENTION)).getByText("Analysed 1 checkpoint in 1 launch.")).toBeTruthy();
-  // A file the repository no longer has as an analysis session file: its results, but no new analysis with it.
-  expect(within(card(GONE)).getByText("not an analysis session file here now")).toBeTruthy();
-  expect(within(card(GONE)).queryByRole("button", { name: /Analyse picked/ })).toBeNull();
+  const cards = screen.getAllByRole("region", { name: /^Analysis launch / }).map((item) => item.getAttribute("aria-label"));
+  expect(cards).toEqual(["Analysis launch eval-2", "Analysis launch eval-1"]);                // as listed: newest first
+  const ran = ranCard("eval-1");
+  await waitFor(() => expect(within(ran).getByText("Analysed 3 checkpoints of 2 runs.")).toBeTruthy());
+  // Every file its results name (one no longer in the repository too), each with its own results.
+  expect(within(ran).getAllByRole("link", { name: /^View results of / }).map((link) => link.textContent))
+    .toEqual([`View results of ${PROBE}`, `View results of ${ATTENTION}`, `View results of ${GONE}`]);
+  // Not run yet: its one session file, no results to view.
+  expect(within(ranCard("eval-2")).getByText(PROBE)).toBeTruthy();
+  expect(within(ranCard("eval-2")).getByText("No results yet.")).toBeTruthy();
+  expect(within(ranCard("eval-2")).queryByRole("link", { name: /View results/ })).toBeNull();
 });
 
-test("never analysed, every analysis session file is a card and no checkpoint says it was analysed", async () => {
+test("an analysis run's card shows the mission file as it ran, read only when opened", async () => {
+  const { sent } = renderAt(`/launches/${SOURCE}/analysis`, ANALYSED);
+  const ran = await screen.findByRole("region", { name: "Analysis launch eval-1" });
+  const read = () => sent.filter((item) => item.url.pathname === "/api/v1/missions/eval-1/mission-file").length;
+  expect(read()).toBe(0);
+  const details = within(ran).getByText("Mission YAML as it ran").closest("details")!;
+  details.open = true;
+  fireEvent(details, new Event("toggle"));
+  expect(await within(ran).findByText(/name: eval-1 as it ran/)).toBeTruthy();
+  expect(read()).toBe(1);
+});
+
+test("a new analysis is made with a session file picked from the repository's analysis files, the launch's campaign's first", async () => {
+  renderAt(`/launches/${SOURCE}/analysis`, ANALYSED);
+  await screen.findByRole("tree");
+  const picker = await screen.findByRole("combobox", { name: "Analysis session file" });
+  await waitFor(() => expect((picker as HTMLInputElement).value).toBe(PROBE));
+  expect(within(newAnalysis()).getByText("vit")).toBeTruthy();                                 // its campaign
+  expect(within(newAnalysis()).getByText("Analysed 2 checkpoints with it before, in 1 launch.")).toBeTruthy();
+  fireEvent.click(picker);
+  // Only analysis session files the repository has now: not the training one, not the one gone.
+  expect((await screen.findAllByRole("option", { hidden: true })).map((option) => option.textContent)).toEqual([PROBE, ATTENTION]);
+});
+
+test("never analysed, there are no cards of analyses run and no checkpoint says it was analysed", async () => {
   renderAt(`/launches/${SOURCE}/analysis`);
   await screen.findByRole("tree");
-  await screen.findByRole("region", { name: `Analysis ${PROBE}` });
-  expect(within(card(PROBE)).getByText("Not analysed with yet.")).toBeTruthy();
+  expect(await screen.findByText(/No analysis of these checkpoints found/)).toBeTruthy();
+  expect(screen.queryAllByRole("region", { name: /^Analysis launch / })).toEqual([]);
+  expect(await within(await screen.findByRole("region", { name: "New analysis" })).findByText("Not analysed with yet.")).toBeTruthy();
   expect(screen.getAllByRole("checkbox").map((dot) => analysedBy(dot.getAttribute("aria-label")!))).toEqual([null, null, null, null]);
-  expect(screen.queryByRole("region", { name: "Analysis configs/train.yaml" })).toBeNull();    // a training session file
 });
 
-test("the opened analysis is checked against the picked checkpoints as a launch would be, on the launch's host", async () => {
+test("the new analysis is checked against the picked checkpoints as a launch would be, on the launch's host", async () => {
   const { sent } = renderAt(`/launches/${SOURCE}/analysis`, ANALYSED);
   await screen.findByRole("tree");
-  const first = await screen.findByRole("region", { name: `Analysis ${PROBE}` });           // the first card is opened
+  const first = await screen.findByRole("region", { name: "New analysis" });
   expect(await within(first).findByText(/Pick checkpoints \(or give a rule\)/)).toBeTruthy();
   fireEvent.click(box("Pick lr1/s1 at 4"));
   fireEvent.click(box("Pick lr1/s1 at 2"));
   expect(await within(first).findByText("Would launch 1 experiment on cluster.", {}, { timeout: 3000 })).toBeTruthy();
   const drafted = sent.filter((item) => item.url.pathname === "/api/v1/mission-draft/analysis").at(-1);
   expect(drafted?.body).toEqual({ session_file: PROBE, mission: SOURCE, picks: { "lr1/s1": [2, 4] } });
-  const previewed = sent.filter((item) => item.url.pathname === "/api/v1/mission-files/preview").at(-1)?.body as Record<string, unknown>;
-  expect(previewed).toMatchObject({ host: "cluster", code_from: "working_tree", });
-  expect(previewed.path).toMatch(/^campaigns\/vit\/missions\/launch-analysis\/analysis-train-\d{8}T\d{6}Z\.yaml$/);
-  expect(within(first).getByText("Analysed 2 checkpoints in 1 launch; 1 of the 2 picked.")).toBeTruthy();
+  const previews = () => sent.filter((item) => item.url.pathname === "/api/v1/mission-files/preview").map((item) => item.body as Record<string, unknown>);
+  expect(previews().at(-1)).toMatchObject({ host: "cluster", code_from: "working_tree", });
+  expect(previews().at(-1)?.path).toMatch(/^campaigns\/vit\/missions\/launch-analysis\/analysis-train-\d{8}T\d{6}Z\.yaml$/);
+  expect(within(first).getByText("Analysed 2 checkpoints with it before, in 1 launch; 1 of the 2 picked.")).toBeTruthy();
 
-  // Another analysis opened: it is the one checked now, where a mission of its file goes previewed.
-  fireEvent.click(within(card(ATTENTION)).getByRole("button", { name: "Check" }));
-  expect(await within(card(ATTENTION)).findByText("Would launch 1 experiment on cluster.", {}, { timeout: 3000 })).toBeTruthy();
-  expect(within(card(PROBE)).queryByText(/Would launch/)).toBeNull();
-  const again = sent.filter((item) => item.url.pathname === "/api/v1/mission-files/preview").at(-1)?.body as Record<string, unknown>;
-  expect(again.path).toMatch(/^missions\/launch-analysis\/analysis-train-\d{8}T\d{6}Z\.yaml$/);
+  // Another file picked: it is the one checked now, where a mission of its file goes previewed.
+  await pickFile(ATTENTION);
+  await waitFor(() => expect(previews().at(-1)?.path).toMatch(/^missions\/launch-analysis\/analysis-train-\d{8}T\d{6}Z\.yaml$/), { timeout: 3000 });
+  expect(await within(newAnalysis()).findByText("Would launch 1 experiment on cluster.", {}, { timeout: 3000 })).toBeTruthy();
 });
 
-test("the opened analysis's checkpoints are lit among the runs' checkpoints", async () => {
+test("the new analysis's file's checkpoints are lit among the runs' checkpoints", async () => {
   renderAt(`/launches/${SOURCE}/analysis`, ANALYSED);
   const tree = (await screen.findByRole("tree")).closest("svg")!;
-  await screen.findByRole("region", { name: `Analysis ${PROBE}` });
+  await screen.findByRole("region", { name: "New analysis" });
   const lit = () => [...tree.querySelectorAll("[data-lit]")].map((dot) => dot.getAttribute("aria-label")).sort();
-  await waitFor(() => expect(lit()).toEqual(["Pick lr1/s1 at 4", "Pick lr2/s1 at 4"]));         // the probe's, opened first
-  fireEvent.click(within(card(ATTENTION)).getByRole("button", { name: "Check" }));
+  await waitFor(() => expect(lit()).toEqual(["Pick lr1/s1 at 4", "Pick lr2/s1 at 4"]));         // the probe's, picked first
+  await pickFile(ATTENTION);
   await waitFor(() => expect(lit()).toEqual(["Pick lr2/s1 at 4"]));
 });
 
@@ -216,7 +251,7 @@ test("a check that finds problems says them; those that block only a launch of u
   });
   await screen.findByRole("tree");
   fireEvent.click(box("Pick lr2/s1 at 4"));
-  const first = await screen.findByRole("region", { name: `Analysis ${PROBE}` });
+  const first = await screen.findByRole("region", { name: "New analysis" });
   expect(await within(first).findByText("Would not launch on cluster: 1 problem.", {}, { timeout: 3000 })).toBeTruthy();
   expect(within(first).getByText("cpu/seeds/000 has no checkpoint at 4")).toBeTruthy();
   expect(within(first).queryByText("the session file is not committed")).toBeNull();
@@ -235,7 +270,7 @@ test("a card's check leaves out how it is launched, and says a problem of many e
   });
   await screen.findByRole("tree");
   fireEvent.click(box("Pick lr2/s1 at 4"));
-  const first = await screen.findByRole("region", { name: `Analysis ${PROBE}` });
+  const first = await screen.findByRole("region", { name: "New analysis" });
   expect(await within(first).findByText("Would not launch on cluster: 6 problems.", {}, { timeout: 3000 })).toBeTruthy();
   expect(within(first).queryByText(/requests no GPUs/)).toBeNull();
   expect(within(first).getByText("3 experiments: the checkpoint has no model")).toBeTruthy();
@@ -243,18 +278,19 @@ test("a card's check leaves out how it is launched, and says a problem of many e
   expect(within(first).getByText(/and 1 more/)).toBeTruthy();
 });
 
-test("with nothing picked, a rule's checkpoints are checked, and each card starts an analysis with its own file", async () => {
+test("with nothing picked, a rule's checkpoints are checked, and the analysis starts with the file picked", async () => {
   const { router, sent } = renderAt(`/launches/${SOURCE}/analysis`, ANALYSED);
   await screen.findByRole("tree");
   fireEvent.click(screen.getByRole("button", { name: "Pick by rule" }));
   const rule = screen.getByRole("group", { name: "Pick by rule" });
   fireEvent.change(within(rule).getByLabelText("Iteration a multiple of"), { target: { value: "4" } });
-  const first = await screen.findByRole("region", { name: `Analysis ${PROBE}` });
+  const first = await screen.findByRole("region", { name: "New analysis" });
   expect(await within(first).findByText("Would launch 1 experiment on cluster.", {}, { timeout: 3000 })).toBeTruthy();
   expect(sent.filter((item) => item.url.pathname === "/api/v1/mission-draft/analysis-by-rule").at(-1)?.body)
     .toEqual({ session_file: PROBE, mission: SOURCE, rule: { multiple_of: 4 }, experiments: [] });
 
-  fireEvent.click(within(card(ATTENTION)).getByRole("link", { name: "Analyse matching (2)" }));
+  await pickFile(ATTENTION);
+  fireEvent.click(within(newAnalysis()).getByRole("link", { name: "Analyse matching (2)" }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/missions/new"));
   expect(router.state.location.search).toMatchObject({ from: ATTENTION, analyse: SOURCE, rule: { multiple_of: 4 }, host: "cluster" });
 });
@@ -264,7 +300,7 @@ test("opened from an experiment, its newest checkpoint is picked; analysing when
   await screen.findByRole("tree");
   expect(box("Pick lr2/s1 at 4").getAttribute("aria-checked")).toBe("true");
   expect(screen.getByLabelText("Picked").textContent).toBe("1 checkpoint picked");
-  const probe = await screen.findByRole("region", { name: `Analysis ${PROBE}` });
+  const probe = await screen.findByRole("region", { name: "New analysis" });
   const link = await within(probe).findByRole("link", { name: "Analyse picked (1)" });
   expect(JSON.parse(new URL(link.getAttribute("href")!, "http://x").searchParams.get("picks")!)).toEqual({ "lr2/s1": [4] });
   expect(within(probe).getByRole("link", { name: "Analyse when it ends" })).toBeTruthy();
@@ -272,7 +308,7 @@ test("opened from an experiment, its newest checkpoint is picked; analysing when
 
 test("an ended launch is not offered an analysis when it ends", async () => {
   renderAt(`/launches/${SOURCE}/analysis`);
-  const probe = await screen.findByRole("region", { name: `Analysis ${PROBE}` });
+  const probe = await screen.findByRole("region", { name: "New analysis" });
   expect(within(probe).queryByRole("link", { name: "Analyse when it ends" })).toBeNull();
   expect(within(probe).queryByRole("button", { name: "Analyse when it ends" })).toBeNull();
 });
@@ -325,10 +361,10 @@ settings = [] as Model<"AnalysisSettingView">[] | ((missions: string[]) => Model
 const numbers = () => screen.findByRole("table", { name: "acc: the numbers" });
 const valuesShown = (table: HTMLElement) => within(table).getAllByRole("link").map((link) => link.textContent);
 
-test("an analysed-with card opens its results: each run's value of the newest analysis, from every launch that analysed with it", async () => {
+test("a file's analyses open their results together: each run's value of the newest analysis, from every launch that analysed with it", async () => {
   const asked: URL[] = [];
   const { router } = renderAt(`/launches/${SOURCE}/analysis`, { ...TWO, presented: probed(asked) });
-  fireEvent.click(await within(await screen.findByRole("region", { name: `Analysis ${PROBE}` })).findByRole("link", { name: "View results" }));
+  fireEvent.click(await within(await screen.findByRole("region", { name: "New analysis" })).findByRole("link", { name: "View the results of its 2 analyses together" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/launches/${SOURCE}/analysis/results`));
   expect(router.state.location.search).toEqual({ file: PROBE });
   expect(await screen.findByRole("heading", { name: `Analysis results · ${PROBE}` })).toBeTruthy();

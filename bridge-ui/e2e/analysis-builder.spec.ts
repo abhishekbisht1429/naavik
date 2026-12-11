@@ -29,8 +29,9 @@ test("a trained mission's checkpoint is picked and an analysis over it is drafte
   const dot = page.getByRole("checkbox", { name: "Pick cpu/seeds/000 at 2" });
   await dot.click();
   await expect(dot).toHaveAttribute("aria-checked", "true");
-  const analysis = page.getByRole("region", { name: `Analysis ${sessionFile}` });
-  // Opened (the only analysis session file), it is checked as a launch would be.
+  const analysis = page.getByRole("region", { name: "New analysis" });
+  // The only analysis session file, picked: it is checked as a launch would be.
+  await expect(analysis.getByRole("textbox", { name: "Analysis session file" }).or(analysis.getByRole("combobox", { name: "Analysis session file" }))).toHaveValue(sessionFile);
   await expect(analysis).toContainText(/Would launch 1 experiment/, { timeout: 60_000 });
   await analysis.getByRole("link", { name: "Analyse picked (1)" }).click();
 

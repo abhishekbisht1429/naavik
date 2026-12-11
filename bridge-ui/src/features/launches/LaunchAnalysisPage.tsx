@@ -1,22 +1,19 @@
 /** Analysing a training launch (`/launches/$launch/analysis`): the launch in
- * short, its checkpoints as a grid to pick from (each cell saying how many
- * analyses have analysed it), and the analyses: one card per analysis
- * session file of the repository (and per analysis its results name that
- * the repository has not), each saying which checkpoints it analysed and,
- * opened, whether an analysis of the picked checkpoints with it would
- * launch (the draft previewed as the mission builder previews it), with
- * the ways to start one (`AnalyseLinks`). */
+ * short, its checkpoints as the tree of its runs to pick from (each saying
+ * what analysed it), the analyses run on it (a card each, newest first:
+ * `AnalysesRun`), and a new analysis: an analysis session file picked, how
+ * much of the picks it analysed already, whether an analysis of them with
+ * it would launch (the draft previewed as the mission builder previews it),
+ * and the ways to start one (`AnalyseLinks`). */
 
-import { LONG_LIST_HEIGHT } from "../../ui/DataTable";
-import { Badge, Box, Button, Code, Group, List, Paper, Stack, Text, Title } from "@mantine/core";
+import { Badge, Button, Code, Group, List, Paper, Select, Stack, Text, Title } from "@mantine/core";
 import { useMemo, useState } from "react";
 
 import { useDomain, useDomainPost } from "../../api/hooks";
 import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ago } from "../../ui/format";
-import { ActionGlyph } from "../../ui/actionIcons";
-import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
+import { BackLink, ButtonLink } from "../../ui/links";
 import { StateBadge } from "../../ui/StateBadge";
 import { campaignOf, newAnalysisMissionPath } from "../campaigns/campaigns";
 import { NotFetched } from "../comparisons/FetchMetrics";
@@ -24,7 +21,8 @@ import { missionsToFetch } from "../comparisons/search";
 import { plural } from "../missions/describe";
 import { type CheckpointRule, launchOnly, launchSetting, type Picks } from "../missions/draft";
 import { AnalyseLinks, pickedCount, type RuleMatching } from "./AnalyseCheckpoints";
-import { type AnalysisCard, analysesAt, analysisCards, coveredOf, groupedProblems } from "./analysisCards";
+import { AnalysesRun } from "./AnalysesRun";
+import { type AnalysisCard, analysesAt, analysisCards, coveredOf, groupedProblems, ranAnalyses } from "./analysisCards";
 import { useLaunchAnalyses } from "./AnalysisResults";
 import { CheckpointsRead } from "./Checkpoints";
 import { ExperimentTree } from "./ExperimentTree";
@@ -33,8 +31,6 @@ import { latestOf, latestOfEach, type Listed, picksOf } from "./checkpointPicks"
 import { LaunchedFrom } from "./LaunchPage";
 import { PickByRule, useRuleMatches } from "./PickByRule";
 import { useMissionStatus } from "./status";
-
-/** The analyses' list's height at most: longer, it scrolls inside. */
 
 /** How long picking settles before the opened analysis is checked again (ms). */
 /** The most problems a card lists. */
@@ -124,48 +120,48 @@ function AnalysisCheck({ mission, file, picks, matching, host }: {
   );
 }
 
-function Card({ card, open, onOpen, picked, campaign, ...analyse }: {
-  card: AnalysisCard;
-  open: boolean;
-  onOpen: () => void;
+/** A new analysis: its session file picked from the repository's (`cards`, in order), how much of the
+ * picks it analysed already, whether an analysis of them with it would launch, and the ways to start one. */
+function NewAnalysis({ cards, card, onCard, picked, campaigns, training, ...analyse }: {
+  cards: AnalysisCard[];
+  card: AnalysisCard | null;
+  onCard: (file: string) => void;
   picked: Set<string>;
-  campaign: string | null;
+  campaigns: Map<string, string | null>;
+  training: string;
   mission: string;
   picks: Picks;
   matching?: RuleMatching;
   host: string | null;
   offerWhenItEnds: boolean;
 }) {
+  if (card === null) {
+    return <Text size="sm" c="dimmed">No analysis session file in the repository yet: make one under a campaign's sessions.</Text>;
+  }
+  const campaign = campaigns.get(card.file) ?? null;
   const covered = coveredOf(card, picked);
   return (
-    <Paper component="section" withBorder p="xs" aria-label={`Analysis ${card.file}`} data-tone={open ? "violet" : undefined}>
+    <Paper component="section" withBorder p="xs" aria-label="New analysis" data-tone="violet">
       <Stack gap={6}>
-        <Group gap="xs" justify="space-between" wrap="nowrap">
-          <Group gap="xs">
-            <Code>{card.file}</Code>
-            {campaign && <Badge size="xs" variant="light" tt="none">{campaign}</Badge>}
-            {!card.runnable && <Badge size="xs" color="gray" variant="light" tt="none">not an analysis session file here now</Badge>}
-          </Group>
-          {card.runnable && !open && (
-            <Button size="compact-xs" variant="light" aria-expanded={false} onClick={onOpen}
-              title="Check whether an analysis of the picked checkpoints with it would launch">
-              Check
-            </Button>
-          )}
+        <Group gap="xs" align="end">
+          <Select size="xs" label="Analysis session file" aria-label="Analysis session file" searchable allowDeselect={false}
+            w={{ base: "100%", sm: 460 }} data={cards.map((each) => each.file)} value={card.file}
+            onChange={(file) => file !== null && onCard(file)} comboboxProps={{ withinPortal: false }} />
+          {campaign && <Badge size="xs" variant="light" tt="none" mb={6}>{campaign}</Badge>}
         </Group>
         <Text size="xs" c="dimmed">
           {card.launches.length === 0
             ? "Not analysed with yet."
-            : `Analysed ${plural(card.covered.size, "checkpoint")} in ${plural(card.launches.length, "launch", "launches")}`
+            : `Analysed ${plural(card.covered.size, "checkpoint")} with it before, in ${plural(card.launches.length, "launch", "launches")}`
               + (picked.size > 0 ? `; ${covered} of the ${picked.size} picked.` : ".")}
         </Text>
-        {open && card.runnable && <AnalysisCheck mission={analyse.mission} file={card.file} picks={analyse.picks} matching={analyse.matching} host={analyse.host} />}
+        <AnalysisCheck mission={analyse.mission} file={card.file} picks={analyse.picks} matching={analyse.matching} host={analyse.host} />
         <Group gap="xs">
-          {card.runnable && <AnalyseLinks {...analyse} sessionFile={card.file} />}
-          {card.launches.length > 0 && (
-            <ButtonLink to="/launches/$launch/analysis/results" params={{ launch: analyse.mission }} search={{ file: card.file }}
-              size="xs" variant="outline" leftSection={<ActionGlyph action="analyse" />}>
-              View results
+          <AnalyseLinks {...analyse} sessionFile={card.file} />
+          {card.launches.length > 1 && (
+            <ButtonLink to="/launches/$launch/analysis/results" params={{ launch: training }} search={{ file: card.file }}
+              size="xs" variant="subtle">
+              {`View the results of its ${card.launches.length} analyses together`}
             </ButtonLink>
           )}
         </Group>
@@ -212,7 +208,12 @@ function Analysing({ listed, host, campaign, experiment, active }: {
       || Number(campaignNames.get(b.file) === campaign) - Number(campaignNames.get(a.file) === campaign)),
     [cards, campaignNames, campaign],
   );
-  const open = ordered.find((card) => card.file === opened && card.runnable) ?? ordered.find((card) => card.runnable) ?? null;
+  const runnable = useMemo(() => ordered.filter((card) => card.runnable), [ordered]);
+  const open = runnable.find((card) => card.file === opened) ?? runnable[0] ?? null;
+  const ran = useMemo(() => {
+    const oneSessionFile = new Map((analyses.data?.items ?? []).map((item) => [item.mission, item.one_session_file ?? null]));
+    return ranAnalyses(newestFirst, placed?.results ?? [], (each) => oneSessionFile.get(each) ?? null);
+  }, [newestFirst, placed, analyses.data]);
   const toFetch = missionsToFetch(summary.error, newestFirst);
   const matching = ruleShown && matched.problem === null
     ? { rule, experiments: ruleExperiments, count: matched.matches.size } : undefined;
@@ -252,11 +253,8 @@ function Analysing({ listed, host, campaign, experiment, active }: {
         </Group>
       </Stack>
       <Stack gap="xs" aria-label="Analyses">
-        <Title order={4}>Analyses</Title>
-        <Text size="xs" c="dimmed">
-          Each analysis session file of the repository. The opened one is checked against the picked checkpoints (or the
-          rule's) as a launch would be; its buttons open the mission builder on a new analysis mission.
-        </Text>
+        <Title order={4}>Analyses run</Title>
+        <Text size="xs" c="dimmed">Each analysis launched on these checkpoints, newest first.</Text>
         {analyses.error && <Text size="xs" c="red">its analyses could not be listed: {analyses.error.message}</Text>}
         {analyses.data && newestFirst.length === 0 && (
           <Text size="xs" c="dimmed">
@@ -272,35 +270,22 @@ function Analysing({ listed, host, campaign, experiment, active }: {
         {placed && placed.notes.length > 0 && (
           <Text size="xs" c="dimmed" aria-label="Results not placed">{placed.notes.join("; ")}</Text>
         )}
-        {sessions.isPending ? <Text size="xs" c="dimmed">Loading…</Text> : cards.length === 0 ? (
-          <Text size="sm" c="dimmed">No analysis session file in the repository yet: make one under a campaign's sessions.</Text>
-        ) : (
-          <Box mah={LONG_LIST_HEIGHT} style={{ overflowY: "auto" }}>
-            <Stack gap="xs" role="list" aria-label="Analysis session files">
-              {ordered.map((card) => (
-                <Box key={card.file} role="listitem">
-                  <Card card={card} open={open?.file === card.file} onOpen={() => setOpened(card.file)}
-                    picked={picked} campaign={campaignNames.get(card.file) ?? null} mission={mission} picks={picks}
-                    matching={matching} host={host} offerWhenItEnds={active} />
-                </Box>
-              ))}
-            </Stack>
-          </Box>
+        {running.error && <Text size="xs" c="dimmed">whether its analyses are still running could not be looked up: {running.error.message}</Text>}
+        {newestFirst.length > 0 && (
+          <AnalysesRun ran={ran} launches={analyses.data?.items ?? []} pending={pending} training={mission} />
         )}
       </Stack>
-      {(pending.length > 0 || running.error) && (
-        <Stack gap={4} aria-label="Analyses not ended">
-          <Title order={5}>Waiting or running</Title>
-          {running.error && <Text size="xs" c="dimmed">whether its analyses are still running could not be looked up: {running.error.message}</Text>}
-          <Group gap={6}>
-            {pending.map((item) => (
-              <AnchorLink key={item.mission} to="/launches/$launch" params={{ launch: item.mission }} size="xs" ff="monospace">
-                {item.mission}
-              </AnchorLink>
-            ))}
-          </Group>
-        </Stack>
-      )}
+      <Stack gap="xs" aria-label="New analysis of the picked checkpoints">
+        <Title order={4}>New analysis</Title>
+        <Text size="xs" c="dimmed">
+          An analysis session file of the repository, checked against the picked checkpoints (or the rule's) as a launch
+          would be; its buttons open the mission builder on a new analysis mission.
+        </Text>
+        {sessions.isPending ? <Text size="xs" c="dimmed">Loading…</Text> : (
+          <NewAnalysis cards={runnable} card={open} onCard={setOpened} picked={picked} campaigns={campaignNames} training={mission}
+            mission={mission} picks={picks} matching={matching} host={host} offerWhenItEnds={active} />
+        )}
+      </Stack>
     </Stack>
   );
 }
