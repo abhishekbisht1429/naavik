@@ -229,7 +229,7 @@ test("a campaign's page has its missions, shared components with what uses them,
   fireEvent.click(await screen.findByRole("option", { name: /small/, hidden: true }));
   fireEvent.click(within(dialog).getByRole("button", { name: "Build it" }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/missions/new"));
-  expect(router.state.location.search).toEqual({ from: "campaigns/vit/sessions/small.yaml" });
+  expect(router.state.location.search).toEqual({ from: "campaigns/vit/sessions/small.yaml", openedFrom: "campaign" });
 });
 
 test("a campaign's missions are its mission files and those generated from its session files", async () => {

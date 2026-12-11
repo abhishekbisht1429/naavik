@@ -15,7 +15,7 @@ import { comparisonSearch } from "../features/comparisons/search";
 import { ConfigsPage, EditorPage } from "../features/configs/EditorPage";
 import { ExperimentPage } from "../features/experiments/ExperimentPage";
 import { HostPage, HostsPage } from "../features/hosts/HostsPage";
-import { MissionFilePage, MissionFilesPage, NewMissionFilePage } from "../features/missions/MissionFilesPage";
+import { MissionFilePage, MissionFilesPage, NewMissionFilePage, type OpenedFrom } from "../features/missions/MissionFilesPage";
 import { MissionPage } from "../features/missions/MissionPage";
 import { annotationFilters, AnnotationsPage } from "../features/annotations/AnnotationsPage";
 import { type CheckpointRule, type Picks, picksOrNull, ruleOrNull } from "../features/missions/draft";
@@ -364,9 +364,10 @@ const newMission = createRoute({
   // that launch when it ends (run after it), no checkpoint picked. `analyse`
   // with `rule` (and `experiments`, none: every one): the checkpoints a rule
   // chooses, the rule kept in the mission file (null when it is not one).
+  // `openedFrom`: where it was opened from, but a launch's analysis page (`OpenedFrom`; none: the session).
   validateSearch: (search: Record<string, unknown>): {
     from: string; analyse?: string; picks?: Picks | null; rule?: CheckpointRule | null; experiments?: string[];
-    afterIt?: boolean; host?: string;
+    afterIt?: boolean; host?: string; openedFrom?: OpenedFrom;
   } => ({
     from: typeof search.from === "string" ? search.from : "",
     ...(typeof search.analyse === "string"
@@ -379,6 +380,8 @@ const newMission = createRoute({
         : { analyse: search.analyse, picks: picksOrNull(search.picks) }
       : {}),
     ...(typeof search.host === "string" ? { host: search.host } : {}),
+    ...(search.openedFrom === "campaign" || search.openedFrom === "mission" || search.openedFrom === "session"
+      ? { openedFrom: search.openedFrom } : {}),
   }),
   component: function NewMission() {
     const search = newMission.useSearch();

@@ -49,13 +49,10 @@ test("a mission file is built from a session file, previewed and saved", async (
   await page.getByRole("group", { name: "Code to run" }).getByLabel("Code", { exact: true }).click();
   await page.getByRole("option", { name: "the commit" }).click();
   await page.getByRole("button", { name: "Create mission" }).click();
-  const where = page.getByLabel("Where it is launched");
-  await expect(where.getByRole("link", { name: "its mission page" })).toHaveAttribute("href", "/missions/missions/base.yaml");
-  await expect(page.getByRole("button", { name: "Launch", exact: true })).toHaveCount(0);
+  // Created: its mission page, where it is launched, in the form's place.
+  await expect(page).toHaveURL(/\/missions\/missions\/base\.yaml$/);
+  await expect(page.getByRole("heading", { name: /^Mission · / })).toBeVisible();
   const yaml = page.locator("details").filter({ has: page.getByText("Mission YAML", { exact: true }) });
   await yaml.getByText("Mission YAML", { exact: true }).click();
   await expect(yaml.locator("pre")).toContainText(/code_to_run:\s+commit:/);
-  expect(await yaml.evaluate((item) => item.compareDocumentPosition(
-    [...document.querySelectorAll("h5")].find((heading) => heading.textContent?.startsWith("Experiments preview"))!,
-  ) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
 });

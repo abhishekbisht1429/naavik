@@ -7,7 +7,8 @@
  * tree (`code_from: working_tree`, as `naavik launch --code-from` does). */
 
 import { ActionIcon, Alert, Badge, Button, Code, Divider, Group, MultiSelect, Paper, Select, Stack, Switch, Text, TextInput, Title, Tooltip } from "@mantine/core";
-import { useMemo, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { type ReactNode, useMemo, useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain, useDomainChange, useDomainPost, usePaged } from "../../api/hooks";
@@ -19,7 +20,7 @@ import { AnchorLink, ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { LoadOlder, PinnedFirst, useRecent } from "../../ui/recent";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
-import { newAnalysisMissionPath, newMissionPath } from "../campaigns/campaigns";
+import { campaignOf, newAnalysisMissionPath, newMissionPath } from "../campaigns/campaigns";
 import { useFileTimes } from "../configs/fileTimes";
 import { plural } from "./describe";
 import { HostChoice, useLaunchChoices } from "./LaunchChoices";
@@ -342,8 +343,10 @@ function DataMigration({ migration }: { migration: Model<"DatasetMigrationPrevie
   );
 }
 
-function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newPath }: {
+function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newPath, back = null }: {
   initial: Mission;
+  /** A new file's way back to the page it was opened from (none: the missions). */
+  back?: ReactNode;
   /** The file it was read from; null: a new one. */
   path: string | null;
   /** Where a new one is saved unless changed (default `missions/<name>.yaml`). */
@@ -392,21 +395,32 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
   const save = useDomainChange("/api/v1/mission-files");
   const unsaved = !saved || saved.path !== path || JSON.stringify(saved.mission) !== JSON.stringify(mission);
   const unplaced = problems.filter((problem) => !problem.location?.path?.length);
+  const navigate = useNavigate();
   const onSave = () =>
     save.mutate(
       { path, mission, expected_sha256: saved && saved.path === path ? saved.sha256 : null },
-      { onSuccess: (written) => setSaved({ path: written.path, sha256: written.sha256, mission }) },
+      {
+        onSuccess: (written) => {
+          // Created: its mission page, where it is launched, in the form's place (back from it: where the form
+          // was opened from). An opened file saved stays in the form.
+          if (openedPath === null && saved === null) {
+            void navigate({ to: "/missions/$", params: { _splat: written.path }, replace: true });
+            return;
+          }
+          setSaved({ path: written.path, sha256: written.sha256, mission });
+        },
+      },
     );
   return (
     <Stack>
-      {/* Back where the file is launched from: its mission page, or the missions before it has one. */}
+      {/* Back: an opened file to its mission page; a new one to where it was opened from. */}
       <Group>
         {(saved?.path ?? openedPath) ? (
           <ButtonLink to="/missions/$" params={{ _splat: (saved?.path ?? openedPath)! }} variant="subtle" size="xs"
             leftSection={<ActionGlyph action="back" />}>
             Back to its mission page
           </ButtonLink>
-        ) : (
+        ) : back ?? (
           <ButtonLink to="/missions" variant="subtle" size="xs" leftSection={<ActionGlyph action="back" />}>
             Back to missions
           </ButtonLink>
@@ -491,16 +505,39 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
 /** A new mission file that starts as the session file `from` runs alone,
  * or (`analyse`, `picks`) analyses those checkpoints of that mission, or
  * (`analyse`, `rule`, `experiments`) those a rule chooses, the rule kept. */
-export function NewMissionFilePage({ from, analyse, picks, rule, experiments, afterIt, host }: {
+/** Where a new mission's builder was opened from, when not a launch's analysis page: the session file
+ * `from` (its page), its campaign (building one of the campaign's sessions), or its generated mission's page. */
+export type OpenedFrom = "session" | "campaign" | "mission";
+
+export function NewMissionFilePage({ from, analyse, picks, rule, experiments, afterIt, host, openedFrom }: {
   from: string; analyse?: string; picks?: Picks | null; rule?: CheckpointRule | null; experiments?: string[];
-  afterIt?: boolean; host?: string;
+  afterIt?: boolean; host?: string; openedFrom?: OpenedFrom;
 }) {
   if (analyse !== undefined && afterIt) return <NewAnalysisAfterPage from={from} mission={analyse} host={host ?? null} />;
   if (analyse !== undefined && rule !== undefined) {
     return <NewAnalysisByRulePage from={from} mission={analyse} rule={rule} experiments={experiments ?? []} host={host ?? null} />;
   }
   if (analyse !== undefined) return <NewAnalysisPage from={from} mission={analyse} picks={picks ?? null} host={host ?? null} />;
-  return <NewDraftPage from={from} />;
+  return <NewDraftPage from={from} openedFrom={openedFrom ?? "session"} />;
+}
+
+/** The way back from a new mission's builder to the page it was opened from: a launch's analysis page
+ * (`analysed`), else as `openedFrom` says. */
+function OpenedFromLink({ analysed, from, openedFrom, campaigns }: {
+  analysed: string | null; from: string; openedFrom: OpenedFrom; campaigns: Model<"CampaignView">[];
+}) {
+  const props = { variant: "subtle", size: "xs", leftSection: <ActionGlyph action="back" /> } as const;
+  if (analysed !== null) {
+    return <ButtonLink to="/launches/$launch/analysis" params={{ launch: analysed }} {...props}>Back to analysing {analysed}</ButtonLink>;
+  }
+  const campaign = campaignOf(campaigns, from);
+  if (openedFrom === "campaign" && campaign) {
+    return <ButtonLink to="/campaigns/$campaign" params={{ campaign: campaign.name }} {...props}>Back to campaign {campaign.name}</ButtonLink>;
+  }
+  if (openedFrom === "mission") {
+    return <ButtonLink to="/missions/$" params={{ _splat: from }} {...props}>Back to its generated mission</ButtonLink>;
+  }
+  return <ButtonLink to="/sessions/$" params={{ _splat: from }} {...props}>Back to session {from.replace(/^.*\//, "").replace(/\.ya?ml$/, "")}</ButtonLink>;
 }
 
 /** The builder on a new mission file drafted from the session file `from`,
@@ -508,8 +545,8 @@ export function NewMissionFilePage({ from, analyse, picks, rule, experiments, af
  * campaign's session runs only from its own campaign's mission files); an
  * analysis of the launch `analysed`, in its `launch-analysis/` folder, a file
  * of its own named by when it was opened. */
-function NewFileBuilder({ initial, from, suggestedHost = null, analysed = null }: {
-  initial: Mission; from: string; suggestedHost?: string | null; analysed?: string | null;
+function NewFileBuilder({ initial, from, suggestedHost = null, analysed = null, openedFrom = "session" }: {
+  initial: Mission; from: string; suggestedHost?: string | null; analysed?: string | null; openedFrom?: OpenedFrom;
 }) {
   const campaigns = useDomain("/api/v1/campaigns", {}, { refetchOnWindowFocus: false });
   const [openedAt] = useState(() => new Date());
@@ -518,6 +555,7 @@ function NewFileBuilder({ initial, from, suggestedHost = null, analysed = null }
     <Loading query={campaigns}>
       {(known) => (
         <Builder initial={initial} path={null} sha256={null} suggestedHost={suggestedHost}
+          back={<OpenedFromLink analysed={analysed} from={from} openedFrom={openedFrom} campaigns={known} />}
           newPath={analysed === null ? newMissionPath(known, from, name) : newAnalysisMissionPath(known, from, name, analysed, openedAt)} />
       )}
     </Loading>
@@ -525,9 +563,9 @@ function NewFileBuilder({ initial, from, suggestedHost = null, analysed = null }
 }
 
 /** A new mission file from the session `from`, running it alone. */
-function NewDraftPage({ from }: { from: string }) {
+function NewDraftPage({ from, openedFrom }: { from: string; openedFrom: OpenedFrom }) {
   const draft = useDomain("/api/v1/mission-draft/{path}", { params: { path: { path: from } } }, { refetchOnWindowFocus: false });
-  return <Loading query={draft}>{(data) => <NewFileBuilder initial={data} from={from} />}</Loading>;
+  return <Loading query={draft}>{(data) => <NewFileBuilder initial={data} from={from} openedFrom={openedFrom} />}</Loading>;
 }
 
 /** Which checkpoint of its source an experiment analyses: its iteration, or
@@ -557,7 +595,7 @@ function NewAnalysisByRulePage({ from, mission, rule, experiments, host }: {
   if (!rule) {
     return (
       <Alert color="red" title="Could not read the rule">
-        Give the rule again on the mission's page.
+        Give the rule again on <AnchorLink to="/launches/$launch/analysis" params={{ launch: mission }}>the launch's analysis page</AnchorLink>.
       </Alert>
     );
   }
@@ -571,7 +609,7 @@ function NewAnalysisPage({ from, mission, picks, host }: { from: string; mission
   if (!picks) {
     return (
       <Alert color="red" title="Could not read the picked checkpoints">
-        Pick them again on the mission's page.
+        Pick them again on <AnchorLink to="/launches/$launch/analysis" params={{ launch: mission }}>the launch's analysis page</AnchorLink>.
       </Alert>
     );
   }
@@ -639,7 +677,7 @@ function GeneratedNotEdited({ session }: { session: string }) {
         </Text>
         <Group gap="xs">
           <ButtonLink to="/configs/$" params={{ _splat: session }} size="xs" variant="light">Edit session file</ButtonLink>
-          <ButtonLink to="/missions/new" search={{ from: session }} size="xs">Save as a mission file</ButtonLink>
+          <ButtonLink to="/missions/new" search={{ from: session, openedFrom: "mission" }} size="xs">Save as a mission file</ButtonLink>
           <ButtonLink to="/missions/$" params={{ _splat: session }} size="xs" variant="subtle" leftSection={<ActionGlyph action="back" />}>
             Back to its mission page
           </ButtonLink>

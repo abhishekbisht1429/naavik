@@ -47,7 +47,7 @@ function NewMission({ campaign, onClose }: { campaign: Campaign; onClose: () => 
           disabled={session === null}
           onClick={() => {
             onClose();
-            void navigate({ to: "/missions/new", search: { from: session! } });
+            void navigate({ to: "/missions/new", search: { from: session!, openedFrom: "campaign" } });
           }}
         >
           Build it

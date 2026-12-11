@@ -92,9 +92,10 @@ test("values are typed as JSON, a plain word as a string; addresses read as peop
   expect(problemsAt(problems, ["jobs", "run", "recipes", 0]).length).toBe(0);
 });
 
-function renderAt(path: string, answer: (url: URL, sent: Sent) => Response | undefined) {
+/** The app at `path`, opened from the pages `before` (the browser's history before it). */
+function renderAt(path: string, answer: (url: URL, sent: Sent) => Response | undefined, before: string[] = []) {
   const bridge = fakeBridge((url, sent) => (url.pathname === "/api/v1/meta" ? json(META) : answer(url, sent)));
-  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [path] }) });
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [...before, path], initialIndex: before.length }) });
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <MantineProvider>
@@ -105,7 +106,7 @@ function renderAt(path: string, answer: (url: URL, sent: Sent) => Response | und
       </QueryClientProvider>
     </MantineProvider>,
   );
-  return bridge;
+  return Object.assign(bridge, { router });
 }
 
 function previewOf(mission: Mission): Model<"Preview"> {
@@ -128,8 +129,8 @@ function previewOf(mission: Mission): Model<"Preview"> {
   };
 }
 
-test("a new mission file from a session file: a vary row picked from its places, previewed, saved", async () => {
-  const bridge = renderAt(`/mission-files/new?from=${BASE}`, (url, sent) => {
+test("a new mission file from a session file: a vary row picked from its places, previewed, created, then its mission page", async () => {
+  const bridge = renderAt(`/missions/new?from=${BASE}&openedFrom=session`, (url, sent) => {
     if (url.pathname === `/api/v1/mission-draft/${BASE}`) return json(DRAFT);
     if (url.pathname === "/api/v1/campaigns") return json([]);
     if (url.pathname === `/api/v1/session-addresses/${BASE}`) return json(ADDRESSES);
@@ -138,11 +139,11 @@ test("a new mission file from a session file: a vary row picked from its places,
     if (url.pathname === "/api/v1/mission-files/preview") return json(previewOf((sent.body as { mission: Mission }).mission));
     if (url.pathname === "/api/v1/mission-files" && sent.method === "POST") return json({ path: "missions/base.yaml", sha256: "s1" }, 201);
     return undefined;
-  });
+  }, [`/sessions/${BASE}`]);
   expect(await screen.findByRole("heading", { name: "New mission" })).toBeTruthy();
   expect(screen.getByLabelText("Mission file")).toHaveProperty("value", "missions/base.yaml");
-  // Not saved yet, it has no mission page: back goes to the missions.
-  expect(screen.getByRole("link", { name: "Back to missions" }).getAttribute("href")).toBe("/missions");
+  // Not created yet, it has no mission page: back goes where it was opened from.
+  expect(screen.getByRole("link", { name: "Back to session base" }).getAttribute("href")).toBe(`/sessions/${BASE}`);
   fireEvent.click(screen.getByRole("button", { name: "Add a vary row to recipe 1 in run" }));
   fireEvent.click(screen.getByRole("combobox", { name: "Vary 1 of recipe 1 in run: address" }));
   fireEvent.click(await screen.findByRole("option", { name: "session_config.rng_seed" }));
@@ -154,25 +155,46 @@ test("a new mission file from a session file: a vary row picked from its places,
   const previews = () => bridge.sent.filter((item) => item.url.pathname === "/api/v1/mission-files/preview")
     .map((item) => item.body as { host?: string | null; code_from?: string });
   expect(previews().every((body) => body.code_from === "working_tree")).toBe(true);
+  fireEvent.click(screen.getByRole("combobox", { name: "Preview host" }));
+  fireEvent.click(await screen.findByRole("option", { name: "cluster", hidden: true }));
+  await waitFor(() => expect(previews().at(-1)?.host).toBe("cluster"), { timeout: 3000 });
+  // Launching, and the code it runs, are the mission page's.
+  expect(screen.queryByRole("button", { name: "Launch" })).toBeNull();
+  expect(screen.queryByRole("combobox", { name: "Code override for this launch" })).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: "Create mission" }));
-  const where = await screen.findByLabelText("Where it is launched");
-  // Once written, it is saved, not created, again.
-  expect(screen.getByRole("button", { name: "Save mission" })).toHaveProperty("disabled", true);
-  expect(within(where).getByRole("link", { name: "its mission page" }).getAttribute("href")).toBe("/missions/missions/base.yaml");
-  expect(screen.getByRole("link", { name: "Back to its mission page" }).getAttribute("href")).toBe("/missions/missions/base.yaml");
+  // Created: its mission page, in the form's place: back from it is where the form was opened from.
+  await waitFor(() => expect(bridge.router.state.location.pathname).toBe("/missions/missions/base.yaml"));
   const saved = bridge.sent.find((item) => item.method === "POST" && item.url.pathname === "/api/v1/mission-files");
   const body = saved?.body as { path: string; mission: Mission; expected_sha256: string | null };
   expect(body.path).toBe("missions/base.yaml");
   expect(body.expected_sha256).toBeNull();
   expect(firstRecipe(body.mission).vary).toEqual([{ path: ["session_config", "rng_seed"], values: [1, 2, 3] }]);
-  // Launching, and the code it runs, are the mission page's.
-  expect(screen.queryByRole("button", { name: "Launch" })).toBeNull();
-  expect(screen.queryByRole("combobox", { name: "Code override for this launch" })).toBeNull();
+  bridge.router.history.back();
+  await waitFor(() => expect(bridge.router.state.location.pathname).toBe(`/sessions/${BASE}`));
+});
 
-  fireEvent.click(screen.getByRole("combobox", { name: "Preview host" }));
-  fireEvent.click(await screen.findByRole("option", { name: "cluster", hidden: true }));
-  await waitFor(() => expect(previews().at(-1)?.host).toBe("cluster"), { timeout: 3000 });
+test("a new mission goes back to where it was opened from: a launch's analysis, a campaign, a generated mission", async () => {
+  const answer = (url: URL) => {
+    if (url.pathname === `/api/v1/mission-draft/${BASE}` || url.pathname === "/api/v1/mission-draft/analysis") return json(DRAFT);
+    if (url.pathname === "/api/v1/campaigns") return json([{ name: "vit", description: "", folder: "configs", problem: null, sessions: [BASE], missions: [] }]);
+    if (url.pathname === `/api/v1/session-addresses/${BASE}`) return json(ADDRESSES);
+    if (url.pathname === "/api/v1/hosts") return json({ warnings: [], items: [] });
+    if (url.pathname === "/api/v1/mission-files/preview") return json(previewOf(DRAFT));
+    return undefined;
+  };
+  const backTo = async (path: string) => {
+    renderAt(path, answer);
+    const back = await screen.findByRole("link", { name: /^Back to / });
+    const said = [back.textContent, back.getAttribute("href")];
+    cleanup();
+    return said;
+  };
+  const picks = encodeURIComponent(JSON.stringify({ "cpu/seeds/000": [2] }));
+  expect(await backTo(`/missions/new?from=${BASE}&analyse=train-1&picks=${picks}`)).toEqual(["Back to analysing train-1", "/launches/train-1/analysis"]);
+  expect(await backTo(`/missions/new?from=${BASE}&openedFrom=campaign`)).toEqual(["Back to campaign vit", "/campaigns/vit"]);
+  expect(await backTo(`/missions/new?from=${BASE}&openedFrom=mission`)).toEqual(["Back to its generated mission", `/missions/${BASE}`]);
+  expect(await backTo(`/missions/new?from=${BASE}`)).toEqual(["Back to session base", `/sessions/${BASE}`]);
 });
 
 test("an opened mission file goes back to its mission page", async () => {

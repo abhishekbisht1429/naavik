@@ -124,6 +124,17 @@ const without = (set: ReadonlySet<string>, id: string) => {
   return next;
 };
 
+/** Whether two addresses are one place, written differently (`a/b` and `a%2Fb`, parameters in another
+ * order): the address bar's change to it is a replace, not a step back would undo. */
+export function samePlace(a: string, b: string): boolean {
+  const read = (href: string) => {
+    const url = new URL(href, "http://control.room");
+    const parameters = [...url.searchParams.entries()].sort(([x], [y]) => x.localeCompare(y));
+    return JSON.stringify([decodeURIComponent(url.pathname), parameters, decodeURIComponent(url.hash)]);
+  };
+  return read(a) === read(b);
+}
+
 export function PageTabs() {
   const outer = useRouter();
   const href = useLocation({ select: (location) => location.href });
@@ -148,6 +159,9 @@ export function PageTabs() {
     [outer],
   );
 
+  /** How the showing tab's own history last moved (PUSH, REPLACE, ...), until the address follows it. */
+  const tabMoved = useRef<string | null>(null);
+
   // Each tab's router, made when it is first shown.
   const routers = useRef(
     new Map<
@@ -165,7 +179,8 @@ export function PageTabs() {
           history,
         }) as AnyRouter;
         let page = history.location.pathname;
-        const stop = history.subscribe(() => {
+        const stop = history.subscribe(({ action }) => {
+          tabMoved.current = action.type;
           // Another page: what the last one had unsaved is gone with it.
           if (history.location.pathname !== page)
             setUnsaved((set) => without(set, tab.id));
@@ -203,11 +218,15 @@ export function PageTabs() {
   // The address bar is the tab showing. (The tabs' own changes of it are
   // marked: they are not followed, below.)
   const active = activeTab(state);
+  // A tab's page replaced in its own history (its address normalized as it opens, a form giving way to what it
+  // made) replaces the address too, so back goes where the page was opened from; anything else is a step.
   const ownChange = useRef(false);
   useEffect(() => {
     if (outer.history.location.href === active.href) return;
     ownChange.current = true;
-    outer.history.push(active.href);
+    if (tabMoved.current === "REPLACE" || samePlace(outer.history.location.href, active.href)) outer.history.replace(active.href);
+    else outer.history.push(active.href);
+    tabMoved.current = null;
     ownChange.current = false;
   }, [outer, active.id, active.href]);
 

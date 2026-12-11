@@ -300,7 +300,7 @@ function MissionDetails({ file }: { file: Model<"MissionFileView"> }) {
             {generatedFrom ? (
               <>
                 <ButtonLink to="/configs/$" params={{ _splat: generatedFrom }} size="xs" variant="light">Edit session file</ButtonLink>
-                <ButtonLink to="/missions/new" search={{ from: generatedFrom }} size="xs">Save as a mission file</ButtonLink>
+                <ButtonLink to="/missions/new" search={{ from: generatedFrom, openedFrom: "mission" }} size="xs">Save as a mission file</ButtonLink>
               </>
             ) : (
               <ButtonLink to="/missions/$" params={{ _splat: file.path }} search={{ edit: true }} size="xs">Edit mission</ButtonLink>

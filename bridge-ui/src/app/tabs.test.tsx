@@ -25,6 +25,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { bridgeClient } from "../api/client";
 import { BridgeProvider } from "../api/hooks";
 import { fakeBridge, json } from "../api/testing";
+import { samePlace } from "./PageTabs";
 import { routeTree } from "./router";
 
 const META = {
@@ -230,4 +231,11 @@ test("Hosts dock on the left and Action history and Launches share the top right
   fireEvent.click(left[0]!);
   const campaigns = await screen.findByRole("region", { name: "Campaigns" });
   expect((await within(campaigns).findByRole("link", { name: "Browse everything" })).getAttribute("href")).toContain("/campaigns");
+});
+
+test("an address written another way is the same place: the address bar replaces it rather than adding a step", () => {
+  expect(samePlace("/missions/new?from=configs/base.yaml&openedFrom=session", "/missions/new?openedFrom=session&from=configs%2Fbase.yaml")).toBe(true);
+  expect(samePlace("/launches/a%20b", "/launches/a b")).toBe(true);
+  expect(samePlace("/missions/new?from=a.yaml", "/missions/new?from=b.yaml")).toBe(false);
+  expect(samePlace("/missions/new", "/missions/m.yaml")).toBe(false);
 });

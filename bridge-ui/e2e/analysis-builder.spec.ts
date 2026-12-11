@@ -38,6 +38,10 @@ test("a trained mission's checkpoint is picked and an analysis over it is drafte
   await expect(page.getByLabel("Checkpoints analysed")).toContainText(mission);
   const experiments = page.getByRole("table", { name: "Experiments" });
   await expect(experiments).toContainText("cpu/seeds/000 @ 2", { timeout: 60_000 });
+  await expect(page.getByRole("link", { name: `Back to analysing ${mission}` })).toBeVisible();
   await page.getByRole("button", { name: "Create mission" }).click();
-  await expect(page.getByLabel("Where it is launched").getByRole("link", { name: "its mission page" })).toBeVisible();
+  // Created: its mission page in the form's place; back from it, the launch's analysis page.
+  await expect(page.getByRole("heading", { name: /^Mission · / })).toBeVisible({ timeout: 30_000 });
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: `Analyse launch ${mission}` })).toBeVisible({ timeout: 30_000 });
 });
