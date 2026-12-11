@@ -4,7 +4,7 @@
  * analysed (by pick key) and the launches that did. */
 
 import type { AnalysisResult } from "./analysisResults";
-import { pickKey } from "./checkpointGrid";
+import { pickKey } from "./checkpointPicks";
 
 export interface AnalysisCard {
   /** The session file (or, for results that name none, what they are shown as). */

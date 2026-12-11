@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { useState } from "react";
 import { afterEach, expect, test } from "vitest";
 
-import type { Listed } from "./checkpointGrid";
+import type { Listed } from "./checkpointPicks";
 import { ExperimentTree } from "./ExperimentTree";
 import type { TreeNode } from "./experimentTree";
 
@@ -45,6 +45,8 @@ const picked = () => screen.getByLabelText("Picked").textContent;
 test("the runs open as a tree: a branch per value, its runs and their checkpoints when opened", () => {
   show(<Picking listed={sweep([0.1, 0.01], 2, 3)} />);
   expect(screen.getByRole("tree", { name: "The runs of train-1" })).toBeTruthy();
+  expect(item("seed 2 (cpu/sweep/003)")).toBeTruthy();                                      // a few runs: open whole
+  fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
   expect(item("train-1, 4 runs").getAttribute("aria-expanded")).toBe("true");
   expect(item("lr 0.01, 2 runs").getAttribute("aria-expanded")).toBe("false");          // values in order, collapsed
   expect(screen.queryByRole("checkbox", { name: /^Pick / })).toBeNull();
@@ -64,6 +66,7 @@ test("the runs open as a tree: a branch per value, its runs and their checkpoint
 test("a branch clicked is selected for the page's picking; the keyboard moves through the tree and picks", () => {
   let selected: TreeNode | null = null;
   show(<Picking listed={sweep([0.1, 0.01], 2, 3)} onSelected={(node) => { selected = node; }} />);
+  fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
   fireEvent.click(item("lr 0.01, 2 runs"));
   expect(selected!.experiments).toEqual(["cpu/sweep/002", "cpu/sweep/003"]);
   expect(item("lr 0.01, 2 runs").getAttribute("aria-selected")).toBe("true");

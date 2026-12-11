@@ -26,8 +26,10 @@ import { type CheckpointRule, launchOnly, launchSetting, type Picks } from "../m
 import { AnalyseLinks, pickedCount, type RuleMatching } from "./AnalyseCheckpoints";
 import { type AnalysisCard, analysesAt, analysisCards, coveredOf, groupedProblems } from "./analysisCards";
 import { useLaunchAnalyses } from "./AnalysisResults";
-import { CheckpointGrid, CheckpointsRead } from "./Checkpoints";
-import { latestOf, latestOfEach, type Listed, picksOf } from "./checkpointGrid";
+import { CheckpointsRead } from "./Checkpoints";
+import { ExperimentTree } from "./ExperimentTree";
+import { levelNames, nodeName, type TreeNode } from "./experimentTree";
+import { latestOf, latestOfEach, type Listed, picksOf } from "./checkpointPicks";
 import { LaunchedFrom } from "./LaunchPage";
 import { PickByRule, useRuleMatches } from "./PickByRule";
 import { useMissionStatus } from "./status";
@@ -181,6 +183,14 @@ function Analysing({ listed, host, campaign, experiment, active }: {
   const [rule, setRule] = useState<CheckpointRule>({});
   const [ruleExperiments, setRuleExperiments] = useState<string[]>([]);
   const [opened, setOpened] = useState<string | null>(null);
+  /** The branch of the tree the picking buttons act on (none: every run). */
+  const [branch, setBranch] = useState<TreeNode | null>(null);
+  const onBranch = (node: TreeNode | null) => {
+    setBranch(node);
+    setRuleExperiments(node && node.depth > 0 ? node.experiments : []);
+  };
+  const scope = branch && branch.depth > 0 ? branch : null;
+  const names = useMemo(() => levelNames(listed), [listed]);
   const picks = useMemo(() => picksOf(picked), [picked]);
   const matched = useRuleMatches(listed, rule, ruleExperiments);
   const { analyses, newestFirst, pending, running, summary, placed } = useLaunchAnalyses(mission);
@@ -192,7 +202,6 @@ function Analysing({ listed, host, campaign, experiment, active }: {
   );
   const cards = useMemo(() => analysisCards(files, placed?.results ?? [], newestFirst), [files, placed, newestFirst]);
   const at = useMemo(() => analysesAt(cards), [cards]);
-  const rows = useMemo(() => [...new Set((placed?.results ?? []).map((result) => result.iteration))], [placed]);
   const campaignNames = useMemo(
     () => new Map(cards.map((card) => [card.file, campaignOf(campaigns.data ?? [], card.file)?.name ?? null])),
     [cards, campaigns.data],
@@ -213,28 +222,31 @@ function Analysing({ listed, host, campaign, experiment, active }: {
       <Stack gap="xs" aria-label="Pick checkpoints">
         <Title order={4}>Checkpoints</Title>
         <Text size="xs" c="dimmed">
-          {plural(total, "checkpoint")}, read {listed.where}. A cell says how many analyses have analysed that checkpoint;
+          {plural(total, "checkpoint")}, read {listed.where}. Analysed checkpoints are grey (hover one to see what analysed it);
           the opened analysis's are lit.
         </Text>
         {experiment && latestOf(listed, experiment).size === 0 && (
           <Text size="xs" c="yellow.8">{experiment} has no complete checkpoint listed here.</Text>
         )}
-        <CheckpointGrid listed={listed} pick={{ picked, onPicked: setPicked }} rows={rows} highlighted={open?.covered}
-          cell={(key) => {
-            const found = at.get(key);
-            return found && (
-              <Badge size="xs" variant="light" tt="none" title={found.join("\n")}>
-                {plural(found.length, "analysis", "analyses")}
-              </Badge>
-            );
-          }} />
+        <ExperimentTree listed={listed} pick={{ picked, onPicked: setPicked }} lit={open?.covered} analysed={at}
+          selected={branch?.id ?? null} onSelected={onBranch} />
+        {scope && (
+          <Group gap={6} aria-label="Selected branch">
+            <Text size="sm" c="dimmed">The latest of each and the rule pick in</Text>
+            <Text size="sm" fw={600}>{nodeName(scope, names)}</Text>
+            <Text size="sm" c="dimmed">({plural(scope.experiments.length, "run")})</Text>
+            <Button size="compact-xs" variant="subtle" onClick={() => onBranch(null)}>Pick in every run</Button>
+          </Group>
+        )}
         {ruleShown && (
           <PickByRule listed={listed} rule={rule} experiments={ruleExperiments} matched={matched} onRule={setRule}
             onExperiments={setRuleExperiments} onPick={setPicked} />
         )}
         <Group>
           <Text size="sm" aria-label="Picked">{plural(picked.size, "checkpoint")} picked</Text>
-          <Button size="xs" variant="light" onClick={() => setPicked(latestOfEach(listed))}>Pick the latest of each</Button>
+          <Button size="xs" variant="light" onClick={() => setPicked(latestOfEach(listed, scope?.experiments))}>
+            {scope ? `Pick the latest of each of its ${plural(scope.experiments.length, "run")}` : "Pick the latest of each"}
+          </Button>
           <Button size="xs" variant="light" aria-expanded={ruleShown} onClick={() => setRuleShown((shown) => !shown)}>Pick by rule</Button>
           <Button size="xs" variant="subtle" onClick={() => setPicked(new Set())} disabled={picked.size === 0}>Clear picks</Button>
         </Group>

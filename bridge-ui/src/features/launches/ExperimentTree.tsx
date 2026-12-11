@@ -16,10 +16,10 @@ import { LONG_LIST_HEIGHT } from "../../ui/DataTable";
 import { ago } from "../../ui/format";
 import { useScrolled } from "../../ui/windowed";
 import { plural } from "../missions/describe";
-import { type Listed, pickKey } from "./checkpointGrid";
+import { type Listed, pickKey } from "./checkpointPicks";
 import {
-  allExpanded, type AxisKind, axisText, checkpointAxis, defaultAxis, experimentTree, firstExpanded, labelRow, levelNames,
-  niceTicks, parents, type Placed, strip, type TreeNode, treeLayout,
+  allExpanded, type AxisKind, axisText, checkpointAxis, collapsed, defaultAxis, experimentTree, firstExpanded, labelRow, levelNames,
+  niceTicks, nodeName, parents, type Placed, strip, type TreeNode, treeLayout,
 } from "./experimentTree";
 
 /** Picking checkpoints: those picked (by pick key) and how to change them. */
@@ -252,7 +252,7 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
             thumbFromLabel="Show from" thumbToLabel="Show to" aria-label="Part of training shown" />
         </Box>
         <Button size="compact-xs" variant="subtle" onClick={() => setExpanded(allExpanded(root))}>Expand all</Button>
-        <Button size="compact-xs" variant="subtle" onClick={() => setExpanded(firstExpanded(root))}>Collapse all</Button>
+        <Button size="compact-xs" variant="subtle" onClick={() => setExpanded(collapsed(root))}>Collapse all</Button>
       </Group>
       <Text size="xs" c="dimmed">
         {plural(listed.experiments.length, "run")}, split by what they differ in. Open a branch to see its runs
@@ -294,7 +294,7 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
               const picked = pick ? pickedUnder(node) : 0;
               const isRow = node.children.length === 0 || !open;
               const level = levelOf(node);
-              const name = node.depth === 0 ? node.label : level === null ? node.label : `${level} ${node.label}`;
+              const name = nodeName(node, names);
               const label = [
                 node.experiment !== null && level !== null ? `${name} (${node.experiment})` : name,
                 node.children.length > 0 ? plural(node.experiments.length, "run") : null,

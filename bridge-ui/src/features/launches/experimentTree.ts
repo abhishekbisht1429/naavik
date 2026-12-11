@@ -9,7 +9,7 @@
  * `ExperimentTree`. */
 
 import { settingLabels } from "./resultsTable";
-import type { Listed } from "./checkpointGrid";
+import type { Listed } from "./checkpointPicks";
 import { addressLabel, type MissionAddress, valueText } from "../missions/draft";
 
 type Listing = Listed["experiments"][number];
@@ -60,6 +60,13 @@ export function levelNames(listed: Listed): Map<string, string> {
   const names = [...new Set(listed.experiments.flatMap((item) => item.variant.map((entry) => addressLabel(entry.address as MissionAddress))))];
   const labels = settingLabels(names.map((name) => ({ name, of: "training", values: [], seed: SEED_SETTINGS.includes(name) })));
   return new Map([[JOB, JOB], [RECIPE, RECIPE], ...labels]);
+}
+
+/** What a node is called: "lr 0.01" (its level's short name, from `levelNames`, and its value); the launch
+ * for the root; an experiment's name for a leaf of its own. */
+export function nodeName(node: TreeNode, names: ReadonlyMap<string, string>): string {
+  if (node.depth === 0 || node.level === null) return node.label;
+  return `${names.get(node.level) ?? node.level} ${node.label}`;
 }
 
 const said = (value: unknown) => (value === undefined ? NOT_SET : valueText(value));
@@ -125,8 +132,17 @@ export function experimentTree(listed: Listed, order: string[] = []): TreeNode {
   return build(runsOf(listed), new Set(), "", null, listed.mission, 0);
 }
 
-/** The ids of the nodes open when the tree is first shown: the root (each first-level node collapsed). */
+/** A launch of at most this many runs opens with every branch open (they fit in view). */
+export const OPEN_WHOLE_UP_TO = 16;
+
+/** The ids of the nodes open when the tree is first shown: every one for a small launch, else the root
+ * (each first-level branch closed). */
 export function firstExpanded(root: TreeNode): Set<string> {
+  return root.experiments.length <= OPEN_WHOLE_UP_TO ? allExpanded(root) : new Set([root.id]);
+}
+
+/** Only the root open: "Collapse all". */
+export function collapsed(root: TreeNode): Set<string> {
   return new Set([root.id]);
 }
 

@@ -23,11 +23,12 @@ test("a trained mission's checkpoint is picked and an analysis over it is drafte
   await page.goto(new URL("/launches", address).toString());
   await page.getByRole("link", { name: mission }).click();
   await page.getByRole("link", { name: "Analyse this launch" }).click();
-  const checkpoints = page.getByRole("table", { name: "Checkpoints" });
-  await expect(checkpoints).toContainText("cpu/seeds/001", { timeout: 60_000 });
-  await expect(checkpoints).toContainText("session_config.rng_seed=2");
+  const runs = page.getByRole("tree", { name: `The runs of ${mission}` });
+  await expect(runs.getByRole("treeitem", { name: "seed 2 (cpu/seeds/001)" })).toBeVisible({ timeout: 60_000 });
 
-  await page.getByRole("checkbox", { name: "Pick cpu/seeds/000 at 2" }).check();
+  const dot = page.getByRole("checkbox", { name: "Pick cpu/seeds/000 at 2" });
+  await dot.click();
+  await expect(dot).toHaveAttribute("aria-checked", "true");
   const analysis = page.getByRole("region", { name: `Analysis ${sessionFile}` });
   // Opened (the only analysis session file), it is checked as a launch would be.
   await expect(analysis).toContainText(/Would launch 1 experiment/, { timeout: 60_000 });

@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import { analysesAt, analysisCards, coveredOf, groupedProblems } from "./analysisCards";
 import type { AnalysisResult } from "./analysisResults";
-import { pickKey } from "./checkpointGrid";
+import { pickKey } from "./checkpointPicks";
 
 function result(mission: string, file: string, sourceExperiment: string, iteration: number): AnalysisResult {
   return { mission, experiment: "eval/a/000", row: {} as AnalysisResult["row"], sourceExperiment, iteration, file, settings: "" };

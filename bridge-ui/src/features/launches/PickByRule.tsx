@@ -9,7 +9,7 @@ import { useMemo } from "react";
 
 import { type CheckpointRule, ruleProblem, RULE_PARTS } from "../missions/draft";
 import { plural } from "../missions/describe";
-import { type Listed, matchingRule } from "./checkpointGrid";
+import { type Listed, matchingRule } from "./checkpointPicks";
 
 const PART_LABELS: Record<(typeof RULE_PARTS)[number], { label: string; least: number }> = {
   multiple_of: { label: "Iteration a multiple of", least: 1 },

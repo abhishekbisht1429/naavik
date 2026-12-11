@@ -395,24 +395,34 @@ Checkpoints section's **Analyse these checkpoints** too) opens its analysis
 page. At its top, the launch in short: its state, how many experiments, the
 mission file it ran, where and when. Then its checkpoints, read as
 `naavik checkpoints` reads them (where the launch ran, read-only, or from
-its fetched copy here), as a grid: a row per iteration any experiment saved
-a checkpoint at, a column per experiment with what it varied (hover a
-checkpoint for its path and when it was written). When the launch varies
-several settings, **Group columns by** puts the experiments sharing one
-setting's value side by side under it. Tick the checkpoints to analyse, one
-by one, or a whole row (every experiment at that iteration), column (every
-checkpoint of that experiment) or group at once; **Pick the latest of each**
-ticks each experiment's newest. **Pick by rule** takes a rule instead (an
-iteration a multiple of n, from and to an iteration, only each experiment's
-newest few; of every experiment or the ones named), says how many
-checkpoints it matches, and **Pick matching** ticks them (to adjust by
-hand). A cell also says how many analyses have analysed that checkpoint.
+its fetched copy here), drawn as the tree of its runs: the launch at the
+left, a column per setting the launch varies (the one with the fewest values
+first, the seed last; a job and a recipe first where it has several), each
+branch a value of it, and the runs at the right ends. To the right of each
+run, its checkpoints are dots along training: on its share of training when
+the runs differ in length, else on the training iteration (switch above it;
+the slider shows a part of training only). A launch of a few runs opens
+whole; a larger one with its branches closed, each a row with a strip of
+where its runs have checkpoints -- open the branches you need, or
+**Expand all**. Hover a dot for its path, when it was written and what
+analysed it (analysed ones are grey; one analysed but since removed is
+hollow). Click a dot to pick that checkpoint; drag across the dots of some
+runs to pick their checkpoints in that part of training (with Alt, to
+unpick them). Clicking a branch also selects it: **Pick the latest of each**
+then ticks the newest checkpoint of each of its runs, and **Pick by rule**
+starts with its runs (**Pick in every run** goes back to all). **Pick by
+rule** takes a rule (an iteration a multiple of n, from and to an iteration,
+only each experiment's newest few; of every experiment or the ones named),
+says how many checkpoints it matches, and **Pick matching** ticks them (to
+adjust by hand). The keyboard moves through the tree too: the arrows go up,
+down, into and out of branches and along a run's checkpoints; Enter opens or
+closes a branch, Space selects it or picks a checkpoint.
 
-Below the grid, **Analyses**: a card for each analysis session file of the
+Below the tree, **Analyses**: a card for each analysis session file of the
 repository, those analysed with first (then those of the launch's
 campaign). A card says how many checkpoints it analysed, in how many
 launches, and how many of the picked ones; the opened card's checkpoints
-are lit on the grid. The opened card (the first, or the one whose **Check**
+are lit among the runs' checkpoints. The opened card (the first, or the one whose **Check**
 you click) is checked against the picked checkpoints -- or, none picked,
 the rule's -- as a launch would be: its draft previewed on the host the
 training ran on, saying how many experiments it would launch, or each

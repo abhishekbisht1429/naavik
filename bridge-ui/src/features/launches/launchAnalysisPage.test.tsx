@@ -133,7 +133,9 @@ function renderAt(path: string, { analyses = [], preview = () => PREVIEWED, acti
 }
 
 const ANALYSED = { analyses: [{ mission: "eval-1", one_session_file: ATTENTION }] };
-const box = (name: string) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
+const box = (name: string) => screen.getByRole("checkbox", { name });
+/** The analyses a checkpoint says analysed it (its hover text), or null. */
+const analysedBy = (name: string) => box(name).querySelector("title")?.textContent?.match(/analysed by (.*)/)?.[1] ?? null;
 const card = (file: string) => screen.getByRole("region", { name: `Analysis ${file}` });
 
 test("a launch's page offers to analyse it, on its analysis page", async () => {
@@ -146,11 +148,11 @@ test("a launch's page offers to analyse it, on its analysis page", async () => {
   expect(within(summary).getByText(/lr sweep/)).toBeTruthy();
 });
 
-test("the grid says how many analyses analysed each checkpoint, and the analyses are cards, those analysed with first", async () => {
+test("each checkpoint says what analysed it, and the analyses are cards, those analysed with first", async () => {
   renderAt(`/launches/${SOURCE}/analysis`, ANALYSED);
-  const grid = await screen.findByRole("table", { name: "Checkpoints" });
-  await waitFor(() => expect(within(grid).getAllByText("2 analyses")).toHaveLength(1));    // lr2/s1 at 4: probe and attention
-  expect(within(grid).getAllByText("1 analysis")).toHaveLength(2);                          // lr1/s1 at 4 (probe) and at 2 (gone)
+  await screen.findByRole("tree");
+  await waitFor(() => expect(analysedBy("Pick lr2/s1 at 4")).toBe(`${PROBE}, ${ATTENTION}`));
+  expect([analysedBy("Pick lr1/s1 at 4"), analysedBy("Pick lr1/s1 at 2")]).toEqual([PROBE, GONE]);
   const cards = screen.getAllByRole("region", { name: /^Analysis / }).map((item) => item.getAttribute("aria-label"));
   // All analysed with by one launch: the launch's campaign's first, then by file.
   expect(cards).toEqual([`Analysis ${PROBE}`, `Analysis ${ATTENTION}`, `Analysis ${GONE}`]);
@@ -162,18 +164,18 @@ test("the grid says how many analyses analysed each checkpoint, and the analyses
   expect(within(card(GONE)).queryByRole("button", { name: /Analyse picked/ })).toBeNull();
 });
 
-test("never analysed, every analysis session file is a card and nothing is counted on the grid", async () => {
+test("never analysed, every analysis session file is a card and no checkpoint says it was analysed", async () => {
   renderAt(`/launches/${SOURCE}/analysis`);
-  const grid = await screen.findByRole("table", { name: "Checkpoints" });
+  await screen.findByRole("tree");
   await screen.findByRole("region", { name: `Analysis ${PROBE}` });
   expect(within(card(PROBE)).getByText("Not analysed with yet.")).toBeTruthy();
-  expect(within(grid).queryByText(/analys[ie]s?$/)).toBeNull();
+  expect(screen.getAllByRole("checkbox").map((dot) => analysedBy(dot.getAttribute("aria-label")!))).toEqual([null, null, null, null]);
   expect(screen.queryByRole("region", { name: "Analysis configs/train.yaml" })).toBeNull();    // a training session file
 });
 
 test("the opened analysis is checked against the picked checkpoints as a launch would be, on the launch's host", async () => {
   const { sent } = renderAt(`/launches/${SOURCE}/analysis`, ANALYSED);
-  await screen.findByRole("table", { name: "Checkpoints" });
+  await screen.findByRole("tree");
   const first = await screen.findByRole("region", { name: `Analysis ${PROBE}` });           // the first card is opened
   expect(await within(first).findByText(/Pick checkpoints \(or give a rule\)/)).toBeTruthy();
   fireEvent.click(box("Pick lr1/s1 at 4"));
@@ -194,11 +196,11 @@ test("the opened analysis is checked against the picked checkpoints as a launch 
   expect(again.path).toMatch(/^missions\/launch-analysis\/analysis-train-\d{8}T\d{6}Z\.yaml$/);
 });
 
-test("the opened analysis's checkpoints are lit on the grid", async () => {
+test("the opened analysis's checkpoints are lit among the runs' checkpoints", async () => {
   renderAt(`/launches/${SOURCE}/analysis`, ANALYSED);
-  const grid = await screen.findByRole("table", { name: "Checkpoints" });
+  const tree = (await screen.findByRole("tree")).closest("svg")!;
   await screen.findByRole("region", { name: `Analysis ${PROBE}` });
-  const lit = () => [...grid.querySelectorAll("td[data-highlighted]")].map((cell) => cell.querySelector("input")?.getAttribute("aria-label")).sort();
+  const lit = () => [...tree.querySelectorAll("[data-lit]")].map((dot) => dot.getAttribute("aria-label")).sort();
   await waitFor(() => expect(lit()).toEqual(["Pick lr1/s1 at 4", "Pick lr2/s1 at 4"]));         // the probe's, opened first
   fireEvent.click(within(card(ATTENTION)).getByRole("button", { name: "Check" }));
   await waitFor(() => expect(lit()).toEqual(["Pick lr2/s1 at 4"]));
@@ -212,7 +214,7 @@ test("a check that finds problems says them; those that block only a launch of u
       { message: "the session file is not committed", kind: "launch_only", location: null },
     ] }),
   });
-  await screen.findByRole("table", { name: "Checkpoints" });
+  await screen.findByRole("tree");
   fireEvent.click(box("Pick lr2/s1 at 4"));
   const first = await screen.findByRole("region", { name: `Analysis ${PROBE}` });
   expect(await within(first).findByText("Would not launch on cluster: 1 problem.", {}, { timeout: 3000 })).toBeTruthy();
@@ -231,7 +233,7 @@ test("a card's check leaves out how it is launched, and says a problem of many e
       ...["a", "b", "c", "d", "e"].map((name) => ({ message: `problem ${name}`, kind: "invalid_value", location: null })),
     ] }),
   });
-  await screen.findByRole("table", { name: "Checkpoints" });
+  await screen.findByRole("tree");
   fireEvent.click(box("Pick lr2/s1 at 4"));
   const first = await screen.findByRole("region", { name: `Analysis ${PROBE}` });
   expect(await within(first).findByText("Would not launch on cluster: 6 problems.", {}, { timeout: 3000 })).toBeTruthy();
@@ -243,7 +245,7 @@ test("a card's check leaves out how it is launched, and says a problem of many e
 
 test("with nothing picked, a rule's checkpoints are checked, and each card starts an analysis with its own file", async () => {
   const { router, sent } = renderAt(`/launches/${SOURCE}/analysis`, ANALYSED);
-  await screen.findByRole("table", { name: "Checkpoints" });
+  await screen.findByRole("tree");
   fireEvent.click(screen.getByRole("button", { name: "Pick by rule" }));
   const rule = screen.getByRole("group", { name: "Pick by rule" });
   fireEvent.change(within(rule).getByLabelText("Iteration a multiple of"), { target: { value: "4" } });
@@ -259,8 +261,8 @@ test("with nothing picked, a rule's checkpoints are checked, and each card start
 
 test("opened from an experiment, its newest checkpoint is picked; analysing when the launch ends is offered while it runs", async () => {
   renderAt(`/launches/${SOURCE}/analysis?experiment=lr2/s1`, { active: true });
-  await screen.findByRole("table", { name: "Checkpoints" });
-  expect(box("Pick lr2/s1 at 4").checked).toBe(true);
+  await screen.findByRole("tree");
+  expect(box("Pick lr2/s1 at 4").getAttribute("aria-checked")).toBe("true");
   expect(screen.getByLabelText("Picked").textContent).toBe("1 checkpoint picked");
   const probe = await screen.findByRole("region", { name: `Analysis ${PROBE}` });
   const link = await within(probe).findByRole("link", { name: "Analyse picked (1)" });

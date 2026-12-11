@@ -9,7 +9,7 @@
 import type { Model } from "../../api/models";
 import { valueText } from "../../ui/format";
 import { type SessionRow, sessionValue, type Summary } from "../comparisons/tables";
-import { pickKey } from "./checkpointGrid";
+import { pickKey } from "./checkpointPicks";
 
 /** How the summary names a source's settings (`reporting/summary.py`). */
 const SOURCE_PREFIX = "source ";
