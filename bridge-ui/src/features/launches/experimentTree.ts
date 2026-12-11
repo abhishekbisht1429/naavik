@@ -250,22 +250,54 @@ export function checkpointAxis(listed: Listed, kind: AxisKind): Axis {
   return { kind, low: 0, high, unknownLength, x: (_, iteration) => iteration };
 }
 
-/** How many of `experiments` have a checkpoint in each of `bins` equal parts of the axis (a collapsed
- * node's strip). */
-export function strip(listed: Listed, experiments: string[], axis: Axis, bins: number): number[] {
+/** How many of `experiments` have a checkpoint in each of `bins` equal parts of `range` (the whole axis by
+ * default): a collapsed node's strip. */
+export function strip(listed: Listed, experiments: string[], axis: Axis, bins: number, range: [number, number] = [axis.low, axis.high]): number[] {
   const counts = new Array<number>(bins).fill(0);
   const wanted = new Set(experiments);
+  const [low, high] = range;
   for (const item of listed.experiments) {
     if (!wanted.has(item.experiment)) continue;
     const seen = new Set<number>();
     for (const checkpoint of item.checkpoints) {
       const x = axis.x(item.experiment, checkpoint.iteration);
-      if (x === null) continue;
-      seen.add(Math.min(bins - 1, Math.max(0, Math.floor(((x - axis.low) / (axis.high - axis.low || 1)) * bins))));
+      if (x === null || x < low || x > high) continue;
+      seen.add(Math.min(bins - 1, Math.max(0, Math.floor(((x - low) / (high - low || 1)) * bins))));
     }
     for (const bin of seen) counts[bin] = (counts[bin] ?? 0) + 1;
   }
   return counts;
+}
+
+/** About `count` round values from `low` to `high` for an axis's ticks (steps of 1, 2, 2.5 or 5 x 10^k). */
+export function niceTicks(low: number, high: number, count: number): number[] {
+  if (!(high > low)) return [low];
+  const raw = (high - low) / Math.max(1, count);
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((multiple) => multiple * power).find((candidate) => candidate >= raw * (1 - 1e-9))!;
+  const ticks: number[] = [];
+  for (let at = Math.ceil(low / step - 1e-9) * step; at <= high + step * 1e-9; at += step) ticks.push(Number(at.toPrecision(12)));
+  return ticks;
+}
+
+/** A place on the axis, short: 25%; 12k, 1.5M iterations. */
+export function axisText(kind: AxisKind, at: number): string {
+  if (kind === "share") return `${Number((at * 100).toPrecision(3))}%`;
+  const abs = Math.abs(at);
+  if (abs >= 1e6) return `${Number((at / 1e6).toPrecision(3))}M`;
+  if (abs >= 1e4) return `${Number((at / 1e3).toPrecision(3))}k`;
+  return String(at);
+}
+
+/** Each node's parent (the root has none). */
+export function parents(root: TreeNode): Map<string, TreeNode> {
+  const found = new Map<string, TreeNode>();
+  const walk = (node: TreeNode) => node.children.forEach((child) => {
+    found.set(child.id, node);
+    walk(child);
+  });
+  walk(root);
+  return found;
 }
 
 /** The node with `id`, or null. */

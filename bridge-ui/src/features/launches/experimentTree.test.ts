@@ -2,7 +2,8 @@ import { expect, test } from "vitest";
 
 import type { Listed } from "./checkpointGrid";
 import {
-  allExpanded, checkpointAxis, defaultAxis, experimentTree, firstExpanded, labelRow, levelNames, nodeOf, strip, treeLayout,
+  allExpanded, axisText, checkpointAxis, defaultAxis, experimentTree, firstExpanded, labelRow, levelNames, niceTicks, nodeOf, parents,
+  strip, treeLayout,
   type TreeNode,
 } from "./experimentTree";
 
@@ -91,4 +92,18 @@ test("checkpoints on share of training when the runs' lengths differ, on the ite
   const iteration = checkpointAxis(mixed, "iteration");
   expect([iteration.x("a/b/001", 400), iteration.high]).toEqual([400, 400]);
   expect(strip(mixed, ["a/b/000", "a/b/001"], share, 4)).toEqual([0, 1, 1, 2]);              // .25 / .5, and both at their end
+});
+
+test("the axis has round ticks and says where they are briefly", () => {
+  expect(niceTicks(0, 1, 4)).toEqual([0, 0.25, 0.5, 0.75, 1]);
+  expect(niceTicks(0, 83_000, 5)).toEqual([0, 20_000, 40_000, 60_000, 80_000]);
+  expect(niceTicks(150, 950, 4)).toEqual([200, 400, 600, 800]);
+  expect(niceTicks(5, 5, 4)).toEqual([5]);
+  expect([axisText("share", 0.25), axisText("iteration", 800), axisText("iteration", 40_000), axisText("iteration", 1_500_000)])
+    .toEqual(["25%", "800", "40k", "1.5M"]);
+  const mixed: Listed = { ...SWEEP, experiments: [experiment("a/b/000", [[LR, 1]], [100, 200], 200)] };
+  expect(strip(mixed, ["a/b/000"], checkpointAxis(mixed, "iteration"), 2, [150, 250])).toEqual([0, 1]);   // only what is in the range
+  const root = experimentTree(SWEEP);
+  const leaf = root.children[0]!.children[0]!.children[0]!;
+  expect(parents(root).get(leaf.id)!.label).toBe("0");
 });

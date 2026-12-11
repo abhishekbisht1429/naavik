@@ -1,0 +1,136 @@
+import { MantineProvider } from "@mantine/core";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
+import { afterEach, expect, test } from "vitest";
+
+import type { Listed } from "./checkpointGrid";
+import { ExperimentTree } from "./ExperimentTree";
+import type { TreeNode } from "./experimentTree";
+
+afterEach(cleanup);
+
+const LR = { component: "optimizer", path: ["optimizer", "kwargs", "lr"] };
+const SEED = { path: ["session_config", "rng_seed"] };
+
+/** lr (`lrs`) x seed (`seeds`), each with a checkpoint every 100 iterations up to `per`. */
+function sweep(lrs: number[], seeds: number, per: number): Listed {
+  return {
+    warnings: [], mission: "train-1", where: "here",
+    experiments: lrs.flatMap((lr, l) => Array.from({ length: seeds }, (_, s) => {
+      const name = `cpu/sweep/${String(l * seeds + s).padStart(3, "0")}`;
+      return {
+        experiment: name, variant: [{ address: LR, value: lr }, { address: SEED, value: s + 1 }],
+        checkpoints: Array.from({ length: per }, (_, k) => ({ path: `/p/${name}/${k}`, iteration: (k + 1) * 100, total_iterations: per * 100, created_at: null })),
+      };
+    })),
+  };
+}
+
+function Picking({ listed, onSelected }: { listed: Listed; onSelected?: (node: TreeNode | null) => void }) {
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [selected, setSelected] = useState<string | null>(null);
+  return (
+    <>
+      <span aria-label="Picked">{[...picked].sort().join(" ")}</span>
+      <ExperimentTree listed={listed} pick={{ picked, onPicked: setPicked }} selected={selected}
+        onSelected={(node) => { setSelected(node?.id ?? null); onSelected?.(node); }} />
+    </>
+  );
+}
+
+const show = (element: React.ReactElement) => render(<MantineProvider>{element}</MantineProvider>);
+const item = (name: string | RegExp) => screen.getByRole("treeitem", { name });
+const picked = () => screen.getByLabelText("Picked").textContent;
+
+test("the runs open as a tree: a branch per value, its runs and their checkpoints when opened", () => {
+  show(<Picking listed={sweep([0.1, 0.01], 2, 3)} />);
+  expect(screen.getByRole("tree", { name: "The runs of train-1" })).toBeTruthy();
+  expect(item("train-1, 4 runs").getAttribute("aria-expanded")).toBe("true");
+  expect(item("lr 0.01, 2 runs").getAttribute("aria-expanded")).toBe("false");          // values in order, collapsed
+  expect(screen.queryByRole("checkbox", { name: /^Pick / })).toBeNull();
+  fireEvent.click(item("lr 0.1, 2 runs"));
+  expect(item("seed 1 (cpu/sweep/000)")).toBeTruthy();
+  expect(screen.getAllByRole("checkbox", { name: /^Pick cpu\/sweep\/00[01] at / })).toHaveLength(6);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Pick cpu/sweep/001 at 200" }));
+  expect(picked()).toBe("200@cpu/sweep/001");
+  expect(screen.getByRole("checkbox", { name: "Pick cpu/sweep/001 at 200" }).getAttribute("aria-checked")).toBe("true");
+  expect(item("lr 0.1, 2 runs, 1 picked")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
+  expect(screen.getAllByRole("checkbox", { name: /^Pick / })).toHaveLength(12);
+  fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
+  expect(screen.queryByRole("checkbox", { name: /^Pick / })).toBeNull();
+});
+
+test("a branch clicked is selected for the page's picking; the keyboard moves through the tree and picks", () => {
+  let selected: TreeNode | null = null;
+  show(<Picking listed={sweep([0.1, 0.01], 2, 3)} onSelected={(node) => { selected = node; }} />);
+  fireEvent.click(item("lr 0.01, 2 runs"));
+  expect(selected!.experiments).toEqual(["cpu/sweep/002", "cpu/sweep/003"]);
+  expect(item("lr 0.01, 2 runs").getAttribute("aria-selected")).toBe("true");
+
+  const top = item("train-1, 4 runs");
+  top.focus();
+  fireEvent.keyDown(top, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(item("lr 0.01, 2 runs"));
+  fireEvent.keyDown(document.activeElement!, { key: "Enter" });                            // closes the branch opened
+  expect(item("lr 0.01, 2 runs").getAttribute("aria-expanded")).toBe("false");
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });                       // opens it
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });                       // into its first run
+  expect(document.activeElement).toBe(item("seed 1 (cpu/sweep/002)"));
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });                       // its first checkpoint
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+  expect(document.activeElement).toBe(screen.getByRole("checkbox", { name: "Pick cpu/sweep/002 at 200" }));
+  fireEvent.keyDown(document.activeElement!, { key: " " });
+  expect(picked()).toBe("200@cpu/sweep/002");
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });                        // up to its branch
+  fireEvent.keyDown(document.activeElement!, { key: " " });                                // selected already: unselects
+  expect(selected).toBeNull();
+  fireEvent.keyDown(document.activeElement!, { key: " " });
+  expect(selected!.label).toBe("0.01");
+});
+
+test("dragging across the checkpoints of runs picks that part of their training; with Alt it unpicks", () => {
+  show(<Picking listed={sweep([0.1, 0.01], 2, 4)} />);
+  fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
+  const x = (name: string) => Number(screen.getByRole("checkbox", { name }).querySelector("circle:last-child")!.getAttribute("cx"));
+  const surface = screen.getByRole("tree").closest("svg")!;
+  const row = (name: string) => {
+    const dot = screen.getByRole("checkbox", { name }).querySelector("circle:last-child")!;
+    return Number(dot.getAttribute("cy"));
+  };
+  const drag = (from: [number, number], to: [number, number], altKey = false) => {
+    fireEvent.pointerDown(surface, { button: 0, clientX: from[0], clientY: from[1], altKey, pointerId: 1 });
+    fireEvent.pointerMove(surface, { clientX: to[0], clientY: to[1], pointerId: 1 });
+    fireEvent.pointerUp(surface, { clientX: to[0], clientY: to[1], pointerId: 1 });
+  };
+  const left = (x("Pick cpu/sweep/000 at 100") + x("Pick cpu/sweep/000 at 200")) / 2;
+  const right = (x("Pick cpu/sweep/000 at 300") + x("Pick cpu/sweep/000 at 400")) / 2;
+  drag([left, row("Pick cpu/sweep/000 at 100")], [right, row("Pick cpu/sweep/001 at 100")]);   // two runs, 200..300
+  expect(picked()).toBe("200@cpu/sweep/000 200@cpu/sweep/001 300@cpu/sweep/000 300@cpu/sweep/001");
+  drag([right, row("Pick cpu/sweep/001 at 100")], [(left + right) / 2, row("Pick cpu/sweep/001 at 100")], true);
+  expect(picked()).toBe("200@cpu/sweep/000 200@cpu/sweep/001 300@cpu/sweep/000");
+});
+
+test("shown only: the checkpoints say where they are, analysed ones since removed among them, the opened analysis's lit", () => {
+  const listed = sweep([0.1], 1, 3);
+  show(<ExperimentTree listed={listed} lit={new Set(["200@cpu/sweep/000"])}
+    analysed={new Map([["200@cpu/sweep/000", ["a.yaml"]], ["250@cpu/sweep/000", ["b.yaml"]]])} />);
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  const dots = within(screen.getByRole("group", { name: "Checkpoints of cpu/sweep/000" }));
+  expect(dots.getAllByRole("img").map((dot) => dot.getAttribute("aria-label"))).toEqual([
+    "cpu/sweep/000 at 250, analysed, since removed", "cpu/sweep/000 at 100", "cpu/sweep/000 at 200", "cpu/sweep/000 at 300",
+  ]);
+  expect(dots.getByRole("img", { name: "cpu/sweep/000 at 200" }).getAttribute("data-lit")).toBe("true");
+});
+
+test("a launch of 230 runs and 19,000 checkpoints draws what is in view, fast", () => {
+  const listed = sweep(Array.from({ length: 23 }, (_, index) => index / 100), 10, 83);
+  const started = performance.now();
+  show(<Picking listed={listed} />);
+  fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
+  expect(performance.now() - started).toBeLessThan(3000);
+  expect(screen.getAllByRole("treeitem").length).toBeLessThan(120);
+  expect(document.querySelectorAll("*").length).toBeLessThan(20_000);
+  expect(screen.queryByRole("checkbox", { name: "Pick cpu/sweep/229 at 8300" })).toBeNull();     // far below: not drawn
+});

@@ -1,0 +1,477 @@
+/** A launch's experiments drawn as a tree, left to right: the launch at the
+ * left, a column per level (a setting the sweep varies), the experiments
+ * at the right ends, and to the right of each its checkpoints as dots on
+ * one axis of training. A collapsed branch is one row: a strip of where its
+ * runs have checkpoints. Only the rows in view are drawn (tens of
+ * thousands of checkpoints draw as fast as a few hundred). With `pick`:
+ * a dot picks a checkpoint, dragging across the axis picks every
+ * checkpoint of the rows dragged over in that part of training (Alt:
+ * unpicks them), and a branch can be selected for the page's picking
+ * buttons to act on. */
+
+import { Box, Button, Group, RangeSlider, SegmentedControl, Stack, Text } from "@mantine/core";
+import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
+
+import { LONG_LIST_HEIGHT } from "../../ui/DataTable";
+import { ago } from "../../ui/format";
+import { useScrolled } from "../../ui/windowed";
+import { plural } from "../missions/describe";
+import { type Listed, pickKey } from "./checkpointGrid";
+import {
+  allExpanded, type AxisKind, axisText, checkpointAxis, defaultAxis, experimentTree, firstExpanded, labelRow, levelNames,
+  niceTicks, parents, type Placed, strip, type TreeNode, treeLayout,
+} from "./experimentTree";
+
+/** Picking checkpoints: those picked (by pick key) and how to change them. */
+export interface Picking {
+  picked: ReadonlySet<string>;
+  onPicked: (next: Set<string>) => void;
+}
+
+const ROW = 24;
+const HEADER = 34;
+/** Rows drawn past each edge of the view. */
+const OVERSCAN = 8;
+/** What is drawn before the view's size is known. */
+const FIRST_ROWS = 40;
+const LEVEL_GAP = 28;
+const CHAR = 7;
+const LABEL_MAX = 220;
+const AXIS_MIN = 360;
+const PICKED_COLUMN = 84;
+const DOT = 4;
+const BINS = 64;
+/** Two dots closer than this (px) on one row: one is drawn (the picked or lit one first). */
+const DOT_SPACING = 2;
+
+type Checkpoint = Listed["experiments"][number]["checkpoints"][number];
+
+function useAxis(listed: Listed) {
+  const [kind, setKind] = useState<AxisKind>(() => defaultAxis(listed));
+  const axis = useMemo(() => checkpointAxis(listed, kind), [listed, kind]);
+  /** The part of the axis shown, as fractions of it. */
+  const [shown, setShown] = useState<[number, number]>([0, 1]);
+  const range: [number, number] = [axis.low + shown[0] * (axis.high - axis.low), axis.low + shown[1] * (axis.high - axis.low)];
+  return { kind, setKind: (next: AxisKind) => { setKind(next); setShown([0, 1]); }, axis, shown, setShown, range };
+}
+
+/** `lit`: checkpoints that stand out (the opened analysis's); `analysed`: the analyses of each checkpoint,
+ * by pick key (one no longer listed is drawn as analysed, since removed); `selected` and `onSelected`: the
+ * branch the page's picking acts on. */
+export function ExperimentTree({ listed, pick, lit, analysed, selected = null, onSelected }: {
+  listed: Listed;
+  pick?: Picking;
+  lit?: ReadonlySet<string>;
+  analysed?: ReadonlyMap<string, string[]>;
+  selected?: string | null;
+  onSelected?: (node: TreeNode | null) => void;
+}) {
+  const root = useMemo(() => experimentTree(listed), [listed]);
+  const names = useMemo(() => levelNames(listed), [listed]);
+  const parentOf = useMemo(() => parents(root), [root]);
+  const [expanded, setExpanded] = useState<Set<string>>(() => firstExpanded(root));
+  const layout = useMemo(() => treeLayout(root, expanded), [root, expanded]);
+  const { kind, setKind, axis, shown, setShown, range } = useAxis(listed);
+  const byExperiment = useMemo(() => new Map(listed.experiments.map((item) => [item.experiment, item])), [listed]);
+
+  // Columns: each depth as wide as its longest label shown.
+  const levelOf = (node: TreeNode) => (node.level === null ? null : names.get(node.level) ?? node.level);
+  const labelText = (node: TreeNode) => {
+    if (node.depth === 0 || node.level === null) return node.label;
+    return layout.levels[node.depth] === null ? `${levelOf(node)}=${node.label}` : node.label;
+  };
+  const countText = (node: TreeNode) => (node.children.length > 0 && !expanded.has(node.id) ? plural(node.experiments.length, "run") : "");
+  const widthOf = (node: TreeNode) => Math.min(LABEL_MAX,
+    (labelText(node).length + (countText(node) ? countText(node).length + 3 : 0)) * CHAR + (node.children.length ? 16 : 0) + 8);
+  const widths = new Array<number>(layout.depth + 1).fill(40);
+  for (const placed of layout.nodes) widths[placed.node.depth] = Math.max(widths[placed.node.depth]!, widthOf(placed.node));
+  const xs = widths.reduce<number[]>((at, _, depth) => [...at, depth === 0 ? 8 : at[depth - 1]! + widths[depth - 1]! + LEVEL_GAP], []);
+  const axisStart = xs[layout.depth]! + widths[layout.depth]! + 16;
+
+  const box = useRef<HTMLDivElement>(null);
+  const at = useScrolled(box);
+  const axisWidth = Math.max(AXIS_MIN, at.width - axisStart - PICKED_COLUMN - 12);
+  const width = axisStart + axisWidth + PICKED_COLUMN;
+  const xOf = (value: number) => axisStart + ((value - range[0]) / (range[1] - range[0] || 1)) * axisWidth;
+  const valueOf = (x: number) => range[0] + ((x - axisStart) / axisWidth) * (range[1] - range[0]);
+
+  // The rows in view, and those drawn.
+  const rows = layout.rows.length;
+  const known = at.height > 0;
+  const topRow = known ? Math.floor(at.top / ROW) : 0;
+  const bottomRow = known ? Math.min(rows - 1, Math.ceil((at.top + at.height - HEADER) / ROW) - 1) : Math.min(rows, FIRST_ROWS) - 1;
+  const firstDrawn = Math.max(0, topRow - OVERSCAN);
+  const lastDrawn = Math.min(rows - 1, bottomRow + OVERSCAN);
+  const labelY = (placed: Placed) => labelRow(placed, topRow, bottomRow) * ROW + ROW / 2;
+
+  // How many are picked in each experiment.
+  const pickedIn = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const key of pick?.picked ?? []) {
+      const experiment = key.slice(key.indexOf("@") + 1);
+      counts.set(experiment, (counts.get(experiment) ?? 0) + 1);
+    }
+    return counts;
+  }, [pick?.picked]);
+  const pickedUnder = (node: TreeNode) => node.experiments.reduce((count, experiment) => count + (pickedIn.get(experiment) ?? 0), 0);
+
+  const placedOf = useMemo(() => new Map(layout.nodes.map((placed, index) => [placed.node.id, { placed, index }])), [layout]);
+  const toggle = (node: TreeNode) => {
+    if (node.children.length === 0) return;
+    setExpanded((now) => {
+      const next = new Set(now);
+      if (next.has(node.id)) next.delete(node.id);
+      else next.add(node.id);
+      return next;
+    });
+  };
+
+  // Keyboard: the focused node (a roving tab stop), or a dot of a leaf.
+  const [focus, setFocus] = useState<{ node: string; dot: number | null }>({ node: root.id, dot: null });
+  const focusing = useRef(false);
+  useEffect(() => {
+    if (!focusing.current) return;
+    const entry = placedOf.get(focus.node);
+    if (!entry || !box.current) return;
+    const selector = focus.dot === null ? `[data-node="${entry.index}"]` : `[data-row-of="${entry.index}"] [data-dot="${focus.dot}"]`;
+    const element = box.current.querySelector<SVGElement>(selector);
+    if (element) {
+      element.focus();
+      focusing.current = false;
+    } else {
+      // Not drawn: scroll it into view; it is focused once drawn.
+      box.current.scrollTop = Math.max(0, entry.placed.y * ROW - (at.height - HEADER) / 2);
+    }
+  });
+  const move = (node: string, dot: number | null = null) => {
+    focusing.current = true;
+    setFocus({ node, dot });
+  };
+  const dotsOf = (node: TreeNode) => (node.experiment === null ? [] : visibleDots(node.experiment));
+  const visibleDots = (experiment: string): Checkpoint[] => (byExperiment.get(experiment)?.checkpoints ?? [])
+    .filter((checkpoint) => {
+      const x = axis.x(experiment, checkpoint.iteration);
+      return x !== null && x >= range[0] && x <= range[1];
+    })
+    .sort((a, b) => (a.iteration ?? 0) - (b.iteration ?? 0));
+  const onTreeKey = (event: KeyboardEvent, placed: Placed, index: number) => {
+    const node = placed.node;
+    const open = expanded.has(node.id);
+    const handled = () => event.preventDefault();
+    if (event.key === "ArrowDown" && index + 1 < layout.nodes.length) { handled(); move(layout.nodes[index + 1]!.node.id); }
+    else if (event.key === "ArrowUp" && index > 0) { handled(); move(layout.nodes[index - 1]!.node.id); }
+    else if (event.key === "Home") { handled(); move(root.id); }
+    else if (event.key === "End") { handled(); move(layout.nodes.at(-1)!.node.id); }
+    else if (event.key === "ArrowRight") {
+      handled();
+      if (node.children.length && !open) toggle(node);
+      else if (node.children.length) move(node.children[0]!.id);
+      else if (pick && dotsOf(node).length) move(node.id, 0);
+    } else if (event.key === "ArrowLeft") {
+      handled();
+      if (node.children.length && open && node.depth > 0) toggle(node);
+      else if (parentOf.has(node.id)) move(parentOf.get(node.id)!.id);
+    } else if (event.key === "Enter") { handled(); toggle(node); }
+    else if (event.key === " " && onSelected) { handled(); onSelected(selected === node.id ? null : node); }
+  };
+  const onDotKey = (event: KeyboardEvent, node: TreeNode, at: number, key: string) => {
+    const count = dotsOf(node).length;
+    if (event.key === "ArrowRight" && at + 1 < count) { event.preventDefault(); move(node.id, at + 1); }
+    else if (event.key === "ArrowLeft") { event.preventDefault(); move(node.id, at > 0 ? at - 1 : null); }
+    else if (event.key === "Escape") { event.preventDefault(); move(node.id); }
+    else if (event.key === " " || event.key === "Enter") { event.preventDefault(); flip(key); }
+  };
+  const flip = (key: string) => {
+    if (!pick) return;
+    const next = new Set(pick.picked);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    pick.onPicked(next);
+  };
+
+  // Dragging across the axis: a band over rows and a part of training.
+  const [band, setBand] = useState<{ x0: number; y0: number; x1: number; y1: number; remove: boolean } | null>(null);
+  const local = (event: ReactPointerEvent<SVGSVGElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  };
+  const onPointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (!pick || event.button !== 0) return;
+    const { x, y } = local(event);
+    if (x < axisStart || x > axisStart + axisWidth || (event.target as Element).closest("[data-dot]")) return;
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    setBand({ x0: x, y0: y, x1: x, y1: y, remove: event.altKey });
+  };
+  const onPointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (!band) return;
+    const { x, y } = local(event);
+    setBand({ ...band, x1: Math.min(axisStart + axisWidth, Math.max(axisStart, x)), y1: Math.max(0, Math.min(rows * ROW, y)) });
+  };
+  const onPointerUp = () => {
+    if (!band || !pick) return;
+    setBand(null);
+    if (Math.abs(band.x1 - band.x0) < 3) return;
+    const [low, high] = [valueOf(Math.min(band.x0, band.x1)), valueOf(Math.max(band.x0, band.x1))];
+    const from = Math.max(0, Math.floor(Math.min(band.y0, band.y1) / ROW));
+    const to = Math.min(rows - 1, Math.floor(Math.max(band.y0, band.y1) / ROW));
+    const keys: string[] = [];
+    for (const node of layout.rows.slice(from, to + 1)) {
+      for (const experiment of node.experiments) {
+        for (const checkpoint of byExperiment.get(experiment)?.checkpoints ?? []) {
+          const x = axis.x(experiment, checkpoint.iteration);
+          if (x !== null && x >= low && x <= high) keys.push(pickKey(experiment, checkpoint.iteration!));
+        }
+      }
+    }
+    const next = new Set(pick.picked);
+    for (const key of keys) {
+      if (band.remove) next.delete(key);
+      else next.add(key);
+    }
+    pick.onPicked(next);
+  };
+
+  // Strips of the collapsed rows (all of them: few), in the part of training shown.
+  const strips = useMemo(() => new Map(layout.rows.filter((node) => node.experiment === null)
+    .map((node) => [node.id, strip(listed, node.experiments, axis, BINS, range)])), [layout, listed, axis, range[0], range[1]]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const withoutIteration = listed.experiments.reduce((count, item) => count + item.checkpoints.filter((checkpoint) => checkpoint.iteration === null).length, 0);
+  const ticks = niceTicks(range[0], range[1], Math.max(2, Math.floor(axisWidth / 90)));
+  const drawn = layout.nodes.filter((placed) => placed.span[1] >= firstDrawn && placed.span[0] <= lastDrawn);
+  const height = rows * ROW;
+
+  return (
+    <Stack gap="xs">
+      <Group gap="sm" wrap="wrap">
+        <SegmentedControl size="xs" value={kind} onChange={(value) => setKind(value as AxisKind)}
+          aria-label="Place the checkpoints by"
+          data={[{ value: "share", label: "share of training" }, { value: "iteration", label: "training iteration" }]} />
+        <Box w={240}>
+          <RangeSlider size="xs" min={0} max={1} step={0.01} minRange={0.02} value={shown} onChange={setShown}
+            label={(value) => axisText(kind, axis.low + value * (axis.high - axis.low))}
+            thumbFromLabel="Show from" thumbToLabel="Show to" aria-label="Part of training shown" />
+        </Box>
+        <Button size="compact-xs" variant="subtle" onClick={() => setExpanded(allExpanded(root))}>Expand all</Button>
+        <Button size="compact-xs" variant="subtle" onClick={() => setExpanded(firstExpanded(root))}>Collapse all</Button>
+      </Group>
+      <Text size="xs" c="dimmed">
+        {plural(listed.experiments.length, "run")}, split by what they differ in. Open a branch to see its runs
+        {pick ? "; click a checkpoint to pick it, or drag across the checkpoints of runs to pick that part of their training (Alt: unpick)." : "."}
+        {kind === "share" && axis.unknownLength.length > 0 && ` ${plural(axis.unknownLength.length, "run")} without a recorded length end at their last checkpoint.`}
+        {withoutIteration > 0 && ` ${plural(withoutIteration, "checkpoint")} without an iteration cannot be placed.`}
+      </Text>
+      <Box ref={box} mah={LONG_LIST_HEIGHT} h={`min(${LONG_LIST_HEIGHT}, ${HEADER + height + 12}px)`} style={{ overflow: "auto", position: "relative" }}>
+        <Box style={{ position: "sticky", top: 0, zIndex: 1, background: "var(--mantine-color-body)", width }}>
+          <svg width={width} height={HEADER} aria-hidden="true" style={{ display: "block" }}>
+            {layout.levels.map((level, depth) => level !== null && (
+              <text key={depth} x={xs[depth]} y={HEADER - 10} fontSize={11} fontWeight={600} fill="var(--mantine-color-dimmed)">
+                {names.get(level) ?? level}
+              </text>
+            ))}
+            {ticks.map((tick) => (
+              <g key={tick}>
+                <line x1={xOf(tick)} x2={xOf(tick)} y1={HEADER - 6} y2={HEADER} stroke="var(--mantine-color-gray-5)" />
+                <text x={xOf(tick)} y={HEADER - 10} fontSize={10} textAnchor="middle" fill="var(--mantine-color-dimmed)">{axisText(kind, tick)}</text>
+              </g>
+            ))}
+            {pick && <text x={axisStart + axisWidth + 12} y={HEADER - 10} fontSize={11} fontWeight={600} fill="var(--mantine-color-dimmed)">picked</text>}
+          </svg>
+        </Box>
+        <svg width={width} height={height} style={{ display: "block", touchAction: "none", userSelect: "none" }}
+          onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={() => setBand(null)}>
+          {/* tick lines down the axis */}
+          {ticks.map((tick) => (
+            <line key={tick} x1={xOf(tick)} x2={xOf(tick)} y1={firstDrawn * ROW} y2={(lastDrawn + 1) * ROW}
+              stroke="var(--mantine-color-gray-3)" strokeDasharray="2 4" />
+          ))}
+          <g role="tree" aria-label={`The runs of ${listed.mission}`}>
+            {drawn.map((placed) => {
+              const { node } = placed;
+              const entry = placedOf.get(node.id)!;
+              const y = labelY(placed);
+              const x = xs[node.depth]!;
+              const open = expanded.has(node.id);
+              const picked = pick ? pickedUnder(node) : 0;
+              const isRow = node.children.length === 0 || !open;
+              const level = levelOf(node);
+              const name = node.depth === 0 ? node.label : level === null ? node.label : `${level} ${node.label}`;
+              const label = [
+                node.experiment !== null && level !== null ? `${name} (${node.experiment})` : name,
+                node.children.length > 0 ? plural(node.experiments.length, "run") : null,
+                picked > 0 ? `${picked} picked` : null,
+              ].filter(Boolean).join(", ");
+              const isSelected = selected === node.id;
+              return (
+                <g key={node.id}>
+                  {/* wires to the children shown */}
+                  {open && node.children.length > 0 && (() => {
+                    const children = node.children.map((child) => placedOf.get(child.id)!.placed)
+                      .filter((child) => child.span[1] >= firstDrawn && child.span[0] <= lastDrawn);
+                    const all = node.children.map((child) => labelY(placedOf.get(child.id)!.placed));
+                    const middle = x + widths[node.depth]! + LEVEL_GAP / 2;
+                    return (
+                      <g stroke="var(--mantine-color-gray-5)" fill="none" aria-hidden="true">
+                        <line x1={x + Math.min(widths[node.depth]!, widthOf(node)) - 4} x2={middle} y1={y} y2={y} />
+                        <line x1={middle} x2={middle} y1={Math.min(y, all[0]!)} y2={Math.max(y, all.at(-1)!)} />
+                        {children.map((child) => (
+                          <line key={child.node.id} x1={middle} x2={xs[node.depth + 1]! - 4} y1={labelY(child)} y2={labelY(child)} />
+                        ))}
+                      </g>
+                    );
+                  })()}
+                  {isRow && (
+                    <line x1={x + widthOf(node) - 4} x2={axisStart - 6} y1={y} y2={y} stroke="var(--mantine-color-gray-4)"
+                      strokeDasharray="1 3" aria-hidden="true" />
+                  )}
+                  <g role="treeitem" aria-level={node.depth + 1} aria-label={label} aria-selected={onSelected ? isSelected : undefined}
+                    aria-expanded={node.children.length > 0 ? open : undefined} data-node={entry.index}
+                    tabIndex={focus.node === node.id && focus.dot === null ? 0 : -1}
+                    onKeyDown={(event) => onTreeKey(event, placed, entry.index)}
+                    onFocus={() => { if (focus.node !== node.id || focus.dot !== null) setFocus({ node: node.id, dot: null }); }}
+                    onClick={() => { toggle(node); onSelected?.(node.children.length === 0 && isSelected ? null : node); setFocus({ node: node.id, dot: null }); }}
+                    style={{ cursor: "pointer", outline: "none" }}>
+                    <title>{node.experiment ?? `${name}: ${plural(node.experiments.length, "run")}`}</title>
+                    <rect x={x - 4} y={y - ROW / 2 + 2} width={widthOf(node)} height={ROW - 4} rx={4}
+                      fill={isSelected ? "var(--mantine-primary-color-light)" : "transparent"}
+                      stroke={focus.node === node.id && focus.dot === null ? "var(--mantine-primary-color-filled)" : "none"} />
+                    <text x={x} y={y + 4} fontSize={12} fill="var(--mantine-color-text)"
+                      fontFamily={node.experiment !== null && node.level === null ? "var(--mantine-font-family-monospace)" : undefined}>
+                      {node.children.length > 0 && <tspan fill="var(--mantine-color-dimmed)">{open ? "▾ " : "▸ "}</tspan>}
+                      {clip(labelText(node), LABEL_MAX / CHAR - 2)}
+                      {countText(node) && <tspan fill="var(--mantine-color-dimmed)" fontSize={11}>{` · ${countText(node)}`}</tspan>}
+                    </text>
+                  </g>
+                  {isRow && pick && picked > 0 && (
+                    <text x={axisStart + axisWidth + 12} y={y + 4} fontSize={11} fill="var(--mantine-primary-color-filled)" aria-hidden="true">
+                      {picked}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+          </g>
+          {layout.rows.slice(firstDrawn, lastDrawn + 1).map((node, offset) => {
+            const row = firstDrawn + offset;
+            const y = row * ROW + ROW / 2;
+            const index = placedOf.get(node.id)!.index;
+            if (node.experiment === null) {
+              const counts = strips.get(node.id) ?? [];
+              const most = Math.max(1, node.experiments.length);
+              return (
+                <g key={node.id} aria-hidden="true">
+                  {counts.map((count, bin) => count > 0 && (
+                    <rect key={bin} x={axisStart + (bin / BINS) * axisWidth} y={y - 6} width={axisWidth / BINS + 0.5} height={12}
+                      fill="var(--mantine-color-gray-6)" fillOpacity={0.15 + 0.75 * (count / most)} />
+                  ))}
+                </g>
+              );
+            }
+            return (
+              <LeafDots key={node.id} experiment={node.experiment} index={index} y={y} dots={visibleDots(node.experiment)}
+                removed={removedOf(node.experiment, analysed, byExperiment, axis, range)}
+                xOf={(checkpoint) => xOf(axis.x(node.experiment!, checkpoint)!)} pick={pick} lit={lit} analysed={analysed}
+                focused={focus.node === node.id ? focus.dot : null}
+                onFocusDot={(dot) => setFocus({ node: node.id, dot })} onDotKey={(event, dot, key) => onDotKey(event, node, dot, key)}
+                onFlip={flip} />
+            );
+          })}
+          {band && (
+            <rect x={Math.min(band.x0, band.x1)} y={Math.floor(Math.min(band.y0, band.y1) / ROW) * ROW}
+              width={Math.abs(band.x1 - band.x0)}
+              height={(Math.floor(Math.max(band.y0, band.y1) / ROW) - Math.floor(Math.min(band.y0, band.y1) / ROW) + 1) * ROW}
+              fill={band.remove ? "var(--mantine-color-red-light)" : "var(--mantine-primary-color-light)"}
+              stroke={band.remove ? "var(--mantine-color-red-filled)" : "var(--mantine-primary-color-filled)"} aria-hidden="true" />
+          )}
+        </svg>
+      </Box>
+    </Stack>
+  );
+}
+
+function clip(text: string, characters: number): string {
+  return text.length > characters ? `${text.slice(0, Math.max(1, characters - 1))}…` : text;
+}
+
+/** An experiment's analysed checkpoints no longer listed, in the part of training shown: iterations. */
+function removedOf(experiment: string, analysed: ReadonlyMap<string, string[]> | undefined,
+  byExperiment: Map<string, Listed["experiments"][number]>, axis: ReturnType<typeof checkpointAxis>, range: [number, number]): number[] {
+  if (!analysed) return [];
+  const listedAt = new Set((byExperiment.get(experiment)?.checkpoints ?? []).map((checkpoint) => checkpoint.iteration));
+  const found: number[] = [];
+  for (const key of analysed.keys()) {
+    const at = key.indexOf("@");
+    if (key.slice(at + 1) !== experiment) continue;
+    const iteration = Number(key.slice(0, at));
+    const x = axis.x(experiment, iteration);
+    if (!listedAt.has(iteration) && x !== null && x >= range[0] && x <= range[1]) found.push(iteration);
+  }
+  return found;
+}
+
+function dotTitle(experiment: string, checkpoint: Checkpoint, analyses: string[] | undefined): string {
+  const total = checkpoint.total_iterations !== null ? ` of ${checkpoint.total_iterations}` : "";
+  const written = checkpoint.created_at ? `, written ${ago(checkpoint.created_at)}` : "";
+  const by = analyses?.length ? `\nanalysed by ${analyses.join(", ")}` : "";
+  return `${experiment} at ${checkpoint.iteration}${total}${written}${by}\n${checkpoint.path}`;
+}
+
+/** A run's checkpoints on its row: a line through them and a dot each. */
+function LeafDots({ experiment, index, y, dots, removed, xOf, pick, lit, analysed, focused, onFocusDot, onDotKey, onFlip }: {
+  experiment: string;
+  index: number;
+  y: number;
+  dots: Checkpoint[];
+  removed: number[];
+  xOf: (iteration: number) => number;
+  pick?: Picking;
+  lit?: ReadonlySet<string>;
+  analysed?: ReadonlyMap<string, string[]>;
+  focused: number | null;
+  onFocusDot: (dot: number) => void;
+  onDotKey: (event: KeyboardEvent, dot: number, key: string) => void;
+  onFlip: (key: string) => void;
+}) {
+  // One dot per few pixels: the picked and lit ones win where they crowd.
+  const placed = dots.map((checkpoint, dot) => {
+    const key = pickKey(experiment, checkpoint.iteration!);
+    return { checkpoint, dot, key, x: xOf(checkpoint.iteration!), picked: pick?.picked.has(key) ?? false, lit: lit?.has(key) ?? false };
+  });
+  const kept = new Map<number, (typeof placed)[number]>();
+  for (const item of placed) {
+    const slot = Math.round(item.x / DOT_SPACING);
+    const there = kept.get(slot);
+    const rank = (candidate: typeof item) => Number(candidate.picked) * 2 + Number(candidate.lit) + (candidate.dot === focused ? 4 : 0);
+    if (!there || rank(item) > rank(there)) kept.set(slot, item);
+  }
+  const first = placed[0];
+  const last = placed.at(-1);
+  return (
+    <g role="group" aria-label={`Checkpoints of ${experiment}`} data-row-of={index}>
+      {first && last && <line x1={first.x} x2={last.x} y1={y} y2={y} stroke="var(--mantine-color-gray-5)" aria-hidden="true" />}
+      {removed.map((iteration) => (
+        <circle key={`removed ${iteration}`} cx={xOf(iteration)} cy={y} r={DOT} fill="none" stroke="var(--mantine-color-gray-6)"
+          strokeDasharray="2 2" role="img" aria-label={`${experiment} at ${iteration}, analysed, since removed`}>
+          <title>{`${experiment} at ${iteration}: analysed by ${(analysed?.get(pickKey(experiment, iteration)) ?? []).join(", ")}; no longer listed`}</title>
+        </circle>
+      ))}
+      {[...kept.values()].map((item) => (
+        <g key={item.key} data-dot={item.dot} data-lit={item.lit || undefined}
+          role={pick ? "checkbox" : "img"} aria-checked={pick ? item.picked : undefined}
+          aria-label={pick ? `Pick ${experiment} at ${item.checkpoint.iteration}` : `${experiment} at ${item.checkpoint.iteration}`}
+          tabIndex={pick ? (focused === item.dot ? 0 : -1) : undefined}
+          onClick={pick ? (event) => { event.stopPropagation(); onFlip(item.key); onFocusDot(item.dot); } : undefined}
+          onKeyDown={pick ? (event) => onDotKey(event, item.dot, item.key) : undefined}
+          style={{ cursor: pick ? "pointer" : undefined, outline: "none" }}>
+          <title>{dotTitle(experiment, item.checkpoint, analysed?.get(item.key))}</title>
+          {/* a wider target than the dot */}
+          <circle cx={item.x} cy={y} r={DOT + 4} fill="transparent" />
+          {item.lit && <circle cx={item.x} cy={y} r={DOT + 3} fill="var(--mantine-color-yellow-filled)" fillOpacity={0.55} />}
+          <circle cx={item.x} cy={y} r={item.picked ? DOT + 1 : DOT}
+            fill={item.picked ? "var(--mantine-primary-color-filled)" : analysed?.has(item.key) ? "var(--mantine-color-gray-5)" : "var(--mantine-color-body)"}
+            stroke={focused === item.dot ? "var(--mantine-color-text)" : item.picked ? "var(--mantine-primary-color-filled)" : "var(--mantine-color-gray-6)"}
+            strokeWidth={focused === item.dot ? 2 : 1.25} />
+        </g>
+      ))}
+    </g>
+  );
+}
