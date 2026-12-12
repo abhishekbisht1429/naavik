@@ -20,8 +20,8 @@ import { NotFetched } from "../comparisons/FetchMetrics";
 import { missionsToFetch } from "../comparisons/search";
 import { plural } from "../missions/describe";
 import { ExperimentTree } from "./ExperimentTree";
-import { firstShown, resultsTree, runAnalyses, runSettings, settingLabels, shownBy } from "./resultsTable";
-import { type Asking, AxisSections, SingleValueSections } from "./ResultsSections";
+import { firstShown, resultsTree, runAnalyses, runSettings, settingLabels } from "./resultsTable";
+import { type ChartsAsking, ResultsCharts } from "./ResultsCharts";
 
 /** At most this many analysis launches are read. */
 const ANALYSES_READ = 200;
@@ -79,7 +79,6 @@ function Results({ measured, base, running, name, keptAs }: {
   const analyses = useMemo(() => runAnalyses(measured.runs as AnalysedRun[], settings), [measured.runs, settings]);
   const tree = useMemo(() => resultsTree(analyses, settings, name, keptAs), [analyses, settings, name, keptAs]);
   const [ticked, setTicked] = useKept<Set<string>>(`results-shown:${keptAs}`, () => firstShown(analyses, settings));
-  const isShown = useMemo(() => shownBy(analyses, ticked), [analyses, ticked]);
   const shownCount = analyses.filter((each) => ticked.has(each.key)).length;
   const varied = useMemo(() => runSettings(settings).filter((setting) => setting.values.length > 1), [settings]);
   const own = useMemo(() => settings.filter((setting) => setting.of === "analysis" && setting.values.length > 1), [settings]);
@@ -87,21 +86,12 @@ function Results({ measured, base, running, name, keptAs }: {
   const colours = [...own, ...varied].filter((setting) => !setting.seed);
   const [averaged, setAveraged] = useState(false);
   const [colourPicked, setColourPicked] = useState<string | null>(null);
-  const [quantityPicked, setQuantityPicked] = useState<string | null>(null);
-  const [fieldPicked, setFieldPicked] = useState<string | null>(null);
-  // Opens on a quantity that is not only a weight of others.
-  const quantity = quantities.find((each) => each.name === quantityPicked) ?? quantities.find((each) => each.weighs.length === 0) ?? quantities[0];
-  const field = quantity && fieldPicked !== null && quantity.fields.includes(fieldPicked) ? fieldPicked : quantity?.fields[0];
   // Lines open coloured by the varied setting with the fewest values.
   const colourBy = colourPicked !== null && colours.some((setting) => setting.name === colourPicked) ? colourPicked
     : [...colours].sort((a, b) => a.values.length - b.values.length)[0]?.name ?? null;
   const order = useMemo(() => [...own, ...runSettings(settings)].map((setting) => setting.name), [own, settings]);
-  if (!quantity || !field) return <Text size="sm">These analyses recorded nothing to show yet.</Text>;
-  const asking: Asking = {
-    base: { ...base, seed_groups: averaged }, quantity, field, analyses, shown: ticked, isShown, settings, order, colourBy, running,
-  };
-  const fieldLabel = (name: string) => (name === "mean" ? (quantity.role === "progress" ? "the last" : "mean over the data it went through")
-    : name === "min" ? "lowest" : name === "max" ? "highest" : name);
+  if (quantities.length === 0) return <Text size="sm">These analyses recorded nothing to show yet.</Text>;
+  const asking: ChartsAsking = { base: { ...base, seed_groups: averaged }, quantities, analyses, shown: ticked, settings, order, colourBy, running };
   return (
     <Stack gap="lg">
       <Stack gap="xs" p="sm" style={{ border: "1px solid var(--mantine-color-default-border)", borderRadius: 8 }}>
@@ -111,16 +101,6 @@ function Results({ measured, base, running, name, keptAs }: {
         </Group>
         {analyses.length > 1 && <ExperimentTree runs={tree} tick={{ ticked, onTicked: setTicked }} />}
         <Group gap="lg" align="end">
-          <Select size="xs" label="Quantity" aria-label="Quantity" searchable w={260} allowDeselect={false}
-            data={quantities.map((each) => ({ value: each.name, label: each.axis ? `${each.name} · per ${each.axis}` : each.name }))}
-            value={quantity.name} onChange={(value) => value !== null && setQuantityPicked(value)} />
-          {quantity.fields.length > 1 && (
-            <Stack gap={2}>
-              <Text size="xs" fw={500}>Value of each analysis</Text>
-              <SegmentedControl size="xs" aria-label="Value of each analysis" value={field} onChange={setFieldPicked}
-                data={quantity.fields.map((each) => ({ value: each, label: fieldLabel(each) }))} />
-            </Stack>
-          )}
           {seeds && (
             <Stack gap={2}>
               <Text size="xs" fw={500}>Training runs</Text>
@@ -134,11 +114,8 @@ function Results({ measured, base, running, name, keptAs }: {
               value={colourBy} onChange={setColourPicked} />
           )}
         </Group>
-        {quantity.weight && <Text size="xs" c="dimmed">each value of {quantity.name} is weighed by {quantity.weight}</Text>}
       </Stack>
-      <Title order={4} tt="uppercase" fz="sm">{quantity.name}{quantity.axis ? ` · per ${quantity.axis}` : ""}</Title>
-      {/* Keyed: another quantity starts with its own choices and zoom. */}
-      {quantity.axis ? <AxisSections key={quantity.name} asking={asking} /> : <SingleValueSections key={quantity.name} asking={asking} />}
+      <ResultsCharts asking={asking} keptAs={keptAs} />
       {measured.notes.length > 0 && (
         <Stack gap={2} aria-label="Notes">
           {measured.notes.map((note) => <Text key={note} size="xs" c="dimmed">{note}</Text>)}

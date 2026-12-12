@@ -362,7 +362,14 @@ settings = [] as Model<"AnalysisSettingView">[] | ((missions: string[]) => Model
   };
 }
 
-const numbers = () => screen.findByRole("table", { name: "acc: the numbers" });
+/** The chart of acc through training, shown as its numbers. */
+async function numbers() {
+  const chart = await screen.findByRole("region", { name: "acc · through training" });
+  const table = within(chart).queryByRole("table", { name: "acc: the numbers" });
+  if (table) return table;
+  fireEvent.click(within(within(chart).getByRole("radiogroup", { name: /: shown as$/ })).getByRole("radio", { name: "Numbers" }));
+  return within(chart).findByRole("table", { name: "acc: the numbers" });
+}
 const valuesShown = (table: HTMLElement) => within(table).getAllByRole("link").map((link) => link.textContent);
 
 test("a file's analyses open their results together: each run's value of the newest analysis, from every launch that analysed with it", async () => {

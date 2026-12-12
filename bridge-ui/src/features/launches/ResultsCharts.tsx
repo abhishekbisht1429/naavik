@@ -1,0 +1,224 @@
+/** The results page's charts: a list of charts below the tree of runs, each
+ * one quantity's view (through training as lines, a grid or its numbers; per
+ * entry of an axis for each run; every run at one point), of the runs ticked
+ * on the tree or of runs it keeps as its own. Charts are added, removed,
+ * moved, duplicated and made full width; one to three side by side; every
+ * line chart along training zooms with the others. A chart asks for its data
+ * only once it has come into view. Kept per page tab, like the tree. */
+
+import { ActionIcon, Box, Button, Group, Menu, Modal, SegmentedControl, Select, Stack, Text, Title } from "@mantine/core";
+import { IconDots, IconPlus, IconX } from "@tabler/icons-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+import type { AnalysisQuantity } from "../../api/analysis";
+import { opensAsGrid, SharedRange } from "../../ui/figures";
+import { useKept } from "../../ui/kept";
+import { plural } from "../missions/describe";
+import { type Asking, AtOnePoint, EachRun, ThroughTraining, type ThroughView } from "./ResultsSections";
+import { shownBy } from "./resultsTable";
+
+/** What a chart shows of its quantity. */
+export type ChartKind = "through" | "each-run" | "at-point";
+
+export interface ChartSpec {
+  /** Unique among the page's charts. */
+  id: string;
+  quantity: string;
+  /** One entry of a quantity with an axis, as a single value ("through" only); null: the quantity. */
+  entry: string | null;
+  kind: ChartKind;
+  /** "through": how it is drawn (null: by how many runs are shown). */
+  view: ThroughView | null;
+  /** The value of each analysis (null: the quantity's first). */
+  field: string | null;
+  /** The run analyses it keeps as its own (null: those ticked on the tree). */
+  kept: string[] | null;
+  /** Across the whole row. */
+  wide: boolean;
+}
+
+/** What every chart is asked with: the page's choices, without a quantity of its own. */
+export type ChartsAsking = Omit<Asking, "quantity" | "entry" | "field" | "isShown"> & { quantities: AnalysisQuantity[] };
+
+let made = 0;
+const newId = () => `chart-${Date.now().toString(36)}-${(made += 1)}`;
+
+/** The chart a page opens with: its first quantity that is not only a weight of others, through training (with
+ * an axis: each run's entries). */
+export function firstCharts(quantities: AnalysisQuantity[]): ChartSpec[] {
+  const quantity = quantities.find((each) => each.weighs.length === 0) ?? quantities[0];
+  return quantity ? [{ id: newId(), quantity: quantity.name, entry: null, kind: quantity.axis ? "each-run" : "through", view: null, field: null, kept: null, wide: true }] : [];
+}
+
+/** What a chart is called: its quantity (and entry) and what it shows of it. */
+export function chartTitle(spec: ChartSpec, quantity: AnalysisQuantity | undefined): string {
+  const per = quantity?.axis ?? "entry";
+  const what = spec.kind === "through" ? "through training" : spec.kind === "each-run" ? `per ${per}, each run` : `per ${per}, every run at one point`;
+  return `${spec.quantity}${spec.entry !== null ? ` · ${spec.entry}` : ""} · ${what}`;
+}
+
+/** Whether `element` has come into view (at least once); where that cannot be told, it has. */
+function useSeen(element: React.RefObject<HTMLElement | null>): boolean {
+  const [seen, setSeen] = useState(typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    if (seen || !element.current) return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) setSeen(true);
+    }, { rootMargin: "200px" });
+    observer.observe(element.current);
+    return () => observer.disconnect();
+  }, [seen, element]);
+  return seen;
+}
+
+export function ResultsCharts({ asking, keptAs }: { asking: ChartsAsking; keptAs: string }) {
+  const [charts, setCharts] = useKept<ChartSpec[]>(`results-charts:${keptAs}`, () => firstCharts(asking.quantities));
+  const [side, setSide] = useKept<string>(`results-side:${keptAs}`, "2");
+  const [adding, setAdding] = useState(false);
+  const change = (id: string, next: Partial<ChartSpec>) => setCharts((now) => now.map((each) => (each.id === id ? { ...each, ...next } : each)));
+  const move = (index: number, by: number) => setCharts((now) => {
+    const next = [...now];
+    const [taken] = next.splice(index, 1);
+    next.splice(Math.max(0, Math.min(next.length, index + by)), 0, taken!);
+    return next;
+  });
+  return (
+    <Stack gap="sm" aria-label="Charts" role="region">
+      <Group justify="space-between">
+        <Title order={4}>Charts</Title>
+        <Group gap="sm">
+          <Group gap={6}>
+            <Text size="xs">Side by side</Text>
+            <SegmentedControl size="xs" aria-label="Charts side by side" value={side} onChange={setSide} data={["1", "2", "3"]} />
+          </Group>
+          <Button size="xs" leftSection={<IconPlus size={14} />} onClick={() => setAdding(true)}>Add chart</Button>
+        </Group>
+      </Group>
+      {charts.length === 0 && <Text size="sm" c="dimmed">No chart: add one to see what the analyses measured.</Text>}
+      <SharedRange>
+        <Box style={{ display: "grid", gridTemplateColumns: `repeat(${side}, minmax(0, 1fr))`, gap: "var(--mantine-spacing-md)" }}>
+          {charts.map((spec, index) => (
+            <Chart key={spec.id} spec={spec} asking={asking} side={Number(side)} first={index === 0} last={index === charts.length - 1}
+              onChange={(next) => change(spec.id, next)} onRemove={() => setCharts((now) => now.filter((each) => each.id !== spec.id))}
+              onMove={(by) => move(index, by)}
+              onDuplicate={() => setCharts((now) => [...now.slice(0, index + 1), { ...spec, id: newId() }, ...now.slice(index + 1)])} />
+          ))}
+        </Box>
+      </SharedRange>
+      <AddChart opened={adding} quantities={asking.quantities} onClose={() => setAdding(false)}
+        onAdd={(spec) => { setCharts((now) => [...now, spec]); setAdding(false); }} />
+    </Stack>
+  );
+}
+
+function Chart({ spec, asking, side, first, last, onChange, onRemove, onMove, onDuplicate }: {
+  spec: ChartSpec; asking: ChartsAsking; side: number; first: boolean; last: boolean;
+  onChange: (next: Partial<ChartSpec>) => void; onRemove: () => void; onMove: (by: number) => void; onDuplicate: () => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const seen = useSeen(box);
+  const quantity = asking.quantities.find((each) => each.name === spec.quantity);
+  const shown = useMemo(() => (spec.kept ? new Set(spec.kept) : asking.shown), [spec.kept, asking.shown]);
+  const isShown = useMemo(() => shownBy(asking.analyses, shown), [asking.analyses, shown]);
+  const title = chartTitle(spec, quantity);
+  const field = quantity && spec.field !== null && quantity.fields.includes(spec.field) ? spec.field : quantity?.fields[0];
+  const count = asking.analyses.filter((each) => shown.has(each.key)).length;
+  const view: ThroughView = spec.view ?? (opensAsGrid(count) ? "grid" : "lines");
+  const fieldLabel = (name: string) => (name === "mean" ? (quantity?.role === "progress" ? "the last" : "mean over the data")
+    : name === "min" ? "lowest" : name === "max" ? "highest" : name);
+  const chartAsking: Asking | null = quantity && field ? { ...asking, quantity, entry: spec.entry, field, shown, isShown } : null;
+  return (
+    <Box ref={box} role="region" aria-label={title} p="sm"
+      style={{ border: "1px solid var(--mantine-color-default-border)", borderRadius: 8, gridColumn: spec.wide ? "1 / -1" : undefined, minWidth: 0 }}>
+      <Stack gap="xs">
+        <Group justify="space-between" wrap="nowrap" align="start">
+          <Text fw={600} size="sm" style={{ overflowWrap: "anywhere" }}>{title}</Text>
+          <Group gap={4} wrap="nowrap">
+            <Menu position="bottom-end" withinPortal>
+              <Menu.Target>
+                <ActionIcon variant="subtle" size="sm" aria-label={`More for ${title}`}><IconDots size={16} /></ActionIcon>
+              </Menu.Target>
+              <Menu.Dropdown>
+                {spec.kept
+                  ? <Menu.Item onClick={() => onChange({ kept: null })}>Follow the ticks</Menu.Item>
+                  : <Menu.Item onClick={() => onChange({ kept: asking.analyses.filter((each) => asking.shown.has(each.key)).map((each) => each.key) })}>Keep these runs</Menu.Item>}
+                <Menu.Item disabled={first} onClick={() => onMove(-1)}>Move up</Menu.Item>
+                <Menu.Item disabled={last} onClick={() => onMove(1)}>Move down</Menu.Item>
+                {side > 1 && <Menu.Item onClick={() => onChange({ wide: !spec.wide })}>{spec.wide ? "Half width" : "Full width"}</Menu.Item>}
+                <Menu.Item onClick={onDuplicate}>Duplicate</Menu.Item>
+              </Menu.Dropdown>
+            </Menu>
+            <ActionIcon variant="subtle" size="sm" aria-label={`Remove ${title}`} onClick={onRemove}><IconX size={16} /></ActionIcon>
+          </Group>
+        </Group>
+        {quantity && (
+          <Group gap="sm">
+            {spec.kind === "through" && (
+              <SegmentedControl size="xs" aria-label={`${title}: shown as`} value={view} onChange={(value) => onChange({ view: value as ThroughView })}
+                data={[{ value: "lines", label: "Lines" }, { value: "grid", label: "Grid" }, { value: "numbers", label: "Numbers" }]} />
+            )}
+            {quantity.fields.length > 1 && (
+              <Select size="xs" aria-label={`${title}: value of each analysis`} w={190} allowDeselect={false} value={field}
+                data={quantity.fields.map((each) => ({ value: each, label: fieldLabel(each) }))} onChange={(value) => value !== null && onChange({ field: value })} />
+            )}
+          </Group>
+        )}
+        {spec.kept && (
+          <Group gap={6}>
+            <Text size="xs" c="dimmed">keeps its own runs ({plural(count, "run")}), whatever is ticked</Text>
+            <Button size="compact-xs" variant="subtle" onClick={() => onChange({ kept: null })}>Follow the ticks</Button>
+          </Group>
+        )}
+        {quantity?.weight && <Text size="xs" c="dimmed">each value of {quantity.name} is weighed by {quantity.weight}</Text>}
+        {!chartAsking ? <Text size="sm" c="dimmed">The analyses shown did not measure {spec.quantity}.</Text>
+          : spec.kind === "through" ? <ThroughTraining asking={chartAsking} view={view} enabled={seen} />
+            : spec.kind === "each-run" ? <EachRun asking={chartAsking} enabled={seen} />
+              : <AtOnePoint asking={chartAsking} enabled={seen} />}
+      </Stack>
+    </Box>
+  );
+}
+
+/** Choosing a chart: what was measured (a quantity, or one entry of a quantity with an axis), then what to show of it. */
+function AddChart({ opened, quantities, onClose, onAdd }: {
+  opened: boolean; quantities: AnalysisQuantity[]; onClose: () => void; onAdd: (spec: ChartSpec) => void;
+}) {
+  const [name, setName] = useState<string | null>(null);
+  const [kind, setKind] = useState<ChartKind | "entry">("through");
+  const [entry, setEntry] = useState<string | null>(null);
+  const quantity = quantities.find((each) => each.name === name);
+  const per = quantity?.axis ?? "entry";
+  const kinds = quantity?.axis
+    ? [{ value: "each-run", label: `each ${per} through training, for each run` }, { value: "at-point", label: "every run at one point" },
+      { value: "entry", label: `one ${per} through training` }]
+    : [{ value: "through", label: "through training" }];
+  const chosenKind = kinds.some((each) => each.value === kind) ? kind : kinds[0]!.value as ChartKind | "entry";
+  const ready = quantity !== undefined && (chosenKind !== "entry" || entry !== null);
+  return (
+    <Modal opened={opened} onClose={onClose} title="Add a chart" size="lg">
+      <Stack gap="sm">
+        <Select label="What it measured" aria-label="What it measured" placeholder="pick one" searchable value={name} onChange={setName}
+          data={quantities.map((each) => ({ value: each.name, label: each.axis ? `${each.name} · per ${each.axis} (${each.entries.length})` : each.name }))} />
+        {quantity && (
+          <Stack gap={4}>
+            <Text size="sm" fw={500}>Show it as</Text>
+            <SegmentedControl orientation="vertical" aria-label="Show it as" value={chosenKind} onChange={(value) => setKind(value as ChartKind | "entry")} data={kinds} />
+          </Stack>
+        )}
+        {quantity?.axis && chosenKind === "entry" && (
+          <Select label={`Which ${per}`} aria-label={`Which ${per}`} placeholder="pick one" searchable value={entry} onChange={setEntry} data={quantity.entries} />
+        )}
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose}>Cancel</Button>
+          <Button disabled={!ready} onClick={() => {
+            if (!quantity) return;
+            const asEntry = chosenKind === "entry";
+            onAdd({ id: newId(), quantity: quantity.name, entry: asEntry ? entry : null, kind: asEntry ? "through" : chosenKind as ChartKind,
+              view: null, field: null, kept: null, wide: false });
+            setName(null); setEntry(null); setKind("through");
+          }}>Add</Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+}

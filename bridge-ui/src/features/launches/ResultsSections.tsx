@@ -1,18 +1,18 @@
-/** The results page's view of one quantity: for a single value, it through
- * training and the numbers (a row per run, a column per
- * checkpoint); for a quantity with an axis (a layer, a head), its entries
- * against training per run, every run at one point, and one entry as lines
- * and numbers. Each region asks only for itself (`useAnalysis`) and says
- * when it is still reading. */
+/** What a chart of the results page draws (`ResultsCharts`): a quantity
+ * through training (a single value, or one entry of a quantity with an
+ * axis) as lines, a grid or its numbers; a quantity with an axis per run
+ * (entries against training); every run at one point. Each asks only for
+ * itself (`useAnalysis`), only once it is to be drawn, and says when it is
+ * still reading. */
 
-import { ActionIcon, Box, Group, Select, SegmentedControl, SimpleGrid, Stack, Table, Text, Title, UnstyledButton } from "@mantine/core";
+import { ActionIcon, Box, Group, Select, SegmentedControl, SimpleGrid, Stack, Table, Text, UnstyledButton } from "@mantine/core";
 import { IconArrowsLeftRight } from "@tabler/icons-react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 
 import { type AnalysisQuantity, type AnalysisSetting, type AnalysisValues, useAnalysis } from "../../api/analysis";
 import type { ApiError } from "../../api/client";
 import type { Across, ValueOverTraining } from "../../api/presentation";
-import { AcrossFigure, OverTrainingFigure, SharedRange } from "../../ui/figures";
+import { AcrossFigure, OverTrainingFigure } from "../../ui/figures";
 import { valueText } from "../../ui/format";
 import { AnchorLink } from "../../ui/links";
 import { inView, type Sizes, useScrolled } from "../../ui/windowed";
@@ -28,6 +28,8 @@ export interface Asking {
   /** The selection and analysis file, as every analysis route takes them. */
   base: { mission: string[]; seed_groups: boolean; analysis?: string };
   quantity: AnalysisQuantity;
+  /** One entry of a quantity with an axis, drawn as a single value (null: the quantity as it is). */
+  entry: string | null;
   field: string;
   /** Every training run analysed with each combination of the analysis's own settings, those shown (ticked on
    * the tree), and whether a line's settings are of one shown. */
@@ -59,48 +61,60 @@ function Answered<Data>({ query, what, children }: {
   );
 }
 
-function Region({ title, controls, children }: { title: string; controls?: ReactNode; children: ReactNode }) {
-  return (
-    <Stack gap="xs" aria-label={title} role="region">
-      <Group justify="space-between" align="end">
-        <Title order={5}>{title}</Title>
-        {controls}
-      </Group>
-      {children}
-    </Stack>
-  );
-}
-
 /** The lines of `across` as the page shows them: the runs kept, named and ordered as everywhere on it. */
 function useArranged(across: Across | undefined, asking: Asking): Across | undefined {
   const { settings, isShown, order } = asking;
   return useMemo(() => across && { ...arrangedLines(across, settings, isShown, order), x: "training iteration" }, [across, settings, isShown, order]);
 }
 
-/** A single value: through training, and the numbers. */
-export function SingleValueSections({ asking }: { asking: Asking }) {
-  const { base, quantity, field, running } = asking;
+/** How a quantity through training is drawn: lines, a grid (lines down, checkpoints across), or its numbers. */
+export type ThroughView = "lines" | "grid" | "numbers";
+
+/** A single value, or one entry of a quantity with an axis, through training: as lines or a grid of the
+ * runs shown (one colour each, or by `colourBy`), or their numbers (a row per run, a column per
+ * checkpoint). Asked only while `enabled`. */
+export function ThroughTraining({ asking, view, enabled }: { asking: Asking; view: ThroughView; enabled: boolean }) {
+  const { base, quantity, field, entry, running } = asking;
   const [better, setBetter] = useState<Better>(null);
   const asked = { ...base, quantity: quantity.name, field };
-  const through = useAnalysis("/api/v1/presentation/analysis/across-checkpoints", { params: { query: asked } }, { running });
-  const values = useAnalysis("/api/v1/presentation/analysis/values", { params: { query: asked } }, { running });
+  // A single value is asked through training as such; one entry (and any numbers) as its values.
+  const byValues = entry !== null || view === "numbers";
+  const through = useAnalysis("/api/v1/presentation/analysis/across-checkpoints", { params: { query: asked } }, { running, enabled: enabled && !byValues });
+  const values = useAnalysis("/api/v1/presentation/analysis/values", { params: { query: { ...asked, entry: entry ?? undefined } } },
+    { running, enabled: enabled && byValues });
   const lines = useArranged(through.data, asking);
-  return (
-    <Stack gap="lg">
-      <SharedRange>
-        <Region title="Through training">
-          <Answered query={{ ...through, data: lines }} what="its values through training">
-            {(shown) => <AcrossFigure across={shown} label={`${quantity.name} through training`} colourBy={asking.colourBy} />}
-          </Answered>
-        </Region>
-      </SharedRange>
-      <Region title="The numbers" controls={<BetterIs better={better} onBetter={setBetter} />}>
+  const label = `${quantity.name}${entry !== null ? ` of ${entry}` : ""} through training`;
+  if (view === "numbers") {
+    return (
+      <Stack gap="xs">
+        <Group justify="flex-end"><BetterIs better={better} onBetter={setBetter} /></Group>
         <Answered query={values} what="its values">
-          {(data) => <Numbers values={data} asking={asking} better={better} />}
+          {(data) => <Numbers values={data} asking={asking} better={better} entry={entry ?? undefined} />}
         </Answered>
-      </Region>
-    </Stack>
+      </Stack>
+    );
+  }
+  const drawnAs = view;
+  if (entry !== null) {
+    return (
+      <Answered query={values} what={`its values of ${entry}`}>
+        {(data) => <EntryLines values={data} asking={asking} label={label} drawnAs={drawnAs} />}
+      </Answered>
+    );
+  }
+  return (
+    <Answered query={{ ...through, data: lines }} what="its values through training">
+      {(shown) => <AcrossFigure across={shown} label={label} colourBy={asking.colourBy} drawnAs={drawnAs} />}
+    </Answered>
   );
+}
+
+function EntryLines({ values, asking, label, drawnAs }: { values: AnalysisValues; asking: Asking; label: string; drawnAs: "lines" | "grid" }) {
+  const across = useMemo(() => {
+    const table = resultsTable(values, { analyses: asking.analyses, shown: asking.shown, settings: asking.settings, order: { settings: asking.order }, better: null, entry: asking.entry });
+    return tableLines(table, values);
+  }, [values, asking]);
+  return <AcrossFigure across={across} label={label} colourBy={asking.colourBy} drawnAs={drawnAs} />;
 }
 
 function BetterIs({ better, onBetter }: { better: Better; onBetter: (next: Better) => void }) {
@@ -243,88 +257,78 @@ function NumberCell({ cell, best, mark, onMark }: { cell: Cell; best: boolean; m
   );
 }
 
-/** A quantity with an axis: its entries against training (per run), every run at one point, one entry as
- * lines and numbers. */
-export function AxisSections({ asking }: { asking: Asking }) {
-  const { base, quantity, field, running } = asking;
-  const asked = { ...base, quantity: quantity.name, field };
-  const grids = useAnalysis("/api/v1/presentation/analysis/over-training", { params: { query: asked } }, { running });
-  const { settings, isShown, order } = asking;
+/** A quantity with an axis as each run shown has it (its entries against training), asked only while `enabled`. */
+function useOverTraining(asking: Asking, enabled: boolean) {
+  const { base, quantity, field, running, settings, isShown, order } = asking;
+  const grids = useAnalysis("/api/v1/presentation/analysis/over-training", { params: { query: { ...base, quantity: quantity.name, field } } }, { running, enabled });
   const arranged = useMemo((): ValueOverTraining | undefined => grids.data && {
     ...grids.data, lines: arrangedRuns(grids.data.lines, settings, isShown, order),
   }, [grids.data, settings, isShown, order]);
-  const per = quantity.axis ?? "entry";
+  return { ...grids, data: arranged };
+}
+
+/** A quantity with an axis per run: each run shown its own grid (its entries down, the checkpoints across) up to
+ * `EACH_RUN_UP_TO` runs, past it one run at a time; one colour scale for every run. */
+export function EachRun({ asking, enabled }: { asking: Asking; enabled: boolean }) {
+  const grids = useOverTraining(asking, enabled);
+  const per = asking.quantity.axis ?? "entry";
   return (
-    <Stack gap="lg">
-      <Answered query={{ ...grids, data: arranged }} what={`its values per ${per}`}>
-        {(shown) => <AxisGrids overTraining={shown} quantity={quantity.name} per={per} />}
-      </Answered>
-      <OneEntry asking={asking} per={per} />
+    <Answered query={grids} what={`its values per ${per}`}>
+      {(shown) => <EachRunGrids overTraining={shown} quantity={asking.quantity.name} per={per} />}
+    </Answered>
+  );
+}
+
+function EachRunGrids({ overTraining, quantity, per }: { overTraining: ValueOverTraining; quantity: string; per: string }) {
+  const [run, setRun] = useState<string | null>(null);
+  if (overTraining.lines.length === 0) return <Text size="sm" c="dimmed">no run shown was analysed</Text>;
+  const index = Math.max(0, overTraining.lines.findIndex((line) => line.name === run));
+  const each = overTraining.lines.length <= EACH_RUN_UP_TO;
+  return (
+    <Stack gap="xs">
+      <Group justify="space-between" align="end">
+        <Text size="xs" c="dimmed">each {per} down, the iteration of each checkpoint across; one colour scale for every run</Text>
+        {!each && (
+          <Select size="xs" label="One run" aria-label="One run" searchable w={360} allowDeselect={false}
+            data={overTraining.lines.map((line) => line.name)} value={overTraining.lines[index]!.name} onChange={setRun} />
+        )}
+      </Group>
+      {each ? (
+        <SimpleGrid cols={{ base: 1, md: Math.min(3, overTraining.lines.length) }}>
+          {overTraining.lines.map((line, slot) => (
+            <OverTrainingFigure key={line.name} overTraining={overTraining} line={slot} label={`${quantity} of ${line.name}`} />
+          ))}
+        </SimpleGrid>
+      ) : <OverTrainingFigure overTraining={overTraining} line={index} label={`${quantity} of ${overTraining.lines[index]!.name}`} />}
     </Stack>
   );
 }
 
-function AxisGrids({ overTraining, quantity, per }: { overTraining: ValueOverTraining; quantity: string; per: string }) {
-  const [run, setRun] = useState<string | null>(null);
+/** A quantity with an axis at one checkpoint: every run shown down, its entries across. */
+export function AtOnePoint({ asking, enabled }: { asking: Asking; enabled: boolean }) {
+  const grids = useOverTraining(asking, enabled);
+  const per = asking.quantity.axis ?? "entry";
+  return (
+    <Answered query={grids} what={`its values per ${per}`}>
+      {(shown) => <AtOnePointGrid overTraining={shown} quantity={asking.quantity.name} per={per} />}
+    </Answered>
+  );
+}
+
+function AtOnePointGrid({ overTraining, quantity, per }: { overTraining: ValueOverTraining; quantity: string; per: string }) {
   const points = useMemo(() => [...new Set(overTraining.lines.flatMap((line) => line.checkpoints))].sort((a, b) => a - b), [overTraining]);
   const [at, setAt] = useState<number | null>(null);
   if (overTraining.lines.length === 0) return <Text size="sm" c="dimmed">no run shown was analysed</Text>;
   const shownAt = at !== null && points.includes(at) ? at : points.at(-1)!;
-  const index = Math.max(0, overTraining.lines.findIndex((line) => line.name === run));
-  const each = overTraining.lines.length <= EACH_RUN_UP_TO;
   return (
-    <Stack gap="lg">
-      <Region title={each ? "Each run through training" : "One run through training"} controls={!each && (
-        <Select size="xs" label="One run" aria-label="One run" searchable w={360} allowDeselect={false}
-          data={overTraining.lines.map((line) => line.name)} value={overTraining.lines[index]!.name} onChange={setRun} />
-      )}>
-        <Text size="xs" c="dimmed">each {per} down, the iteration of each checkpoint across; one colour scale for every run</Text>
-        {each ? (
-          <SimpleGrid cols={{ base: 1, md: Math.min(3, overTraining.lines.length) }}>
-            {overTraining.lines.map((line, slot) => (
-              <OverTrainingFigure key={line.name} overTraining={overTraining} line={slot} label={`${quantity} of ${line.name}`} />
-            ))}
-          </SimpleGrid>
-        ) : <OverTrainingFigure overTraining={overTraining} line={index} label={`${quantity} of ${overTraining.lines[index]!.name}`} />}
-      </Region>
-      <Region title="All runs at one point" controls={(
+    <Stack gap="xs">
+      <Group justify="space-between" align="end">
+        <Text size="xs" c="dimmed">each run down, each {per} across</Text>
         <Select size="xs" label="At iteration" aria-label="At iteration" w={160} allowDeselect={false}
           data={points.map((point) => ({ value: String(point), label: valueText(point) }))} value={String(shownAt)}
           onChange={(value) => value !== null && setAt(Number(value))} />
-      )}>
-        <Text size="xs" c="dimmed">each run down, each {per} across</Text>
-        <OverTrainingFigure overTraining={overTraining} at={shownAt} label={`${quantity} at ${valueText(shownAt)}`} />
-      </Region>
+      </Group>
+      <OverTrainingFigure overTraining={overTraining} at={shownAt} label={`${quantity} at ${valueText(shownAt)}`} />
     </Stack>
-  );
-}
-
-/** One entry of a quantity with an axis as lines through training and as numbers, asked once picked. */
-function OneEntry({ asking, per }: { asking: Asking; per: string }) {
-  const { base, quantity, field, running } = asking;
-  const [entry, setEntry] = useState<string | null>(null);
-  const [better, setBetter] = useState<Better>(null);
-  const values = useAnalysis("/api/v1/presentation/analysis/values",
-    { params: { query: { ...base, quantity: quantity.name, field, entry: entry ?? undefined } } }, { running, enabled: entry !== null });
-  const table = useMemo(() => values.data && entry !== null
-    ? resultsTable(values.data, { analyses: asking.analyses, shown: asking.shown, settings: asking.settings, order: { settings: asking.order }, better: null, entry })
-    : null, [values.data, asking, entry]);
-  return (
-    <Region title={`One ${per} as lines and numbers`} controls={(
-      <Select size="xs" label={`Show one ${per}`} aria-label={`Show one ${per}`} placeholder="pick one" searchable w={240}
-        data={quantity.entries} value={entry} onChange={setEntry} />
-    )}>
-      {entry === null ? <Text size="sm" c="dimmed">pick one {per} to see it through training and its numbers</Text> : (
-        <Answered query={values} what={`its values of ${entry}`}>
-          {(data) => (
-            <Stack gap="lg">
-              {table && <AcrossFigure across={tableLines(table, data)} label={`${quantity.name} of ${entry} through training`} colourBy={asking.colourBy} />}
-              <Group justify="flex-end"><BetterIs better={better} onBetter={setBetter} /></Group>
-              <Numbers values={data} asking={asking} better={better} entry={entry} />
-            </Stack>
-          )}
-        </Answered>
-      )}
-    </Region>
   );
 }

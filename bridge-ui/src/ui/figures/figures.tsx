@@ -45,13 +45,20 @@ const GRID_FROM = 3;
  * (from 3 lines and 3 x values; opened so past 12 lines) as a grid of its lines down and its x values across,
  * flat or as a surface. `colourBy`: lines coloured by their value of that setting. `diverging`: the values
  * are a change, a grid coloured either side of zero. */
-export function AcrossFigure({ across, label, colourBy = null, diverging = false }: {
-  across: Across; label: string; colourBy?: string | null; diverging?: boolean;
+/** How `lines` lines open when not chosen: a grid past so many that lines would be a thicket. */
+export function opensAsGrid(lines: number): boolean {
+  return lines > THIN_PAST;
+}
+
+/** `drawnAs`: lines or a grid as its page chooses (its own switch then not shown); left out, the figure
+ * offers the switch from a few lines over a few points, and opens by how many lines there are. */
+export function AcrossFigure({ across, label, colourBy = null, diverging = false, drawnAs: asked }: {
+  across: Across; label: string; colourBy?: string | null; diverging?: boolean; drawnAs?: "lines" | "grid";
 }) {
   const theme = useFigureTheme();
   const [picked, setPicked] = useState<"lines" | "grid" | null>(null);
-  const offered = across.lines.length >= GRID_FROM && acrossColumns(across).length >= GRID_FROM;
-  const drawnAs = offered ? picked ?? (across.lines.length > THIN_PAST ? "grid" : "lines") : "lines";
+  const offered = asked === undefined && across.lines.length >= GRID_FROM && acrossColumns(across).length >= GRID_FROM;
+  const drawnAs = asked ?? (offered ? picked ?? (opensAsGrid(across.lines.length) ? "grid" : "lines") : "lines");
   const lines = useCallback((logY: boolean) => acrossScene(across, { theme, logY }, colourBy), [across, theme, colourBy]);
   const grid = useCallback(() => acrossGridScene(across, { theme }, diverging), [across, theme, diverging]);
   const banded = across.lines.some((each) => each.points.some((point) => point.sessions > 1));

@@ -401,12 +401,35 @@ function answerResults(asked: URL[], measured: Response | null = null) {
   };
 }
 
-const numbers = async (quantity = "acc") => screen.findByRole("table", { name: `${quantity}: the numbers` });
+/** The chart of `quantity` through training, shown as its numbers. */
+async function numbers(quantity = "acc", entry?: string) {
+  const chart = await screen.findByRole("region", { name: `${quantity}${entry ? ` · ${entry}` : ""} · through training` });
+  const table = within(chart).queryByRole("table", { name: `${quantity}: the numbers` });
+  if (table) return table;
+  fireEvent.click(within(within(chart).getByRole("radiogroup", { name: /: shown as$/ })).getByRole("radio", { name: "Numbers" }));
+  return within(chart).findByRole("table", { name: `${quantity}: the numbers` });
+}
+
+/** A chart added: `quantity` (as listed), shown as `kind`, of `entry`. */
+async function addChart(quantity: string, kind?: string, entry?: string) {
+  fireEvent.click(screen.getByRole("button", { name: "Add chart" }));
+  const dialog = await screen.findByRole("dialog", { name: "Add a chart" });
+  fireEvent.click(within(dialog).getByRole("combobox", { name: "What it measured" }));
+  fireEvent.click(await screen.findByRole("option", { name: quantity, hidden: true }));
+  if (kind) fireEvent.click(within(dialog).getByRole("radio", { name: kind }));
+  if (entry) {
+    fireEvent.click(within(dialog).getByRole("combobox", { name: /^Which / }));
+    fireEvent.click(await screen.findByRole("option", { name: entry, hidden: true }));
+  }
+  fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add a chart" })).toBeNull());
+}
 const rowsOf = (table: HTMLElement) => within(table).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent));
 
 test("an analysis's results: a quantity through training and its numbers, a row per run", async () => {
   const asked: URL[] = [];
   resultsPage(answerResults(asked));
+  expect(await screen.findByRole("figure", { name: "acc through training" })).toBeTruthy();     // opens as lines
   const table = await numbers();
   expect(within(table).getAllByRole("columnheader").map((each) => each.textContent)).toEqual(["run", "2", "4"]);
   expect(rowsOf(table)).toEqual([["lr=1", "0.5", "0.71"], ["lr=2", "—", "0.64(2)"]]);
@@ -415,7 +438,6 @@ test("an analysis's results: a quantity through training and its numbers, a row 
   expect([measured.searchParams.getAll("mission"), measured.searchParams.get("analysis"), measured.searchParams.get("seed_groups")]).toEqual([["eval-1"], ANALYSIS, "false"]);
   const through = asked.find((url) => url.pathname.endsWith("/across-checkpoints"))!;
   expect([through.searchParams.get("quantity"), through.searchParams.get("field"), through.searchParams.get("analysis")]).toEqual(["acc", "mean", ANALYSIS]);
-  expect(screen.getByRole("figure", { name: "acc through training" })).toBeTruthy();
   expect(screen.getByText("each value of acc is weighed by n")).toBeTruthy();
   expect(screen.getByText("of the training", { exact: false }).textContent).toContain("2 runs analysed");
 
@@ -441,18 +463,46 @@ test("runs are shown as they are ticked on the tree of runs", async () => {
 test("a quantity with an axis: each run's entries through training, every run at one point, and one entry as numbers", async () => {
   const asked: URL[] = [];
   resultsPage(answerResults(asked));
-  await numbers();
-  fireEvent.click(screen.getByRole("combobox", { name: "Quantity" }));
-  fireEvent.click(await screen.findByRole("option", { name: "norm · per layer", hidden: true }));
+  await screen.findByRole("figure", { name: "acc through training" });
+  await addChart("norm · per layer (2)");                                                      // opens on each run
   expect(await screen.findByRole("figure", { name: "norm of lr=1" })).toBeTruthy();
   expect(screen.getByRole("figure", { name: "norm of lr=2" })).toBeTruthy();
-  expect(screen.getByRole("figure", { name: "norm at 4" })).toBeTruthy();
+  await addChart("norm · per layer (2)", "every run at one point");
+  expect(await screen.findByRole("figure", { name: "norm at 4" })).toBeTruthy();
   expect(asked.some((url) => url.pathname.endsWith("/values") && url.searchParams.get("quantity") === "norm")).toBe(false);   // not every cell
-  fireEvent.click(screen.getByRole("combobox", { name: "Show one layer" }));
-  fireEvent.click(await screen.findByRole("option", { name: "fc2", hidden: true }));
-  const table = await numbers("norm");
+  await addChart("norm · per layer (2)", "one layer through training", "fc2");
+  const table = await numbers("norm", "fc2");
   expect(rowsOf(table)).toEqual([["lr=1", "5", "7.1"], ["lr=2", "—", "6.4(2)"]]);
   expect(asked.find((url) => url.pathname.endsWith("/values") && url.searchParams.get("entry") === "fc2")).toBeTruthy();
+});
+
+test("charts: one keeps its own runs while the ticks change, duplicated, moved, side by side and removed", async () => {
+  resultsPage(answerResults([]));
+  const table = await numbers();
+  const charts = () => within(screen.getByRole("region", { name: "Charts" })).getAllByRole("region").map((chart) => chart.getAttribute("aria-label"));
+  const menu = async (chart: HTMLElement, item: string) => {
+    fireEvent.click(within(chart).getByRole("button", { name: /^More for / }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: item, hidden: true }));
+  };
+  const accChart = () => screen.getAllByRole("region", { name: "acc · through training" });
+  await menu(accChart()[0]!, "Keep these runs");
+  fireEvent.click(screen.getByRole("treeitem", { name: /^lr 1 / }).querySelector(".tick-box")!);  // the tree: lr 1 hidden
+  expect(rowsOf(table)).toEqual([["lr=1", "0.5", "0.71"], ["lr=2", "—", "0.64(2)"]]);          // kept: both still
+  expect(within(accChart()[0]!).getByText("keeps its own runs (2 runs), whatever is ticked")).toBeTruthy();
+  await menu(accChart()[0]!, "Duplicate");
+  expect(charts()).toEqual(["acc · through training", "acc · through training"]);
+  fireEvent.click(within(accChart()[1]!).getByRole("button", { name: "Follow the ticks" }));
+  await waitFor(() => expect(rowsOf(within(accChart()[1]!).getByRole("table"))).toEqual([["lr=2", "0.64(2)"]]));
+  await addChart("norm · per layer (2)");
+  expect(charts()).toEqual(["acc · through training", "acc · through training", "norm · per layer, each run"]);
+  await menu(screen.getByRole("region", { name: "norm · per layer, each run" }), "Move up");
+  expect(charts()).toEqual(["acc · through training", "norm · per layer, each run", "acc · through training"]);
+  fireEvent.click(within(screen.getByRole("radiogroup", { name: "Charts side by side" })).getByRole("radio", { name: "1" }));
+  fireEvent.click(within(screen.getByRole("region", { name: "norm · per layer, each run" })).getByRole("button", { name: /^More for / }));
+  expect(await screen.findByRole("menuitem", { name: "Duplicate", hidden: true })).toBeTruthy();
+  expect(screen.queryByRole("menuitem", { name: /width$/, hidden: true })).toBeNull();                       // one a row: no width to choose
+  fireEvent.click(within(screen.getByRole("region", { name: "norm · per layer, each run" })).getByRole("button", { name: "Remove norm · per layer, each run" }));
+  expect(charts()).toEqual(["acc · through training", "acc · through training"]);
 });
 
 test("two results marked in the numbers open a comparison of their recorded data", async () => {
