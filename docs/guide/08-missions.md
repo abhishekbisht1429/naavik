@@ -479,37 +479,47 @@ cannot be read either, its launch is an analysis of its own ("session file
 not recorded"). Together, a checkpoint analysed by several shows the newest
 one's result, and each analysis is named and linked to its own page.
 
-**Runs shown** is the tree of the training runs analysed: a level per
-setting they differ in (drag a column heading to change the order of the
-levels), and each run's checkpoints along it, a dot per analysis. Tick a
-branch or a run to show it. Checkpoints are placed by **training
-iteration** or by **share of training** (the checkpoint over its run's
-length), which the page opens on when the runs trained for different
-lengths; past 40 places, shares are put into twenty equal parts. Runs that
-differ only in their seed can be shown each or averaged, and lines
-coloured by a setting.
+**Runs** is the launch's own tree, as on its analysis page (its levels and
+their order kept with it), each run split by the settings of the analysis
+under it, and each run's checkpoints along it, the analysed ones bright.
+Nothing is picked at first: click an analysed checkpoint to pick it, drag
+across the checkpoints of runs to pick that part of their training (Alt
+unpicks), or **Pick every analysed checkpoint**; a branch's own button
+clears its picks. A picked checkpoint glows as a ring and the lines leading
+to it are lit (brightest in the neon look); a closed branch shows where its
+picks are. The charts show what is picked, and each asks the bridge for
+those checkpoints alone. Checkpoints are placed by **training iteration**
+or by **share of training** (the checkpoint over its run's length), which
+the page opens on when the runs trained for different lengths; past 40
+places, shares are put into twenty equal parts. Runs that differ only in
+their seed can be shown each or averaged, and lines coloured by a setting.
 
-Below are the **Charts**, one to three side by side. **Add chart** asks
-what the analyses measured and how to show it:
+First is the **overview**: what its title picks, through training (each
+run's entries, for a quantity with an axis), its value named on the axis
+up. It folds away but is never removed. Below it are the **Charts**, none
+at first. **Add chart** asks what goes across, then what goes up of what
+fits with it, then a third where one can be, and names the chart they make:
 
-- **through training** -- a line per run shown (or **Grid**, or its
-  **Numbers**: each run against each place, ★ on the best of a column,
-  sorted by a column when clicked); for a quantity with an axis (a value
-  per layer, say), one entry of it, each entry of it for each run, or
-  every run at one point;
-- **how far it moved** -- each run's distance at each checkpoint from the
-  one before, or from its last;
-- **over two settings** -- a grid of the value at one place along training,
-  a setting down and another across, the others held at a value or
-  averaged over;
-- **against another value** -- a point per run and place, one value across
-  and another up (a third makes it 3-D), a run's points joined in order of
-  training, coloured by a setting or by the place along training.
+| Across | Up | Third | The chart |
+|---|---|---|---|
+| training | a value | | a line per run (or **Grid**, or its **Numbers**: each run against each place, ★ on the best of a column, sorted by a column when clicked) |
+| training | how far a quantity moved | | each run's distance at each checkpoint from the one before, or from its last |
+| training | a quantity's entries (its layers, say) | the quantity, each entry | each run's entries through training |
+| a quantity's entries | the quantity, each entry | | every run at one point |
+| a value | (nothing) | | its spread over the analyses picked: a **Strip** (a dot per analysis, a row per run) or a **Histogram** |
+| a value | another value | (a third value) | a point per run and place, a run's points joined in order of training, coloured by a setting or by the place; a third makes it 3-D |
+| a setting | a value | | the value at one place along training over that setting, the others held at a value or averaged over |
+| a setting | another setting | a value | the same as a grid, a setting down and the other across |
 
-A chart's ⋮ menu moves, widens, or duplicates it, and **Keep these runs**
-holds its runs while other ticks change (**Follow the ticks** lets them
-go). Charts over two settings or against another value show every run
-analysed. What is not drawn is said under its chart.
+Each chart zooms alone. Its ⋮ menu moves or duplicates it, and **Keep these
+picks** holds its checkpoints while the picks on the tree change (**Follow
+the picks** lets them go). The charts are laid out in a grid of twelve
+columns: drag a chart's bottom right corner to make it wider (a quarter, a
+third, a half, two thirds, three quarters or the whole row; the others move
+along) or taller (in steps of 40 pixels), or use the arrow keys on it; a
+double-click puts it back. **Layout** (**Grid**, two a row; **List**, one a
+row; **Compact**, three a row and shorter) sizes every chart, those resized
+too. What is not drawn is said under its chart.
 **Open these launches in Comparisons** shows everything else Comparisons
 shows of them.
 
