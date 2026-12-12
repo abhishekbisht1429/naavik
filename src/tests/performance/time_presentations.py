@@ -39,6 +39,9 @@ INTO = {"component": "trained_model", "path": ["model_checkpoint_path"]}
 SCALARS = [f"m{k}" for k in range(9)]
 LAYERS = [f"l{k:02d}" for k in range(24)]
 DECLARED = {"acc": {"weight": "n"}, "norm": {"family": "layer"}}
+# The settings the runs differ in (besides their seed), as the presentations name them.
+LR_SETTING = "optimizer:optimizer.kwargs.lr"
+WD_SETTING = "optimizer:optimizer.kwargs.weight_decay"
 
 
 def make(root: Path, count: int = 230) -> None:
@@ -60,7 +63,7 @@ def make(root: Path, count: int = 230) -> None:
             (session_dir / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
             (task_dir / "variant.json").write_text("[]")
             source = {"mission": TRAINED, "experiment": trained, "checkpoint": path, "iteration": checkpoint, "into": INTO,
-                      "variant": [{"address": LR, "value": lr}, {"address": WD, "value": wd}, {"address": SEED, "value": seed}]}
+                      "total_iterations": length, "variant": [{"address": LR, "value": lr}, {"address": WD, "value": wd}, {"address": SEED, "value": seed}]}
             (task_dir / "record.json").write_text(json.dumps({"exit_status": 0, "source": source,
                                                               "config_file": "configs/probe.yaml"}))
             with events.EventWriter(events.FileStore(session_dir / SESSION_EVENTS_FILE)) as writer:
@@ -81,7 +84,7 @@ def timed(name: str, call) -> None:
         computed = time.perf_counter() - start
         text = json.dumps(shown.as_json()) if hasattr(shown, "as_json") else ""
         total = time.perf_counter() - start
-        print(f"{name:<40} {when:<6} computed {computed:6.2f} s   with JSON {total:6.2f} s   "
+        print(f"{name:<46} {when:<6} computed {computed:6.2f} s   with JSON {total:6.2f} s   "
               f"{len(text) / 1e6:6.2f} MB", flush=True)
 
 
@@ -102,6 +105,15 @@ def main() -> None:
     timed("change_between_checkpoints acc", lambda: presentation.change_between_checkpoints(selection, "acc"))
     timed("value_over_training norm (24)", lambda: presentation.value_over_training(selection, "norm"))
     timed("analysis_values norm (24, every cell)", lambda: presentation.analysis_values(selection, "norm"))
+    timed("analysis_values acc, share", lambda: presentation.analysis_values(selection, "acc", along="share"))
+    timed("across_checkpoints acc, share", lambda: presentation.across_checkpoints(selection, "acc", along="share"))
+    timed("value_over_settings acc (lr x wd)",
+          lambda: presentation.value_over_settings(selection, "acc", rows=LR_SETTING, columns=WD_SETTING))
+    timed("value_over_settings norm/l00 (lr x wd)",
+          lambda: presentation.value_over_settings(selection, "norm", entry="l00", rows=LR_SETTING, columns=WD_SETTING))
+    timed("analysis_against acc, m0 by lr", lambda: presentation.analysis_against(selection, "acc", "m0", colour_by=LR_SETTING))
+    timed("analysis_against acc, norm/l00, m0 by place",
+          lambda: presentation.analysis_against(selection, "acc", "norm/l00", "m0", colour_by=presentation.PLACE_ALONG_TRAINING))
 
 
 if __name__ == "__main__":
