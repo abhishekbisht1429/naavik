@@ -13,14 +13,14 @@ import { type ReactNode, useMemo, useRef, useState } from "react";
 import { type AnalysedCheckpoint, type AnalysisQuantity, type AnalysisSetting, type AnalysisValues, useAnalysis } from "../../api/analysis";
 import type { ApiError } from "../../api/client";
 import type { Across, ValueOverTraining } from "../../api/presentation";
-import { AcrossFigure, CellsFigure, OverTrainingFigure, ScatterFigure } from "../../ui/figures";
+import { AcrossFigure, CellsFigure, HistogramFigure, OverSettingFigure, OverTrainingFigure, ScatterFigure, StripFigure } from "../../ui/figures";
 import { settingText, valueText } from "../../ui/format";
 import { AnchorLink } from "../../ui/links";
 import { inView, type Sizes, useScrolled } from "../../ui/windowed";
 import { markOf, toggledMark, type ExperimentRef } from "../sessionData/compare";
 import { MarkedBar } from "./Checkpoints";
 import type { AxisKind } from "./experimentTree";
-import { arrangedLines, arrangedRuns, layableSettings, placeText, type ResultsTable, resultsTable, type TableRow, type RunAnalysis, type Shown, tableLines } from "./resultsTable";
+import { arrangedLines, arrangedRuns, layableSettings, placeText, type ResultsTable, resultsTable, type TableRow, type RunAnalysis, type Shown, stripOf, tableLines } from "./resultsTable";
 
 /** Up to this many runs, each is drawn on its own (a small grid each); past it, one at a time. */
 export const EACH_RUN_UP_TO = 12;
@@ -371,12 +371,13 @@ export function HowFarItMoved({ asking, enabled }: { asking: Asking; enabled: bo
  * (left out: averaged over). */
 export interface LaidOut {
   rows: string;
-  columns: string;
+  /** null: over the rows' setting alone. */
+  columns: string | null;
   fixed: Record<string, unknown>;
 }
 
-/** One value (or one entry) at one place along training over two settings: a cell per pair of their values,
- * the runs picked; the other settings each held at a value or averaged over. */
+/** One value (or one entry) at one place along training over two settings (a cell per pair of their values),
+ * or over one (a point per value), of the runs picked; the other settings each held at a value or averaged over. */
 export function OverSettings({ asking, enabled, laidOut, onLaidOut }: {
   asking: Asking; enabled: boolean; laidOut: LaidOut; onLaidOut: (next: LaidOut) => void;
 }) {
@@ -392,16 +393,21 @@ export function OverSettings({ asking, enabled, laidOut, onLaidOut }: {
   const choose = (which: "rows" | "columns", name: string) => {
     const other = which === "rows" ? columns : rows;
     const { [name]: _, ...rest } = fixed;
-    onLaidOut(name === other ? { ...laidOut, rows: columns, columns: rows } : { ...laidOut, [which]: name, fixed: rest });
+    onLaidOut(name === other && columns !== null ? { ...laidOut, rows: columns, columns: rows } : { ...laidOut, [which]: name, fixed: rest });
   };
+  const valueName = `${quantity.name}${entry !== null ? ` of ${entry}` : ""} (${fieldText(field, quantity)})`;
   const data = layable.map((each) => ({ value: each.name, label: each.label }));
   const others = layable.filter((each) => each.name !== rows && each.name !== columns);
   const along = base.along === "share" ? "share of training" : "iteration";
   return (
     <Stack gap="xs">
       <Group gap="sm" align="end">
-        <Select size="xs" label="Down" aria-label="Down" w={170} allowDeselect={false} data={data} value={rows} onChange={(value) => value && choose("rows", value)} />
-        <Select size="xs" label="Across" aria-label="Across" w={170} allowDeselect={false} data={data} value={columns} onChange={(value) => value && choose("columns", value)} />
+        {columns === null
+          ? <Select size="xs" label="Over" aria-label="Over" w={170} allowDeselect={false} data={data} value={rows} onChange={(value) => value && choose("rows", value)} />
+          : <>
+            <Select size="xs" label="Down" aria-label="Down" w={170} allowDeselect={false} data={data} value={rows} onChange={(value) => value && choose("rows", value)} />
+            <Select size="xs" label="Across" aria-label="Across" w={170} allowDeselect={false} data={data} value={columns} onChange={(value) => value && choose("columns", value)} />
+          </>}
         {grid.data && (
           <Select size="xs" label={`At ${along}`} aria-label={`At ${along}`} w={150} allowDeselect={false}
             data={grid.data.points.map((point) => ({ value: String(point), label: placeText(base.along, point) }))}
@@ -420,11 +426,13 @@ export function OverSettings({ asking, enabled, laidOut, onLaidOut }: {
           );
         })}
       </Group>
-      <Text size="xs" c="dimmed">each cell the mean of the analyses picked there, each counting once</Text>
-      <Answered query={grid} what="its values over the two settings">
-        {(shown) => (
-          <CellsFigure cells={shown.cells} notes={shown.notes}
-            label={`${quantity.name}${entry !== null ? ` of ${entry}` : ""} over ${labelOf(shown.rows)}${shown.columns !== null ? ` and ${labelOf(shown.columns)}` : ""} at ${placeText(shown.along, shown.at)}`} />
+      <Text size="xs" c="dimmed">each {columns === null ? "point" : "cell"} the mean of the analyses picked there, each counting once</Text>
+      <Answered query={grid} what={`its values over the ${columns === null ? "setting" : "two settings"}`}>
+        {(shown) => (shown.columns === null
+          ? <OverSettingFigure cells={shown.cells} notes={shown.notes} valueName={valueName}
+            label={`${quantity.name}${entry !== null ? ` of ${entry}` : ""} over ${labelOf(shown.rows)} at ${placeText(shown.along, shown.at)}`} />
+          : <CellsFigure cells={shown.cells} notes={shown.notes}
+            label={`${quantity.name}${entry !== null ? ` of ${entry}` : ""} over ${labelOf(shown.rows)} and ${labelOf(shown.columns)} at ${placeText(shown.along, shown.at)}`} />
         )}
       </Answered>
     </Stack>
@@ -447,6 +455,48 @@ export const PLACE_ALONG_TRAINING = "place along training";
  * as `name/entry`. */
 export function singleValues(quantities: AnalysisQuantity[]): string[] {
   return quantities.flatMap((each) => (each.axis ? each.entries.map((entry) => `${each.name}/${entry}`) : [each.name]));
+}
+
+/** How a value alone is shown: a dot per analysis picked, in its run's row, or counted in bins. */
+export type SpreadView = "strip" | "histogram";
+
+/** How many bins a value's histogram has. */
+const SPREAD_BINS = 20;
+
+/** A single value (or one entry) of the analyses picked, alone: how its values spread. As a strip (a dot per
+ * analysis, a row per run, named and ordered as the page's numbers) or a histogram. Asked only while `enabled`. */
+export function Spread({ asking, enabled, view, onView }: {
+  asking: Asking; enabled: boolean; view: SpreadView; onView: (next: SpreadView) => void;
+}) {
+  const { base, quantity, field, entry, running } = asking;
+  const asked = { ...base, quantity: quantity.name, field, entry: entry ?? undefined };
+  const values = useAnalysis("/api/v1/presentation/analysis/values", { params: { query: asked } },
+    { running, checkpoints: asking.checkpoints, enabled: enabled && view === "strip" });
+  const counted = useAnalysis("/api/v1/presentation/analysis/histogram", { params: { query: { ...asked, bins: SPREAD_BINS } } },
+    { running, checkpoints: asking.checkpoints, enabled: enabled && view === "histogram" });
+  const strip = useMemo(() => values.data && stripOf(values.data, {
+    analyses: asking.analyses, shown: asking.shown, settings: asking.settings, order: { settings: asking.order }, better: null, entry: entry ?? undefined,
+  }), [values.data, asking.analyses, asking.shown, asking.settings, asking.order, entry]);
+  const valueName = `${quantity.name}${entry !== null ? ` of ${entry}` : ""} (${fieldText(field, quantity)})`;
+  return (
+    <Stack gap="xs">
+      <SegmentedControl size="xs" w="fit-content" aria-label={`${quantity.name}${entry !== null ? ` · ${entry}` : ""}: spread shown as`} value={view}
+        onChange={(next) => onView(next as SpreadView)} data={[{ value: "strip", label: "Strip" }, { value: "histogram", label: "Histogram" }]} />
+      {view === "strip"
+        ? (
+          <Answered query={{ ...values, data: strip }} what="its values">
+            {(shown) => (shown.dots.length === 0 ? <Text size="sm" c="dimmed">no run shown was analysed</Text>
+              : <StripFigure strip={shown} valueName={valueName} label={`${valueName} of each analysis picked`} />)}
+          </Answered>
+        )
+        : (
+          <Answered query={counted} what="its values counted">
+            {(shown) => <HistogramFigure histogram={shown.histogram} notes={shown.notes} valueName={valueName}
+              label={`${valueName} of the ${shown.analyses} analyses picked, counted`} />}
+          </Answered>
+        )}
+    </Stack>
+  );
 }
 
 /** One value against another (and a third): a point per run analysed and place along training, a run's points

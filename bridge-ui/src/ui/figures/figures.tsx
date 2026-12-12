@@ -16,7 +16,7 @@ import type { ShownRange } from "./range";
 import {
   acrossColumns, acrossGridScene, acrossScene, curvesScene, overTrainingAtScene, overTrainingLineScene, THIN_PAST,
 } from "./scenes";
-import { drawnAsPoints, gridScene, histogramScene, linesScene, scatterScene, scattersComparedScene } from "./scenes";
+import { drawnAsPoints, gridScene, histogramScene, linesScene, overSettingScene, scatterScene, scattersComparedScene, type Strip, stripScene } from "./scenes";
 
 /** Curves: a line per session and a band per seed group over iterations.
  * `detail`: the same curves of the range zoomed into, drawn in place of
@@ -119,6 +119,31 @@ function Rows({ label, columns, rows, total }: { label: string; columns: string[
       {total > rows.length && <Text size="xs" c="dimmed">the first {rows.length} of {total} rows</Text>}
     </Stack>
   );
+}
+
+/** Values in rows, a dot each (`Strip`), the value across named `valueName`. */
+export function StripFigure({ strip, label, valueName, notes = [] }: { strip: Strip; label: string; valueName: string; notes?: string[] }) {
+  const theme = useFigureTheme();
+  const scene = useCallback(() => stripScene(strip, { theme }, valueName), [strip, theme, valueName]);
+  return <SceneFigure label={label} scene={scene} notes={notes} height={Math.min(560, 120 + 22 * strip.rows.length)} />;
+}
+
+/** Counts in equal bins of values named `valueName`. */
+export function HistogramFigure({ histogram, label, valueName, notes = [] }: {
+  histogram: NonNullable<RecordedValue["histogram"]>; label: string; valueName: string; notes?: string[];
+}) {
+  const theme = useFigureTheme();
+  const scene = useCallback(() => histogramScene(histogram, { theme }, valueName), [histogram, theme, valueName]);
+  return <SceneFigure label={label} scene={scene} notes={notes} height={300} />;
+}
+
+/** One value over a setting: a grid of one column, a row per value of the setting (`cells`), drawn across. */
+export function OverSettingFigure({ cells, label, valueName, notes = [] }: { cells: ValueCells; label: string; valueName: string; notes?: string[] }) {
+  const theme = useFigureTheme();
+  const names = useMemo(() => cells.row_labels ?? cells.values.map((_, index) => String(index)), [cells]);
+  const scene = useCallback((logY: boolean) => overSettingScene(names, cells.values, cells.row_axis, valueName, { theme, logY }),
+    [names, cells, theme, valueName]);
+  return <SceneFigure label={label} scene={scene} notes={notes} height={300} />;
 }
 
 type Scatter = NonNullable<RecordedValue["scatter"]>;

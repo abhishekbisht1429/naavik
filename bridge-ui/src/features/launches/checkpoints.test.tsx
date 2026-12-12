@@ -204,7 +204,7 @@ async function listedTree(analyses: (url: URL) => Response | undefined = answerN
 
 /** The results page of the analysis `ANALYSIS` on the launch's checkpoints, every analysed checkpoint
  * picked on its tree (`pick` false: none). */
-async function resultsPage(analyses: (url: URL) => Response | undefined, { pick = true } = {}) {
+async function resultsPage(analyses: (url: URL, sent: Sent) => Response | undefined, { pick = true } = {}) {
   const shown = renderWithRouter(`/launches/${SOURCE}/analysis/results?file=${encodeURIComponent(ANALYSIS)}`, answering(analyses));
   if (pick) fireEvent.click(await screen.findByRole("button", { name: "Pick every analysed checkpoint" }));
   return shown;
@@ -424,21 +424,16 @@ async function optionOf(box: HTMLElement, name: string) {
   return within(document.getElementById(box.getAttribute("aria-controls")!)!).findByRole("option", { name, hidden: true });
 }
 
-/** A chart added: `quantity` (as listed), shown as `kind`, of `entry`, against `against`. */
-async function addChart(quantity: string, kind?: string, entry?: string, against?: string) {
+/** What a chart across training is chosen by. */
+const TRAINING = "training (each checkpoint's place along it)";
+
+/** A chart added by its axes, each picked by what it is called: across, up (none: a value alone) and a third. */
+async function addChart(x: string, y?: string, z?: string) {
   fireEvent.click(screen.getByRole("button", { name: "Add chart" }));
   const dialog = await screen.findByRole("dialog", { name: "Add a chart" });
-  fireEvent.click(await optionOf(within(dialog).getByRole("combobox", { name: "What it measured" }), quantity));
-  if (kind) fireEvent.click(within(dialog).getByRole("radio", { name: kind }));
-  if (entry) {
-    fireEvent.click(await optionOf(within(dialog).getByRole("combobox", { name: /^Which / }), entry));
-  }
-  if (against) {
-    const box = within(dialog).getByRole("combobox", { name: "Against" });
-    fireEvent.click(box);
-    await waitFor(() => expect(document.getElementById(box.getAttribute("aria-controls")!)).toBeTruthy());
-    fireEvent.click(within(document.getElementById(box.getAttribute("aria-controls")!)!).getByRole("option", { name: against, hidden: true }));
-  }
+  fireEvent.click(await optionOf(within(dialog).getByRole("combobox", { name: "Across (x)" }), x));
+  if (y) fireEvent.click(await optionOf(within(dialog).getByRole("combobox", { name: "Up (y)" }), y));
+  if (z) fireEvent.click(await optionOf(within(dialog).getByRole("combobox", { name: "Third (z)" }), z));
   fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add a chart" })).toBeNull());
 }
@@ -517,13 +512,13 @@ test("a quantity with an axis: each run's entries through training, every run at
   const asked: URL[] = [];
   await resultsPage(answerResults(asked));
   await screen.findByRole("figure", { name: "acc through training" });
-  await addChart("norm · per layer (2)");                                                      // opens on each run
+  await addChart(TRAINING, "layer (of norm)");                                                 // each run's: the third is norm's layers
   expect(await screen.findByRole("figure", { name: "norm of lr=1" })).toBeTruthy();
   expect(screen.getByRole("figure", { name: "norm of lr=2" })).toBeTruthy();
-  await addChart("norm · per layer (2)", "every run at one point");
+  await addChart("layer (of norm)", "norm, each layer");
   expect(await screen.findByRole("figure", { name: "norm at 4" })).toBeTruthy();
   expect(asked.some((url) => url.pathname.endsWith("/values") && url.searchParams.get("quantity") === "norm")).toBe(false);   // not every cell
-  await addChart("norm · per layer (2)", "one layer through training", "fc2");
+  await addChart(TRAINING, "norm · fc2");
   const table = await numbers("norm", "fc2");
   expect(rowsOf(table)).toEqual([["lr=1", "5", "7.1"], ["lr=2", "—", "6.4(2)"]]);
   expect(asked.find((url) => url.pathname.endsWith("/values") && url.searchParams.get("entry") === "fc2")).toBeTruthy();
@@ -531,7 +526,7 @@ test("a quantity with an axis: each run's entries through training, every run at
 
 test("charts: one keeps its own picks while the tree's change, duplicated, moved, side by side and removed", async () => {
   await resultsPage(answerResults([]));
-  await addChart("acc");                                                                       // a chart of the list's, beside the overview
+  await addChart(TRAINING, "acc");                                                             // a chart of the list's, beside the overview
   const accChart = () => screen.getAllByRole("region", { name: "acc · through training" });
   fireEvent.click(within(within(accChart()[0]!).getByRole("radiogroup", { name: /: shown as$/ })).getByRole("radio", { name: "Numbers" }));
   const table = await within(accChart()[0]!).findByRole("table", { name: "acc: the numbers" });
@@ -550,7 +545,7 @@ test("charts: one keeps its own picks while the tree's change, duplicated, moved
   expect(charts()).toEqual(["acc · through training", "acc · through training"]);
   fireEvent.click(within(accChart()[1]!).getByRole("button", { name: "Follow the picks" }));
   await waitFor(() => expect(rowsOf(within(accChart()[1]!).getByRole("table"))).toEqual([["lr=2", "0.64(2)"]]));
-  await addChart("norm · per layer (2)");
+  await addChart(TRAINING, "layer (of norm)");
   expect(charts()).toEqual(["acc · through training", "acc · through training", "norm · per layer, each run"]);
   await menu(screen.getByRole("region", { name: "norm · per layer, each run" }), "Move up");
   expect(charts()).toEqual(["acc · through training", "norm · per layer, each run", "acc · through training"]);
@@ -605,20 +600,20 @@ test("how far a quantity moved, and a single value over two settings, are charts
   await screen.findByRole("figure", { name: "acc through training" });
   const last = (route: string) => asked.filter((url) => url.pathname.endsWith(`/analysis/${route}`)).at(-1)!.searchParams;
 
-  await addChart("acc", "how far it moved");
+  await addChart(TRAINING, "how far acc moved");
   expect(await screen.findByRole("figure", { name: "how far acc moved" })).toBeTruthy();
   expect(last("change").get("against")).toBe("previous");
   fireEvent.click(within(screen.getByRole("radiogroup", { name: "How far acc moved: measured" })).getByRole("radio", { name: "from the last checkpoint" }));
   await waitFor(() => expect(last("change").get("against")).toBe("final"));
 
-  await addChart("acc", "over two settings");
+  await addChart("wd", "lr", "acc");                                                          // across, down, the value
   expect(await screen.findByRole("figure", { name: "acc over lr and wd at 4" })).toBeTruthy();
   expect([last("over-settings").get("rows"), last("over-settings").get("columns"), last("over-settings").get("fixed")]).toEqual(["lr", "wd", null]);
   const chart = screen.getByRole("region", { name: "acc · over two settings" });
   expect(within(chart).queryByRole("button", { name: /^More for / })).toBeTruthy();
   fireEvent.click(within(chart).getByRole("button", { name: /^More for / }));
   expect(await screen.findByRole("menuitem", { name: "Duplicate", hidden: true })).toBeTruthy();
-  expect(screen.queryByRole("menuitem", { name: "Keep these runs", hidden: true })).toBeNull();   // every run analysed, whatever is ticked
+  expect(screen.getByRole("menuitem", { name: "Keep these picks", hidden: true })).toBeTruthy();  // of the picks, as every chart
   fireEvent.click(within(chart).getByRole("combobox", { name: "bs: held at" }));
   fireEvent.click(await screen.findByRole("option", { name: "16", hidden: true }));
   await waitFor(() => expect(last("over-settings").get("fixed")).toBe(JSON.stringify({ bs: 16 })));
@@ -627,6 +622,41 @@ test("how far a quantity moved, and a single value over two settings, are charts
   await waitFor(() => expect(document.getElementById(down.getAttribute("aria-controls")!)).toBeTruthy());
   fireEvent.click(within(document.getElementById(down.getAttribute("aria-controls")!)!).getByRole("option", { name: "wd", hidden: true }));   // the one across: the two swap
   await waitFor(() => expect([last("over-settings").get("rows"), last("over-settings").get("columns")]).toEqual(["wd", "lr"]));
+});
+
+test("a value alone is its spread over the analyses picked, a strip of dots or a histogram; one value over one setting", async () => {
+  const asked: URL[] = [];
+  const sent: Sent[] = [];
+  const answer = answerResults(asked, null, sent);
+  await resultsPage((url, how) => {
+    const route = url.pathname.slice("/api/v1/presentation/analysis/".length);
+    if (route !== "histogram" && route !== "over-settings") return answer(url, how);
+    asked.push(url);
+    sent.push(how);
+    return json(route === "histogram"
+      ? { quantity: "acc", entry: null, field: "mean", role: "sample", repeats: "newest", analyses: 3, notes: [],
+        histogram: { edges: [0.5, 0.6, 0.71], counts: [1, 2], nonfinite: 0 } }
+      : { quantity: "acc", entry: null, field: "mean", role: "sample", repeats: "newest", along: "iteration", at: 4, points: [2, 4], rows: "lr", columns: null,
+        cells: { rows: 2, columns: 1, values: [0.71, 0.64], low: 0.64, high: 0.71, row_axis: "lr", column_axis: "", row_labels: ["1", "2"], column_labels: null },
+        analyses: [1, 1], fixed: {}, averaged: [], notes: [] });
+  });
+  await screen.findByRole("figure", { name: "acc through training" });
+  const last = (route: string) => asked.map((url) => url.pathname).lastIndexOf(`/api/v1/presentation/analysis/${route}`);
+  const picked = (route: string) => (sent[last(route)]!.body as { checkpoints: unknown[] }).checkpoints.length;
+
+  await addChart("acc");                                                                       // nothing up: its spread
+  const spread = await screen.findByRole("region", { name: "acc · spread over the analyses" });
+  expect(await within(spread).findByRole("figure", { name: "acc (mean over the data) of each analysis picked" })).toBeTruthy();
+  expect(picked("values")).toBe(3);
+  fireEvent.click(within(spread).getByRole("radio", { name: "Histogram" }));
+  expect(await within(spread).findByRole("figure", { name: "acc (mean over the data) of the 3 analyses picked, counted" })).toBeTruthy();
+  expect([asked[last("histogram")]!.searchParams.get("bins"), sent[last("histogram")]!.method, picked("histogram")]).toEqual(["20", "POST", 3]);
+
+  await addChart("lr", "acc");                                                                 // one setting across, the value up
+  const over = await screen.findByRole("region", { name: "acc · over one setting" });
+  expect(await within(over).findByRole("figure", { name: "acc over lr at 4" })).toBeTruthy();
+  expect([asked[last("over-settings")]!.searchParams.get("rows"), asked[last("over-settings")]!.searchParams.has("columns")]).toEqual(["lr", false]);
+  expect(within(over).getByRole("combobox", { name: "Over" })).toBeTruthy();
 });
 
 test("one value against another: a chart of its own, its values and colour chosen on it", async () => {
@@ -644,7 +674,7 @@ test("one value against another: a chart of its own, its values and colour chose
   });
   await screen.findByRole("figure", { name: "acc through training" });
   const last = () => asked.filter((url) => url.pathname.endsWith("/analysis/against")).at(-1)!.searchParams;
-  await addChart("acc", "against another value", undefined, "n");
+  await addChart("acc", "n");
   expect(await screen.findByRole("figure", { name: "n against acc" })).toBeTruthy();
   expect([last().get("x"), last().get("y"), last().get("z"), last().get("colour_by")]).toEqual(["acc", "n", null, null]);
   expect(screen.getByText("1 analyses have a value of only some of acc, n: left out")).toBeTruthy();

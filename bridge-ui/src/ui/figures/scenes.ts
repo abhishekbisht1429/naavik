@@ -323,12 +323,39 @@ export function scattersComparedScene(a: NonNullable<RecordedValue["scatter"]>, 
 
 /** Counts in bins as bars on a value axis, each from its bin's lower edge
  * to its upper one. */
-export function histogramScene(histogram: NonNullable<RecordedValue["histogram"]>, look: Look): Scene {
+export function histogramScene(histogram: NonNullable<RecordedValue["histogram"]>, look: Look, valueName = "value"): Scene {
   const { edges, counts } = histogram;
   return {
     dimensions: 2,
-    axes: { x: { name: "value", scale: "linear", min: edges[0], max: edges[edges.length - 1] }, y: { name: "count", scale: "linear", min: 0, whole: true } },
+    axes: { x: { name: valueName, scale: "linear", min: edges[0], max: edges[edges.length - 1] }, y: { name: "count", scale: "linear", min: 0, whole: true } },
     parts: [{ kind: "bars", id: "bins", name: "count", edges, counts, colour: look.theme.series(0) }],
     legend: [], readOut: "under", zoom: "x", overview: false, colourScale: null, look: frame(look),
+  };
+}
+
+/** Values in rows: each a dot, across at its value, in its row (`rows` named down, the first at the top). */
+export interface Strip {
+  rows: string[];
+  dots: { row: number; value: number }[];
+}
+
+/** A strip: a dot per value in its row, the value across (`valueName`). */
+export function stripScene(strip: Strip, look: Look, valueName: string): Scene {
+  return {
+    dimensions: 2,
+    axes: { x: { name: valueName, scale: "linear" }, y: { name: "", scale: "category", labels: strip.rows, reversed: true } },
+    parts: [{ kind: "dots", id: "values", name: valueName || "value", colour: look.theme.series(0), joined: false,
+      points: strip.dots.map((each) => [each.value, each.row]), index: strip.dots.map((_, index) => index) }],
+    legend: [], readOut: "under", zoom: "x", overview: false, colourScale: null, look: frame(look),
+  };
+}
+
+/** One value over the values of a setting (`names`, in order, across): joined in that order. */
+export function overSettingScene(names: string[], values: (number | null)[], settingName: string, valueName: string, look: Look): Scene {
+  return {
+    dimensions: 2,
+    axes: { x: { name: settingName, scale: "category", labels: names }, y: valueAxis(valueName, look) },
+    parts: [line("values", valueName || "value", look.theme.series(0), values.map((value, index): [number, number | null] => [index, value]), { marked: true })],
+    legend: [], readOut: "along x", zoom: "x", overview: false, colourScale: null, look: frame(look),
   };
 }

@@ -9,6 +9,7 @@
 
 import type { AnalysedRun, AnalysisCell, AnalysisSetting, AnalysisValues } from "../../api/analysis";
 import type { Across } from "../../api/presentation";
+import type { Strip } from "../../ui/figures";
 import { settingText, valueText } from "../../ui/format";
 import { axisText } from "./experimentTree";
 
@@ -183,6 +184,16 @@ export function resultsTable(values: AnalysisValues, arranged: Arranged): Result
     return new Set(values.flatMap((value, row) => (value === top ? [row] : [])));
   });
   return { columns, along: values.along, rows, best };
+}
+
+/** `values` as a strip: a row per run shown, named and ordered as `resultsTable`'s rows, a dot per analysis
+ * with a value. */
+export function stripOf(values: AnalysisValues, arranged: Arranged): Strip {
+  const { rows } = resultsTable(values, arranged);
+  return {
+    rows: rows.map((row) => row.name),
+    dots: rows.flatMap((row, index) => row.cells.flatMap((cell) => (cell?.value != null ? [{ row: index, value: cell.value }] : []))),
+  };
 }
 
 /** A setting a grid can be laid out over: one the analyses differ in, not a seed. `name` is the core's

@@ -11,7 +11,7 @@ import { fakeRenderers } from "./renderers/fake";
 import { RenderersContext } from "./renderers/registry";
 import type { Scene, SceneBand, SceneDots, SceneGrid, SceneLine } from "./scene";
 import { pathsOf, withoutHidden } from "./scene";
-import { acrossGridScene, acrossScene, curveSlots, overTrainingAtScene, overTrainingLineScene, curvesScene, drawnAsPoints, gridScene, histogramScene, linesScene, MOST_CLASSES, scatterScene } from "./scenes";
+import { acrossGridScene, acrossScene, curveSlots, overTrainingAtScene, overTrainingLineScene, curvesScene, drawnAsPoints, gridScene, histogramScene, linesScene, MOST_CLASSES, overSettingScene, scatterScene, stripScene } from "./scenes";
 import { figureTheme, seriesColor, withAlpha } from "./theme";
 
 afterEach(cleanup);
@@ -589,4 +589,14 @@ test("a grid in a shared range does not follow it: its x is a list of names, not
   expect([more!.commands, grid!.commands]).toEqual([["show 10 20"], []]);
   act(() => grid!.move({ first: 0, last: 1 }));
   expect(lines!.commands).toEqual([]);
+});
+
+test("a strip: a dot per value in its row, the rows named down; one value over a setting's values, joined across them", () => {
+  const strip = stripScene({ rows: ["lr=0.1", "lr=0.5"], dots: [{ row: 0, value: 2 }, { row: 1, value: 3 }, { row: 1, value: 4 }] }, look, "acc (mean)");
+  expect([strip.axes.x.name, strip.axes.y.scale, strip.axes.y.labels, strip.axes.y.reversed]).toEqual(["acc (mean)", "category", ["lr=0.1", "lr=0.5"], true]);
+  expect((strip.parts[0] as SceneDots).points).toEqual([[2, 0], [3, 1], [4, 1]]);
+  const over = overSettingScene(["0.1", "0.5"], [0.7, null], "lr", "acc (mean)", look);
+  expect([over.axes.x.name, over.axes.x.labels, over.axes.y.name]).toEqual(["lr", ["0.1", "0.5"], "acc (mean)"]);
+  expect((over.parts[0] as SceneLine).points).toEqual([[0, 0.7], [1, null]]);
+  expect(histogramScene({ edges: [0, 1], counts: [2], nonfinite: 0 }, look, "acc (mean)").axes.x.name).toBe("acc (mean)");
 });

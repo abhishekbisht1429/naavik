@@ -4,7 +4,7 @@ import type { AnalysedRun, AnalysisCell, AnalysisSetting, AnalysisValues } from 
 import type { Across } from "../../api/presentation";
 import { checkpointAxis } from "./experimentTree";
 import { analysesTree } from "./analysedTree";
-import { arrangedLines, layableSettings, placeText, resultsTable, runAnalyses, runName, settingLabels, shownBy, tableLines } from "./resultsTable";
+import { type Arranged, arrangedLines, layableSettings, placeText, resultsTable, runAnalyses, runName, settingLabels, shownBy, stripOf, tableLines } from "./resultsTable";
 
 const LR = "optimizer:optimizer.kwargs.lr";
 const SEED = "session_config.rng_seed";
@@ -129,4 +129,11 @@ test("a grid is laid out over the settings the analyses differ in, named as the 
   ];
   expect(layableSettings(settings).map((each) => [each.name, each.label])).toEqual([
     ["probe.depth", "depth"], [LR, "lr"], ["training probe.depth", "training depth"]]);
+});
+
+test("a strip: a row per run shown, named and ordered as the table's, a dot per analysis with a value", () => {
+  const arranged: Arranged = { analyses: ANALYSES, shown: DEPTH_1, settings: SETTINGS, order: { settings: [LR, SEED] }, better: null };
+  const strip = stripOf(VALUES, arranged);
+  expect(strip.rows).toEqual(resultsTable(VALUES, arranged).rows.map((row) => row.name));
+  expect(strip.dots).toEqual([{ row: 0, value: 0.7 }, { row: 1, value: 0.6 }, { row: 2, value: 0.4 }, { row: 2, value: 0.9 }, { row: 3, value: 0.6 }, { row: 3, value: 0.8 }]);
 });
