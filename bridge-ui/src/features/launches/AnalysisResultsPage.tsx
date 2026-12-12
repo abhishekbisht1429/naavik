@@ -103,8 +103,12 @@ function ResultsOn({ measured, base, running, name, keptAs, listed, unread }: Re
   const [picked, setPicked] = useKept<Set<string>>(`results-picked:${keptAs}`, () => new Set());
   const [branch, setBranch] = useState<TreeNode | null>(null);
   const pickedCount = [...picked].filter((key) => tree.pickable.has(key)).length;
-  // Placed by share of training when the runs trained for different lengths (the tree's dots and the charts alike).
-  const [along, setAlong] = useKept<AxisKind>(`results-along:${keptAs}`, () => defaultAxis(tree.runs));
+  // Placed by share of training when the runs trained for different lengths (the tree's dots and the charts alike),
+  // and only when the analyses say how long their runs trained: the charts place them by that, not by the listing.
+  const shareRefused = useMemo(() => ((measured.runs as AnalysedRun[]).some((run) => run.total_iterations != null) ? null
+    : "the analyses do not record how long their runs trained"), [measured.runs]);
+  const [keptAlong, setAlong] = useKept<AxisKind>(`results-along:${keptAs}`, () => defaultAxis(tree.runs));
+  const along: AxisKind = shareRefused ? "iteration" : keptAlong;
   const varied = useMemo(() => runSettings(settings).filter((setting) => setting.values.length > 1), [settings]);
   const own = useMemo(() => settings.filter((setting) => setting.of === "analysis" && setting.values.length > 1), [settings]);
   const seeds = varied.some((setting) => setting.seed);
@@ -127,7 +131,7 @@ function ResultsOn({ measured, base, running, name, keptAs, listed, unread }: Re
           <Text size="xs" c="dimmed" aria-label="How many picked">{pickedCount} of {plural(tree.pickable.size, "analysed checkpoint")} picked</Text>
         </Group>
         {unread && <Text size="xs" c="dimmed">{unread}</Text>}
-        <ExperimentTree runs={tree.runs} pick={{ picked, onPicked: setPicked, pickable: tree.pickable }} along={{ kind: along, onKind: setAlong }}
+        <ExperimentTree runs={tree.runs} pick={{ picked, onPicked: setPicked, pickable: tree.pickable }} along={{ kind: along, onKind: setAlong, shareRefused }}
           selected={branch?.id ?? null} onSelected={setBranch} />
         {tree.unlisted.length > 0 && (
           <Text size="xs" c="dimmed">

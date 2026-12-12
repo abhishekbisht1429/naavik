@@ -93,8 +93,9 @@ function useAxis(runs: TreeRuns, along?: { kind: AxisKind; onKind: (kind: AxisKi
  * branch the page's picking acts on. */
 export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onSelected, along }: {
   runs: TreeRuns;
-  /** Where the checkpoints are placed, as the page chooses (its charts placed alike); left out, the tree keeps its own. */
-  along?: { kind: AxisKind; onKind: (kind: AxisKind) => void };
+  /** Where the checkpoints are placed, as the page chooses (its charts placed alike), and why they cannot be placed
+   * by share of training where they cannot (null: they can); left out, the tree keeps its own. */
+  along?: { kind: AxisKind; onKind: (kind: AxisKind) => void; shareRefused?: string | null };
   pick?: Picking;
   lit?: ReadonlySet<string>;
   analysed?: ReadonlyMap<string, string[]>;
@@ -383,7 +384,10 @@ export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onS
         {axis.unknownLength.length < runs.runs.length && (
           <SegmentedControl size="xs" value={kind} onChange={(value) => setKind(value as AxisKind)}
             aria-label="Place the checkpoints by"
-            data={[{ value: "share", label: "share of training" }, { value: "iteration", label: "training iteration" }]} />
+            data={[{ value: "share", label: "share of training", disabled: Boolean(along?.shareRefused) }, { value: "iteration", label: "training iteration" }]} />
+        )}
+        {along?.shareRefused && axis.unknownLength.length < runs.runs.length && (
+          <Text size="xs" c="dimmed">not by share of training: {along.shareRefused}</Text>
         )}
         <Box w={240}>
           <RangeSlider size="xs" min={0} max={1} step={0.005} minRange={MIN_SHOWN} value={shown} onChange={setShown}

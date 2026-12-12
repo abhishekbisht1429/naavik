@@ -614,6 +614,21 @@ test("runs trained for different lengths are placed by share of training, the tr
   expect(asked.at(-1)!.searchParams.get("along")).toBe("iteration");
 });
 
+test("runs of different lengths whose analyses do not record them are placed by iteration: share is offered, not chosen", async () => {
+  const asked: URL[] = [];
+  const answer = answerResults(asked);                                                         // the analyses: no length
+  const listed = { ...SWEEP, experiments: SWEEP.experiments.map((each) => ({ ...each,
+    checkpoints: each.checkpoints.map((one) => ({ ...one, total_iterations: each.experiment.startsWith("lr2") ? 8 : 4 })) })) };
+  await resultsPage((url) => (url.pathname === `/api/v1/missions/${SOURCE}/checkpoints` ? json(listed) : answer(url)));
+  const table = await numbers();
+  expect(within(table).getAllByRole("columnheader").map((each) => each.textContent)).toEqual(["run", "2", "4"]);
+  const placing = asked.filter((url) => url.searchParams.has("along"));                         // the routes that place checkpoints
+  expect([placing.length > 0, placing.every((url) => url.searchParams.get("along") === "iteration")]).toEqual([true, true]);
+  const share = within(screen.getByRole("radiogroup", { name: "Place the checkpoints by" })).getByRole("radio", { name: "share of training" });
+  expect([(share as HTMLInputElement).disabled, (screen.getByRole("radio", { name: "training iteration" }) as HTMLInputElement).checked]).toEqual([true, true]);
+  expect(screen.getByText("not by share of training: the analyses do not record how long their runs trained")).toBeTruthy();
+});
+
 test("how far a quantity moved, and a single value over two settings, are charts of their own", async () => {
   const asked: URL[] = [];
   const three = { ...MEASURED, settings: [...MEASURED.settings, { name: "wd", of: "training", values: [0, 1], seed: false },
