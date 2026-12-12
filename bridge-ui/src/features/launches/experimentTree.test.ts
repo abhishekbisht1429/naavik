@@ -2,8 +2,8 @@ import { expect, test } from "vitest";
 
 import type { Listed } from "./checkpointPicks";
 import {
-  allExpanded, axisText, checkpointAxis, collapsed, defaultAxis, experimentTree, firstExpanded, labelRow, levelNames, niceTicks, nodeOf, parents,
-  strip, treeLayout,
+  allExpanded, axisText, checkpointAxis, collapsed, defaultAxis, experimentTree, firstExpanded, labelRow, levelNames, movedLevel, niceTicks,
+  nodeOf, parents, reopened, strip, treeLayout,
   type TreeNode,
 } from "./experimentTree";
 
@@ -115,4 +115,36 @@ test("the axis has round ticks and says where they are briefly", () => {
   const root = experimentTree(SWEEP);
   const leaf = root.children[0]!.children[0]!.children[0]!;
   expect(parents(root).get(leaf.id)!.label).toBe("0");
+});
+
+const LR_LEVEL = "optimizer: optimizer.kwargs.lr";
+const WD_LEVEL = "optimizer: optimizer.kwargs.weight_decay";
+const SEED_LEVEL = "session_config.rng_seed";
+
+test("a level moved to another place: the tree splits by the levels in their new order", () => {
+  const shown = treeLayout(experimentTree(SWEEP), allExpanded(experimentTree(SWEEP))).levels.filter((level): level is string => level !== null);
+  expect(shown).toEqual([LR_LEVEL, WD_LEVEL, SEED_LEVEL]);
+  const order = movedLevel(shown, WD_LEVEL, 0);
+  expect(order).toEqual([WD_LEVEL, LR_LEVEL, SEED_LEVEL]);
+  expect(movedLevel(shown, LR_LEVEL, 9)).toEqual([WD_LEVEL, SEED_LEVEL, LR_LEVEL]);           // past the end: last
+  const root = experimentTree(SWEEP, order);
+  expect([root.children[0]!.level, labels(root.children)]).toEqual([WD_LEVEL, ["0", "0.0001", "0.001"]]);
+  expect([root.children[0]!.children[0]!.level, root.children[0]!.experiments]).toEqual([LR_LEVEL, ["cpu/sweep/006", "cpu/sweep/007", "cpu/sweep/000", "cpu/sweep/001"]]);
+  // Seeds moved first are split by first, too.
+  expect(experimentTree(SWEEP, movedLevel(shown, SEED_LEVEL, 0)).children[0]!.level).toBe(SEED_LEVEL);
+});
+
+test("what was open stays open after the levels are reordered; all closed stays closed", () => {
+  const before = experimentTree(SWEEP);
+  const lr = before.children.find((node) => node.label === "0.1")!;
+  const lrWd = lr.children.find((node) => node.label === "0")!;
+  const next = experimentTree(SWEEP, [WD_LEVEL, LR_LEVEL, SEED_LEVEL]);
+  const open = reopened(before, new Set([before.id, lr.id, lrWd.id]), next);
+  const wd = next.children.find((node) => node.label === "0")!;
+  const wdLr = wd.children.find((node) => node.label === "0.1")!;
+  // lr 0.1 is no branch of its own any more; wd 0 under lr 0.1 is lr 0.1 under wd 0.
+  expect([...open].sort()).toEqual([next.id, wdLr.id].sort());
+  expect(reopened(before, collapsed(before), next)).toEqual(collapsed(next));
+  // Nothing that was open has a place: opened as a tree is first.
+  expect(reopened(before, new Set([before.id, lr.id]), next)).toEqual(firstExpanded(next));
 });

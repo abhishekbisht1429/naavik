@@ -154,6 +154,30 @@ test("each level's heading has room before the next one's, also for a long name 
   expect(at(lr) - at(layers)).toBeGreaterThan("num_layers".length * 6 + 8);
 });
 
+test("a level's heading moved (Alt and an arrow, or dragged) splits the runs by it earlier or later; Default order goes back", () => {
+  show(<ExperimentTree listed={sweep([0.1, 0.01], 2, 2)} />);
+  const heading = (name: string) => screen.getByRole("button", { name: new RegExp(`^Level ${name}:`) });
+  const firstLevel = () => screen.getAllByRole("treeitem").filter((node) => node.getAttribute("aria-level") === "2").map((node) => node.getAttribute("aria-label"));
+  expect(firstLevel()).toEqual(["lr 0.01, 2 runs", "lr 0.1, 2 runs"]);
+  expect(screen.queryByRole("button", { name: "Default order" })).toBeNull();
+  fireEvent.keyDown(heading("seed"), { key: "ArrowLeft", altKey: true });
+  expect(firstLevel()).toEqual(["seed 1, 2 runs", "seed 2, 2 runs"]);
+  expect(item("lr 0.1 (cpu/sweep/000)")).toBeTruthy();                                            // still open whole
+  fireEvent.click(screen.getByRole("button", { name: "Default order" }));
+  expect(firstLevel()).toEqual(["lr 0.01, 2 runs", "lr 0.1, 2 runs"]);
+  // Dragged: the seed's heading taken to the left of lr's column.
+  const scale = screen.getByRole("group", { name: /The scale of training/ });
+  const x = (name: string) => Number(heading(name).querySelector("text")!.getAttribute("x"));
+  fireEvent.pointerDown(heading("seed"), { button: 0, clientX: x("seed") + 5, pointerId: 1 });
+  fireEvent.pointerMove(scale, { clientX: x("lr") - 5, pointerId: 1 });
+  fireEvent.pointerUp(scale, { clientX: x("lr") - 5, pointerId: 1 });
+  expect(firstLevel()).toEqual(["seed 1, 2 runs", "seed 2, 2 runs"]);
+  // A press let go in place moves nothing.
+  fireEvent.pointerDown(heading("lr"), { button: 0, clientX: x("lr") + 2, pointerId: 2 });
+  fireEvent.pointerUp(scale, { clientX: x("lr") + 2, pointerId: 2 });
+  expect(firstLevel()).toEqual(["seed 1, 2 runs", "seed 2, 2 runs"]);
+});
+
 test("a launch of 230 runs and 19,000 checkpoints draws what is in view, fast", () => {
   const listed = sweep(Array.from({ length: 23 }, (_, index) => index / 100), 10, 83);
   const started = performance.now();

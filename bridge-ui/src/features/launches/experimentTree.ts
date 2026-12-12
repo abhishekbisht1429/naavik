@@ -132,6 +132,32 @@ export function experimentTree(listed: Listed, order: string[] = []): TreeNode {
   return build(runsOf(listed), new Set(), "", null, listed.mission, 0);
 }
 
+/** The order of the levels after `level` is moved to place `to` among `levels` (the levels shown, in their
+ * order): what `experimentTree` takes as `order`. */
+export function movedLevel(levels: readonly string[], level: string, to: number): string[] {
+  const rest = levels.filter((each) => each !== level);
+  const at = Math.max(0, Math.min(rest.length, to));
+  return [...rest.slice(0, at), level, ...rest.slice(at)];
+}
+
+/** A node told apart from its levels' order: the values on its path, in any order. */
+const valuesOf = (id: string) => id.split("\u0000").filter(Boolean).sort().join("\u0000");
+
+/** What is open in `next`, the tree again with its levels in another order: each node whose path has the
+ * values of a node open in `before` (lr 0.1 under wd 0 is wd 0 under lr 0.1); the first-open rule when
+ * branches were open but none is any more (all closed stays all closed). */
+export function reopened(before: TreeNode, expanded: ReadonlySet<string>, next: TreeNode): Set<string> {
+  const wasOpen = new Set([...expanded].filter((id) => nodeOf(before, id) !== null).map(valuesOf));
+  const open = new Set<string>();
+  const walk = (node: TreeNode) => {
+    if (node.children.length === 0) return;
+    if (node.depth === 0 || wasOpen.has(valuesOf(node.id))) open.add(node.id);
+    node.children.forEach(walk);
+  };
+  walk(next);
+  return open.size > 1 || wasOpen.size <= 1 ? open : firstExpanded(next);
+}
+
 /** A launch of at most this many runs opens with every branch open (they fit in view). */
 export const OPEN_WHOLE_UP_TO = 16;
 

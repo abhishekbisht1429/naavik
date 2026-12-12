@@ -21,7 +21,7 @@ import { plural } from "../missions/describe";
 import { type Listed, pickKey } from "./checkpointPicks";
 import {
   allExpanded, type AxisKind, axisText, checkpointAxis, collapsed, defaultAxis, experimentTree, firstExpanded, labelRow, levelNames,
-  niceTicks, nodeName, parents, type Placed, strip, type TreeNode, treeLayout,
+  movedLevel, niceTicks, nodeName, parents, type Placed, reopened, strip, type TreeNode, treeLayout,
 } from "./experimentTree";
 
 /** Picking checkpoints: those picked (by pick key) and how to change them. */
@@ -55,6 +55,7 @@ const BINS = 64;
 /** The keyboard's place, shown only while it is there. */
 const FOCUS_STYLE = `
 .tree-node:focus-visible > .node-box { stroke: var(--mantine-primary-color-filled); stroke-width: 1.5; }
+.tree-heading:focus-visible > .heading-box { stroke: var(--mantine-primary-color-filled); stroke-width: 1.5; }
 .tree-dot:focus-visible > .dot { stroke: var(--mantine-color-text); stroke-width: 2; }
 `;
 /** Dots further apart than this (px) are drawn as rings; closer, as smaller filled dots. */
@@ -91,10 +92,12 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
   selected?: string | null;
   onSelected?: (node: TreeNode | null) => void;
 }) {
-  const root = useMemo(() => experimentTree(listed), [listed]);
+  // The order of the levels (headings dragged), what is open, zoomed and the axis are kept: the tree is as it
+  // was left, on this page or the launch's.
+  const [order, setOrder] = useKept<string[]>(`tree-order:${listed.mission}`, []);
+  const root = useMemo(() => experimentTree(listed, order), [listed, order]);
   const names = useMemo(() => levelNames(listed), [listed]);
   const parentOf = useMemo(() => parents(root), [root]);
-  // What is open, zoomed and the axis are kept: the tree is as it was left, on this page or the launch's.
   const [expanded, setExpanded] = useKept<Set<string>>(`tree-open:${listed.mission}`, () => firstExpanded(root));
   const layout = useMemo(() => treeLayout(root, expanded), [root, expanded]);
   const { kind, setKind, axis, shown, setShown, range } = useAxis(listed);
@@ -126,6 +129,22 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
   });
   const xs = widths.reduce<number[]>((at, _, depth) => [...at, depth === 0 ? 8 : at[depth - 1]! + widths[depth - 1]! + LEVEL_GAP], []);
   const axisStart = xs[layout.depth]! + widths[layout.depth]! + 12;
+
+  // Reordering the levels: a heading dragged to another column's place, or moved with Alt and an arrow.
+  const headings = layout.levels.flatMap((level, depth) => (level === null ? [] : [{ level, depth }]));
+  const reorder = (next: string[]) => {
+    setExpanded(reopened(root, expanded, experimentTree(listed, next)));
+    setOrder(next);
+  };
+  const moveHeading = (level: string, to: number) => {
+    const shownOrder = headings.map((heading) => heading.level);
+    const next = movedLevel(shownOrder, level, to);
+    if (next.join("\u0000") !== shownOrder.join("\u0000")) reorder(next);
+  };
+  const [headingDrag, setHeadingDrag] = useState<{ level: string; x0: number; x: number } | null>(null);
+  /** Where a heading dropped at `x` goes: among the others, before the first whose column's middle is past it. */
+  const dropPlace = (level: string, x: number) => headings.filter((heading) => heading.level !== level)
+    .filter((heading) => xs[heading.depth]! + widths[heading.depth]! / 2 < x).length;
 
   const box = useRef<HTMLDivElement>(null);
   const at = useScrolled(box);
@@ -165,11 +184,20 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
     setZoomBand({ x0: x, x1: x });
   };
   const onScaleMove = (event: ReactPointerEvent<SVGSVGElement>) => {
+    if (headingDrag) {
+      setHeadingDrag({ ...headingDrag, x: event.clientX - event.currentTarget.getBoundingClientRect().left });
+      return;
+    }
     if (!zoomBand) return;
     const x = event.clientX - event.currentTarget.getBoundingClientRect().left;
     setZoomBand({ ...zoomBand, x1: Math.min(axisStart + axisWidth, Math.max(axisStart, x)) });
   };
   const onScaleUp = () => {
+    if (headingDrag) {
+      setHeadingDrag(null);
+      if (Math.abs(headingDrag.x - headingDrag.x0) >= 4) moveHeading(headingDrag.level, dropPlace(headingDrag.level, headingDrag.x));
+      return;
+    }
     if (!zoomBand) return;
     setZoomBand(null);
     const [from, to] = [Math.min(zoomBand.x0, zoomBand.x1), Math.max(zoomBand.x0, zoomBand.x1)];
@@ -349,9 +377,10 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
         {zoomed && <Button size="compact-xs" variant="light" onClick={() => setShown([0, 1])}>Show all of training</Button>}
         <Button size="compact-xs" variant="subtle" onClick={() => setExpanded(allExpanded(root))}>Expand all</Button>
         <Button size="compact-xs" variant="subtle" onClick={() => setExpanded(collapsed(root))}>Collapse all</Button>
+        {order.length > 0 && <Button size="compact-xs" variant="subtle" onClick={() => reorder([])}>Default order</Button>}
       </Group>
       <Text size="xs" c="dimmed">
-        {plural(listed.experiments.length, "run")}, split by what they differ in. Open a branch to see its runs
+        {plural(listed.experiments.length, "run")}, split by what they differ in (drag a column's heading to split by it earlier or later). Open a branch to see its runs
         {pick ? "; click a checkpoint to pick it, or drag across the checkpoints of runs to pick that part of their training (Alt: unpick)." : "."}
         {" Zoom: drag across the scale above the checkpoints, or Ctrl/⌘ + scroll over them; scroll sideways to move along."}
         {kind === "share" && axis.unknownLength.length > 0 && ` ${plural(axis.unknownLength.length, "run")} without a recorded length end at their last checkpoint.`}
@@ -362,7 +391,7 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
         <Box style={{ position: "sticky", top: 0, zIndex: 1, background: "var(--mantine-color-body)", width }}>
           <svg width={width} height={HEADER} role="group" aria-label="The scale of training: drag across it to zoom in"
             style={{ display: "block", touchAction: "none" }} onPointerDown={onScaleDown} onPointerMove={onScaleMove}
-            onPointerUp={onScaleUp} onPointerCancel={() => setZoomBand(null)} onDoubleClick={() => setShown([0, 1])}>
+            onPointerUp={onScaleUp} onPointerCancel={() => { setZoomBand(null); setHeadingDrag(null); }} onDoubleClick={() => setShown([0, 1])}>
             <rect x={axisStart} y={0} width={axisWidth} height={HEADER} fill="transparent" style={{ cursor: "zoom-in" }}>
               <title>Drag across to show that part of training; double-click to show all of it</title>
             </rect>
@@ -370,12 +399,44 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
               <rect x={Math.min(zoomBand.x0, zoomBand.x1)} y={2} width={Math.abs(zoomBand.x1 - zoomBand.x0)} height={HEADER - 4}
                 fill="var(--mantine-primary-color-light)" stroke="var(--mantine-primary-color-filled)" pointerEvents="none" />
             )}
-            {layout.levels.map((level, depth) => level !== null && (
-              <text key={depth} x={xs[depth]} y={HEADER - 10} fontSize={11} fontWeight={600} fill="var(--mantine-color-dimmed)">
-                {clip(headingOf(level), LABEL_MAX / HEADING_CHAR)}
-                <title>{headingOf(level)}</title>
-              </text>
-            ))}
+            {headings.map(({ level, depth }, place) => {
+              const dragging = headingDrag?.level === level && Math.abs(headingDrag.x - headingDrag.x0) >= 4;
+              const name = headingOf(level);
+              return (
+                <g key={level} className="tree-heading" role="button" tabIndex={0} data-level={level}
+                  aria-label={`Level ${name}: drag it to another column, or Alt and an arrow key, to split by it earlier or later`}
+                  transform={dragging ? `translate(${headingDrag.x - headingDrag.x0}, 0)` : undefined}
+                  style={{ cursor: dragging ? "grabbing" : "grab", outline: "none" }}
+                  onPointerDown={(event) => {
+                    if (event.button !== 0) return;
+                    event.stopPropagation();
+                    event.currentTarget.ownerSVGElement?.setPointerCapture?.(event.pointerId);
+                    const x = event.clientX - event.currentTarget.ownerSVGElement!.getBoundingClientRect().left;
+                    setHeadingDrag({ level, x0: x, x });
+                  }}
+                  onKeyDown={(event) => {
+                    if (!event.altKey || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+                    event.preventDefault();
+                    moveHeading(level, place + (event.key === "ArrowLeft" ? -1 : 1));
+                  }}>
+                  <title>{`${name}: drag to split by it earlier or later`}</title>
+                  <rect className="heading-box" x={xs[depth]! - 4} y={4} width={Math.min(LABEL_MAX, name.length * HEADING_CHAR) + 8} height={HEADER - 8} rx={4}
+                    fill={dragging ? "var(--mantine-primary-color-light)" : "transparent"} />
+                  <text x={xs[depth]} y={HEADER - 10} fontSize={11} fontWeight={600}
+                    fill={dragging ? "var(--mantine-primary-color-filled)" : "var(--mantine-color-dimmed)"}>
+                    {clip(name, LABEL_MAX / HEADING_CHAR)}
+                  </text>
+                </g>
+              );
+            })}
+            {headingDrag && Math.abs(headingDrag.x - headingDrag.x0) >= 4 && (() => {
+              // Where it would go: a line at the start of the column it would take.
+              const others = headings.filter((heading) => heading.level !== headingDrag.level);
+              const place = dropPlace(headingDrag.level, headingDrag.x);
+              const x = place < others.length ? xs[others[place]!.depth]! - LEVEL_GAP / 2 - 2
+                : xs[others.at(-1)?.depth ?? 0]! + widths[others.at(-1)?.depth ?? 0]! + LEVEL_GAP / 2 - 2;
+              return <line x1={x} x2={x} y1={4} y2={HEADER - 4} stroke="var(--mantine-primary-color-filled)" strokeWidth={2} aria-hidden="true" />;
+            })()}
             {ticks.map((tick) => (
               <g key={tick}>
                 <line x1={xOf(tick)} x2={xOf(tick)} y1={HEADER - 6} y2={HEADER} stroke="var(--mantine-color-gray-5)" />
