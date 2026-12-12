@@ -50,6 +50,8 @@ export interface TreeRuns {
   seeds: ReadonlySet<string>;
   /** What the tree's state (open branches, order of levels, zoom) is kept under: one per set of runs. */
   keptAs: string;
+  /** Levels split by first unless the levels are put in another order (none: fewest values first). */
+  firstLevels?: readonly string[];
 }
 
 export interface TreeNode {
@@ -125,9 +127,10 @@ function nextLevel(runs: readonly TreeRun[], used: Set<string>, order: string[],
   return [...candidates].sort((a, b) => rank(a) - rank(b) || differing.get(a)! - differing.get(b)!)[0]!;
 }
 
-/** The tree of `runs`; `order`: levels to split by first, in this order, where the runs under a node differ
- * in them. */
-export function experimentTree(made: TreeRuns, order: string[] = []): TreeNode {
+/** The tree of `made`'s runs; `asked`: levels to split by first, in this order, where the runs under a node
+ * differ in them (none: its `firstLevels`). */
+export function experimentTree(made: TreeRuns, asked: string[] = []): TreeNode {
+  const order = asked.length ? asked : [...(made.firstLevels ?? [])];
   const build = (runs: readonly TreeRun[], used: Set<string>, id: string, level: string | null, label: string, depth: number): TreeNode => {
     const next = runs.length > 1 ? nextLevel(runs, used, order, made.seeds) : null;
     let children: TreeNode[];

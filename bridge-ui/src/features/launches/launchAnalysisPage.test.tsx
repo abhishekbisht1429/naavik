@@ -344,10 +344,14 @@ settings = [] as Model<"AnalysisSettingView">[] | ((missions: string[]) => Model
       return json({ code: "invalid", message: `no analysis ran ${url.searchParams.get("analysis")}; they ran: ${PROBE}`, problems: [] }, 422);
     }
     if (url.pathname.endsWith("/quantities")) {
+      // Each run says the analysis settings it was analysed with, as its cells have them.
+      const analysedWith = (experiment: string) => [...new Map(cells(missions).filter((cell) => cell.experiment === experiment)
+        .map((cell) => [JSON.stringify(cell.settings), { settings: cell.settings, checkpoints: [cell.checkpoint] }])).values()];
       return json({
         analysis: PROBE, launches: ["eval-1", "eval-2"].filter((each) => missions.includes(each)), notes: [],
         quantities: [{ name: "acc", kind: "scalar", axis: null, entries: [], role: "sample", fields: ["mean"], weight: null, weighs: [], analyses: 3 }],
-        runs: [{ launch: SOURCE, experiment: "lr1/s1", settings: { lr: 1 }, checkpoints: [4] }, { launch: SOURCE, experiment: "lr2/s1", settings: { lr: 2 }, checkpoints: [4] }],
+        runs: [{ launch: SOURCE, experiment: "lr1/s1", settings: { lr: 1 }, checkpoints: [4], analysed_with: analysedWith("lr1/s1") },
+          { launch: SOURCE, experiment: "lr2/s1", settings: { lr: 2 }, checkpoints: [4], analysed_with: analysedWith("lr2/s1") }],
         settings: [{ name: "lr", of: "training", values: [1, 2], seed: false }, ...(typeof settings === "function" ? settings(missions) : settings)],
       });
     }
@@ -409,15 +413,19 @@ test("an analysis this launch has no results of says so", async () => {
   expect(await screen.findByText(/No results of this analysis for this launch yet/)).toBeTruthy();
 });
 
-test("analyses run with different settings show one of them at a time, named as its setting", async () => {
+test("analyses run with different settings are branches of the tree of runs: the first shown, another ticked to show it too", async () => {
   const split = [{ name: "data.split", of: "analysis", values: ["test", "val"], seed: false }];
   renderAt(results, { ...TWO, presented: probed([], {
     settings: split, cells: () => [acc("eval-2", "lr1/s1", 0.9, { "data.split": "test" }), acc("eval-1", "lr1/s1", 0.5, { "data.split": "val" })],
   }) });
-  const settings = await screen.findByRole("combobox", { name: "Analysis setting split" });
-  expect((settings as HTMLInputElement).value).toBe("test");
-  expect(screen.getByText("These analyses ran with several values of")).toBeTruthy();
+  const test = await screen.findByRole("treeitem", { name: /^analysis: split test/ });
+  expect(test.getAttribute("aria-checked")).toBe("true");
+  expect(screen.getByRole("treeitem", { name: /^analysis: split val/ }).getAttribute("aria-checked")).toBe("false");
   await waitFor(async () => expect(valuesShown(await numbers())).toEqual(["0.9"]));            // not the val one
+  fireEvent.click(screen.getByRole("treeitem", { name: /^analysis: split val/ }).querySelector(".tick-box")!);
+  // Both shown: a row each, named by the analysis's setting.
+  await waitFor(async () => expect(within(await numbers()).getAllByRole("row").slice(1).map((row) => row.firstElementChild!.textContent))
+    .toEqual(["split=test · lr=1", "split=val · lr=1"]));
 });
 
 test("an analysis's own page offers only its own settings, not those of the file's other analyses", async () => {
@@ -427,10 +435,10 @@ test("an analysis's own page offers only its own settings, not those of the file
       ? [acc("eval-2", "lr1/s1", 0.9, { "data.split": "test" }), acc("eval-1", "lr1/s1", 0.5, { "data.split": "val" })]
       : [acc("eval-1", "lr1/s1", 0.5, { "data.split": "val" })],
   }) });
-  expect(((await screen.findByRole("combobox", { name: "Analysis setting split" })) as HTMLInputElement).value).toBe("test");
+  expect(await screen.findByRole("treeitem", { name: /^analysis: split test/ })).toBeTruthy();
   fireEvent.click(within(screen.getByLabelText("Analyses shown")).getByRole("link", { name: "eval-1" }));
-  // eval-1 ran only on val: the box has nothing to choose, and its own result shows.
-  await waitFor(() => expect(screen.queryByRole("combobox", { name: "Analysis setting split" })).toBeNull());
+  // eval-1 ran only on val: no branch for it, and its own result shows.
+  await waitFor(() => expect(screen.queryByRole("treeitem", { name: /^analysis: split/ })).toBeNull());
   await waitFor(async () => expect(valuesShown(await numbers())).toEqual(["0.5"]));
 });
 

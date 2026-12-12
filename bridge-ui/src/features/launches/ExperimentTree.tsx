@@ -397,9 +397,11 @@ export function ExperimentTree({ runs, tick, pick, lit, analysed, selected = nul
   return (
     <Stack gap="xs">
       <Group gap="sm" wrap="wrap">
-        <SegmentedControl size="xs" value={kind} onChange={(value) => setKind(value as AxisKind)}
-          aria-label="Place the checkpoints by"
-          data={[{ value: "share", label: "share of training" }, { value: "iteration", label: "training iteration" }]} />
+        {axis.unknownLength.length < runs.runs.length && (
+          <SegmentedControl size="xs" value={kind} onChange={(value) => setKind(value as AxisKind)}
+            aria-label="Place the checkpoints by"
+            data={[{ value: "share", label: "share of training" }, { value: "iteration", label: "training iteration" }]} />
+        )}
         <Box w={240}>
           <RangeSlider size="xs" min={0} max={1} step={0.005} minRange={MIN_SHOWN} value={shown} onChange={setShown}
             label={(value) => axisText(kind, axis.low + value * (axis.high - axis.low))}

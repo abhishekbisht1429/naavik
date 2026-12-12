@@ -8,17 +8,19 @@
  * quantity at a time: a single value through training and its numbers; a quantity with an axis per run and at one point.
  * Every number is the core's (`naavik.presentation`); the page arranges. */
 
-import { Code, Group, MultiSelect, Select, SegmentedControl, Stack, Text, Title } from "@mantine/core";
+import { Code, Group, Select, SegmentedControl, Stack, Text, Title } from "@mantine/core";
 import { useMemo, useState } from "react";
 
-import { type AnalysisQuantities, type AnalysisSetting, useAnalysis } from "../../api/analysis";
+import { type AnalysedRun, type AnalysisQuantities, type AnalysisSetting, useAnalysis } from "../../api/analysis";
 import { useDomain } from "../../api/hooks";
-import { ago, settingText } from "../../ui/format";
+import { ago } from "../../ui/format";
+import { useKept } from "../../ui/kept";
 import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { NotFetched } from "../comparisons/FetchMetrics";
 import { missionsToFetch } from "../comparisons/search";
 import { plural } from "../missions/describe";
-import { runSettings, settingLabels, type Where } from "./resultsTable";
+import { ExperimentTree } from "./ExperimentTree";
+import { firstShown, resultsTree, runAnalyses, runSettings, settingLabels, shownBy } from "./resultsTable";
 import { type Asking, AxisSections, SingleValueSections } from "./ResultsSections";
 
 /** At most this many analysis launches are read. */
@@ -65,74 +67,24 @@ function ShownAnalyses({ training, file, launches, items, own, shown }: {
   );
 }
 
-/** Each setting with more than one value: which values are shown (none picked: all). */
-function ShowRunsWhere({ settings, labels, where, onWhere, shown, total }: {
-  settings: AnalysisSetting[]; labels: Map<string, string>; where: Where; onWhere: (next: Where) => void; shown: number; total: number;
-}) {
-  if (settings.length === 0) return null;
-  return (
-    <Group gap="sm" align="end" role="group" aria-label="Show runs where">
-      <Text size="sm" pb={4}>Show runs where</Text>
-      {settings.map((setting) => {
-        const label = labels.get(setting.name) ?? setting.name;
-        return (
-          <MultiSelect key={setting.name} size="xs" label={label} aria-label={label} title={setting.name} placeholder={where[setting.name]?.length ? undefined : "all"}
-            data={setting.values.map((value) => settingText(value))} value={where[setting.name] ?? []} w={180} clearable
-            onChange={(values) => {
-              const next = { ...where };
-              if (values.length) next[setting.name] = values;
-              else delete next[setting.name];
-              onWhere(next);
-            }} />
-        );
-      })}
-      <Text size="xs" c="dimmed" pb={6}>{shown} of {plural(total, "run")} shown</Text>
-    </Group>
-  );
-}
-
-/** The value of `setting` shown: the one picked while it is one of its values, else its first. */
-function pickedOf(setting: AnalysisSetting, picked: Record<string, string>): string {
-  const values = setting.values.map((value) => settingText(value));
-  const chosen = picked[setting.name];
-  return chosen !== undefined && values.includes(chosen) ? chosen : values[0]!;
-}
-
-/** The analysis's own settings that differ between its runs: one value of each is shown. */
-function AnalysisSettings({ settings, labels, picked, onPicked, together }: {
-  settings: AnalysisSetting[]; labels: Map<string, string>; picked: Record<string, string>; onPicked: (next: Record<string, string>) => void;
-  together: boolean;
-}) {
-  if (settings.length === 0) return null;
-  return (
-    <Group gap="sm" align="end" role="group" aria-label="Analysis settings">
-      <Text size="sm" pb={4}>{together ? "These analyses ran with several values of" : "This analysis ran with several values of"}</Text>
-      {settings.map((setting) => {
-        const label = labels.get(setting.name) ?? setting.name;
-        const values = setting.values.map((value) => settingText(value));
-        return (
-          <Select key={setting.name} size="xs" label={label} aria-label={`Analysis setting ${label}`} title={setting.name} data={values} w={160}
-            value={pickedOf(setting, picked)} allowDeselect={false}
-            onChange={(value) => value !== null && onPicked({ ...picked, [setting.name]: value })} />
-        );
-      })}
-    </Group>
-  );
-}
-
-/** The page's choices about one quantity and every view of it. */
-function Results({ measured, base, running, together }: {
-  measured: AnalysisQuantities; base: { mission: string[]; analysis?: string }; running: boolean; together: boolean;
+/** The page's choices: the runs shown (ticked on the tree of runs), one quantity and every view of it. */
+function Results({ measured, base, running, name, keptAs }: {
+  measured: AnalysisQuantities; base: { mission: string[]; analysis?: string }; running: boolean;
+  /** What the tree's root is called, and what its state is kept under (one per set of analyses shown). */
+  name: string; keptAs: string;
 }) {
   const quantities = measured.quantities;
   const settings = measured.settings as AnalysisSetting[];
   const labels = useMemo(() => settingLabels(settings), [settings]);
+  const analyses = useMemo(() => runAnalyses(measured.runs as AnalysedRun[], settings), [measured.runs, settings]);
+  const tree = useMemo(() => resultsTree(analyses, settings, name, keptAs), [analyses, settings, name, keptAs]);
+  const [ticked, setTicked] = useKept<Set<string>>(`results-shown:${keptAs}`, () => firstShown(analyses, settings));
+  const isShown = useMemo(() => shownBy(analyses, ticked), [analyses, ticked]);
+  const shownCount = analyses.filter((each) => ticked.has(each.key)).length;
   const varied = useMemo(() => runSettings(settings).filter((setting) => setting.values.length > 1), [settings]);
   const own = useMemo(() => settings.filter((setting) => setting.of === "analysis" && setting.values.length > 1), [settings]);
   const seeds = varied.some((setting) => setting.seed);
-  const colours = varied.filter((setting) => !setting.seed);
-  const [shownWhere, setShownWhere] = useState<Where>({});
-  const [ownPicked, setOwnPicked] = useState<Record<string, string>>({});
+  const colours = [...own, ...varied].filter((setting) => !setting.seed);
   const [averaged, setAveraged] = useState(false);
   const [colourPicked, setColourPicked] = useState<string | null>(null);
   const [quantityPicked, setQuantityPicked] = useState<string | null>(null);
@@ -143,25 +95,21 @@ function Results({ measured, base, running, together }: {
   // Lines open coloured by the varied setting with the fewest values.
   const colourBy = colourPicked !== null && colours.some((setting) => setting.name === colourPicked) ? colourPicked
     : [...colours].sort((a, b) => a.values.length - b.values.length)[0]?.name ?? null;
-  const where = useMemo(() => {
-    const kept: Where = { ...shownWhere };
-    for (const setting of own) kept[setting.name] = [pickedOf(setting, ownPicked)];
-    return kept;
-  }, [shownWhere, own, ownPicked]);
-  const runs = measured.runs as Asking["runs"];
-  const shown = runs.filter((run) => Object.entries(shownWhere).every(([name, allowed]) => !(name in run.settings) || allowed.includes(settingText(run.settings[name])))).length;
-  const order = useMemo(() => runSettings(settings).map((setting) => setting.name), [settings]);
+  const order = useMemo(() => [...own, ...runSettings(settings)].map((setting) => setting.name), [own, settings]);
   if (!quantity || !field) return <Text size="sm">These analyses recorded nothing to show yet.</Text>;
   const asking: Asking = {
-    base: { ...base, seed_groups: averaged }, quantity, field, runs, settings, where, order, colourBy, running,
+    base: { ...base, seed_groups: averaged }, quantity, field, analyses, shown: ticked, isShown, settings, order, colourBy, running,
   };
   const fieldLabel = (name: string) => (name === "mean" ? (quantity.role === "progress" ? "the last" : "mean over the data it went through")
     : name === "min" ? "lowest" : name === "max" ? "highest" : name);
   return (
     <Stack gap="lg">
       <Stack gap="xs" p="sm" style={{ border: "1px solid var(--mantine-color-default-border)", borderRadius: 8 }}>
-        <AnalysisSettings settings={own} labels={labels} picked={ownPicked} onPicked={setOwnPicked} together={together} />
-        <ShowRunsWhere settings={varied} labels={labels} where={shownWhere} onWhere={setShownWhere} shown={shown} total={runs.length} />
+        <Group justify="space-between" align="baseline">
+          <Title order={5}>Runs shown</Title>
+          <Text size="xs" c="dimmed" aria-label="How many shown">{shownCount} of {plural(analyses.length, "run")} shown</Text>
+        </Group>
+        {analyses.length > 1 && <ExperimentTree runs={tree} tick={{ ticked, onTicked: setTicked }} />}
         <Group gap="lg" align="end">
           <Select size="xs" label="Quantity" aria-label="Quantity" searchable w={260} allowDeselect={false}
             data={quantities.map((each) => ({ value: each.name, label: each.axis ? `${each.name} · per ${each.axis}` : each.name }))}
@@ -248,7 +196,7 @@ export function AnalysisResultsPage({ launch, file, launches: asked = [] }: {
       <Stack gap="md">
         <ShownAnalyses training={launch} file={file} launches={withFile} items={items} own={own} shown={shown} />
         <Results key={chosen.join(" ")} measured={shownMeasured.data} base={{ mission: shown, analysis }} running={pending.length > 0}
-          together={own === null} />
+          name={own ?? file} keptAs={`results:${launch}:${file}:${chosen.join(",")}`} />
         <Group>
           <ButtonLink to="/comparisons" search={{ mission: shown, run: [], metric: [], seed_groups: true }} variant="light" size="xs">
             {own === null ? "Open these launches in Comparisons" : "Open this launch in Comparisons"}

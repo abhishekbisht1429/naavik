@@ -1,16 +1,95 @@
 /** The results page's arranging of what the core presents of the analyses
- * of a training's checkpoints: runs named by the settings they differ in,
- * kept or hidden by the settings picked ("Show runs where"), ordered by
- * settings or by a column's values, and their cells turned into a table
- * (a row per run, a column per checkpoint) or into lines (one per run).
- * Nothing here computes a value: every number is a cell's. */
+ * of a training's checkpoints: each training run analysed with each
+ * combination of the analysis's own settings (`RunAnalysis`: a leaf of the
+ * page's tree of runs), named by the settings they differ in, shown or not
+ * as the tree is ticked, ordered by settings or by a column's values, and
+ * their cells turned into a table (a row each, a column per checkpoint) or
+ * into lines (one each). Nothing here computes a value: every number is a
+ * cell's. */
 
 import type { AnalysedRun, AnalysisCell, AnalysisSetting, AnalysisValues } from "../../api/analysis";
 import type { Across } from "../../api/presentation";
 import { settingText } from "../../ui/format";
+import type { TreeRuns } from "./experimentTree";
 
-/** A setting's values kept (said as `settingText`); a setting not named keeps all. */
-export type Where = Record<string, string[]>;
+/** A training run's analyses with one combination of the analysis's own settings: a leaf of the page's
+ * tree, a row of its numbers, a line of its charts. */
+export interface RunAnalysis {
+  /** Unique on the page: its experiment, and its analysis settings where the analyses differ in them. */
+  key: string;
+  run: AnalysedRun;
+  /** The analysis's own settings (its own seed among them). */
+  analysis: Record<string, unknown>;
+  /** Its training run's settings and the analysis's own; a name both have is the training's (as the core says). */
+  settings: Record<string, unknown>;
+  /** The checkpoints it analysed. */
+  checkpoints: number[];
+}
+
+/** The keys of the run analyses shown (ticked on the tree). */
+export type Shown = ReadonlySet<string>;
+
+const analysisKey = (launch: string, experiment: string, analysis: Record<string, unknown>) =>
+  `${launch}\u0000${experiment}\u0000${Object.keys(analysis).sort().map((name) => `${name}=${settingText(analysis[name])}`).join("\u0000")}`;
+
+/** Each run with each combination of the analysis's own settings it was analysed with (the run alone, when
+ * the core does not say them). */
+export function runAnalyses(runs: AnalysedRun[], settings: AnalysisSetting[]): RunAnalysis[] {
+  const labels = settingLabels(settings);
+  const varied = settings.filter((each) => each.of === "analysis" && each.values.length > 1);
+  return runs.flatMap((run) => {
+    const withs = run.analysed_with.length ? run.analysed_with : [{ settings: {}, checkpoints: run.checkpoints }];
+    return withs.map((made) => {
+      const said = varied.filter((each) => each.name in made.settings).map((each) => `${labels.get(each.name) ?? each.name}=${settingText(made.settings[each.name])}`);
+      return {
+        key: [run.experiment, ...said].join(" · "), run, analysis: { ...made.settings }, settings: { ...made.settings, ...run.settings },
+        checkpoints: [...made.checkpoints],
+      };
+    });
+  });
+}
+
+/** An analysis setting's level on the tree: apart from a training setting of the same name. */
+const analysisLevel = (name: string) => `analysis\u0000${name}`;
+
+/** The run analyses as the page's tree: the analysis's own settings first (which analysis), then the
+ * training's (which runs); seeds of both last unless moved. */
+export function resultsTree(analyses: RunAnalysis[], settings: AnalysisSetting[], name: string, keptAs: string): TreeRuns {
+  const labels = settingLabels(settings);
+  const own = settings.filter((each) => each.of === "analysis");
+  const training = settings.filter((each) => each.of === "training");
+  const names = new Map<string, string>([
+    ...training.map((each): [string, string] => [each.name, labels.get(each.name) ?? each.name]),
+    ...own.map((each): [string, string] => [analysisLevel(each.name), `analysis: ${labels.get(each.name) ?? each.name}`]),
+  ]);
+  const seeds = new Set([...training.filter((each) => each.seed).map((each) => each.name), ...own.filter((each) => each.seed).map((each) => analysisLevel(each.name))]);
+  const runs = analyses.map((each) => ({
+    run: each.key,
+    values: new Map<string, unknown>([
+      ...training.filter((setting) => setting.name in each.run.settings).map((setting): [string, unknown] => [setting.name, each.run.settings[setting.name]]),
+      ...own.filter((setting) => setting.name in each.analysis).map((setting): [string, unknown] => [analysisLevel(setting.name), each.analysis[setting.name]]),
+    ]),
+    checkpoints: each.checkpoints.map((iteration) => ({ iteration, total_iterations: null })),
+  }));
+  const firstLevels = own.filter((each) => !each.seed && each.values.length > 1).map((each) => analysisLevel(each.name));
+  return { name, runs, names, seeds, keptAs, firstLevels };
+}
+
+/** The run analyses shown when the page opens: each analysed with the first value of every setting of the
+ * analysis's own that differs (one analysis), every training run. */
+export function firstShown(analyses: RunAnalysis[], settings: AnalysisSetting[]): Set<string> {
+  const own = settings.filter((each) => each.of === "analysis" && each.values.length > 1);
+  return new Set(analyses.filter((each) => own.every((setting) => !(setting.name in each.analysis)
+    || settingText(each.analysis[setting.name]) === settingText(setting.values[0]))).map((each) => each.key));
+}
+
+/** Whether settings `values` (a line's) are those of a run analysis shown: every value it has is that
+ * analysis's (a seed group has no seed: any of its seeds shown shows it). */
+export function shownBy(analyses: RunAnalysis[], shown: Shown): (values: Record<string, unknown>) => boolean {
+  const ticked = analyses.filter((each) => shown.has(each.key));
+  return (values) => ticked.some((each) => Object.entries(values).every(([name, value]) => !(name in each.settings)
+    || settingText(each.settings[name]) === settingText(value)));
+}
 
 /** Each setting's short label: the last part of its name (`optimizer:optimizer.kwargs.lr` → `lr`), more of
  * it where two would read the same; a seed is "seed". */
@@ -47,12 +126,6 @@ export function runName(values: Record<string, unknown>, varied: AnalysisSetting
   return said.length ? said.join(" · ") : "the run";
 }
 
-/** Whether settings `values` are kept by `where`. A setting the values do not have (a seed group's seed)
- * is not a reason to hide them. */
-export function kept(values: Record<string, unknown>, where: Where): boolean {
-  return Object.entries(where).every(([name, allowed]) => !(name in values) || allowed.includes(settingText(values[name])));
-}
-
 /** `a` before `b` by their values of `settings`, in turn: numbers by size, anything else by its text. */
 export function bySettings(settings: string[]): (a: Record<string, unknown>, b: Record<string, unknown>) => number {
   return (a, b) => {
@@ -65,9 +138,9 @@ export function bySettings(settings: string[]): (a: Record<string, unknown>, b: 
   };
 }
 
-/** A run of the table: who it is, what it is called, and its cell at each column (null: not analysed there). */
+/** A row of the table: whose analyses, what it is called, and its cell at each column (null: not analysed there). */
 export interface TableRow {
-  run: AnalysedRun;
+  analysis: RunAnalysis;
   name: string;
   cells: (AnalysisCell | null)[];
 }
@@ -81,12 +154,10 @@ export interface ResultsTable {
 }
 
 export interface Arranged {
-  /** The runs, as `analysis_quantities` gives them. */
-  runs: AnalysedRun[];
+  /** Every run analysis (`runAnalyses`), and those shown. */
+  analyses: RunAnalysis[];
+  shown: Shown;
   settings: AnalysisSetting[];
-  /** The values kept of the training's settings and of the analysis's own; each of the analysis's own
-   * that differs is kept at one value (a run has one cell per checkpoint). */
-  where: Where;
   /** Ordered by these settings, or by a column's values (`column`: its index; highest first unless `ascending`). */
   order: { settings: string[] } | { column: number; ascending: boolean };
   /** Which way the best lies (null: none marked). */
@@ -95,29 +166,36 @@ export interface Arranged {
   entry?: string | null;
 }
 
-const runKey = (launch: string, experiment: string) => `${launch}\u0000${experiment}`;
+/** The settings rows or lines are named by: the training's that differ, and the analysis's own that differ
+ * among those shown (`values`: each one's settings), the analysis's first. */
+function namedBy(settings: AnalysisSetting[], values: Record<string, unknown>[]): AnalysisSetting[] {
+  const own = settings.filter((each) => each.of === "analysis"
+    && new Set(values.filter((value) => each.name in value).map((value) => settingText(value[each.name]))).size > 1);
+  return [...own, ...runSettings(settings)];
+}
 
-/** `values` as a table: a row per run kept by `where` (runs never analysed here left out), a column per
+/** `values` as a table: a row per run analysis shown (those with no cell here left out), a column per
  * checkpoint any of them was analysed at, ordered as asked; ★ the best value shown in each column. */
 export function resultsTable(values: AnalysisValues, arranged: Arranged): ResultsTable {
-  const { runs, settings, where, order, better } = arranged;
-  const cells = values.cells.filter((cell) => kept(cell.settings, where) && (arranged.entry === undefined || cell.entry === arranged.entry));
-  const byRun = new Map<string, Map<number, AnalysisCell>>();
-  for (const cell of cells) {
-    const key = runKey(cell.launch, cell.experiment);
-    byRun.set(key, (byRun.get(key) ?? new Map()).set(cell.checkpoint, cell));
+  const { analyses, shown, settings, order, better } = arranged;
+  const byAnalysis = new Map<string, Map<number, AnalysisCell>>();
+  for (const cell of values.cells) {
+    if (arranged.entry !== undefined && cell.entry !== arranged.entry) continue;
+    const key = analysisKey(cell.launch, cell.experiment, cell.settings);
+    byAnalysis.set(key, (byAnalysis.get(key) ?? new Map()).set(cell.checkpoint, cell));
   }
-  const varied = runSettings(settings);
+  const cellsOf = (each: RunAnalysis) => byAnalysis.get(analysisKey(each.run.launch, each.run.experiment, each.analysis));
+  const shownAnalyses = analyses.filter((each) => shown.has(each.key) && cellsOf(each) !== undefined);
+  const named = namedBy(settings, shownAnalyses.map((each) => each.settings));
   const labels = settingLabels(settings);
-  const shownRuns = runs.filter((run) => byRun.has(runKey(run.launch, run.experiment)) && kept(run.settings, where));
-  const columns = [...new Set(shownRuns.flatMap((run) => [...byRun.get(runKey(run.launch, run.experiment))!.keys()]))].sort((a, b) => a - b);
-  const rows: TableRow[] = shownRuns.map((run) => {
-    const of = byRun.get(runKey(run.launch, run.experiment))!;
-    return { run, name: runName(run.settings, varied, labels), cells: columns.map((checkpoint) => of.get(checkpoint) ?? null) };
+  const columns = [...new Set(shownAnalyses.flatMap((each) => [...cellsOf(each)!.keys()]))].sort((a, b) => a - b);
+  const rows: TableRow[] = shownAnalyses.map((each) => {
+    const of = cellsOf(each)!;
+    return { analysis: each, name: runName(each.settings, named, labels), cells: columns.map((checkpoint) => of.get(checkpoint) ?? null) };
   });
   if ("settings" in order) {
     const compare = bySettings(order.settings);
-    rows.sort((a, b) => compare(a.run.settings, b.run.settings));
+    rows.sort((a, b) => compare(a.analysis.settings, b.analysis.settings));
   } else {
     const at = (row: TableRow) => row.cells[order.column]?.value ?? null;
     rows.sort((a, b) => {
@@ -128,11 +206,11 @@ export function resultsTable(values: AnalysisValues, arranged: Arranged): Result
   }
   const best = columns.map((_, column) => {
     if (better === null) return new Set<number>();
-    const shown = rows.map((row) => row.cells[column]?.value ?? null);
-    const finite = shown.filter((value): value is number => value !== null && Number.isFinite(value));
+    const values = rows.map((row) => row.cells[column]?.value ?? null);
+    const finite = values.filter((value): value is number => value !== null && Number.isFinite(value));
     if (finite.length === 0) return new Set<number>();
     const top = better === "higher" ? Math.max(...finite) : Math.min(...finite);
-    return new Set(shown.flatMap((value, row) => (value === top ? [row] : [])));
+    return new Set(values.flatMap((value, row) => (value === top ? [row] : [])));
   });
   return { columns, rows, best };
 }
@@ -142,7 +220,7 @@ export function tableLines(table: ResultsTable, values: AnalysisValues): Across 
   return {
     quantity: values.quantity, field: values.field, x: "training iteration", notes: [],
     lines: table.rows.map((row) => ({
-      name: row.name, settings: row.run.settings,
+      name: row.name, settings: row.analysis.settings,
       points: row.cells.flatMap((cell, column) => (cell === null || cell.value === null ? [] : [{
         x: table.columns[column]!, sessions: 1, mean: cell.value, deviation: null, low: cell.low ?? cell.value, high: cell.high ?? cell.value,
       }])),
@@ -150,18 +228,18 @@ export function tableLines(table: ResultsTable, values: AnalysisValues): Across 
   };
 }
 
-/** Lines (a run or a seed group each) kept by `where`, ordered by `order` settings and named as the page
- * names runs. */
+/** Lines (a run analysis or a seed group each) of the analyses shown, ordered by `order` settings and
+ * named as the page names runs. */
 export function arrangedRuns<Line extends { name: string; settings: Record<string, unknown> }>(
-  lines: Line[], settings: AnalysisSetting[], where: Where, order: string[]): Line[] {
-  const varied = runSettings(settings);
+  lines: Line[], settings: AnalysisSetting[], isShown: (values: Record<string, unknown>) => boolean, order: string[]): Line[] {
+  const kept = lines.filter((line) => isShown(line.settings));
+  const named = namedBy(settings, kept.map((line) => line.settings));
   const labels = settingLabels(settings);
   const compare = bySettings(order);
-  return lines.filter((line) => kept(line.settings, where)).sort((a, b) => compare(a.settings, b.settings))
-    .map((line) => ({ ...line, name: runName(line.settings, varied, labels) }));
+  return kept.sort((a, b) => compare(a.settings, b.settings)).map((line) => ({ ...line, name: runName(line.settings, named, labels) }));
 }
 
 /** `across` with its lines arranged (`arrangedRuns`). */
-export function arrangedLines(across: Across, settings: AnalysisSetting[], where: Where, order: string[]): Across {
-  return { ...across, lines: arrangedRuns(across.lines, settings, where, order) };
+export function arrangedLines(across: Across, settings: AnalysisSetting[], isShown: (values: Record<string, unknown>) => boolean, order: string[]): Across {
+  return { ...across, lines: arrangedRuns(across.lines, settings, isShown, order) };
 }

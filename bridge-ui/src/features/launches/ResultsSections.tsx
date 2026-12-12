@@ -9,7 +9,7 @@ import { ActionIcon, Box, Group, Select, SegmentedControl, SimpleGrid, Stack, Ta
 import { IconArrowsLeftRight } from "@tabler/icons-react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 
-import { type AnalysedRun, type AnalysisQuantity, type AnalysisSetting, type AnalysisValues, useAnalysis } from "../../api/analysis";
+import { type AnalysisQuantity, type AnalysisSetting, type AnalysisValues, useAnalysis } from "../../api/analysis";
 import type { ApiError } from "../../api/client";
 import type { Across, ValueOverTraining } from "../../api/presentation";
 import { AcrossFigure, OverTrainingFigure, SharedRange } from "../../ui/figures";
@@ -18,7 +18,7 @@ import { AnchorLink } from "../../ui/links";
 import { inView, type Sizes, useScrolled } from "../../ui/windowed";
 import { markOf, toggledMark, type ExperimentRef } from "../sessionData/compare";
 import { MarkedBar } from "./Checkpoints";
-import { arrangedLines, arrangedRuns, type ResultsTable, resultsTable, tableLines, type Where } from "./resultsTable";
+import { arrangedLines, arrangedRuns, type ResultsTable, resultsTable, type RunAnalysis, type Shown, tableLines } from "./resultsTable";
 
 /** Up to this many runs, each is drawn on its own (a small grid each); past it, one at a time. */
 export const EACH_RUN_UP_TO = 12;
@@ -29,10 +29,12 @@ export interface Asking {
   base: { mission: string[]; seed_groups: boolean; analysis?: string };
   quantity: AnalysisQuantity;
   field: string;
-  runs: AnalysedRun[];
+  /** Every training run analysed with each combination of the analysis's own settings, those shown (ticked on
+   * the tree), and whether a line's settings are of one shown. */
+  analyses: RunAnalysis[];
+  shown: Shown;
+  isShown: (values: Record<string, unknown>) => boolean;
   settings: AnalysisSetting[];
-  /** The runs shown, and the analysis's own settings picked. */
-  where: Where;
   /** The settings rows and lines are ordered by. */
   order: string[];
   colourBy: string | null;
@@ -71,8 +73,8 @@ function Region({ title, controls, children }: { title: string; controls?: React
 
 /** The lines of `across` as the page shows them: the runs kept, named and ordered as everywhere on it. */
 function useArranged(across: Across | undefined, asking: Asking): Across | undefined {
-  const { settings, where, order } = asking;
-  return useMemo(() => across && { ...arrangedLines(across, settings, where, order), x: "training iteration" }, [across, settings, where, order]);
+  const { settings, isShown, order } = asking;
+  return useMemo(() => across && { ...arrangedLines(across, settings, isShown, order), x: "training iteration" }, [across, settings, isShown, order]);
 }
 
 /** A single value: through training, and the numbers. */
@@ -116,10 +118,10 @@ function Numbers({ values, asking, better, entry }: { values: AnalysisValues; as
   const [byColumn, setByColumn] = useState<{ checkpoint: number; ascending: boolean } | null>(null);
   const [marked, setMarked] = useState<ExperimentRef[]>([]);
   const table = useMemo(() => {
-    const first = resultsTable(values, { runs: asking.runs, settings: asking.settings, where: asking.where, order: { settings: asking.order }, better, entry });
+    const first = resultsTable(values, { analyses: asking.analyses, shown: asking.shown, settings: asking.settings, order: { settings: asking.order }, better, entry });
     const column = byColumn === null ? -1 : first.columns.indexOf(byColumn.checkpoint);
     return column < 0 ? first : resultsTable(values, {
-      runs: asking.runs, settings: asking.settings, where: asking.where, order: { column, ascending: byColumn!.ascending }, better, entry,
+      analyses: asking.analyses, shown: asking.shown, settings: asking.settings, order: { column, ascending: byColumn!.ascending }, better, entry,
     });
   }, [values, asking, better, entry, byColumn]);
   if (table.rows.length === 0) return <Text size="sm" c="dimmed">no run shown was analysed</Text>;
@@ -196,9 +198,9 @@ function NumbersTable({ table, quantity, byColumn, onSort, cellOf }: {
           {table.rows.slice(firstRow, lastRow).map((row, offset) => {
             const index = firstRow + offset;
             return (
-              <Table.Tr key={`${row.run.launch} ${row.run.experiment}`} style={{ height: NUMBERS.row }}>
+              <Table.Tr key={row.analysis.key} style={{ height: NUMBERS.row }}>
                 <Table.Td ff="monospace" style={{ ...STICKY, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}
-                  title={`${row.name}\n${row.run.launch} · ${row.run.experiment}`}>{row.name}</Table.Td>
+                  title={`${row.name}\n${row.analysis.run.launch} · ${row.analysis.run.experiment}`}>{row.name}</Table.Td>
                 {gap("before", before)}
                 {row.cells.slice(firstColumn, lastColumn).map((cell, offsetColumn) => (
                   <Table.Td key={offsetColumn} ta="right" style={{ whiteSpace: "nowrap" }}>
@@ -247,10 +249,10 @@ export function AxisSections({ asking }: { asking: Asking }) {
   const { base, quantity, field, running } = asking;
   const asked = { ...base, quantity: quantity.name, field };
   const grids = useAnalysis("/api/v1/presentation/analysis/over-training", { params: { query: asked } }, { running });
-  const { settings, where, order } = asking;
+  const { settings, isShown, order } = asking;
   const arranged = useMemo((): ValueOverTraining | undefined => grids.data && {
-    ...grids.data, lines: arrangedRuns(grids.data.lines, settings, where, order),
-  }, [grids.data, settings, where, order]);
+    ...grids.data, lines: arrangedRuns(grids.data.lines, settings, isShown, order),
+  }, [grids.data, settings, isShown, order]);
   const per = quantity.axis ?? "entry";
   return (
     <Stack gap="lg">
@@ -305,7 +307,7 @@ function OneEntry({ asking, per }: { asking: Asking; per: string }) {
   const values = useAnalysis("/api/v1/presentation/analysis/values",
     { params: { query: { ...base, quantity: quantity.name, field, entry: entry ?? undefined } } }, { running, enabled: entry !== null });
   const table = useMemo(() => values.data && entry !== null
-    ? resultsTable(values.data, { runs: asking.runs, settings: asking.settings, where: asking.where, order: { settings: asking.order }, better: null, entry })
+    ? resultsTable(values.data, { analyses: asking.analyses, shown: asking.shown, settings: asking.settings, order: { settings: asking.order }, better: null, entry })
     : null, [values.data, asking, entry]);
   return (
     <Region title={`One ${per} as lines and numbers`} controls={(

@@ -350,8 +350,8 @@ const MEASURED: Model<"AnalysisQuantitiesView"> = {
     { name: "n", kind: "scalar", axis: null, entries: [], role: "sample", fields: ["mean", "min", "max"], weight: null, weighs: ["acc"], analyses: 3 },
     { name: "norm", kind: "family", axis: "layer", entries: ["fc1", "fc2"], role: "sample", fields: ["mean", "min", "max"], weight: null, weighs: [], analyses: 3 },
   ],
-  runs: [{ launch: SOURCE, experiment: "lr1/s1", settings: { lr: 1, seed: 1 }, checkpoints: [2, 4] },
-    { launch: SOURCE, experiment: "lr2/s1", settings: { lr: 2, seed: 1 }, checkpoints: [4] }],
+  runs: [{ launch: SOURCE, experiment: "lr1/s1", settings: { lr: 1, seed: 1 }, checkpoints: [2, 4], analysed_with: [{ settings: {}, checkpoints: [2, 4] }] },
+    { launch: SOURCE, experiment: "lr2/s1", settings: { lr: 2, seed: 1 }, checkpoints: [4], analysed_with: [{ settings: {}, checkpoints: [4] }] }],
   settings: [{ name: "lr", of: "training", values: [1, 2], seed: false }],
 };
 
@@ -426,15 +426,16 @@ test("an analysis's results: a quantity through training and its numbers, a row 
   expect(rowsOf(table).map((row) => row[0])).toEqual(["lr=2", "lr=1"]);
 });
 
-test("runs are shown by the settings they differ in", async () => {
+test("runs are shown as they are ticked on the tree of runs", async () => {
   resultsPage(answerResults([]));
   const table = await numbers();
-  const shownWhere = screen.getByRole("group", { name: "Show runs where" });
-  expect(within(shownWhere).getByText("2 of 2 runs shown")).toBeTruthy();
-  fireEvent.click(within(shownWhere).getByRole("combobox", { name: "lr" }));
-  fireEvent.click(await screen.findByRole("option", { name: "2", hidden: true }));
+  const count = () => screen.getByLabelText("How many shown").textContent;
+  expect(count()).toBe("2 of 2 runs shown");
+  const lr1 = screen.getByRole("treeitem", { name: /^lr 1 / });
+  expect(lr1.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(lr1.querySelector(".tick-box")!);
   expect(rowsOf(table)).toEqual([["lr=2", "0.64(2)"]]);
-  expect(within(shownWhere).getByText("1 of 2 runs shown")).toBeTruthy();
+  expect(count()).toBe("1 of 2 runs shown");
 });
 
 test("a quantity with an axis: each run's entries through training, every run at one point, and one entry as numbers", async () => {
@@ -674,7 +675,7 @@ test("the checkpoints a rule matches are analysed with the rule kept", async () 
 });
 
 test("the numbers of 230 runs at 40 checkpoints draw those in view", async () => {
-  const runs = Array.from({ length: 230 }, (_, index) => ({ launch: SOURCE, experiment: `cpu/${String(index).padStart(3, "0")}`, settings: { lr: index }, checkpoints: [] }));
+  const runs = Array.from({ length: 230 }, (_, index) => ({ launch: SOURCE, experiment: `cpu/${String(index).padStart(3, "0")}`, settings: { lr: index }, checkpoints: [], analysed_with: [] }));
   const many: Model<"AnalysisQuantitiesView"> = { ...MEASURED, runs, settings: [{ name: "lr", of: "training", values: runs.map((_, index) => index), seed: false }] };
   const cells = runs.flatMap((run, index) => Array.from({ length: 40 }, (_, k) => resultCell(run.experiment, (k + 1) * 100, index + k / 100)));
   resultsPage((url) => {
