@@ -26,7 +26,7 @@ import { type ReadOut, readOutAt, readOutOfPart } from "./readout";
 import { rangeText, type ShownRange, stepped, widthsWithin, widthText } from "./range";
 import type { Drawing, Renderer, Shown2D, View, View2D, View3D } from "./renderers/renderer";
 import { useRenderer2D, useRenderer3D } from "./renderers/registry";
-import { type LegendEntry, type Scene, withoutHidden, xExtent } from "./scene";
+import { hasValues, type LegendEntry, type Scene, withoutHidden, xExtent } from "./scene";
 import { type RangeCommand, useSharedRange } from "./sharedRange";
 import { type FigureTheme, figureTheme } from "./theme";
 
@@ -277,7 +277,8 @@ function useFlat({ label, scene, height, logScale = false, ranged, onShown }: Fl
         <Zooming view={view} select={{ active: selecting, set: setSelecting }} onMoved={range.moved} />
       </>
     ),
-    body: renderer === null ? <div style={{ height }} /> : !drawable ? <Text size="sm" c="dimmed">this browser cannot draw figures</Text> : (
+    body: renderer === null ? <div style={{ height }} /> : !drawable ? <Text size="sm" c="dimmed">this browser cannot draw figures</Text>
+      : !hasValues(whole) ? <Text size="sm" c="dimmed" role="status">no value to draw: none of what is shown has one</Text> : (
       <>
         <Legend label={label} entries={whole.legend} hidden={hidden} onToggle={toggle} />
         <Drawn renderer={renderer} label={label} scene={drawn} height={height} view={view} onView={range.viewed} theme={theme} />

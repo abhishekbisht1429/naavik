@@ -212,6 +212,14 @@ test("a figure says so where the browser cannot draw, and offers no controls", a
   expect(await within(screen.getByRole("figure", { name: "acc across lr" })).findByText("this browser cannot draw figures")).toBeTruthy();
 });
 
+test("a figure with nothing of value to draw says so, not empty axes", async () => {
+  const none = { ...ACROSS, lines: ACROSS.lines.map((line) => ({ ...line, points: [] })) };          // runs shown, none with a value
+  shown(<><AcrossFigure across={none} label="no values" /><AcrossFigure across={ACROSS} label="values" /></>);
+  expect((await within(screen.getByRole("figure", { name: "no values" })).findByRole("status")).textContent)
+    .toBe("no value to draw: none of what is shown has one");
+  expect(within(screen.getByRole("figure", { name: "values" })).queryByRole("status")).toBeNull();
+});
+
 const VALUE: RecordedValue = {
   quantity: "weights", kind: "tensor", iteration: 3, iterations: [3], shape: [2, 2], dtype: "float32", columns: null,
   view: "heatmap", views: ["line", "heatmap", "histogram", "table"], at: [], lines: [],
