@@ -20,7 +20,7 @@ import { inView, type Sizes, useScrolled } from "../../ui/windowed";
 import { markOf, toggledMark, type ExperimentRef } from "../sessionData/compare";
 import { MarkedBar } from "./Checkpoints";
 import type { AxisKind } from "./experimentTree";
-import { arrangedLines, arrangedRuns, layableSettings, placeText, type ResultsTable, resultsTable, type TableRow, type RunAnalysis, type Shown, stripOf, tableLines } from "./resultsTable";
+import { analysisOfLine, arrangedLines, arrangedRuns, layableSettings, placeText, type ResultsTable, resultsTable, type TableRow, type RunAnalysis, type Shown, stripOf, tableLines } from "./resultsTable";
 
 /** Up to this many runs, each is drawn on its own (a small grid each); past it, one at a time. */
 export const EACH_RUN_UP_TO = 12;
@@ -90,12 +90,18 @@ export type ThroughView = "lines" | "grid" | "numbers";
 export function ThroughTraining({ asking, view, enabled }: { asking: Asking; view: ThroughView; enabled: boolean }) {
   const { base, quantity, field, entry, running } = asking;
   const [better, setBetter] = useState<Better>(null);
+  // A point clicked on the lines: its run analysis and place, its numbers in the side panel.
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const openPoint = (line: { settings: Record<string, unknown> }, at: number) => {
+    const analysis = analysisOfLine(asking.analyses, asking.shown, line.settings);
+    if (analysis) setOpened({ key: analysis.key, at });
+  };
   const asked = { ...base, quantity: quantity.name, field };
   // A single value is asked through training as such; one entry (and any numbers) as its values.
   const byValues = entry !== null || view === "numbers";
   const through = useAnalysis("/api/v1/presentation/analysis/across-checkpoints", { params: { query: asked } }, { running, checkpoints: asking.checkpoints, enabled: enabled && !byValues });
   const values = useAnalysis("/api/v1/presentation/analysis/values", { params: { query: { ...asked, entry: entry ?? undefined } } },
-    { running, checkpoints: asking.checkpoints, enabled: enabled && byValues });
+    { running, checkpoints: asking.checkpoints, enabled: enabled && (byValues || opened !== null) });
   const lines = useArranged(through.data, asking);
   const label = `${quantity.name}${entry !== null ? ` of ${entry}` : ""} through training`;
   const valueName = `${quantity.name}${entry !== null ? ` of ${entry}` : ""} (${fieldText(field, quantity)})`;
@@ -110,28 +116,47 @@ export function ThroughTraining({ asking, view, enabled }: { asking: Asking; vie
     );
   }
   const drawnAs = view;
+  const details = values.data && <PointDetails values={values.data} asking={asking} entry={entry ?? undefined} opened={opened} onOpened={setOpened} />;
   if (entry !== null) {
     return (
       <Answered query={values} what={`its values of ${entry}`}>
-        {(data) => <EntryLines values={data} asking={asking} label={label} drawnAs={drawnAs} valueName={valueName} />}
+        {(data) => <>
+          <EntryLines values={data} asking={asking} label={label} drawnAs={drawnAs} valueName={valueName} onPoint={openPoint} />
+          {details}
+        </>}
       </Answered>
     );
   }
   return (
     <Answered query={{ ...through, data: lines }} what="its values through training">
-      {(shown) => <AcrossFigure across={shown} label={label} colourBy={asking.colourBy} drawnAs={drawnAs} valueName={valueName} />}
+      {(shown) => <>
+        <AcrossFigure across={shown} label={label} colourBy={asking.colourBy} drawnAs={drawnAs} valueName={valueName} onPoint={openPoint} />
+        {details}
+      </>}
     </Answered>
   );
 }
 
-function EntryLines({ values, asking, label, drawnAs, valueName }: {
+/** The side panel of the number `opened` (a point clicked on a line): its run analysis's numbers. */
+function PointDetails({ values, asking, entry, opened, onOpened }: {
+  values: AnalysisValues; asking: Asking; entry?: string; opened: Opened | null; onOpened: (next: Opened | null) => void;
+}) {
+  const [marked, setMarked] = useState<ExperimentRef[]>([]);
+  const table = useMemo(() => resultsTable(values, {
+    analyses: asking.analyses, shown: asking.shown, settings: asking.settings, order: { settings: asking.order }, better: null, entry,
+  }), [values, asking, entry]);
+  return <CellPanel table={table} opened={opened} quantity={values.quantity} field={values.field} marked={marked} onMarked={setMarked} onOpened={onOpened} />;
+}
+
+function EntryLines({ values, asking, label, drawnAs, valueName, onPoint }: {
   values: AnalysisValues; asking: Asking; label: string; drawnAs: "lines" | "grid"; valueName: string;
+  onPoint: (line: { settings: Record<string, unknown> }, at: number) => void;
 }) {
   const across = useMemo(() => {
     const table = resultsTable(values, { analyses: asking.analyses, shown: asking.shown, settings: asking.settings, order: { settings: asking.order }, better: null, entry: asking.entry });
     return tableLines(table, values);
   }, [values, asking]);
-  return <AcrossFigure across={across} label={label} colourBy={asking.colourBy} drawnAs={drawnAs} valueName={valueName} />;
+  return <AcrossFigure across={across} label={label} colourBy={asking.colourBy} drawnAs={drawnAs} valueName={valueName} onPoint={onPoint} />;
 }
 
 function BetterIs({ better, onBetter }: { better: Better; onBetter: (next: Better) => void }) {

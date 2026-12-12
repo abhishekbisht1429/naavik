@@ -109,3 +109,45 @@ export function readOutAt(scene: Scene, x: number, y: number): ReadOut | null {
   }
   return null;
 }
+
+/** How near (a share of each axis's span) the pointer must be to a line's point to read it alone. */
+const NEAR_A_POINT = 0.05;
+
+/** The point of a line read out nearest `x`, `y`, measured in shares of each axis's span: its line (part)
+ * and its index; null: none near. */
+export function pointNear(scene: Scene, x: number, y: number): { part: string; index: number } | null {
+  const lines = scene.parts.filter((part): part is SceneLine => part.kind === "line" && part.readOut);
+  const all = lines.flatMap((part) => part.points.filter((point) => point[1] !== null));
+  if (all.length === 0) return null;
+  const span = (coordinate: 0 | 1) => {
+    const values = all.map((point) => point[coordinate] as number);
+    return Math.max(...values) - Math.min(...values) || 1;
+  };
+  const [across, up] = [span(0), span(1)];
+  let found: { part: string; index: number } | null = null;
+  let nearest = NEAR_A_POINT;
+  for (const part of lines) {
+    for (const [index, [at, value]] of part.points.entries()) {
+      if (value === null) continue;
+      const distance = Math.hypot((at - x) / across, (value - y) / up);
+      if (distance <= nearest) [found, nearest] = [{ part: part.id, index }, distance];
+    }
+  }
+  return found;
+}
+
+/** The read-out of one point of a line: the line, where along x, its value, and what the line says of it. */
+export function linePointReadOut(scene: Scene, id: string, index: number): ReadOut | null {
+  const part = scene.parts.find((each): each is SceneLine => each.id === id && each.kind === "line");
+  const point = part?.points[index];
+  if (!part || !point || point[1] === null) return null;
+  const about = part.about?.[index] ?? null;
+  return {
+    heading: part.name,
+    rows: [
+      { colour: null, value: valueText(point[0]), name: scene.axes.x.name },
+      { colour: part.colour, value: valueText(point[1]), name: scene.axes.y.name },
+      ...(about ? [{ colour: null, value: about, name: "" }] : []),
+    ],
+  };
+}

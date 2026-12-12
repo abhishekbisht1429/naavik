@@ -52,10 +52,12 @@ export function opensAsGrid(lines: number): boolean {
 
 /** `drawnAs`: lines or a grid as its page chooses (its own switch then not shown); left out, the figure
  * offers the switch from a few lines over a few points, and opens by how many lines there are. */
-export function AcrossFigure({ across, label, colourBy = null, diverging = false, drawnAs: asked, valueName = "" }: {
+export function AcrossFigure({ across, label, colourBy = null, diverging = false, drawnAs: asked, valueName = "", onPoint }: {
   across: Across; label: string; colourBy?: string | null; diverging?: boolean; drawnAs?: "lines" | "grid";
   /** What the value axis is named (none by default). */
   valueName?: string;
+  /** Called with a point of a line the reader clicks: the line, and where along x it is. */
+  onPoint?: (line: Across["lines"][number], x: number) => void;
 }) {
   const theme = useFigureTheme();
   const [picked, setPicked] = useState<"lines" | "grid" | null>(null);
@@ -72,7 +74,12 @@ export function AcrossFigure({ across, label, colourBy = null, diverging = false
   return drawnAs === "grid"
     ? <GridFigure key="grid" label={label} scene={grid} firstControls={choice}
         notes={[...across.notes, ...(banded ? ["a cell of seeds averaged is their mean (the lines show their spread)"] : [])]} />
-    : <SceneFigure key="lines" label={label} scene={lines} notes={across.notes} logScale firstControls={choice} />;
+    : <SceneFigure key="lines" label={label} scene={lines} notes={across.notes} logScale firstControls={choice}
+        onPoint={onPoint && ((part, index) => {
+          const line = across.lines.find((each) => `line:${each.name}` === part);
+          const point = line?.points[index];
+          if (line && point) onPoint(line, point.x);
+        })} />;
 }
 
 /** A quantity with an axis (`ValueOverTraining`) as a grid on the presentation's one colour range, so

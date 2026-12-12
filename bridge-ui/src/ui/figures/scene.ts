@@ -41,6 +41,8 @@ export interface SceneLine extends Part {
   joined: boolean;
   /** Read out under the pointer (a band's edge is not). */
   readOut: boolean;
+  /** What the read-out of a point alone adds of it, per point (none, or null: nothing). */
+  about?: (string | null)[];
 }
 
 /** The area between `lower` and `upper`, at the same x. */

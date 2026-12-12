@@ -56,8 +56,18 @@ export function runAnalyses(runs: AnalysedRun[], settings: AnalysisSetting[]): R
  * analysis's (a seed group has no seed: any of its seeds shown shows it). */
 export function shownBy(analyses: RunAnalysis[], shown: Shown): (values: Record<string, unknown>) => boolean {
   const ticked = analyses.filter((each) => shown.has(each.key));
-  return (values) => ticked.some((each) => Object.entries(values).every(([name, value]) => !(name in each.settings)
-    || settingText(each.settings[name]) === settingText(value)));
+  return (values) => ticked.some((each) => isOf(each, values));
+}
+
+/** The first run analysis shown whose settings are a line's `values` (as `shownBy` matches them: a seed
+ * group's, its first seed shown); null: none. */
+export function analysisOfLine(analyses: RunAnalysis[], shown: Shown, values: Record<string, unknown>): RunAnalysis | null {
+  return analyses.find((each) => shown.has(each.key) && isOf(each, values)) ?? null;
+}
+
+/** Whether a line's settings `values` are those of `analysis`: every value it has that the analysis has. */
+function isOf(analysis: RunAnalysis, values: Record<string, unknown>): boolean {
+  return Object.entries(values).every(([name, value]) => !(name in analysis.settings) || settingText(analysis.settings[name]) === settingText(value));
 }
 
 /** Each setting's short label: the last part of its name (`optimizer:optimizer.kwargs.lr` → `lr`), more of

@@ -60,6 +60,23 @@ test("a sweep's analyses: the runs analysed, a chart through training, a number'
   await expect.poll(async () => Number(await drawing.getAttribute("data-figure-drawing"))).toBeGreaterThan(tall + 80);
   await handle.dblclick();
   await expect.poll(async () => Math.round((await chart.boundingBox())!.width)).toBe(Math.round(wide));
+  // A point read alone, nearest the pointer, and clicked: its numbers in the side panel.
+  await chart.getByRole("button", { name: /^Read the nearest point alone/ }).click();
+  const drawn = (await chart.locator("canvas").first().boundingBox())!;
+  const readOut = chart.getByRole("status", { name: /: read-out$/ });
+  let over: [number, number] | null = null;
+  for (let across = 0.02; across <= 0.98 && !over; across += 0.02) {
+    for (let down = 0.04; down <= 0.96 && !over; down += 0.04) {
+      await page.mouse.move(drawn.x + drawn.width * across, drawn.y + drawn.height * down);
+      if (await readOut.isVisible()) over = [drawn.x + drawn.width * across, drawn.y + drawn.height * down];
+    }
+  }
+  expect(over).not.toBeNull();
+  await page.mouse.click(over![0], over![1]);
+  const pointPanel = page.getByRole("dialog").filter({ has: page.getByRole("table", { name: "Its numbers" }) });
+  await expect(pointPanel.getByRole("table", { name: "Its numbers" })).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("Escape");
+  await expect(pointPanel).toBeHidden();
   await chart.getByText("Numbers", { exact: true }).click();
   const table = chart.getByRole("table", { name: "acc: the numbers" });
   await expect(table).toBeVisible();

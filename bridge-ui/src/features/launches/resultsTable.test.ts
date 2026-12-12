@@ -4,7 +4,7 @@ import type { AnalysedRun, AnalysisCell, AnalysisSetting, AnalysisValues } from 
 import type { Across } from "../../api/presentation";
 import { checkpointAxis } from "./experimentTree";
 import { analysesTree } from "./analysedTree";
-import { type Arranged, arrangedLines, layableSettings, placeText, resultsTable, runAnalyses, runName, settingLabels, shownBy, stripOf, tableLines } from "./resultsTable";
+import { analysisOfLine, type Arranged, arrangedLines, layableSettings, placeText, resultsTable, runAnalyses, runName, settingLabels, shownBy, stripOf, tableLines } from "./resultsTable";
 
 const LR = "optimizer:optimizer.kwargs.lr";
 const SEED = "session_config.rng_seed";
@@ -136,4 +136,12 @@ test("a strip: a row per run shown, named and ordered as the table's, a dot per 
   const strip = stripOf(VALUES, arranged);
   expect(strip.rows).toEqual(resultsTable(VALUES, arranged).rows.map((row) => row.name));
   expect(strip.dots).toEqual([{ row: 0, value: 0.7 }, { row: 1, value: 0.6 }, { row: 2, value: 0.4 }, { row: 2, value: 0.9 }, { row: 3, value: 0.6 }, { row: 3, value: 0.8 }]);
+});
+
+test("a line's run analysis: the first shown whose settings it has; a seed group's, its first seed shown", () => {
+  const of = (values: Record<string, unknown>, shown = DEPTH_1) => analysisOfLine(ANALYSES, shown, values)?.run.experiment ?? null;
+  expect(of({ [LR]: 0.5, [SEED]: 2, "probe.depth": 1 })).toBe("cpu/sweep/003");
+  expect(of({ [LR]: 0.1, "probe.depth": 1 })).toBe("cpu/sweep/001");                           // seeds averaged: the first shown
+  expect(of({ [LR]: 0.1, "probe.depth": 2 })).toBe(null);                                      // depth 2 not shown
+  expect(of({ [LR]: 0.1, "probe.depth": 2 }, only((each) => each.analysis["probe.depth"] === 2))).toBe("cpu/sweep/002");
 });

@@ -122,7 +122,11 @@ export function acrossScene(across: Across, look: Look, colourBy: string | null 
         x: spread.map((point) => point.x), lower: spread.map((point) => point.mean - (point.deviation as number)),
         upper: spread.map((point) => point.mean + (point.deviation as number)) });
     }
-    parts.push(line(`line:${each.name}`, each.name, colour, each.points.map((point) => [point.x, point.mean]), { marked: true, legend: key, width }));
+    parts.push(line(`line:${each.name}`, each.name, colour, each.points.map((point) => [point.x, point.mean]), {
+      marked: true, legend: key, width,
+      about: each.points.map((point) => (point.sessions > 1
+        ? `the mean of ${point.sessions} runs${point.deviation != null ? `, ± ${valueText(point.deviation)}` : ""}` : null)),
+    }));
     if (!by) legend.push({ key, name: each.name, colour });
   });
   return {

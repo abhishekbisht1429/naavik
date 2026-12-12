@@ -609,3 +609,24 @@ test("figures inside a FigureHeight are drawn that tall; outside, each as tall a
   expect([drawnHeightIn(own!), drawnHeightIn(set!)]).toEqual([120 + 22 * 2, 520]);
   expect(drawnHeightIn(document.createElement("div"))).toBeNull();                            // no figure inside
 });
+
+test("a line point read alone, nearest the pointer, with what it averages; clicked, it is told as its line and place", async () => {
+  const clicked: [string, number][] = [];
+  const { drawings } = shown(<AcrossFigure across={ACROSS} label="acc across lr" onPoint={(line, x) => clicked.push([line.name, x])} />);
+  const figure = screen.getByRole("figure", { name: "acc across lr" });
+  const alone = await within(figure).findByRole("button", { name: /^Read the nearest point alone/ });
+  const drawing = drawings[0]!;
+  const readOut = () => within(figure).queryByRole("status", { name: "acc across lr: read-out" })?.textContent ?? null;
+  act(() => drawing.point({ left: 10, top: 20, x: 0.1, y: 0.6 }));
+  expect(readOut()).toContain("momentum=0.9");                                                 // every line where the pointer is
+  fireEvent.click(alone);
+  expect(alone.getAttribute("aria-pressed")).toBe("true");
+  act(() => drawing.point({ left: 10, top: 20, x: 0.1, y: 0.6 }));
+  expect(readOut()).toContain("momentum=0");
+  expect(readOut()).not.toContain("momentum=0.9");                                             // the nearest alone
+  expect(readOut()).toContain("the mean of 2 runs, ± 0.1");
+  fireEvent.click(within(figure).getByRole("status", { name: "acc across lr: read-out" }));     // a click where the pointer is
+  expect(clicked).toEqual([["momentum=0", 0.1]]);
+  act(() => drawing.point({ left: 10, top: 20, x: 0.3, y: 0.1 }));                             // near no point
+  expect(readOut()).toBeNull();
+});
