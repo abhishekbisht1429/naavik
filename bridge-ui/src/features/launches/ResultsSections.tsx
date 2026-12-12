@@ -36,7 +36,7 @@ export interface Asking {
   /** One entry of a quantity with an axis, drawn as a single value (null: the quantity as it is). */
   entry: string | null;
   field: string;
-  /** Every training run analysed with each combination of the analysis's own settings, those shown (ticked on
+  /** Every training run analysed with each combination of the analysis's own settings, those shown (picked on
    * the tree), and whether a line's settings are of one shown. */
   analyses: RunAnalysis[];
   shown: Shown;
@@ -364,7 +364,7 @@ export interface LaidOut {
 }
 
 /** One value (or one entry) at one place along training over two settings: a cell per pair of their values,
- * every run analysed (whatever is ticked); the other settings each held at a value or averaged over. */
+ * every run analysed (whatever is picked); the other settings each held at a value or averaged over. */
 export function OverSettings({ asking, enabled, laidOut, onLaidOut }: {
   asking: Asking; enabled: boolean; laidOut: LaidOut; onLaidOut: (next: LaidOut) => void;
 }) {
@@ -408,7 +408,7 @@ export function OverSettings({ asking, enabled, laidOut, onLaidOut }: {
           );
         })}
       </Group>
-      <Text size="xs" c="dimmed">every run analysed, whatever is ticked; each cell the mean of the analyses there, each counting once</Text>
+      <Text size="xs" c="dimmed">every run analysed, whatever is picked; each cell the mean of the analyses there, each counting once</Text>
       <Answered query={grid} what="its values over the two settings">
         {(shown) => (
           <CellsFigure cells={shown.cells} notes={shown.notes}
@@ -438,7 +438,7 @@ export function singleValues(quantities: AnalysisQuantity[]): string[] {
 }
 
 /** One value against another (and a third): a point per run analysed and place along training, a run's points
- * joined in order; every run analysed, whatever is ticked. */
+ * joined in order; every run analysed, whatever is picked. */
 export function Against({ asking, enabled, axes, onAxes }: {
   asking: Asking; enabled: boolean; axes: AgainstAxes; onAxes: (next: AgainstAxes) => void;
 }) {
@@ -463,7 +463,7 @@ export function Against({ asking, enabled, axes, onAxes }: {
             ...layable.map((each) => ({ value: each.name, label: each.label }))]}
           value={axes.colourBy ?? ""} onChange={(value) => onAxes({ ...axes, colourBy: value ? value : null })} />
       </Group>
-      <Text size="xs" c="dimmed">every run analysed, whatever is ticked; a point per run and place along training, a run's points joined in order</Text>
+      <Text size="xs" c="dimmed">every run analysed, whatever is picked; a point per run and place along training, a run's points joined in order</Text>
       <Answered query={points} what="the values against each other">
         {(shown) => <ScatterFigure scatter={shown.scatter} notes={shown.notes}
           label={`${shown.y} against ${shown.x}${shown.z ? ` and ${shown.z}` : ""}`} />}

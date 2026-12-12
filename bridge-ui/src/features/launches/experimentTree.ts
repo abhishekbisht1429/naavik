@@ -52,6 +52,9 @@ export interface TreeRuns {
   keptAs: string;
   /** Levels split by first unless the levels are put in another order (none: fewest values first). */
   firstLevels?: readonly string[];
+  /** Levels split by last, after the seeds, unless the levels are put in another order (what a run was
+   * analysed with, under the run's own settings). */
+  lastLevels?: ReadonlySet<string>;
 }
 
 export interface TreeNode {
@@ -111,8 +114,9 @@ function ordered(values: unknown[]): unknown[] {
 }
 
 /** The level `runs` are split by next: the first of `order` they differ in; else a job, a recipe, then the
- * setting with the fewest values (seeds last). Null: they differ in nothing more. */
-function nextLevel(runs: readonly TreeRun[], used: Set<string>, order: string[], seeds: ReadonlySet<string>): string | null {
+ * setting with the fewest values (seeds, then `last`, last). Null: they differ in nothing more. */
+function nextLevel(runs: readonly TreeRun[], used: Set<string>, order: string[], seeds: ReadonlySet<string>,
+  last: ReadonlySet<string>): string | null {
   const differing = new Map<string, number>();
   for (const run of runs) {
     for (const level of run.values.keys()) if (!used.has(level)) differing.set(level, 0);
@@ -123,7 +127,7 @@ function nextLevel(runs: readonly TreeRun[], used: Set<string>, order: string[],
   const preferred = order.find((level) => candidates.includes(level));
   if (preferred) return preferred;
   for (const level of [JOB, RECIPE]) if (candidates.includes(level)) return level;
-  const rank = (level: string) => (seeds.has(level) ? 1 : 0);
+  const rank = (level: string) => (last.has(level) ? 2 : seeds.has(level) ? 1 : 0);
   return [...candidates].sort((a, b) => rank(a) - rank(b) || differing.get(a)! - differing.get(b)!)[0]!;
 }
 
@@ -132,7 +136,7 @@ function nextLevel(runs: readonly TreeRun[], used: Set<string>, order: string[],
 export function experimentTree(made: TreeRuns, asked: string[] = []): TreeNode {
   const order = asked.length ? asked : [...(made.firstLevels ?? [])];
   const build = (runs: readonly TreeRun[], used: Set<string>, id: string, level: string | null, label: string, depth: number): TreeNode => {
-    const next = runs.length > 1 ? nextLevel(runs, used, order, made.seeds) : null;
+    const next = runs.length > 1 ? nextLevel(runs, used, order, made.seeds, made.lastLevels ?? new Set()) : null;
     let children: TreeNode[];
     if (runs.length === 1 && depth > 0) {
       return { id, level, label, depth, children: [], runs: [runs[0]!.run], run: runs[0]!.run };

@@ -10,7 +10,7 @@
 import type { AnalysedRun, AnalysisCell, AnalysisSetting, AnalysisValues } from "../../api/analysis";
 import type { Across } from "../../api/presentation";
 import { settingText, valueText } from "../../ui/format";
-import { axisText, type TreeRuns } from "./experimentTree";
+import { axisText } from "./experimentTree";
 
 /** A training run's analyses with one combination of the analysis's own settings: a leaf of the page's
  * tree, a row of its numbers, a line of its charts. */
@@ -49,40 +49,6 @@ export function runAnalyses(runs: AnalysedRun[], settings: AnalysisSetting[]): R
       };
     });
   });
-}
-
-/** An analysis setting's level on the tree: apart from a training setting of the same name. */
-const analysisLevel = (name: string) => `analysis\u0000${name}`;
-
-/** The run analyses as the page's tree: the analysis's own settings first (which analysis), then the
- * training's (which runs); seeds of both last unless moved. */
-export function resultsTree(analyses: RunAnalysis[], settings: AnalysisSetting[], name: string, keptAs: string): TreeRuns {
-  const labels = settingLabels(settings);
-  const own = settings.filter((each) => each.of === "analysis");
-  const training = settings.filter((each) => each.of === "training");
-  const names = new Map<string, string>([
-    ...training.map((each): [string, string] => [each.name, labels.get(each.name) ?? each.name]),
-    ...own.map((each): [string, string] => [analysisLevel(each.name), `analysis: ${labels.get(each.name) ?? each.name}`]),
-  ]);
-  const seeds = new Set([...training.filter((each) => each.seed).map((each) => each.name), ...own.filter((each) => each.seed).map((each) => analysisLevel(each.name))]);
-  const runs = analyses.map((each) => ({
-    run: each.key,
-    values: new Map<string, unknown>([
-      ...training.filter((setting) => setting.name in each.run.settings).map((setting): [string, unknown] => [setting.name, each.run.settings[setting.name]]),
-      ...own.filter((setting) => setting.name in each.analysis).map((setting): [string, unknown] => [analysisLevel(setting.name), each.analysis[setting.name]]),
-    ]),
-    checkpoints: each.checkpoints.map((iteration) => ({ iteration, total_iterations: each.length })),
-  }));
-  const firstLevels = own.filter((each) => !each.seed && each.values.length > 1).map((each) => analysisLevel(each.name));
-  return { name, runs, names, seeds, keptAs, firstLevels };
-}
-
-/** The run analyses shown when the page opens: each analysed with the first value of every setting of the
- * analysis's own that differs (one analysis), every training run. */
-export function firstShown(analyses: RunAnalysis[], settings: AnalysisSetting[]): Set<string> {
-  const own = settings.filter((each) => each.of === "analysis" && each.values.length > 1);
-  return new Set(analyses.filter((each) => own.every((setting) => !(setting.name in each.analysis)
-    || settingText(each.analysis[setting.name]) === settingText(setting.values[0]))).map((each) => each.key));
 }
 
 /** Whether settings `values` (a line's) are those of a run analysis shown: every value it has is that

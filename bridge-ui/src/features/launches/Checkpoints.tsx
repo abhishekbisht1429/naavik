@@ -61,8 +61,10 @@ function Listing({ listed }: { listed: Listed }) {
  * here), then `children` given them. `shown`: whether they are in view.
  * Listing them reads the host, so it waits until they first are, and keeps
  * what it read after they are hidden; read again only on Refresh. */
-export function CheckpointsRead({ mission, shown = true, experiments = null, host = null, children }: {
+export function CheckpointsRead({ mission, shown = true, experiments = null, host = null, unread, children }: {
   mission: string; shown?: boolean;
+  /** What is shown when they cannot be listed, given why (none: why, alone). */
+  unread?: (error: Error) => ReactNode;
   /** How many experiments it has and the host it ran on, when known: said while they are listed. */
   experiments?: number | null; host?: string | null;
   children: (listed: Listed) => ReactNode;
@@ -100,7 +102,8 @@ export function CheckpointsRead({ mission, shown = true, experiments = null, hos
           </Text>
         </Group>
       )}
-      {asked && (listed.data !== undefined || listed.error) && <Loading query={listed}>{(data) => children(data)}</Loading>}
+      {asked && listed.error && unread ? unread(listed.error)
+        : asked && (listed.data !== undefined || listed.error) && <Loading query={listed}>{(data) => children(data)}</Loading>}
     </Stack>
   );
 }

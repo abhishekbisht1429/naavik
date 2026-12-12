@@ -8,7 +8,7 @@
  * quantity at a time: a single value through training and its numbers; a quantity with an axis per run and at one point.
  * Every number is the core's (`naavik.presentation`); the page arranges. */
 
-import { Code, Group, Select, SegmentedControl, Stack, Text, Title } from "@mantine/core";
+import { Button, Code, Group, Select, SegmentedControl, Stack, Text, Title } from "@mantine/core";
 import { useMemo, useState } from "react";
 
 import { type AnalysedRun, type AnalysisQuantities, type AnalysisSetting, useAnalysis } from "../../api/analysis";
@@ -19,9 +19,12 @@ import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { NotFetched } from "../comparisons/FetchMetrics";
 import { missionsToFetch } from "../comparisons/search";
 import { plural } from "../missions/describe";
-import { type AxisKind, defaultAxis } from "./experimentTree";
+import { analysesTree, listedTree, shownOf } from "./analysedTree";
+import type { Listed } from "./checkpointPicks";
+import { CheckpointsRead } from "./Checkpoints";
+import { type AxisKind, defaultAxis, nodeName, runsOfListing, type TreeNode } from "./experimentTree";
 import { ExperimentTree } from "./ExperimentTree";
-import { firstShown, resultsTree, runAnalyses, runSettings, settingLabels } from "./resultsTable";
+import { runAnalyses, runSettings, settingLabels } from "./resultsTable";
 import { type ChartsAsking, ResultsCharts } from "./ResultsCharts";
 
 /** At most this many analysis launches are read. */
@@ -68,21 +71,41 @@ function ShownAnalyses({ training, file, launches, items, own, shown }: {
   );
 }
 
-/** The page's choices: the runs shown (ticked on the tree of runs), one quantity and every view of it. */
-function Results({ measured, base, running, name, keptAs }: {
+/** The analyses' results: the launch's tree of runs read where it ran (the Analyse page's tree), their
+ * analysed checkpoints picked on it, and the charts of those picked. */
+function Results(props: ResultsProps & { training: string }) {
+  const { training, ...rest } = props;
+  return (
+    <CheckpointsRead mission={training}
+      unread={(error) => <ResultsOn {...rest} listed={null} unread={`its checkpoints could not be listed (${error.message}): the runs analysed are shown alone`} />}>
+      {(listed) => <ResultsOn {...rest} listed={listed} />}
+    </CheckpointsRead>
+  );
+}
+
+interface ResultsProps {
   measured: AnalysisQuantities; base: { mission: string[]; analysis?: string }; running: boolean;
-  /** What the tree's root is called, and what its state is kept under (one per set of analyses shown). */
+  /** What the tree's root is called without the launch's listing, and what the page's state is kept under
+   * (one per set of analyses shown). */
   name: string; keptAs: string;
-}) {
+}
+
+/** The page's choices: the checkpoints picked on the tree (`listed`: the launch's listing; null, unread:
+ * the runs analysed alone, `unread` saying why), how runs are drawn, and the charts. */
+function ResultsOn({ measured, base, running, name, keptAs, listed, unread }: ResultsProps & { listed: Listed | null; unread?: string }) {
   const quantities = measured.quantities;
   const settings = measured.settings as AnalysisSetting[];
   const labels = useMemo(() => settingLabels(settings), [settings]);
   const analyses = useMemo(() => runAnalyses(measured.runs as AnalysedRun[], settings), [measured.runs, settings]);
-  const tree = useMemo(() => resultsTree(analyses, settings, name, keptAs), [analyses, settings, name, keptAs]);
-  const [ticked, setTicked] = useKept<Set<string>>(`results-shown:${keptAs}`, () => firstShown(analyses, settings));
+  const tree = useMemo(() => (listed ? listedTree(runsOfListing(listed), analyses, settings) : analysesTree(analyses, settings, name, keptAs)),
+    [listed, analyses, settings, name, keptAs]);
+  // Nothing picked at first: the charts wait for checkpoints picked on the tree.
+  const [picked, setPicked] = useKept<Set<string>>(`results-picked:${keptAs}`, () => new Set());
+  const [branch, setBranch] = useState<TreeNode | null>(null);
+  const shown = useMemo(() => shownOf(picked, tree), [picked, tree]);
+  const pickedCount = [...picked].filter((key) => tree.pickable.has(key)).length;
   // Placed by share of training when the runs trained for different lengths (the tree's dots and the charts alike).
-  const [along, setAlong] = useKept<AxisKind>(`results-along:${keptAs}`, () => defaultAxis(tree));
-  const shownCount = analyses.filter((each) => ticked.has(each.key)).length;
+  const [along, setAlong] = useKept<AxisKind>(`results-along:${keptAs}`, () => defaultAxis(tree.runs));
   const varied = useMemo(() => runSettings(settings).filter((setting) => setting.values.length > 1), [settings]);
   const own = useMemo(() => settings.filter((setting) => setting.of === "analysis" && setting.values.length > 1), [settings]);
   const seeds = varied.some((setting) => setting.seed);
@@ -94,15 +117,34 @@ function Results({ measured, base, running, name, keptAs }: {
     : [...colours].sort((a, b) => a.values.length - b.values.length)[0]?.name ?? null;
   const order = useMemo(() => [...own, ...runSettings(settings)].map((setting) => setting.name), [own, settings]);
   if (quantities.length === 0) return <Text size="sm">These analyses recorded nothing to show yet.</Text>;
-  const asking: ChartsAsking = { base: { ...base, seed_groups: averaged, along }, quantities, analyses, shown: ticked, settings, order, colourBy, running };
+  const asking: ChartsAsking = { base: { ...base, seed_groups: averaged, along }, quantities, analyses, shown, settings, order, colourBy, running };
+  const scope = branch && branch.depth > 0 ? branch : null;
+  const inScope = (key: string) => !scope || scope.runs.includes(key.slice(key.indexOf("@") + 1));
   return (
     <Stack gap="lg">
       <Stack gap="xs" p="sm" style={{ border: "1px solid var(--mantine-color-default-border)", borderRadius: 8 }}>
         <Group justify="space-between" align="baseline">
-          <Title order={5}>Runs shown</Title>
-          <Text size="xs" c="dimmed" aria-label="How many shown">{shownCount} of {plural(analyses.length, "run")} shown</Text>
+          <Title order={5}>Runs</Title>
+          <Text size="xs" c="dimmed" aria-label="How many picked">{pickedCount} of {plural(tree.pickable.size, "analysed checkpoint")} picked</Text>
         </Group>
-        {analyses.length > 1 && <ExperimentTree runs={tree} tick={{ ticked, onTicked: setTicked }} along={{ kind: along, onKind: setAlong }} />}
+        {unread && <Text size="xs" c="dimmed">{unread}</Text>}
+        <ExperimentTree runs={tree.runs} pick={{ picked, onPicked: setPicked, pickable: tree.pickable }} along={{ kind: along, onKind: setAlong }}
+          selected={branch?.id ?? null} onSelected={setBranch} />
+        {tree.unlisted.length > 0 && (
+          <Text size="xs" c="dimmed">
+            {plural(tree.unlisted.length, "run analysis", "run analyses")} of runs the launch's listing does not have (another launch's, or
+            since removed) are rows of their own, at the end.
+          </Text>
+        )}
+        <Group gap="xs">
+          <Button size="compact-xs" variant="light" onClick={() => setPicked(new Set([...picked, ...[...tree.pickable].filter(inScope)]))}>
+            {scope ? `Pick every analysed checkpoint of ${nodeName(scope, tree.runs.names)}` : "Pick every analysed checkpoint"}
+          </Button>
+          <Button size="compact-xs" variant="subtle" disabled={pickedCount === 0}
+            onClick={() => setPicked(new Set([...picked].filter((key) => !inScope(key))))}>
+            {scope ? `Clear the picks of ${nodeName(scope, tree.runs.names)}` : "Clear the picks"}
+          </Button>
+        </Group>
         <Group gap="lg" align="end">
           {seeds && (
             <Stack gap={2}>
@@ -118,7 +160,9 @@ function Results({ measured, base, running, name, keptAs }: {
           )}
         </Group>
       </Stack>
-      <ResultsCharts asking={asking} keptAs={keptAs} />
+      {pickedCount === 0
+        ? <Text size="sm" c="dimmed" role="status">Pick checkpoints on the tree to see their results: click an analysed one, drag across several, or pick every analysed checkpoint.</Text>
+        : <ResultsCharts asking={asking} keptAs={keptAs} />}
       {measured.notes.length > 0 && (
         <Stack gap={2} aria-label="Notes">
           {measured.notes.map((note) => <Text key={note} size="xs" c="dimmed">{note}</Text>)}
@@ -175,7 +219,7 @@ export function AnalysisResultsPage({ launch, file, launches: asked = [] }: {
     body = (
       <Stack gap="md">
         <ShownAnalyses training={launch} file={file} launches={withFile} items={items} own={own} shown={shown} />
-        <Results key={chosen.join(" ")} measured={shownMeasured.data} base={{ mission: shown, analysis }} running={pending.length > 0}
+        <Results key={chosen.join(" ")} training={launch} measured={shownMeasured.data} base={{ mission: shown, analysis }} running={pending.length > 0}
           name={own ?? file} keptAs={`results:${launch}:${file}:${chosen.join(",")}`} />
         <Group>
           <ButtonLink to="/comparisons" search={{ mission: shown, run: [], metric: [], seed_groups: true }} variant="light" size="xs">

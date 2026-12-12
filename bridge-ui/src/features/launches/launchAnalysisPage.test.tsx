@@ -362,8 +362,10 @@ settings = [] as Model<"AnalysisSettingView">[] | ((missions: string[]) => Model
   };
 }
 
-/** The chart of acc through training, shown as its numbers. */
+/** The chart of acc through training, shown as its numbers (every analysed checkpoint picked when none is). */
 async function numbers() {
+  const pickEvery = await screen.findByRole("button", { name: "Pick every analysed checkpoint" });
+  if (/^0 of /.test(screen.getByLabelText("How many picked").textContent ?? "")) fireEvent.click(pickEvery);
   const chart = await screen.findByRole("region", { name: "acc · through training" });
   const table = within(chart).queryByRole("table", { name: "acc: the numbers" });
   if (table) return table;
@@ -420,16 +422,16 @@ test("an analysis this launch has no results of says so", async () => {
   expect(await screen.findByText(/No results of this analysis for this launch yet/)).toBeTruthy();
 });
 
-test("analyses run with different settings are branches of the tree of runs: the first shown, another ticked to show it too", async () => {
+test("analyses run with different settings are branches under the run: one picked shows it, the other picked too, both", async () => {
   const split = [{ name: "data.split", of: "analysis", values: ["test", "val"], seed: false }];
   renderAt(results, { ...TWO, presented: probed([], {
     settings: split, cells: () => [acc("eval-2", "lr1/s1", 0.9, { "data.split": "test" }), acc("eval-1", "lr1/s1", 0.5, { "data.split": "val" })],
   }) });
-  const test = await screen.findByRole("treeitem", { name: /^analysis: split test/ });
-  expect(test.getAttribute("aria-checked")).toBe("true");
-  expect(screen.getByRole("treeitem", { name: /^analysis: split val/ }).getAttribute("aria-checked")).toBe("false");
+  expect(await screen.findByRole("treeitem", { name: /^analysis: split test/ })).toBeTruthy();
+  expect(screen.getByRole("treeitem", { name: /^analysis: split val/ })).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Pick lr1/s1 · split=test at 4" }));
   await waitFor(async () => expect(valuesShown(await numbers())).toEqual(["0.9"]));            // not the val one
-  fireEvent.click(screen.getByRole("treeitem", { name: /^analysis: split val/ }).querySelector(".tick-box")!);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Pick lr1/s1 · split=val at 4" }));
   // Both shown: a row each, named by the analysis's setting.
   await waitFor(async () => expect(within(await numbers()).getAllByRole("row").slice(1).map((row) => row.firstElementChild!.textContent))
     .toEqual(["split=test · lr=1", "split=val · lr=1"]));

@@ -24,21 +24,18 @@ import {
   niceTicks, nodeName, parents, type Placed, reopened, strip, type TreeCheckpoint, type TreeNode, type TreeRun, type TreeRuns, treeLayout,
 } from "./experimentTree";
 
-/** Ticking runs (ticked: shown): those ticked (by run key) and how to change them. */
-export interface Ticking {
-  ticked: ReadonlySet<string>;
-  onTicked: (next: Set<string>) => void;
-}
-
-/** Picking checkpoints: those picked (by pick key) and how to change them. */
+/** Picking checkpoints: those picked (by pick key) and how to change them; `pickable`: the only ones that can
+ * be picked (the others drawn faint; none given: every one). */
 export interface Picking {
   picked: ReadonlySet<string>;
   onPicked: (next: Set<string>) => void;
+  pickable?: ReadonlySet<string>;
 }
 
+/** Whether `key` can be picked as `pick` allows. */
+const canPick = (pick: Picking | undefined, key: string) => pick !== undefined && (!pick.pickable || pick.pickable.has(key));
+
 const ROW = 24;
-/** A node's tick box and the space after it (px). */
-const TICK_BOX = 16;
 const HEADER = 34;
 /** Rows drawn past each edge of the view. */
 const OVERSCAN = 8;
@@ -93,12 +90,10 @@ function useAxis(runs: TreeRuns, along?: { kind: AxisKind; onKind: (kind: AxisKi
 /** `lit`: checkpoints that stand out (the opened analysis's); `analysed`: the analyses of each checkpoint,
  * by pick key (one no longer listed is drawn as analysed, since removed); `selected` and `onSelected`: the
  * branch the page's picking acts on. */
-export function ExperimentTree({ runs, tick, pick, lit, analysed, selected = null, onSelected, along }: {
+export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onSelected, along }: {
   runs: TreeRuns;
   /** Where the checkpoints are placed, as the page chooses (its charts placed alike); left out, the tree keeps its own. */
   along?: { kind: AxisKind; onKind: (kind: AxisKind) => void };
-  /** A box on each node: ticked, its runs are shown (the page shows them); a branch ticked or not as a whole. */
-  tick?: Ticking;
   pick?: Picking;
   lit?: ReadonlySet<string>;
   analysed?: ReadonlyMap<string, string[]>;
@@ -122,30 +117,10 @@ export function ExperimentTree({ runs, tick, pick, lit, analysed, selected = nul
     if (node.depth === 0 || node.level === null) return node.label;
     return layout.levels[node.depth] === null ? `${levelOf(node)}=${node.label}` : node.label;
   };
-  /** How many of a node's runs are ticked. */
-  const tickedUnder = (node: TreeNode) => (tick ? node.runs.reduce((count, run) => count + (tick.ticked.has(run) ? 1 : 0), 0) : 0);
-  const someTicked = (node: TreeNode) => {
-    const count = tickedUnder(node);
-    return tick && count > 0 && count < node.runs.length ? count : null;
-  };
-  const countText = (node: TreeNode) => {
-    if (node.children.length === 0 || expanded.has(node.id)) return "";
-    const some = someTicked(node);
-    return ` · ${plural(node.runs.length, "run")}${some !== null ? ` · ${some} shown` : ""}`;
-  };
-  const flipTicks = (node: TreeNode) => {
-    if (!tick) return;
-    const next = new Set(tick.ticked);
-    const all = tickedUnder(node) === node.runs.length;
-    for (const run of node.runs) {
-      if (all) next.delete(run);
-      else next.add(run);
-    }
-    tick.onTicked(next);
-  };
+  const countText = (node: TreeNode) => (node.children.length === 0 || expanded.has(node.id) ? "" : ` · ${plural(node.runs.length, "run")}`);
   const maxOf = (node: TreeNode) => (node.depth === 0 ? ROOT_MAX : LABEL_MAX);
   /** A label's width (its value, and its branch's arrow). */
-  const widthOf = (node: TreeNode) => Math.min(maxOf(node), labelText(node).length * CHAR + (node.children.length ? 14 : 0) + 8) + (tick ? TICK_BOX : 0);
+  const widthOf = (node: TreeNode) => Math.min(maxOf(node), labelText(node).length * CHAR + (node.children.length ? 14 : 0) + 8);
   const countWidth = (node: TreeNode) => countText(node).length * CHAR * 0.92;
   // A column is as wide as its labels; a closed branch's count runs on into the columns to its right, empty
   // on its row, but in the last column it would run into the checkpoints: there it counts.
@@ -317,7 +292,6 @@ export function ExperimentTree({ runs, tick, pick, lit, analysed, selected = nul
       if (node.children.length && open && node.depth > 0) toggle(node);
       else if (parentOf.has(node.id)) move(parentOf.get(node.id)!.id);
     } else if (event.key === "Enter") { handled(); toggle(node); }
-    else if (event.key === " " && tick) { handled(); flipTicks(node); }
     else if (event.key === " " && onSelected) { handled(); onSelected(selected === node.id ? null : node); }
   };
   const onDotKey = (event: KeyboardEvent, node: TreeNode, at: number, key: string) => {
@@ -328,7 +302,7 @@ export function ExperimentTree({ runs, tick, pick, lit, analysed, selected = nul
     else if (event.key === " " || event.key === "Enter") { event.preventDefault(); flip(key); }
   };
   const flip = (key: string) => {
-    if (!pick || dragged.current) return;
+    if (!pick || dragged.current || !canPick(pick, key)) return;
     const next = new Set(pick.picked);
     if (next.has(key)) next.delete(key);
     else next.add(key);
@@ -381,7 +355,7 @@ export function ExperimentTree({ runs, tick, pick, lit, analysed, selected = nul
       }
     }
     const next = new Set(pick.picked);
-    for (const key of keys) {
+    for (const key of keys.filter((each) => canPick(pick, each))) {
       if (band.remove) next.delete(key);
       else next.add(key);
     }
@@ -417,8 +391,7 @@ export function ExperimentTree({ runs, tick, pick, lit, analysed, selected = nul
       </Group>
       <Text size="xs" c="dimmed">
         {plural(runs.runs.length, "run")}, split by what they differ in (drag a column's heading to split by it earlier or later). Open a branch to see its runs
-        {pick ? "; click a checkpoint to pick it, or drag across the checkpoints of runs to pick that part of their training (Alt: unpick)."
-          : tick ? "; tick a branch or a run to show it, untick to hide it." : "."}
+        {pick ? `; click a checkpoint to pick it, or drag across the checkpoints of runs to pick that part of their training (Alt: unpick)${pick.pickable ? "; only the bright ones can be picked" : ""}.` : "."}
         {" Zoom: drag across the scale above the checkpoints, or Ctrl/⌘ + scroll over them; scroll sideways to move along."}
         {kind === "share" && axis.unknownLength.length > 0 && ` ${plural(axis.unknownLength.length, "run")} without a recorded length end at their last checkpoint.`}
         {withoutIteration > 0 && ` ${plural(withoutIteration, "checkpoint")} without an iteration cannot be placed.`}
@@ -509,10 +482,7 @@ export function ExperimentTree({ runs, tick, pick, lit, analysed, selected = nul
                 node.run !== null && level !== null ? `${name} (${node.run})` : name,
                 node.children.length > 0 ? plural(node.runs.length, "run") : null,
                 picked > 0 ? `${picked} picked` : null,
-                someTicked(node) !== null ? `${someTicked(node)} shown` : null,
               ].filter(Boolean).join(", ");
-              const ticks = tick ? tickedUnder(node) : 0;
-              const checked = !tick ? undefined : ticks === 0 ? "false" : ticks === node.runs.length ? "true" : "mixed";
               const isSelected = selected === node.id;
               return (
                 <g key={node.id}>
@@ -537,7 +507,6 @@ export function ExperimentTree({ runs, tick, pick, lit, analysed, selected = nul
                       strokeDasharray="1 3" aria-hidden="true" />
                   )}
                   <g className="tree-node" role="treeitem" aria-level={node.depth + 1} aria-label={label} aria-selected={onSelected ? isSelected : undefined}
-                    aria-checked={checked}
                     aria-expanded={node.children.length > 0 ? open : undefined} data-node={entry.index}
                     tabIndex={focus.node === node.id && focus.dot === null ? 0 : -1}
                     onKeyDown={(event) => onTreeKey(event, placed, entry.index)}
@@ -547,18 +516,7 @@ export function ExperimentTree({ runs, tick, pick, lit, analysed, selected = nul
                     <title>{node.run ?? `${name}: ${plural(node.runs.length, "run")}`}</title>
                     <rect className="node-box" x={x - 4} y={y - ROW / 2 + 2} width={widthOf(node) + countWidth(node)} height={ROW - 4} rx={4}
                       fill={isSelected ? "var(--mantine-primary-color-light)" : "transparent"} />
-                    {checked !== undefined && (
-                      <g className="tick-box" data-ticked={checked} style={{ cursor: "default" }}
-                        onClick={(event) => { event.stopPropagation(); flipTicks(node); setFocus({ node: node.id, dot: null }); }}>
-                        <title>{checked === "true" ? "Shown: click to hide its runs" : "Click to show its runs"}</title>
-                        <rect x={x} y={y - 6} width={12} height={12} rx={2}
-                          fill={checked === "false" ? "transparent" : "var(--mantine-primary-color-filled)"}
-                          stroke={checked === "false" ? "var(--mantine-color-gray-6)" : "var(--mantine-primary-color-filled)"} />
-                        {checked === "true" && <path d={`M${x + 2.5} ${y} l2.5 2.5 l4.5 -5`} stroke="var(--mantine-primary-color-contrast)" strokeWidth={1.6} fill="none" />}
-                        {checked === "mixed" && <line x1={x + 3} x2={x + 9} y1={y} y2={y} stroke="var(--mantine-primary-color-contrast)" strokeWidth={1.6} />}
-                      </g>
-                    )}
-                    <text x={x + (tick ? TICK_BOX : 0)} y={y + 4} fontSize={12} fill="var(--mantine-color-text)"
+                    <text x={x} y={y + 4} fontSize={12} fill="var(--mantine-color-text)"
                       fontFamily={node.run !== null && node.level === null ? "var(--mantine-font-family-monospace)" : undefined}>
                       {node.children.length > 0 && <tspan fill="var(--mantine-color-dimmed)">{open ? "▾ " : "▸ "}</tspan>}
                       {clip(labelText(node), (maxOf(node) - 22) / CHAR)}
@@ -658,13 +616,14 @@ function LeafDots({ run, index, y, dots, removed, xOf, pick, lit, analysed, focu
   // One dot per few pixels: the picked and lit ones win where they crowd.
   const placed = dots.map((checkpoint, dot) => {
     const key = pickKey(run, checkpoint.iteration!);
-    return { checkpoint, dot, key, x: xOf(checkpoint.iteration!), picked: pick?.picked.has(key) ?? false, lit: lit?.has(key) ?? false };
+    return { checkpoint, dot, key, x: xOf(checkpoint.iteration!), picked: pick?.picked.has(key) ?? false, lit: lit?.has(key) ?? false,
+      pickable: canPick(pick, key) };
   });
   const kept = new Map<number, (typeof placed)[number]>();
   for (const item of placed) {
     const slot = Math.round(item.x / DOT_SPACING);
     const there = kept.get(slot);
-    const rank = (candidate: typeof item) => Number(candidate.picked) * 2 + Number(candidate.lit) + (candidate.dot === focused ? 4 : 0);
+    const rank = (candidate: typeof item) => Number(candidate.picked) * 2 + Number(candidate.lit || candidate.pickable) + (candidate.dot === focused ? 4 : 0);
     if (!there || rank(item) > rank(there)) kept.set(slot, item);
   }
   const first = placed[0];
@@ -684,12 +643,13 @@ function LeafDots({ run, index, y, dots, removed, xOf, pick, lit, analysed, focu
       ))}
       {[...kept.values()].map((item) => (
         <g key={item.key} className="tree-dot" data-dot={item.dot} data-lit={item.lit || undefined}
-          role={pick ? "checkbox" : "img"} aria-checked={pick ? item.picked : undefined}
-          aria-label={pick ? `Pick ${run} at ${item.checkpoint.iteration}` : `${run} at ${item.checkpoint.iteration}`}
+          role={item.pickable ? "checkbox" : "img"} aria-checked={item.pickable ? item.picked : undefined}
+          aria-label={item.pickable ? `Pick ${run} at ${item.checkpoint.iteration}` : `${run} at ${item.checkpoint.iteration}`}
           tabIndex={pick ? (focused === item.dot ? 0 : -1) : undefined}
-          onClick={pick ? (event) => { event.stopPropagation(); onFlip(item.key); onFocusDot(item.dot); } : undefined}
+          onClick={item.pickable ? (event) => { event.stopPropagation(); onFlip(item.key); onFocusDot(item.dot); } : undefined}
           onKeyDown={pick ? (event) => onDotKey(event, item.dot, item.key) : undefined}
-          style={{ cursor: pick ? "pointer" : undefined, outline: "none" }}>
+          opacity={pick?.pickable && !item.pickable ? 0.35 : undefined}
+          style={{ cursor: item.pickable ? "pointer" : undefined, outline: "none" }}>
           <title>{dotTitle(run, item.checkpoint, analysed?.get(item.key))}</title>
           {/* a wider target than the dot */}
           <circle cx={item.x} cy={y} r={Math.max(radius + 3, Math.min(8, spacing / 2))} fill="transparent" />

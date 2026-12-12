@@ -2,8 +2,9 @@ import { expect, test } from "vitest";
 
 import type { AnalysedRun, AnalysisCell, AnalysisSetting, AnalysisValues } from "../../api/analysis";
 import type { Across } from "../../api/presentation";
-import { checkpointAxis, experimentTree } from "./experimentTree";
-import { arrangedLines, firstShown, layableSettings, placeText, resultsTable, resultsTree, runAnalyses, runName, settingLabels, shownBy, tableLines } from "./resultsTable";
+import { checkpointAxis } from "./experimentTree";
+import { analysesTree } from "./analysedTree";
+import { arrangedLines, layableSettings, placeText, resultsTable, runAnalyses, runName, settingLabels, shownBy, tableLines } from "./resultsTable";
 
 const LR = "optimizer:optimizer.kwargs.lr";
 const SEED = "session_config.rng_seed";
@@ -26,9 +27,9 @@ function cell(run: number, checkpoint: number, value: number | null, more: Parti
   };
 }
 
-/** Every run analysed with depth 1 (what the page opens on), or those of `pick`. */
-const DEPTH_1 = firstShown(ANALYSES, SETTINGS);
+/** The run analyses of `pick`; every run analysed with depth 1. */
 const only = (pick: (each: (typeof ANALYSES)[number]) => boolean) => new Set(ANALYSES.filter(pick).map((each) => each.key));
+const DEPTH_1 = only((each) => each.analysis["probe.depth"] === 1);
 
 const VALUES: AnalysisValues = {
   quantity: "acc", field: "mean", role: "sample", repeats: "newest", axis: null, notes: [], along: "iteration",
@@ -48,12 +49,6 @@ test("each run with each combination of the analysis's own settings it was analy
   expect(ANALYSES.map((each) => each.key)).toEqual(["cpu/sweep/000 · depth=1", "cpu/sweep/001 · depth=1", "cpu/sweep/002 · depth=1",
     "cpu/sweep/002 · depth=2", "cpu/sweep/003 · depth=1"]);
   expect(ANALYSES[3]!.settings).toEqual({ "probe.depth": 2, [LR]: 0.1, [SEED]: 1 });
-  expect([...DEPTH_1]).toEqual(["cpu/sweep/000 · depth=1", "cpu/sweep/001 · depth=1", "cpu/sweep/002 · depth=1", "cpu/sweep/003 · depth=1"]);
-  const root = experimentTree(resultsTree(ANALYSES, SETTINGS, "probe.yaml", "results:x"));
-  // The analysis's own settings first (which analysis), then the training's, seeds last.
-  expect([root.label, root.children.map((node) => node.label), root.children[0]!.children.map((node) => node.label)])
-    .toEqual(["probe.yaml", ["1", "2"], ["0.1", "0.5"]]);
-  expect(resultsTree(ANALYSES, SETTINGS, "p", "k").names.get("analysis\u0000probe.depth")).toBe("analysis: depth");
   // Without what each run was analysed with (an older bridge): the run alone.
   expect(runAnalyses([{ ...RUNS[0]!, analysed_with: [] }], SETTINGS).map((each) => [each.key, each.checkpoints])).toEqual([["cpu/sweep/000", [10, 20]]]);
 });
@@ -117,7 +112,7 @@ test("placed by share of training, the columns are where the cells stand, said a
 
 test("a run's length places its checkpoints on the tree at their share of training", () => {
   const runs = RUNS.map((run, index) => ({ ...run, total_iterations: index === 0 ? 40 : 20 }));
-  const tree = resultsTree(runAnalyses(runs, SETTINGS), SETTINGS, "probe", "test");
+  const tree = analysesTree(runAnalyses(runs, SETTINGS), SETTINGS, "probe", "test").runs;
   const axis = checkpointAxis(tree, "share");
   const first = tree.runs[0]!;
   expect(first.checkpoints.map((checkpoint) => axis.x(first.run, checkpoint.iteration))).toEqual([0.25, 0.5]);

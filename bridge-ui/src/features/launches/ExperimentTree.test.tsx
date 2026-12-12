@@ -179,34 +179,35 @@ test("a level's heading moved (Alt and an arrow, or dragged) splits the runs by 
   expect(firstLevel()).toEqual(["seed 1, 2 runs", "seed 2, 2 runs"]);
 });
 
-function Ticking({ listed, first }: { listed: Listed; first: string[] }) {
-  const [ticked, setTicked] = useState<Set<string>>(new Set(first));
-  const runs = useMemo(() => runsOfListing(listed), [listed]);
-  return (
-    <>
-      <span aria-label="Shown">{[...ticked].sort().join(" ")}</span>
-      <ExperimentTree runs={runs} tick={{ ticked, onTicked: setTicked }} />
-    </>
-  );
-}
-
-test("ticked, a branch's runs are shown: a box on each node, some ticked under it shows as mixed", () => {
-  show(<Ticking listed={sweep([0.1, 0.01], 2, 2)} first={["cpu/sweep/000"]} />);
-  const shown = () => screen.getByLabelText("Shown").textContent;
-  const checked = (name: string | RegExp) => item(name).getAttribute("aria-checked");
-  expect([checked(/^train-1/), checked(/^lr 0\.1,/), checked(/^lr 0\.01,/)]).toEqual(["mixed", "mixed", "false"]);
-  const box = (name: string | RegExp) => item(name).querySelector(".tick-box")!;
-  fireEvent.click(box(/^lr 0\.1,/));                                                              // some: all of it
-  expect(shown()).toBe("cpu/sweep/000 cpu/sweep/001");
-  expect(checked(/^lr 0\.1,/)).toBe("true");
-  expect(item(/^lr 0\.1,/).getAttribute("aria-expanded")).toBe("true");                          // the box does not close it
-  fireEvent.click(box(/^lr 0\.1,/));                                                              // all: none
-  expect(shown()).toBe("");
-  fireEvent.keyDown(item(/^train-1/), { key: " " });                                              // Space: the whole tree
-  expect(shown()).toBe("cpu/sweep/000 cpu/sweep/001 cpu/sweep/002 cpu/sweep/003");
-  fireEvent.click(box("seed 2 (cpu/sweep/003)"));
-  fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
-  expect(item("lr 0.01, 2 runs, 1 shown").getAttribute("aria-checked")).toBe("mixed");            // closed: says how many
+test("only the checkpoints a page allows are picked: by a click, a drag or a key; the others are drawn faint", () => {
+  const only = new Set(["200@cpu/sweep/000", "300@cpu/sweep/000", "300@cpu/sweep/001"]);
+  function Allowed() {
+    const [picked, setPicked] = useState<Set<string>>(new Set());
+    const runs = useMemo(() => runsOfListing(sweep([0.1], 2, 4)), []);
+    return (
+      <>
+        <span aria-label="Picked">{[...picked].sort().join(" ")}</span>
+        <ExperimentTree runs={runs} pick={{ picked, onPicked: setPicked, pickable: only }} />
+      </>
+    );
+  }
+  show(<Allowed />);
+  fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
+  expect(screen.getAllByRole("checkbox").map((dot) => dot.getAttribute("aria-label"))).toEqual(
+    ["Pick cpu/sweep/000 at 200", "Pick cpu/sweep/000 at 300", "Pick cpu/sweep/001 at 300"]);
+  const faint = screen.getByRole("img", { name: "cpu/sweep/000 at 100" });
+  expect(faint.getAttribute("opacity")).toBe("0.35");
+  fireEvent.click(faint);                                                                          // not allowed: nothing
+  expect(picked()).toBe("");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Pick cpu/sweep/000 at 200" }));
+  expect(picked()).toBe("200@cpu/sweep/000");
+  const x = (name: string) => Number(screen.getByRole(name.startsWith("Pick") ? "checkbox" : "img", { name }).querySelector("circle:last-child")!.getAttribute("cx"));
+  const y = (name: string) => Number(screen.getByRole("checkbox", { name }).querySelector("circle:last-child")!.getAttribute("cy"));
+  const surface = screen.getByRole("tree").closest("svg")!;
+  fireEvent.pointerDown(surface, { button: 0, clientX: x("cpu/sweep/000 at 100") - 4, clientY: y("Pick cpu/sweep/000 at 200"), pointerId: 1 });
+  fireEvent.pointerMove(surface, { clientX: x("cpu/sweep/000 at 400") + 4, clientY: y("Pick cpu/sweep/001 at 300"), pointerId: 1 });
+  fireEvent.pointerUp(surface, { clientX: x("cpu/sweep/000 at 400") + 4, clientY: y("Pick cpu/sweep/001 at 300"), pointerId: 1 });
+  expect(picked()).toBe("200@cpu/sweep/000 300@cpu/sweep/000 300@cpu/sweep/001");           // the whole band: allowed ones only
 });
 
 test("a launch of 230 runs and 19,000 checkpoints draws what is in view, fast", () => {

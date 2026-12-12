@@ -1,7 +1,7 @@
 /** The results page's charts: a list of charts below the tree of runs, each
  * one quantity's view (through training as lines, a grid or its numbers; per
  * entry of an axis for each run; every run at one point; how far it moved;
- * over two settings), of the runs ticked on the tree or of runs it keeps as
+ * over two settings), of the runs picked on the tree or of runs it keeps as
  * its own (a grid over two settings: every run analysed). Charts are added, removed,
  * moved, duplicated and made full width; one to three side by side; every
  * line chart along training zooms with the others. A chart asks for its data
@@ -34,7 +34,7 @@ export interface ChartSpec {
   view: ThroughView | null;
   /** The value of each analysis (null: the quantity's first). */
   field: string | null;
-  /** The run analyses it keeps as its own (null: those ticked on the tree). */
+  /** The run analyses it keeps as its own (null: those picked on the tree). */
   kept: string[] | null;
   /** Across the whole row. */
   wide: boolean;
@@ -143,7 +143,7 @@ function Chart({ spec, asking, side, first, last, onChange, onRemove, onMove, on
   const layable = useMemo(() => layableSettings(asking.settings), [asking.settings]);
   const laidOut: LaidOut | null = spec.laidOut ?? (layable.length >= 2 ? { rows: layable[0]!.name, columns: layable[1]!.name, fixed: {} } : null);
   // A chart over two settings, or of values against each other, shows every run analysed: it keeps no runs of its own.
-  const ticks = spec.kind !== "over-settings" && spec.kind !== "against";
+  const followsPicks = spec.kind !== "over-settings" && spec.kind !== "against";
   return (
     <Box ref={box} role="region" aria-label={title} p="sm"
       style={{ border: "1px solid var(--mantine-color-default-border)", borderRadius: 8, gridColumn: spec.wide ? "1 / -1" : undefined, minWidth: 0 }}>
@@ -156,8 +156,8 @@ function Chart({ spec, asking, side, first, last, onChange, onRemove, onMove, on
                 <ActionIcon variant="subtle" size="sm" aria-label={`More for ${title}`}><IconDots size={16} /></ActionIcon>
               </Menu.Target>
               <Menu.Dropdown>
-                {ticks && (spec.kept
-                  ? <Menu.Item onClick={() => onChange({ kept: null })}>Follow the ticks</Menu.Item>
+                {followsPicks && (spec.kept
+                  ? <Menu.Item onClick={() => onChange({ kept: null })}>Follow the picks</Menu.Item>
                   : <Menu.Item onClick={() => onChange({ kept: asking.analyses.filter((each) => asking.shown.has(each.key)).map((each) => each.key) })}>Keep these runs</Menu.Item>)}
                 <Menu.Item disabled={first} onClick={() => onMove(-1)}>Move up</Menu.Item>
                 <Menu.Item disabled={last} onClick={() => onMove(1)}>Move down</Menu.Item>
@@ -180,10 +180,10 @@ function Chart({ spec, asking, side, first, last, onChange, onRemove, onMove, on
             )}
           </Group>
         )}
-        {ticks && spec.kept && (
+        {followsPicks && spec.kept && (
           <Group gap={6}>
-            <Text size="xs" c="dimmed">keeps its own runs ({plural(count, "run")}), whatever is ticked</Text>
-            <Button size="compact-xs" variant="subtle" onClick={() => onChange({ kept: null })}>Follow the ticks</Button>
+            <Text size="xs" c="dimmed">keeps its own runs ({plural(count, "run")}), whatever is picked</Text>
+            <Button size="compact-xs" variant="subtle" onClick={() => onChange({ kept: null })}>Follow the picks</Button>
           </Group>
         )}
         {quantity?.weight && <Text size="xs" c="dimmed">each value of {quantity.name} is weighed by {quantity.weight}</Text>}

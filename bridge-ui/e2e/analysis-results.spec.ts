@@ -34,8 +34,11 @@ test("a sweep's analyses: the runs analysed, a chart through training, a number'
   test.setTimeout(120_000);
   await page.goto(address);
   await page.goto(new URL(`/launches/${launch}/analysis/results?file=${encodeURIComponent(file)}`, address).toString());
-  await expect(page.getByLabel("How many shown")).toContainText("of 4 runs shown", { timeout: 60_000 });
+  // The launch's own tree, nothing picked: 4 runs x 2 checkpoints analysed.
+  await expect(page.getByLabel("How many picked")).toHaveText("0 of 8 analysed checkpoints picked", { timeout: 60_000 });
   await expect(page.getByRole("tree").first()).toBeVisible();
+  await page.getByRole("button", { name: "Pick every analysed checkpoint" }).click();
+  await expect(page.getByLabel("How many picked")).toHaveText("8 of 8 analysed checkpoints picked");
 
   await addChart(page, "acc");
   const chart = page.getByRole("region", { name: "acc · through training" }).last();
