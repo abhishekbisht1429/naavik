@@ -24,7 +24,7 @@ import { type CheckpointRule, launchOnly, launchSetting, type Picks } from "../m
 import { AnalyseLinks, pickedCount, type RuleMatching } from "./AnalyseCheckpoints";
 import { AnalysesRun } from "./AnalysesRun";
 import { type AnalysisCard, analysesAt, analysisCards, coveredOf, groupedProblems, ranAnalyses } from "./analysisCards";
-import { useLaunchAnalyses } from "./AnalysisResults";
+import { useLaunchAnalyses } from "./launchAnalyses";
 import { CheckpointsRead } from "./Checkpoints";
 import { ExperimentTree } from "./ExperimentTree";
 import { levelNames, nodeName, runsOfListing, type TreeNode } from "./experimentTree";

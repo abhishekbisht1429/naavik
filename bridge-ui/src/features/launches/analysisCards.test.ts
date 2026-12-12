@@ -5,7 +5,7 @@ import type { AnalysisResult } from "./analysisResults";
 import { pickKey } from "./checkpointPicks";
 
 function result(mission: string, file: string, sourceExperiment: string, iteration: number): AnalysisResult {
-  return { mission, experiment: "eval/a/000", row: {} as AnalysisResult["row"], sourceExperiment, iteration, file, settings: "" };
+  return { mission, experiment: "eval/a/000", row: {} as AnalysisResult["row"], sourceExperiment, iteration, file };
 }
 
 const FILES = ["configs/analysis/probe.yaml", "configs/analysis/attention.yaml", "configs/analysis/unused.yaml"];
