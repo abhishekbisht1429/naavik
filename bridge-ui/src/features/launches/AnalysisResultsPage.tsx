@@ -107,6 +107,8 @@ function ResultsOn({ measured, base, running, name, keptAs, listed, unread }: Re
     const analysedRuns = new Set([...tree.pickable].map((key) => key.slice(key.indexOf("@") + 1)));
     return (node: TreeNode) => (node.runs.some((run) => analysedRuns.has(run)) ? null : "none analysed");
   }, [tree.pickable]);
+  // Along training, the stretches with nothing analysed between analysed checkpoints are folded.
+  const folding = useMemo(() => ({ kept: (run: string, iteration: number) => tree.pickable.has(`${iteration}@${run}`) }), [tree.pickable]);
   const pickedCount = [...picked].filter((key) => tree.pickable.has(key)).length;
   // Placed by share of training when the runs trained for different lengths (the tree's dots and the charts alike),
   // and only when the analyses say how long their runs trained: the charts place them by that, not by the listing.
@@ -136,7 +138,7 @@ function ResultsOn({ measured, base, running, name, keptAs, listed, unread }: Re
           <Text size="xs" c="dimmed" aria-label="How many picked">{pickedCount} of {plural(tree.pickable.size, "analysed checkpoint")} picked</Text>
         </Group>
         {unread && <Text size="xs" c="dimmed">{unread}</Text>}
-        <ExperimentTree runs={tree.runs} pick={{ picked, onPicked: setPicked, pickable: tree.pickable }} along={{ kind: along, onKind: setAlong, shareRefused }} locked={unanalysed}
+        <ExperimentTree runs={tree.runs} pick={{ picked, onPicked: setPicked, pickable: tree.pickable }} along={{ kind: along, onKind: setAlong, shareRefused }} locked={unanalysed} fold={folding}
           selected={branch?.id ?? null} onSelected={setBranch} />
         {tree.unlisted.length > 0 && (
           <Text size="xs" c="dimmed">

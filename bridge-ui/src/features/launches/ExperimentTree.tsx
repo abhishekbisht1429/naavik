@@ -19,9 +19,10 @@ import { LONG_LIST_HEIGHT } from "../../ui/DataTable";
 import { ago } from "../../ui/format";
 import { useScrolled } from "../../ui/windowed";
 import { plural } from "../missions/describe";
+import { foldedAxis, isFolded, spacedMarks } from "./axisFolds";
 import { pickKey } from "./checkpointPicks";
 import {
-  allExpanded, type AxisKind, axisText, checkpointAxis, collapsed, defaultAxis, experimentTree, firstExpanded, labelRow, movedLevel,
+  allExpanded, type Axis, type AxisKind, axisText, checkpointAxis, collapsed, defaultAxis, experimentTree, firstExpanded, labelRow, movedLevel,
   niceTicks, nodeName, parents, type Placed, reopened, strip, type TreeCheckpoint, type TreeNode, type TreeRun, type TreeRuns, treeLayout,
 } from "./experimentTree";
 
@@ -78,12 +79,13 @@ function fitShown(from: number, width: number): [number, number] {
   return [start, start + kept];
 }
 
-function useAxis(runs: TreeRuns, along?: { kind: AxisKind; onKind: (kind: AxisKind) => void }) {
+function useAxis(runs: TreeRuns, along?: { kind: AxisKind; onKind: (kind: AxisKind) => void }, fold?: Folding) {
   const [keptKind, setKeptKind] = useKept<AxisKind>(`tree-axis:${runs.keptAs}`, () => defaultAxis(runs));
   const [kind, setKind] = along ? [along.kind, along.onKind] as const : [keptKind, setKeptKind] as const;
-  const axis = useMemo(() => checkpointAxis(runs, kind), [runs, kind]);
-  /** The part of the axis shown, as fractions of it. */
-  const [shown, setShown] = useKept<[number, number]>(`tree-zoom:${runs.keptAs}`, [0, 1]);
+  const axis: Axis = useMemo(() => (fold ? foldedAxis(checkpointAxis(runs, kind), runs, fold.kept) : checkpointAxis(runs, kind)),
+    [runs, kind, fold]);
+  /** The part of the axis shown, as fractions of it (a folded axis's its own: its fractions are not the other's). */
+  const [shown, setShown] = useKept<[number, number]>(`tree-zoom:${runs.keptAs}${fold ? ":folded" : ""}`, [0, 1]);
   const range: [number, number] = [axis.low + shown[0] * (axis.high - axis.low), axis.low + shown[1] * (axis.high - axis.low)];
   return { kind, setKind: (next: AxisKind) => { setKind(next); setShown([0, 1]); }, axis, shown, setShown, range };
 }
@@ -91,7 +93,12 @@ function useAxis(runs: TreeRuns, along?: { kind: AxisKind; onKind: (kind: AxisKi
 /** `lit`: checkpoints that stand out (the opened analysis's); `analysed`: the analyses of each checkpoint,
  * by pick key (one no longer listed is drawn as analysed, since removed); `selected` and `onSelected`: the
  * branch the page's picking acts on. */
-export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onSelected, along, locked }: {
+/** The checkpoints that matter (`kept`): the stretches of training with only others between them are folded. */
+export interface Folding {
+  kept: (run: string, iteration: number) => boolean;
+}
+
+export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onSelected, along, locked, fold }: {
   runs: TreeRuns;
   /** Where the checkpoints are placed, as the page chooses (its charts placed alike), and why they cannot be placed
    * by share of training where they cannot (null: they can); left out, the tree keeps its own. */
@@ -103,6 +110,8 @@ export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onS
   onSelected?: (node: TreeNode | null) => void;
   /** Why a branch stays closed, said on it (null: it opens); left out, every branch opens. */
   locked?: (node: TreeNode) => string | null;
+  /** Fold the stretches of training between the checkpoints that matter (left out: all to scale). */
+  fold?: Folding;
 }) {
   // The order of the levels (headings dragged), what is open, zoomed and the axis are kept: the tree is as it
   // was left, on this page or the launch's.
@@ -115,7 +124,7 @@ export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onS
   const [kept, setExpanded] = useKept<Set<string>>(`tree-open:${runs.keptAs}`, () => firstExpanded(root, (node) => lockedWhy.has(node.id)));
   const expanded = useMemo(() => new Set([...kept].filter((id) => !lockedWhy.has(id))), [kept, lockedWhy]);
   const layout = useMemo(() => treeLayout(root, expanded), [root, expanded]);
-  const { kind, setKind, axis, shown, setShown, range } = useAxis(runs, along);
+  const { kind, setKind, axis, shown, setShown, range } = useAxis(runs, along, fold);
   const byRun = useMemo(() => new Map(runs.runs.map((item) => [item.run, item])), [runs]);
 
   // Columns: each depth as wide as its longest label shown.
@@ -380,7 +389,14 @@ export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onS
   [layout, runs, axis, range[0], range[1], pick?.picked]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const withoutIteration = runs.runs.reduce((count, item) => count + item.checkpoints.filter((checkpoint) => checkpoint.iteration === null).length, 0);
-  const ticks = niceTicks(range[0], range[1], Math.max(2, Math.floor(axisWidth / 90)));
+  // On a folded axis, ticks at the places kept (as many as fit), and its breaks marked; else round values.
+  const folded = isFolded(axis) ? axis : null;
+  const folds = folded ? folded.folds.filter((each) => each.to >= range[0] && each.from <= range[1]) : [];
+  const ticks = folded
+    ? spacedMarks(folded.marks.filter((mark) => mark >= range[0] && mark <= range[1]), ((range[1] - range[0]) * 60) / Math.max(1, axisWidth))
+    : niceTicks(range[0], range[1], Math.max(2, Math.floor(axisWidth / 90)));
+  /** What a place on the axis is, said: on a folded axis, the place along training it stands for. */
+  const placeText = (at: number) => axisText(kind, folded ? folded.unfold(at) : at);
   const drawn = layout.nodes.filter((placed) => placed.span[1] >= firstDrawn && placed.span[0] <= lastDrawn);
   const height = rows * ROW;
 
@@ -397,7 +413,7 @@ export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onS
         )}
         <Box w={240}>
           <RangeSlider size="xs" min={0} max={1} step={0.005} minRange={MIN_SHOWN} value={shown} onChange={setShown}
-            label={(value) => axisText(kind, axis.low + value * (axis.high - axis.low))}
+            label={(value) => placeText(axis.low + value * (axis.high - axis.low))}
             thumbFromLabel="Show from" thumbToLabel="Show to" aria-label="Part of training shown" />
         </Box>
         {zoomed && <Button size="compact-xs" variant="light" onClick={() => setShown([0, 1])}>Show all of training</Button>}
@@ -468,7 +484,15 @@ export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onS
                 <line x1={xOf(tick)} x2={xOf(tick)} y1={HEADER - 6} y2={HEADER} stroke="var(--mantine-color-gray-5)" />
                 <text x={xOf(tick)} y={HEADER - 10} fontSize={10} fill="var(--mantine-color-dimmed)"
                   textAnchor={xOf(tick) > axisStart + axisWidth - 20 ? "end" : xOf(tick) < axisStart + 20 ? "start" : "middle"}>
-                  {axisText(kind, tick)}
+                  {placeText(tick)}
+                </text>
+              </g>
+            ))}
+            {folds.map((each) => (
+              <g key={each.from} role="note" aria-label={`${plural(each.hidden, "place")} along training with nothing analysed, folded`}>
+                <title>{`${plural(each.hidden, "place")} along training with nothing analysed, folded`}</title>
+                <text x={(xOf(each.from) + xOf(each.to)) / 2} y={HEADER - 10} fontSize={10} textAnchor="middle" fill="var(--mantine-color-dimmed)">
+                  {`⋯ ${each.hidden}`}
                 </text>
               </g>
             ))}
@@ -482,6 +506,11 @@ export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onS
           {ticks.map((tick) => (
             <line key={tick} x1={xOf(tick)} x2={xOf(tick)} y1={firstDrawn * ROW} y2={(lastDrawn + 1) * ROW}
               stroke="var(--mantine-color-default-border)" strokeDasharray="2 4" />
+          ))}
+          {/* the folded stretches: a band down the rows */}
+          {folds.map((each) => (
+            <rect key={each.from} x={xOf(each.from)} width={Math.max(2, xOf(each.to) - xOf(each.from))} y={firstDrawn * ROW}
+              height={(lastDrawn - firstDrawn + 1) * ROW} fill="var(--mantine-color-default-border)" opacity={0.35} aria-hidden="true" />
           ))}
           <g role="tree" aria-label={`The runs of ${runs.name}`}>
             {drawn.map((placed) => {

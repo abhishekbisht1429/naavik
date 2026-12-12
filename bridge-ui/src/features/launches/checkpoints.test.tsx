@@ -648,6 +648,17 @@ test("a branch with no analysed checkpoint stays closed: said so, and neither a 
   expect(screen.getByRole("treeitem", { name: "lr 3 (lr3/s1)" })).toBeTruthy();                // a run alone: a row as before
 });
 
+test("along training, a stretch with nothing analysed is folded to a break that says how many places it hides", async () => {
+  // lr1/s1 checkpointed on to 12; analysed at 2 and 4 only: 6, 8 and 10 lie between 4 and the end, none analysed.
+  const listed = { ...SWEEP, experiments: SWEEP.experiments.map((each) => (each.experiment === "lr1/s1"
+    ? { ...each, checkpoints: [2, 4, 6, 8, 10, 12].map(checkpoint) } : each)) };
+  const answer = answerResults([]);
+  await resultsPage((url) => (url.pathname === `/api/v1/missions/${SOURCE}/checkpoints` ? json(listed) : answer(url)));
+  expect(await screen.findByRole("note", { name: "3 places along training with nothing analysed, folded" })).toBeTruthy();
+  expect(screen.getAllByRole("note", { name: /with nothing analysed, folded$/ })).toHaveLength(1);
+  expect(screen.getByLabelText("How many picked").textContent).toContain("3 of 3 analysed checkpoints picked");   // picking as before
+});
+
 test("how far a quantity moved, and a single value over two settings, are charts of their own", async () => {
   const asked: URL[] = [];
   const three = { ...MEASURED, settings: [...MEASURED.settings, { name: "wd", of: "training", values: [0, 1], seed: false },
