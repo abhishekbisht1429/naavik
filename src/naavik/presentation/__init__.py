@@ -22,7 +22,8 @@ under directories. What cannot be presented raises `PresentationError`.
 """
 
 from naavik.presentation.analyses import (ALONG, SHARE_OF_TRAINING, across_checkpoints, analysis_quantities,
-                                          analysis_values, change_between_checkpoints, value_over_training)
+                                          analysis_values, change_between_checkpoints, value_over_settings,
+                                          value_over_training)
 from naavik.presentation.expressions import across, curves, curves_update
 from naavik.presentation.presentations import (DEFAULT_POINTS, VIEWS, Across, AcrossLine, AcrossPoint, AnalysedRun,
                                                AnalysedWith, AnalysisCell, AnalysisQuantities, AnalysisQuantity, AnalysisSetting,
@@ -30,7 +31,7 @@ from naavik.presentation.presentations import (DEFAULT_POINTS, VIEWS, Across, Ac
                                                CurvesUpdate, Difference, IterationRange, Line, LineBucket,
                                                MissingLaunch, NotFetched, OverTrainingLine, PresentationError,
                                                RecordedSession, RecordedValue, Selection, ValueCells, ValueHistogram,
-                                               ValueImage, ValueLine, ValueOverTraining, ValueScatter, ValuesCompared,
+                                               ValueImage, ValueLine, ValueOverSettings, ValueOverTraining, ValueScatter, ValuesCompared,
                                                ValueTable)
 from naavik.presentation.space import (Provenance, ProvenanceNode, Quantity, SessionsProvenance, provenance,
                                        quantities)
@@ -43,7 +44,8 @@ __all__ = ["ALONG", "Across", "AcrossLine", "AcrossPoint", "AnalysedRun", "Analy
            "LineBucket", "MissingLaunch", "NotFetched", "OverTrainingLine", "PresentationError", "Provenance",
            "ProvenanceNode", "Quantity", "RecordedSession", "RecordedValue", "SHARE_OF_TRAINING", "Selection",
            "SessionsProvenance", "VIEWS",
-           "ValueCells", "ValueHistogram", "ValueImage", "ValueLine", "ValueOverTraining", "ValueScatter", "ValueTable",
+           "ValueCells", "ValueHistogram", "ValueImage", "ValueLine", "ValueOverSettings", "ValueOverTraining",
+           "ValueScatter", "ValueTable",
            "ValuesCompared", "across", "across_checkpoints", "analysis_quantities", "analysis_values", "apply_update",
            "change_between_checkpoints", "compared_values", "curves", "curves_update", "provenance", "quantities",
-           "recorded_value", "value_over_training"]
+           "recorded_value", "value_over_settings", "value_over_training"]

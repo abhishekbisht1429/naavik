@@ -1,7 +1,8 @@
 /** What a chart of the results page draws (`ResultsCharts`): a quantity
  * through training (a single value, or one entry of a quantity with an
  * axis) as lines, a grid or its numbers; a quantity with an axis per run
- * (entries against training); every run at one point. Each asks only for
+ * (entries against training); every run at one point; how far a quantity
+ * moved between checkpoints; one value over two settings. Each asks only for
  * itself (`useAnalysis`), only once it is to be drawn, and says when it is
  * still reading. */
 
@@ -12,14 +13,14 @@ import { type ReactNode, useMemo, useRef, useState } from "react";
 import { type AnalysisQuantity, type AnalysisSetting, type AnalysisValues, useAnalysis } from "../../api/analysis";
 import type { ApiError } from "../../api/client";
 import type { Across, ValueOverTraining } from "../../api/presentation";
-import { AcrossFigure, OverTrainingFigure } from "../../ui/figures";
-import { valueText } from "../../ui/format";
+import { AcrossFigure, CellsFigure, OverTrainingFigure } from "../../ui/figures";
+import { settingText, valueText } from "../../ui/format";
 import { AnchorLink } from "../../ui/links";
 import { inView, type Sizes, useScrolled } from "../../ui/windowed";
 import { markOf, toggledMark, type ExperimentRef } from "../sessionData/compare";
 import { MarkedBar } from "./Checkpoints";
 import type { AxisKind } from "./experimentTree";
-import { arrangedLines, arrangedRuns, placeText, type ResultsTable, resultsTable, type RunAnalysis, type Shown, tableLines } from "./resultsTable";
+import { arrangedLines, arrangedRuns, layableSettings, placeText, type ResultsTable, resultsTable, type RunAnalysis, type Shown, tableLines } from "./resultsTable";
 
 /** Up to this many runs, each is drawn on its own (a small grid each); past it, one at a time. */
 export const EACH_RUN_UP_TO = 12;
@@ -66,7 +67,8 @@ function Answered<Data>({ query, what, children }: {
 /** The lines of `across` as the page shows them: the runs kept, named and ordered as everywhere on it. */
 function useArranged(across: Across | undefined, asking: Asking): Across | undefined {
   const { settings, isShown, order } = asking;
-  return useMemo(() => across && { ...arrangedLines(across, settings, isShown, order), x: "training iteration" }, [across, settings, isShown, order]);
+  const x = asking.base.along === "share" ? "share of training" : "training iteration";
+  return useMemo(() => across && { ...arrangedLines(across, settings, isShown, order), x }, [across, settings, isShown, order, x]);
 }
 
 /** How a quantity through training is drawn: lines, a grid (lines down, checkpoints across), or its numbers. */
@@ -256,6 +258,90 @@ function NumberCell({ cell, best, mark, onMark }: { cell: Cell; best: boolean; m
         </ActionIcon>
       )}
     </Group>
+  );
+}
+
+/** How far a quantity moved as the model trained (every entry of it together): each run shown's distance
+ * at each checkpoint from the one before, or from its last. Asked only while `enabled`. */
+export function HowFarItMoved({ asking, enabled }: { asking: Asking; enabled: boolean }) {
+  const { base, quantity, field, running } = asking;
+  const [against, setAgainst] = useState<"previous" | "final">("previous");
+  const moved = useAnalysis("/api/v1/presentation/analysis/change", { params: { query: { ...base, quantity: quantity.name, field, against } } },
+    { running, enabled });
+  const lines = useArranged(moved.data, asking);
+  return (
+    <Stack gap="xs">
+      <SegmentedControl size="xs" w="fit-content" aria-label={`How far ${quantity.name} moved: measured`} value={against}
+        onChange={(value) => setAgainst(value as "previous" | "final")}
+        data={[{ value: "previous", label: "since the checkpoint before" }, { value: "final", label: "from the last checkpoint" }]} />
+      <Answered query={{ ...moved, data: lines }} what="how far it moved">
+        {(shown) => <AcrossFigure across={shown} label={`how far ${quantity.name} moved`} colourBy={asking.colourBy} />}
+      </Answered>
+    </Stack>
+  );
+}
+
+/** Where a grid over two settings is laid out: which setting down, which across, the others held at a value
+ * (left out: averaged over). */
+export interface LaidOut {
+  rows: string;
+  columns: string;
+  fixed: Record<string, unknown>;
+}
+
+/** One value (or one entry) at one place along training over two settings: a cell per pair of their values,
+ * every run analysed (whatever is ticked); the other settings each held at a value or averaged over. */
+export function OverSettings({ asking, enabled, laidOut, onLaidOut }: {
+  asking: Asking; enabled: boolean; laidOut: LaidOut; onLaidOut: (next: LaidOut) => void;
+}) {
+  const { base, quantity, field, entry, running } = asking;
+  const layable = useMemo(() => layableSettings(asking.settings), [asking.settings]);
+  const [at, setAt] = useState<number | null>(null);
+  const { rows, columns, fixed } = laidOut;
+  const grid = useAnalysis("/api/v1/presentation/analysis/over-settings", { params: { query: {
+    ...base, quantity: quantity.name, field, entry: entry ?? undefined, rows, columns, at: at ?? undefined,
+    fixed: Object.keys(fixed).length ? JSON.stringify(fixed) : undefined,
+  } } }, { running, enabled });
+  const labelOf = (name: string) => layable.find((each) => each.name === name)?.label ?? name;
+  const choose = (which: "rows" | "columns", name: string) => {
+    const other = which === "rows" ? columns : rows;
+    const { [name]: _, ...rest } = fixed;
+    onLaidOut(name === other ? { ...laidOut, rows: columns, columns: rows } : { ...laidOut, [which]: name, fixed: rest });
+  };
+  const data = layable.map((each) => ({ value: each.name, label: each.label }));
+  const others = layable.filter((each) => each.name !== rows && each.name !== columns);
+  const along = base.along === "share" ? "share of training" : "iteration";
+  return (
+    <Stack gap="xs">
+      <Group gap="sm" align="end">
+        <Select size="xs" label="Down" aria-label="Down" w={170} allowDeselect={false} data={data} value={rows} onChange={(value) => value && choose("rows", value)} />
+        <Select size="xs" label="Across" aria-label="Across" w={170} allowDeselect={false} data={data} value={columns} onChange={(value) => value && choose("columns", value)} />
+        {grid.data && (
+          <Select size="xs" label={`At ${along}`} aria-label={`At ${along}`} w={150} allowDeselect={false}
+            data={grid.data.points.map((point) => ({ value: String(point), label: placeText(base.along, point) }))}
+            value={String(grid.data.at)} onChange={(value) => value !== null && setAt(Number(value))} />
+        )}
+        {others.map((each) => {
+          const held = each.name in fixed ? each.values.findIndex((value) => settingText(value) === settingText(fixed[each.name])) : -1;
+          return (
+            <Select key={each.name} size="xs" label={each.label} aria-label={`${each.label}: held at`} w={150} allowDeselect={false}
+              data={[{ value: "averaged", label: "averaged over" }, ...each.values.map((value, index) => ({ value: String(index), label: settingText(value) }))]}
+              value={held < 0 ? "averaged" : String(held)}
+              onChange={(value) => {
+                const { [each.name]: _, ...rest } = fixed;
+                onLaidOut({ ...laidOut, fixed: value === null || value === "averaged" ? rest : { ...rest, [each.name]: each.values[Number(value)] } });
+              }} />
+          );
+        })}
+      </Group>
+      <Text size="xs" c="dimmed">every run analysed, whatever is ticked; each cell the mean of the analyses there, each counting once</Text>
+      <Answered query={grid} what="its values over the two settings">
+        {(shown) => (
+          <CellsFigure cells={shown.cells} notes={shown.notes}
+            label={`${quantity.name}${entry !== null ? ` of ${entry}` : ""} over ${labelOf(shown.rows)} and ${labelOf(shown.columns)} at ${placeText(shown.along, shown.at)}`} />
+        )}
+      </Answered>
+    </Stack>
   );
 }
 

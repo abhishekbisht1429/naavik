@@ -7,7 +7,7 @@ import { Button } from "@mantine/core";
 import { useCallback, useMemo, useState } from "react";
 
 import { valueText } from "../format";
-import type { Across, Curves, RecordedValue, ValueOverTraining } from "../../api/presentation";
+import type { Across, Curves, RecordedValue, ValueCells, ValueOverTraining } from "../../api/presentation";
 import { withDetail } from "./data";
 import { Figure3D, GridFigure, ImageFigure, SceneFigure, useFigureTheme } from "./Figure";
 import { FigureSettings } from "./FigureSettings";
@@ -86,6 +86,13 @@ export function OverTrainingFigure({ overTraining, label, line, at }: {
     return <Text size="sm" c="dimmed" role="figure" aria-label={label}>no analysis has a value of it</Text>;
   }
   return <GridFigure label={label} scene={scene} notes={overTraining.notes} height={Math.min(560, 160 + 18 * rowsOf(overTraining, at))} />;
+}
+
+/** A grid of values (`ValueCells`: a presentation over two settings), its rows and columns named by its axes. */
+export function CellsFigure({ cells, label, notes = [] }: { cells: ValueCells; label: string; notes?: string[] }) {
+  const theme = useFigureTheme();
+  const scene = useCallback(() => gridScene(cells, { theme }), [cells, theme]);
+  return <GridFigure label={label} scene={scene} notes={notes} height={Math.min(560, 160 + 18 * cells.rows)} />;
 }
 
 function rowsOf(overTraining: ValueOverTraining, at: number | undefined): number {

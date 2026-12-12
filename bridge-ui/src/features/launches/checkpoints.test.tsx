@@ -526,6 +526,48 @@ test("runs trained for different lengths are placed by share of training, the tr
   expect(asked.at(-1)!.searchParams.get("along")).toBe("iteration");
 });
 
+test("how far a quantity moved, and a single value over two settings, are charts of their own", async () => {
+  const asked: URL[] = [];
+  const three = { ...MEASURED, settings: [...MEASURED.settings, { name: "wd", of: "training", values: [0, 1], seed: false },
+    { name: "bs", of: "training", values: [8, 16], seed: false }] };
+  const answer = answerResults(asked, json(three));
+  resultsPage((url) => {
+    if (!url.pathname.endsWith("/analysis/over-settings")) return answer(url);
+    asked.push(url);
+    const [rows, columns] = [url.searchParams.get("rows")!, url.searchParams.get("columns")!];
+    return json({
+      quantity: "acc", entry: null, field: "mean", role: "sample", repeats: "newest", along: "iteration", at: 4, points: [2, 4], rows, columns,
+      cells: { rows: 2, columns: 2, values: [0.5, 0.6, 0.7, null], low: 0.5, high: 0.7, row_axis: rows, column_axis: columns, row_labels: ["a", "b"], column_labels: ["c", "d"] },
+      analyses: [1, 1, 1, 0], fixed: {}, averaged: [], notes: [],
+    });
+  });
+  await screen.findByRole("figure", { name: "acc through training" });
+  const last = (route: string) => asked.filter((url) => url.pathname.endsWith(`/analysis/${route}`)).at(-1)!.searchParams;
+
+  await addChart("acc", "how far it moved");
+  expect(await screen.findByRole("figure", { name: "how far acc moved" })).toBeTruthy();
+  expect(last("change").get("against")).toBe("previous");
+  fireEvent.click(within(screen.getByRole("radiogroup", { name: "How far acc moved: measured" })).getByRole("radio", { name: "from the last checkpoint" }));
+  await waitFor(() => expect(last("change").get("against")).toBe("final"));
+
+  await addChart("acc", "over two settings");
+  expect(await screen.findByRole("figure", { name: "acc over lr and wd at 4" })).toBeTruthy();
+  expect([last("over-settings").get("rows"), last("over-settings").get("columns"), last("over-settings").get("fixed")]).toEqual(["lr", "wd", null]);
+  const chart = screen.getByRole("region", { name: "acc · over two settings" });
+  expect(within(chart).queryByRole("button", { name: /^More for / })).toBeTruthy();
+  fireEvent.click(within(chart).getByRole("button", { name: /^More for / }));
+  expect(await screen.findByRole("menuitem", { name: "Duplicate", hidden: true })).toBeTruthy();
+  expect(screen.queryByRole("menuitem", { name: "Keep these runs", hidden: true })).toBeNull();   // every run analysed, whatever is ticked
+  fireEvent.click(within(chart).getByRole("combobox", { name: "bs: held at" }));
+  fireEvent.click(await screen.findByRole("option", { name: "16", hidden: true }));
+  await waitFor(() => expect(last("over-settings").get("fixed")).toBe(JSON.stringify({ bs: 16 })));
+  const down = within(chart).getByRole("combobox", { name: "Down" });
+  fireEvent.click(down);
+  await waitFor(() => expect(document.getElementById(down.getAttribute("aria-controls")!)).toBeTruthy());
+  fireEvent.click(within(document.getElementById(down.getAttribute("aria-controls")!)!).getByRole("option", { name: "wd", hidden: true }));   // the one across: the two swap
+  await waitFor(() => expect([last("over-settings").get("rows"), last("over-settings").get("columns")]).toEqual(["wd", "lr"]));
+});
+
 test("two results marked in the numbers open a comparison of their recorded data", async () => {
   resultsPage(answerResults([]));
   const table = await numbers();

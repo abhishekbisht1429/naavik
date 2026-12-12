@@ -9007,6 +9007,363 @@
           }
         }
       }
+    },
+    "/api/v1/presentation/analysis/over-settings": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Value Over Settings",
+        "description": "`quantity` of the analyses compared at one place along training, as a\ngrid over two settings: each cell the mean of the analyses there.",
+        "operationId": "presented_value_over_settings_api_v1_presentation_analysis_over_settings_get",
+        "parameters": [
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The quantity: a scalar's tag, a family's name, or a tensor's.",
+              "title": "Quantity"
+            },
+            "description": "The quantity: a scalar's tag, a family's name, or a tensor's."
+          },
+          {
+            "name": "rows",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The setting down the rows, by the name the lines give it.",
+              "title": "Rows"
+            },
+            "description": "The setting down the rows, by the name the lines give it."
+          },
+          {
+            "name": "columns",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The setting across the columns.",
+              "title": "Columns"
+            },
+            "description": "The setting across the columns."
+          },
+          {
+            "name": "at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The place along training (as `along` places it); left out: the last any analysis is at.",
+              "title": "At"
+            },
+            "description": "The place along training (as `along` places it); left out: the last any analysis is at."
+          },
+          {
+            "name": "fixed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Settings held at one value, as a JSON object (`{\"lr\": 0.1}`); any other one is averaged over.",
+              "title": "Fixed"
+            },
+            "description": "Settings held at one value, as a JSON object (`{\"lr\": 0.1}`); any other one is averaged over."
+          },
+          {
+            "name": "entry",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The one entry of a quantity with an axis to lay out.",
+              "title": "Entry"
+            },
+            "description": "The one entry of a quantity with an axis to lay out."
+          },
+          {
+            "name": "field",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The value of each analysis over its samples: `mean`, `min` or `max` (and `last` for a quantity declared `progress`); left out: the first its role has.",
+              "title": "Field"
+            },
+            "description": "The value of each analysis over its samples: `mean`, `min` or `max` (and `last` for a quantity declared `progress`); left out: the first its role has."
+          },
+          {
+            "name": "repeats",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's).",
+              "default": "newest",
+              "title": "Repeats"
+            },
+            "description": "An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's)."
+          },
+          {
+            "name": "analysis",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the analyses that ran this analysis session file; left out: every one.",
+              "title": "Analysis"
+            },
+            "description": "Only the analyses that ran this analysis session file; left out: every one."
+          },
+          {
+            "name": "along",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Where an analysis is placed along training: `iteration` (its checkpoint's training iteration) or `share` (that iteration's share of its run's training, 0 to 1).",
+              "default": "iteration",
+              "title": "Along"
+            },
+            "description": "Where an analysis is placed along training: `iteration` (its checkpoint's training iteration) or `share` (that iteration's share of its run's training, 0 to 1)."
+          },
+          {
+            "name": "mission",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A launch, by its ID (repeatable).",
+              "default": [],
+              "title": "Mission"
+            },
+            "description": "A launch, by its ID (repeatable)."
+          },
+          {
+            "name": "run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A recorded run, by its id or the start of it (repeatable).",
+              "default": [],
+              "title": "Run"
+            },
+            "description": "A recorded run, by its id or the start of it (repeatable)."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Only sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Include"
+            },
+            "description": "Only sessions whose id matches one of these globs."
+          },
+          {
+            "name": "exclude",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Not sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Exclude"
+            },
+            "description": "Not sessions whose id matches one of these globs."
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag.",
+              "default": [],
+              "title": "Metric"
+            },
+            "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag."
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Every tag matching this glob too (repeatable).",
+              "default": [],
+              "title": "Tag"
+            },
+            "description": "Every tag matching this glob too (repeatable)."
+          },
+          {
+            "name": "last_n",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Also the mean of each tag's last N points.",
+              "title": "Last N"
+            },
+            "description": "Also the mean of each tag's last N points."
+          },
+          {
+            "name": "seed_groups",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Group sessions that differ only in their seed.",
+              "default": true,
+              "title": "Seed Groups"
+            },
+            "description": "Group sessions that differ only in their seed."
+          },
+          {
+            "name": "seed_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The seed's config path (or `component:path`).",
+              "default": [
+                "session_config.rng_seed"
+              ],
+              "title": "Seed Key"
+            },
+            "description": "The seed's config path (or `component:path`)."
+          },
+          {
+            "name": "ignore_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Config keys left out of the comparison (each with what is under it).",
+              "default": [
+                "session_config.sessions_dir",
+                "ddp.master_addr",
+                "ddp.master_port",
+                "resources.ddp.master_addr",
+                "resources.ddp.master_port"
+              ],
+              "title": "Ignore Key"
+            },
+            "description": "Config keys left out of the comparison (each with what is under it)."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Order by this metric (it needs a direction).",
+              "title": "Sort"
+            },
+            "description": "Order by this metric (it needs a direction)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValueOverSettingsView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -20368,6 +20725,109 @@
         ],
         "title": "ValueOrigin",
         "description": "Where a value comes from (`edits.Origin`): `base` (set by `file`),\n`override` (the edit's override number `override`), or `framework`."
+      },
+      "ValueOverSettingsView": {
+        "properties": {
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "entry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry"
+          },
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "repeats": {
+            "type": "string",
+            "title": "Repeats"
+          },
+          "along": {
+            "type": "string",
+            "title": "Along"
+          },
+          "at": {
+            "type": "number",
+            "title": "At"
+          },
+          "points": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Points"
+          },
+          "rows": {
+            "type": "string",
+            "title": "Rows"
+          },
+          "columns": {
+            "type": "string",
+            "title": "Columns"
+          },
+          "cells": {
+            "$ref": "#/components/schemas/ValueCellsView"
+          },
+          "analyses": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Analyses"
+          },
+          "fixed": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Fixed"
+          },
+          "averaged": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Averaged"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quantity",
+          "entry",
+          "field",
+          "role",
+          "repeats",
+          "along",
+          "at",
+          "points",
+          "rows",
+          "columns",
+          "cells",
+          "analyses",
+          "fixed",
+          "averaged",
+          "notes"
+        ],
+        "title": "ValueOverSettingsView",
+        "description": "One value of the analyses at one place along training over two settings (`presentation.ValueOverSettings`)."
       },
       "ValueOverTrainingView": {
         "properties": {

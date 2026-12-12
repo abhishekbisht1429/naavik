@@ -4,7 +4,7 @@ import { afterEach, expect, test } from "vitest";
 
 import type { Across, Curves, LineBucket, RecordedValue, ValueLine, ValueOverTraining } from "../../api/presentation";
 import { inOrder, linePoints, withDetail } from "./data";
-import { AcrossFigure, CurvesFigure, OverTrainingFigure, ScatterFigure, type ShownRange, SharedRange, ValueFigure } from "./index";
+import { AcrossFigure, CellsFigure, CurvesFigure, OverTrainingFigure, ScatterFigure, type ShownRange, SharedRange, ValueFigure } from "./index";
 import { FIGURE_PREFERENCES_KEY, preferencesOf } from "./preferences";
 import { readOutAt, readOutOfPart } from "./readout";
 import { fakeRenderers } from "./renderers/fake";
@@ -538,6 +538,17 @@ test("a quantity with an axis: one line as entries against checkpoints, or every
     <OverTrainingFigure overTraining={{ ...OVER_TRAINING, low: null, high: null }} at={20} label="nothing" /></>);
   expect(await within(screen.getByRole("figure", { name: "norm of lr=0.5" })).findByRole("img", { name: "norm of lr=0.5: colours" })).toBeTruthy();
   expect(screen.getByRole("figure", { name: "nothing" }).textContent).toBe("no analysis has a value of it");
+});
+
+test("a grid over two settings: its rows and columns named by them, flat or as a surface", async () => {
+  const cells = { rows: 2, columns: 2, values: [1, 2, null, 4], low: 1, high: 4, row_axis: "lr", column_axis: "depth", row_labels: ["0.1", "0.5"], column_labels: ["1", "2"] };
+  const scene = gridScene(cells, look);
+  expect([scene.axes.y.name, scene.axes.y.labels, scene.axes.x.name, scene.axes.x.labels]).toEqual(["lr", ["0.1", "0.5"], "depth", ["1", "2"]]);
+  shown(<CellsFigure cells={cells} label="acc over lr and depth" notes={["each cell averages over wd"]} />);
+  const figure = screen.getByRole("figure", { name: "acc over lr and depth" });
+  expect(await within(figure).findByRole("img", { name: "acc over lr and depth: colours" })).toBeTruthy();
+  expect(within(figure).getByText("each cell averages over wd")).toBeTruthy();
+  expect(within(figure).getByRole("radio", { name: "Surface" })).toBeTruthy();
 });
 
 test("a grid in a shared range does not follow it: its x is a list of names, not a range", async () => {

@@ -219,6 +219,27 @@ export function resultsTable(values: AnalysisValues, arranged: Arranged): Result
   return { columns, along: values.along, rows, best };
 }
 
+/** A setting a grid can be laid out over: one the analyses differ in, not a seed. `name` is the core's
+ * (a training setting the analysis has one of its own of is `training <name>` there). */
+export interface Layable {
+  name: string;
+  label: string;
+  values: unknown[];
+}
+
+/** The settings a grid of the analyses can be laid out over, the analysis's own first. */
+export function layableSettings(settings: AnalysisSetting[]): Layable[] {
+  const labels = settingLabels(settings);
+  const own = new Set(settings.filter((each) => each.of === "analysis").map((each) => each.name));
+  return settings.filter((each) => !each.seed && each.values.length > 1)
+    .sort((a, b) => Number(a.of !== "analysis") - Number(b.of !== "analysis"))
+    .map((each) => {
+      const clash = each.of === "training" && own.has(each.name);
+      const label = labels.get(each.name) ?? each.name;
+      return { name: clash ? `training ${each.name}` : each.name, label: clash ? `training ${label}` : label, values: each.values };
+    });
+}
+
 /** A place along training as said: a share as a percent of training, an iteration as itself. */
 export function placeText(along: string, at: number): string {
   return along === "share" ? axisText("share", at) : valueText(at);

@@ -16,7 +16,9 @@ which analysis of which checkpoint) and the field operators:
 - `value_over_training`: a quantity with an axis, as a grid of its entries
   against the checkpoints;
 - `change_between_checkpoints`: how far an analysis of one training session
-  moved from the checkpoint before, or stands from the last.
+  moved from the checkpoint before, or stands from the last;
+- `value_over_settings`: one value at one place along training, as a grid
+  over two of the settings the analyses differ in.
 
 Each places an analysis *along training* (`along`): at its checkpoint's
 training iteration, or at that iteration's share of its run's training (0
@@ -33,7 +35,8 @@ the steps of one process.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Sequence
+import statistics
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
 import dataclasses
 from dataclasses import dataclass
@@ -49,7 +52,7 @@ from naavik.presentation.expressions import SOURCE_ITERATION
 from naavik.presentation.presentations import (Across, AcrossLine, AnalysedRun, AnalysedWith, AnalysisCell,
                                                AnalysisQuantities, AnalysisQuantity, AnalysisSetting, AnalysisValues,
                                                OverTrainingLine, PresentationError, RecordedSession, Selection,
-                                               ValueOverTraining)
+                                               ValueCells, ValueOverSettings, ValueOverTraining)
 from naavik.presentation.reading import RecordedScalars, SavedData, read_data_file, recorded_scalars
 from naavik.presentation.series import Series, gathered
 from naavik.quantities import QuantityDeclaration
@@ -286,6 +289,90 @@ def change_between_checkpoints(selection: Selection, quantity: str, *, against: 
     said = "change since the checkpoint before" if against == "previous" else "change from the last checkpoint"
     return Across(quantity=quantity, field=f"{said} ({field})", x=_x(along),
                   lines=_lines(lines.named, line, at, values), notes=tuple(notes))
+
+
+def value_over_settings(selection: Selection, quantity: str, *, rows: str, columns: str, at: float | None = None,
+                        fixed: Mapping[str, Any] | None = None, along: str = "iteration", field: str | None = None,
+                        repeats: str = "newest", analysis: str | None = None,
+                        entry: str | None = None) -> ValueOverSettings:
+    """`quantity` of the selected analyses at one place along training (`at`,
+    as `along` places them; None: the last any is at), over two of the
+    settings they differ in (`rows`, `columns`: names as their lines name
+    them): a cell per pair of their values, each the mean of the values
+    (`field`, as `analysis_values`) of the analyses there, each counting
+    once. A setting in `fixed` is held at its value; any other one, and
+    every seed, is averaged over (said). A quantity with an axis is laid out
+    one `entry` at a time."""
+    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along)
+    if entry is not None or analysed.axis is not None:
+        if entry is None:
+            raise PresentationError(f"{quantity} has a value per {analysed.axis}: name the one entry of it to lay "
+                                    "over two settings")
+        analysed = analysed.only(entry, quantity)
+    points = sorted(set(analysed.at[int(placement)] for placement in analysed.reduced.coordinates["placement"]))
+    at = points[-1] if at is None else at
+    if at not in points:
+        raise PresentationError(f"no analysis of {quantity} is at {at:g} along training ({along}); they are at: "
+                                + ", ".join(f"{point:g}" for point in points))
+    named = {name for each in analysed.found for name in each.shown.group_settings}
+    fixed = dict(fixed or {})
+    for name in (rows, columns, *fixed):
+        if name not in named:
+            raise PresentationError(f"the analyses do not differ in {name!r}; they differ in: "
+                                    + (", ".join(sorted(named)) or "nothing"))
+    if rows == columns:
+        raise PresentationError(f"{rows!r} is down the rows: lay another setting across the columns")
+    if {rows, columns} & set(fixed):
+        raise PresentationError("a setting laid out over the rows or columns is not also held at one value")
+    # Every value of the two settings among all the analyses, so a grid keeps its shape whatever is held.
+    labels = {name: _ordered({_same(each.shown.group_settings.get(name)): each.shown.group_settings.get(name)
+                              for each in analysed.found}.values()) for name in (rows, columns)}
+    index = {name: {_same(value): number for number, value in enumerate(labels[name])} for name in (rows, columns)}
+    held = {name: _same(value) for name, value in fixed.items()}
+    sums: dict[tuple[int, int], list[float]] = {}
+    seen: dict[str, set] = {}
+    for (each, _), placement, value in zip(analysed.entries(), analysed.reduced.coordinates["placement"],
+                                          analysed.values(field)):
+        settings = each.shown.group_settings
+        if value is None or analysed.at[int(placement)] != at or any(
+                _same(settings.get(name)) != wanted for name, wanted in held.items()):
+            continue
+        cell = (index[rows][_same(settings.get(rows))], index[columns][_same(settings.get(columns))])
+        sums.setdefault(cell, []).append(value)
+        for name, setting in settings.items():
+            seen.setdefault(name, set()).add(_same(setting))
+    if not sums:
+        raise PresentationError(f"no analysis has a value of {quantity} at {at:g} along training ({along})"
+                                + (" with " + ", ".join(f"{name}={value}" for name, value in fixed.items()) if fixed else ""))
+    shape = (len(labels[rows]), len(labels[columns]))
+    values = [statistics.fmean(sums[(row, column)]) if (row, column) in sums else None
+              for row in range(shape[0]) for column in range(shape[1])]
+    counts = tuple(len(sums.get((row, column), ())) for row in range(shape[0]) for column in range(shape[1]))
+    averaged = tuple(name for name in seen if name not in (rows, columns) and name not in fixed and len(seen[name]) > 1)
+    if averaged:
+        notes.append(f"each cell averages over {', '.join(averaged)} and any seed, each analysis counting once")
+    elif max(counts) > 1:
+        notes.append("each cell is the mean over the analyses that differ only in a seed, each counting once")
+    empty = counts.count(0)
+    if empty:
+        notes.append(f"{empty} of {len(counts)} cells have no analysis at {at:g}")
+    finite = [value for value in values if value is not None]
+    span = operators().finite_range(finite)
+    return ValueOverSettings(
+        quantity=quantity, entry=entry, field=field, role=analysed.role, repeats=repeats, along=along, at=at,
+        points=tuple(points), rows=rows, columns=columns,
+        cells=ValueCells(shape[0], shape[1], tuple(values), float(span[0]), float(span[1]), row_axis=rows,
+                         column_axis=columns, row_labels=tuple(str(value) for value in labels[rows]),
+                         column_labels=tuple(str(value) for value in labels[columns])),
+        analyses=counts, fixed=fixed, averaged=averaged, notes=tuple(notes))
+
+
+def _same(value: Any) -> Any:
+    """A setting's value as something two equal ones share: a number as a float (1 and 1.0 are one value,
+    however a client wrote it), anything else as it is written."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    return repr(value)
 
 
 class _Lines:
@@ -718,4 +805,4 @@ def _lines(named: list[tuple[str, dict]], line: list[int], at: list[float], valu
 
 __all__ = ["AGAINST", "ALONG", "ANALYSIS_FIELDS", "SHARE_OF_TRAINING", "SOURCE_ITERATION", "across_checkpoints", "analysis_quantities",
            "analysis_values",
-           "change_between_checkpoints", "value_over_training"]
+           "change_between_checkpoints", "value_over_settings", "value_over_training"]

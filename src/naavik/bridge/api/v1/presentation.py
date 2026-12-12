@@ -4,6 +4,7 @@ what changed since a cursor; what they recorded; and where they come from."""
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query
@@ -524,6 +525,31 @@ class ValueCellsView(FromDomain):
     column_labels: list[str] | None
 
 
+class ValueOverSettingsView(FromDomain):
+    """One value of the analyses at one place along training over two settings (`presentation.ValueOverSettings`)."""
+
+    quantity: str
+    #: The entry of a quantity with an axis laid out (None: a single value).
+    entry: str | None
+    field: str
+    role: str
+    repeats: str
+    #: `iteration` or `share`; the place shown; every place an analysis is at.
+    along: str
+    at: float
+    points: list[float]
+    #: The setting down the rows and the one across the columns.
+    rows: str
+    columns: str
+    cells: ValueCellsView
+    #: How many analyses each cell is the mean of, row by row.
+    analyses: list[int]
+    #: The settings held at one value, and those averaged over.
+    fixed: dict[str, Any]
+    averaged: list[str]
+    notes: list[str]
+
+
 class ValueHistogramView(FromDomain):
     """Counts in equal bins (`presentation.ValueHistogram`)."""
 
@@ -676,3 +702,31 @@ def presented_experiment_values_compared(
     return compared_values(_experiment_session(mission, experiment, reading),
                            _experiment_session(other_mission, other_experiment, reading), quantity,
                            iteration=iteration, view=view, at=at, bins=bins)
+
+
+@domain_route(router, "/presentation/analysis/over-settings", ValueOverSettingsView)
+def presented_value_over_settings(
+        quantity: str = Query(..., description="The quantity: a scalar's tag, a family's name, or a tensor's."),
+        rows: str = Query(..., description="The setting down the rows, by the name the lines give it."),
+        columns: str = Query(..., description="The setting across the columns."),
+        at: float | None = Query(None, description="The place along training (as `along` places it); left out: the "
+                                                   "last any analysis is at."),
+        fixed: str | None = Query(None, description="Settings held at one value, as a JSON object (`{\"lr\": 0.1}`); "
+                                                    "any other one is averaged over."),
+        entry: str | None = Query(None, description="The one entry of a quantity with an axis to lay out."),
+        field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
+        along: str = _ALONG, compared: Compared = Depends()):
+    """`quantity` of the analyses compared at one place along training, as a
+    grid over two settings: each cell the mean of the analyses there."""
+    from naavik.presentation import PresentationError, value_over_settings
+
+    held = None
+    if fixed is not None:
+        try:
+            held = json.loads(fixed)
+        except ValueError:
+            held = None
+        if not isinstance(held, dict):
+            raise PresentationError(f"the settings held are a JSON object of name and value; got {fixed!r}")
+    return value_over_settings(compared.selection(), quantity, rows=rows, columns=columns, at=at, fixed=held,
+                               along=along, field=field, repeats=repeats, analysis=analysis, entry=entry)

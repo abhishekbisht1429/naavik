@@ -6,7 +6,7 @@
  * series. How it is drawn (the chart engine, the colours, the marks) is
  * this module's own: nothing outside it imports a chart library. */
 
-export { AcrossFigure, CurvesFigure, opensAsGrid, OverTrainingFigure, ScatterFigure, ValueFigure } from "./figures";
+export { AcrossFigure, CellsFigure, CurvesFigure, opensAsGrid, OverTrainingFigure, ScatterFigure, ValueFigure } from "./figures";
 export { type FigurePreferences, useFigurePreferences } from "./preferences";
 export type { ShownRange } from "./range";
 export { SharedRange } from "./sharedRange";

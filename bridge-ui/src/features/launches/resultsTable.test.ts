@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import type { AnalysedRun, AnalysisCell, AnalysisSetting, AnalysisValues } from "../../api/analysis";
 import type { Across } from "../../api/presentation";
 import { checkpointAxis, experimentTree } from "./experimentTree";
-import { arrangedLines, firstShown, placeText, resultsTable, resultsTree, runAnalyses, runName, settingLabels, shownBy, tableLines } from "./resultsTable";
+import { arrangedLines, firstShown, layableSettings, placeText, resultsTable, resultsTree, runAnalyses, runName, settingLabels, shownBy, tableLines } from "./resultsTable";
 
 const LR = "optimizer:optimizer.kwargs.lr";
 const SEED = "session_config.rng_seed";
@@ -122,4 +122,16 @@ test("a run's length places its checkpoints on the tree at their share of traini
   const first = tree.runs[0]!;
   expect(first.checkpoints.map((checkpoint) => axis.x(first.run, checkpoint.iteration))).toEqual([0.25, 0.5]);
   expect(axis.unknownLength).toEqual([]);
+});
+
+test("a grid is laid out over the settings the analyses differ in, named as the core names them", () => {
+  const settings: AnalysisSetting[] = [
+    { name: LR, of: "training", values: [0.1, 0.5], seed: false },
+    { name: SEED, of: "training", values: [1, 2], seed: true },
+    { name: "probe.depth", of: "training", values: [1, 2], seed: false },
+    { name: "probe.depth", of: "analysis", values: [1, 2], seed: false },
+    { name: "probe.width", of: "analysis", values: [8], seed: false },
+  ];
+  expect(layableSettings(settings).map((each) => [each.name, each.label])).toEqual([
+    ["probe.depth", "depth"], [LR, "lr"], ["training probe.depth", "training depth"]]);
 });
