@@ -210,6 +210,25 @@ test("only the checkpoints a page allows are picked: by a click, a drag or a key
   expect(picked()).toBe("200@cpu/sweep/000 300@cpu/sweep/000 300@cpu/sweep/001");           // the whole band: allowed ones only
 });
 
+test("a picked checkpoint glows, a ring around it; the wires and the row leading to it are lit, the others not", () => {
+  show(<Picking listed={sweep([0.1, 0.01], 1, 2)} />);
+  fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
+  const surface = screen.getByRole("tree").closest("svg")!;
+  expect(surface.querySelectorAll(".tree-ring, .tree-lit-line").length).toBe(0);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Pick cpu/sweep/000 at 200" }));
+  const dot = screen.getByRole("checkbox", { name: "Pick cpu/sweep/000 at 200" });
+  expect([dot.querySelectorAll(".tree-ring").length, dot.querySelectorAll(".tree-halo").length]).toEqual([1, 1]);
+  expect(within(screen.getByRole("group", { name: "Checkpoints of cpu/sweep/000" })).queryAllByRole("checkbox")
+    .filter((each) => each.querySelector(".tree-ring")).length).toBe(1);
+  expect(screen.getByRole("group", { name: "Checkpoints of cpu/sweep/000" }).querySelector(".tree-lit-line")).toBeTruthy();
+  expect(screen.getByRole("group", { name: "Checkpoints of cpu/sweep/001" }).querySelector(".tree-lit-line")).toBeNull();
+  expect(surface.querySelectorAll(".tree-lit-wires").length).toBe(1);                            // root to lr 0.1
+  // Collapsed, a branch still shows where its pick is, and only there.
+  fireEvent.click(screen.getByRole("treeitem", { name: /^train-1, / }));
+  expect(screen.getByRole("treeitem", { name: /^train-1, / }).getAttribute("aria-expanded")).toBe("false");
+  expect(surface.querySelectorAll(".tree-lit-bin").length).toBe(1);
+});
+
 test("a launch of 230 runs and 19,000 checkpoints draws what is in view, fast", () => {
   const listed = sweep(Array.from({ length: 23 }, (_, index) => index / 100), 10, 83);
   const started = performance.now();

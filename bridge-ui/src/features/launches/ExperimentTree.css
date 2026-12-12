@@ -1,0 +1,62 @@
+/* The tree of runs, lit: picked checkpoints glow as rings, and the wires and rows leading to them as lines; the
+   branch selected glows. The light is the neon appearance's colour, strong there, softer in dark, faint in light
+   (`--tree-glow`). Glows are extra strokes, not blurs: thousands of dots stay cheap to draw. */
+.experiment-tree {
+  --tree-lit: var(--mantine-primary-color-filled);
+  --tree-glow: 0.35;
+}
+[data-mantine-color-scheme="dark"] .experiment-tree {
+  --tree-glow: 0.7;
+}
+[data-neon][data-mantine-color-scheme="dark"] .experiment-tree {
+  --tree-lit: var(--neon);
+  --tree-glow: 1;
+}
+
+/* A picked checkpoint: the dot, a ring around it and a halo. */
+.experiment-tree .tree-ring {
+  fill: none;
+  stroke: var(--tree-lit);
+  stroke-width: 1.4;
+  stroke-opacity: calc(0.45 + 0.55 * var(--tree-glow));
+}
+.experiment-tree .tree-halo {
+  fill: none;
+  stroke: var(--tree-lit);
+  stroke-width: 4;
+  stroke-opacity: calc(0.25 * var(--tree-glow));
+}
+[data-neon][data-mantine-color-scheme="dark"] .experiment-tree .tree-ring {
+  filter: drop-shadow(0 0 3px var(--tree-lit));
+}
+
+/* A line leading to picks (a wire, a run's row): lit, over a wide soft stroke. */
+.experiment-tree .tree-lit-line {
+  stroke: var(--tree-lit);
+  stroke-opacity: calc(0.55 + 0.45 * var(--tree-glow));
+}
+.experiment-tree .tree-glow-line {
+  stroke: var(--tree-lit);
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-opacity: calc(0.18 * var(--tree-glow));
+}
+
+/* Where a collapsed branch's picks are. */
+.experiment-tree .tree-lit-bin {
+  fill: var(--tree-lit);
+  fill-opacity: calc(0.55 + 0.35 * var(--tree-glow));
+}
+[data-neon][data-mantine-color-scheme="dark"] .experiment-tree .tree-lit-bin {
+  filter: drop-shadow(0 0 3px var(--tree-lit));
+}
+
+/* The branch selected (the page's picking acts on it). */
+.experiment-tree .node-box[data-selected] {
+  stroke: var(--tree-lit);
+  stroke-width: 1.2;
+  stroke-opacity: calc(0.4 + 0.6 * var(--tree-glow));
+}
+[data-neon][data-mantine-color-scheme="dark"] .experiment-tree .node-box[data-selected] {
+  filter: drop-shadow(0 0 4px var(--tree-lit));
+}

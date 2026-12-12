@@ -13,6 +13,7 @@ import { Box, Button, Group, RangeSlider, SegmentedControl, Stack, Text } from "
 import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { useKept } from "../../ui/kept";
+import "./ExperimentTree.css";
 
 import { LONG_LIST_HEIGHT } from "../../ui/DataTable";
 import { ago } from "../../ui/format";
@@ -365,6 +366,11 @@ export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onS
   // Strips of the collapsed rows (all of them: few), in the part of training shown.
   const strips = useMemo(() => new Map(layout.rows.filter((node) => node.run === null)
     .map((node) => [node.id, strip(runs, node.runs, axis, BINS, range)])), [layout, runs, axis, range[0], range[1]]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Where in them the picks are: lit.
+  const pickedStrips = useMemo(() => new Map(pick === undefined || pick.picked.size === 0 ? [] : layout.rows
+    .filter((node) => node.run === null && pickedUnder(node) > 0)
+    .map((node) => [node.id, strip(runs, node.runs, axis, BINS, range, (run, iteration) => iteration !== null && pick.picked.has(pickKey(run, iteration)))])),
+  [layout, runs, axis, range[0], range[1], pick?.picked]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const withoutIteration = runs.runs.reduce((count, item) => count + item.checkpoints.filter((checkpoint) => checkpoint.iteration === null).length, 0);
   const ticks = niceTicks(range[0], range[1], Math.max(2, Math.floor(axisWidth / 90)));
@@ -372,7 +378,7 @@ export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onS
   const height = rows * ROW;
 
   return (
-    <Stack gap="xs">
+    <Stack gap="xs" className="experiment-tree">
       <Group gap="sm" wrap="wrap">
         {axis.unknownLength.length < runs.runs.length && (
           <SegmentedControl size="xs" value={kind} onChange={(value) => setKind(value as AxisKind)}
@@ -492,19 +498,27 @@ export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onS
                       .filter((child) => child.span[1] >= firstDrawn && child.span[0] <= lastDrawn);
                     const all = node.children.map((child) => labelY(placedOf.get(child.id)!.placed));
                     const middle = x + widths[node.depth]! + LEVEL_GAP / 2;
+                    // The wires to children with picks under them are lit, back to this node.
+                    const litYs = node.children.filter((child) => pickedUnder(child) > 0).map((child) => labelY(placedOf.get(child.id)!.placed));
+                    const wires = (className?: string) => (
+                      <>
+                        <line className={className} x1={x + Math.min(widths[node.depth]!, widthOf(node)) - 4} x2={middle} y1={y} y2={y} />
+                        <line className={className} x1={middle} x2={middle} y1={Math.min(y, ...(className ? litYs : all))} y2={Math.max(y, ...(className ? litYs : all))} />
+                        {children.filter((child) => !className || pickedUnder(child.node) > 0).map((child) => (
+                          <line key={child.node.id} className={className} x1={middle} x2={xs[node.depth + 1]! - 4} y1={labelY(child)} y2={labelY(child)} />
+                        ))}
+                      </>
+                    );
                     return (
                       <g stroke="var(--mantine-color-gray-5)" fill="none" aria-hidden="true">
-                        <line x1={x + Math.min(widths[node.depth]!, widthOf(node)) - 4} x2={middle} y1={y} y2={y} />
-                        <line x1={middle} x2={middle} y1={Math.min(y, all[0]!)} y2={Math.max(y, all.at(-1)!)} />
-                        {children.map((child) => (
-                          <line key={child.node.id} x1={middle} x2={xs[node.depth + 1]! - 4} y1={labelY(child)} y2={labelY(child)} />
-                        ))}
+                        {wires()}
+                        {litYs.length > 0 && <g className="tree-lit-wires">{wires("tree-glow-line")}{wires("tree-lit-line")}</g>}
                       </g>
                     );
                   })()}
                   {isRow && (
-                    <line x1={x + widthOf(node) + countWidth(node) - 2} x2={axisStart - 6} y1={y} y2={y} stroke="var(--mantine-color-gray-4)"
-                      strokeDasharray="1 3" aria-hidden="true" />
+                    <line className={picked > 0 ? "tree-lit-line" : undefined} x1={x + widthOf(node) + countWidth(node) - 2} x2={axisStart - 6} y1={y} y2={y}
+                      stroke="var(--mantine-color-gray-4)" strokeDasharray="1 3" aria-hidden="true" />
                   )}
                   <g className="tree-node" role="treeitem" aria-level={node.depth + 1} aria-label={label} aria-selected={onSelected ? isSelected : undefined}
                     aria-expanded={node.children.length > 0 ? open : undefined} data-node={entry.index}
@@ -514,7 +528,8 @@ export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onS
                     onClick={() => { toggle(node); onSelected?.(node.children.length === 0 && isSelected ? null : node); setFocus({ node: node.id, dot: null }); }}
                     style={{ cursor: "pointer", outline: "none" }}>
                     <title>{node.run ?? `${name}: ${plural(node.runs.length, "run")}`}</title>
-                    <rect className="node-box" x={x - 4} y={y - ROW / 2 + 2} width={widthOf(node) + countWidth(node)} height={ROW - 4} rx={4}
+                    <rect className="node-box" data-selected={isSelected || undefined} x={x - 4} y={y - ROW / 2 + 2}
+                      width={widthOf(node) + countWidth(node)} height={ROW - 4} rx={4}
                       fill={isSelected ? "var(--mantine-primary-color-light)" : "transparent"} />
                     <text x={x} y={y + 4} fontSize={12} fill="var(--mantine-color-text)"
                       fontFamily={node.run !== null && node.level === null ? "var(--mantine-font-family-monospace)" : undefined}>
@@ -544,6 +559,10 @@ export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onS
                   {counts.map((count, bin) => count > 0 && (
                     <rect key={bin} x={axisStart + (bin / BINS) * axisWidth} y={y - 6} width={axisWidth / BINS + 0.5} height={12}
                       fill="var(--mantine-color-gray-6)" fillOpacity={0.15 + 0.75 * (count / most)} />
+                  ))}
+                  {(pickedStrips.get(node.id) ?? []).map((count, bin) => count > 0 && (
+                    <rect key={`picked-${bin}`} className="tree-lit-bin" x={axisStart + (bin / BINS) * axisWidth} y={y - 6}
+                      width={axisWidth / BINS + 0.5} height={12} />
                   ))}
                 </g>
               );
@@ -634,7 +653,14 @@ function LeafDots({ run, index, y, dots, removed, xOf, pick, lit, analysed, focu
   const radius = dense ? Math.max(1.6, Math.min(DOT, spacing / 2.6)) : DOT;
   return (
     <g role="group" aria-label={`Checkpoints of ${run}`} data-row-of={index}>
-      {first && last && <line x1={first.x} x2={last.x} y1={y} y2={y} stroke="var(--mantine-color-gray-5)" aria-hidden="true" />}
+      {first && last && (placed.some((item) => item.picked)
+        ? (
+          <g aria-hidden="true">
+            <line className="tree-glow-line" x1={first.x} x2={last.x} y1={y} y2={y} />
+            <line className="tree-lit-line" x1={first.x} x2={last.x} y1={y} y2={y} />
+          </g>
+        )
+        : <line x1={first.x} x2={last.x} y1={y} y2={y} stroke="var(--mantine-color-gray-5)" aria-hidden="true" />)}
       {removed.map((iteration) => (
         <circle key={`removed ${iteration}`} cx={xOf(iteration)} cy={y} r={DOT} fill="none" stroke="var(--mantine-color-gray-6)"
           strokeDasharray="2 2" role="img" aria-label={`${run} at ${iteration}, analysed, since removed`}>
@@ -654,10 +680,16 @@ function LeafDots({ run, index, y, dots, removed, xOf, pick, lit, analysed, focu
           {/* a wider target than the dot */}
           <circle cx={item.x} cy={y} r={Math.max(radius + 3, Math.min(8, spacing / 2))} fill="transparent" />
           {item.lit && <circle cx={item.x} cy={y} r={radius + 3} fill="var(--mantine-color-yellow-filled)" fillOpacity={0.55} />}
+          {item.picked && (
+            <>
+              <circle className="tree-halo" cx={item.x} cy={y} r={radius + 5} />
+              <circle className="tree-ring" cx={item.x} cy={y} r={radius + 3} />
+            </>
+          )}
           <circle className="dot" cx={item.x} cy={y} r={item.picked ? radius + 1.5 : radius}
-            fill={item.picked ? "var(--mantine-primary-color-filled)" : analysed?.has(item.key) ? "var(--mantine-color-gray-6)"
+            fill={item.picked ? "var(--tree-lit)" : analysed?.has(item.key) ? "var(--mantine-color-gray-6)"
               : dense ? "var(--mantine-color-gray-5)" : "var(--mantine-color-body)"}
-            stroke={item.picked ? "var(--mantine-primary-color-filled)" : dense ? "none" : "var(--mantine-color-gray-6)"}
+            stroke={item.picked ? "var(--tree-lit)" : dense ? "none" : "var(--mantine-color-gray-6)"}
             strokeWidth={1.25} />
         </g>
       ))}

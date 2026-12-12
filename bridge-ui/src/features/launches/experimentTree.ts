@@ -329,8 +329,10 @@ export function checkpointAxis(made: TreeRuns, kind: AxisKind): Axis {
 }
 
 /** How many of `runs` have a checkpoint in each of `bins` equal parts of `range` (the whole axis by
- * default): a collapsed node's strip. */
-export function strip(made: TreeRuns, runs: string[], axis: Axis, bins: number, range: [number, number] = [axis.low, axis.high]): number[] {
+ * default): a collapsed node's strip. Only the checkpoints `counted` are (all by default; the picked
+ * ones, for where a branch's picks are). */
+export function strip(made: TreeRuns, runs: string[], axis: Axis, bins: number, range: [number, number] = [axis.low, axis.high],
+  counted: (run: string, iteration: number | null) => boolean = () => true): number[] {
   const counts = new Array<number>(bins).fill(0);
   const wanted = new Set(runs);
   const [low, high] = range;
@@ -338,6 +340,7 @@ export function strip(made: TreeRuns, runs: string[], axis: Axis, bins: number, 
     if (!wanted.has(item.run)) continue;
     const seen = new Set<number>();
     for (const checkpoint of item.checkpoints) {
+      if (!counted(item.run, checkpoint.iteration)) continue;
       const x = axis.x(item.run, checkpoint.iteration);
       if (x === null || x < low || x > high) continue;
       seen.add(Math.min(bins - 1, Math.max(0, Math.floor(((x - low) / (high - low || 1)) * bins))));
