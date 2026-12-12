@@ -125,12 +125,13 @@ type Scatter = NonNullable<RecordedValue["scatter"]>;
  * `compared`: B's points, drawn with these (A's) in one figure. */
 export function ScatterFigure({ scatter, compared, label, notes = [] }: { scatter: Scatter; compared?: Scatter; label: string; notes?: string[] }) {
   const theme = useFigureTheme();
-  const [joined, setJoined] = useState(false);
+  // Points on paths (an analysed run's places along training) open joined.
+  const [joined, setJoined] = useState(scatter.paths != null);
   const scene = useCallback((logY: boolean) => (compared ? scattersComparedScene(scatter, compared, { theme, logY }, joined)
     : scatterScene(scatter, { theme, logY }, joined)), [scatter, compared, theme, joined]);
   const join = (
     <Button size="compact-xs" variant={joined ? "light" : "subtle"} color="gray" aria-pressed={joined} onClick={() => setJoined(!joined)}>
-      Join in order
+      {scatter.paths ? "Join each run's points" : "Join in order"}
     </Button>
   );
   const said = [...notes, ...(scatter.colour_by ? [`coloured by ${scatter.colour_by}`] : [])];

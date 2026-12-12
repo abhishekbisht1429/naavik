@@ -595,6 +595,35 @@ class ValueOverSettings:
             raise ValueError(f"not a value over settings presentation: {error!r}") from None
 
 
+@dataclass(frozen=True)
+class ValuesAgainst:
+    """One value of the analyses against another (and a third): a point per
+    analysed run (or seed group) and place along training where each of them
+    has a value; a run's points on one path, in order along training."""
+
+    #: What is on each axis: a single value, or one entry of a quantity with an axis (`norm/fc1`).
+    x: str
+    y: str
+    z: str | None
+    #: The value of each analysis on each axis, in that order (`mean`, `last`, ...).
+    fields: tuple[str, ...]
+    repeats: str
+    along: str
+    scatter: ValueScatter
+    notes: tuple[str, ...]
+
+    def as_json(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+    @classmethod
+    def from_json(cls, raw: dict[str, Any]) -> ValuesAgainst:
+        try:
+            scatter = {name: tuple(value) if isinstance(value, list) else value for name, value in raw["scatter"].items()}
+            return cls(**{**raw, "fields": tuple(raw["fields"]), "notes": tuple(raw["notes"]), "scatter": ValueScatter(**scatter)})
+        except (KeyError, TypeError) as error:
+            raise ValueError(f"not a presentation of values against each other: {error!r}") from None
+
+
 #: What a recorded tensor or table can be drawn as, in the order offered.
 VIEWS = ("line", "heatmap", "image", "histogram", "scatter", "table")
 
@@ -650,6 +679,9 @@ class ValueScatter:
     shades: tuple[float | None, ...] | None = None
     #: How many points were recorded (more than are shown, when thinned).
     recorded: int = 0
+    #: Each point's path, where points are on paths (an analysed run's places along training, in order):
+    #: what is joined is a path's points, whatever their colour. None: no paths.
+    paths: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)

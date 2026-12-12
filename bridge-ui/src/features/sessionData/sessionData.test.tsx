@@ -269,7 +269,7 @@ test("a scatter's points are coloured by a value recorded with one per point, a 
     asked.push(query);
     const columns = query.getAll("column");
     const scatter = { x_axis: columns[0] ?? "x", y_axis: columns[1] ?? "y", z_axis: columns[2] ?? null, x: [1, 2, 3, 4], y: [1, 2, 3, 4],
-      z: columns[2] ? [1, 2, 3, 4] : null, colour_by: query.get("colour_by"), labels: null, label_order: [], shades: null, recorded: 4 };
+      z: columns[2] ? [1, 2, 3, 4] : null, colour_by: query.get("colour_by"), labels: null, label_order: [], shades: null, recorded: 4, paths: null };
     return query.get("quantity") === "points"
       ? json(value({ quantity: "points", kind: "table", iteration: 1, iterations: [1], shape: [4, 3], dtype: null, columns: ["loss", "acc", "depth"],
         view: "scatter", views: ["line", "histogram", "scatter", "table"], scatter: { ...scatter, x_axis: columns[0] ?? "loss", y_axis: columns[1] ?? "acc" } }))
@@ -292,7 +292,7 @@ test("a scatter's points are coloured by a value recorded with one per point, a 
 
 test("two experiments' points are drawn in one figure, A's and B's apart, and not subtracted", async () => {
   const points = (x: number[]) => ({ x_axis: "x", y_axis: "y", z_axis: null, x, y: x, z: null, colour_by: null, labels: null, label_order: [],
-    shades: null, recorded: x.length });
+    shades: null, recorded: x.length, paths: null });
   compare({ [NAME]: [saved(1, "latent", 1, { shape: [2, 2] })], [OTHER]: [saved(1, "latent", 1, { shape: [3, 2] })] }, () =>
     json({ ...NOTHING, quantity: "latent", iteration: 1, iterations: [1], a: value({ shape: [2, 2], view: "scatter", scatter: points([1, 2]) }),
       b: value({ shape: [3, 2], view: "scatter", scatter: points([3, 4, 5]) }) }));

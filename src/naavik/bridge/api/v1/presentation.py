@@ -586,6 +586,23 @@ class ValueScatterView(FromDomain):
     shades: list[float | None] | None
     #: How many points were recorded (more than shown, when thinned).
     recorded: int
+    #: Each point's path (an analysed run's places along training, in order); null: no paths.
+    paths: list[str] | None
+
+
+class ValuesAgainstView(FromDomain):
+    """One value of the analyses against another (and a third) (`presentation.ValuesAgainst`)."""
+
+    #: What is on each axis: a single value, or one entry of a quantity with an axis (`norm/fc1`).
+    x: str
+    y: str
+    z: str | None
+    #: The value of each analysis on each axis, in that order.
+    fields: list[str]
+    repeats: str
+    along: str
+    scatter: ValueScatterView
+    notes: list[str]
 
 
 class ValueTableView(FromDomain):
@@ -730,3 +747,20 @@ def presented_value_over_settings(
             raise PresentationError(f"the settings held are a JSON object of name and value; got {fixed!r}")
     return value_over_settings(compared.selection(), quantity, rows=rows, columns=columns, at=at, fixed=held,
                                along=along, field=field, repeats=repeats, analysis=analysis, entry=entry)
+
+
+@domain_route(router, "/presentation/analysis/against", ValuesAgainstView)
+def presented_analysis_against(
+        x: str = Query(..., description="Across: a single value, or one entry of a quantity with an axis (`norm/fc1`)."),
+        y: str = Query(..., description="Up: as `x`."),
+        z: str | None = Query(None, description="A third, as `x` (the points then 3-D)."),
+        colour_by: str | None = Query(None, description="A setting the analyses differ in, or `place along training`; "
+                                                        "left out: one colour."),
+        field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
+        along: str = _ALONG, compared: Compared = Depends()):
+    """One value of the analyses compared against another: a point per
+    analysed run and place along training, a run's points on one path."""
+    from naavik.presentation import analysis_against
+
+    return analysis_against(compared.selection(), x, y, z, colour_by=colour_by, field=field, repeats=repeats,
+                            analysis=analysis, along=along)

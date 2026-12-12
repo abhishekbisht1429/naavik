@@ -410,8 +410,8 @@ async function numbers(quantity = "acc", entry?: string) {
   return within(chart).findByRole("table", { name: `${quantity}: the numbers` });
 }
 
-/** A chart added: `quantity` (as listed), shown as `kind`, of `entry`. */
-async function addChart(quantity: string, kind?: string, entry?: string) {
+/** A chart added: `quantity` (as listed), shown as `kind`, of `entry`, against `against`. */
+async function addChart(quantity: string, kind?: string, entry?: string, against?: string) {
   fireEvent.click(screen.getByRole("button", { name: "Add chart" }));
   const dialog = await screen.findByRole("dialog", { name: "Add a chart" });
   fireEvent.click(within(dialog).getByRole("combobox", { name: "What it measured" }));
@@ -420,6 +420,12 @@ async function addChart(quantity: string, kind?: string, entry?: string) {
   if (entry) {
     fireEvent.click(within(dialog).getByRole("combobox", { name: /^Which / }));
     fireEvent.click(await screen.findByRole("option", { name: entry, hidden: true }));
+  }
+  if (against) {
+    const box = within(dialog).getByRole("combobox", { name: "Against" });
+    fireEvent.click(box);
+    await waitFor(() => expect(document.getElementById(box.getAttribute("aria-controls")!)).toBeTruthy());
+    fireEvent.click(within(document.getElementById(box.getAttribute("aria-controls")!)!).getByRole("option", { name: against, hidden: true }));
   }
   fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add a chart" })).toBeNull());
@@ -566,6 +572,40 @@ test("how far a quantity moved, and a single value over two settings, are charts
   await waitFor(() => expect(document.getElementById(down.getAttribute("aria-controls")!)).toBeTruthy());
   fireEvent.click(within(document.getElementById(down.getAttribute("aria-controls")!)!).getByRole("option", { name: "wd", hidden: true }));   // the one across: the two swap
   await waitFor(() => expect([last("over-settings").get("rows"), last("over-settings").get("columns")]).toEqual(["wd", "lr"]));
+});
+
+test("one value against another: a chart of its own, its values and colour chosen on it", async () => {
+  const asked: URL[] = [];
+  const answer = answerResults(asked);
+  resultsPage((url) => {
+    if (!url.pathname.endsWith("/analysis/against")) return answer(url);
+    asked.push(url);
+    const [x, y, z] = ["x", "y", "z"].map((name) => url.searchParams.get(name));
+    return json({
+      x, y, z, fields: ["mean", "mean"], repeats: "newest", along: "iteration", notes: ["1 analyses have a value of only some of acc, n: left out"],
+      scatter: { x_axis: x, y_axis: y, z_axis: z, x: [0.5, 0.7], y: [4, 4], z: z ? [1, 2] : null, colour_by: url.searchParams.get("colour_by"),
+        labels: null, label_order: [], shades: null, recorded: 2, paths: ["lr=1", "lr=1"] },
+    });
+  });
+  await screen.findByRole("figure", { name: "acc through training" });
+  const last = () => asked.filter((url) => url.pathname.endsWith("/analysis/against")).at(-1)!.searchParams;
+  await addChart("acc", "against another value", undefined, "n");
+  expect(await screen.findByRole("figure", { name: "n against acc" })).toBeTruthy();
+  expect([last().get("x"), last().get("y"), last().get("z"), last().get("colour_by")]).toEqual(["acc", "n", null, null]);
+  expect(screen.getByText("1 analyses have a value of only some of acc, n: left out")).toBeTruthy();
+  const chart = screen.getByRole("region", { name: "n against acc" });
+  expect(within(chart).queryByRole("combobox", { name: /value of each analysis/ })).toBeNull();        // each value its own
+  const pick = async (box: string, option: string) => {
+    const select = within(chart).getByRole("combobox", { name: box });
+    fireEvent.click(select);
+    await waitFor(() => expect(document.getElementById(select.getAttribute("aria-controls")!)).toBeTruthy());
+    fireEvent.click(within(document.getElementById(select.getAttribute("aria-controls")!)!).getByRole("option", { name: option, hidden: true }));
+  };
+  await pick("Colour points by", "lr");
+  await waitFor(() => expect(last().get("colour_by")).toBe("lr"));
+  await pick("A third", "norm/fc2");
+  await waitFor(() => expect(last().get("z")).toBe("norm/fc2"));
+  expect(await screen.findByRole("region", { name: "n against acc and norm/fc2" })).toBeTruthy();
 });
 
 test("two results marked in the numbers open a comparison of their recorded data", async () => {

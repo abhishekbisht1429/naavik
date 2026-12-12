@@ -90,6 +90,16 @@ export interface SceneDots extends Part {
   /** With `colours`: the number each colour stands for. */
   shades?: number[];
   joined: boolean;
+  /** Each point's path: joined, a point is joined to the next of its own path only (none: all one path). */
+  paths?: string[];
+}
+
+/** The points of `dots` joined to each other: each path's indices, in the order given (one path without `paths`). */
+export function pathsOf(dots: SceneDots): number[][] {
+  if (!dots.paths) return [dots.points.map((_, index) => index)];
+  const byPath = new Map<string, number[]>();
+  dots.paths.forEach((path, index) => byPath.set(path, [...(byPath.get(path) ?? []), index]));
+  return [...byPath.values()];
 }
 
 export type ScenePart = SceneLine | SceneBand | SceneGrid | SceneBars | SceneDots;

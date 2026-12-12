@@ -277,7 +277,8 @@ export function scatterScene(scatter: NonNullable<RecordedValue["scatter"]>, loo
   });
   const point = (index: number) => third ? [scatter.x[index]!, scatter.y[index]!, scatter.z![index]!] : [scatter.x[index]!, scatter.y[index]!];
   const dots = (id: string, name: string, colour: string, indices: number[], extra: Partial<SceneDots> = {}): SceneDots =>
-    ({ kind: "dots", id, name, colour, points: indices.map(point), index: indices, joined, ...extra });
+    ({ kind: "dots", id, name, colour, points: indices.map(point), index: indices, joined,
+      ...(scatter.paths ? { paths: indices.map((index) => scatter.paths![index]!) } : {}), ...extra });
   let parts: SceneDots[];
   let colourScale: Scene["colourScale"] = null;
   if (scatter.labels) {

@@ -2574,6 +2574,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/presentation/analysis/against": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Analysis Against
+         * @description One value of the analyses compared against another: a point per
+         *     analysed run and place along training, a run's points on one path.
+         */
+        get: operations["presented_analysis_against_api_v1_presentation_analysis_against_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -6843,6 +6864,8 @@ export interface components {
             shades: (number | null)[] | null;
             /** Recorded */
             recorded: number;
+            /** Paths */
+            paths: string[] | null;
         };
         /**
          * ValueTableView
@@ -6855,6 +6878,27 @@ export interface components {
             rows: unknown[][];
             /** Total Rows */
             total_rows: number;
+        };
+        /**
+         * ValuesAgainstView
+         * @description One value of the analyses against another (and a third) (`presentation.ValuesAgainst`).
+         */
+        ValuesAgainstView: {
+            /** X */
+            x: string;
+            /** Y */
+            y: string;
+            /** Z */
+            z: string | null;
+            /** Fields */
+            fields: string[];
+            /** Repeats */
+            repeats: string;
+            /** Along */
+            along: string;
+            scatter: components["schemas"]["ValueScatterView"];
+            /** Notes */
+            notes: string[];
         };
         /**
          * ValuesComparedView
@@ -11413,6 +11457,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ValueOverSettingsView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_analysis_against_api_v1_presentation_analysis_against_get: {
+        parameters: {
+            query: {
+                /** @description Across: a single value, or one entry of a quantity with an axis (`norm/fc1`). */
+                x: string;
+                /** @description Up: as `x`. */
+                y: string;
+                /** @description A third, as `x` (the points then 3-D). */
+                z?: string | null;
+                /** @description A setting the analyses differ in, or `place along training`; left out: one colour. */
+                colour_by?: string | null;
+                /** @description The value of each analysis over its samples: `mean`, `min` or `max` (and `last` for a quantity declared `progress`); left out: the first its role has. */
+                field?: string | null;
+                /** @description An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's). */
+                repeats?: string;
+                /** @description Only the analyses that ran this analysis session file; left out: every one. */
+                analysis?: string | null;
+                /** @description Where an analysis is placed along training: `iteration` (its checkpoint's training iteration) or `share` (that iteration's share of its run's training, 0 to 1). */
+                along?: string;
+                /** @description A launch, by its ID (repeatable). */
+                mission?: string[];
+                /** @description A recorded run, by its id or the start of it (repeatable). */
+                run?: string[];
+                /** @description Only sessions whose id matches one of these globs. */
+                include?: string[];
+                /** @description Not sessions whose id matches one of these globs. */
+                exclude?: string[];
+                /** @description A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag. */
+                metric?: string[];
+                /** @description Every tag matching this glob too (repeatable). */
+                tag?: string[];
+                /** @description Also the mean of each tag's last N points. */
+                last_n?: number | null;
+                /** @description Group sessions that differ only in their seed. */
+                seed_groups?: boolean;
+                /** @description The seed's config path (or `component:path`). */
+                seed_key?: string[];
+                /** @description Config keys left out of the comparison (each with what is under it). */
+                ignore_key?: string[];
+                /** @description Order by this metric (it needs a direction). */
+                sort?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValuesAgainstView"];
                 };
             };
             /** @description an error, in the one shape */

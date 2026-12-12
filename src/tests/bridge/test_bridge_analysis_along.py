@@ -60,3 +60,23 @@ def test_one_value_over_two_settings_at_a_place_along_training(api, lengths):
     for fixed in ("[1]", "lr=1"):
         refused = api.get("/api/v1/presentation/analysis/over-settings", params={**asked, "fixed": fixed})
         assert refused.status_code == 422 and "a JSON object of name and value" in refused.json()["message"]
+
+
+def test_one_value_against_itself_is_refused_saying_why(api, lengths):
+    refused = api.get("/api/v1/presentation/analysis/against", params={"mission": "probe-1", "x": "acc", "y": "acc"})
+    assert refused.status_code == 422 and "each axis shows another value" in refused.json()["message"]
+
+
+def test_points_of_one_value_against_another_along_training(api, tmp_path, receipts):  # noqa: F811
+    root = tmp_path / "here" / "probe-2"
+    for index, (lr, checkpoint) in enumerate([(0.1, 10), (0.1, 20), (0.5, 10)]):
+        analysis(root, index, lr=lr, seed=1, checkpoint=checkpoint, values=[{"acc": checkpoint + lr, "loss": checkpoint}])
+    receipt(receipts, "probe-2", root, this_machine())
+    shown = api.get("/api/v1/presentation/analysis/against", params={
+        "mission": "probe-2", "x": "loss", "y": "acc", "colour_by": "place along training"})
+    assert shown.status_code == 200, shown.text
+    said = shown.json()
+    assert (said["x"], said["y"], said["z"], said["fields"]) == ("loss", "acc", None, ["mean", "mean"])
+    assert (said["scatter"]["x"], said["scatter"]["shades"]) == ([10.0, 20.0, 10.0], [10.0, 20.0, 10.0])
+    assert said["scatter"]["paths"] == [f"{LR_SETTING}=0.1", f"{LR_SETTING}=0.1", f"{LR_SETTING}=0.5"]
+    assert presentation.ValuesAgainst.from_json(said).scatter.paths == tuple(said["scatter"]["paths"])

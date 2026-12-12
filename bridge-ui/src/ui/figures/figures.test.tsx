@@ -10,7 +10,7 @@ import { readOutAt, readOutOfPart } from "./readout";
 import { fakeRenderers } from "./renderers/fake";
 import { RenderersContext } from "./renderers/registry";
 import type { Scene, SceneBand, SceneDots, SceneGrid, SceneLine } from "./scene";
-import { withoutHidden } from "./scene";
+import { pathsOf, withoutHidden } from "./scene";
 import { acrossGridScene, acrossScene, curveSlots, overTrainingAtScene, overTrainingLineScene, curvesScene, drawnAsPoints, gridScene, histogramScene, linesScene, MOST_CLASSES, scatterScene } from "./scenes";
 import { figureTheme, seriesColor, withAlpha } from "./theme";
 
@@ -421,7 +421,7 @@ test("figures in one shared range move together; one shown later starts where th
 type Scatter = NonNullable<RecordedValue["scatter"]>;
 const SCATTER: Scatter = {
   x_axis: "pc1", y_axis: "pc2", z_axis: null, x: [0, 1, 2, null], y: [0, 10, 20, 30], z: null,
-  colour_by: null, labels: null, label_order: [], shades: null, recorded: 4,
+  colour_by: null, labels: null, label_order: [], shades: null, recorded: 4, paths: null,
 };
 
 test("points are coloured by class, past eight classes the rest together, or along a scale by number", () => {
@@ -538,6 +538,18 @@ test("a quantity with an axis: one line as entries against checkpoints, or every
     <OverTrainingFigure overTraining={{ ...OVER_TRAINING, low: null, high: null }} at={20} label="nothing" /></>);
   expect(await within(screen.getByRole("figure", { name: "norm of lr=0.5" })).findByRole("img", { name: "norm of lr=0.5: colours" })).toBeTruthy();
   expect(screen.getByRole("figure", { name: "nothing" }).textContent).toBe("no analysis has a value of it");
+});
+
+test("points on paths open joined, a path's points joined in order; without paths, all of them, when asked", async () => {
+  const scatter = { x_axis: "loss", y_axis: "acc", z_axis: null, x: [1, 2, 3], y: [3, 2, 1], z: null, colour_by: null, labels: null,
+    label_order: [], shades: null, recorded: 3, paths: ["lr=0.1", "lr=0.5", "lr=0.1"] };
+  const [dots] = scatterScene(scatter, look, true).parts as SceneDots[];
+  expect([dots!.paths, pathsOf(dots!)]).toEqual([["lr=0.1", "lr=0.5", "lr=0.1"], [[0, 2], [1]]]);
+  expect(pathsOf((scatterScene({ ...scatter, paths: null }, look, true).parts as SceneDots[])[0]!)).toEqual([[0, 1, 2]]);
+  shown(<><ScatterFigure scatter={scatter} label="on paths" /><ScatterFigure scatter={{ ...scatter, paths: null }} label="points" /></>);
+  const join = within(screen.getByRole("figure", { name: "on paths" })).getByRole("button", { name: "Join each run's points" });
+  expect(join.getAttribute("aria-pressed")).toBe("true");
+  expect(within(screen.getByRole("figure", { name: "points" })).getByRole("button", { name: "Join in order" }).getAttribute("aria-pressed")).toBe("false");
 });
 
 test("a grid over two settings: its rows and columns named by them, flat or as a surface", async () => {

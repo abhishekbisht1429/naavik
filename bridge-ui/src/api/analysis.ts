@@ -35,7 +35,8 @@ export type AnalysisPath =
   | "/api/v1/presentation/analysis/across-checkpoints"
   | "/api/v1/presentation/analysis/over-training"
   | "/api/v1/presentation/analysis/change"
-  | "/api/v1/presentation/analysis/over-settings";
+  | "/api/v1/presentation/analysis/over-settings"
+  | "/api/v1/presentation/analysis/against";
 
 export interface AskedAs {
   /** Asked only while true (on screen). */

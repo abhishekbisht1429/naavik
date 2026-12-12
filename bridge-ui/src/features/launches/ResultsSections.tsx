@@ -13,7 +13,7 @@ import { type ReactNode, useMemo, useRef, useState } from "react";
 import { type AnalysisQuantity, type AnalysisSetting, type AnalysisValues, useAnalysis } from "../../api/analysis";
 import type { ApiError } from "../../api/client";
 import type { Across, ValueOverTraining } from "../../api/presentation";
-import { AcrossFigure, CellsFigure, OverTrainingFigure } from "../../ui/figures";
+import { AcrossFigure, CellsFigure, OverTrainingFigure, ScatterFigure } from "../../ui/figures";
 import { settingText, valueText } from "../../ui/format";
 import { AnchorLink } from "../../ui/links";
 import { inView, type Sizes, useScrolled } from "../../ui/windowed";
@@ -27,9 +27,11 @@ export const EACH_RUN_UP_TO = 12;
 
 /** What every region of the quantity is asked and arranged with: the page's choices. */
 export interface Asking {
-  /** The selection and analysis file, as every analysis route takes them. */
-  /** `along`: where an analysis is placed along training (its checkpoint's iteration, or its share of training). */
+  /** The selection and analysis file, as every analysis route takes them; `along`: where an analysis is placed
+   * along training (its checkpoint's iteration, or its share of training). */
   base: { mission: string[]; seed_groups: boolean; analysis?: string; along: AxisKind };
+  /** Everything the analyses measured, and the quantity this chart shows. */
+  quantities: AnalysisQuantity[];
   quantity: AnalysisQuantity;
   /** One entry of a quantity with an axis, drawn as a single value (null: the quantity as it is). */
   entry: string | null;
@@ -340,6 +342,59 @@ export function OverSettings({ asking, enabled, laidOut, onLaidOut }: {
           <CellsFigure cells={shown.cells} notes={shown.notes}
             label={`${quantity.name}${entry !== null ? ` of ${entry}` : ""} over ${labelOf(shown.rows)} and ${labelOf(shown.columns)} at ${placeText(shown.along, shown.at)}`} />
         )}
+      </Answered>
+    </Stack>
+  );
+}
+
+/** What a chart of one value against another lays out: across, up, a third (null: 2-D), what colours the points
+ * (a setting's name as the core names it, `PLACE_ALONG_TRAINING`, or null: one colour). */
+export interface AgainstAxes {
+  x: string;
+  y: string;
+  z: string | null;
+  colourBy: string | null;
+}
+
+/** What colours points by their place along training (the core's name for it). */
+export const PLACE_ALONG_TRAINING = "place along training";
+
+/** Every single value the analyses measured: a quantity of one value by its name, each entry of one with an axis
+ * as `name/entry`. */
+export function singleValues(quantities: AnalysisQuantity[]): string[] {
+  return quantities.flatMap((each) => (each.axis ? each.entries.map((entry) => `${each.name}/${entry}`) : [each.name]));
+}
+
+/** One value against another (and a third): a point per run analysed and place along training, a run's points
+ * joined in order; every run analysed, whatever is ticked. */
+export function Against({ asking, enabled, axes, onAxes }: {
+  asking: Asking; enabled: boolean; axes: AgainstAxes; onAxes: (next: AgainstAxes) => void;
+}) {
+  const { base, running } = asking;
+  const values = useMemo(() => singleValues(asking.quantities), [asking.quantities]);
+  const layable = useMemo(() => layableSettings(asking.settings), [asking.settings]);
+  const points = useAnalysis("/api/v1/presentation/analysis/against", { params: { query: {
+    ...base, x: axes.x, y: axes.y, z: axes.z ?? undefined, colour_by: axes.colourBy ?? undefined,
+  } } }, { running, enabled });
+  const others = (but: (string | null)[]) => values.filter((each) => !but.includes(each));
+  return (
+    <Stack gap="xs">
+      <Group gap="sm" align="end">
+        <Select size="xs" label="Across" aria-label="Across" w={200} searchable allowDeselect={false} data={others([axes.y, axes.z])}
+          value={axes.x} onChange={(value) => value && onAxes({ ...axes, x: value })} />
+        <Select size="xs" label="Up" aria-label="Up" w={200} searchable allowDeselect={false} data={others([axes.x, axes.z])}
+          value={axes.y} onChange={(value) => value && onAxes({ ...axes, y: value })} />
+        <Select size="xs" label="A third (3-D)" aria-label="A third" w={200} searchable clearable placeholder="none" data={others([axes.x, axes.y])}
+          value={axes.z} onChange={(value) => onAxes({ ...axes, z: value })} />
+        <Select size="xs" label="Colour by" aria-label="Colour points by" w={200} allowDeselect={false}
+          data={[{ value: "", label: "one colour" }, { value: PLACE_ALONG_TRAINING, label: PLACE_ALONG_TRAINING },
+            ...layable.map((each) => ({ value: each.name, label: each.label }))]}
+          value={axes.colourBy ?? ""} onChange={(value) => onAxes({ ...axes, colourBy: value ? value : null })} />
+      </Group>
+      <Text size="xs" c="dimmed">every run analysed, whatever is ticked; a point per run and place along training, a run's points joined in order</Text>
+      <Answered query={points} what="the values against each other">
+        {(shown) => <ScatterFigure scatter={shown.scatter} notes={shown.notes}
+          label={`${shown.y} against ${shown.x}${shown.z ? ` and ${shown.z}` : ""}`} />}
       </Answered>
     </Stack>
   );
