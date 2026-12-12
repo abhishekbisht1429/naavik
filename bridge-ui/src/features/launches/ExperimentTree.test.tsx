@@ -1,11 +1,11 @@
 import { MantineProvider } from "@mantine/core";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { afterEach, expect, test } from "vitest";
 
 import type { Listed } from "./checkpointPicks";
 import { ExperimentTree } from "./ExperimentTree";
-import type { TreeNode } from "./experimentTree";
+import { runsOfListing, type TreeNode } from "./experimentTree";
 
 afterEach(cleanup);
 
@@ -29,10 +29,11 @@ function sweep(lrs: number[], seeds: number, per: number): Listed {
 function Picking({ listed, onSelected }: { listed: Listed; onSelected?: (node: TreeNode | null) => void }) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
+  const runs = useMemo(() => runsOfListing(listed), [listed]);
   return (
     <>
       <span aria-label="Picked">{[...picked].sort().join(" ")}</span>
-      <ExperimentTree listed={listed} pick={{ picked, onPicked: setPicked }} selected={selected}
+      <ExperimentTree runs={runs} pick={{ picked, onPicked: setPicked }} selected={selected}
         onSelected={(node) => { setSelected(node?.id ?? null); onSelected?.(node); }} />
     </>
   );
@@ -68,7 +69,7 @@ test("a branch clicked is selected for the page's picking; the keyboard moves th
   show(<Picking listed={sweep([0.1, 0.01], 2, 3)} onSelected={(node) => { selected = node; }} />);
   fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
   fireEvent.click(item("lr 0.01, 2 runs"));
-  expect(selected!.experiments).toEqual(["cpu/sweep/002", "cpu/sweep/003"]);
+  expect(selected!.runs).toEqual(["cpu/sweep/002", "cpu/sweep/003"]);
   expect(item("lr 0.01, 2 runs").getAttribute("aria-selected")).toBe("true");
 
   const top = item("train-1, 4 runs");
@@ -130,7 +131,7 @@ test("dragging across the checkpoints of runs picks that part of their training;
 
 test("shown only: the checkpoints say where they are, analysed ones since removed among them, the opened analysis's lit", () => {
   const listed = sweep([0.1], 1, 3);
-  show(<ExperimentTree listed={listed} lit={new Set(["200@cpu/sweep/000"])}
+  show(<ExperimentTree runs={runsOfListing(listed)} lit={new Set(["200@cpu/sweep/000"])}
     analysed={new Map([["200@cpu/sweep/000", ["a.yaml"]], ["250@cpu/sweep/000", ["b.yaml"]]])} />);
   expect(screen.queryByRole("checkbox")).toBeNull();
   const dots = within(screen.getByRole("group", { name: "Checkpoints of cpu/sweep/000" }));
@@ -146,7 +147,7 @@ test("each level's heading has room before the next one's, also for a long name 
   listed.experiments = listed.experiments.flatMap((item, index) => [2, 3].map((layers) => ({
     ...item, experiment: `cpu/sweep/${index}${layers}`, variant: [{ address: LAYERS, value: layers }, ...item.variant.slice(0, 1)],
   })));
-  show(<ExperimentTree listed={listed} />);
+  show(<ExperimentTree runs={runsOfListing(listed)} />);
   const heading = (name: string) => [...document.querySelectorAll("svg text")].find((text) => text.firstChild?.textContent === name)!;
   const [layers, lr] = [heading("num_layers"), heading("lr")];
   const at = (element: Element) => Number(element.getAttribute("x"));
@@ -155,7 +156,7 @@ test("each level's heading has room before the next one's, also for a long name 
 });
 
 test("a level's heading moved (Alt and an arrow, or dragged) splits the runs by it earlier or later; Default order goes back", () => {
-  show(<ExperimentTree listed={sweep([0.1, 0.01], 2, 2)} />);
+  show(<ExperimentTree runs={runsOfListing(sweep([0.1, 0.01], 2, 2))} />);
   const heading = (name: string) => screen.getByRole("button", { name: new RegExp(`^Level ${name}:`) });
   const firstLevel = () => screen.getAllByRole("treeitem").filter((node) => node.getAttribute("aria-level") === "2").map((node) => node.getAttribute("aria-label"));
   expect(firstLevel()).toEqual(["lr 0.01, 2 runs", "lr 0.1, 2 runs"]);
@@ -176,6 +177,36 @@ test("a level's heading moved (Alt and an arrow, or dragged) splits the runs by 
   fireEvent.pointerDown(heading("lr"), { button: 0, clientX: x("lr") + 2, pointerId: 2 });
   fireEvent.pointerUp(scale, { clientX: x("lr") + 2, pointerId: 2 });
   expect(firstLevel()).toEqual(["seed 1, 2 runs", "seed 2, 2 runs"]);
+});
+
+function Ticking({ listed, first }: { listed: Listed; first: string[] }) {
+  const [ticked, setTicked] = useState<Set<string>>(new Set(first));
+  const runs = useMemo(() => runsOfListing(listed), [listed]);
+  return (
+    <>
+      <span aria-label="Shown">{[...ticked].sort().join(" ")}</span>
+      <ExperimentTree runs={runs} tick={{ ticked, onTicked: setTicked }} />
+    </>
+  );
+}
+
+test("ticked, a branch's runs are shown: a box on each node, some ticked under it shows as mixed", () => {
+  show(<Ticking listed={sweep([0.1, 0.01], 2, 2)} first={["cpu/sweep/000"]} />);
+  const shown = () => screen.getByLabelText("Shown").textContent;
+  const checked = (name: string | RegExp) => item(name).getAttribute("aria-checked");
+  expect([checked(/^train-1/), checked(/^lr 0\.1,/), checked(/^lr 0\.01,/)]).toEqual(["mixed", "mixed", "false"]);
+  const box = (name: string | RegExp) => item(name).querySelector(".tick-box")!;
+  fireEvent.click(box(/^lr 0\.1,/));                                                              // some: all of it
+  expect(shown()).toBe("cpu/sweep/000 cpu/sweep/001");
+  expect(checked(/^lr 0\.1,/)).toBe("true");
+  expect(item(/^lr 0\.1,/).getAttribute("aria-expanded")).toBe("true");                          // the box does not close it
+  fireEvent.click(box(/^lr 0\.1,/));                                                              // all: none
+  expect(shown()).toBe("");
+  fireEvent.keyDown(item(/^train-1/), { key: " " });                                              // Space: the whole tree
+  expect(shown()).toBe("cpu/sweep/000 cpu/sweep/001 cpu/sweep/002 cpu/sweep/003");
+  fireEvent.click(box("seed 2 (cpu/sweep/003)"));
+  fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
+  expect(item("lr 0.01, 2 runs, 1 shown").getAttribute("aria-checked")).toBe("mixed");            // closed: says how many
 });
 
 test("a launch of 230 runs and 19,000 checkpoints draws what is in view, fast", () => {

@@ -4,7 +4,7 @@
  * them. */
 
 import { Button, Group, Loader, Stack, Switch, Text } from "@mantine/core";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 
 import { useDomain } from "../../api/hooks";
 import type { ExperimentRef } from "../sessionData/compare";
@@ -13,6 +13,7 @@ import { plural } from "../missions/describe";
 import { Loading } from "../../ui/Loading";
 import type { Listed } from "./checkpointPicks";
 import { ExperimentTree } from "./ExperimentTree";
+import { runsOfListing } from "./experimentTree";
 
 /** The results marked for comparison, and the way to compare them. */
 export function MarkedBar({ marked, onMarked }: { marked: ExperimentRef[]; onMarked: (next: ExperimentRef[]) => void }) {
@@ -39,12 +40,13 @@ export function MarkedBar({ marked, onMarked }: { marked: ExperimentRef[]; onMar
 /** The checkpoints, shown; picked and analysed on the launch's analysis page. */
 function Listing({ listed }: { listed: Listed }) {
   const total = listed.experiments.reduce((count, item) => count + item.checkpoints.length, 0);
+  const treeRuns = useMemo(() => runsOfListing(listed), [listed]);
   return (
     <Stack gap="xs">
       <Text size="xs" c="dimmed">
         {total} checkpoint{total === 1 ? "" : "s"}, read {listed.where}
       </Text>
-      <ExperimentTree listed={listed} />
+      <ExperimentTree runs={treeRuns} />
       <Group gap="sm">
         <ButtonLink to="/launches/$launch/analysis" params={{ launch: listed.mission }} size="xs" variant="light">
           Analyse these checkpoints

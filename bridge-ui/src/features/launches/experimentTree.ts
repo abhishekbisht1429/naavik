@@ -1,11 +1,12 @@
-/** A launch's experiments as a tree: a level per thing they differ in (a
- * job, a recipe, then each setting the sweep varies, fewest values first,
- * seeds last), each node a value of its level, the leaves the experiments.
- * Laid out left to right: a column per depth, a row per leaf shown (an
- * experiment, or a collapsed node standing for its experiments), each
- * parent at the middle of its children's rows. Each experiment's
- * checkpoints are placed on one axis: share of training when the runs'
- * lengths differ, training iteration otherwise. Pure: drawn by
+/** Runs as a tree: a level per thing they differ in (on a launch: a job, a
+ * recipe, then each setting the sweep varies; fewest values first, seeds
+ * last, or in an order asked), each node a value of its level, the leaves
+ * the runs. Laid out left to right: a column per depth, a row per leaf
+ * shown (a run, or a collapsed node standing for its runs), each parent at
+ * the middle of its children's rows. Each run's checkpoints are placed on
+ * one axis: share of training when the runs' lengths differ, training
+ * iteration otherwise. Made from a launch's checkpoint listing
+ * (`runsOfListing`) or from any runs (`TreeRuns`). Pure: drawn by
  * `ExperimentTree`. */
 
 import { settingLabels } from "./resultsTable";
@@ -21,29 +22,62 @@ const JOB = "job";
 const RECIPE = "recipe";
 const NOT_SET = "not set";
 
+/** A checkpoint of a run, where the tree places it. */
+export interface TreeCheckpoint {
+  iteration: number | null;
+  /** Its run's length as the checkpoint recorded it (null: not recorded). */
+  total_iterations: number | null;
+  created_at?: string | null;
+  path?: string;
+}
+
+/** A run of a tree: its key (on a launch's tree, its experiment's name), its value of each level (absent:
+ * not set), and its checkpoints. */
+export interface TreeRun {
+  run: string;
+  values: ReadonlyMap<string, unknown>;
+  checkpoints: readonly TreeCheckpoint[];
+}
+
+/** What a tree is made of. */
+export interface TreeRuns {
+  /** What the root stands for (a launch). */
+  name: string;
+  runs: readonly TreeRun[];
+  /** Each level's short name, for headings and node names ("lr"). */
+  names: ReadonlyMap<string, string>;
+  /** The levels that are seeds: split by last unless asked otherwise. */
+  seeds: ReadonlySet<string>;
+  /** What the tree's state (open branches, order of levels, zoom) is kept under: one per set of runs. */
+  keptAs: string;
+}
+
 export interface TreeNode {
   /** Unique in the tree: the path of `level=value` from the root. */
   id: string;
-  /** What its level is (a setting's label, "job", "recipe"); null for the root and for a leaf of its own. */
+  /** What its level is (a setting, "job", "recipe"); null for the root and for a leaf of its own. */
   level: string | null;
-  /** Its value of its level, as said ("0.1"); the launch for the root; an experiment's name for a leaf of its own. */
+  /** Its value of its level, as said ("0.1"); the tree's name for the root; a run's key for a leaf of its own. */
   label: string;
   depth: number;
   children: TreeNode[];
-  /** Every experiment under it, in the order of the tree. */
-  experiments: string[];
-  /** A leaf's experiment; null for a node with children. */
-  experiment: string | null;
+  /** Every run under it (keys), in the order of the tree. */
+  runs: string[];
+  /** A leaf's run; null for a node with children. */
+  run: string | null;
 }
 
-interface Run {
-  experiment: string;
-  /** Each level's value for it (absent: not set). */
-  values: Map<string, unknown>;
+/** The short name of each setting of a listing (`optimizer: optimizer.kwargs.lr` -> `lr`; a seed is "seed"). */
+export function levelNames(listed: Listed): Map<string, string> {
+  const names = [...new Set(listed.experiments.flatMap((item) => item.variant.map((entry) => addressLabel(entry.address as MissionAddress))))];
+  const labels = settingLabels(names.map((name) => ({ name, of: "training", values: [], seed: SEED_SETTINGS.includes(name) })));
+  return new Map([[JOB, JOB], [RECIPE, RECIPE], ...labels]);
 }
 
-function runsOf(listed: Listed): Run[] {
-  return listed.experiments.map((item: Listing) => {
+/** A launch's checkpoint listing as runs: each experiment, its job and recipe (from its name) and the
+ * settings it varies as levels. Kept as the launch's (its Analyse and launch pages share the tree's state). */
+export function runsOfListing(listed: Listed): TreeRuns {
+  const runs = listed.experiments.map((item: Listing): TreeRun => {
     const values = new Map<string, unknown>();
     const parts = item.experiment.split("/");
     if (parts.length >= 3) {
@@ -51,19 +85,13 @@ function runsOf(listed: Listed): Run[] {
       values.set(RECIPE, parts[1]);
     }
     for (const entry of item.variant) values.set(addressLabel(entry.address as MissionAddress), entry.value);
-    return { experiment: item.experiment, values };
+    return { run: item.experiment, values, checkpoints: item.checkpoints };
   });
+  return { name: listed.mission, runs, names: levelNames(listed), seeds: new Set(SEED_SETTINGS), keptAs: listed.mission };
 }
 
-/** The short name of each setting (`optimizer: optimizer.kwargs.lr` -> `lr`; a seed is "seed"). */
-export function levelNames(listed: Listed): Map<string, string> {
-  const names = [...new Set(listed.experiments.flatMap((item) => item.variant.map((entry) => addressLabel(entry.address as MissionAddress))))];
-  const labels = settingLabels(names.map((name) => ({ name, of: "training", values: [], seed: SEED_SETTINGS.includes(name) })));
-  return new Map([[JOB, JOB], [RECIPE, RECIPE], ...labels]);
-}
-
-/** What a node is called: "lr 0.01" (its level's short name, from `levelNames`, and its value); the launch
- * for the root; an experiment's name for a leaf of its own. */
+/** What a node is called: "lr 0.01" (its level's short name and its value); the tree's name for the root; a
+ * run's key for a leaf of its own. */
 export function nodeName(node: TreeNode, names: ReadonlyMap<string, string>): string {
   if (node.depth === 0 || node.level === null) return node.label;
   return `${names.get(node.level) ?? node.level} ${node.label}`;
@@ -82,7 +110,7 @@ function ordered(values: unknown[]): unknown[] {
 
 /** The level `runs` are split by next: the first of `order` they differ in; else a job, a recipe, then the
  * setting with the fewest values (seeds last). Null: they differ in nothing more. */
-function nextLevel(runs: Run[], used: Set<string>, order: string[]): string | null {
+function nextLevel(runs: readonly TreeRun[], used: Set<string>, order: string[], seeds: ReadonlySet<string>): string | null {
   const differing = new Map<string, number>();
   for (const run of runs) {
     for (const level of run.values.keys()) if (!used.has(level)) differing.set(level, 0);
@@ -93,27 +121,26 @@ function nextLevel(runs: Run[], used: Set<string>, order: string[]): string | nu
   const preferred = order.find((level) => candidates.includes(level));
   if (preferred) return preferred;
   for (const level of [JOB, RECIPE]) if (candidates.includes(level)) return level;
-  const rank = (level: string) => (SEED_SETTINGS.includes(level) ? 1 : 0);
+  const rank = (level: string) => (seeds.has(level) ? 1 : 0);
   return [...candidates].sort((a, b) => rank(a) - rank(b) || differing.get(a)! - differing.get(b)!)[0]!;
 }
 
-/** The tree of `listed`'s experiments; `order`: levels to split by first, in this order, where the
- * experiments under a node differ in them. */
-export function experimentTree(listed: Listed, order: string[] = []): TreeNode {
-  const build = (runs: Run[], used: Set<string>, id: string, level: string | null, label: string, depth: number): TreeNode => {
-    const next = runs.length > 1 ? nextLevel(runs, used, order) : null;
+/** The tree of `runs`; `order`: levels to split by first, in this order, where the runs under a node differ
+ * in them. */
+export function experimentTree(made: TreeRuns, order: string[] = []): TreeNode {
+  const build = (runs: readonly TreeRun[], used: Set<string>, id: string, level: string | null, label: string, depth: number): TreeNode => {
+    const next = runs.length > 1 ? nextLevel(runs, used, order, made.seeds) : null;
     let children: TreeNode[];
     if (runs.length === 1 && depth > 0) {
-      return { id, level, label, depth, children: [], experiments: [runs[0]!.experiment], experiment: runs[0]!.experiment };
+      return { id, level, label, depth, children: [], runs: [runs[0]!.run], run: runs[0]!.run };
     }
     if (next === null) {
       // Nothing more tells them apart: each is a leaf of its own, named.
       children = runs.map((run) => ({
-        id: `${id}\u0000${run.experiment}`, level: null, label: run.experiment, depth: depth + 1, children: [],
-        experiments: [run.experiment], experiment: run.experiment,
+        id: `${id}\u0000${run.run}`, level: null, label: run.run, depth: depth + 1, children: [], runs: [run.run], run: run.run,
       }));
     } else {
-      const groups = new Map<string, { value: unknown; runs: Run[] }>();
+      const groups = new Map<string, { value: unknown; runs: TreeRun[] }>();
       for (const run of runs) {
         const value = run.values.get(next);
         const key = said(value);
@@ -127,9 +154,9 @@ export function experimentTree(listed: Listed, order: string[] = []): TreeNode {
         return build(group.runs, deeper, `${id}\u0000${next}=${said(value)}`, next, said(value), depth + 1);
       });
     }
-    return { id, level, label, depth, children, experiments: children.flatMap((child) => child.experiments), experiment: null };
+    return { id, level, label, depth, children, runs: children.flatMap((child) => child.runs), run: null };
   };
-  return build(runsOf(listed), new Set(), "", null, listed.mission, 0);
+  return build(made.runs, new Set(), "", null, made.name, 0);
 }
 
 /** The order of the levels after `level` is moved to place `to` among `levels` (the levels shown, in their
@@ -164,7 +191,7 @@ export const OPEN_WHOLE_UP_TO = 16;
 /** The ids of the nodes open when the tree is first shown: every one for a small launch; else the root and
  * its first branch at every level down to its runs (some runs' checkpoints in view, the rest closed). */
 export function firstExpanded(root: TreeNode): Set<string> {
-  if (root.experiments.length <= OPEN_WHOLE_UP_TO) return allExpanded(root);
+  if (root.runs.length <= OPEN_WHOLE_UP_TO) return allExpanded(root);
   const open = new Set<string>();
   for (let node: TreeNode | undefined = root; node && node.children.length > 0; node = node.children[0]) open.add(node.id);
   return open;
@@ -198,7 +225,7 @@ export interface Placed {
 export interface TreeLayout {
   /** Each shown node, parents before their children. */
   nodes: Placed[];
-  /** The rows, top down: a leaf, or a collapsed node standing for its experiments. */
+  /** The rows, top down: a leaf, or a collapsed node standing for its runs. */
   rows: TreeNode[];
   /** How many depths are shown (columns of the tree). */
   depth: number;
@@ -253,59 +280,58 @@ export type AxisKind = "share" | "iteration";
 
 export interface Axis {
   kind: AxisKind;
-  /** Where each experiment's checkpoint at `iteration` is placed; null: it cannot be (no iteration). */
-  x: (experiment: string, iteration: number | null) => number | null;
+  /** Where a run's checkpoint at `iteration` is placed; null: it cannot be (no iteration). */
+  x: (run: string, iteration: number | null) => number | null;
   /** The axis's extent. */
   low: number;
   high: number;
-  /** The experiments whose length is not recorded: on share, their last checkpoint stands for the end. */
+  /** The runs whose length is not recorded: on share, their last checkpoint stands for the end. */
   unknownLength: string[];
 }
 
-/** Each experiment's length: the total iterations its checkpoints record (null: none does). */
-function lengths(listed: Listed): Map<string, number | null> {
-  return new Map(listed.experiments.map((item) => {
+/** Each run's length: the total iterations its checkpoints record (null: none does). */
+function lengths(made: TreeRuns): Map<string, number | null> {
+  return new Map(made.runs.map((item) => {
     const totals = item.checkpoints.map((checkpoint) => checkpoint.total_iterations).filter((total): total is number => total !== null && total > 0);
-    return [item.experiment, totals.length ? Math.max(...totals) : null];
+    return [item.run, totals.length ? Math.max(...totals) : null];
   }));
 }
 
 /** The axis opened on: share of training when the runs' recorded lengths differ, training iteration when
  * they are the same or none is recorded. */
-export function defaultAxis(listed: Listed): AxisKind {
-  return new Set([...lengths(listed).values()].filter((length) => length !== null)).size > 1 ? "share" : "iteration";
+export function defaultAxis(made: TreeRuns): AxisKind {
+  return new Set([...lengths(made).values()].filter((length) => length !== null)).size > 1 ? "share" : "iteration";
 }
 
-export function checkpointAxis(listed: Listed, kind: AxisKind): Axis {
-  const length = lengths(listed);
-  const last = new Map(listed.experiments.map((item) => [item.experiment,
-    Math.max(0, ...item.checkpoints.map((checkpoint) => checkpoint.iteration ?? 0))]));
-  const unknownLength = listed.experiments.filter((item) => length.get(item.experiment) === null).map((item) => item.experiment);
+export function checkpointAxis(made: TreeRuns, kind: AxisKind): Axis {
+  const length = lengths(made);
+  const last = new Map(made.runs.map((item) => [item.run, Math.max(0, ...item.checkpoints.map((checkpoint) => checkpoint.iteration ?? 0))]));
+  const unknownLength = made.runs.filter((item) => length.get(item.run) === null).map((item) => item.run);
   if (kind === "share") {
     return {
       kind, low: 0, high: 1, unknownLength,
-      x: (experiment, iteration) => {
+      x: (run, iteration) => {
         if (iteration === null) return null;
-        const end = length.get(experiment) ?? last.get(experiment) ?? 0;
+        const end = length.get(run) ?? last.get(run) ?? 0;
         return end > 0 ? Math.min(1, iteration / end) : 0;
       },
     };
   }
-  const high = Math.max(1, ...listed.experiments.map((item) => Math.max(length.get(item.experiment) ?? 0, last.get(item.experiment) ?? 0)));
+  const high = Math.max(1, ...made.runs.map((item) => Math.max(length.get(item.run) ?? 0, last.get(item.run) ?? 0)));
   return { kind, low: 0, high, unknownLength, x: (_, iteration) => iteration };
 }
 
-/** How many of `experiments` have a checkpoint in each of `bins` equal parts of `range` (the whole axis by
+/** How many of `runs` have a checkpoint in each of `bins` equal parts of `range` (the whole axis by
  * default): a collapsed node's strip. */
-export function strip(listed: Listed, experiments: string[], axis: Axis, bins: number, range: [number, number] = [axis.low, axis.high]): number[] {
+export function strip(made: TreeRuns, runs: string[], axis: Axis, bins: number, range: [number, number] = [axis.low, axis.high]): number[] {
   const counts = new Array<number>(bins).fill(0);
-  const wanted = new Set(experiments);
+  const wanted = new Set(runs);
   const [low, high] = range;
-  for (const item of listed.experiments) {
-    if (!wanted.has(item.experiment)) continue;
+  for (const item of made.runs) {
+    if (!wanted.has(item.run)) continue;
     const seen = new Set<number>();
     for (const checkpoint of item.checkpoints) {
-      const x = axis.x(item.experiment, checkpoint.iteration);
+      const x = axis.x(item.run, checkpoint.iteration);
       if (x === null || x < low || x > high) continue;
       seen.add(Math.min(bins - 1, Math.max(0, Math.floor(((x - low) / (high - low || 1)) * bins))));
     }

@@ -1,5 +1,5 @@
-/** A launch's experiments drawn as a tree, left to right: the launch at the
- * left, a column per level (a setting the sweep varies), the experiments
+/** Runs drawn as a tree, left to right: what they are runs of at the
+ * left, a column per level (a setting the sweep varies), the runs
  * at the right ends, and to the right of each its checkpoints as dots on
  * one axis of training. A collapsed branch is one row: a strip of where its
  * runs have checkpoints. Only the rows in view are drawn (tens of
@@ -18,11 +18,17 @@ import { LONG_LIST_HEIGHT } from "../../ui/DataTable";
 import { ago } from "../../ui/format";
 import { useScrolled } from "../../ui/windowed";
 import { plural } from "../missions/describe";
-import { type Listed, pickKey } from "./checkpointPicks";
+import { pickKey } from "./checkpointPicks";
 import {
-  allExpanded, type AxisKind, axisText, checkpointAxis, collapsed, defaultAxis, experimentTree, firstExpanded, labelRow, levelNames,
-  movedLevel, niceTicks, nodeName, parents, type Placed, reopened, strip, type TreeNode, treeLayout,
+  allExpanded, type AxisKind, axisText, checkpointAxis, collapsed, defaultAxis, experimentTree, firstExpanded, labelRow, movedLevel,
+  niceTicks, nodeName, parents, type Placed, reopened, strip, type TreeCheckpoint, type TreeNode, type TreeRun, type TreeRuns, treeLayout,
 } from "./experimentTree";
+
+/** Ticking runs (ticked: shown): those ticked (by run key) and how to change them. */
+export interface Ticking {
+  ticked: ReadonlySet<string>;
+  onTicked: (next: Set<string>) => void;
+}
 
 /** Picking checkpoints: those picked (by pick key) and how to change them. */
 export interface Picking {
@@ -31,6 +37,8 @@ export interface Picking {
 }
 
 const ROW = 24;
+/** A node's tick box and the space after it (px). */
+const TICK_BOX = 16;
 const HEADER = 34;
 /** Rows drawn past each edge of the view. */
 const OVERSCAN = 8;
@@ -63,7 +71,7 @@ const RING_SPACING = 14;
 /** Two dots closer than this (px) on one row: one is drawn (the picked or lit one first). */
 const DOT_SPACING = 2;
 
-type Checkpoint = Listed["experiments"][number]["checkpoints"][number];
+type Checkpoint = TreeCheckpoint;
 
 /** The part `[from, from + width]` of the axis (fractions), kept inside it. */
 function fitShown(from: number, width: number): [number, number] {
@@ -72,11 +80,11 @@ function fitShown(from: number, width: number): [number, number] {
   return [start, start + kept];
 }
 
-function useAxis(listed: Listed) {
-  const [kind, setKind] = useKept<AxisKind>(`tree-axis:${listed.mission}`, () => defaultAxis(listed));
-  const axis = useMemo(() => checkpointAxis(listed, kind), [listed, kind]);
+function useAxis(runs: TreeRuns) {
+  const [kind, setKind] = useKept<AxisKind>(`tree-axis:${runs.keptAs}`, () => defaultAxis(runs));
+  const axis = useMemo(() => checkpointAxis(runs, kind), [runs, kind]);
   /** The part of the axis shown, as fractions of it. */
-  const [shown, setShown] = useKept<[number, number]>(`tree-zoom:${listed.mission}`, [0, 1]);
+  const [shown, setShown] = useKept<[number, number]>(`tree-zoom:${runs.keptAs}`, [0, 1]);
   const range: [number, number] = [axis.low + shown[0] * (axis.high - axis.low), axis.low + shown[1] * (axis.high - axis.low)];
   return { kind, setKind: (next: AxisKind) => { setKind(next); setShown([0, 1]); }, axis, shown, setShown, range };
 }
@@ -84,8 +92,10 @@ function useAxis(listed: Listed) {
 /** `lit`: checkpoints that stand out (the opened analysis's); `analysed`: the analyses of each checkpoint,
  * by pick key (one no longer listed is drawn as analysed, since removed); `selected` and `onSelected`: the
  * branch the page's picking acts on. */
-export function ExperimentTree({ listed, pick, lit, analysed, selected = null, onSelected }: {
-  listed: Listed;
+export function ExperimentTree({ runs, tick, pick, lit, analysed, selected = null, onSelected }: {
+  runs: TreeRuns;
+  /** A box on each node: ticked, its runs are shown (the page shows them); a branch ticked or not as a whole. */
+  tick?: Ticking;
   pick?: Picking;
   lit?: ReadonlySet<string>;
   analysed?: ReadonlyMap<string, string[]>;
@@ -94,14 +104,14 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
 }) {
   // The order of the levels (headings dragged), what is open, zoomed and the axis are kept: the tree is as it
   // was left, on this page or the launch's.
-  const [order, setOrder] = useKept<string[]>(`tree-order:${listed.mission}`, []);
-  const root = useMemo(() => experimentTree(listed, order), [listed, order]);
-  const names = useMemo(() => levelNames(listed), [listed]);
+  const [order, setOrder] = useKept<string[]>(`tree-order:${runs.keptAs}`, []);
+  const root = useMemo(() => experimentTree(runs, order), [runs, order]);
+  const names = runs.names;
   const parentOf = useMemo(() => parents(root), [root]);
-  const [expanded, setExpanded] = useKept<Set<string>>(`tree-open:${listed.mission}`, () => firstExpanded(root));
+  const [expanded, setExpanded] = useKept<Set<string>>(`tree-open:${runs.keptAs}`, () => firstExpanded(root));
   const layout = useMemo(() => treeLayout(root, expanded), [root, expanded]);
-  const { kind, setKind, axis, shown, setShown, range } = useAxis(listed);
-  const byExperiment = useMemo(() => new Map(listed.experiments.map((item) => [item.experiment, item])), [listed]);
+  const { kind, setKind, axis, shown, setShown, range } = useAxis(runs);
+  const byRun = useMemo(() => new Map(runs.runs.map((item) => [item.run, item])), [runs]);
 
   // Columns: each depth as wide as its longest label shown.
   const levelOf = (node: TreeNode) => (node.level === null ? null : names.get(node.level) ?? node.level);
@@ -109,10 +119,30 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
     if (node.depth === 0 || node.level === null) return node.label;
     return layout.levels[node.depth] === null ? `${levelOf(node)}=${node.label}` : node.label;
   };
-  const countText = (node: TreeNode) => (node.children.length > 0 && !expanded.has(node.id) ? ` · ${plural(node.experiments.length, "run")}` : "");
+  /** How many of a node's runs are ticked. */
+  const tickedUnder = (node: TreeNode) => (tick ? node.runs.reduce((count, run) => count + (tick.ticked.has(run) ? 1 : 0), 0) : 0);
+  const someTicked = (node: TreeNode) => {
+    const count = tickedUnder(node);
+    return tick && count > 0 && count < node.runs.length ? count : null;
+  };
+  const countText = (node: TreeNode) => {
+    if (node.children.length === 0 || expanded.has(node.id)) return "";
+    const some = someTicked(node);
+    return ` · ${plural(node.runs.length, "run")}${some !== null ? ` · ${some} shown` : ""}`;
+  };
+  const flipTicks = (node: TreeNode) => {
+    if (!tick) return;
+    const next = new Set(tick.ticked);
+    const all = tickedUnder(node) === node.runs.length;
+    for (const run of node.runs) {
+      if (all) next.delete(run);
+      else next.add(run);
+    }
+    tick.onTicked(next);
+  };
   const maxOf = (node: TreeNode) => (node.depth === 0 ? ROOT_MAX : LABEL_MAX);
   /** A label's width (its value, and its branch's arrow). */
-  const widthOf = (node: TreeNode) => Math.min(maxOf(node), labelText(node).length * CHAR + (node.children.length ? 14 : 0) + 8);
+  const widthOf = (node: TreeNode) => Math.min(maxOf(node), labelText(node).length * CHAR + (node.children.length ? 14 : 0) + 8) + (tick ? TICK_BOX : 0);
   const countWidth = (node: TreeNode) => countText(node).length * CHAR * 0.92;
   // A column is as wide as its labels; a closed branch's count runs on into the columns to its right, empty
   // on its row, but in the last column it would run into the checkpoints: there it counts.
@@ -133,7 +163,7 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
   // Reordering the levels: a heading dragged to another column's place, or moved with Alt and an arrow.
   const headings = layout.levels.flatMap((level, depth) => (level === null ? [] : [{ level, depth }]));
   const reorder = (next: string[]) => {
-    setExpanded(reopened(root, expanded, experimentTree(listed, next)));
+    setExpanded(reopened(root, expanded, experimentTree(runs, next)));
     setOrder(next);
   };
   const moveHeading = (level: string, to: number) => {
@@ -216,16 +246,16 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
   const lastDrawn = Math.min(rows - 1, bottomRow + OVERSCAN);
   const labelY = (placed: Placed) => labelRow(placed, topRow, bottomRow) * ROW + ROW / 2;
 
-  // How many are picked in each experiment.
+  // How many are picked in each run.
   const pickedIn = useMemo(() => {
     const counts = new Map<string, number>();
     for (const key of pick?.picked ?? []) {
-      const experiment = key.slice(key.indexOf("@") + 1);
-      counts.set(experiment, (counts.get(experiment) ?? 0) + 1);
+      const run = key.slice(key.indexOf("@") + 1);
+      counts.set(run, (counts.get(run) ?? 0) + 1);
     }
     return counts;
   }, [pick?.picked]);
-  const pickedUnder = (node: TreeNode) => node.experiments.reduce((count, experiment) => count + (pickedIn.get(experiment) ?? 0), 0);
+  const pickedUnder = (node: TreeNode) => node.runs.reduce((count, run) => count + (pickedIn.get(run) ?? 0), 0);
 
   const placedOf = useMemo(() => new Map(layout.nodes.map((placed, index) => [placed.node.id, { placed, index }])), [layout]);
   const toggle = (node: TreeNode) => {
@@ -259,10 +289,10 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
     focusing.current = true;
     setFocus({ node, dot });
   };
-  const dotsOf = (node: TreeNode) => (node.experiment === null ? [] : visibleDots(node.experiment));
-  const visibleDots = (experiment: string): Checkpoint[] => (byExperiment.get(experiment)?.checkpoints ?? [])
+  const dotsOf = (node: TreeNode) => (node.run === null ? [] : visibleDots(node.run));
+  const visibleDots = (run: string): Checkpoint[] => (byRun.get(run)?.checkpoints ?? [])
     .filter((checkpoint) => {
-      const x = axis.x(experiment, checkpoint.iteration);
+      const x = axis.x(run, checkpoint.iteration);
       return x !== null && x >= range[0] && x <= range[1];
     })
     .sort((a, b) => (a.iteration ?? 0) - (b.iteration ?? 0));
@@ -284,6 +314,7 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
       if (node.children.length && open && node.depth > 0) toggle(node);
       else if (parentOf.has(node.id)) move(parentOf.get(node.id)!.id);
     } else if (event.key === "Enter") { handled(); toggle(node); }
+    else if (event.key === " " && tick) { handled(); flipTicks(node); }
     else if (event.key === " " && onSelected) { handled(); onSelected(selected === node.id ? null : node); }
   };
   const onDotKey = (event: KeyboardEvent, node: TreeNode, at: number, key: string) => {
@@ -339,10 +370,10 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
     const to = Math.min(rows - 1, Math.floor(Math.max(band.y0, band.y1) / ROW));
     const keys: string[] = [];
     for (const node of layout.rows.slice(from, to + 1)) {
-      for (const experiment of node.experiments) {
-        for (const checkpoint of byExperiment.get(experiment)?.checkpoints ?? []) {
-          const x = axis.x(experiment, checkpoint.iteration);
-          if (x !== null && x >= low && x <= high) keys.push(pickKey(experiment, checkpoint.iteration!));
+      for (const run of node.runs) {
+        for (const checkpoint of byRun.get(run)?.checkpoints ?? []) {
+          const x = axis.x(run, checkpoint.iteration);
+          if (x !== null && x >= low && x <= high) keys.push(pickKey(run, checkpoint.iteration!));
         }
       }
     }
@@ -355,10 +386,10 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
   };
 
   // Strips of the collapsed rows (all of them: few), in the part of training shown.
-  const strips = useMemo(() => new Map(layout.rows.filter((node) => node.experiment === null)
-    .map((node) => [node.id, strip(listed, node.experiments, axis, BINS, range)])), [layout, listed, axis, range[0], range[1]]); // eslint-disable-line react-hooks/exhaustive-deps
+  const strips = useMemo(() => new Map(layout.rows.filter((node) => node.run === null)
+    .map((node) => [node.id, strip(runs, node.runs, axis, BINS, range)])), [layout, runs, axis, range[0], range[1]]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const withoutIteration = listed.experiments.reduce((count, item) => count + item.checkpoints.filter((checkpoint) => checkpoint.iteration === null).length, 0);
+  const withoutIteration = runs.runs.reduce((count, item) => count + item.checkpoints.filter((checkpoint) => checkpoint.iteration === null).length, 0);
   const ticks = niceTicks(range[0], range[1], Math.max(2, Math.floor(axisWidth / 90)));
   const drawn = layout.nodes.filter((placed) => placed.span[1] >= firstDrawn && placed.span[0] <= lastDrawn);
   const height = rows * ROW;
@@ -380,8 +411,9 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
         {order.length > 0 && <Button size="compact-xs" variant="subtle" onClick={() => reorder([])}>Default order</Button>}
       </Group>
       <Text size="xs" c="dimmed">
-        {plural(listed.experiments.length, "run")}, split by what they differ in (drag a column's heading to split by it earlier or later). Open a branch to see its runs
-        {pick ? "; click a checkpoint to pick it, or drag across the checkpoints of runs to pick that part of their training (Alt: unpick)." : "."}
+        {plural(runs.runs.length, "run")}, split by what they differ in (drag a column's heading to split by it earlier or later). Open a branch to see its runs
+        {pick ? "; click a checkpoint to pick it, or drag across the checkpoints of runs to pick that part of their training (Alt: unpick)."
+          : tick ? "; tick a branch or a run to show it, untick to hide it." : "."}
         {" Zoom: drag across the scale above the checkpoints, or Ctrl/⌘ + scroll over them; scroll sideways to move along."}
         {kind === "share" && axis.unknownLength.length > 0 && ` ${plural(axis.unknownLength.length, "run")} without a recorded length end at their last checkpoint.`}
         {withoutIteration > 0 && ` ${plural(withoutIteration, "checkpoint")} without an iteration cannot be placed.`}
@@ -457,7 +489,7 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
             <line key={tick} x1={xOf(tick)} x2={xOf(tick)} y1={firstDrawn * ROW} y2={(lastDrawn + 1) * ROW}
               stroke="var(--mantine-color-default-border)" strokeDasharray="2 4" />
           ))}
-          <g role="tree" aria-label={`The runs of ${listed.mission}`}>
+          <g role="tree" aria-label={`The runs of ${runs.name}`}>
             {drawn.map((placed) => {
               const { node } = placed;
               const entry = placedOf.get(node.id)!;
@@ -469,10 +501,13 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
               const level = levelOf(node);
               const name = nodeName(node, names);
               const label = [
-                node.experiment !== null && level !== null ? `${name} (${node.experiment})` : name,
-                node.children.length > 0 ? plural(node.experiments.length, "run") : null,
+                node.run !== null && level !== null ? `${name} (${node.run})` : name,
+                node.children.length > 0 ? plural(node.runs.length, "run") : null,
                 picked > 0 ? `${picked} picked` : null,
+                someTicked(node) !== null ? `${someTicked(node)} shown` : null,
               ].filter(Boolean).join(", ");
+              const ticks = tick ? tickedUnder(node) : 0;
+              const checked = !tick ? undefined : ticks === 0 ? "false" : ticks === node.runs.length ? "true" : "mixed";
               const isSelected = selected === node.id;
               return (
                 <g key={node.id}>
@@ -497,17 +532,29 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
                       strokeDasharray="1 3" aria-hidden="true" />
                   )}
                   <g className="tree-node" role="treeitem" aria-level={node.depth + 1} aria-label={label} aria-selected={onSelected ? isSelected : undefined}
+                    aria-checked={checked}
                     aria-expanded={node.children.length > 0 ? open : undefined} data-node={entry.index}
                     tabIndex={focus.node === node.id && focus.dot === null ? 0 : -1}
                     onKeyDown={(event) => onTreeKey(event, placed, entry.index)}
                     onFocus={() => { if (focus.node !== node.id || focus.dot !== null) setFocus({ node: node.id, dot: null }); }}
                     onClick={() => { toggle(node); onSelected?.(node.children.length === 0 && isSelected ? null : node); setFocus({ node: node.id, dot: null }); }}
                     style={{ cursor: "pointer", outline: "none" }}>
-                    <title>{node.experiment ?? `${name}: ${plural(node.experiments.length, "run")}`}</title>
+                    <title>{node.run ?? `${name}: ${plural(node.runs.length, "run")}`}</title>
                     <rect className="node-box" x={x - 4} y={y - ROW / 2 + 2} width={widthOf(node) + countWidth(node)} height={ROW - 4} rx={4}
                       fill={isSelected ? "var(--mantine-primary-color-light)" : "transparent"} />
-                    <text x={x} y={y + 4} fontSize={12} fill="var(--mantine-color-text)"
-                      fontFamily={node.experiment !== null && node.level === null ? "var(--mantine-font-family-monospace)" : undefined}>
+                    {checked !== undefined && (
+                      <g className="tick-box" data-ticked={checked} style={{ cursor: "default" }}
+                        onClick={(event) => { event.stopPropagation(); flipTicks(node); setFocus({ node: node.id, dot: null }); }}>
+                        <title>{checked === "true" ? "Shown: click to hide its runs" : "Click to show its runs"}</title>
+                        <rect x={x} y={y - 6} width={12} height={12} rx={2}
+                          fill={checked === "false" ? "transparent" : "var(--mantine-primary-color-filled)"}
+                          stroke={checked === "false" ? "var(--mantine-color-gray-6)" : "var(--mantine-primary-color-filled)"} />
+                        {checked === "true" && <path d={`M${x + 2.5} ${y} l2.5 2.5 l4.5 -5`} stroke="var(--mantine-primary-color-contrast)" strokeWidth={1.6} fill="none" />}
+                        {checked === "mixed" && <line x1={x + 3} x2={x + 9} y1={y} y2={y} stroke="var(--mantine-primary-color-contrast)" strokeWidth={1.6} />}
+                      </g>
+                    )}
+                    <text x={x + (tick ? TICK_BOX : 0)} y={y + 4} fontSize={12} fill="var(--mantine-color-text)"
+                      fontFamily={node.run !== null && node.level === null ? "var(--mantine-font-family-monospace)" : undefined}>
                       {node.children.length > 0 && <tspan fill="var(--mantine-color-dimmed)">{open ? "▾ " : "▸ "}</tspan>}
                       {clip(labelText(node), (maxOf(node) - 22) / CHAR)}
                       {countText(node) && <tspan fill="var(--mantine-color-dimmed)" fontSize={11}>{countText(node)}</tspan>}
@@ -526,9 +573,9 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
             const row = firstDrawn + offset;
             const y = row * ROW + ROW / 2;
             const index = placedOf.get(node.id)!.index;
-            if (node.experiment === null) {
+            if (node.run === null) {
               const counts = strips.get(node.id) ?? [];
-              const most = Math.max(1, node.experiments.length);
+              const most = Math.max(1, node.runs.length);
               return (
                 <g key={node.id} aria-hidden="true">
                   {counts.map((count, bin) => count > 0 && (
@@ -539,9 +586,9 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
               );
             }
             return (
-              <LeafDots key={node.id} experiment={node.experiment} index={index} y={y} dots={visibleDots(node.experiment)}
-                removed={removedOf(node.experiment, analysed, byExperiment, axis, range)}
-                xOf={(checkpoint) => xOf(axis.x(node.experiment!, checkpoint)!)} pick={pick} lit={lit} analysed={analysed}
+              <LeafDots key={node.id} run={node.run} index={index} y={y} dots={visibleDots(node.run)}
+                removed={removedOf(node.run, analysed, byRun, axis, range)}
+                xOf={(checkpoint) => xOf(axis.x(node.run!, checkpoint)!)} pick={pick} lit={lit} analysed={analysed}
                 focused={focus.node === node.id ? focus.dot : null}
                 onFocusDot={(dot) => setFocus({ node: node.id, dot })} onDotKey={(event, dot, key) => onDotKey(event, node, dot, key)}
                 onFlip={flip} />
@@ -564,32 +611,32 @@ function clip(text: string, characters: number): string {
   return text.length > characters ? `${text.slice(0, Math.max(1, characters - 1))}…` : text;
 }
 
-/** An experiment's analysed checkpoints no longer listed, in the part of training shown: iterations. */
-function removedOf(experiment: string, analysed: ReadonlyMap<string, string[]> | undefined,
-  byExperiment: Map<string, Listed["experiments"][number]>, axis: ReturnType<typeof checkpointAxis>, range: [number, number]): number[] {
+/** A run's analysed checkpoints no longer listed, in the part of training shown: iterations. */
+function removedOf(run: string, analysed: ReadonlyMap<string, string[]> | undefined,
+  byRun: Map<string, TreeRun>, axis: ReturnType<typeof checkpointAxis>, range: [number, number]): number[] {
   if (!analysed) return [];
-  const listedAt = new Set((byExperiment.get(experiment)?.checkpoints ?? []).map((checkpoint) => checkpoint.iteration));
+  const listedAt = new Set((byRun.get(run)?.checkpoints ?? []).map((checkpoint) => checkpoint.iteration));
   const found: number[] = [];
   for (const key of analysed.keys()) {
     const at = key.indexOf("@");
-    if (key.slice(at + 1) !== experiment) continue;
+    if (key.slice(at + 1) !== run) continue;
     const iteration = Number(key.slice(0, at));
-    const x = axis.x(experiment, iteration);
+    const x = axis.x(run, iteration);
     if (!listedAt.has(iteration) && x !== null && x >= range[0] && x <= range[1]) found.push(iteration);
   }
   return found;
 }
 
-function dotTitle(experiment: string, checkpoint: Checkpoint, analyses: string[] | undefined): string {
+function dotTitle(run: string, checkpoint: Checkpoint, analyses: string[] | undefined): string {
   const total = checkpoint.total_iterations !== null ? ` of ${checkpoint.total_iterations}` : "";
   const written = checkpoint.created_at ? `, written ${ago(checkpoint.created_at)}` : "";
   const by = analyses?.length ? `\nanalysed by ${analyses.join(", ")}` : "";
-  return `${experiment} at ${checkpoint.iteration}${total}${written}${by}\n${checkpoint.path}`;
+  return `${run} at ${checkpoint.iteration}${total}${written}${by}${checkpoint.path ? `\n${checkpoint.path}` : ""}`;
 }
 
 /** A run's checkpoints on its row: a line through them and a dot each. */
-function LeafDots({ experiment, index, y, dots, removed, xOf, pick, lit, analysed, focused, onFocusDot, onDotKey, onFlip }: {
-  experiment: string;
+function LeafDots({ run, index, y, dots, removed, xOf, pick, lit, analysed, focused, onFocusDot, onDotKey, onFlip }: {
+  run: string;
   index: number;
   y: number;
   dots: Checkpoint[];
@@ -605,7 +652,7 @@ function LeafDots({ experiment, index, y, dots, removed, xOf, pick, lit, analyse
 }) {
   // One dot per few pixels: the picked and lit ones win where they crowd.
   const placed = dots.map((checkpoint, dot) => {
-    const key = pickKey(experiment, checkpoint.iteration!);
+    const key = pickKey(run, checkpoint.iteration!);
     return { checkpoint, dot, key, x: xOf(checkpoint.iteration!), picked: pick?.picked.has(key) ?? false, lit: lit?.has(key) ?? false };
   });
   const kept = new Map<number, (typeof placed)[number]>();
@@ -622,23 +669,23 @@ function LeafDots({ experiment, index, y, dots, removed, xOf, pick, lit, analyse
   const dense = spacing < RING_SPACING;
   const radius = dense ? Math.max(1.6, Math.min(DOT, spacing / 2.6)) : DOT;
   return (
-    <g role="group" aria-label={`Checkpoints of ${experiment}`} data-row-of={index}>
+    <g role="group" aria-label={`Checkpoints of ${run}`} data-row-of={index}>
       {first && last && <line x1={first.x} x2={last.x} y1={y} y2={y} stroke="var(--mantine-color-gray-5)" aria-hidden="true" />}
       {removed.map((iteration) => (
         <circle key={`removed ${iteration}`} cx={xOf(iteration)} cy={y} r={DOT} fill="none" stroke="var(--mantine-color-gray-6)"
-          strokeDasharray="2 2" role="img" aria-label={`${experiment} at ${iteration}, analysed, since removed`}>
-          <title>{`${experiment} at ${iteration}: analysed by ${(analysed?.get(pickKey(experiment, iteration)) ?? []).join(", ")}; no longer listed`}</title>
+          strokeDasharray="2 2" role="img" aria-label={`${run} at ${iteration}, analysed, since removed`}>
+          <title>{`${run} at ${iteration}: analysed by ${(analysed?.get(pickKey(run, iteration)) ?? []).join(", ")}; no longer listed`}</title>
         </circle>
       ))}
       {[...kept.values()].map((item) => (
         <g key={item.key} className="tree-dot" data-dot={item.dot} data-lit={item.lit || undefined}
           role={pick ? "checkbox" : "img"} aria-checked={pick ? item.picked : undefined}
-          aria-label={pick ? `Pick ${experiment} at ${item.checkpoint.iteration}` : `${experiment} at ${item.checkpoint.iteration}`}
+          aria-label={pick ? `Pick ${run} at ${item.checkpoint.iteration}` : `${run} at ${item.checkpoint.iteration}`}
           tabIndex={pick ? (focused === item.dot ? 0 : -1) : undefined}
           onClick={pick ? (event) => { event.stopPropagation(); onFlip(item.key); onFocusDot(item.dot); } : undefined}
           onKeyDown={pick ? (event) => onDotKey(event, item.dot, item.key) : undefined}
           style={{ cursor: pick ? "pointer" : undefined, outline: "none" }}>
-          <title>{dotTitle(experiment, item.checkpoint, analysed?.get(item.key))}</title>
+          <title>{dotTitle(run, item.checkpoint, analysed?.get(item.key))}</title>
           {/* a wider target than the dot */}
           <circle cx={item.x} cy={y} r={Math.max(radius + 3, Math.min(8, spacing / 2))} fill="transparent" />
           {item.lit && <circle cx={item.x} cy={y} r={radius + 3} fill="var(--mantine-color-yellow-filled)" fillOpacity={0.55} />}
