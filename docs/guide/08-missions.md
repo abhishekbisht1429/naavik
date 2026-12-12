@@ -479,6 +479,11 @@ cannot be read either, its launch is an analysis of its own ("session file
 not recorded"). Together, a checkpoint analysed by several shows the newest
 one's result, and each analysis is named and linked to its own page.
 
+The page holds **selections**, in tabs: each its own picks on the tree, its overview and its charts (and
+whether seeds are averaged); **+** adds one with nothing picked or a copy of the one open, and the open one
+can be renamed or closed (not the last). Only the open selection's charts ask for data. Where checkpoints
+are placed is the page's, for every selection alike.
+
 **Runs** is the launch's own tree, as on its analysis page (its levels and
 their order kept with it), each run split by the settings of the analysis
 under it, and each run's checkpoints along it, the analysed ones bright.
@@ -491,8 +496,10 @@ picks are. The charts show what is picked, and each asks the bridge for
 those checkpoints alone. Checkpoints are placed by **training iteration**
 or by **share of training** (the checkpoint over its run's length), which
 the page opens on when the runs trained for different lengths; past 40
-places, shares are put into twenty equal parts. Runs that differ only in
-their seed can be shown each or averaged, and lines coloured by a setting.
+places, shares are put into twenty equal parts; by share only when the analyses record how long their
+runs trained (else by iteration, which the page says). A branch with nothing analysed stays closed and
+dimmed ("none analysed"), and along training three or more places with nothing analysed in a row are
+folded to a narrow band marked "⋯ n". Runs that differ only in their seed can be shown each or averaged.
 
 First is the **overview**: what its title picks, through training (each
 run's entries, for a quantity with an axis), its value named on the axis
@@ -511,7 +518,10 @@ fits with it, then a third where one can be, and names the chart they make:
 | a setting | a value | | the value at one place along training over that setting, the others held at a value or averaged over |
 | a setting | another setting | a value | the same as a grid, a setting down and the other across |
 
-Each chart zooms alone. Its ⋮ menu moves or duplicates it, and **Keep these
+Each chart zooms alone, and each chart of lines colours them by a setting of its own. On a chart of
+lines, the pointer reads every line where it is; its toolbar's pointer button reads the nearest point
+alone (its run, place, value, and how many runs it averages), and clicking a point opens its numbers in
+the side panel, as **Numbers** does. Its ⋮ menu moves or duplicates it, and **Keep these
 picks** holds its checkpoints while the picks on the tree change (**Follow
 the picks** lets them go). The charts are laid out in a grid of twelve
 columns: drag a chart's bottom right corner to make it wider (a quarter, a

@@ -8,13 +8,14 @@
  * quantity at a time: a single value through training and its numbers; a quantity with an axis per run and at one point.
  * Every number is the core's (`naavik.presentation`); the page arranges. */
 
-import { Button, Code, Group, SegmentedControl, Stack, Text, Title } from "@mantine/core";
+import { ActionIcon, Code, Group, Menu, Stack, Tabs, Text, TextInput, Title } from "@mantine/core";
+import { IconPencil, IconPlus, IconX } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 
 import { type AnalysedRun, type AnalysisQuantities, type AnalysisSetting, useAnalysis } from "../../api/analysis";
 import { useDomain } from "../../api/hooks";
 import { ago } from "../../ui/format";
-import { useKept } from "../../ui/kept";
+import { useKept, useKeptCopy } from "../../ui/kept";
 import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { NotFetched } from "../comparisons/FetchMetrics";
 import { missionsToFetch } from "../comparisons/search";
@@ -22,10 +23,9 @@ import { plural } from "../missions/describe";
 import { analysesTree, listedTree } from "./analysedTree";
 import type { Listed } from "./checkpointPicks";
 import { CheckpointsRead } from "./Checkpoints";
-import { type AxisKind, defaultAxis, nodeName, runsOfListing, type TreeNode } from "./experimentTree";
-import { ExperimentTree } from "./ExperimentTree";
+import { type AxisKind, defaultAxis, runsOfListing, type TreeNode } from "./experimentTree";
 import { runAnalyses, runSettings, settingLabels } from "./resultsTable";
-import { type ChartsAsking, ResultsCharts } from "./ResultsCharts";
+import { ResultsSelection, type SelectionShared } from "./ResultsSelection";
 
 /** At most this many analysis launches are read. */
 const ANALYSES_READ = 200;
@@ -92,6 +92,12 @@ interface ResultsProps {
 
 /** The page's choices: the checkpoints picked on the tree (`listed`: the launch's listing; null, unread:
  * the runs analysed alone, `unread` saying why), how runs are drawn, and the charts. */
+/** A selection of the page, as listed in its tabs: what it is called. */
+interface SelectionTab {
+  id: string;
+  name: string;
+}
+
 function ResultsOn({ measured, base, running, name, keptAs, listed, unread }: ResultsProps & { listed: Listed | null; unread?: string }) {
   const quantities = measured.quantities;
   const settings = measured.settings as AnalysisSetting[];
@@ -99,9 +105,6 @@ function ResultsOn({ measured, base, running, name, keptAs, listed, unread }: Re
   const analyses = useMemo(() => runAnalyses(measured.runs as AnalysedRun[], settings), [measured.runs, settings]);
   const tree = useMemo(() => (listed ? listedTree(runsOfListing(listed), analyses, settings) : analysesTree(analyses, settings, name, keptAs)),
     [listed, analyses, settings, name, keptAs]);
-  // Nothing picked at first: the charts wait for checkpoints picked on the tree.
-  const [picked, setPicked] = useKept<Set<string>>(`results-picked:${keptAs}`, () => new Set());
-  const [branch, setBranch] = useState<TreeNode | null>(null);
   // A branch with no analysed checkpoint under it stays closed: nothing in it can be picked.
   const unanalysed = useMemo(() => {
     const analysedRuns = new Set([...tree.pickable].map((key) => key.slice(key.indexOf("@") + 1)));
@@ -109,7 +112,6 @@ function ResultsOn({ measured, base, running, name, keptAs, listed, unread }: Re
   }, [tree.pickable]);
   // Along training, the stretches with nothing analysed between analysed checkpoints are folded.
   const folding = useMemo(() => ({ kept: (run: string, iteration: number) => tree.pickable.has(`${iteration}@${run}`) }), [tree.pickable]);
-  const pickedCount = [...picked].filter((key) => tree.pickable.has(key)).length;
   // Placed by share of training when the runs trained for different lengths (the tree's dots and the charts alike),
   // and only when the analyses say how long their runs trained: the charts place them by that, not by the listing.
   const shareRefused = useMemo(() => ((measured.runs as AnalysedRun[]).some((run) => run.total_iterations != null) ? null
@@ -119,56 +121,65 @@ function ResultsOn({ measured, base, running, name, keptAs, listed, unread }: Re
   const varied = useMemo(() => runSettings(settings).filter((setting) => setting.values.length > 1), [settings]);
   const own = useMemo(() => settings.filter((setting) => setting.of === "analysis" && setting.values.length > 1), [settings]);
   const seeds = varied.some((setting) => setting.seed);
-  const colours = [...own, ...varied].filter((setting) => !setting.seed);
-  const [averaged, setAveraged] = useState(false);
+  const colours = useMemo(() => [...own, ...varied].filter((setting) => !setting.seed), [own, varied]);
   // What a chart's lines can be coloured by; each opens coloured by the varied setting with the fewest values.
   const colouring = useMemo(() => ({
     options: colours.map((setting) => ({ value: setting.name, label: labels.get(setting.name) ?? setting.name })),
     first: [...colours].sort((a, b) => a.values.length - b.values.length)[0]?.name ?? null,
   }), [colours, labels]);
   const order = useMemo(() => [...own, ...runSettings(settings)].map((setting) => setting.name), [own, settings]);
+  // The selections: each its own picks and charts, one shown at a time (only it asks for data).
+  const [tabs, setTabs] = useKept<SelectionTab[]>(`results-selections:${keptAs}`, () => [{ id: "1", name: "Selection 1" }]);
+  const [openId, setOpenId] = useKept<string>(`results-selection-open:${keptAs}`, "1");
+  const [renaming, setRenaming] = useState(false);
+  const copyKept = useKeptCopy();
   if (quantities.length === 0) return <Text size="sm">These analyses recorded nothing to show yet.</Text>;
-  const asking: ChartsAsking = { base: { ...base, seed_groups: averaged, along }, quantities, analyses, tree, picked, settings, order, colouring, running };
-  const scope = branch && branch.depth > 0 ? branch : null;
-  const inScope = (key: string) => !scope || scope.runs.includes(key.slice(key.indexOf("@") + 1));
+  const open = tabs.find((each) => each.id === openId) ?? tabs[0]!;
+  const keptOf = (id: string) => `${keptAs}#${id}`;
+  const add = (copy: boolean) => {
+    const id = String(Math.max(0, ...tabs.map((each) => Number(each.id))) + 1);
+    if (copy) copyKept(keptOf(open.id), keptOf(id));
+    setTabs([...tabs, { id, name: copy ? `${open.name} (copy)` : `Selection ${id}` }]);
+    setOpenId(id);
+  };
+  const close = () => {
+    const at = tabs.findIndex((each) => each.id === open.id);
+    const rest = tabs.filter((each) => each.id !== open.id);
+    setTabs(rest);
+    setOpenId(rest[Math.min(at, rest.length - 1)]!.id);
+  };
+  const shared: SelectionShared = {
+    asking: { base: { ...base, along, seed_groups: false }, quantities, analyses, tree, settings, order, colouring, running },
+    tree, along: { kind: along, onKind: setAlong, shareRefused }, locked: unanalysed, fold: folding, seeds, unread,
+  };
   return (
-    <Stack gap="lg">
-      <Stack gap="xs" p="sm" style={{ border: "1px solid var(--mantine-color-default-border)", borderRadius: 8 }}>
-        <Group justify="space-between" align="baseline">
-          <Title order={5}>Runs</Title>
-          <Text size="xs" c="dimmed" aria-label="How many picked">{pickedCount} of {plural(tree.pickable.size, "analysed checkpoint")} picked</Text>
-        </Group>
-        {unread && <Text size="xs" c="dimmed">{unread}</Text>}
-        <ExperimentTree runs={tree.runs} pick={{ picked, onPicked: setPicked, pickable: tree.pickable }} along={{ kind: along, onKind: setAlong, shareRefused }} locked={unanalysed} fold={folding}
-          selected={branch?.id ?? null} onSelected={setBranch} />
-        {tree.unlisted.length > 0 && (
-          <Text size="xs" c="dimmed">
-            {plural(tree.unlisted.length, "run analysis", "run analyses")} of runs the launch's listing does not have (another launch's, or
-            since removed) are rows of their own, at the end.
-          </Text>
-        )}
-        <Group gap="xs">
-          <Button size="compact-xs" variant="light" onClick={() => setPicked(new Set([...picked, ...[...tree.pickable].filter(inScope)]))}>
-            {scope ? `Pick every analysed checkpoint of ${nodeName(scope, tree.runs.names)}` : "Pick every analysed checkpoint"}
-          </Button>
-          <Button size="compact-xs" variant="subtle" disabled={pickedCount === 0}
-            onClick={() => setPicked(new Set([...picked].filter((key) => !inScope(key))))}>
-            {scope ? `Clear the picks of ${nodeName(scope, tree.runs.names)}` : "Clear the picks"}
-          </Button>
-        </Group>
-        <Group gap="lg" align="end">
-          {seeds && (
-            <Stack gap={2}>
-              <Text size="xs" fw={500}>Training runs</Text>
-              <SegmentedControl size="xs" aria-label="Training runs" value={averaged ? "averaged" : "each"} onChange={(value) => setAveraged(value === "averaged")}
-                data={[{ value: "each", label: "each run" }, { value: "averaged", label: "runs that differ only in seed, averaged" }]} />
-            </Stack>
-          )}
-        </Group>
-      </Stack>
-      {pickedCount === 0
-        ? <Text size="sm" c="dimmed" role="status">Pick checkpoints on the tree to see their results: click an analysed one, drag across several, or pick every analysed checkpoint.</Text>
-        : <ResultsCharts asking={asking} keptAs={keptAs} />}
+    <Stack gap="sm">
+      <Group gap="xs" wrap="nowrap" align="center">
+        <Tabs value={open.id} onChange={(value) => { if (value) { setOpenId(value); setRenaming(false); } }} variant="outline">
+          <Tabs.List aria-label="Selections">
+            {tabs.map((each) => <Tabs.Tab key={each.id} value={each.id}>{each.name}</Tabs.Tab>)}
+          </Tabs.List>
+        </Tabs>
+        <Menu position="bottom-start" withinPortal>
+          <Menu.Target>
+            <ActionIcon variant="subtle" size="sm" aria-label="New selection"><IconPlus size={16} /></ActionIcon>
+          </Menu.Target>
+          <Menu.Dropdown>
+            <Menu.Item onClick={() => add(false)}>New: nothing picked</Menu.Item>
+            <Menu.Item onClick={() => add(true)}>{`A copy of ${open.name}`}</Menu.Item>
+          </Menu.Dropdown>
+        </Menu>
+        {renaming
+          ? <TextInput size="xs" aria-label="Name of this selection" defaultValue={open.name} autoFocus w={200}
+              onBlur={(event) => { rename(event.currentTarget.value); }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") rename(event.currentTarget.value);
+                if (event.key === "Escape") setRenaming(false);
+              }} />
+          : <ActionIcon variant="subtle" size="sm" aria-label="Rename this selection" onClick={() => setRenaming(true)}><IconPencil size={15} /></ActionIcon>}
+        <ActionIcon variant="subtle" size="sm" aria-label="Close this selection" disabled={tabs.length === 1} onClick={close}><IconX size={15} /></ActionIcon>
+      </Group>
+      <ResultsSelection key={keptOf(open.id)} shared={shared} keptAs={keptOf(open.id)} />
       {measured.notes.length > 0 && (
         <Stack gap={2} aria-label="Notes">
           {measured.notes.map((note) => <Text key={note} size="xs" c="dimmed">{note}</Text>)}
@@ -176,6 +187,12 @@ function ResultsOn({ measured, base, running, name, keptAs, listed, unread }: Re
       )}
     </Stack>
   );
+
+  function rename(next: string) {
+    const named = next.trim();
+    if (named) setTabs((now) => now.map((each) => (each.id === open.id ? { ...each, name: named } : each)));
+    setRenaming(false);
+  }
 }
 
 export function AnalysisResultsPage({ launch, file, launches: asked = [] }: {

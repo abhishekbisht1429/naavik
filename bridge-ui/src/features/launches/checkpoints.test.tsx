@@ -677,6 +677,43 @@ test("each line chart colours its lines by a setting of its own: the overview's 
   expect(within(overview).queryByRole("combobox", { name: /colour lines by$/ })).toBeNull();   // a grid has no lines to colour
 });
 
+test("selections: each its own picks and charts, in tabs; a new one picks nothing, a copy starts as its original; renamed and closed", async () => {
+  await resultsPage(answerResults([]));
+  await addChart(TRAINING, "how far acc moved");
+  const tab = (name: string) => within(screen.getByRole("tablist", { name: "Selections" })).getByRole("tab", { name });
+  const picked = () => screen.getByLabelText("How many picked").textContent;
+  expect(tab("Selection 1").getAttribute("aria-selected")).toBe("true");
+  expect(screen.getByRole("button", { name: "Close this selection" })).toHaveProperty("disabled", true);   // never the last
+
+  fireEvent.click(screen.getByRole("button", { name: "New selection" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "New: nothing picked", hidden: true }));
+  expect(tab("Selection 2").getAttribute("aria-selected")).toBe("true");
+  expect(picked()).toBe("0 of 3 analysed checkpoints picked");
+  expect(screen.getByRole("status").textContent).toMatch(/^Pick checkpoints on the tree/);
+
+  fireEvent.click(tab("Selection 1"));                                                          // as it was left
+  expect(picked()).toBe("3 of 3 analysed checkpoints picked");
+  expect(screen.getByRole("region", { name: "acc · how far it moved" })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "New selection" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "A copy of Selection 1", hidden: true }));
+  expect(tab("Selection 1 (copy)").getAttribute("aria-selected")).toBe("true");
+  expect(picked()).toBe("3 of 3 analysed checkpoints picked");                                   // its picks and charts, copied
+  expect(screen.getByRole("region", { name: "acc · how far it moved" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Clear the picks" }));                     // its own: the original keeps its
+  fireEvent.click(screen.getByRole("button", { name: "Rename this selection" }));
+  const name = screen.getByRole("textbox", { name: "Name of this selection" });
+  fireEvent.change(name, { target: { value: "lr only" } });
+  fireEvent.keyDown(name, { key: "Enter" });
+  expect(tab("lr only").getAttribute("aria-selected")).toBe("true");
+  fireEvent.click(tab("Selection 1"));
+  expect(picked()).toBe("3 of 3 analysed checkpoints picked");
+
+  fireEvent.click(tab("lr only"));
+  fireEvent.click(screen.getByRole("button", { name: "Close this selection" }));
+  expect(within(screen.getByRole("tablist", { name: "Selections" })).getAllByRole("tab").map((each) => each.textContent)).toEqual(["Selection 1", "Selection 2"]);
+});
+
 test("how far a quantity moved, and a single value over two settings, are charts of their own", async () => {
   const asked: URL[] = [];
   const three = { ...MEASURED, settings: [...MEASURED.settings, { name: "wd", of: "training", values: [0, 1], seed: false },
