@@ -107,7 +107,7 @@ export function colouredBy(lines: { settings: Record<string, unknown> }[], setti
  * of the other settings, with a band of ± one deviation where seeds merge.
  * `colourBy`: each line coloured by its value of that setting, the legend
  * one entry per value (the read-out still names each line). */
-export function acrossScene(across: Across, look: Look, colourBy: string | null = null): Scene {
+export function acrossScene(across: Across, look: Look, colourBy: string | null = null, valueName = ""): Scene {
   const { theme } = look;
   const parts: ScenePart[] = [];
   const by = colourBy === null ? null : colouredBy(across.lines, colourBy, theme);
@@ -126,7 +126,7 @@ export function acrossScene(across: Across, look: Look, colourBy: string | null 
     if (!by) legend.push({ key, name: each.name, colour });
   });
   return {
-    dimensions: 2, axes: { x: { name: across.x, scale: "linear" }, y: valueAxis("", look) }, parts, legend,
+    dimensions: 2, axes: { x: { name: across.x, scale: "linear" }, y: valueAxis(valueName, look) }, parts, legend,
     readOut: "along x", zoom: "x", overview: false, colourScale: null, look: frame(look),
   };
 }

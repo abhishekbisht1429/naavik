@@ -362,11 +362,11 @@ settings = [] as Model<"AnalysisSettingView">[] | ((missions: string[]) => Model
   };
 }
 
-/** The chart of acc through training, shown as its numbers (every analysed checkpoint picked when none is). */
+/** The overview of acc through training, shown as its numbers (every analysed checkpoint picked when none is). */
 async function numbers() {
   const pickEvery = await screen.findByRole("button", { name: "Pick every analysed checkpoint" });
   if (/^0 of /.test(screen.getByLabelText("How many picked").textContent ?? "")) fireEvent.click(pickEvery);
-  const chart = await screen.findByRole("region", { name: "acc · through training" });
+  const chart = await screen.findByRole("region", { name: "Overview: acc · through training" });
   const table = within(chart).queryByRole("table", { name: "acc: the numbers" });
   if (table) return table;
   fireEvent.click(within(within(chart).getByRole("radiogroup", { name: /: shown as$/ })).getByRole("radio", { name: "Numbers" }));

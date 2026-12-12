@@ -115,6 +115,7 @@ test("across: a marked line per combination of settings, a band where seeds merg
   expect([line.points, line.marked]).toEqual([[[0.1, 0.6], [0.5, 0.8]], true]);
   expect((scene.parts[0] as SceneBand).lower).toEqual([0.5, 0.6000000000000001]);
   expect(scene.axes.x.name).toBe("lr");
+  expect([scene.axes.y.name, acrossScene(ACROSS, look, null, "acc (mean)").axes.y.name]).toEqual(["", "acc (mean)"]);   // named when asked
 });
 
 test("values against an x that does not only rise are points, not a line", () => {

@@ -75,6 +75,12 @@ function useArranged(across: Across | undefined, asking: Asking): Across | undef
   return useMemo(() => across && { ...arrangedLines(across, settings, isShown, order), x }, [across, settings, isShown, order, x]);
 }
 
+/** What the value of each analysis `field` is called, of `quantity`. */
+export function fieldText(field: string, quantity: AnalysisQuantity): string {
+  return field === "mean" ? (quantity.role === "progress" ? "the last" : "mean over the data")
+    : field === "min" ? "lowest" : field === "max" ? "highest" : field;
+}
+
 /** How a quantity through training is drawn: lines, a grid (lines down, checkpoints across), or its numbers. */
 export type ThroughView = "lines" | "grid" | "numbers";
 
@@ -92,6 +98,7 @@ export function ThroughTraining({ asking, view, enabled }: { asking: Asking; vie
     { running, checkpoints: asking.checkpoints, enabled: enabled && byValues });
   const lines = useArranged(through.data, asking);
   const label = `${quantity.name}${entry !== null ? ` of ${entry}` : ""} through training`;
+  const valueName = `${quantity.name}${entry !== null ? ` of ${entry}` : ""} (${fieldText(field, quantity)})`;
   if (view === "numbers") {
     return (
       <Stack gap="xs">
@@ -106,23 +113,25 @@ export function ThroughTraining({ asking, view, enabled }: { asking: Asking; vie
   if (entry !== null) {
     return (
       <Answered query={values} what={`its values of ${entry}`}>
-        {(data) => <EntryLines values={data} asking={asking} label={label} drawnAs={drawnAs} />}
+        {(data) => <EntryLines values={data} asking={asking} label={label} drawnAs={drawnAs} valueName={valueName} />}
       </Answered>
     );
   }
   return (
     <Answered query={{ ...through, data: lines }} what="its values through training">
-      {(shown) => <AcrossFigure across={shown} label={label} colourBy={asking.colourBy} drawnAs={drawnAs} />}
+      {(shown) => <AcrossFigure across={shown} label={label} colourBy={asking.colourBy} drawnAs={drawnAs} valueName={valueName} />}
     </Answered>
   );
 }
 
-function EntryLines({ values, asking, label, drawnAs }: { values: AnalysisValues; asking: Asking; label: string; drawnAs: "lines" | "grid" }) {
+function EntryLines({ values, asking, label, drawnAs, valueName }: {
+  values: AnalysisValues; asking: Asking; label: string; drawnAs: "lines" | "grid"; valueName: string;
+}) {
   const across = useMemo(() => {
     const table = resultsTable(values, { analyses: asking.analyses, shown: asking.shown, settings: asking.settings, order: { settings: asking.order }, better: null, entry: asking.entry });
     return tableLines(table, values);
   }, [values, asking]);
-  return <AcrossFigure across={across} label={label} colourBy={asking.colourBy} drawnAs={drawnAs} />;
+  return <AcrossFigure across={across} label={label} colourBy={asking.colourBy} drawnAs={drawnAs} valueName={valueName} />;
 }
 
 function BetterIs({ better, onBetter }: { better: Better; onBetter: (next: Better) => void }) {
@@ -351,7 +360,8 @@ export function HowFarItMoved({ asking, enabled }: { asking: Asking; enabled: bo
         onChange={(value) => setAgainst(value as "previous" | "final")}
         data={[{ value: "previous", label: "since the checkpoint before" }, { value: "final", label: "from the last checkpoint" }]} />
       <Answered query={{ ...moved, data: lines }} what="how far it moved">
-        {(shown) => <AcrossFigure across={shown} label={`how far ${quantity.name} moved`} colourBy={asking.colourBy} />}
+        {(shown) => <AcrossFigure across={shown} label={`how far ${quantity.name} moved`} colourBy={asking.colourBy}
+          valueName={`how far ${quantity.name} moved (${fieldText(field, quantity)})`} />}
       </Answered>
     </Stack>
   );

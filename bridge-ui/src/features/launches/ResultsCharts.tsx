@@ -8,7 +8,7 @@
  * only once it has come into view. Kept per page tab, like the tree. */
 
 import { ActionIcon, Box, Button, Group, Menu, Modal, SegmentedControl, Select, Stack, Text, Title } from "@mantine/core";
-import { IconDots, IconPlus, IconX } from "@tabler/icons-react";
+import { IconChevronDown, IconChevronUp, IconDots, IconPlus, IconX } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { AnalysisQuantity, AnalysisSetting } from "../../api/analysis";
@@ -16,7 +16,8 @@ import { opensAsGrid } from "../../ui/figures";
 import { useKept } from "../../ui/kept";
 import { plural } from "../missions/describe";
 import {
-  Against, type AgainstAxes, type Asking, AtOnePoint, EachRun, HowFarItMoved, type LaidOut, OverSettings, singleValues, ThroughTraining, type ThroughView,
+  Against, type AgainstAxes, type Asking, AtOnePoint, EachRun, fieldText, HowFarItMoved, type LaidOut, OverSettings, singleValues, ThroughTraining,
+  type ThroughView,
 } from "./ResultsSections";
 import { type AnalysedTree, checkpointsOf, picksOf, shownOf } from "./analysedTree";
 import { layableSettings, shownBy } from "./resultsTable";
@@ -55,11 +56,26 @@ export type ChartsAsking = Omit<Asking, "quantity" | "entry" | "field" | "shown"
 let made = 0;
 const newId = () => `chart-${Date.now().toString(36)}-${(made += 1)}`;
 
-/** The chart a page opens with: its first quantity that is not only a weight of others, through training (with
- * an axis: each run's entries). */
-export function firstCharts(quantities: AnalysisQuantity[]): ChartSpec[] {
+/** The overview: the first chart, never removed, of one quantity (picked in its title) through training (with
+ * an axis: each run's entries); open, or folded away. */
+interface Overview {
+  quantity: string;
+  field: string | null;
+  view: ThroughView | null;
+  open: boolean;
+}
+
+/** The overview a page opens with: its first quantity that is not only a weight of others. */
+function firstOverview(quantities: AnalysisQuantity[]): Overview {
   const quantity = quantities.find((each) => each.weighs.length === 0) ?? quantities[0];
-  return quantity ? [{ id: newId(), quantity: quantity.name, entry: null, kind: quantity.axis ? "each-run" : "through", view: null, field: null, kept: null, wide: true }] : [];
+  return { quantity: quantity?.name ?? "", field: null, view: null, open: true };
+}
+
+/** The overview as a chart. */
+function overviewChart(overview: Overview, quantities: AnalysisQuantity[]): ChartSpec {
+  const axis = quantities.find((each) => each.name === overview.quantity)?.axis ?? null;
+  return { id: "overview", quantity: overview.quantity, entry: null, kind: axis ? "each-run" : "through", view: overview.view,
+    field: overview.field, kept: null, wide: true };
 }
 
 /** What a chart is called: its quantity (and entry) and what it shows of it. */
@@ -91,7 +107,8 @@ function useSeen(element: React.RefObject<HTMLElement | null>): boolean {
 }
 
 export function ResultsCharts({ asking, keptAs }: { asking: ChartsAsking; keptAs: string }) {
-  const [charts, setCharts] = useKept<ChartSpec[]>(`results-charts:${keptAs}`, () => firstCharts(asking.quantities));
+  const [overview, setOverview] = useKept<Overview>(`results-overview:${keptAs}`, () => firstOverview(asking.quantities));
+  const [charts, setCharts] = useKept<ChartSpec[]>(`results-charts:${keptAs}`, () => []);
   const [side, setSide] = useKept<string>(`results-side:${keptAs}`, "2");
   const [adding, setAdding] = useState(false);
   const change = (id: string, next: Partial<ChartSpec>) => setCharts((now) => now.map((each) => (each.id === id ? { ...each, ...next } : each)));
@@ -103,6 +120,11 @@ export function ResultsCharts({ asking, keptAs }: { asking: ChartsAsking; keptAs
   });
   return (
     <Stack gap="sm" aria-label="Charts" role="region">
+      <Chart spec={overviewChart(overview, asking.quantities)} asking={asking}
+        onChange={({ quantity, field, view }) => setOverview((now) => ({
+          ...now, ...(quantity !== undefined && { quantity }), ...(field !== undefined && { field }), ...(view !== undefined && { view }),
+        }))}
+        overview={{ open: overview.open, onOpen: (open) => setOverview((now) => ({ ...now, open })) }} />
       <Group justify="space-between">
         <Title order={4}>Charts</Title>
         <Group gap="sm">
@@ -113,14 +135,15 @@ export function ResultsCharts({ asking, keptAs }: { asking: ChartsAsking; keptAs
           <Button size="xs" leftSection={<IconPlus size={14} />} onClick={() => setAdding(true)}>Add chart</Button>
         </Group>
       </Group>
-      {charts.length === 0 && <Text size="sm" c="dimmed">No chart: add one to see what the analyses measured.</Text>}
+      {charts.length === 0 && <Text size="sm" c="dimmed">No other chart: add one to see more of what the analyses measured.</Text>}
       {/* Each chart zooms alone: charts of different quantities and places share no range. */}
       <Box style={{ display: "grid", gridTemplateColumns: `repeat(${side}, minmax(0, 1fr))`, gap: "var(--mantine-spacing-md)" }}>
         {charts.map((spec, index) => (
-          <Chart key={spec.id} spec={spec} asking={asking} side={Number(side)} first={index === 0} last={index === charts.length - 1}
-            onChange={(next) => change(spec.id, next)} onRemove={() => setCharts((now) => now.filter((each) => each.id !== spec.id))}
-            onMove={(by) => move(index, by)}
-            onDuplicate={() => setCharts((now) => [...now.slice(0, index + 1), { ...spec, id: newId() }, ...now.slice(index + 1)])} />
+          <Chart key={spec.id} spec={spec} asking={asking} onChange={(next) => change(spec.id, next)} inList={{
+            side: Number(side), first: index === 0, last: index === charts.length - 1,
+            onRemove: () => setCharts((now) => now.filter((each) => each.id !== spec.id)), onMove: (by) => move(index, by),
+            onDuplicate: () => setCharts((now) => [...now.slice(0, index + 1), { ...spec, id: newId() }, ...now.slice(index + 1)]),
+          }} />
         ))}
       </Box>
       <AddChart opened={adding} quantities={asking.quantities} settings={asking.settings} onClose={() => setAdding(false)}
@@ -129,9 +152,20 @@ export function ResultsCharts({ asking, keptAs }: { asking: ChartsAsking; keptAs
   );
 }
 
-function Chart({ spec, asking, side, first, last, onChange, onRemove, onMove, onDuplicate }: {
-  spec: ChartSpec; asking: ChartsAsking; side: number; first: boolean; last: boolean;
-  onChange: (next: Partial<ChartSpec>) => void; onRemove: () => void; onMove: (by: number) => void; onDuplicate: () => void;
+/** A chart of the list's: where it stands in it, how many side by side, and how it is moved, duplicated and removed. */
+interface InList {
+  side: number;
+  first: boolean;
+  last: boolean;
+  onRemove: () => void;
+  onMove: (by: number) => void;
+  onDuplicate: () => void;
+}
+
+/** One chart: of the list (`inList`), or the overview (`overview`: its quantity picked in its title, folded away). */
+function Chart({ spec, asking, onChange, inList, overview }: {
+  spec: ChartSpec; asking: ChartsAsking; onChange: (next: Partial<ChartSpec>) => void;
+  inList?: InList; overview?: { open: boolean; onOpen: (open: boolean) => void };
 }) {
   const box = useRef<HTMLDivElement>(null);
   const seen = useSeen(box);
@@ -144,19 +178,30 @@ function Chart({ spec, asking, side, first, last, onChange, onRemove, onMove, on
   const field = quantity && spec.field !== null && quantity.fields.includes(spec.field) ? spec.field : quantity?.fields[0];
   const count = asking.analyses.filter((each) => shown.has(each.key)).length;
   const view: ThroughView = spec.view ?? (opensAsGrid(count) ? "grid" : "lines");
-  const fieldLabel = (name: string) => (name === "mean" ? (quantity?.role === "progress" ? "the last" : "mean over the data")
-    : name === "min" ? "lowest" : name === "max" ? "highest" : name);
   const chartAsking: Asking | null = quantity && field && checkpoints.length > 0
     ? { ...asking, quantity, entry: spec.entry, field, shown, isShown, checkpoints } : null;
   const layable = useMemo(() => layableSettings(asking.settings), [asking.settings]);
   const laidOut: LaidOut | null = spec.laidOut ?? (layable.length >= 2 ? { rows: layable[0]!.name, columns: layable[1]!.name, fixed: {} } : null);
   return (
-    <Box ref={box} role="region" aria-label={title} p="sm"
+    <Box ref={box} role="region" aria-label={overview ? `Overview: ${title}` : title} p="sm"
       style={{ border: "1px solid var(--mantine-color-default-border)", borderRadius: 8, gridColumn: spec.wide ? "1 / -1" : undefined, minWidth: 0 }}>
       <Stack gap="xs">
-        <Group justify="space-between" wrap="nowrap" align="start">
-          <Text fw={600} size="sm" style={{ overflowWrap: "anywhere" }}>{title}</Text>
-          <Group gap={4} wrap="nowrap">
+        <Group justify="space-between" wrap="nowrap" align="center">
+          {overview ? (
+            <Group gap={6} wrap="nowrap">
+              <Select size="xs" aria-label="What the overview shows" w={240} searchable allowDeselect={false} value={spec.quantity}
+                data={asking.quantities.map((each) => each.name)} styles={{ input: { fontWeight: 600 } }}
+                onChange={(value) => value !== null && onChange({ quantity: value, field: null, view: null })} />
+              <Text fw={600} size="sm">{title.slice(`${spec.quantity} · `.length)}</Text>
+            </Group>
+          ) : <Text fw={600} size="sm" style={{ overflowWrap: "anywhere" }}>{title}</Text>}
+          {overview && (
+            <ActionIcon variant="subtle" size="sm" aria-label={overview.open ? "Fold the overview away" : "Open the overview"}
+              aria-expanded={overview.open} onClick={() => overview.onOpen(!overview.open)}>
+              {overview.open ? <IconChevronUp size={16} /> : <IconChevronDown size={16} />}
+            </ActionIcon>
+          )}
+          {inList && <Group gap={4} wrap="nowrap">
             <Menu position="bottom-end" withinPortal>
               <Menu.Target>
                 <ActionIcon variant="subtle" size="sm" aria-label={`More for ${title}`}><IconDots size={16} /></ActionIcon>
@@ -165,15 +210,16 @@ function Chart({ spec, asking, side, first, last, onChange, onRemove, onMove, on
                 {spec.kept
                   ? <Menu.Item onClick={() => onChange({ kept: null })}>Follow the picks</Menu.Item>
                   : <Menu.Item onClick={() => onChange({ kept: [...asking.picked].filter((key) => asking.tree.pickable.has(key)) })}>Keep these picks</Menu.Item>}
-                <Menu.Item disabled={first} onClick={() => onMove(-1)}>Move up</Menu.Item>
-                <Menu.Item disabled={last} onClick={() => onMove(1)}>Move down</Menu.Item>
-                {side > 1 && <Menu.Item onClick={() => onChange({ wide: !spec.wide })}>{spec.wide ? "Half width" : "Full width"}</Menu.Item>}
-                <Menu.Item onClick={onDuplicate}>Duplicate</Menu.Item>
+                <Menu.Item disabled={inList.first} onClick={() => inList.onMove(-1)}>Move up</Menu.Item>
+                <Menu.Item disabled={inList.last} onClick={() => inList.onMove(1)}>Move down</Menu.Item>
+                {inList.side > 1 && <Menu.Item onClick={() => onChange({ wide: !spec.wide })}>{spec.wide ? "Half width" : "Full width"}</Menu.Item>}
+                <Menu.Item onClick={inList.onDuplicate}>Duplicate</Menu.Item>
               </Menu.Dropdown>
             </Menu>
-            <ActionIcon variant="subtle" size="sm" aria-label={`Remove ${title}`} onClick={onRemove}><IconX size={16} /></ActionIcon>
-          </Group>
+            <ActionIcon variant="subtle" size="sm" aria-label={`Remove ${title}`} onClick={inList.onRemove}><IconX size={16} /></ActionIcon>
+          </Group>}
         </Group>
+        {(!overview || overview.open) && <>
         {quantity && (
           <Group gap="sm">
             {spec.kind === "through" && (
@@ -182,7 +228,7 @@ function Chart({ spec, asking, side, first, last, onChange, onRemove, onMove, on
             )}
             {quantity.fields.length > 1 && spec.kind !== "against" && (
               <Select size="xs" aria-label={`${title}: value of each analysis`} w={190} allowDeselect={false} value={field}
-                data={quantity.fields.map((each) => ({ value: each, label: fieldLabel(each) }))} onChange={(value) => value !== null && onChange({ field: value })} />
+                data={quantity.fields.map((each) => ({ value: each, label: fieldText(each, quantity) }))} onChange={(value) => value !== null && onChange({ field: value })} />
             )}
           </Group>
         )}
@@ -203,6 +249,7 @@ function Chart({ spec, asking, side, first, last, onChange, onRemove, onMove, on
                     onAxes={(next) => onChange({ against: next, quantity: quantityOf(next.x, asking.quantities) })} />
                   : laidOut ? <OverSettings key={asking.base.along} asking={chartAsking} enabled={seen} laidOut={laidOut} onLaidOut={(next) => onChange({ laidOut: next })} />
                     : <Text size="sm" c="dimmed">The analyses shown differ in fewer than two settings.</Text>}
+        </>}
       </Stack>
     </Box>
   );

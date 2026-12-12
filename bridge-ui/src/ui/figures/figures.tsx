@@ -52,14 +52,16 @@ export function opensAsGrid(lines: number): boolean {
 
 /** `drawnAs`: lines or a grid as its page chooses (its own switch then not shown); left out, the figure
  * offers the switch from a few lines over a few points, and opens by how many lines there are. */
-export function AcrossFigure({ across, label, colourBy = null, diverging = false, drawnAs: asked }: {
+export function AcrossFigure({ across, label, colourBy = null, diverging = false, drawnAs: asked, valueName = "" }: {
   across: Across; label: string; colourBy?: string | null; diverging?: boolean; drawnAs?: "lines" | "grid";
+  /** What the value axis is named (none by default). */
+  valueName?: string;
 }) {
   const theme = useFigureTheme();
   const [picked, setPicked] = useState<"lines" | "grid" | null>(null);
   const offered = asked === undefined && across.lines.length >= GRID_FROM && acrossColumns(across).length >= GRID_FROM;
   const drawnAs = asked ?? (offered ? picked ?? (opensAsGrid(across.lines.length) ? "grid" : "lines") : "lines");
-  const lines = useCallback((logY: boolean) => acrossScene(across, { theme, logY }, colourBy), [across, theme, colourBy]);
+  const lines = useCallback((logY: boolean) => acrossScene(across, { theme, logY }, colourBy, valueName), [across, theme, colourBy, valueName]);
   const grid = useCallback(() => acrossGridScene(across, { theme }, diverging), [across, theme, diverging]);
   const banded = across.lines.some((each) => each.points.some((point) => point.sessions > 1));
   const choice = offered && (

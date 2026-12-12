@@ -408,23 +408,30 @@ function answerResults(asked: URL[], measured: Response | null = null, sent: Sen
 
 /** The chart of `quantity` through training, shown as its numbers. */
 async function numbers(quantity = "acc", entry?: string) {
-  const chart = await screen.findByRole("region", { name: `${quantity}${entry ? ` · ${entry}` : ""} · through training` });
+  const name = `${quantity}${entry ? ` · ${entry}` : ""} · through training`;
+  const [chart] = await screen.findAllByRole("region", { name: (label) => label === name || label === `Overview: ${name}` });
+  if (!chart) throw new Error(`no chart of ${name}`);
   const table = within(chart).queryByRole("table", { name: `${quantity}: the numbers` });
   if (table) return table;
   fireEvent.click(within(within(chart).getByRole("radiogroup", { name: /: shown as$/ })).getByRole("radio", { name: "Numbers" }));
   return within(chart).findByRole("table", { name: `${quantity}: the numbers` });
 }
 
+/** The option `name` of the select `box`, opened: among its own options (another select may list the same). */
+async function optionOf(box: HTMLElement, name: string) {
+  fireEvent.click(box);
+  await waitFor(() => expect(box.getAttribute("aria-controls")).toBeTruthy());
+  return within(document.getElementById(box.getAttribute("aria-controls")!)!).findByRole("option", { name, hidden: true });
+}
+
 /** A chart added: `quantity` (as listed), shown as `kind`, of `entry`, against `against`. */
 async function addChart(quantity: string, kind?: string, entry?: string, against?: string) {
   fireEvent.click(screen.getByRole("button", { name: "Add chart" }));
   const dialog = await screen.findByRole("dialog", { name: "Add a chart" });
-  fireEvent.click(within(dialog).getByRole("combobox", { name: "What it measured" }));
-  fireEvent.click(await screen.findByRole("option", { name: quantity, hidden: true }));
+  fireEvent.click(await optionOf(within(dialog).getByRole("combobox", { name: "What it measured" }), quantity));
   if (kind) fireEvent.click(within(dialog).getByRole("radio", { name: kind }));
   if (entry) {
-    fireEvent.click(within(dialog).getByRole("combobox", { name: /^Which / }));
-    fireEvent.click(await screen.findByRole("option", { name: entry, hidden: true }));
+    fireEvent.click(await optionOf(within(dialog).getByRole("combobox", { name: /^Which / }), entry));
   }
   if (against) {
     const box = within(dialog).getByRole("combobox", { name: "Against" });
@@ -456,6 +463,29 @@ test("an analysis's results: a quantity through training and its numbers, a row 
   fireEvent.click(within(table).getByRole("button", { name: "Sort by the values at 4" }));     // highest first
   fireEvent.click(within(table).getByRole("button", { name: "Sort by the values at 4" }));     // then lowest first
   expect(rowsOf(table).map((row) => row[0])).toEqual(["lr=2", "lr=1"]);
+});
+
+test("the overview: the first chart, its quantity picked in its title, folded away but never removed, as it was left", async () => {
+  const asked: URL[] = [];
+  const shown = await resultsPage(answerResults(asked));
+  const overview = await screen.findByRole("region", { name: "Overview: acc · through training" });
+  expect(within(overview).queryByRole("button", { name: /^Remove / })).toBeNull();
+  expect(within(overview).queryByRole("button", { name: /^More for / })).toBeNull();
+  expect(screen.getByText(/^No other chart: add one/)).toBeTruthy();                             // the list starts empty
+  fireEvent.click(await optionOf(within(overview).getByRole("combobox", { name: "What the overview shows" }), "norm"));
+  const norm = await screen.findByRole("region", { name: "Overview: norm · per layer, each run" });  // with an axis: each run's
+  expect(await within(norm).findByRole("figure", { name: "norm of lr=1" })).toBeTruthy();
+  const fold = within(norm).getByRole("button", { name: "Fold the overview away" });
+  expect(fold.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(fold);
+  expect(within(norm).queryByRole("figure")).toBeNull();
+  expect(within(norm).getByRole("button", { name: "Open the overview" }).getAttribute("aria-expanded")).toBe("false");
+  // Left for the launch's Analyse page and come back to: as it was left.
+  await shown.router.navigate({ to: "/launches/$launch/analysis", params: { launch: SOURCE } });
+  await waitFor(() => expect(screen.queryByRole("region", { name: /^Overview: / })).toBeNull());
+  shown.router.history.back();
+  const again = await screen.findByRole("region", { name: "Overview: norm · per layer, each run" });
+  expect(within(again).getByRole("button", { name: "Open the overview" })).toBeTruthy();
 });
 
 test("the launch's own tree, nothing picked at first; the runs with an analysed checkpoint picked are shown", async () => {
@@ -501,13 +531,16 @@ test("a quantity with an axis: each run's entries through training, every run at
 
 test("charts: one keeps its own picks while the tree's change, duplicated, moved, side by side and removed", async () => {
   await resultsPage(answerResults([]));
-  const table = await numbers();
-  const charts = () => within(screen.getByRole("region", { name: "Charts" })).getAllByRole("region").map((chart) => chart.getAttribute("aria-label"));
+  await addChart("acc");                                                                       // a chart of the list's, beside the overview
+  const accChart = () => screen.getAllByRole("region", { name: "acc · through training" });
+  fireEvent.click(within(within(accChart()[0]!).getByRole("radiogroup", { name: /: shown as$/ })).getByRole("radio", { name: "Numbers" }));
+  const table = await within(accChart()[0]!).findByRole("table", { name: "acc: the numbers" });
+  const charts = () => within(screen.getByRole("region", { name: "Charts" })).getAllByRole("region").map((chart) => chart.getAttribute("aria-label"))
+    .filter((label) => !label!.startsWith("Overview: "));
   const menu = async (chart: HTMLElement, item: string) => {
     fireEvent.click(within(chart).getByRole("button", { name: /^More for / }));
     fireEvent.click(await screen.findByRole("menuitem", { name: item, hidden: true }));
   };
-  const accChart = () => screen.getAllByRole("region", { name: "acc · through training" });
   await menu(accChart()[0]!, "Keep these picks");
   fireEvent.click(screen.getByRole("treeitem", { name: /^lr 1, / }));                            // the tree: lr 1's picks cleared
   fireEvent.click(screen.getByRole("button", { name: "Clear the picks of lr 1" }));
