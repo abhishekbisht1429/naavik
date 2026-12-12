@@ -4,7 +4,7 @@ import { afterEach, expect, test } from "vitest";
 
 import type { Across, Curves, LineBucket, RecordedValue, ValueLine, ValueOverTraining } from "../../api/presentation";
 import { inOrder, linePoints, withDetail } from "./data";
-import { AcrossFigure, CellsFigure, CurvesFigure, OverTrainingFigure, ScatterFigure, type ShownRange, SharedRange, ValueFigure } from "./index";
+import { AcrossFigure, CellsFigure, CurvesFigure, drawnHeightIn, FigureHeight, OverTrainingFigure, ScatterFigure, type ShownRange, SharedRange, StripFigure, ValueFigure } from "./index";
 import { FIGURE_PREFERENCES_KEY, preferencesOf } from "./preferences";
 import { readOutAt, readOutOfPart } from "./readout";
 import { fakeRenderers } from "./renderers/fake";
@@ -599,4 +599,13 @@ test("a strip: a dot per value in its row, the rows named down; one value over a
   expect([over.axes.x.name, over.axes.x.labels, over.axes.y.name]).toEqual(["lr", ["0.1", "0.5"], "acc (mean)"]);
   expect((over.parts[0] as SceneLine).points).toEqual([[0, 0.7], [1, null]]);
   expect(histogramScene({ edges: [0, 1], counts: [2], nonfinite: 0 }, look, "acc (mean)").axes.x.name).toBe("acc (mean)");
+});
+
+test("figures inside a FigureHeight are drawn that tall; outside, each as tall as its own", () => {
+  const strip = { rows: ["a", "b"], dots: [{ row: 0, value: 1 }, { row: 1, value: 2 }] };
+  const { container } = shown(<><div data-testid="own"><StripFigure strip={strip} label="own" valueName="acc" /></div>
+    <div data-testid="set"><FigureHeight height={520}><StripFigure strip={strip} label="set" valueName="acc" /></FigureHeight></div></>);
+  const [own, set] = ["own", "set"].map((id) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)!);
+  expect([drawnHeightIn(own!), drawnHeightIn(set!)]).toEqual([120 + 22 * 2, 520]);
+  expect(drawnHeightIn(document.createElement("div"))).toBeNull();                            // no figure inside
 });

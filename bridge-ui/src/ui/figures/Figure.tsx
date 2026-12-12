@@ -11,6 +11,7 @@
  * (`renderers/`); everything a reader sees besides the plot is drawn here,
  * the same whichever renderer draws. */
 
+import { DRAWING, useDrawnHeight } from "./height";
 import { ActionIcon, Box, Button, Group, List, SegmentedControl, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import {
   IconArrowAutofitHeight, IconArrowsMinimize, IconChevronLeft, IconChevronRight, IconFocusCentered, IconMathFunction,
@@ -252,7 +253,8 @@ interface FigureParts {
 }
 
 /** A scene drawn flat by the 2-D renderer, with its legend, range row and colour scale. */
-function useFlat({ label, scene, height, logScale = false, ranged, onShown }: FlatProps): FigureParts {
+function useFlat({ label, scene, height: own, logScale = false, ranged, onShown }: FlatProps): FigureParts {
+  const height = useDrawnHeight(own);
   const theme = useFigureTheme();
   const renderer = useRenderer2D();
   const drawable = renderer !== null && renderer.available();
@@ -270,6 +272,7 @@ function useFlat({ label, scene, height, logScale = false, ranged, onShown }: Fl
     if (!next.delete(key)) next.add(key);
     return next;
   });
+  const marked = (body: ReactNode) => <div {...{ [DRAWING]: height }}>{body}</div>;
   return {
     controls: drawable && (
       <>
@@ -277,7 +280,7 @@ function useFlat({ label, scene, height, logScale = false, ranged, onShown }: Fl
         <Zooming view={view} select={{ active: selecting, set: setSelecting }} onMoved={range.moved} />
       </>
     ),
-    body: renderer === null ? <div style={{ height }} /> : !drawable ? <Text size="sm" c="dimmed">this browser cannot draw figures</Text>
+    body: marked(renderer === null ? <div style={{ height }} /> : !drawable ? <Text size="sm" c="dimmed">this browser cannot draw figures</Text>
       : !hasValues(whole) ? <Text size="sm" c="dimmed" role="status">no value to draw: none of what is shown has one</Text> : (
       <>
         <Legend label={label} entries={whole.legend} hidden={hidden} onToggle={toggle} />
@@ -286,7 +289,7 @@ function useFlat({ label, scene, height, logScale = false, ranged, onShown }: Fl
           newer={range.newer} onCommand={(command) => range.command(command, true)} />}
         {whole.colourScale && <ColourScale label={label} scale={whole.colourScale} />}
       </>
-    ),
+    )),
   };
 }
 
@@ -304,7 +307,8 @@ export function SceneFigure({ notes = [], height = 300, firstControls, ...props 
 /** A scene drawn by the 3-D renderer (loaded once `scene` is given): a grid as a surface, its height and
  * colour the value, or points in a box. Dragging turns it, the wheel goes nearer or further; focused, the
  * arrow keys turn it. `what` it is, as the reader is told ("surface", "points"). */
-function use3D(label: string, scene: Scene | null, height: number, what: string): FigureParts {
+function use3D(label: string, scene: Scene | null, own: number, what: string): FigureParts {
+  const height = useDrawnHeight(own);
   const theme = useFigureTheme();
   const renderer = useRenderer3D(scene !== null);
   const drawable = renderer !== null && renderer.available();
@@ -325,6 +329,7 @@ function use3D(label: string, scene: Scene | null, height: number, what: string)
   const side = (name: "above" | "front" | "side") => (
     <Button size="compact-xs" variant="subtle" color="gray" onClick={() => view.current?.viewFrom(name)}>{name}</Button>
   );
+  const marked = (body: ReactNode) => <div {...{ [DRAWING]: height }}>{body}</div>;
   return {
     controls: drawable && (
       <>
@@ -336,7 +341,7 @@ function use3D(label: string, scene: Scene | null, height: number, what: string)
         <Control label="Show everything" onClick={() => view.current?.reset()}><IconFocusCentered size={15} /></Control>
       </>
     ),
-    body: scene === null || drawn === null || renderer === null ? <div style={{ height }} />
+    body: marked(scene === null || drawn === null || renderer === null ? <div style={{ height }} />
       : !drawable ? <Text size="sm" c="dimmed">this browser cannot draw 3-D figures</Text> : (
       <>
         <Legend label={label} entries={scene.legend} hidden={hidden} onToggle={toggle} />
@@ -345,7 +350,7 @@ function use3D(label: string, scene: Scene | null, height: number, what: string)
         </div>
         {scene.colourScale && <ColourScale label={label} scale={scene.colourScale} />}
       </>
-    ),
+    )),
   };
 }
 

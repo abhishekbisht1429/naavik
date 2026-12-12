@@ -9,6 +9,7 @@ import { BridgeProvider } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { fakeBridge, json, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
+import { drawnHeightIn } from "../../ui/figures";
 import type { Mission } from "../missions/draft";
 import { latestOfEach, picksOf } from "./checkpointPicks";
 
@@ -524,7 +525,7 @@ test("a quantity with an axis: each run's entries through training, every run at
   expect(asked.find((url) => url.pathname.endsWith("/values") && url.searchParams.get("entry") === "fc2")).toBeTruthy();
 });
 
-test("charts: one keeps its own picks while the tree's change, duplicated, moved, side by side and removed", async () => {
+test("charts: one keeps its own picks while the tree's change, duplicated, moved and removed", async () => {
   await resultsPage(answerResults([]));
   await addChart(TRAINING, "acc");                                                             // a chart of the list's, beside the overview
   const accChart = () => screen.getAllByRole("region", { name: "acc · through training" });
@@ -549,12 +550,43 @@ test("charts: one keeps its own picks while the tree's change, duplicated, moved
   expect(charts()).toEqual(["acc · through training", "acc · through training", "norm · per layer, each run"]);
   await menu(screen.getByRole("region", { name: "norm · per layer, each run" }), "Move up");
   expect(charts()).toEqual(["acc · through training", "norm · per layer, each run", "acc · through training"]);
-  fireEvent.click(within(screen.getByRole("radiogroup", { name: "Charts side by side" })).getByRole("radio", { name: "1" }));
-  fireEvent.click(within(screen.getByRole("region", { name: "norm · per layer, each run" })).getByRole("button", { name: /^More for / }));
-  expect(await screen.findByRole("menuitem", { name: "Duplicate", hidden: true })).toBeTruthy();
-  expect(screen.queryByRole("menuitem", { name: /width$/, hidden: true })).toBeNull();                       // one a row: no width to choose
   fireEvent.click(within(screen.getByRole("region", { name: "norm · per layer, each run" })).getByRole("button", { name: "Remove norm · per layer, each run" }));
   expect(charts()).toEqual(["acc · through training", "acc · through training"]);
+});
+
+test("charts in a grid: each resized by its corner, a span and a height at a time; a layout sizes them all", async () => {
+  await resultsPage(answerResults([]));
+  await addChart(TRAINING, "acc");
+  await addChart(TRAINING, "how far acc moved");
+  const acc = () => screen.getByRole("region", { name: "acc · through training" });
+  const moved = () => screen.getByRole("region", { name: "acc · how far it moved" });
+  const span = (chart: HTMLElement) => chart.style.gridColumn;
+  const tall = (chart: HTMLElement) => drawnHeightIn(chart);
+  expect([span(acc()), span(moved())]).toEqual(["span 6", "span 6"]);                         // the grid: two a row
+  await within(acc()).findByRole("figure", { name: "acc through training" });
+  const handle = within(acc()).getByRole("button", { name: "Resize acc · through training" });
+  fireEvent.keyDown(handle, { key: "ArrowRight" });
+  fireEvent.keyDown(handle, { key: "ArrowRight" });
+  expect([span(acc()), span(moved())]).toEqual(["span 9", "span 6"]);                         // a step at a time; the other as it was
+  const before = tall(acc())!;
+  fireEvent.keyDown(handle, { key: "ArrowDown" });
+  expect(tall(acc())).toBe(Math.floor(before / 40) * 40 + 40);                               // the next 40 px step
+  fireEvent.keyDown(handle, { key: "ArrowLeft" });
+  expect(span(acc())).toBe("span 8");
+  fireEvent.doubleClick(handle);                                                               // put back
+  expect([span(acc()), tall(acc())]).toEqual(["span 6", before]);
+
+  fireEvent.keyDown(handle, { key: "ArrowRight" });
+  fireEvent.click(within(screen.getByRole("radiogroup", { name: "Charts laid out as" })).getByRole("radio", { name: "Compact" }));
+  expect([span(acc()), span(moved()), tall(acc())]).toEqual(["span 4", "span 4", 240]);        // every chart, those resized too
+  fireEvent.click(within(screen.getByRole("radiogroup", { name: "Charts laid out as" })).getByRole("radio", { name: "List" }));
+  expect([span(acc()), span(moved()), tall(acc())]).toEqual(["span 12", "span 12", before]);
+
+  const overview = screen.getByRole("region", { name: /^Overview: / });
+  const overviewTall = tall(overview)!;
+  fireEvent.keyDown(within(overview).getByRole("button", { name: "Resize the overview" }), { key: "ArrowRight" });
+  fireEvent.keyDown(within(overview).getByRole("button", { name: "Resize the overview" }), { key: "ArrowUp" });
+  expect([span(overview), tall(overview)]).toEqual(["span 12", Math.ceil(overviewTall / 40) * 40 - 40]);   // always the whole row; only taller or shorter
 });
 
 test("runs trained for different lengths are placed by share of training, the tree's dots and the charts alike", async () => {

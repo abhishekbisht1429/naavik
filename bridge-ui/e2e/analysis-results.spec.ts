@@ -47,6 +47,19 @@ test("a sweep's analyses: the runs analysed, a chart through training, a number'
   const chart = page.getByRole("region", { name: "acc · through training" }).last();
   await chart.scrollIntoViewIfNeeded();                                     // a chart asks for its data once seen
   await expect(chart.locator("canvas").first()).toBeVisible({ timeout: 30_000 });
+  // Resized by its corner: dragged right and down, it spans more columns and draws taller; put back by a double-click.
+  const handle = chart.getByRole("button", { name: "Resize acc · through training" });
+  const drawing = chart.locator("[data-figure-drawing]").first();
+  const [wide, tall] = [(await chart.boundingBox())!.width, Number(await drawing.getAttribute("data-figure-drawing"))];
+  const corner = (await handle.boundingBox())!;
+  await page.mouse.move(corner.x + 8, corner.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(corner.x + 8 + wide * 0.6, corner.y + 8 + 120, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => (await chart.boundingBox())!.width).toBeGreaterThan(wide * 1.3);
+  await expect.poll(async () => Number(await drawing.getAttribute("data-figure-drawing"))).toBeGreaterThan(tall + 80);
+  await handle.dblclick();
+  await expect.poll(async () => Math.round((await chart.boundingBox())!.width)).toBe(Math.round(wide));
   await chart.getByText("Numbers", { exact: true }).click();
   const table = chart.getByRole("table", { name: "acc: the numbers" });
   await expect(table).toBeVisible();

@@ -9,6 +9,7 @@
 export { AcrossFigure, CellsFigure, CurvesFigure, HistogramFigure, opensAsGrid, OverSettingFigure, OverTrainingFigure, ScatterFigure, StripFigure,
   ValueFigure } from "./figures";
 export type { Strip } from "./scenes";
+export { drawnHeightIn, FigureHeight } from "./height";
 export { type FigurePreferences, useFigurePreferences } from "./preferences";
 export type { ShownRange } from "./range";
 export { SharedRange } from "./sharedRange";
