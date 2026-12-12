@@ -2637,6 +2637,20 @@ export interface components {
             };
             /** Checkpoints */
             checkpoints: number[];
+            /** Analysed With */
+            analysed_with: components["schemas"]["AnalysedWithView"][];
+        };
+        /**
+         * AnalysedWithView
+         * @description A combination of the analysis's own settings a run was analysed with (`presentation.AnalysedWith`).
+         */
+        AnalysedWithView: {
+            /** Settings */
+            settings: {
+                [key: string]: unknown;
+            };
+            /** Checkpoints */
+            checkpoints: number[];
         };
         /**
          * AnalysisAfter

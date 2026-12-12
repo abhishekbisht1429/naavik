@@ -90,3 +90,22 @@ def test_a_value_says_its_file_its_own_experiment_and_its_older_repeats(tmp_path
     assert shown.analysis_launch is None                    # found under a directory, not a launch
     (pooled,) = presentation.analysis_values(Selection(directories=(str(tmp_path),)), "acc", repeats="pooled").cells
     assert pooled.others == ("eval/probe/000",) and pooled.samples == 2
+
+
+def test_each_run_says_which_of_the_analysis_s_own_settings_it_was_analysed_with_and_where(tmp_path):
+    index = 0
+    for checkpoint in (10, 20):
+        for lr, seed in SWEEP:
+            analysis(tmp_path, index, lr=lr, seed=seed, checkpoint=checkpoint, depth=1, values=[{"acc": 0.5}])
+            index += 1
+    analysis(tmp_path, index, lr=0.1, seed=1, checkpoint=20, depth=2, values=[{"acc": 0.7}])
+    found = presentation.analysis_quantities(Selection(directories=(str(tmp_path),)), analysis="configs/probe.yaml")
+    (depth,) = [each.name for each in found.settings if each.of == "analysis" and not each.seed]
+    by_run = {(run.settings["optimizer:optimizer.kwargs.lr"], run.settings["session_config.rng_seed"]): run
+              for run in found.runs}
+    twice = by_run[(0.1, 1)]
+    assert [(made.settings[depth], made.checkpoints) for made in twice.analysed_with] == [(1, (10, 20)), (2, (20,))]
+    once = by_run[(0.5, 2)]
+    assert [(made.settings[depth], made.checkpoints) for made in once.analysed_with] == [(1, (10, 20))]
+    assert all(set(made.settings) >= {depth} for run in found.runs for made in run.analysed_with)
+    assert AnalysisQuantities.from_json(found.as_json()) == found

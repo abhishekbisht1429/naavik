@@ -41,9 +41,10 @@ from naavik.presentation import decoding, linking, selecting
 from naavik.presentation import field as fields
 from naavik.presentation.computing import operators
 from naavik.presentation.expressions import SOURCE_ITERATION
-from naavik.presentation.presentations import (Across, AcrossLine, AnalysedRun, AnalysisCell, AnalysisQuantities,
-                                               AnalysisQuantity, AnalysisSetting, AnalysisValues, OverTrainingLine,
-                                               PresentationError, RecordedSession, Selection, ValueOverTraining)
+from naavik.presentation.presentations import (Across, AcrossLine, AnalysedRun, AnalysedWith, AnalysisCell,
+                                               AnalysisQuantities, AnalysisQuantity, AnalysisSetting, AnalysisValues,
+                                               OverTrainingLine, PresentationError, RecordedSession, Selection,
+                                               ValueOverTraining)
 from naavik.presentation.reading import RecordedScalars, SavedData, read_data_file, recorded_scalars
 from naavik.presentation.series import Series, gathered
 from naavik.quantities import QuantityDeclaration
@@ -346,8 +347,10 @@ def analysis_quantities(selection: Selection, *, analysis: str | None = None) ->
     for each in analysed:
         seeds = {name[len(SOURCE_PREFIX):] if name.startswith(SOURCE_PREFIX) else name: value
                  for name, value in each.training_seed}
-        run = runs.setdefault(each.trained, {"settings": {**each.training, **seeds}, "checkpoints": set()})
+        run = runs.setdefault(each.trained, {"settings": {**each.training, **seeds}, "checkpoints": set(), "with": {}})
         run["checkpoints"].add(each.checkpoint)
+        made = run["with"].setdefault(repr(each.analysis[1]), {"settings": dict(each.analysis[1]), "checkpoints": set()})
+        made["checkpoints"].add(each.checkpoint)
         for name, value in each.training.items():
             setting(name, "training", value, False)
         for name, value in seeds.items():
@@ -357,7 +360,9 @@ def analysis_quantities(selection: Selection, *, analysis: str | None = None) ->
             setting(name, "analysis", value, name not in own)
     return AnalysisQuantities(
         analysis=analysis, quantities=quantities,
-        runs=tuple(AnalysedRun(launch, experiment, run["settings"], tuple(sorted(run["checkpoints"])))
+        runs=tuple(AnalysedRun(launch, experiment, run["settings"], tuple(sorted(run["checkpoints"])),
+                               tuple(AnalysedWith(made["settings"], tuple(sorted(made["checkpoints"])))
+                                     for made in run["with"].values()))
                    for (launch, experiment), run in runs.items()),
         settings=tuple(AnalysisSetting(name, of, tuple(_ordered(made["values"].values())), made["seed"])
                        for (of, name), made in settings.items()),

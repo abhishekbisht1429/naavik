@@ -300,6 +300,14 @@ class AnalysisQuantityView(FromDomain):
     analyses: int
 
 
+class AnalysedWithView(FromDomain):
+    """A combination of the analysis's own settings a run was analysed with (`presentation.AnalysedWith`)."""
+
+    #: The analysis's own settings by name, its own seed among them.
+    settings: dict[str, Any]
+    checkpoints: list[int]
+
+
 class AnalysedRunView(FromDomain):
     """A training run whose checkpoints were analysed (`presentation.AnalysedRun`)."""
 
@@ -308,6 +316,8 @@ class AnalysedRunView(FromDomain):
     #: Its settings by name, seeds among them.
     settings: dict[str, Any]
     checkpoints: list[int]
+    #: Each combination of the analysis's own settings it was analysed with, in the order first met.
+    analysed_with: list[AnalysedWithView]
 
 
 class AnalysisSettingView(FromDomain):

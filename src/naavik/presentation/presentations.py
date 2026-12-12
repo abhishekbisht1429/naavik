@@ -413,14 +413,26 @@ class AnalysisQuantity:
 
 
 @dataclass(frozen=True)
+class AnalysedWith:
+    """One combination of the analysis's own settings a training run was
+    analysed with (its own seed among them), and at which of the run's
+    checkpoints, in order."""
+
+    settings: Mapping[str, Any]
+    checkpoints: tuple[int, ...]
+
+
+@dataclass(frozen=True)
 class AnalysedRun:
     """A training run whose checkpoints were analysed: its settings (seeds
-    among them) and the checkpoints analysed, in order."""
+    among them), the checkpoints analysed, in order, and each combination of
+    the analysis's own settings it was analysed with, in the order first met."""
 
     launch: str
     experiment: str
     settings: Mapping[str, Any]
     checkpoints: tuple[int, ...]
+    analysed_with: tuple[AnalysedWith, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -462,7 +474,10 @@ class AnalysisQuantities:
                                                      "fields": tuple(each["fields"]), "weighs": tuple(each["weighs"])})
                                  for each in raw["quantities"]),
                 runs=tuple(AnalysedRun(each["launch"], each["experiment"], dict(each["settings"]),
-                                       tuple(each["checkpoints"])) for each in raw["runs"]),
+                                       tuple(each["checkpoints"]),
+                                       tuple(AnalysedWith(dict(made["settings"]), tuple(made["checkpoints"]))
+                                             for made in each.get("analysed_with", ())))
+                           for each in raw["runs"]),
                 settings=tuple(AnalysisSetting(each["name"], each["of"], tuple(each["values"]), each["seed"])
                                for each in raw["settings"]))
         except (KeyError, TypeError) as error:

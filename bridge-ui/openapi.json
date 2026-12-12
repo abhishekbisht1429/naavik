@@ -9144,6 +9144,13 @@
             },
             "type": "array",
             "title": "Checkpoints"
+          },
+          "analysed_with": {
+            "items": {
+              "$ref": "#/components/schemas/AnalysedWithView"
+            },
+            "type": "array",
+            "title": "Analysed With"
           }
         },
         "type": "object",
@@ -9151,10 +9158,34 @@
           "launch",
           "experiment",
           "settings",
-          "checkpoints"
+          "checkpoints",
+          "analysed_with"
         ],
         "title": "AnalysedRunView",
         "description": "A training run whose checkpoints were analysed (`presentation.AnalysedRun`)."
+      },
+      "AnalysedWithView": {
+        "properties": {
+          "settings": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Settings"
+          },
+          "checkpoints": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Checkpoints"
+          }
+        },
+        "type": "object",
+        "required": [
+          "settings",
+          "checkpoints"
+        ],
+        "title": "AnalysedWithView",
+        "description": "A combination of the analysis's own settings a run was analysed with (`presentation.AnalysedWith`)."
       },
       "AnalysisAfter": {
         "properties": {

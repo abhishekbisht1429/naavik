@@ -25,7 +25,7 @@ from naavik.presentation.analyses import (across_checkpoints, analysis_quantitie
                                           change_between_checkpoints, value_over_training)
 from naavik.presentation.expressions import across, curves, curves_update
 from naavik.presentation.presentations import (DEFAULT_POINTS, VIEWS, Across, AcrossLine, AcrossPoint, AnalysedRun,
-                                               AnalysisCell, AnalysisQuantities, AnalysisQuantity, AnalysisSetting,
+                                               AnalysedWith, AnalysisCell, AnalysisQuantities, AnalysisQuantity, AnalysisSetting,
                                                AnalysisValues, Band, BandBucket, Budget, ComparedTable, Curves,
                                                CurvesUpdate, Difference, IterationRange, Line, LineBucket,
                                                MissingLaunch, NotFetched, OverTrainingLine, PresentationError,
@@ -37,7 +37,7 @@ from naavik.presentation.space import (Provenance, ProvenanceNode, Quantity, Ses
 from naavik.presentation.updates import apply_update
 from naavik.presentation.values import compared_values, recorded_value
 
-__all__ = ["Across", "AcrossLine", "AcrossPoint", "AnalysedRun", "AnalysisCell", "AnalysisQuantities",
+__all__ = ["Across", "AcrossLine", "AcrossPoint", "AnalysedRun", "AnalysedWith", "AnalysisCell", "AnalysisQuantities",
            "AnalysisQuantity", "AnalysisSetting", "AnalysisValues", "Band", "BandBucket", "Budget",
            "ComparedTable", "Curves", "CurvesUpdate", "DEFAULT_POINTS", "Difference", "IterationRange", "Line",
            "LineBucket", "MissingLaunch", "NotFetched", "OverTrainingLine", "PresentationError", "Provenance",
