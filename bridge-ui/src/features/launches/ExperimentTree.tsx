@@ -46,6 +46,8 @@ const MIN_SHOWN = 0.01;
 /** How much one step of the wheel (or of a pinch) zooms. */
 const WHEEL_ZOOM = 0.005;
 const LABEL_MAX = 220;
+/** About a character's width in a column's heading (bold, a little larger than the labels; px). */
+const HEADING_CHAR = 7.4;
 const AXIS_MIN = 360;
 const PICKED_COLUMN = 84;
 const DOT = 4;
@@ -116,6 +118,12 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
     const { node } = placed;
     widths[node.depth] = Math.max(widths[node.depth]!, widthOf(node) + (node.depth === layout.depth ? countWidth(node) : 0));
   }
+  // A column is also as wide as its heading (short values under a long name): the gap between columns then
+  // separates the headings too.
+  const headingOf = (level: string) => names.get(level) ?? level;
+  layout.levels.forEach((level, depth) => {
+    if (level !== null) widths[depth] = Math.max(widths[depth]!, Math.min(LABEL_MAX, headingOf(level).length * HEADING_CHAR));
+  });
   const xs = widths.reduce<number[]>((at, _, depth) => [...at, depth === 0 ? 8 : at[depth - 1]! + widths[depth - 1]! + LEVEL_GAP], []);
   const axisStart = xs[layout.depth]! + widths[layout.depth]! + 12;
 
@@ -364,7 +372,8 @@ export function ExperimentTree({ listed, pick, lit, analysed, selected = null, o
             )}
             {layout.levels.map((level, depth) => level !== null && (
               <text key={depth} x={xs[depth]} y={HEADER - 10} fontSize={11} fontWeight={600} fill="var(--mantine-color-dimmed)">
-                {names.get(level) ?? level}
+                {clip(headingOf(level), LABEL_MAX / HEADING_CHAR)}
+                <title>{headingOf(level)}</title>
               </text>
             ))}
             {ticks.map((tick) => (

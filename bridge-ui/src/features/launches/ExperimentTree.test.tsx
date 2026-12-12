@@ -140,6 +140,20 @@ test("shown only: the checkpoints say where they are, analysed ones since remove
   expect(dots.getByRole("img", { name: "cpu/sweep/000 at 200" }).getAttribute("data-lit")).toBe("true");
 });
 
+test("each level's heading has room before the next one's, also for a long name over short values", () => {
+  const LAYERS = { component: "model", path: ["model", "kwargs", "num_layers"] };
+  const listed = sweep([0.1, 0.01], 1, 2);
+  listed.experiments = listed.experiments.flatMap((item, index) => [2, 3].map((layers) => ({
+    ...item, experiment: `cpu/sweep/${index}${layers}`, variant: [{ address: LAYERS, value: layers }, ...item.variant.slice(0, 1)],
+  })));
+  show(<ExperimentTree listed={listed} />);
+  const heading = (name: string) => [...document.querySelectorAll("svg text")].find((text) => text.firstChild?.textContent === name)!;
+  const [layers, lr] = [heading("num_layers"), heading("lr")];
+  const at = (element: Element) => Number(element.getAttribute("x"));
+  // A heading at 11 px takes at least 6 px a character; the next starts past it, with room between.
+  expect(at(lr) - at(layers)).toBeGreaterThan("num_layers".length * 6 + 8);
+});
+
 test("a launch of 230 runs and 19,000 checkpoints draws what is in view, fast", () => {
   const listed = sweep(Array.from({ length: 23 }, (_, index) => index / 100), 10, 83);
   const started = performance.now();
