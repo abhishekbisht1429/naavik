@@ -170,6 +170,7 @@ def _settings(summary, sources) -> tuple[list[str], list[tuple[RecordedSession, 
         iteration = source.get("iteration") if isinstance(source, dict) else None
         if isinstance(iteration, bool) or not isinstance(iteration, int):
             continue                       # not an analysis of a checkpoint
+        total = source.get("total_iterations")
 
         def said(of_columns, item=item) -> tuple:
             return tuple((column.name, item.hyperparameters.get(column.name)) for column in of_columns)
@@ -184,7 +185,8 @@ def _settings(summary, sources) -> tuple[list[str], list[tuple[RecordedSession, 
                       for column in trained if not column.seed},
             training_seed=said([column for column in trained if column.seed]),
             started=(os.path.basename(os.path.normpath(item.record.session_dir)), item.session_id),
-            launch=launch, experiment=item.record.task))
+            launch=launch, experiment=item.record.task,
+            total_iterations=total if isinstance(total, int) and not isinstance(total, bool) and total > 0 else None))
     return columns, rows, analysed
 
 

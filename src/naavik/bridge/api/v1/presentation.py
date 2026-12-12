@@ -265,6 +265,8 @@ class AnalysisCellView(FromDomain):
     analysis_experiment: str | None
     #: The session ids of its older repeats.
     others: list[str]
+    #: Where it stands along training as asked: its checkpoint's iteration, or its share of training (0 to 1).
+    at: float | None
 
 
 class AnalysisValuesView(FromDomain):
@@ -279,6 +281,8 @@ class AnalysisValuesView(FromDomain):
     axis: str | None
     cells: list[AnalysisCellView]
     notes: list[str]
+    #: What a place along training is: `iteration` or `share` (of its run's training).
+    along: str
 
 
 class AnalysisQuantityView(FromDomain):
@@ -318,6 +322,8 @@ class AnalysedRunView(FromDomain):
     checkpoints: list[int]
     #: Each combination of the analysis's own settings it was analysed with, in the order first met.
     analysed_with: list[AnalysedWithView]
+    #: The iterations its training was resolved to; None: not recorded where it was analysed.
+    total_iterations: int | None
 
 
 class AnalysisSettingView(FromDomain):
@@ -347,7 +353,8 @@ class OverTrainingLineView(FromDomain):
 
     name: str
     settings: dict[str, Any]
-    checkpoints: list[int]
+    #: The points along training, the columns: iterations, or shares of training (`along`).
+    checkpoints: list[int | float]
     #: How many analyses the line has at each checkpoint.
     analyses: list[int]
     #: `values[entry][checkpoint]`; None: no analysis has it there.
@@ -367,6 +374,8 @@ class ValueOverTrainingView(FromDomain):
     low: float | None
     high: float | None
     notes: list[str]
+    #: What a place along training is: `iteration` or `share` (of its run's training).
+    along: str
 
 
 _ANALYSIS_FIELD = Query(None, description="The value of each analysis over its samples: `mean`, `min` or `max` "
@@ -375,6 +384,9 @@ _ANALYSIS_FIELD = Query(None, description="The value of each analysis over its s
 _REPEATS = Query("newest", description="An analysis run again on a checkpoint: `newest` (its newest repeat stands "
                                        "for it) or `pooled` (every repeat's samples as one analysis's).")
 _ANALYSIS = Query(None, description="Only the analyses that ran this analysis session file; left out: every one.")
+_ALONG = Query("iteration", description="Where an analysis is placed along training: `iteration` (its checkpoint's "
+                                        "training iteration) or `share` (that iteration's share of its run's "
+                                        "training, 0 to 1).")
 
 
 @domain_route(router, "/presentation/analysis/quantities", AnalysisQuantitiesView)
@@ -392,36 +404,39 @@ def presented_analysis_values(
         field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
         entry: str | None = Query(None, description="Only this entry of a quantity with an axis (a family's key, "
                                                     "a tensor's label)."),
-        compared: Compared = Depends()):
+        along: str = _ALONG, compared: Compared = Depends()):
     """`quantity` of the analyses compared: a cell per analysis, checkpoint
     and entry, with its value and what it says over its samples."""
     from naavik.presentation import analysis_values
 
-    return analysis_values(compared.selection(), quantity, field=field, repeats=repeats, analysis=analysis, entry=entry)
+    return analysis_values(compared.selection(), quantity, field=field, repeats=repeats, analysis=analysis, entry=entry,
+                           along=along)
 
 
 @domain_route(router, "/presentation/analysis/across-checkpoints", AcrossView)
 def presented_across_checkpoints(
         quantity: str = Query(..., description="The quantity: a scalar's tag, a family's name, or a tensor's."),
         field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
-        compared: Compared = Depends()):
+        along: str = _ALONG, compared: Compared = Depends()):
     """`quantity` of the analyses compared against the training iteration of
     the checkpoint each analysed: a line per seed group (and per entry), each
     analysis counting once."""
     from naavik.presentation import across_checkpoints
 
-    return across_checkpoints(compared.selection(), quantity, field=field, repeats=repeats, analysis=analysis)
+    return across_checkpoints(compared.selection(), quantity, field=field, repeats=repeats, analysis=analysis,
+                              along=along)
 
 
 @domain_route(router, "/presentation/analysis/over-training", ValueOverTrainingView)
 def presented_value_over_training(
         quantity: str = Query(..., description="A quantity with an axis: a family's name, or a tensor's."),
         field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
-        compared: Compared = Depends()):
+        along: str = _ALONG, compared: Compared = Depends()):
     """A quantity with an axis as a grid per seed group: its entries against the checkpoints."""
     from naavik.presentation import value_over_training
 
-    return value_over_training(compared.selection(), quantity, field=field, repeats=repeats, analysis=analysis)
+    return value_over_training(compared.selection(), quantity, field=field, repeats=repeats, analysis=analysis,
+                               along=along)
 
 
 @domain_route(router, "/presentation/analysis/change", AcrossView)
@@ -430,13 +445,13 @@ def presented_change_between_checkpoints(
         against: str = Query("previous", description="What each checkpoint is measured against: `previous` (the "
                                                      "checkpoint before it) or `final` (the last one)."),
         field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
-        compared: Compared = Depends()):
+        along: str = _ALONG, compared: Compared = Depends()):
     """How far `quantity` moved between checkpoints: a distance per analysed
     training session and checkpoint, placed as across checkpoints."""
     from naavik.presentation import change_between_checkpoints
 
     return change_between_checkpoints(compared.selection(), quantity, against=against, field=field, repeats=repeats,
-                                      analysis=analysis)
+                                      analysis=analysis, along=along)
 
 
 def _experiment_session(mission: str, experiment: str, reading: Reading):

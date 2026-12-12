@@ -18,7 +18,8 @@ import { AnchorLink } from "../../ui/links";
 import { inView, type Sizes, useScrolled } from "../../ui/windowed";
 import { markOf, toggledMark, type ExperimentRef } from "../sessionData/compare";
 import { MarkedBar } from "./Checkpoints";
-import { arrangedLines, arrangedRuns, type ResultsTable, resultsTable, type RunAnalysis, type Shown, tableLines } from "./resultsTable";
+import type { AxisKind } from "./experimentTree";
+import { arrangedLines, arrangedRuns, placeText, type ResultsTable, resultsTable, type RunAnalysis, type Shown, tableLines } from "./resultsTable";
 
 /** Up to this many runs, each is drawn on its own (a small grid each); past it, one at a time. */
 export const EACH_RUN_UP_TO = 12;
@@ -26,7 +27,8 @@ export const EACH_RUN_UP_TO = 12;
 /** What every region of the quantity is asked and arranged with: the page's choices. */
 export interface Asking {
   /** The selection and analysis file, as every analysis route takes them. */
-  base: { mission: string[]; seed_groups: boolean; analysis?: string };
+  /** `along`: where an analysis is placed along training (its checkpoint's iteration, or its share of training). */
+  base: { mission: string[]; seed_groups: boolean; analysis?: string; along: AxisKind };
   quantity: AnalysisQuantity;
   /** One entry of a quantity with an axis, drawn as a single value (null: the quantity as it is). */
   entry: string | null;
@@ -199,8 +201,8 @@ function NumbersTable({ table, quantity, byColumn, onSort, cellOf }: {
             {columns.map((checkpoint) => (
               <Table.Th key={checkpoint} ta="right">
                 <UnstyledButton fz="xs" fw={700} onClick={() => onSort(checkpoint)} title="Sort the runs by their values here"
-                  aria-label={`Sort by the values at ${valueText(checkpoint)}`}>
-                  {valueText(checkpoint)}{byColumn?.checkpoint === checkpoint ? (byColumn.ascending ? " ↑" : " ↓") : ""}
+                  aria-label={`Sort by the values at ${placeText(table.along, checkpoint)}`}>
+                  {placeText(table.along, checkpoint)}{byColumn?.checkpoint === checkpoint ? (byColumn.ascending ? " ↑" : " ↓") : ""}
                 </UnstyledButton>
               </Table.Th>
             ))}
@@ -320,15 +322,16 @@ function AtOnePointGrid({ overTraining, quantity, per }: { overTraining: ValueOv
   const [at, setAt] = useState<number | null>(null);
   if (overTraining.lines.length === 0) return <Text size="sm" c="dimmed">no run shown was analysed</Text>;
   const shownAt = at !== null && points.includes(at) ? at : points.at(-1)!;
+  const atLabel = overTraining.along === "share" ? "At share of training" : "At iteration";
   return (
     <Stack gap="xs">
       <Group justify="space-between" align="end">
         <Text size="xs" c="dimmed">each run down, each {per} across</Text>
-        <Select size="xs" label="At iteration" aria-label="At iteration" w={160} allowDeselect={false}
-          data={points.map((point) => ({ value: String(point), label: valueText(point) }))} value={String(shownAt)}
+        <Select size="xs" label={atLabel} aria-label={atLabel} w={180} allowDeselect={false}
+          data={points.map((point) => ({ value: String(point), label: placeText(overTraining.along, point) }))} value={String(shownAt)}
           onChange={(value) => value !== null && setAt(Number(value))} />
       </Group>
-      <OverTrainingFigure overTraining={overTraining} at={shownAt} label={`${quantity} at ${valueText(shownAt)}`} />
+      <OverTrainingFigure overTraining={overTraining} at={shownAt} label={`${quantity} at ${placeText(overTraining.along, shownAt)}`} />
     </Stack>
   );
 }

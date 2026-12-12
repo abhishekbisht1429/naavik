@@ -329,7 +329,7 @@ const results = `/launches/${SOURCE}/analysis/results?file=${encodeURIComponent(
 const acc = (launch: string, experiment: string, value: number, settings: Record<string, unknown> = {}): Model<"AnalysisCellView"> => ({
   analysis: PROBE, settings, launch: SOURCE, experiment, checkpoint: 4, entry: null, session_id: `${launch}:${experiment}`, repeats: 1, value,
   samples: 1, nonfinite: 0, missing_weight: 0, mean: value, deviation: null, low: value, high: value, file: PROBE, analysis_launch: launch,
-  analysis_experiment: `eval/probe/${experiment}`, others: [],
+  analysis_experiment: `eval/probe/${experiment}`, others: [], at: 4,
 });
 
 /** `eval-1` and `eval-2` ran `PROBE` on lr1/s1 at 4 (eval-2 again, later: newest), eval-1 on lr2/s1 too; `cells` what each launch
@@ -350,13 +350,13 @@ settings = [] as Model<"AnalysisSettingView">[] | ((missions: string[]) => Model
       return json({
         analysis: PROBE, launches: ["eval-1", "eval-2"].filter((each) => missions.includes(each)), notes: [],
         quantities: [{ name: "acc", kind: "scalar", axis: null, entries: [], role: "sample", fields: ["mean"], weight: null, weighs: [], analyses: 3 }],
-        runs: [{ launch: SOURCE, experiment: "lr1/s1", settings: { lr: 1 }, checkpoints: [4], analysed_with: analysedWith("lr1/s1") },
-          { launch: SOURCE, experiment: "lr2/s1", settings: { lr: 2 }, checkpoints: [4], analysed_with: analysedWith("lr2/s1") }],
+        runs: [{ launch: SOURCE, experiment: "lr1/s1", settings: { lr: 1 }, checkpoints: [4], analysed_with: analysedWith("lr1/s1"), total_iterations: 4 },
+          { launch: SOURCE, experiment: "lr2/s1", settings: { lr: 2 }, checkpoints: [4], analysed_with: analysedWith("lr2/s1"), total_iterations: 4 }],
         settings: [{ name: "lr", of: "training", values: [1, 2], seed: false }, ...(typeof settings === "function" ? settings(missions) : settings)],
       });
     }
     if (url.pathname.endsWith("/values")) {
-      return json({ quantity: "acc", field: "mean", role: "sample", repeats: "newest", axis: null, cells: cells(missions), notes: [] });
+      return json({ quantity: "acc", field: "mean", role: "sample", repeats: "newest", axis: null, cells: cells(missions), notes: [], along: "iteration" });
     }
     return json({ quantity: "acc", field: "mean", x: "source iteration", lines: [], notes: [] });
   };

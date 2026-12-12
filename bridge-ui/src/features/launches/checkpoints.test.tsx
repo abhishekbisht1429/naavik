@@ -350,8 +350,8 @@ const MEASURED: Model<"AnalysisQuantitiesView"> = {
     { name: "n", kind: "scalar", axis: null, entries: [], role: "sample", fields: ["mean", "min", "max"], weight: null, weighs: ["acc"], analyses: 3 },
     { name: "norm", kind: "family", axis: "layer", entries: ["fc1", "fc2"], role: "sample", fields: ["mean", "min", "max"], weight: null, weighs: [], analyses: 3 },
   ],
-  runs: [{ launch: SOURCE, experiment: "lr1/s1", settings: { lr: 1, seed: 1 }, checkpoints: [2, 4], analysed_with: [{ settings: {}, checkpoints: [2, 4] }] },
-    { launch: SOURCE, experiment: "lr2/s1", settings: { lr: 2, seed: 1 }, checkpoints: [4], analysed_with: [{ settings: {}, checkpoints: [4] }] }],
+  runs: [{ launch: SOURCE, experiment: "lr1/s1", settings: { lr: 1, seed: 1 }, checkpoints: [2, 4], analysed_with: [{ settings: {}, checkpoints: [2, 4] }], total_iterations: null },
+    { launch: SOURCE, experiment: "lr2/s1", settings: { lr: 2, seed: 1 }, checkpoints: [4], analysed_with: [{ settings: {}, checkpoints: [4] }], total_iterations: null }],
   settings: [{ name: "lr", of: "training", values: [1, 2], seed: false }],
 };
 
@@ -360,12 +360,12 @@ function resultCell(experiment: string, checkpoint: number, value: number, more:
   return {
     analysis: ANALYSIS, settings: {}, launch: SOURCE, experiment, checkpoint, entry: null, session_id: session, repeats: 1, value, samples: 4,
     nonfinite: 0, missing_weight: 0, mean: value, deviation: null, low: value, high: value, file: ANALYSIS, analysis_launch: "eval-1",
-    analysis_experiment: session, others: [], ...more,
+    analysis_experiment: session, others: [], at: checkpoint, ...more,
   };
 }
 
 const VALUES: Model<"AnalysisValuesView"> = {
-  quantity: "acc", field: "mean", role: "sample", repeats: "newest", axis: null, notes: [],
+  quantity: "acc", field: "mean", role: "sample", repeats: "newest", axis: null, notes: [], along: "iteration",
   cells: [resultCell("lr1/s1", 2, 0.5), resultCell("lr1/s1", 4, 0.71), resultCell("lr2/s1", 4, 0.64, { repeats: 2, others: ["eval/test/009"] })],
 };
 
@@ -392,7 +392,7 @@ function answerResults(asked: URL[], measured: Response | null = null) {
     if (route === "change") return json({ quantity: "acc", field: "change from the previous checkpoint (mean)", x: "source iteration", lines, notes: [] });
     if (route === "over-training") {
       return json({
-        quantity: "norm", field: "mean", role: "sample", repeats: "newest", axis: "layer", entries: ["fc1", "fc2"], low: 0, high: 9, notes: [],
+        quantity: "norm", field: "mean", role: "sample", repeats: "newest", axis: "layer", entries: ["fc1", "fc2"], low: 0, high: 9, notes: [], along: "iteration",
         lines: [{ name: "lr=1, seed=1", settings: { lr: 1, seed: 1 }, checkpoints: [2, 4], analyses: [1, 1], values: [[1, 2], [3, 4]] },
           { name: "lr=2, seed=1", settings: { lr: 2, seed: 1 }, checkpoints: [4], analyses: [1], values: [[5], [6]] }],
       });
@@ -503,6 +503,27 @@ test("charts: one keeps its own runs while the ticks change, duplicated, moved, 
   expect(screen.queryByRole("menuitem", { name: /width$/, hidden: true })).toBeNull();                       // one a row: no width to choose
   fireEvent.click(within(screen.getByRole("region", { name: "norm · per layer, each run" })).getByRole("button", { name: "Remove norm · per layer, each run" }));
   expect(charts()).toEqual(["acc · through training", "acc · through training"]);
+});
+
+test("runs trained for different lengths are placed by share of training, the tree's dots and the charts alike", async () => {
+  const asked: URL[] = [];
+  const lengths = { ...MEASURED, runs: MEASURED.runs.map((run, index) => ({ ...run, total_iterations: [4, 8][index]! })) };
+  const answer = answerResults(asked, json(lengths));
+  resultsPage((url) => {
+    if (url.pathname.endsWith("/analysis/values") && url.searchParams.get("along") === "share") {
+      asked.push(url);
+      return json({ ...VALUES, along: "share", cells: VALUES.cells.map((each) => ({ ...each, at: each.checkpoint / (each.experiment === "lr1/s1" ? 4 : 8) })) });
+    }
+    return answer(url);
+  });
+  const table = await numbers();
+  const headers = () => within(table).getAllByRole("columnheader").map((each) => each.textContent);
+  expect(headers()).toEqual(["run", "50%", "100%"]);
+  expect(rowsOf(table)).toEqual([["lr=1", "0.5", "0.71"], ["lr=2", "0.64(2)", "—"]]);
+  expect(asked.find((url) => url.pathname.endsWith("/across-checkpoints"))!.searchParams.get("along")).toBe("share");
+  fireEvent.click(within(screen.getByRole("radiogroup", { name: "Place the checkpoints by" })).getByRole("radio", { name: "training iteration" }));
+  await waitFor(() => expect(headers()).toEqual(["run", "2", "4"]));
+  expect(asked.at(-1)!.searchParams.get("along")).toBe("iteration");
 });
 
 test("two results marked in the numbers open a comparison of their recorded data", async () => {
@@ -725,7 +746,7 @@ test("the checkpoints a rule matches are analysed with the rule kept", async () 
 });
 
 test("the numbers of 230 runs at 40 checkpoints draw those in view", async () => {
-  const runs = Array.from({ length: 230 }, (_, index) => ({ launch: SOURCE, experiment: `cpu/${String(index).padStart(3, "0")}`, settings: { lr: index }, checkpoints: [], analysed_with: [] }));
+  const runs = Array.from({ length: 230 }, (_, index) => ({ launch: SOURCE, experiment: `cpu/${String(index).padStart(3, "0")}`, settings: { lr: index }, checkpoints: [], analysed_with: [], total_iterations: null }));
   const many: Model<"AnalysisQuantitiesView"> = { ...MEASURED, runs, settings: [{ name: "lr", of: "training", values: runs.map((_, index) => index), seed: false }] };
   const cells = runs.flatMap((run, index) => Array.from({ length: 40 }, (_, k) => resultCell(run.experiment, (k + 1) * 100, index + k / 100)));
   resultsPage((url) => {

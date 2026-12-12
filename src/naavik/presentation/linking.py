@@ -51,6 +51,9 @@ class Analysed:
     #: The analysis's own launch and experiment, when it was found under a launch.
     launch: str | None = None
     experiment: str | None = None
+    #: The iterations the training session was resolved to, as the checkpoint's manifest said when the
+    #: analysis was planned; None for an analysis planned before that was recorded.
+    total_iterations: int | None = None
 
     @property
     def placement(self) -> tuple:

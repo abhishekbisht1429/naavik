@@ -18,6 +18,11 @@ which analysis of which checkpoint) and the field operators:
 - `change_between_checkpoints`: how far an analysis of one training session
   moved from the checkpoint before, or stands from the last.
 
+Each places an analysis *along training* (`along`): at its checkpoint's
+training iteration, or at that iteration's share of its run's training (0
+to 1; the run's length as its checkpoints' manifests said when the analysis
+was planned), so runs of different lengths line up.
+
 What an analysis's iterations are to a quantity is its *role*
 (`naavik.quantities`): `sample` unless the quantity declares `progress`.
 Over samples only what does not depend on their order is a value: a mean, a
@@ -53,6 +58,12 @@ from naavik.quantities import QuantityDeclaration
 ANALYSIS_FIELDS = {"sample": ("mean", "min", "max"), "progress": ("last", "mean", "min", "max")}
 #: What a change between checkpoints is measured against.
 AGAINST = ("previous", "final")
+#: What a place along training is: a checkpoint's training iteration, or its share of its run's training.
+ALONG = ("iteration", "share")
+#: The x of a presentation placed by share of training (`SOURCE_ITERATION` by iteration).
+SHARE_OF_TRAINING = "share of training"
+#: Past so many distinct shares of training, analyses are placed in this many equal parts of it.
+MOST_SHARES, SHARE_PARTS = 40, 20
 #: The most values of one file reduced here; a larger tensor is summarised where it is recorded.
 MOST_VALUES_OF_A_FILE = 2_000_000
 
@@ -69,6 +80,8 @@ class _Analysed:
     reduced: fields.Field
     axis: str | None
     role: str
+    #: Each placement's place along training (as asked: its iteration, or its share of training).
+    at: tuple[float, ...]
 
     @cached_property
     def groups(self) -> tuple[tuple, ...]:
@@ -103,7 +116,8 @@ class _Analysed:
 
 
 def analysis_values(selection: Selection, quantity: str, *, field: str | None = None,
-                    repeats: str = "newest", analysis: str | None = None, entry: str | None = None) -> AnalysisValues:
+                    repeats: str = "newest", analysis: str | None = None, entry: str | None = None,
+                    along: str = "iteration") -> AnalysisValues:
     """`quantity` of the selected analyses: a cell per analysis, checkpoint
     and entry, each with the value asked for (`field`: `mean`, `min` or
     `max`, and `last` for a quantity whose iterations are progress; None:
@@ -112,15 +126,17 @@ def analysis_values(selection: Selection, quantity: str, *, field: str | None = 
     again on a checkpoint is shown by its newest repeat (`repeats="pooled"`:
     every repeat's samples as one analysis's). `analysis`: only the analyses
     that ran that analysis session file; `entry`: only that entry of a
-    quantity with an axis (a family's key, a tensor's label)."""
-    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis)
+    quantity with an axis (a family's key, a tensor's label); `along`: each
+    cell's place along training (`at`), its iteration or its share of
+    training (see `ALONG`)."""
+    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along)
     if entry is not None:
         analysed = analysed.only(entry, quantity)
     summaries = analysed.reduced.summaries
     said, values = fields.parts(summaries), analysed.values(field)
     mean, deviation = fields.mean(summaries), fields.sample_deviation(summaries)
     cells, named = [], {}
-    for index, (each, label) in enumerate(analysed.entries()):
+    for index, ((each, label), placement) in enumerate(zip(analysed.entries(), analysed.reduced.coordinates["placement"])):
         shown = each.shown
         if shown.analysis not in named:
             settings = dict(shown.analysis[1])
@@ -136,23 +152,24 @@ def analysis_values(selection: Selection, quantity: str, *, field: str | None = 
             mean=decoding.finite(mean[index]), deviation=decoding.finite(deviation[index]) if count > 1 else None,
             low=decoding.finite(said["low"][index]), high=decoding.finite(said["high"][index]),
             file=shown.analysis[0], analysis_launch=shown.launch, analysis_experiment=shown.experiment,
-            others=tuple(older.session.session_id for older in each.older)))
+            others=tuple(older.session.session_id for older in each.older), at=analysed.at[int(placement)]))
     unweighed = sum(cell.missing_weight for cell in cells)
     if unweighed:
         notes.append(f"{unweighed} values of {quantity} have no weight where one is declared: left out of the means")
     return AnalysisValues(quantity=quantity, field=field, role=analysed.role, repeats=repeats, axis=analysed.axis,
-                          cells=tuple(cells), notes=tuple(notes))
+                          cells=tuple(cells), notes=tuple(notes), along=along)
 
 
 def across_checkpoints(selection: Selection, quantity: str, *, field: str | None = None,
-                       repeats: str = "newest", analysis: str | None = None) -> Across:
+                       repeats: str = "newest", analysis: str | None = None, along: str = "iteration") -> Across:
     """`quantity` of the selected analyses against the training iteration of
     the checkpoint each analysed: an analysis's value (`field`, as
     `analysis_values`) is one value of its line at its checkpoint. A line is
     the analyses that differ only in a seed -- the analysis's own, or the
     training's -- each counting once: its spread is across those analyses,
-    not over any one's samples. A quantity with an axis has a line per entry."""
-    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis)
+    not over any one's samples. A quantity with an axis has a line per entry.
+    `along`: the x is the iteration, or the share of training (`ALONG`)."""
+    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along)
     lines = _Lines(quantity)
     line, at, values, undefined = [], [], [], []
     for placement, (each, entry), value in zip(analysed.reduced.coordinates["placement"], analysed.entries(),
@@ -163,30 +180,35 @@ def across_checkpoints(selection: Selection, quantity: str, *, field: str | None
             continue
         line.append(lines.number((analysed.groups[placement], entry), lambda: {
             **shown.group_settings, **({} if entry is None else {analysed.axis: entry})}))
-        at.append(float(shown.checkpoint)); values.append(value)
+        at.append(analysed.at[int(placement)]); values.append(value)
     if undefined:
         notes.append(f"no {field} of {quantity}, left out: {', '.join(dict.fromkeys(undefined))}")
-    return Across(quantity=quantity, field=field, x=SOURCE_ITERATION, lines=_lines(lines.named, line, at, values),
+    return Across(quantity=quantity, field=field, x=_x(along), lines=_lines(lines.named, line, at, values),
                   notes=tuple(notes))
 
 
 def value_over_training(selection: Selection, quantity: str, *, field: str | None = None,
-                        repeats: str = "newest", analysis: str | None = None) -> ValueOverTraining:
+                        repeats: str = "newest", analysis: str | None = None,
+                        along: str = "iteration") -> ValueOverTraining:
     """A quantity with an axis (a family, a tensor with an axis beside its
     samples) of the selected analyses, as a grid per line: its entries down,
     the checkpoints across, each cell the mean over the line's analyses
     (those that differ only in a seed, each counting once) of each one's
-    value of that entry (`field`, as `analysis_values`)."""
-    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis)
+    value of that entry (`field`, as `analysis_values`). `along`: the
+    columns are iterations, or shares of training (`ALONG`)."""
+    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along)
     if analysed.axis is None:
         raise PresentationError(f"{quantity} is one value per analysis: it has no axis to lay against the checkpoints "
                                 "(it is drawn across checkpoints)")
-    groups: dict[tuple, list[linking.Placed]] = {}
+    groups: dict[tuple, list[int]] = {}
     for placement in dict.fromkeys(int(placement) for placement in analysed.reduced.coordinates["placement"]):
-        groups.setdefault(analysed.groups[placement], []).append(analysed.found[placement])
+        groups.setdefault(analysed.groups[placement], []).append(placement)
     number = {group: index for index, group in enumerate(groups)}
     group_of = np.array([number.get(of_placement, -1) for of_placement in analysed.groups], np.int64)
-    checkpoint_of = np.array([each.shown.checkpoint for each in analysed.found], np.int64)
+    # Each placement's column: its place along training, numbered in order.
+    points = sorted(set(analysed.at))
+    column_of = {point: index for index, point in enumerate(points)}
+    checkpoint_of = np.array([column_of[point] for point in analysed.at], np.int64)
     # Each placement's group and checkpoint, at every entry of it that has a value.
     read = analysed.values(field)
     defined = np.array([value is not None for value in read], bool)
@@ -201,33 +223,34 @@ def value_over_training(selection: Selection, quantity: str, *, field: str | Non
           in enumerate(zip(cells.coordinates["group"], cells.coordinates["entry"], cells.coordinates["checkpoint"]))}
     made = []
     for index, members in enumerate(groups.values()):
-        settings = members[0].shown.group_settings
-        checkpoints = sorted({each.shown.checkpoint for each in members})
+        settings = analysed.found[members[0]].shown.group_settings
+        columns = sorted({int(checkpoint_of[member]) for member in members})
         made.append(OverTrainingLine(
             name=", ".join(f"{name}={setting}" for name, setting in settings.items()) or quantity, settings=settings,
-            checkpoints=tuple(checkpoints),
-            values=tuple(tuple(at.get((index, row, column)) for column in checkpoints) for row in range(len(analysed.labels))),
-            analyses=tuple(sum(each.shown.checkpoint == column for each in members) for column in checkpoints)))
+            checkpoints=tuple(points[column] for column in columns),
+            values=tuple(tuple(at.get((index, row, column)) for column in columns) for row in range(len(analysed.labels))),
+            analyses=tuple(sum(int(checkpoint_of[member]) == column for member in members) for column in columns)))
     shown_values = [value for value in mean if value is not None]
     span = operators().finite_range(shown_values) if shown_values else None
     return ValueOverTraining(quantity=quantity, field=field, role=analysed.role, repeats=repeats, axis=analysed.axis,
                              entries=tuple(str(label) for label in analysed.labels), lines=tuple(made),
                              low=None if span is None else span[0], high=None if span is None else span[1],
-                             notes=tuple(notes))
+                             notes=tuple(notes), along=along)
 
 
 def change_between_checkpoints(selection: Selection, quantity: str, *, against: str = "previous",
                                field: str | None = None, repeats: str = "newest",
-                               analysis: str | None = None) -> Across:
+                               analysis: str | None = None, along: str = "iteration") -> Across:
     """How far `quantity` moved as the model trained: for each analysis of
     one training session, the distance between its values (`field`, every
     entry of the quantity together) at a checkpoint and at the checkpoint
     before it (`against="previous"`), or at its last one (`"final"`). Those
     distances are placed as `across_checkpoints` places values: a line per
-    seed group, each analysed training session counting once."""
+    seed group, each analysed training session counting once; `along` as
+    there (the checkpoints compared are those placed)."""
     if against not in AGAINST:
         raise PresentationError(f"a change is measured against one of {', '.join(AGAINST)}; got {against!r}")
-    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis)
+    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along)
     placements = list(dict.fromkeys(int(placement) for placement in analysed.reduced.coordinates["placement"]))
     row = {placement: index for index, placement in enumerate(placements)}
     # Each placement's values as one row over every entry; nothing there: NaN, not compared.
@@ -245,23 +268,23 @@ def change_between_checkpoints(selection: Selection, quantity: str, *, against: 
         for index, placement in enumerate(of_run):
             if against == "previous" and index == 0:
                 continue                                   # nothing before the first
-            compared.append(analysed.found[placement])
+            compared.append(placement)
             now.append(row[placement])
             other.append(row[of_run[index - 1] if against == "previous" else of_run[-1]])
     distances = operators().distances(vectors[np.array(now, np.int64)], vectors[np.array(other, np.int64)])
     lines = _Lines(quantity)
     line, at, values, apart = [], [], [], []
-    for each, distance in zip(compared, decoding.numbers(distances)):
-        shown = each.shown
+    for placement, distance in zip(compared, decoding.numbers(distances)):
+        shown = analysed.found[placement].shown
         if distance is None:
             apart.append(f"{shown.trained[1]} at {shown.checkpoint}")
             continue
         line.append(lines.number(shown.group, lambda: shown.group_settings))
-        at.append(float(shown.checkpoint)); values.append(distance)
+        at.append(analysed.at[placement]); values.append(distance)
     if apart:
         notes.append(f"no value of {quantity} in common to compare, left out: {', '.join(apart)}")
     said = "change since the checkpoint before" if against == "previous" else "change from the last checkpoint"
-    return Across(quantity=quantity, field=f"{said} ({field})", x=SOURCE_ITERATION,
+    return Across(quantity=quantity, field=f"{said} ({field})", x=_x(along),
                   lines=_lines(lines.named, line, at, values), notes=tuple(notes))
 
 
@@ -348,6 +371,8 @@ def analysis_quantities(selection: Selection, *, analysis: str | None = None) ->
         seeds = {name[len(SOURCE_PREFIX):] if name.startswith(SOURCE_PREFIX) else name: value
                  for name, value in each.training_seed}
         run = runs.setdefault(each.trained, {"settings": {**each.training, **seeds}, "checkpoints": set(), "with": {}})
+        if each.total_iterations is not None:
+            run["length"] = max(run.get("length", 0), each.total_iterations)
         run["checkpoints"].add(each.checkpoint)
         made = run["with"].setdefault(repr(each.analysis[1]), {"settings": dict(each.analysis[1]), "checkpoints": set()})
         made["checkpoints"].add(each.checkpoint)
@@ -362,7 +387,7 @@ def analysis_quantities(selection: Selection, *, analysis: str | None = None) ->
         analysis=analysis, quantities=quantities,
         runs=tuple(AnalysedRun(launch, experiment, run["settings"], tuple(sorted(run["checkpoints"])),
                                tuple(AnalysedWith(made["settings"], tuple(sorted(made["checkpoints"])))
-                                     for made in run["with"].values()))
+                                     for made in run["with"].values()), run.get("length"))
                    for (launch, experiment), run in runs.items()),
         settings=tuple(AnalysisSetting(name, of, tuple(_ordered(made["values"].values())), made["seed"])
                        for (of, name), made in settings.items()),
@@ -383,13 +408,17 @@ def _ordered(values) -> list:
 
 
 def _analysed(selection: Selection, quantity: str, field: str | None, repeats: str,
-              analysis: str | None) -> tuple[_Analysed, str, list[str]]:
-    """(every placement's `quantity` reduced, the field given, the notes so far)."""
+              analysis: str | None, along: str) -> tuple[_Analysed, str, list[str]]:
+    """(every placement's `quantity` reduced, at its place `along` training, the field given, the notes so far)."""
     if not isinstance(quantity, str) or not quantity:
         raise PresentationError("name the quantity of the analyses to give")
+    if along not in ALONG:
+        raise PresentationError(f"analyses are placed along training by one of {', '.join(ALONG)}; got {along!r}")
     analysed = _of_analysis(selecting.settings_of(selection)[2], analysis)
     found = linking.placed(analysed, repeats)
-    reduced, notes = _reduced(found, quantity)
+    found, at, placing = _placed_along(found, along, _lengths(analysed))
+    reduced, notes = _reduced(found, quantity, at)
+    notes = placing + notes
     allowed = ANALYSIS_FIELDS[reduced.role]
     field = allowed[0] if field is None else field
     if field not in allowed:
@@ -468,7 +497,65 @@ class _Gathered:
         return fields.push_forward(whole, whole.coordinates)
 
 
-def _reduced(found: Sequence[linking.Placed], quantity: str) -> tuple[_Analysed, list[str]]:
+def _lengths(analysed: Sequence[linking.Analysed]) -> dict[tuple[str, str], int]:
+    """Each training run's length: the largest its analysed checkpoints say (an extended run's earlier
+    checkpoints say the length it had then); a run none says is not there."""
+    lengths: dict[tuple[str, str], int] = {}
+    for each in analysed:
+        if each.total_iterations is not None:
+            lengths[each.trained] = max(lengths.get(each.trained, 0), each.total_iterations)
+    return lengths
+
+
+def _placed_along(found: list[linking.Placed], along: str,
+                  lengths: dict[tuple[str, str], int]) -> tuple[list[linking.Placed], list[float], list[str]]:
+    """(the placements kept, each one's place along training, what is said of them). By iteration: every
+    one, at its checkpoint's. By share: those whose run's length is known, at their share of it; past
+    `MOST_SHARES` distinct shares, each in one of `SHARE_PARTS` equal parts of training (at its end), a
+    run's latest checkpoint in a part standing for it there."""
+    if along == "iteration":
+        return found, [float(each.shown.checkpoint) for each in found], []
+    notes: list[str] = []
+    unknown = list(dict.fromkeys(each.shown.trained[1] for each in found if each.shown.trained not in lengths))
+    if unknown:
+        notes.append(f"how long the training was is not recorded for {_listed(unknown)} (analysed before it "
+                     "was): left out of the share of training")
+    known = [each for each in found if each.shown.trained in lengths]
+    if not known:
+        raise PresentationError("no analysed run says how long its training was, so none can be placed at a share "
+                                "of it; place the analyses by iteration")
+    exact = {(each.shown.checkpoint, lengths[each.shown.trained]) for each in known}
+    if len({checkpoint / length for checkpoint, length in exact}) <= MOST_SHARES:
+        return known, [each.shown.checkpoint / lengths[each.shown.trained] for each in known], notes
+    # The part a checkpoint ends in, counted in whole numbers: 0 (its start), then 1..SHARE_PARTS.
+    part = [-(-each.shown.checkpoint * SHARE_PARTS // lengths[each.shown.trained]) for each in known]
+    latest: dict[tuple, int] = {}
+    crowded: list[str] = []
+    for index, each in enumerate(known):
+        key = (each.shown.run, part[index])
+        if key in latest:
+            crowded.append(each.shown.trained[1])
+            if known[latest[key]].shown.checkpoint >= each.shown.checkpoint:
+                continue
+        latest[key] = index
+    kept = sorted(latest.values())
+    notes.append(f"{len(exact)} places along training, put in {SHARE_PARTS} equal parts of it"
+                 + (f"; where a run has more than one checkpoint in a part, its latest stands for it there: "
+                    f"{_listed(list(dict.fromkeys(crowded)))}" if crowded else ""))
+    return [known[index] for index in kept], [part[index] / SHARE_PARTS for index in kept], notes
+
+
+def _listed(names: list[str], most: int = 5) -> str:
+    """`names` said, the first `most` of them and how many more."""
+    return ", ".join(names[:most]) + (f" and {len(names) - most} more" if len(names) > most else "")
+
+
+def _x(along: str) -> str:
+    """The x of a presentation placed `along` training."""
+    return SOURCE_ITERATION if along == "iteration" else SHARE_OF_TRAINING
+
+
+def _reduced(found: Sequence[linking.Placed], quantity: str, at: Sequence[float]) -> tuple[_Analysed, list[str]]:
     gatherer, labels = _Gathered(), {}
     without, written, unread = [], set(), []
     axes: dict[str | None, str] = {}
@@ -501,7 +588,7 @@ def _reduced(found: Sequence[linking.Placed], quantity: str) -> tuple[_Analysed,
             said = "; ".join(f"{value!r} in {session_id}" for value, session_id in seen.items())
             raise PresentationError(f"the analyses do not agree on the {what} of {quantity}: {said}")
     notes = [f"{quantity} is not written by: {', '.join(without)}"] if without else []
-    return (_Analysed(tuple(found), tuple(labels), reduced, next(iter(axes)), next(iter(roles))),
+    return (_Analysed(tuple(found), tuple(labels), reduced, next(iter(axes)), next(iter(roles)), tuple(at)),
             notes + list(dict.fromkeys(unread)))
 
 
@@ -629,6 +716,6 @@ def _lines(named: list[tuple[str, dict]], line: list[int], at: list[float], valu
                  for (name, settings), points in zip(named, decoding.points_of_lines(merged, len(named))))
 
 
-__all__ = ["AGAINST", "ANALYSIS_FIELDS", "SOURCE_ITERATION", "across_checkpoints", "analysis_quantities",
+__all__ = ["AGAINST", "ALONG", "ANALYSIS_FIELDS", "SHARE_OF_TRAINING", "SOURCE_ITERATION", "across_checkpoints", "analysis_quantities",
            "analysis_values",
            "change_between_checkpoints", "value_over_training"]

@@ -2,8 +2,8 @@ import { expect, test } from "vitest";
 
 import type { AnalysedRun, AnalysisCell, AnalysisSetting, AnalysisValues } from "../../api/analysis";
 import type { Across } from "../../api/presentation";
-import { experimentTree } from "./experimentTree";
-import { arrangedLines, firstShown, resultsTable, resultsTree, runAnalyses, runName, settingLabels, shownBy, tableLines } from "./resultsTable";
+import { checkpointAxis, experimentTree } from "./experimentTree";
+import { arrangedLines, firstShown, placeText, resultsTable, resultsTree, runAnalyses, runName, settingLabels, shownBy, tableLines } from "./resultsTable";
 
 const LR = "optimizer:optimizer.kwargs.lr";
 const SEED = "session_config.rng_seed";
@@ -13,7 +13,7 @@ const SETTINGS: AnalysisSetting[] = [
   { name: "probe.depth", of: "analysis", values: [1, 2], seed: false },
 ];
 const RUNS: AnalysedRun[] = [[0.5, 1], [0.1, 2], [0.1, 1], [0.5, 2]].map(([lr, seed], index) => ({
-  launch: "train-1", experiment: `cpu/sweep/00${index}`, settings: { [LR]: lr, [SEED]: seed }, checkpoints: [10, 20],
+  launch: "train-1", experiment: `cpu/sweep/00${index}`, settings: { [LR]: lr, [SEED]: seed }, checkpoints: [10, 20], total_iterations: null,
   analysed_with: [{ settings: { "probe.depth": 1 }, checkpoints: [10, 20] }, ...(index === 2 ? [{ settings: { "probe.depth": 2 }, checkpoints: [10] }] : [])],
 }));
 const ANALYSES = runAnalyses(RUNS, SETTINGS);
@@ -22,7 +22,7 @@ function cell(run: number, checkpoint: number, value: number | null, more: Parti
   return {
     analysis: "depth=1", settings: { "probe.depth": 1 }, launch: "train-1", experiment: `cpu/sweep/00${run}`, checkpoint, entry: null,
     session_id: `eval/probe/${run}${checkpoint}`, repeats: 1, value, samples: 4, nonfinite: 0, missing_weight: 0, mean: value, deviation: null,
-    low: value, high: value, file: "probe.yaml", analysis_launch: "probe-1", analysis_experiment: `eval/probe/${run}${checkpoint}`, others: [], ...more,
+    low: value, high: value, file: "probe.yaml", analysis_launch: "probe-1", analysis_experiment: `eval/probe/${run}${checkpoint}`, others: [], at: checkpoint, ...more,
   };
 }
 
@@ -31,7 +31,7 @@ const DEPTH_1 = firstShown(ANALYSES, SETTINGS);
 const only = (pick: (each: (typeof ANALYSES)[number]) => boolean) => new Set(ANALYSES.filter(pick).map((each) => each.key));
 
 const VALUES: AnalysisValues = {
-  quantity: "acc", field: "mean", role: "sample", repeats: "newest", axis: null, notes: [],
+  quantity: "acc", field: "mean", role: "sample", repeats: "newest", axis: null, notes: [], along: "iteration",
   cells: [cell(0, 10, 0.4), cell(0, 20, 0.9), cell(1, 10, 0.6), cell(2, 20, 0.7), cell(3, 10, 0.6), cell(3, 30, 0.8),
     cell(2, 10, 0.1, { analysis: "depth=2", settings: { "probe.depth": 2 } })],
 };
@@ -104,4 +104,22 @@ test("lines from the core are kept, named and ordered as the table's rows", () =
   })) };
   const arranged = arrangedLines(across, SETTINGS, shownBy(ANALYSES, only((each) => each.settings[SEED] === 1 && each.analysis["probe.depth"] === 1)), [LR]);
   expect(arranged.lines.map((line) => line.name)).toEqual(["lr=0.1 · seed 1", "lr=0.5 · seed 1"]);
+});
+
+test("placed by share of training, the columns are where the cells stand, said as parts of training", () => {
+  const share: AnalysisValues = { ...VALUES, along: "share", cells: VALUES.cells.map((each) => ({ ...each, at: each.checkpoint / 40 })) };
+  const table = resultsTable(share, { analyses: ANALYSES, shown: DEPTH_1, settings: SETTINGS, order: { settings: [LR, SEED] }, better: null });
+  expect(table.columns).toEqual([0.25, 0.5, 0.75]);
+  expect(table.columns.map((at) => placeText(table.along, at))).toEqual(["25%", "50%", "75%"]);
+  expect(tableLines(table, share).x).toBe("share of training");
+  expect(placeText("iteration", 20)).toBe("20");
+});
+
+test("a run's length places its checkpoints on the tree at their share of training", () => {
+  const runs = RUNS.map((run, index) => ({ ...run, total_iterations: index === 0 ? 40 : 20 }));
+  const tree = resultsTree(runAnalyses(runs, SETTINGS), SETTINGS, "probe", "test");
+  const axis = checkpointAxis(tree, "share");
+  const first = tree.runs[0]!;
+  expect(first.checkpoints.map((checkpoint) => axis.x(first.run, checkpoint.iteration))).toEqual([0.25, 0.5]);
+  expect(axis.unknownLength).toEqual([]);
 });

@@ -521,7 +521,7 @@ test("across offers lines or a grid from 3 lines and 3 points, opening on the gr
 });
 
 const OVER_TRAINING: ValueOverTraining = {
-  quantity: "norm", field: "mean", role: "sample", repeats: "newest", axis: "layer", entries: ["fc1", "fc2"], low: 0, high: 9, notes: [],
+  quantity: "norm", field: "mean", role: "sample", repeats: "newest", axis: "layer", entries: ["fc1", "fc2"], low: 0, high: 9, notes: [], along: "iteration",
   lines: [
     { name: "lr=0.1", settings: { lr: 0.1 }, checkpoints: [10, 20], analyses: [1, 1], values: [[1, 2], [3, 4]] },
     { name: "lr=0.5", settings: { lr: 0.5 }, checkpoints: [20], analyses: [1], values: [[5], [null]] },

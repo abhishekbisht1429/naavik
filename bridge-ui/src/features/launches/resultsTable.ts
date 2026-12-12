@@ -9,8 +9,8 @@
 
 import type { AnalysedRun, AnalysisCell, AnalysisSetting, AnalysisValues } from "../../api/analysis";
 import type { Across } from "../../api/presentation";
-import { settingText } from "../../ui/format";
-import type { TreeRuns } from "./experimentTree";
+import { settingText, valueText } from "../../ui/format";
+import { axisText, type TreeRuns } from "./experimentTree";
 
 /** A training run's analyses with one combination of the analysis's own settings: a leaf of the page's
  * tree, a row of its numbers, a line of its charts. */
@@ -24,6 +24,8 @@ export interface RunAnalysis {
   settings: Record<string, unknown>;
   /** The checkpoints it analysed. */
   checkpoints: number[];
+  /** How many iterations its training run was resolved to (null: not recorded where it was analysed). */
+  length: number | null;
 }
 
 /** The keys of the run analyses shown (ticked on the tree). */
@@ -43,7 +45,7 @@ export function runAnalyses(runs: AnalysedRun[], settings: AnalysisSetting[]): R
       const said = varied.filter((each) => each.name in made.settings).map((each) => `${labels.get(each.name) ?? each.name}=${settingText(made.settings[each.name])}`);
       return {
         key: [run.experiment, ...said].join(" · "), run, analysis: { ...made.settings }, settings: { ...made.settings, ...run.settings },
-        checkpoints: [...made.checkpoints],
+        checkpoints: [...made.checkpoints], length: run.total_iterations,
       };
     });
   });
@@ -69,7 +71,7 @@ export function resultsTree(analyses: RunAnalysis[], settings: AnalysisSetting[]
       ...training.filter((setting) => setting.name in each.run.settings).map((setting): [string, unknown] => [setting.name, each.run.settings[setting.name]]),
       ...own.filter((setting) => setting.name in each.analysis).map((setting): [string, unknown] => [analysisLevel(setting.name), each.analysis[setting.name]]),
     ]),
-    checkpoints: each.checkpoints.map((iteration) => ({ iteration, total_iterations: null })),
+    checkpoints: each.checkpoints.map((iteration) => ({ iteration, total_iterations: each.length })),
   }));
   const firstLevels = own.filter((each) => !each.seed && each.values.length > 1).map((each) => analysisLevel(each.name));
   return { name, runs, names, seeds, keptAs, firstLevels };
@@ -146,8 +148,10 @@ export interface TableRow {
 }
 
 export interface ResultsTable {
-  /** The checkpoints, least first: each a column. */
+  /** The places along training, least first, each a column: checkpoints' iterations, or shares of training. */
   columns: number[];
+  /** What the columns are: `iteration` or `share` (of training). */
+  along: string;
   rows: TableRow[];
   /** Per column, the rows whose value is the best shown there (none: no best asked). */
   best: Set<number>[];
@@ -182,7 +186,7 @@ export function resultsTable(values: AnalysisValues, arranged: Arranged): Result
   for (const cell of values.cells) {
     if (arranged.entry !== undefined && cell.entry !== arranged.entry) continue;
     const key = analysisKey(cell.launch, cell.experiment, cell.settings);
-    byAnalysis.set(key, (byAnalysis.get(key) ?? new Map()).set(cell.checkpoint, cell));
+    byAnalysis.set(key, (byAnalysis.get(key) ?? new Map()).set(cell.at ?? cell.checkpoint, cell));
   }
   const cellsOf = (each: RunAnalysis) => byAnalysis.get(analysisKey(each.run.launch, each.run.experiment, each.analysis));
   const shownAnalyses = analyses.filter((each) => shown.has(each.key) && cellsOf(each) !== undefined);
@@ -212,13 +216,18 @@ export function resultsTable(values: AnalysisValues, arranged: Arranged): Result
     const top = better === "higher" ? Math.max(...finite) : Math.min(...finite);
     return new Set(values.flatMap((value, row) => (value === top ? [row] : [])));
   });
-  return { columns, rows, best };
+  return { columns, along: values.along, rows, best };
+}
+
+/** A place along training as said: a share as a percent of training, an iteration as itself. */
+export function placeText(along: string, at: number): string {
+  return along === "share" ? axisText("share", at) : valueText(at);
 }
 
 /** The table's rows as lines over training (each run's values at its checkpoints), for `AcrossFigure`. */
 export function tableLines(table: ResultsTable, values: AnalysisValues): Across {
   return {
-    quantity: values.quantity, field: values.field, x: "training iteration", notes: [],
+    quantity: values.quantity, field: values.field, x: table.along === "share" ? "share of training" : "training iteration", notes: [],
     lines: table.rows.map((row) => ({
       name: row.name, settings: row.analysis.settings,
       points: row.cells.flatMap((cell, column) => (cell === null || cell.value === null ? [] : [{

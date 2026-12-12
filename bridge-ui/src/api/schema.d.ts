@@ -2639,6 +2639,8 @@ export interface components {
             checkpoints: number[];
             /** Analysed With */
             analysed_with: components["schemas"]["AnalysedWithView"][];
+            /** Total Iterations */
+            total_iterations: number | null;
         };
         /**
          * AnalysedWithView
@@ -2730,6 +2732,8 @@ export interface components {
             analysis_experiment: string | null;
             /** Others */
             others: string[];
+            /** At */
+            at: number | null;
         };
         /**
          * AnalysisPicks
@@ -2821,6 +2825,8 @@ export interface components {
             cells: components["schemas"]["AnalysisCellView"][];
             /** Notes */
             notes: string[];
+            /** Along */
+            along: string;
         };
         /**
          * AnnotationChange
@@ -5156,7 +5162,7 @@ export interface components {
                 [key: string]: unknown;
             };
             /** Checkpoints */
-            checkpoints: number[];
+            checkpoints: (number)[];
             /** Analyses */
             analyses: number[];
             /** Values */
@@ -6749,6 +6755,8 @@ export interface components {
             high: number | null;
             /** Notes */
             notes: string[];
+            /** Along */
+            along: string;
         };
         /**
          * ValueScatterView
@@ -10870,6 +10878,8 @@ export interface operations {
                 analysis?: string | null;
                 /** @description Only this entry of a quantity with an axis (a family's key, a tensor's label). */
                 entry?: string | null;
+                /** @description Where an analysis is placed along training: `iteration` (its checkpoint's training iteration) or `share` (that iteration's share of its run's training, 0 to 1). */
+                along?: string;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
@@ -10930,6 +10940,8 @@ export interface operations {
                 repeats?: string;
                 /** @description Only the analyses that ran this analysis session file; left out: every one. */
                 analysis?: string | null;
+                /** @description Where an analysis is placed along training: `iteration` (its checkpoint's training iteration) or `share` (that iteration's share of its run's training, 0 to 1). */
+                along?: string;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
@@ -10990,6 +11002,8 @@ export interface operations {
                 repeats?: string;
                 /** @description Only the analyses that ran this analysis session file; left out: every one. */
                 analysis?: string | null;
+                /** @description Where an analysis is placed along training: `iteration` (its checkpoint's training iteration) or `share` (that iteration's share of its run's training, 0 to 1). */
+                along?: string;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
@@ -11052,6 +11066,8 @@ export interface operations {
                 repeats?: string;
                 /** @description Only the analyses that ran this analysis session file; left out: every one. */
                 analysis?: string | null;
+                /** @description Where an analysis is placed along training: `iteration` (its checkpoint's training iteration) or `share` (that iteration's share of its run's training, 0 to 1). */
+                along?: string;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */

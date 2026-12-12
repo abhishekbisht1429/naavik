@@ -358,6 +358,9 @@ class AnalysisCell:
     analysis_experiment: str | None = None
     #: The session ids of its older repeats (pooled in with `repeats="pooled"`).
     others: tuple[str, ...] = ()
+    #: Where it stands along training as asked (`AnalysisValues.along`): its checkpoint's iteration, or
+    #: that iteration's share of its run's training (0 to 1); None: not said (read from before it was).
+    at: float | None = None
 
 
 @dataclass(frozen=True)
@@ -376,6 +379,8 @@ class AnalysisValues:
     axis: str | None
     cells: tuple[AnalysisCell, ...]
     notes: tuple[str, ...]
+    #: What a place along training is: `iteration` (a checkpoint's) or `share` (of its run's training).
+    along: str = "iteration"
 
     def as_json(self) -> dict[str, Any]:
         return dataclasses.asdict(self)
@@ -384,7 +389,7 @@ class AnalysisValues:
     def from_json(cls, raw: dict[str, Any]) -> AnalysisValues:
         try:
             return cls(quantity=raw["quantity"], field=raw["field"], role=raw["role"], repeats=raw["repeats"],
-                       axis=raw["axis"], notes=tuple(raw["notes"]),
+                       axis=raw["axis"], notes=tuple(raw["notes"]), along=raw.get("along", "iteration"),
                        cells=tuple(AnalysisCell(**{**cell, "settings": dict(cell["settings"]),
                                                    "others": tuple(cell.get("others", ()))}) for cell in raw["cells"]))
         except (KeyError, TypeError) as error:
@@ -433,6 +438,9 @@ class AnalysedRun:
     settings: Mapping[str, Any]
     checkpoints: tuple[int, ...]
     analysed_with: tuple[AnalysedWith, ...] = ()
+    #: The iterations its training was resolved to (the largest its analysed checkpoints say: an extended
+    #: run's earlier ones say less); None: not recorded where it was analysed.
+    total_iterations: int | None = None
 
 
 @dataclass(frozen=True)
@@ -476,7 +484,8 @@ class AnalysisQuantities:
                 runs=tuple(AnalysedRun(each["launch"], each["experiment"], dict(each["settings"]),
                                        tuple(each["checkpoints"]),
                                        tuple(AnalysedWith(dict(made["settings"]), tuple(made["checkpoints"]))
-                                             for made in each.get("analysed_with", ())))
+                                             for made in each.get("analysed_with", ())),
+                                       each.get("total_iterations"))
                            for each in raw["runs"]),
                 settings=tuple(AnalysisSetting(each["name"], each["of"], tuple(each["values"]), each["seed"])
                                for each in raw["settings"]))
@@ -492,8 +501,9 @@ class OverTrainingLine:
     #: The settings that tell the line from the others, said: `depth=2, lr=0.1`.
     name: str
     settings: Mapping[str, Any]
-    #: The checkpoints (training iterations), in order: the columns.
-    checkpoints: tuple[int, ...]
+    #: The points along training, in order, the columns: the checkpoints' training iterations, or their
+    #: shares of training (`ValueOverTraining.along`).
+    checkpoints: tuple[float, ...]
     #: How many analyses the line has at each checkpoint (each counts once).
     analyses: tuple[int, ...]
     #: `values[entry][checkpoint]`: the mean over those analyses of each one's
@@ -518,6 +528,8 @@ class ValueOverTraining:
     low: float | None
     high: float | None
     notes: tuple[str, ...]
+    #: What a place along training is: `iteration` (a checkpoint's) or `share` (of its run's training).
+    along: str = "iteration"
 
     def as_json(self) -> dict[str, Any]:
         return dataclasses.asdict(self)
@@ -530,7 +542,7 @@ class ValueOverTraining:
                           for line in raw["lines"])
             return cls(quantity=raw["quantity"], field=raw["field"], role=raw["role"], repeats=raw["repeats"],
                        axis=raw["axis"], entries=tuple(raw["entries"]), lines=lines, low=raw["low"], high=raw["high"],
-                       notes=tuple(raw["notes"]))
+                       notes=tuple(raw["notes"]), along=raw.get("along", "iteration"))
         except (KeyError, TypeError) as error:
             raise ValueError(f"not a value over training presentation: {error!r}") from None
 

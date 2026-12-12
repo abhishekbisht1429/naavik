@@ -80,8 +80,9 @@ function fitShown(from: number, width: number): [number, number] {
   return [start, start + kept];
 }
 
-function useAxis(runs: TreeRuns) {
-  const [kind, setKind] = useKept<AxisKind>(`tree-axis:${runs.keptAs}`, () => defaultAxis(runs));
+function useAxis(runs: TreeRuns, along?: { kind: AxisKind; onKind: (kind: AxisKind) => void }) {
+  const [keptKind, setKeptKind] = useKept<AxisKind>(`tree-axis:${runs.keptAs}`, () => defaultAxis(runs));
+  const [kind, setKind] = along ? [along.kind, along.onKind] as const : [keptKind, setKeptKind] as const;
   const axis = useMemo(() => checkpointAxis(runs, kind), [runs, kind]);
   /** The part of the axis shown, as fractions of it. */
   const [shown, setShown] = useKept<[number, number]>(`tree-zoom:${runs.keptAs}`, [0, 1]);
@@ -92,8 +93,10 @@ function useAxis(runs: TreeRuns) {
 /** `lit`: checkpoints that stand out (the opened analysis's); `analysed`: the analyses of each checkpoint,
  * by pick key (one no longer listed is drawn as analysed, since removed); `selected` and `onSelected`: the
  * branch the page's picking acts on. */
-export function ExperimentTree({ runs, tick, pick, lit, analysed, selected = null, onSelected }: {
+export function ExperimentTree({ runs, tick, pick, lit, analysed, selected = null, onSelected, along }: {
   runs: TreeRuns;
+  /** Where the checkpoints are placed, as the page chooses (its charts placed alike); left out, the tree keeps its own. */
+  along?: { kind: AxisKind; onKind: (kind: AxisKind) => void };
   /** A box on each node: ticked, its runs are shown (the page shows them); a branch ticked or not as a whole. */
   tick?: Ticking;
   pick?: Picking;
@@ -110,7 +113,7 @@ export function ExperimentTree({ runs, tick, pick, lit, analysed, selected = nul
   const parentOf = useMemo(() => parents(root), [root]);
   const [expanded, setExpanded] = useKept<Set<string>>(`tree-open:${runs.keptAs}`, () => firstExpanded(root));
   const layout = useMemo(() => treeLayout(root, expanded), [root, expanded]);
-  const { kind, setKind, axis, shown, setShown, range } = useAxis(runs);
+  const { kind, setKind, axis, shown, setShown, range } = useAxis(runs, along);
   const byRun = useMemo(() => new Map(runs.runs.map((item) => [item.run, item])), [runs]);
 
   // Columns: each depth as wide as its longest label shown.

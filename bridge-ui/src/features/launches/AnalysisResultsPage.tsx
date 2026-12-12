@@ -19,6 +19,7 @@ import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { NotFetched } from "../comparisons/FetchMetrics";
 import { missionsToFetch } from "../comparisons/search";
 import { plural } from "../missions/describe";
+import { type AxisKind, defaultAxis } from "./experimentTree";
 import { ExperimentTree } from "./ExperimentTree";
 import { firstShown, resultsTree, runAnalyses, runSettings, settingLabels } from "./resultsTable";
 import { type ChartsAsking, ResultsCharts } from "./ResultsCharts";
@@ -79,6 +80,8 @@ function Results({ measured, base, running, name, keptAs }: {
   const analyses = useMemo(() => runAnalyses(measured.runs as AnalysedRun[], settings), [measured.runs, settings]);
   const tree = useMemo(() => resultsTree(analyses, settings, name, keptAs), [analyses, settings, name, keptAs]);
   const [ticked, setTicked] = useKept<Set<string>>(`results-shown:${keptAs}`, () => firstShown(analyses, settings));
+  // Placed by share of training when the runs trained for different lengths (the tree's dots and the charts alike).
+  const [along, setAlong] = useKept<AxisKind>(`results-along:${keptAs}`, () => defaultAxis(tree));
   const shownCount = analyses.filter((each) => ticked.has(each.key)).length;
   const varied = useMemo(() => runSettings(settings).filter((setting) => setting.values.length > 1), [settings]);
   const own = useMemo(() => settings.filter((setting) => setting.of === "analysis" && setting.values.length > 1), [settings]);
@@ -91,7 +94,7 @@ function Results({ measured, base, running, name, keptAs }: {
     : [...colours].sort((a, b) => a.values.length - b.values.length)[0]?.name ?? null;
   const order = useMemo(() => [...own, ...runSettings(settings)].map((setting) => setting.name), [own, settings]);
   if (quantities.length === 0) return <Text size="sm">These analyses recorded nothing to show yet.</Text>;
-  const asking: ChartsAsking = { base: { ...base, seed_groups: averaged }, quantities, analyses, shown: ticked, settings, order, colourBy, running };
+  const asking: ChartsAsking = { base: { ...base, seed_groups: averaged, along }, quantities, analyses, shown: ticked, settings, order, colourBy, running };
   return (
     <Stack gap="lg">
       <Stack gap="xs" p="sm" style={{ border: "1px solid var(--mantine-color-default-border)", borderRadius: 8 }}>
@@ -99,7 +102,7 @@ function Results({ measured, base, running, name, keptAs }: {
           <Title order={5}>Runs shown</Title>
           <Text size="xs" c="dimmed" aria-label="How many shown">{shownCount} of {plural(analyses.length, "run")} shown</Text>
         </Group>
-        {analyses.length > 1 && <ExperimentTree runs={tree} tick={{ ticked, onTicked: setTicked }} />}
+        {analyses.length > 1 && <ExperimentTree runs={tree} tick={{ ticked, onTicked: setTicked }} along={{ kind: along, onKind: setAlong }} />}
         <Group gap="lg" align="end">
           {seeds && (
             <Stack gap={2}>

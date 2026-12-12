@@ -75,7 +75,7 @@ def _read(mission_id, profile, receipts_dir, fetched, require_tools):
             f"or fetch {mission_id} and launch it on this machine")
     found, variants = read_checkpoints(executor, mission_dir, names, mission_id)
     return SourceMission(
-        {name: tuple(SourceCheckpoint(checkpoint.path, checkpoint.iteration)
+        {name: tuple(SourceCheckpoint(checkpoint.path, checkpoint.iteration, checkpoint.total_iterations)
                      for checkpoint in found.get(name, []) if checkpoint.iteration is not None)
          for name in names},
         [], where, variants, mission_dir if source == host else None)

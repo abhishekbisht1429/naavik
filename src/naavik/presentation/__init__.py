@@ -21,8 +21,8 @@ A `Selection` says which sessions: those of launches, of recorded runs, or
 under directories. What cannot be presented raises `PresentationError`.
 """
 
-from naavik.presentation.analyses import (across_checkpoints, analysis_quantities, analysis_values,
-                                          change_between_checkpoints, value_over_training)
+from naavik.presentation.analyses import (ALONG, SHARE_OF_TRAINING, across_checkpoints, analysis_quantities,
+                                          analysis_values, change_between_checkpoints, value_over_training)
 from naavik.presentation.expressions import across, curves, curves_update
 from naavik.presentation.presentations import (DEFAULT_POINTS, VIEWS, Across, AcrossLine, AcrossPoint, AnalysedRun,
                                                AnalysedWith, AnalysisCell, AnalysisQuantities, AnalysisQuantity, AnalysisSetting,
@@ -37,11 +37,12 @@ from naavik.presentation.space import (Provenance, ProvenanceNode, Quantity, Ses
 from naavik.presentation.updates import apply_update
 from naavik.presentation.values import compared_values, recorded_value
 
-__all__ = ["Across", "AcrossLine", "AcrossPoint", "AnalysedRun", "AnalysedWith", "AnalysisCell", "AnalysisQuantities",
+__all__ = ["ALONG", "Across", "AcrossLine", "AcrossPoint", "AnalysedRun", "AnalysedWith", "AnalysisCell", "AnalysisQuantities",
            "AnalysisQuantity", "AnalysisSetting", "AnalysisValues", "Band", "BandBucket", "Budget",
            "ComparedTable", "Curves", "CurvesUpdate", "DEFAULT_POINTS", "Difference", "IterationRange", "Line",
            "LineBucket", "MissingLaunch", "NotFetched", "OverTrainingLine", "PresentationError", "Provenance",
-           "ProvenanceNode", "Quantity", "RecordedSession", "RecordedValue", "Selection", "SessionsProvenance", "VIEWS",
+           "ProvenanceNode", "Quantity", "RecordedSession", "RecordedValue", "SHARE_OF_TRAINING", "Selection",
+           "SessionsProvenance", "VIEWS",
            "ValueCells", "ValueHistogram", "ValueImage", "ValueLine", "ValueOverTraining", "ValueScatter", "ValueTable",
            "ValuesCompared", "across", "across_checkpoints", "analysis_quantities", "analysis_values", "apply_update",
            "change_between_checkpoints", "compared_values", "curves", "curves_update", "provenance", "quantities",

@@ -7377,6 +7377,18 @@
             "description": "Only this entry of a quantity with an axis (a family's key, a tensor's label)."
           },
           {
+            "name": "along",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Where an analysis is placed along training: `iteration` (its checkpoint's training iteration) or `share` (that iteration's share of its run's training, 0 to 1).",
+              "default": "iteration",
+              "title": "Along"
+            },
+            "description": "Where an analysis is placed along training: `iteration` (its checkpoint's training iteration) or `share` (that iteration's share of its run's training, 0 to 1)."
+          },
+          {
             "name": "mission",
             "in": "query",
             "required": false,
@@ -7646,6 +7658,18 @@
             "description": "Only the analyses that ran this analysis session file; left out: every one."
           },
           {
+            "name": "along",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Where an analysis is placed along training: `iteration` (its checkpoint's training iteration) or `share` (that iteration's share of its run's training, 0 to 1).",
+              "default": "iteration",
+              "title": "Along"
+            },
+            "description": "Where an analysis is placed along training: `iteration` (its checkpoint's training iteration) or `share` (that iteration's share of its run's training, 0 to 1)."
+          },
+          {
             "name": "mission",
             "in": "query",
             "required": false,
@@ -7913,6 +7937,18 @@
               "title": "Analysis"
             },
             "description": "Only the analyses that ran this analysis session file; left out: every one."
+          },
+          {
+            "name": "along",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Where an analysis is placed along training: `iteration` (its checkpoint's training iteration) or `share` (that iteration's share of its run's training, 0 to 1).",
+              "default": "iteration",
+              "title": "Along"
+            },
+            "description": "Where an analysis is placed along training: `iteration` (its checkpoint's training iteration) or `share` (that iteration's share of its run's training, 0 to 1)."
           },
           {
             "name": "mission",
@@ -8194,6 +8230,18 @@
               "title": "Analysis"
             },
             "description": "Only the analyses that ran this analysis session file; left out: every one."
+          },
+          {
+            "name": "along",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Where an analysis is placed along training: `iteration` (its checkpoint's training iteration) or `share` (that iteration's share of its run's training, 0 to 1).",
+              "default": "iteration",
+              "title": "Along"
+            },
+            "description": "Where an analysis is placed along training: `iteration` (its checkpoint's training iteration) or `share` (that iteration's share of its run's training, 0 to 1)."
           },
           {
             "name": "mission",
@@ -9151,6 +9199,17 @@
             },
             "type": "array",
             "title": "Analysed With"
+          },
+          "total_iterations": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Iterations"
           }
         },
         "type": "object",
@@ -9159,7 +9218,8 @@
           "experiment",
           "settings",
           "checkpoints",
-          "analysed_with"
+          "analysed_with",
+          "total_iterations"
         ],
         "title": "AnalysedRunView",
         "description": "A training run whose checkpoints were analysed (`presentation.AnalysedRun`)."
@@ -9387,6 +9447,17 @@
             },
             "type": "array",
             "title": "Others"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
           }
         },
         "type": "object",
@@ -9410,7 +9481,8 @@
           "file",
           "analysis_launch",
           "analysis_experiment",
-          "others"
+          "others",
+          "at"
         ],
         "title": "AnalysisCellView",
         "description": "One analysis of one checkpoint, as one value of its quantity (`presentation.AnalysisCell`)."
@@ -9655,6 +9727,10 @@
             },
             "type": "array",
             "title": "Notes"
+          },
+          "along": {
+            "type": "string",
+            "title": "Along"
           }
         },
         "type": "object",
@@ -9665,7 +9741,8 @@
           "repeats",
           "axis",
           "cells",
-          "notes"
+          "notes",
+          "along"
         ],
         "title": "AnalysisValuesView",
         "description": "A quantity of the analyses of a training's checkpoints (`presentation.AnalysisValues`)."
@@ -16111,7 +16188,14 @@
           },
           "checkpoints": {
             "items": {
-              "type": "integer"
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ]
             },
             "type": "array",
             "title": "Checkpoints"
@@ -20349,6 +20433,10 @@
             },
             "type": "array",
             "title": "Notes"
+          },
+          "along": {
+            "type": "string",
+            "title": "Along"
           }
         },
         "type": "object",
@@ -20362,7 +20450,8 @@
           "lines",
           "low",
           "high",
-          "notes"
+          "notes",
+          "along"
         ],
         "title": "ValueOverTrainingView",
         "description": "A quantity with an axis against the checkpoint analysed (`presentation.ValueOverTraining`)."
