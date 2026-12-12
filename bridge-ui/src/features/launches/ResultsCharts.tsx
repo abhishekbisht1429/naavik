@@ -12,7 +12,7 @@ import { IconDots, IconPlus, IconX } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { AnalysisQuantity, AnalysisSetting } from "../../api/analysis";
-import { opensAsGrid, SharedRange } from "../../ui/figures";
+import { opensAsGrid } from "../../ui/figures";
 import { useKept } from "../../ui/kept";
 import { plural } from "../missions/describe";
 import {
@@ -109,16 +109,15 @@ export function ResultsCharts({ asking, keptAs }: { asking: ChartsAsking; keptAs
         </Group>
       </Group>
       {charts.length === 0 && <Text size="sm" c="dimmed">No chart: add one to see what the analyses measured.</Text>}
-      <SharedRange>
-        <Box style={{ display: "grid", gridTemplateColumns: `repeat(${side}, minmax(0, 1fr))`, gap: "var(--mantine-spacing-md)" }}>
-          {charts.map((spec, index) => (
-            <Chart key={spec.id} spec={spec} asking={asking} side={Number(side)} first={index === 0} last={index === charts.length - 1}
-              onChange={(next) => change(spec.id, next)} onRemove={() => setCharts((now) => now.filter((each) => each.id !== spec.id))}
-              onMove={(by) => move(index, by)}
-              onDuplicate={() => setCharts((now) => [...now.slice(0, index + 1), { ...spec, id: newId() }, ...now.slice(index + 1)])} />
-          ))}
-        </Box>
-      </SharedRange>
+      {/* Each chart zooms alone: charts of different quantities and places share no range. */}
+      <Box style={{ display: "grid", gridTemplateColumns: `repeat(${side}, minmax(0, 1fr))`, gap: "var(--mantine-spacing-md)" }}>
+        {charts.map((spec, index) => (
+          <Chart key={spec.id} spec={spec} asking={asking} side={Number(side)} first={index === 0} last={index === charts.length - 1}
+            onChange={(next) => change(spec.id, next)} onRemove={() => setCharts((now) => now.filter((each) => each.id !== spec.id))}
+            onMove={(by) => move(index, by)}
+            onDuplicate={() => setCharts((now) => [...now.slice(0, index + 1), { ...spec, id: newId() }, ...now.slice(index + 1)])} />
+        ))}
+      </Box>
       <AddChart opened={adding} quantities={asking.quantities} settings={asking.settings} onClose={() => setAdding(false)}
         onAdd={(spec) => { setCharts((now) => [...now, spec]); setAdding(false); }} />
     </Stack>
