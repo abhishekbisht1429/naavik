@@ -4,7 +4,7 @@
  * picked; or, where the listing cannot be read, the runs analysed alone. A row is a run analysis (its key) or
  * a run not analysed (its experiment). Picks are by pick key (`iteration@row`), as on the Analyse page. */
 
-import type { AnalysisSetting } from "../../api/analysis";
+import type { AnalysedCheckpoint, AnalysisSetting } from "../../api/analysis";
 import { pickKey } from "./checkpointPicks";
 import type { TreeCheckpoint, TreeRun, TreeRuns } from "./experimentTree";
 import { type RunAnalysis, settingLabels } from "./resultsTable";
@@ -110,4 +110,23 @@ export function shownOf(picked: ReadonlySet<string>, tree: AnalysedTree): Set<st
     if (analysis && tree.pickable.has(key)) shown.add(analysis.key);
   }
   return shown;
+}
+
+/** The analysed checkpoints `picked` (those that can be), as the analysis routes name them. */
+export function checkpointsOf(picked: ReadonlySet<string>, tree: AnalysedTree): AnalysedCheckpoint[] {
+  const named: AnalysedCheckpoint[] = [];
+  for (const key of picked) {
+    const at = key.indexOf("@");
+    const analysis = tree.analysisOf.get(key.slice(at + 1));
+    if (!analysis || !tree.pickable.has(key)) continue;
+    named.push({ launch: analysis.run.launch, experiment: analysis.run.experiment, iteration: Number(key.slice(0, at)), settings: analysis.analysis });
+  }
+  return named;
+}
+
+/** The picks a chart keeps as its own: each pick key it has, and every analysed checkpoint of a row key it has
+ * (as charts kept them before checkpoints were picked). */
+export function picksOf(kept: readonly string[], tree: AnalysedTree): Set<string> {
+  const rows = new Set(kept);
+  return new Set([...tree.pickable].filter((key) => rows.has(key) || rows.has(key.slice(key.indexOf("@") + 1))));
 }

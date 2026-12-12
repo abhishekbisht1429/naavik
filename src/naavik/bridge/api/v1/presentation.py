@@ -7,11 +7,11 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Body, Depends, Query
 
 from naavik.bridge.api.v1.comparisons import Compared
 from naavik.bridge.api.v1.routing import FromDomain, Reading, domain_route
-from naavik.presentation import DEFAULT_POINTS
+from naavik.presentation import DEFAULT_POINTS, AnalysedCheckpoint
 
 router = APIRouter(tags=["presentation"])
 
@@ -385,6 +385,10 @@ _ANALYSIS_FIELD = Query(None, description="The value of each analysis over its s
 _REPEATS = Query("newest", description="An analysis run again on a checkpoint: `newest` (its newest repeat stands "
                                        "for it) or `pooled` (every repeat's samples as one analysis's).")
 _ANALYSIS = Query(None, description="Only the analyses that ran this analysis session file; left out: every one.")
+_CHECKPOINTS = Body(None, embed=True, description="Only the analyses of these checkpoints, each a training run's "
+                                                 "checkpoint as one analysis analysed it: its launch, experiment, "
+                                                 "iteration and the analysis's own settings (as `analysed_with` "
+                                                 "gives them); left out: every one. Sent by POST.")
 _ALONG = Query("iteration", description="Where an analysis is placed along training: `iteration` (its checkpoint's "
                                         "training iteration) or `share` (that iteration's share of its run's "
                                         "training, 0 to 1).")
@@ -405,39 +409,42 @@ def presented_analysis_values(
         field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
         entry: str | None = Query(None, description="Only this entry of a quantity with an axis (a family's key, "
                                                     "a tensor's label)."),
-        along: str = _ALONG, compared: Compared = Depends()):
+        along: str = _ALONG, checkpoints: list[AnalysedCheckpoint] | None = _CHECKPOINTS,
+        compared: Compared = Depends()):
     """`quantity` of the analyses compared: a cell per analysis, checkpoint
     and entry, with its value and what it says over its samples."""
     from naavik.presentation import analysis_values
 
     return analysis_values(compared.selection(), quantity, field=field, repeats=repeats, analysis=analysis, entry=entry,
-                           along=along)
+                           along=along, checkpoints=checkpoints)
 
 
 @domain_route(router, "/presentation/analysis/across-checkpoints", AcrossView)
 def presented_across_checkpoints(
         quantity: str = Query(..., description="The quantity: a scalar's tag, a family's name, or a tensor's."),
         field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
-        along: str = _ALONG, compared: Compared = Depends()):
+        along: str = _ALONG, checkpoints: list[AnalysedCheckpoint] | None = _CHECKPOINTS,
+        compared: Compared = Depends()):
     """`quantity` of the analyses compared against the training iteration of
     the checkpoint each analysed: a line per seed group (and per entry), each
     analysis counting once."""
     from naavik.presentation import across_checkpoints
 
     return across_checkpoints(compared.selection(), quantity, field=field, repeats=repeats, analysis=analysis,
-                              along=along)
+                              along=along, checkpoints=checkpoints)
 
 
 @domain_route(router, "/presentation/analysis/over-training", ValueOverTrainingView)
 def presented_value_over_training(
         quantity: str = Query(..., description="A quantity with an axis: a family's name, or a tensor's."),
         field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
-        along: str = _ALONG, compared: Compared = Depends()):
+        along: str = _ALONG, checkpoints: list[AnalysedCheckpoint] | None = _CHECKPOINTS,
+        compared: Compared = Depends()):
     """A quantity with an axis as a grid per seed group: its entries against the checkpoints."""
     from naavik.presentation import value_over_training
 
     return value_over_training(compared.selection(), quantity, field=field, repeats=repeats, analysis=analysis,
-                               along=along)
+                               along=along, checkpoints=checkpoints)
 
 
 @domain_route(router, "/presentation/analysis/change", AcrossView)
@@ -446,13 +453,14 @@ def presented_change_between_checkpoints(
         against: str = Query("previous", description="What each checkpoint is measured against: `previous` (the "
                                                      "checkpoint before it) or `final` (the last one)."),
         field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
-        along: str = _ALONG, compared: Compared = Depends()):
+        along: str = _ALONG, checkpoints: list[AnalysedCheckpoint] | None = _CHECKPOINTS,
+        compared: Compared = Depends()):
     """How far `quantity` moved between checkpoints: a distance per analysed
     training session and checkpoint, placed as across checkpoints."""
     from naavik.presentation import change_between_checkpoints
 
     return change_between_checkpoints(compared.selection(), quantity, against=against, field=field, repeats=repeats,
-                                      analysis=analysis, along=along)
+                                      analysis=analysis, along=along, checkpoints=checkpoints)
 
 
 def _experiment_session(mission: str, experiment: str, reading: Reading):
@@ -732,7 +740,8 @@ def presented_value_over_settings(
                                                     "any other one is averaged over."),
         entry: str | None = Query(None, description="The one entry of a quantity with an axis to lay out."),
         field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
-        along: str = _ALONG, compared: Compared = Depends()):
+        along: str = _ALONG, checkpoints: list[AnalysedCheckpoint] | None = _CHECKPOINTS,
+        compared: Compared = Depends()):
     """`quantity` of the analyses compared at one place along training, as a
     grid over two settings: each cell the mean of the analyses there."""
     from naavik.presentation import PresentationError, value_over_settings
@@ -746,7 +755,7 @@ def presented_value_over_settings(
         if not isinstance(held, dict):
             raise PresentationError(f"the settings held are a JSON object of name and value; got {fixed!r}")
     return value_over_settings(compared.selection(), quantity, rows=rows, columns=columns, at=at, fixed=held,
-                               along=along, field=field, repeats=repeats, analysis=analysis, entry=entry)
+                               along=along, field=field, repeats=repeats, analysis=analysis, entry=entry, checkpoints=checkpoints)
 
 
 @domain_route(router, "/presentation/analysis/against", ValuesAgainstView)
@@ -757,10 +766,11 @@ def presented_analysis_against(
         colour_by: str | None = Query(None, description="A setting the analyses differ in, or `place along training`; "
                                                         "left out: one colour."),
         field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
-        along: str = _ALONG, compared: Compared = Depends()):
+        along: str = _ALONG, checkpoints: list[AnalysedCheckpoint] | None = _CHECKPOINTS,
+        compared: Compared = Depends()):
     """One value of the analyses compared against another: a point per
     analysed run and place along training, a run's points on one path."""
     from naavik.presentation import analysis_against
 
     return analysis_against(compared.selection(), x, y, z, colour_by=colour_by, field=field, repeats=repeats,
-                            analysis=analysis, along=along)
+                            analysis=analysis, along=along, checkpoints=checkpoints)

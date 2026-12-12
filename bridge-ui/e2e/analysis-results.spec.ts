@@ -1,6 +1,6 @@
 // The results of a sweep's analyses (src/tests/bridge/test_bridge_analysis_results_e2e.py: two learning
 // rates x two seeds, each checkpoint analysed for real): the runs analysed, a quantity through training,
-// its numbers and a number's side panel, and one value against another.
+// its numbers and a number's side panel, the analyses of one checkpoint picked, and one value against another.
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 const address = process.env.BRIDGE_URL ?? "";
@@ -53,6 +53,15 @@ test("a sweep's analyses: the runs analysed, a chart through training, a number'
   await expect(panel.getByRole("link", { name: "Open its analysis: its logs and recorded data" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
+
+  // One checkpoint picked: the bridge is asked for its analyses alone.
+  await expect(table.locator("tbody tr")).toHaveCount(4);
+  await page.getByRole("button", { name: "Clear the picks" }).click();
+  await page.getByRole("checkbox", { name: /^Pick / }).first().click();
+  await expect(page.getByLabel("How many picked")).toHaveText("1 of 8 analysed checkpoints picked");
+  await chart.scrollIntoViewIfNeeded();
+  await expect(table.locator("tbody tr")).toHaveCount(1, { timeout: 30_000 });
+  await page.getByRole("button", { name: "Pick every analysed checkpoint" }).click();
 
   await addChart(page, "acc", "against another value", "weight");
   const against = page.getByRole("region", { name: "weight against acc" });

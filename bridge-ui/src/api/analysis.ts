@@ -4,7 +4,8 @@
  * change (a control moved quickly sends one request), the answer of one a
  * newer request replaced dropped (its fetch aborted), the last answer kept
  * on screen while the next is read, and asked again only while the
- * analyses still run. */
+ * analyses still run. Those of only some checkpoints (`checkpoints`) are
+ * asked by POST, the checkpoints in its body. */
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -12,7 +13,7 @@ import { useEffect, useState } from "react";
 import { useDebounced } from "../ui/debounce";
 
 import type { ApiError } from "./client";
-import { get, type GetInit, useBridge } from "./hooks";
+import { get, type GetInit, post, useBridge } from "./hooks";
 import type { Model } from "./models";
 
 export type AnalysisQuantities = Model<"AnalysisQuantitiesView">;
@@ -21,6 +22,9 @@ export type AnalysedRun = Model<"AnalysedRunView">;
 export type AnalysisSetting = Model<"AnalysisSettingView">;
 export type AnalysisValues = Model<"AnalysisValuesView">;
 export type AnalysisCell = Model<"AnalysisCellView">;
+/** A checkpoint as one analysis analysed it: its training run's launch and experiment, its iteration, and the
+ * analysis's own settings (as `analysed_with` gives them). */
+export type AnalysedCheckpoint = Model<"AnalysedCheckpoint">;
 
 /** How long after the last change a request is sent (ms). */
 export const ASK_AFTER_MS = 300;
@@ -43,17 +47,25 @@ export interface AskedAs {
   enabled?: boolean;
   /** The analyses still run: asked again every minute. */
   running?: boolean;
+  /** Only the analyses of these checkpoints (left out: every one); not for the quantities measured. */
+  checkpoints?: readonly AnalysedCheckpoint[];
 }
 
 /** `path` asked with `init`, as the results page asks (see above). `waiting`: a change not yet answered
  * (the answer shown is an earlier one's); `slow`: waiting for longer than a second. */
-export function useAnalysis<P extends AnalysisPath>(path: P, init: GetInit<P>, { enabled = true, running = false }: AskedAs = {}) {
+export function useAnalysis<P extends AnalysisPath>(path: P, init: GetInit<P>,
+  { enabled = true, running = false, checkpoints }: AskedAs = {}) {
   const { client } = useBridge();
-  const asked = JSON.stringify(init);
+  const asked = JSON.stringify(checkpoints === undefined ? init : { ...init, body: { checkpoints } });
   const settled = useDebounced(asked, ASK_AFTER_MS);
   const query = useQuery({
     queryKey: [path, settled],
-    queryFn: ({ signal }) => get(client, path, { ...(JSON.parse(settled) as GetInit<P>), signal }),
+    queryFn: ({ signal }) => {
+      const sent = { ...(JSON.parse(settled) as GetInit<P> & { body?: unknown }), signal };
+      if (sent.body === undefined) return get(client, path, sent);
+      if (path === "/api/v1/presentation/analysis/quantities") throw new Error("the quantities measured are of every checkpoint");
+      return post(client, path as Exclude<P, "/api/v1/presentation/analysis/quantities">, sent) as unknown as ReturnType<typeof get<P>>;
+    },
     // Only ever the current choice: one arriving while not asked (or changed since) waits as any change does.
     enabled: enabled && settled === asked,
     placeholderData: keepPreviousData,

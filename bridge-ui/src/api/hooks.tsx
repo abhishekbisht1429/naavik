@@ -258,7 +258,7 @@ type PostBody<P extends PostPath> = paths[P] extends { post: { requestBody: { co
   : undefined;
 type PostData<P extends PostPath> = Answer<P, "post">;
 
-function post<P extends PostPath>(client: BridgeClient, path: P, init: object): Promise<PostData<P>> {
+export function post<P extends PostPath>(client: BridgeClient, path: P, init: object): Promise<PostData<P>> {
   // One call site where the generic path meets openapi-fetch's overloads.
   const call = client.POST as (path: P, init: object) => Promise<{ data?: PostData<P>; response: Response }>;
   return answer(call(path, init));

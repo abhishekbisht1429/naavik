@@ -19,7 +19,7 @@ import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { NotFetched } from "../comparisons/FetchMetrics";
 import { missionsToFetch } from "../comparisons/search";
 import { plural } from "../missions/describe";
-import { analysesTree, listedTree, shownOf } from "./analysedTree";
+import { analysesTree, listedTree } from "./analysedTree";
 import type { Listed } from "./checkpointPicks";
 import { CheckpointsRead } from "./Checkpoints";
 import { type AxisKind, defaultAxis, nodeName, runsOfListing, type TreeNode } from "./experimentTree";
@@ -102,7 +102,6 @@ function ResultsOn({ measured, base, running, name, keptAs, listed, unread }: Re
   // Nothing picked at first: the charts wait for checkpoints picked on the tree.
   const [picked, setPicked] = useKept<Set<string>>(`results-picked:${keptAs}`, () => new Set());
   const [branch, setBranch] = useState<TreeNode | null>(null);
-  const shown = useMemo(() => shownOf(picked, tree), [picked, tree]);
   const pickedCount = [...picked].filter((key) => tree.pickable.has(key)).length;
   // Placed by share of training when the runs trained for different lengths (the tree's dots and the charts alike).
   const [along, setAlong] = useKept<AxisKind>(`results-along:${keptAs}`, () => defaultAxis(tree.runs));
@@ -117,7 +116,7 @@ function ResultsOn({ measured, base, running, name, keptAs, listed, unread }: Re
     : [...colours].sort((a, b) => a.values.length - b.values.length)[0]?.name ?? null;
   const order = useMemo(() => [...own, ...runSettings(settings)].map((setting) => setting.name), [own, settings]);
   if (quantities.length === 0) return <Text size="sm">These analyses recorded nothing to show yet.</Text>;
-  const asking: ChartsAsking = { base: { ...base, seed_groups: averaged, along }, quantities, analyses, shown, settings, order, colourBy, running };
+  const asking: ChartsAsking = { base: { ...base, seed_groups: averaged, along }, quantities, analyses, tree, picked, settings, order, colourBy, running };
   const scope = branch && branch.depth > 0 ? branch : null;
   const inScope = (key: string) => !scope || scope.runs.includes(key.slice(key.indexOf("@") + 1));
   return (

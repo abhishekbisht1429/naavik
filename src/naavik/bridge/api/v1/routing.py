@@ -30,7 +30,7 @@ from datetime import datetime
 from collections.abc import Callable
 from typing import Annotated, Any, Generic, Literal, NamedTuple, TypeVar
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Header, Request, params
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BeforeValidator, ConfigDict, TypeAdapter
 
@@ -86,7 +86,10 @@ class Reading:
 def domain_route(router: APIRouter, path: str, response_model: Any, **options) -> Callable:
     """Register the decorated function as `GET path`: it returns a domain
     result, served as `response_model` (read from the result's attributes;
-    a `Reported` one also gets the warnings of the route's `Reading`)."""
+    a `Reported` one also gets the warnings of the route's `Reading`). A
+    function with parameters read from the request's body (`Body`, each with
+    a default) is served as `POST path` too, with them: as `GET` without them,
+    each then its default."""
     adapter = TypeAdapter(response_model)
 
     def register(function: Callable) -> Callable:
@@ -98,7 +101,25 @@ def domain_route(router: APIRouter, path: str, response_model: Any, **options) -
                 served = served.model_copy(update={"warnings": reading.warnings})
             return served
 
-        router.get(path, response_model=response_model, **options)(route)
+        signature = inspect.signature(function, eval_str=True)          # its types, wherever it was written
+        posted = {name: parameter.default for name, parameter in signature.parameters.items()
+                  if isinstance(parameter.default, params.Body)}
+        if not posted:
+            router.get(path, response_model=response_model, **options)(route)
+            return function
+        required = [name for name, body in posted.items() if body.is_required()]
+        if required:
+            raise TypeError(f"{path}: a parameter read from the body has a default, for the route served by GET "
+                            f"without it; {', '.join(required)} has none")
+        router.post(path, response_model=response_model, **options)(route)
+
+        @functools.wraps(function)
+        def got(*args, **kwargs):
+            return route(*args, **kwargs, **{name: body.get_default(call_default_factory=True) for name, body in posted.items()})
+
+        got.__signature__ = signature.replace(parameters=[parameter for name, parameter in signature.parameters.items()
+                                                          if name not in posted])
+        router.get(path, response_model=response_model, **options)(got)
         return function
 
     return register

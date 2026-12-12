@@ -88,6 +88,30 @@ class IterationRange:
 
 
 @dataclass(frozen=True)
+class AnalysedCheckpoint:
+    """A checkpoint as one analysis analysed it: the training run
+    `experiment` of the launch `launch`, at its training iteration
+    `iteration`, analysed with the analysis's own `settings` (each by name,
+    its own seed among them: as `AnalysedWith` gives them). An analysis
+    presentation given some presents only the analyses they name."""
+
+    launch: str
+    experiment: str
+    iteration: int
+    settings: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        for name in ("launch", "experiment"):
+            given = getattr(self, name)
+            if not isinstance(given, str) or not given:
+                raise PresentationError(f"an analysed checkpoint's {name} is named; got {given!r}")
+        if isinstance(self.iteration, bool) or not isinstance(self.iteration, int) or self.iteration < 0:
+            raise PresentationError(f"an analysed checkpoint's iteration is an integer of at least 0; got {self.iteration!r}")
+        if not isinstance(self.settings, Mapping) or not all(isinstance(name, str) for name in self.settings):
+            raise PresentationError(f"an analysed checkpoint's settings are values by name; got {self.settings!r}")
+
+
+@dataclass(frozen=True)
 class Budget:
     """How much a presentation may hold. `points`: the most points one line
     is drawn with; a bucket of several iterations draws up to four (its

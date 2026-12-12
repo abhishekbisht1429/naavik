@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import type { AnalysedRun, AnalysisSetting } from "../../api/analysis";
-import { analysesTree, listedTree, shownOf } from "./analysedTree";
+import { analysesTree, checkpointsOf, listedTree, picksOf, shownOf } from "./analysedTree";
 import type { Listed } from "./checkpointPicks";
 import { experimentTree, runsOfListing, type TreeNode } from "./experimentTree";
 import { runAnalyses } from "./resultsTable";
@@ -79,4 +79,20 @@ test("the run analyses shown are those with a checkpoint picked; a pick that can
   expect([...shownOf(new Set(["100@cpu/sweep/000 · depth=2", "300@cpu/sweep/001 · depth=1", "100@cpu/sweep/002"]), made)])
     .toEqual(["cpu/sweep/000 · depth=2", "cpu/sweep/001 · depth=1"]);
   expect(shownOf(new Set(), made).size).toBe(0);
+});
+
+test("the checkpoints picked are named as the analysis routes take them: run, iteration and the analysis's settings", () => {
+  const made = listedTree(runsOfListing(LISTED), runAnalyses(RUNS, SETTINGS), SETTINGS);
+  const picked = new Set(["100@cpu/sweep/000 · depth=2", "300@cpu/sweep/001 · depth=1", "100@cpu/sweep/002", "900@cpu/sweep/000 · depth=1"]);
+  expect(checkpointsOf(picked, made)).toEqual([                                                  // the unanalysed and unknown left out
+    { launch: "train-1", experiment: "cpu/sweep/000", iteration: 100, settings: { "probe.depth": 2 } },
+    { launch: "train-1", experiment: "cpu/sweep/001", iteration: 300, settings: { "probe.depth": 1 } },
+  ]);
+  expect(checkpointsOf(new Set(), made)).toEqual([]);
+});
+
+test("a chart's own picks: its pick keys, and every analysed checkpoint of a run it kept before checkpoints were picked", () => {
+  const made = listedTree(runsOfListing(LISTED), runAnalyses(RUNS, SETTINGS), SETTINGS);
+  expect([...picksOf(["200@cpu/sweep/000 · depth=1", "cpu/sweep/001 · depth=1", "100@cpu/sweep/002", "cpu/sweep/003"], made)].sort())
+    .toEqual(["200@cpu/sweep/000 · depth=1", "200@cpu/sweep/001 · depth=1", "300@cpu/sweep/001 · depth=1"]);
 });

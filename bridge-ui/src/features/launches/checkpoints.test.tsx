@@ -176,9 +176,9 @@ const NO_ANALYSES = { items: [], next_cursor: null, unreachable_hosts: [], warni
 const answerNone = (url: URL) => (url.pathname === "/api/v1/missions" ? json(NO_ANALYSES) : undefined);
 
 /** The launch's pages answered: `analyses` first, then its status, checkpoints, files, hosts and checks. */
-function answering(analyses: (url: URL) => Response | undefined, active = false) {
-  return (url: URL) => {
-    const answered = analyses(url);
+function answering(analyses: (url: URL, sent: Sent) => Response | undefined, active = false) {
+  return (url: URL, sent: Sent) => {
+    const answered = analyses(url, sent);
     if (answered) return answered;
     if (url.pathname === `/api/v1/missions/${SOURCE}`) return json(sourceStatus(active));
     if (url.pathname === `/api/v1/missions/${SOURCE}/checkpoints`) return json(SWEEP);
@@ -377,13 +377,15 @@ const acrossLine = (lr: number, points: [number, number][]) => ({
 });
 
 /** The launch analysed by `eval-1`, which ran `ANALYSIS`: its quantities and their presentations. */
-function answerResults(asked: URL[], measured: Response | null = null) {
-  return (url: URL) => {
+/** The analysis routes' answers; each request asked is in `asked` (its address) and `sent` (its method and body). */
+function answerResults(asked: URL[], measured: Response | null = null, sent: Sent[] = []) {
+  return (url: URL, how?: Sent) => {
     if (url.pathname === "/api/v1/missions") {
       return json(url.searchParams.get("active") === "true" ? NO_ANALYSES : { ...NO_ANALYSES, items: [{ mission: "eval-1", created: null }] });
     }
     if (!url.pathname.startsWith("/api/v1/presentation/analysis/")) return undefined;
     asked.push(url);
+    sent.push(how ?? { method: "GET", body: undefined });
     const route = url.pathname.slice("/api/v1/presentation/analysis/".length);
     if (route === "quantities") return measured ?? json(MEASURED);
     if (route === "values") {
@@ -457,7 +459,9 @@ test("an analysis's results: a quantity through training and its numbers, a row 
 });
 
 test("the launch's own tree, nothing picked at first; the runs with an analysed checkpoint picked are shown", async () => {
-  await resultsPage(answerResults([]), { pick: false });
+  const asked: URL[] = [];
+  const sent: Sent[] = [];
+  await resultsPage(answerResults(asked, null, sent), { pick: false });
   const count = () => screen.getByLabelText("How many picked").textContent;
   await waitFor(() => expect(count()).toBe("0 of 3 analysed checkpoints picked"));
   expect(screen.getByText(/^Pick checkpoints on the tree to see their results/).getAttribute("role")).toBe("status");
@@ -468,6 +472,10 @@ test("the launch's own tree, nothing picked at first; the runs with an analysed 
   const table = await numbers();
   expect(rowsOf(table)).toEqual([["lr=2", "0.64(2)"]]);
   expect(count()).toBe("1 of 3 analysed checkpoints picked");
+  // Only the analyses of the checkpoint picked are asked for: it is sent in the request's body.
+  const values = asked.map((url) => url.pathname).lastIndexOf("/api/v1/presentation/analysis/values");
+  expect(sent[values]).toEqual({ method: "POST", body: { checkpoints: [{ launch: SOURCE, experiment: "lr2/s1", iteration: 4, settings: {} }] } });
+  expect(sent[asked.findIndex((url) => url.pathname.endsWith("/analysis/quantities"))]!.method).toBe("GET");   // every analysis, for the tree
   fireEvent.click(screen.getByRole("button", { name: "Pick every analysed checkpoint" }));
   await waitFor(() => expect(rowsOf(table)).toEqual([["lr=1", "0.5", "0.71"], ["lr=2", "—", "0.64(2)"]]));
   fireEvent.click(screen.getByRole("treeitem", { name: /^lr 1, / }));                            // a branch: the buttons act on it
@@ -491,7 +499,7 @@ test("a quantity with an axis: each run's entries through training, every run at
   expect(asked.find((url) => url.pathname.endsWith("/values") && url.searchParams.get("entry") === "fc2")).toBeTruthy();
 });
 
-test("charts: one keeps its own runs while the ticks change, duplicated, moved, side by side and removed", async () => {
+test("charts: one keeps its own picks while the tree's change, duplicated, moved, side by side and removed", async () => {
   await resultsPage(answerResults([]));
   const table = await numbers();
   const charts = () => within(screen.getByRole("region", { name: "Charts" })).getAllByRole("region").map((chart) => chart.getAttribute("aria-label"));
@@ -500,11 +508,11 @@ test("charts: one keeps its own runs while the ticks change, duplicated, moved, 
     fireEvent.click(await screen.findByRole("menuitem", { name: item, hidden: true }));
   };
   const accChart = () => screen.getAllByRole("region", { name: "acc · through training" });
-  await menu(accChart()[0]!, "Keep these runs");
+  await menu(accChart()[0]!, "Keep these picks");
   fireEvent.click(screen.getByRole("treeitem", { name: /^lr 1, / }));                            // the tree: lr 1's picks cleared
   fireEvent.click(screen.getByRole("button", { name: "Clear the picks of lr 1" }));
   expect(rowsOf(table)).toEqual([["lr=1", "0.5", "0.71"], ["lr=2", "—", "0.64(2)"]]);          // kept: both still
-  expect(within(accChart()[0]!).getByText("keeps its own runs (2 runs), whatever is picked")).toBeTruthy();
+  expect(within(accChart()[0]!).getByText("keeps its own picks (3 checkpoints of 2 runs), whatever is picked on the tree")).toBeTruthy();
   await menu(accChart()[0]!, "Duplicate");
   expect(charts()).toEqual(["acc · through training", "acc · through training"]);
   fireEvent.click(within(accChart()[1]!).getByRole("button", { name: "Follow the picks" }));

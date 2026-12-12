@@ -10,7 +10,7 @@ import { Badge, Box, Button, Drawer, Group, Select, SegmentedControl, SimpleGrid
 import { IconArrowsLeftRight } from "@tabler/icons-react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 
-import { type AnalysisQuantity, type AnalysisSetting, type AnalysisValues, useAnalysis } from "../../api/analysis";
+import { type AnalysedCheckpoint, type AnalysisQuantity, type AnalysisSetting, type AnalysisValues, useAnalysis } from "../../api/analysis";
 import type { ApiError } from "../../api/client";
 import type { Across, ValueOverTraining } from "../../api/presentation";
 import { AcrossFigure, CellsFigure, OverTrainingFigure, ScatterFigure } from "../../ui/figures";
@@ -36,11 +36,13 @@ export interface Asking {
   /** One entry of a quantity with an axis, drawn as a single value (null: the quantity as it is). */
   entry: string | null;
   field: string;
-  /** Every training run analysed with each combination of the analysis's own settings, those shown (picked on
-   * the tree), and whether a line's settings are of one shown. */
+  /** Every training run analysed with each combination of the analysis's own settings, those shown (with a
+   * checkpoint picked), and whether a line's settings are of one shown. */
   analyses: RunAnalysis[];
   shown: Shown;
   isShown: (values: Record<string, unknown>) => boolean;
+  /** The checkpoints picked: only their analyses are asked for. */
+  checkpoints: AnalysedCheckpoint[];
   settings: AnalysisSetting[];
   /** The settings rows and lines are ordered by. */
   order: string[];
@@ -85,9 +87,9 @@ export function ThroughTraining({ asking, view, enabled }: { asking: Asking; vie
   const asked = { ...base, quantity: quantity.name, field };
   // A single value is asked through training as such; one entry (and any numbers) as its values.
   const byValues = entry !== null || view === "numbers";
-  const through = useAnalysis("/api/v1/presentation/analysis/across-checkpoints", { params: { query: asked } }, { running, enabled: enabled && !byValues });
+  const through = useAnalysis("/api/v1/presentation/analysis/across-checkpoints", { params: { query: asked } }, { running, checkpoints: asking.checkpoints, enabled: enabled && !byValues });
   const values = useAnalysis("/api/v1/presentation/analysis/values", { params: { query: { ...asked, entry: entry ?? undefined } } },
-    { running, enabled: enabled && byValues });
+    { running, checkpoints: asking.checkpoints, enabled: enabled && byValues });
   const lines = useArranged(through.data, asking);
   const label = `${quantity.name}${entry !== null ? ` of ${entry}` : ""} through training`;
   if (view === "numbers") {
@@ -341,7 +343,7 @@ export function HowFarItMoved({ asking, enabled }: { asking: Asking; enabled: bo
   const { base, quantity, field, running } = asking;
   const [against, setAgainst] = useState<"previous" | "final">("previous");
   const moved = useAnalysis("/api/v1/presentation/analysis/change", { params: { query: { ...base, quantity: quantity.name, field, against } } },
-    { running, enabled });
+    { running, checkpoints: asking.checkpoints, enabled });
   const lines = useArranged(moved.data, asking);
   return (
     <Stack gap="xs">
@@ -364,7 +366,7 @@ export interface LaidOut {
 }
 
 /** One value (or one entry) at one place along training over two settings: a cell per pair of their values,
- * every run analysed (whatever is picked); the other settings each held at a value or averaged over. */
+ * the runs picked; the other settings each held at a value or averaged over. */
 export function OverSettings({ asking, enabled, laidOut, onLaidOut }: {
   asking: Asking; enabled: boolean; laidOut: LaidOut; onLaidOut: (next: LaidOut) => void;
 }) {
@@ -375,7 +377,7 @@ export function OverSettings({ asking, enabled, laidOut, onLaidOut }: {
   const grid = useAnalysis("/api/v1/presentation/analysis/over-settings", { params: { query: {
     ...base, quantity: quantity.name, field, entry: entry ?? undefined, rows, columns, at: at ?? undefined,
     fixed: Object.keys(fixed).length ? JSON.stringify(fixed) : undefined,
-  } } }, { running, enabled });
+  } } }, { running, checkpoints: asking.checkpoints, enabled });
   const labelOf = (name: string) => layable.find((each) => each.name === name)?.label ?? name;
   const choose = (which: "rows" | "columns", name: string) => {
     const other = which === "rows" ? columns : rows;
@@ -408,7 +410,7 @@ export function OverSettings({ asking, enabled, laidOut, onLaidOut }: {
           );
         })}
       </Group>
-      <Text size="xs" c="dimmed">every run analysed, whatever is picked; each cell the mean of the analyses there, each counting once</Text>
+      <Text size="xs" c="dimmed">each cell the mean of the analyses picked there, each counting once</Text>
       <Answered query={grid} what="its values over the two settings">
         {(shown) => (
           <CellsFigure cells={shown.cells} notes={shown.notes}
@@ -438,7 +440,7 @@ export function singleValues(quantities: AnalysisQuantity[]): string[] {
 }
 
 /** One value against another (and a third): a point per run analysed and place along training, a run's points
- * joined in order; every run analysed, whatever is picked. */
+ * joined in order. */
 export function Against({ asking, enabled, axes, onAxes }: {
   asking: Asking; enabled: boolean; axes: AgainstAxes; onAxes: (next: AgainstAxes) => void;
 }) {
@@ -447,7 +449,7 @@ export function Against({ asking, enabled, axes, onAxes }: {
   const layable = useMemo(() => layableSettings(asking.settings), [asking.settings]);
   const points = useAnalysis("/api/v1/presentation/analysis/against", { params: { query: {
     ...base, x: axes.x, y: axes.y, z: axes.z ?? undefined, colour_by: axes.colourBy ?? undefined,
-  } } }, { running, enabled });
+  } } }, { running, checkpoints: asking.checkpoints, enabled });
   const others = (but: (string | null)[]) => values.filter((each) => !but.includes(each));
   return (
     <Stack gap="xs">
@@ -463,7 +465,7 @@ export function Against({ asking, enabled, axes, onAxes }: {
             ...layable.map((each) => ({ value: each.name, label: each.label }))]}
           value={axes.colourBy ?? ""} onChange={(value) => onAxes({ ...axes, colourBy: value ? value : null })} />
       </Group>
-      <Text size="xs" c="dimmed">every run analysed, whatever is picked; a point per run and place along training, a run's points joined in order</Text>
+      <Text size="xs" c="dimmed">a point per run and place along training picked, a run's points joined in order</Text>
       <Answered query={points} what="the values against each other">
         {(shown) => <ScatterFigure scatter={shown.scatter} notes={shown.notes}
           label={`${shown.y} against ${shown.x}${shown.z ? ` and ${shown.z}` : ""}`} />}
@@ -475,7 +477,7 @@ export function Against({ asking, enabled, axes, onAxes }: {
 /** A quantity with an axis as each run shown has it (its entries against training), asked only while `enabled`. */
 function useOverTraining(asking: Asking, enabled: boolean) {
   const { base, quantity, field, running, settings, isShown, order } = asking;
-  const grids = useAnalysis("/api/v1/presentation/analysis/over-training", { params: { query: { ...base, quantity: quantity.name, field } } }, { running, enabled });
+  const grids = useAnalysis("/api/v1/presentation/analysis/over-training", { params: { query: { ...base, quantity: quantity.name, field } } }, { running, checkpoints: asking.checkpoints, enabled });
   const arranged = useMemo((): ValueOverTraining | undefined => grids.data && {
     ...grids.data, lines: arrangedRuns(grids.data.lines, settings, isShown, order),
   }, [grids.data, settings, isShown, order]);

@@ -6,8 +6,10 @@ once; weights, families and a tensor's sample axis read as the session declares 
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
+import re
 import statistics
 
 import numpy as np
@@ -388,3 +390,79 @@ def test_a_tensor_that_is_not_what_its_session_declares_is_refused_naming_it(tmp
         presentation.analysis_values(selection, "attention")
     undeclared = presentation.analysis_values(selection, "flat")                         # no names: its axes by number
     assert (undeclared.axis, [each.entry for each in undeclared.cells]) == ("axis 0", ["0", "1", "2"])
+
+
+def _picked_sweep(root, kept=lambda depth, lr, seed, checkpoint: True):
+    """Every run of a sweep analysed at checkpoints 10, 20 and 30 with depth 1 and 2 (those `kept` of them):
+    `acc`, `plain` and a norm per layer; each analysis written under the same place wherever it is."""
+    index = 0
+    for depth in (1, 2):
+        for lr, seed in SWEEP:
+            for checkpoint in (10, 20, 30):
+                level = depth + lr + seed / 10 + checkpoint / 100
+                if kept(depth, lr, seed, checkpoint):
+                    analysis(root, index, lr=lr, seed=seed, checkpoint=checkpoint, depth=depth,
+                             declared={"norm": {"family": "layer"}},
+                             values=[{"acc": level, "plain": 2 * level, "norm/fc1": level, "norm/fc2": 3 * level}])
+                index += 1
+
+
+PRESENTED = {
+    "values": lambda selection, **asked: presentation.analysis_values(selection, "acc", **asked),
+    "across checkpoints": lambda selection, **asked: presentation.across_checkpoints(selection, "acc", **asked),
+    "over training": lambda selection, **asked: presentation.value_over_training(selection, "norm", **asked),
+    "change": lambda selection, **asked: presentation.change_between_checkpoints(selection, "norm", **asked),
+    "over settings": lambda selection, **asked: presentation.value_over_settings(
+        selection, "acc", rows=LR_SETTING, columns="probe.depth", at=20, **asked),
+    "against": lambda selection, **asked: presentation.analysis_against(selection, "acc", "norm/fc2", "plain", **asked),
+}
+
+
+@pytest.mark.parametrize("presented", PRESENTED.values(), ids=PRESENTED.keys())
+def test_named_checkpoints_are_presented_as_a_selection_of_their_analyses_alone(tmp_path, presented):
+    every, alone = tmp_path / "every", tmp_path / "alone"
+    # Depth 1 at checkpoints 20 and 30 of each run; depth 2 of lr=0.5 at 10 and 20.
+    kept = lambda depth, lr, seed, checkpoint: checkpoint in ((20, 30) if depth == 1 else (10, 20) if lr == 0.5 else ())
+    _picked_sweep(every)
+    _picked_sweep(alone, kept)
+    selection = Selection(directories=(str(every),))
+    # Named as a client is shown them (and gives them back, through JSON).
+    runs = json.loads(json.dumps([dataclasses.asdict(run) for run in presentation.analysis_quantities(selection).runs]))
+    named = [presentation.AnalysedCheckpoint(run["launch"], run["experiment"], checkpoint, made["settings"])
+             for run in runs for made in run["analysed_with"] for checkpoint in made["checkpoints"]
+             if kept(made["settings"]["probe.depth"], run["settings"][LR_SETTING], run["settings"]["session_config.rng_seed"], checkpoint)]
+    assert len(named) == 4 * 2 + 2 * 2
+    assert presented(selection, checkpoints=named) == presented(Selection(directories=(str(alone),)))
+    assert presented(selection, checkpoints=named) != presented(selection)          # narrowed, not all
+    assert presented(selection, checkpoints=None) == presented(selection)          # None: every one
+
+
+def test_checkpoints_named_that_no_analysis_selected_analysed_are_refused(analysed):
+    selection = Selection(directories=(str(analysed),))
+    (run, *_) = presentation.analysis_quantities(selection).runs
+    (made,) = run.analysed_with
+    with pytest.raises(PresentationError, match="no analysed checkpoint was named"):
+        presentation.analysis_values(selection, "acc", checkpoints=())
+    for unknown in (presentation.AnalysedCheckpoint(run.launch, run.experiment, 15, made.settings),
+                    presentation.AnalysedCheckpoint(run.launch, run.experiment, 10, {**made.settings, "probe.depth": 9}),
+                    presentation.AnalysedCheckpoint(run.launch, "cpu/sweep/999", 10, made.settings),
+                    presentation.AnalysedCheckpoint("train-other", run.experiment, 10, made.settings)):
+        with pytest.raises(PresentationError, match="none of the 1 analysed checkpoints named is among the analyses selected"):
+            presentation.across_checkpoints(selection, "acc", checkpoints=[unknown])
+    shown = presentation.analysis_values(selection, "acc", checkpoints=[presentation.AnalysedCheckpoint(
+        run.launch, run.experiment, 10, dict(reversed(list(made.settings.items()))))])        # in any order
+    assert {(cell.experiment, cell.checkpoint) for cell in shown.cells} == {(run.experiment, 10)}
+
+
+@pytest.mark.parametrize("given, said", [
+    ({"launch": ""}, "an analysed checkpoint's launch is named; got ''"),
+    ({"experiment": None}, "an analysed checkpoint's experiment is named; got None"),
+    ({"iteration": -1}, "an analysed checkpoint's iteration is an integer of at least 0; got -1"),
+    ({"iteration": True}, "an analysed checkpoint's iteration is an integer of at least 0; got True"),
+    ({"iteration": 1.5}, "an analysed checkpoint's iteration is an integer of at least 0; got 1.5"),
+    ({"settings": [("a", 1)]}, "an analysed checkpoint's settings are values by name"),
+    ({"settings": {1: 2}}, "an analysed checkpoint's settings are values by name"),
+])
+def test_an_analysed_checkpoint_that_names_nothing_is_refused(given, said):
+    with pytest.raises(PresentationError, match=re.escape(said)):
+        presentation.AnalysedCheckpoint(**{"launch": "train-1", "experiment": "cpu/000", "iteration": 10, **given})

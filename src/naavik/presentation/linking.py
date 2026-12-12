@@ -20,11 +20,12 @@ session is found (`selecting`) and computes nothing of what one recorded.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import json
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from naavik.presentation.presentations import PresentationError, RecordedSession
+from naavik.presentation.presentations import AnalysedCheckpoint, PresentationError, RecordedSession
 
 #: How the repeats of a placement are taken: the newest alone, or all of them as one analysis's samples.
 REPEATS = ("newest", "pooled")
@@ -105,6 +106,19 @@ class Placed:
     def shown(self) -> Analysed:
         """The session a presentation names for this placement: the newest."""
         return self.sessions[-1]
+
+
+def of_checkpoints(analysed: Sequence[Analysed], checkpoints: Iterable[AnalysedCheckpoint]) -> list[Analysed]:
+    """The analyses `checkpoints` name: of one's training run and checkpoint, with its analysis's own settings."""
+    named = {_checkpoint_key(each.launch, each.experiment, each.iteration, each.settings.items()) for each in checkpoints}
+    return [each for each in analysed if _checkpoint_key(*each.trained, each.checkpoint, each.analysis[1]) in named]
+
+
+def _checkpoint_key(launch: str, experiment: str, iteration: int, settings: Iterable[tuple[str, Any]]) -> tuple:
+    """A checkpoint as analysed with some settings, as something two of which are equal or not: each setting as
+    JSON writes it (how a client gives back the settings it was shown: a list and a tuple alike)."""
+    return (launch, experiment, iteration,
+            frozenset((name, json.dumps(value, sort_keys=True, default=repr)) for name, value in settings))
 
 
 def placed(analysed: Sequence[Analysed], repeats: str = "newest") -> list[Placed]:

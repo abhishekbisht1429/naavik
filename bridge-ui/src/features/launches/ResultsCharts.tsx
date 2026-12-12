@@ -18,6 +18,7 @@ import { plural } from "../missions/describe";
 import {
   Against, type AgainstAxes, type Asking, AtOnePoint, EachRun, HowFarItMoved, type LaidOut, OverSettings, singleValues, ThroughTraining, type ThroughView,
 } from "./ResultsSections";
+import { type AnalysedTree, checkpointsOf, picksOf, shownOf } from "./analysedTree";
 import { layableSettings, shownBy } from "./resultsTable";
 
 /** What a chart shows of its quantity. */
@@ -34,7 +35,7 @@ export interface ChartSpec {
   view: ThroughView | null;
   /** The value of each analysis (null: the quantity's first). */
   field: string | null;
-  /** The run analyses it keeps as its own (null: those picked on the tree). */
+  /** The checkpoints it keeps as its own, by pick key (null: those picked on the tree). */
   kept: string[] | null;
   /** Across the whole row. */
   wide: boolean;
@@ -44,8 +45,12 @@ export interface ChartSpec {
   against?: AgainstAxes | null;
 }
 
-/** What every chart is asked with: the page's choices, without a quantity of its own. */
-export type ChartsAsking = Omit<Asking, "quantity" | "entry" | "field" | "isShown">;
+/** What every chart is asked with: the page's choices, without a quantity of its own; the tree of runs and
+ * the checkpoints picked on it (a chart's own picks, when it keeps some, are of that tree too). */
+export type ChartsAsking = Omit<Asking, "quantity" | "entry" | "field" | "shown" | "isShown" | "checkpoints"> & {
+  tree: AnalysedTree;
+  picked: ReadonlySet<string>;
+};
 
 let made = 0;
 const newId = () => `chart-${Date.now().toString(36)}-${(made += 1)}`;
@@ -131,7 +136,9 @@ function Chart({ spec, asking, side, first, last, onChange, onRemove, onMove, on
   const box = useRef<HTMLDivElement>(null);
   const seen = useSeen(box);
   const quantity = asking.quantities.find((each) => each.name === spec.quantity);
-  const shown = useMemo(() => (spec.kept ? new Set(spec.kept) : asking.shown), [spec.kept, asking.shown]);
+  const picks = useMemo(() => (spec.kept ? picksOf(spec.kept, asking.tree) : asking.picked), [spec.kept, asking.tree, asking.picked]);
+  const shown = useMemo(() => shownOf(picks, asking.tree), [picks, asking.tree]);
+  const checkpoints = useMemo(() => checkpointsOf(picks, asking.tree), [picks, asking.tree]);
   const isShown = useMemo(() => shownBy(asking.analyses, shown), [asking.analyses, shown]);
   const title = chartTitle(spec, quantity);
   const field = quantity && spec.field !== null && quantity.fields.includes(spec.field) ? spec.field : quantity?.fields[0];
@@ -139,11 +146,10 @@ function Chart({ spec, asking, side, first, last, onChange, onRemove, onMove, on
   const view: ThroughView = spec.view ?? (opensAsGrid(count) ? "grid" : "lines");
   const fieldLabel = (name: string) => (name === "mean" ? (quantity?.role === "progress" ? "the last" : "mean over the data")
     : name === "min" ? "lowest" : name === "max" ? "highest" : name);
-  const chartAsking: Asking | null = quantity && field ? { ...asking, quantity, entry: spec.entry, field, shown, isShown } : null;
+  const chartAsking: Asking | null = quantity && field && checkpoints.length > 0
+    ? { ...asking, quantity, entry: spec.entry, field, shown, isShown, checkpoints } : null;
   const layable = useMemo(() => layableSettings(asking.settings), [asking.settings]);
   const laidOut: LaidOut | null = spec.laidOut ?? (layable.length >= 2 ? { rows: layable[0]!.name, columns: layable[1]!.name, fixed: {} } : null);
-  // A chart over two settings, or of values against each other, shows every run analysed: it keeps no runs of its own.
-  const followsPicks = spec.kind !== "over-settings" && spec.kind !== "against";
   return (
     <Box ref={box} role="region" aria-label={title} p="sm"
       style={{ border: "1px solid var(--mantine-color-default-border)", borderRadius: 8, gridColumn: spec.wide ? "1 / -1" : undefined, minWidth: 0 }}>
@@ -156,9 +162,9 @@ function Chart({ spec, asking, side, first, last, onChange, onRemove, onMove, on
                 <ActionIcon variant="subtle" size="sm" aria-label={`More for ${title}`}><IconDots size={16} /></ActionIcon>
               </Menu.Target>
               <Menu.Dropdown>
-                {followsPicks && (spec.kept
+                {spec.kept
                   ? <Menu.Item onClick={() => onChange({ kept: null })}>Follow the picks</Menu.Item>
-                  : <Menu.Item onClick={() => onChange({ kept: asking.analyses.filter((each) => asking.shown.has(each.key)).map((each) => each.key) })}>Keep these runs</Menu.Item>)}
+                  : <Menu.Item onClick={() => onChange({ kept: [...asking.picked].filter((key) => asking.tree.pickable.has(key)) })}>Keep these picks</Menu.Item>}
                 <Menu.Item disabled={first} onClick={() => onMove(-1)}>Move up</Menu.Item>
                 <Menu.Item disabled={last} onClick={() => onMove(1)}>Move down</Menu.Item>
                 {side > 1 && <Menu.Item onClick={() => onChange({ wide: !spec.wide })}>{spec.wide ? "Half width" : "Full width"}</Menu.Item>}
@@ -180,14 +186,15 @@ function Chart({ spec, asking, side, first, last, onChange, onRemove, onMove, on
             )}
           </Group>
         )}
-        {followsPicks && spec.kept && (
+        {spec.kept && (
           <Group gap={6}>
-            <Text size="xs" c="dimmed">keeps its own runs ({plural(count, "run")}), whatever is picked</Text>
+            <Text size="xs" c="dimmed">keeps its own picks ({plural(checkpoints.length, "checkpoint")} of {plural(count, "run")}), whatever is picked on the tree</Text>
             <Button size="compact-xs" variant="subtle" onClick={() => onChange({ kept: null })}>Follow the picks</Button>
           </Group>
         )}
         {quantity?.weight && <Text size="xs" c="dimmed">each value of {quantity.name} is weighed by {quantity.weight}</Text>}
-        {!chartAsking ? <Text size="sm" c="dimmed">The analyses shown did not measure {spec.quantity}.</Text>
+        {!quantity || !field ? <Text size="sm" c="dimmed">The analyses shown did not measure {spec.quantity}.</Text>
+          : !chartAsking ? <Text size="sm" c="dimmed">None of the checkpoints this chart keeps is analysed any more: follow the picks.</Text>
           : spec.kind === "through" ? <ThroughTraining asking={chartAsking} view={view} enabled={seen} />
             : spec.kind === "each-run" ? <EachRun asking={chartAsking} enabled={seen} />
               : spec.kind === "at-point" ? <AtOnePoint asking={chartAsking} enabled={seen} />

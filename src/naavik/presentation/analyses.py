@@ -51,7 +51,7 @@ from naavik.presentation import decoding, linking, selecting
 from naavik.presentation import field as fields
 from naavik.presentation.computing import operators
 from naavik.presentation.expressions import SOURCE_ITERATION
-from naavik.presentation.presentations import (Across, AcrossLine, AnalysedRun, AnalysedWith, AnalysisCell,
+from naavik.presentation.presentations import (Across, AcrossLine, AnalysedCheckpoint, AnalysedRun, AnalysedWith, AnalysisCell,
                                                AnalysisQuantities, AnalysisQuantity, AnalysisSetting, AnalysisValues,
                                                OverTrainingLine, PresentationError, RecordedSession, Selection,
                                                ValueCells, ValueOverSettings, ValueOverTraining, ValueScatter,
@@ -127,7 +127,7 @@ class _Analysed:
 
 def analysis_values(selection: Selection, quantity: str, *, field: str | None = None,
                     repeats: str = "newest", analysis: str | None = None, entry: str | None = None,
-                    along: str = "iteration") -> AnalysisValues:
+                    along: str = "iteration", checkpoints: Sequence[AnalysedCheckpoint] | None = None) -> AnalysisValues:
     """`quantity` of the selected analyses: a cell per analysis, checkpoint
     and entry, each with the value asked for (`field`: `mean`, `min` or
     `max`, and `last` for a quantity whose iterations are progress; None:
@@ -138,8 +138,9 @@ def analysis_values(selection: Selection, quantity: str, *, field: str | None = 
     that ran that analysis session file; `entry`: only that entry of a
     quantity with an axis (a family's key, a tensor's label); `along`: each
     cell's place along training (`at`), its iteration or its share of
-    training (see `ALONG`)."""
-    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along)
+    training (see `ALONG`); `checkpoints`: only the analyses they name (see
+    `AnalysedCheckpoint`; None: every one)."""
+    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along, checkpoints)
     if entry is not None:
         analysed = analysed.only(entry, quantity)
     summaries = analysed.reduced.summaries
@@ -171,15 +172,17 @@ def analysis_values(selection: Selection, quantity: str, *, field: str | None = 
 
 
 def across_checkpoints(selection: Selection, quantity: str, *, field: str | None = None,
-                       repeats: str = "newest", analysis: str | None = None, along: str = "iteration") -> Across:
+                       repeats: str = "newest", analysis: str | None = None, along: str = "iteration",
+                       checkpoints: Sequence[AnalysedCheckpoint] | None = None) -> Across:
     """`quantity` of the selected analyses against the training iteration of
     the checkpoint each analysed: an analysis's value (`field`, as
     `analysis_values`) is one value of its line at its checkpoint. A line is
     the analyses that differ only in a seed -- the analysis's own, or the
     training's -- each counting once: its spread is across those analyses,
     not over any one's samples. A quantity with an axis has a line per entry.
-    `along`: the x is the iteration, or the share of training (`ALONG`)."""
-    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along)
+    `along`: the x is the iteration, or the share of training (`ALONG`);
+    `checkpoints` as `analysis_values`."""
+    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along, checkpoints)
     lines = _Lines(quantity)
     line, at, values, undefined = [], [], [], []
     for placement, (each, entry), value in zip(analysed.reduced.coordinates["placement"], analysed.entries(),
@@ -199,14 +202,15 @@ def across_checkpoints(selection: Selection, quantity: str, *, field: str | None
 
 def value_over_training(selection: Selection, quantity: str, *, field: str | None = None,
                         repeats: str = "newest", analysis: str | None = None,
-                        along: str = "iteration") -> ValueOverTraining:
+                        along: str = "iteration", checkpoints: Sequence[AnalysedCheckpoint] | None = None) -> ValueOverTraining:
     """A quantity with an axis (a family, a tensor with an axis beside its
     samples) of the selected analyses, as a grid per line: its entries down,
     the checkpoints across, each cell the mean over the line's analyses
     (those that differ only in a seed, each counting once) of each one's
     value of that entry (`field`, as `analysis_values`). `along`: the
-    columns are iterations, or shares of training (`ALONG`)."""
-    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along)
+    columns are iterations, or shares of training (`ALONG`); `checkpoints`
+    as `analysis_values`."""
+    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along, checkpoints)
     if analysed.axis is None:
         raise PresentationError(f"{quantity} is one value per analysis: it has no axis to lay against the checkpoints "
                                 "(it is drawn across checkpoints)")
@@ -250,17 +254,19 @@ def value_over_training(selection: Selection, quantity: str, *, field: str | Non
 
 def change_between_checkpoints(selection: Selection, quantity: str, *, against: str = "previous",
                                field: str | None = None, repeats: str = "newest",
-                               analysis: str | None = None, along: str = "iteration") -> Across:
+                               analysis: str | None = None, along: str = "iteration",
+                               checkpoints: Sequence[AnalysedCheckpoint] | None = None) -> Across:
     """How far `quantity` moved as the model trained: for each analysis of
     one training session, the distance between its values (`field`, every
     entry of the quantity together) at a checkpoint and at the checkpoint
     before it (`against="previous"`), or at its last one (`"final"`). Those
     distances are placed as `across_checkpoints` places values: a line per
     seed group, each analysed training session counting once; `along` as
-    there (the checkpoints compared are those placed)."""
+    there (the checkpoints compared are those placed); `checkpoints` as
+    `analysis_values` (the checkpoints compared are among them)."""
     if against not in AGAINST:
         raise PresentationError(f"a change is measured against one of {', '.join(AGAINST)}; got {against!r}")
-    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along)
+    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along, checkpoints)
     placements = list(dict.fromkeys(int(placement) for placement in analysed.reduced.coordinates["placement"]))
     row = {placement: index for index, placement in enumerate(placements)}
     # Each placement's values as one row over every entry; nothing there: NaN, not compared.
@@ -301,7 +307,7 @@ def change_between_checkpoints(selection: Selection, quantity: str, *, against: 
 def value_over_settings(selection: Selection, quantity: str, *, rows: str, columns: str, at: float | None = None,
                         fixed: Mapping[str, Any] | None = None, along: str = "iteration", field: str | None = None,
                         repeats: str = "newest", analysis: str | None = None,
-                        entry: str | None = None) -> ValueOverSettings:
+                        entry: str | None = None, checkpoints: Sequence[AnalysedCheckpoint] | None = None) -> ValueOverSettings:
     """`quantity` of the selected analyses at one place along training (`at`,
     as `along` places them; None: the last any is at), over two of the
     settings they differ in (`rows`, `columns`: names as their lines name
@@ -309,8 +315,8 @@ def value_over_settings(selection: Selection, quantity: str, *, rows: str, colum
     (`field`, as `analysis_values`) of the analyses there, each counting
     once. A setting in `fixed` is held at its value; any other one, and
     every seed, is averaged over (said). A quantity with an axis is laid out
-    one `entry` at a time."""
-    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along)
+    one `entry` at a time; `checkpoints` as `analysis_values`."""
+    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along, checkpoints)
     if entry is not None or analysed.axis is not None:
         if entry is None:
             raise PresentationError(f"{quantity} has a value per {analysed.axis}: name the one entry of it to lay "
@@ -376,7 +382,7 @@ def value_over_settings(selection: Selection, quantity: str, *, rows: str, colum
 
 def analysis_against(selection: Selection, x: str, y: str, z: str | None = None, *, colour_by: str | None = None,
                      field: str | None = None, repeats: str = "newest", analysis: str | None = None,
-                     along: str = "iteration") -> ValuesAgainst:
+                     along: str = "iteration", checkpoints: Sequence[AnalysedCheckpoint] | None = None) -> ValuesAgainst:
     """One value of the selected analyses against another (`x`, `y`, and a
     third `z`): each a single value, or one entry of a quantity with an
     axis (`norm/fc1`). An analysis is paired with itself: a point per
@@ -385,11 +391,12 @@ def analysis_against(selection: Selection, x: str, y: str, z: str | None = None,
     where every one of them has a value (`field`, as `analysis_values`);
     what has only some is left out and said. A run's points are one path,
     in order along training. `colour_by`: a setting (a colour per value,
-    or a scale for a number of many values), or `PLACE_ALONG_TRAINING`."""
+    or a scale for a number of many values), or `PLACE_ALONG_TRAINING`;
+    `checkpoints` as `analysis_values`."""
     named = [name for name in (x, y, z) if name is not None]
     if len(set(named)) != len(named):
         raise PresentationError(f"each axis shows another value; got {', '.join(named)}")
-    read = [_single(selection, name, field, repeats, analysis, along) for name in named]
+    read = [_single(selection, name, field, repeats, analysis, along, checkpoints) for name in named]
     notes = list(dict.fromkeys(note for _, _, said in read for note in said))
     every = set.intersection(*(set(values) for values, _, _ in read))
     alone = len(set.union(*(set(values) for values, _, _ in read)) - every)
@@ -432,7 +439,7 @@ def analysis_against(selection: Selection, x: str, y: str, z: str | None = None,
 
 
 def _single(selection: Selection, name: str, field: str | None, repeats: str, analysis: str | None,
-            along: str) -> tuple[dict[tuple, tuple[float, linking.Analysed, float]], str, list[str]]:
+            along: str, checkpoints: Sequence[AnalysedCheckpoint] | None) -> tuple[dict[tuple, tuple[float, linking.Analysed, float]], str, list[str]]:
     """({each placement with a value: (its value of `name`, the analysis shown, its place along training)}, the
     field given, the notes): `name` a single value, or `quantity/entry` of a quantity with an axis (read as that
     quantity, with its declared role and weight); a single value whose own name has a slash is read as itself."""
@@ -440,7 +447,7 @@ def _single(selection: Selection, name: str, field: str | None, repeats: str, an
     analysed = None
     if slash:
         try:
-            analysed, used, notes = _analysed(selection, quantity, field, repeats, analysis, along)
+            analysed, used, notes = _analysed(selection, quantity, field, repeats, analysis, along, checkpoints)
         except PresentationError:
             analysed = None                                   # not a quantity of its own: `name` is the value's name
         if analysed is not None and analysed.axis is None:
@@ -448,7 +455,7 @@ def _single(selection: Selection, name: str, field: str | None, repeats: str, an
         if analysed is not None:
             analysed = analysed.only(entry, quantity)
     if analysed is None:
-        analysed, used, notes = _analysed(selection, name, field, repeats, analysis, along)
+        analysed, used, notes = _analysed(selection, name, field, repeats, analysis, along, checkpoints)
         if analysed.axis is not None:
             raise PresentationError(f"{name} has a value per {analysed.axis}: name one entry of it ({name}/<entry>)")
     values = {}
@@ -586,14 +593,14 @@ def _ordered(values) -> list:
 # -- from the selection to every placement's quantity, reduced over its samples, as one field --------
 
 
-def _analysed(selection: Selection, quantity: str, field: str | None, repeats: str,
-              analysis: str | None, along: str) -> tuple[_Analysed, str, list[str]]:
+def _analysed(selection: Selection, quantity: str, field: str | None, repeats: str, analysis: str | None, along: str,
+              checkpoints: Sequence[AnalysedCheckpoint] | None) -> tuple[_Analysed, str, list[str]]:
     """(every placement's `quantity` reduced, at its place `along` training, the field given, the notes so far)."""
     if not isinstance(quantity, str) or not quantity:
         raise PresentationError("name the quantity of the analyses to give")
     if along not in ALONG:
         raise PresentationError(f"analyses are placed along training by one of {', '.join(ALONG)}; got {along!r}")
-    analysed = _of_analysis(selecting.settings_of(selection)[2], analysis)
+    analysed = _of_checkpoints(_of_analysis(selecting.settings_of(selection)[2], analysis), checkpoints)
     found = linking.placed(analysed, repeats)
     found, at, placing = _placed_along(found, along, _lengths(analysed))
     reduced, notes = _reduced(found, quantity, at)
@@ -620,6 +627,21 @@ def _of_analysis(analysed: list[linking.Analysed], analysis: str | None) -> list
     if not kept:
         ran = sorted({each.analysis[0] for each in analysed})
         raise PresentationError(f"no selected analysis ran {analysis!r}; they ran: {', '.join(ran)}")
+    return kept
+
+
+def _of_checkpoints(analysed: list[linking.Analysed],
+                    checkpoints: Sequence[AnalysedCheckpoint] | None) -> list[linking.Analysed]:
+    """The analyses `checkpoints` name (None: every one)."""
+    if checkpoints is None:
+        return analysed
+    if not checkpoints:
+        raise PresentationError("no analysed checkpoint was named: name at least one, or none at all for every one")
+    kept = linking.of_checkpoints(analysed, checkpoints)
+    if not kept:
+        raise PresentationError(f"none of the {len(checkpoints)} analysed checkpoints named is among the analyses "
+                                "selected (a checkpoint is named by its training run, its iteration and the "
+                                "analysis's own settings)")
     return kept
 
 
