@@ -477,21 +477,51 @@ fetch). Each experiment records the session file it ran; for one launched
 before (2026-12-10) its launch's mission file says it, and when that
 cannot be read either, its launch is an analysis of its own ("session file
 not recorded"). Together, a checkpoint analysed by several shows the newest
-one's result, and each analysis is named and linked to its own page. The
-grid shows a value per checkpoint: pick the **Metric** and the value shown
-(last, best), and whether the highest or the lowest is best (marked ★);
-when the analyses shown ran with several values of a setting of their own,
-one value of each is shown at a time, picked above the results. Each result links to its analysis
-experiment. Below, each metric against the iteration of the checkpoint
-analysed (the Comparisons page's
-[Across checkpoints](12-comparing-sessions.md)), and **Open these sessions
-in Comparisons** for everything else Comparisons shows of them.
+one's result, and each analysis is named and linked to its own page.
 
-To compare what two analyses recorded with
+**Runs shown** is the tree of the training runs analysed: a level per
+setting they differ in (drag a column heading to change the order of the
+levels), and each run's checkpoints along it, a dot per analysis. Tick a
+branch or a run to show it. Checkpoints are placed by **training
+iteration** or by **share of training** (the checkpoint over its run's
+length), which the page opens on when the runs trained for different
+lengths; past 40 places, shares are put into twenty equal parts. Runs that
+differ only in their seed can be shown each or averaged, and lines
+coloured by a setting.
+
+Below are the **Charts**, one to three side by side. **Add chart** asks
+what the analyses measured and how to show it:
+
+- **through training** -- a line per run shown (or **Grid**, or its
+  **Numbers**: each run against each place, ★ on the best of a column,
+  sorted by a column when clicked); for a quantity with an axis (a value
+  per layer, say), one entry of it, each entry of it for each run, or
+  every run at one point;
+- **how far it moved** -- each run's distance at each checkpoint from the
+  one before, or from its last;
+- **over two settings** -- a grid of the value at one place along training,
+  a setting down and another across, the others held at a value or
+  averaged over;
+- **against another value** -- a point per run and place, one value across
+  and another up (a third makes it 3-D), a run's points joined in order of
+  training, coloured by a setting or by the place along training.
+
+A chart's ⋮ menu moves, widens, or duplicates it, and **Keep these runs**
+holds its runs while other ticks change (**Follow the ticks** lets them
+go). Charts over two settings or against another value show every run
+analysed. What is not drawn is said under its chart.
+**Open these launches in Comparisons** shows everything else Comparisons
+shows of them.
+
+A number in **Numbers** opens a side panel: what the value says over its
+samples (counted, left out, mean, deviation, lowest and highest), the
+same run at its other places, a link to its analysis experiment (its logs
+and recorded data), and **Mark as A** / **Mark as B**. To compare what two
+analyses recorded with
 [`data_recorder`](07-analysis-sessions.md#recording-results) -- say an
 attention map at two checkpoints -- mark one result as A and another as B
-(the ⇄ beside each; a third mark replaces B) and open **Compare their
-recorded data**. For a value both recorded at an iteration both recorded
+(a third mark replaces B; the letter shows in its cell) and open **Compare
+their recorded data**. For a value both recorded at an iteration both recorded
 it, tensors are drawn side by side on one scale with A − B centred on zero
 (and how much they differ: the largest and mean |A − B|); tensors of other
 shapes are shown, not subtracted. Tables are joined row by row, by a column
