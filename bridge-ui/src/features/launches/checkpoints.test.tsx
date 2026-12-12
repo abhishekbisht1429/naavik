@@ -659,6 +659,24 @@ test("along training, a stretch with nothing analysed is folded to a break that 
   expect(screen.getByLabelText("How many picked").textContent).toContain("3 of 3 analysed checkpoints picked");   // picking as before
 });
 
+test("each line chart colours its lines by a setting of its own: the overview's choice leaves the others as they were", async () => {
+  const three = { ...MEASURED, settings: [...MEASURED.settings, { name: "wd", of: "training", values: [0, 1, 2], seed: false },
+    { name: "bs", of: "training", values: [8, 16], seed: false }] };
+  await resultsPage(answerResults([], json(three)));
+  await screen.findByRole("figure", { name: "acc through training" });
+  expect(screen.queryByRole("combobox", { name: "Colour lines by" })).toBeNull();               // not the page's any more
+  const colour = (chart: string) => screen.getByRole("combobox", { name: `${chart}: colour lines by` }) as HTMLInputElement;
+  expect(colour("acc · through training").value).toBe("lr");                                  // the fewest values first
+  fireEvent.click(await optionOf(colour("acc · through training"), "wd"));
+  await waitFor(() => expect(colour("acc · through training").value).toBe("wd"));
+  await addChart(TRAINING, "how far acc moved");
+  expect(colour("acc · how far it moved").value).toBe("lr");                                  // a chart of its own
+  expect(colour("acc · through training").value).toBe("wd");
+  const overview = screen.getByRole("region", { name: /^Overview: / });
+  fireEvent.click(within(within(overview).getByRole("radiogroup", { name: /: shown as$/ })).getByRole("radio", { name: "Grid" }));
+  expect(within(overview).queryByRole("combobox", { name: /colour lines by$/ })).toBeNull();   // a grid has no lines to colour
+});
+
 test("how far a quantity moved, and a single value over two settings, are charts of their own", async () => {
   const asked: URL[] = [];
   const three = { ...MEASURED, settings: [...MEASURED.settings, { name: "wd", of: "training", values: [0, 1], seed: false },

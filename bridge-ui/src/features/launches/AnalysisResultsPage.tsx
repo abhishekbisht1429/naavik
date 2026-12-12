@@ -8,7 +8,7 @@
  * quantity at a time: a single value through training and its numbers; a quantity with an axis per run and at one point.
  * Every number is the core's (`naavik.presentation`); the page arranges. */
 
-import { Button, Code, Group, Select, SegmentedControl, Stack, Text, Title } from "@mantine/core";
+import { Button, Code, Group, SegmentedControl, Stack, Text, Title } from "@mantine/core";
 import { useMemo, useState } from "react";
 
 import { type AnalysedRun, type AnalysisQuantities, type AnalysisSetting, useAnalysis } from "../../api/analysis";
@@ -121,13 +121,14 @@ function ResultsOn({ measured, base, running, name, keptAs, listed, unread }: Re
   const seeds = varied.some((setting) => setting.seed);
   const colours = [...own, ...varied].filter((setting) => !setting.seed);
   const [averaged, setAveraged] = useState(false);
-  const [colourPicked, setColourPicked] = useState<string | null>(null);
-  // Lines open coloured by the varied setting with the fewest values.
-  const colourBy = colourPicked !== null && colours.some((setting) => setting.name === colourPicked) ? colourPicked
-    : [...colours].sort((a, b) => a.values.length - b.values.length)[0]?.name ?? null;
+  // What a chart's lines can be coloured by; each opens coloured by the varied setting with the fewest values.
+  const colouring = useMemo(() => ({
+    options: colours.map((setting) => ({ value: setting.name, label: labels.get(setting.name) ?? setting.name })),
+    first: [...colours].sort((a, b) => a.values.length - b.values.length)[0]?.name ?? null,
+  }), [colours, labels]);
   const order = useMemo(() => [...own, ...runSettings(settings)].map((setting) => setting.name), [own, settings]);
   if (quantities.length === 0) return <Text size="sm">These analyses recorded nothing to show yet.</Text>;
-  const asking: ChartsAsking = { base: { ...base, seed_groups: averaged, along }, quantities, analyses, tree, picked, settings, order, colourBy, running };
+  const asking: ChartsAsking = { base: { ...base, seed_groups: averaged, along }, quantities, analyses, tree, picked, settings, order, colouring, running };
   const scope = branch && branch.depth > 0 ? branch : null;
   const inScope = (key: string) => !scope || scope.runs.includes(key.slice(key.indexOf("@") + 1));
   return (
@@ -162,11 +163,6 @@ function ResultsOn({ measured, base, running, name, keptAs, listed, unread }: Re
               <SegmentedControl size="xs" aria-label="Training runs" value={averaged ? "averaged" : "each"} onChange={(value) => setAveraged(value === "averaged")}
                 data={[{ value: "each", label: "each run" }, { value: "averaged", label: "runs that differ only in seed, averaged" }]} />
             </Stack>
-          )}
-          {colours.length > 1 && (
-            <Select size="xs" label="Colour lines by" aria-label="Colour lines by" w={180} allowDeselect={false}
-              data={colours.map((setting) => ({ value: setting.name, label: labels.get(setting.name) ?? setting.name }))}
-              value={colourBy} onChange={setColourPicked} />
           )}
         </Group>
       </Stack>

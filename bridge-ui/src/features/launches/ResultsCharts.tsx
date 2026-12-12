@@ -50,13 +50,17 @@ export interface ChartSpec {
   against?: AgainstAxes | null;
   /** "spread": a strip of dots or a histogram (null: a strip). */
   spreadView?: SpreadView | null;
+  /** Its lines' colours: by this setting (null or one no longer offered: the first offered). */
+  colourBy?: string | null;
 }
 
 /** What every chart is asked with: the page's choices, without a quantity of its own; the tree of runs and
  * the checkpoints picked on it (a chart's own picks, when it keeps some, are of that tree too). */
-export type ChartsAsking = Omit<Asking, "quantity" | "entry" | "field" | "shown" | "isShown" | "checkpoints"> & {
+export type ChartsAsking = Omit<Asking, "quantity" | "entry" | "field" | "shown" | "isShown" | "checkpoints" | "colourBy"> & {
   tree: AnalysedTree;
   picked: ReadonlySet<string>;
+  /** What a chart's lines can be coloured by (each a setting), and what they are at first. */
+  colouring: { options: { value: string; label: string }[]; first: string | null };
 };
 
 let made = 0;
@@ -71,19 +75,20 @@ interface Overview {
   open: boolean;
   /** How tall its figures are (null: as drawn). */
   height: number | null;
+  colourBy: string | null;
 }
 
 /** The overview a page opens with: its first quantity that is not only a weight of others. */
 function firstOverview(quantities: AnalysisQuantity[]): Overview {
   const quantity = quantities.find((each) => each.weighs.length === 0) ?? quantities[0];
-  return { quantity: quantity?.name ?? "", field: null, view: null, open: true, height: null };
+  return { quantity: quantity?.name ?? "", field: null, view: null, open: true, height: null, colourBy: null };
 }
 
 /** The overview as a chart. */
 function overviewChart(overview: Overview, quantities: AnalysisQuantity[]): ChartSpec {
   const axis = quantities.find((each) => each.name === overview.quantity)?.axis ?? null;
   return { id: "overview", quantity: overview.quantity, entry: null, kind: axis ? "each-run" : "through", view: overview.view,
-    field: overview.field, kept: null, span: GRID_COLUMNS, height: overview.height };
+    field: overview.field, kept: null, span: GRID_COLUMNS, height: overview.height, colourBy: overview.colourBy };
 }
 
 /** What a chart is called: its quantity (and entry) and what it shows of it. */
@@ -130,9 +135,9 @@ export function ResultsCharts({ asking, keptAs }: { asking: ChartsAsking; keptAs
   return (
     <Stack gap="sm" aria-label="Charts" role="region">
       <Chart spec={overviewChart(overview, asking.quantities)} asking={asking}
-        onChange={({ quantity, field, view, height }) => setOverview((now) => ({
+        onChange={({ quantity, field, view, height, colourBy }) => setOverview((now) => ({
           ...now, ...(quantity !== undefined && { quantity }), ...(field !== undefined && { field }), ...(view !== undefined && { view }),
-          ...(height !== undefined && { height }),
+          ...(height !== undefined && { height }), ...(colourBy !== undefined && { colourBy }),
         }))}
         size={{ span: GRID_COLUMNS, height: overview.height }} widens={false}
         overview={{ open: overview.open, onOpen: (open) => setOverview((now) => ({ ...now, open })) }} />
@@ -193,8 +198,12 @@ function Chart({ spec, asking, onChange, size, widens, inList, overview }: {
   const field = quantity && spec.field !== null && quantity.fields.includes(spec.field) ? spec.field : quantity?.fields[0];
   const count = asking.analyses.filter((each) => shown.has(each.key)).length;
   const view: ThroughView = spec.view ?? (opensAsGrid(count) ? "grid" : "lines");
+  const { options: colours, first: firstColour } = asking.colouring;
+  const colourBy = spec.colourBy && colours.some((each) => each.value === spec.colourBy) ? spec.colourBy : firstColour;
+  // Only lines are coloured by a setting: through training as lines, and how far it moved.
+  const coloured = colours.length > 1 && ((spec.kind === "through" && view === "lines") || spec.kind === "moved");
   const chartAsking: Asking | null = quantity && field && checkpoints.length > 0
-    ? { ...asking, quantity, entry: spec.entry, field, shown, isShown, checkpoints } : null;
+    ? { ...asking, quantity, entry: spec.entry, field, shown, isShown, checkpoints, colourBy } : null;
   const layable = useMemo(() => layableSettings(asking.settings), [asking.settings]);
   const laidOut: LaidOut | null = spec.laidOut ?? (layable.length >= 2 ? { rows: layable[0]!.name, columns: layable[1]!.name, fixed: {} } : null);
   return (
@@ -240,6 +249,11 @@ function Chart({ spec, asking, onChange, size, widens, inList, overview }: {
             {spec.kind === "through" && (
               <SegmentedControl size="xs" aria-label={`${title}: shown as`} value={view} onChange={(value) => onChange({ view: value as ThroughView })}
                 data={[{ value: "lines", label: "Lines" }, { value: "grid", label: "Grid" }, { value: "numbers", label: "Numbers" }]} />
+            )}
+            {coloured && (
+              <Select size="xs" aria-label={`${title}: colour lines by`} w={170} allowDeselect={false} data={colours} value={colourBy}
+                leftSection={<Text size="xs" c="dimmed" pl={6}>colour</Text>} leftSectionWidth={52}
+                onChange={(value) => value !== null && onChange({ colourBy: value })} />
             )}
             {quantity.fields.length > 1 && spec.kind !== "against" && (
               <Select size="xs" aria-label={`${title}: value of each analysis`} w={190} allowDeselect={false} value={field}
