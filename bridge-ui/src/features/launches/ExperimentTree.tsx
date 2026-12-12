@@ -91,7 +91,7 @@ function useAxis(runs: TreeRuns, along?: { kind: AxisKind; onKind: (kind: AxisKi
 /** `lit`: checkpoints that stand out (the opened analysis's); `analysed`: the analyses of each checkpoint,
  * by pick key (one no longer listed is drawn as analysed, since removed); `selected` and `onSelected`: the
  * branch the page's picking acts on. */
-export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onSelected, along }: {
+export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onSelected, along, locked }: {
   runs: TreeRuns;
   /** Where the checkpoints are placed, as the page chooses (its charts placed alike), and why they cannot be placed
    * by share of training where they cannot (null: they can); left out, the tree keeps its own. */
@@ -101,6 +101,8 @@ export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onS
   analysed?: ReadonlyMap<string, string[]>;
   selected?: string | null;
   onSelected?: (node: TreeNode | null) => void;
+  /** Why a branch stays closed, said on it (null: it opens); left out, every branch opens. */
+  locked?: (node: TreeNode) => string | null;
 }) {
   // The order of the levels (headings dragged), what is open, zoomed and the axis are kept: the tree is as it
   // was left, on this page or the launch's.
@@ -108,7 +110,10 @@ export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onS
   const root = useMemo(() => experimentTree(runs, order), [runs, order]);
   const names = runs.names;
   const parentOf = useMemo(() => parents(root), [root]);
-  const [expanded, setExpanded] = useKept<Set<string>>(`tree-open:${runs.keptAs}`, () => firstExpanded(root));
+  // A locked branch is closed whatever is kept open (the kept state is the launch's, shared with its other pages).
+  const lockedWhy = useMemo(() => lockedBranches(root, locked), [root, locked]);
+  const [kept, setExpanded] = useKept<Set<string>>(`tree-open:${runs.keptAs}`, () => firstExpanded(root, (node) => lockedWhy.has(node.id)));
+  const expanded = useMemo(() => new Set([...kept].filter((id) => !lockedWhy.has(id))), [kept, lockedWhy]);
   const layout = useMemo(() => treeLayout(root, expanded), [root, expanded]);
   const { kind, setKind, axis, shown, setShown, range } = useAxis(runs, along);
   const byRun = useMemo(() => new Map(runs.runs.map((item) => [item.run, item])), [runs]);
@@ -119,7 +124,8 @@ export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onS
     if (node.depth === 0 || node.level === null) return node.label;
     return layout.levels[node.depth] === null ? `${levelOf(node)}=${node.label}` : node.label;
   };
-  const countText = (node: TreeNode) => (node.children.length === 0 || expanded.has(node.id) ? "" : ` · ${plural(node.runs.length, "run")}`);
+  const countText = (node: TreeNode) => (node.children.length === 0 || expanded.has(node.id) ? ""
+    : ` · ${plural(node.runs.length, "run")}${lockedWhy.has(node.id) ? `, ${lockedWhy.get(node.id)}` : ""}`);
   const maxOf = (node: TreeNode) => (node.depth === 0 ? ROOT_MAX : LABEL_MAX);
   /** A label's width (its value, and its branch's arrow). */
   const widthOf = (node: TreeNode) => Math.min(maxOf(node), labelText(node).length * CHAR + (node.children.length ? 14 : 0) + 8);
@@ -239,7 +245,7 @@ export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onS
 
   const placedOf = useMemo(() => new Map(layout.nodes.map((placed, index) => [placed.node.id, { placed, index }])), [layout]);
   const toggle = (node: TreeNode) => {
-    if (node.children.length === 0) return;
+    if (node.children.length === 0 || lockedWhy.has(node.id)) return;
     setExpanded((now) => {
       const next = new Set(now);
       if (next.has(node.id)) next.delete(node.id);
@@ -287,7 +293,7 @@ export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onS
     else if (event.key === "ArrowRight") {
       handled();
       if (node.children.length && !open) toggle(node);
-      else if (node.children.length) move(node.children[0]!.id);
+      else if (node.children.length && open) move(node.children[0]!.id);
       else if (pick && dotsOf(node).length) move(node.id, 0);
     } else if (event.key === "ArrowLeft") {
       handled();
@@ -491,6 +497,7 @@ export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onS
               const label = [
                 node.run !== null && level !== null ? `${name} (${node.run})` : name,
                 node.children.length > 0 ? plural(node.runs.length, "run") : null,
+                lockedWhy.get(node.id) ?? null,
                 picked > 0 ? `${picked} picked` : null,
               ].filter(Boolean).join(", ");
               const isSelected = selected === node.id;
@@ -525,19 +532,20 @@ export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onS
                       stroke="var(--mantine-color-gray-4)" strokeDasharray="1 3" aria-hidden="true" />
                   )}
                   <g className="tree-node" role="treeitem" aria-level={node.depth + 1} aria-label={label} aria-selected={onSelected ? isSelected : undefined}
-                    aria-expanded={node.children.length > 0 ? open : undefined} data-node={entry.index}
+                    aria-expanded={node.children.length > 0 && !lockedWhy.has(node.id) ? open : undefined} data-node={entry.index}
+                    data-locked={lockedWhy.has(node.id) || undefined}
                     tabIndex={focus.node === node.id && focus.dot === null ? 0 : -1}
                     onKeyDown={(event) => onTreeKey(event, placed, entry.index)}
                     onFocus={() => { if (focus.node !== node.id || focus.dot !== null) setFocus({ node: node.id, dot: null }); }}
                     onClick={() => { toggle(node); onSelected?.(node.children.length === 0 && isSelected ? null : node); setFocus({ node: node.id, dot: null }); }}
-                    style={{ cursor: "pointer", outline: "none" }}>
+                    style={{ cursor: "pointer", outline: "none", opacity: lockedWhy.has(node.id) ? 0.55 : undefined }}>
                     <title>{node.run ?? `${name}: ${plural(node.runs.length, "run")}`}</title>
                     <rect className="node-box" data-selected={isSelected || undefined} x={x - 4} y={y - ROW / 2 + 2}
                       width={widthOf(node) + countWidth(node)} height={ROW - 4} rx={4}
                       fill={isSelected ? "var(--mantine-primary-color-light)" : "transparent"} />
                     <text x={x} y={y + 4} fontSize={12} fill="var(--mantine-color-text)"
                       fontFamily={node.run !== null && node.level === null ? "var(--mantine-font-family-monospace)" : undefined}>
-                      {node.children.length > 0 && <tspan fill="var(--mantine-color-dimmed)">{open ? "▾ " : "▸ "}</tspan>}
+                      {node.children.length > 0 && <tspan fill="var(--mantine-color-dimmed)">{lockedWhy.has(node.id) ? "· " : open ? "▾ " : "▸ "}</tspan>}
                       {clip(labelText(node), (maxOf(node) - 22) / CHAR)}
                       {countText(node) && <tspan fill="var(--mantine-color-dimmed)" fontSize={11}>{countText(node)}</tspan>}
                     </text>
@@ -699,4 +707,18 @@ function LeafDots({ run, index, y, dots, removed, xOf, pick, lit, analysed, focu
       ))}
     </g>
   );
+}
+
+/** The branches `locked` keeps closed (below the root), each with why. */
+function lockedBranches(root: TreeNode, locked: ((node: TreeNode) => string | null) | undefined): Map<string, string> {
+  const shut = new Map<string, string>();
+  if (!locked) return shut;
+  const walk = (node: TreeNode) => {
+    if (node.children.length === 0) return;
+    const why = node.depth > 0 ? locked(node) : null;
+    if (why !== null) shut.set(node.id, why);
+    else node.children.forEach(walk);
+  };
+  walk(root);
+  return shut;
 }

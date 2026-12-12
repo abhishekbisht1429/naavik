@@ -196,11 +196,13 @@ export function reopened(before: TreeNode, expanded: ReadonlySet<string>, next: 
 export const OPEN_WHOLE_UP_TO = 16;
 
 /** The ids of the nodes open when the tree is first shown: every one for a small launch; else the root and
- * its first branch at every level down to its runs (some runs' checkpoints in view, the rest closed). */
-export function firstExpanded(root: TreeNode): Set<string> {
+ * its first branch at every level down to its runs (some runs' checkpoints in view, the rest closed), the first
+ * of those not `shut` (kept closed) where there is one. */
+export function firstExpanded(root: TreeNode, shut: (node: TreeNode) => boolean = () => false): Set<string> {
   if (root.runs.length <= OPEN_WHOLE_UP_TO) return allExpanded(root);
   const open = new Set<string>();
-  for (let node: TreeNode | undefined = root; node && node.children.length > 0; node = node.children[0]) open.add(node.id);
+  for (let node: TreeNode | undefined = root; node && node.children.length > 0;
+    node = node.children.find((child) => !shut(child)) ?? node.children[0]) open.add(node.id);
   return open;
 }
 

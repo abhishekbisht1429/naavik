@@ -629,6 +629,25 @@ test("runs of different lengths whose analyses do not record them are placed by 
   expect(screen.getByText("not by share of training: the analyses do not record how long their runs trained")).toBeTruthy();
 });
 
+test("a branch with no analysed checkpoint stays closed: said so, and neither a click, the keys nor Expand all opens it", async () => {
+  // Seed 2's runs (lr1/s2 listed, lr3/s2 added) are analysed by none: the tree splits by seed first here.
+  const unanalysed = (lr: number, seed: number) => ({ experiment: `lr${lr}/s${seed}`, checkpoints: [checkpoint(2), checkpoint(4)],
+    variant: [{ address: { path: ["lr"] }, value: lr }, { address: { path: ["seed"] }, value: seed }] });
+  const listed = { ...SWEEP, experiments: [...SWEEP.experiments, unanalysed(3, 1), unanalysed(3, 2)] };
+  const answer = answerResults([]);
+  await resultsPage((url) => (url.pathname === `/api/v1/missions/${SOURCE}/checkpoints` ? json(listed) : answer(url)));
+  const seed2 = await screen.findByRole("treeitem", { name: "seed 2, 2 runs, none analysed" });
+  expect(seed2.getAttribute("aria-expanded")).toBeNull();                                      // not a branch to open
+  const runsShown = () => screen.queryAllByRole("treeitem").filter((item) => /\/s2\)/.test(item.getAttribute("aria-label")!));
+  fireEvent.click(seed2);
+  fireEvent.keyDown(seed2, { key: "ArrowRight" });
+  fireEvent.keyDown(seed2, { key: "Enter" });
+  fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
+  expect(runsShown()).toEqual([]);
+  expect(screen.getByRole("treeitem", { name: /^seed 1, / }).getAttribute("aria-expanded")).toBe("true");   // the analysed open as before
+  expect(screen.getByRole("treeitem", { name: "lr 3 (lr3/s1)" })).toBeTruthy();                // a run alone: a row as before
+});
+
 test("how far a quantity moved, and a single value over two settings, are charts of their own", async () => {
   const asked: URL[] = [];
   const three = { ...MEASURED, settings: [...MEASURED.settings, { name: "wd", of: "training", values: [0, 1], seed: false },
