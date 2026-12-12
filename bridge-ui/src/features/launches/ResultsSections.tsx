@@ -424,7 +424,7 @@ export function OverSettings({ asking, enabled, laidOut, onLaidOut }: {
       <Answered query={grid} what="its values over the two settings">
         {(shown) => (
           <CellsFigure cells={shown.cells} notes={shown.notes}
-            label={`${quantity.name}${entry !== null ? ` of ${entry}` : ""} over ${labelOf(shown.rows)} and ${labelOf(shown.columns)} at ${placeText(shown.along, shown.at)}`} />
+            label={`${quantity.name}${entry !== null ? ` of ${entry}` : ""} over ${labelOf(shown.rows)}${shown.columns !== null ? ` and ${labelOf(shown.columns)}` : ""} at ${placeText(shown.along, shown.at)}`} />
         )}
       </Answered>
     </Stack>

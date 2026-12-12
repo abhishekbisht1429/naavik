@@ -546,9 +546,9 @@ class ValueOverSettingsView(FromDomain):
     along: str
     at: float
     points: list[float]
-    #: The setting down the rows and the one across the columns.
+    #: The setting down the rows and the one across the columns (None: over the rows' alone).
     rows: str
-    columns: str
+    columns: str | None
     cells: ValueCellsView
     #: How many analyses each cell is the mean of, row by row.
     analyses: list[int]
@@ -564,6 +564,21 @@ class ValueHistogramView(FromDomain):
     edges: list[float]
     counts: list[int]
     nonfinite: int
+
+
+class AnalysisHistogramView(FromDomain):
+    """One value of the analyses counted in equal bins, each analysis once (`presentation.AnalysisHistogram`)."""
+
+    quantity: str
+    #: The entry of a quantity with an axis counted (None: a single value).
+    entry: str | None
+    field: str
+    role: str
+    repeats: str
+    histogram: ValueHistogramView
+    #: How many analyses' values are counted.
+    analyses: int
+    notes: list[str]
 
 
 class ValueImageView(FromDomain):
@@ -733,7 +748,8 @@ def presented_experiment_values_compared(
 def presented_value_over_settings(
         quantity: str = Query(..., description="The quantity: a scalar's tag, a family's name, or a tensor's."),
         rows: str = Query(..., description="The setting down the rows, by the name the lines give it."),
-        columns: str = Query(..., description="The setting across the columns."),
+        columns: str | None = Query(None, description="The setting across the columns; left out: over `rows` alone, "
+                                                       "one column."),
         at: float | None = Query(None, description="The place along training (as `along` places it); left out: the "
                                                    "last any analysis is at."),
         fixed: str | None = Query(None, description="Settings held at one value, as a JSON object (`{\"lr\": 0.1}`); "
@@ -743,7 +759,7 @@ def presented_value_over_settings(
         along: str = _ALONG, checkpoints: list[AnalysedCheckpoint] | None = _CHECKPOINTS,
         compared: Compared = Depends()):
     """`quantity` of the analyses compared at one place along training, as a
-    grid over two settings: each cell the mean of the analyses there."""
+    grid over two settings (or one): each cell the mean of the analyses there."""
     from naavik.presentation import PresentationError, value_over_settings
 
     held = None
@@ -756,6 +772,22 @@ def presented_value_over_settings(
             raise PresentationError(f"the settings held are a JSON object of name and value; got {fixed!r}")
     return value_over_settings(compared.selection(), quantity, rows=rows, columns=columns, at=at, fixed=held,
                                along=along, field=field, repeats=repeats, analysis=analysis, entry=entry, checkpoints=checkpoints)
+
+
+@domain_route(router, "/presentation/analysis/histogram", AnalysisHistogramView)
+def presented_analysis_histogram(
+        quantity: str = Query(..., description="The quantity: a scalar's tag, a family's name, or a tensor's."),
+        bins: int = Query(20, description="How many equal bins, from the least value to the greatest."),
+        entry: str | None = Query(None, description="The one entry of a quantity with an axis to count."),
+        field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
+        along: str = _ALONG, checkpoints: list[AnalysedCheckpoint] | None = _CHECKPOINTS,
+        compared: Compared = Depends()):
+    """`quantity` of the analyses compared counted in equal bins: each
+    analysis's value once, wherever along training it is."""
+    from naavik.presentation import analysis_histogram
+
+    return analysis_histogram(compared.selection(), quantity, bins=bins, entry=entry, field=field, repeats=repeats,
+                              analysis=analysis, along=along, checkpoints=checkpoints)
 
 
 @domain_route(router, "/presentation/analysis/against", ValuesAgainstView)

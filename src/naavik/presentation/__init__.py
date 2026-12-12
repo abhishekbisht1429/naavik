@@ -22,12 +22,12 @@ under directories. What cannot be presented raises `PresentationError`.
 """
 
 from naavik.presentation.analyses import (ALONG, PLACE_ALONG_TRAINING, SHARE_OF_TRAINING, across_checkpoints,
-                                          analysis_against, analysis_quantities,
+                                          analysis_against, analysis_histogram, analysis_quantities,
                                           analysis_values, change_between_checkpoints, value_over_settings,
                                           value_over_training)
 from naavik.presentation.expressions import across, curves, curves_update
 from naavik.presentation.presentations import (DEFAULT_POINTS, VIEWS, Across, AcrossLine, AcrossPoint, AnalysedCheckpoint, AnalysedRun,
-                                               AnalysedWith, AnalysisCell, AnalysisQuantities, AnalysisQuantity, AnalysisSetting,
+                                               AnalysedWith, AnalysisCell, AnalysisHistogram, AnalysisQuantities, AnalysisQuantity, AnalysisSetting,
                                                AnalysisValues, Band, BandBucket, Budget, ComparedTable, Curves,
                                                CurvesUpdate, Difference, IterationRange, Line, LineBucket,
                                                MissingLaunch, NotFetched, OverTrainingLine, PresentationError,
@@ -40,7 +40,7 @@ from naavik.presentation.space import (Provenance, ProvenanceNode, Quantity, Ses
 from naavik.presentation.updates import apply_update
 from naavik.presentation.values import compared_values, recorded_value
 
-__all__ = ["ALONG", "Across", "AcrossLine", "AcrossPoint", "AnalysedCheckpoint", "AnalysedRun", "AnalysedWith", "AnalysisCell", "AnalysisQuantities",
+__all__ = ["ALONG", "Across", "AcrossLine", "AcrossPoint", "AnalysedCheckpoint", "AnalysedRun", "AnalysedWith", "AnalysisCell", "AnalysisHistogram", "AnalysisQuantities",
            "AnalysisQuantity", "AnalysisSetting", "AnalysisValues", "Band", "BandBucket", "Budget",
            "ComparedTable", "Curves", "CurvesUpdate", "DEFAULT_POINTS", "Difference", "IterationRange", "Line",
            "LineBucket", "MissingLaunch", "NotFetched", "OverTrainingLine", "PresentationError", "Provenance",
@@ -49,6 +49,6 @@ __all__ = ["ALONG", "Across", "AcrossLine", "AcrossPoint", "AnalysedCheckpoint",
            "SessionsProvenance", "VIEWS",
            "ValueCells", "ValueHistogram", "ValueImage", "ValueLine", "ValueOverSettings", "ValueOverTraining",
            "ValueScatter", "ValueTable", "ValuesAgainst",
-           "ValuesCompared", "across", "across_checkpoints", "analysis_against", "analysis_quantities", "analysis_values", "apply_update",
+           "ValuesCompared", "across", "across_checkpoints", "analysis_against", "analysis_histogram", "analysis_quantities", "analysis_values", "apply_update",
            "change_between_checkpoints", "compared_values", "curves", "curves_update", "provenance", "quantities",
            "recorded_value", "value_over_settings", "value_over_training"]

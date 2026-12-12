@@ -415,6 +415,9 @@ PRESENTED = {
     "over settings": lambda selection, **asked: presentation.value_over_settings(
         selection, "acc", rows=LR_SETTING, columns="probe.depth", at=20, **asked),
     "against": lambda selection, **asked: presentation.analysis_against(selection, "acc", "norm/fc2", "plain", **asked),
+    "over one setting": lambda selection, **asked: presentation.value_over_settings(
+        selection, "acc", rows=LR_SETTING, columns=None, at=20, **asked),
+    "histogram": lambda selection, **asked: presentation.analysis_histogram(selection, "norm", entry="fc1", bins=5, **asked),
 }
 
 
@@ -466,3 +469,37 @@ def test_checkpoints_named_that_no_analysis_selected_analysed_are_refused(analys
 def test_an_analysed_checkpoint_that_names_nothing_is_refused(given, said):
     with pytest.raises(PresentationError, match=re.escape(said)):
         presentation.AnalysedCheckpoint(**{"launch": "train-1", "experiment": "cpu/000", "iteration": 10, **given})
+
+
+def test_one_value_over_one_setting_is_each_of_its_values_mean_over_the_others(tmp_path):
+    _picked_sweep(tmp_path)
+    selection = Selection(directories=(str(tmp_path),))
+    one = presentation.value_over_settings(selection, "acc", rows=LR_SETTING, columns=None, at=20)
+    two = presentation.value_over_settings(selection, "acc", rows=LR_SETTING, columns="probe.depth", at=20)
+    assert (one.rows, one.columns, one.cells.rows, one.cells.columns) == (LR_SETTING, None, 2, 1)
+    assert (one.cells.row_labels, one.cells.column_labels, one.cells.column_axis) == (("0.1", "0.5"), None, "")
+    # Each the mean over depth and seed: of a row of the grid over both.
+    assert one.cells.values == tuple(pytest.approx(statistics.fmean(two.cells.values[row * 2:row * 2 + 2])) for row in (0, 1))
+    assert one.analyses == (4, 4) and one.averaged == ("probe.depth",)
+    assert presentation.ValueOverSettings.from_json(json.loads(json.dumps(one.as_json()))) == one
+
+
+def test_one_value_of_the_analyses_is_counted_in_bins_each_analysis_once(tmp_path):
+    _picked_sweep(tmp_path)
+    selection = Selection(directories=(str(tmp_path),))
+    values = [cell.value for cell in presentation.analysis_values(selection, "acc").cells]
+    counted = presentation.analysis_histogram(selection, "acc", bins=4)
+    assert (counted.quantity, counted.entry, counted.field, counted.analyses, counted.notes) == ("acc", None, "mean", 24, ())
+    histogram = counted.histogram
+    assert (len(histogram.counts), sum(histogram.counts), histogram.nonfinite) == (4, 24, 0)
+    assert (histogram.edges[0], histogram.edges[-1]) == (pytest.approx(min(values)), pytest.approx(max(values)))
+    layer = presentation.analysis_histogram(selection, "norm", entry="fc2", bins=3)
+    assert (layer.entry, sum(layer.histogram.counts), layer.histogram.edges[-1]) == ("fc2", 24, pytest.approx(3 * max(values)))
+    assert presentation.AnalysisHistogram.from_json(json.loads(json.dumps(counted.as_json()))) == counted
+    with pytest.raises(PresentationError, match="norm has a value per layer: name the one entry of it to count"):
+        presentation.analysis_histogram(selection, "norm")
+    for bins in (0, 201, True, 2.5):
+        with pytest.raises(PresentationError, match="a histogram has from 1 to 200 bins"):
+            presentation.analysis_histogram(selection, "acc", bins=bins)
+    with pytest.raises(ValueError, match="not an analysis histogram presentation"):
+        presentation.AnalysisHistogram.from_json({"quantity": "acc"})

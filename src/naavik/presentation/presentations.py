@@ -574,8 +574,8 @@ class ValueOverTraining:
 @dataclass(frozen=True)
 class ValueOverSettings:
     """One value of the analyses (a single value, or one entry of a quantity
-    with an axis) at one place along training, over two of the settings they
-    differ in: a cell per pair of their values, the mean over the analyses
+    with an axis) at one place along training, over one or two of the settings
+    they differ in: a cell per pair of their values, the mean over the analyses
     there, each counting once; every other setting fixed or averaged over,
     seeds always averaged over."""
 
@@ -590,10 +590,10 @@ class ValueOverSettings:
     along: str
     at: float
     points: tuple[float, ...]
-    #: The setting down the rows and the one across the columns: `cells` names its axes by them and
-    #: labels each row and column with its value.
+    #: The setting down the rows and the one across the columns (None: over the rows' alone, one column):
+    #: `cells` names its axes by them and labels each row and column with its value.
     rows: str
-    columns: str
+    columns: str | None
     cells: ValueCells
     #: How many analyses each cell's value is the mean of, row by row (0: none there).
     analyses: tuple[int, ...]
@@ -617,6 +617,36 @@ class ValueOverSettings:
                                                  else tuple(cells["column_labels"])})})
         except (KeyError, TypeError) as error:
             raise ValueError(f"not a value over settings presentation: {error!r}") from None
+
+
+@dataclass(frozen=True)
+class AnalysisHistogram:
+    """One value of the analyses (a single value, or one entry of a quantity
+    with an axis) counted in equal bins: each analysis's value counted once,
+    wherever along training it is."""
+
+    quantity: str
+    #: The entry of a quantity with an axis counted (None: a single value).
+    entry: str | None
+    field: str
+    role: str
+    repeats: str
+    histogram: ValueHistogram
+    #: How many analyses' values are counted (one with none is not).
+    analyses: int
+    notes: tuple[str, ...]
+
+    def as_json(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+    @classmethod
+    def from_json(cls, raw: dict[str, Any]) -> AnalysisHistogram:
+        try:
+            counted = raw["histogram"]
+            return cls(**{**raw, "notes": tuple(raw["notes"]), "histogram": ValueHistogram(
+                tuple(counted["edges"]), tuple(counted["counts"]), counted["nonfinite"])})
+        except (KeyError, TypeError) as error:
+            raise ValueError(f"not an analysis histogram presentation: {error!r}") from None
 
 
 @dataclass(frozen=True)

@@ -2583,16 +2583,42 @@ export interface paths {
         /**
          * Presented Value Over Settings
          * @description `quantity` of the analyses compared at one place along training, as a
-         *     grid over two settings: each cell the mean of the analyses there.
+         *     grid over two settings (or one): each cell the mean of the analyses there.
          */
         get: operations["presented_value_over_settings_api_v1_presentation_analysis_over_settings_get"];
         put?: never;
         /**
          * Presented Value Over Settings
          * @description `quantity` of the analyses compared at one place along training, as a
-         *     grid over two settings: each cell the mean of the analyses there.
+         *     grid over two settings (or one): each cell the mean of the analyses there.
          */
         post: operations["presented_value_over_settings_api_v1_presentation_analysis_over_settings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/analysis/histogram": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Analysis Histogram
+         * @description `quantity` of the analyses compared counted in equal bins: each
+         *     analysis's value once, wherever along training it is.
+         */
+        get: operations["presented_analysis_histogram_api_v1_presentation_analysis_histogram_get"];
+        put?: never;
+        /**
+         * Presented Analysis Histogram
+         * @description `quantity` of the analyses compared counted in equal bins: each
+         *     analysis's value once, wherever along training it is.
+         */
+        post: operations["presented_analysis_histogram_api_v1_presentation_analysis_histogram_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2826,6 +2852,27 @@ export interface components {
             others: string[];
             /** At */
             at: number | null;
+        };
+        /**
+         * AnalysisHistogramView
+         * @description One value of the analyses counted in equal bins, each analysis once (`presentation.AnalysisHistogram`).
+         */
+        AnalysisHistogramView: {
+            /** Quantity */
+            quantity: string;
+            /** Entry */
+            entry: string | null;
+            /** Field */
+            field: string;
+            /** Role */
+            role: string;
+            /** Repeats */
+            repeats: string;
+            histogram: components["schemas"]["ValueHistogramView"];
+            /** Analyses */
+            analyses: number;
+            /** Notes */
+            notes: string[];
         };
         /**
          * AnalysisPicks
@@ -3067,6 +3114,14 @@ export interface components {
         };
         /** Body_presented_analysis_against_api_v1_presentation_analysis_against_post */
         Body_presented_analysis_against_api_v1_presentation_analysis_against_post: {
+            /**
+             * Checkpoints
+             * @description Only the analyses of these checkpoints, each a training run's checkpoint as one analysis analysed it: its launch, experiment, iteration and the analysis's own settings (as `analysed_with` gives them); left out: every one. Sent by POST.
+             */
+            checkpoints?: components["schemas"]["AnalysedCheckpoint"][] | null;
+        };
+        /** Body_presented_analysis_histogram_api_v1_presentation_analysis_histogram_post */
+        Body_presented_analysis_histogram_api_v1_presentation_analysis_histogram_post: {
             /**
              * Checkpoints
              * @description Only the analyses of these checkpoints, each a training run's checkpoint as one analysis analysed it: its launch, experiment, iteration and the analysis's own settings (as `analysed_with` gives them); left out: every one. Sent by POST.
@@ -6894,7 +6949,7 @@ export interface components {
             /** Rows */
             rows: string;
             /** Columns */
-            columns: string;
+            columns: string | null;
             cells: components["schemas"]["ValueCellsView"];
             /** Analyses */
             analyses: number[];
@@ -11771,8 +11826,8 @@ export interface operations {
                 quantity: string;
                 /** @description The setting down the rows, by the name the lines give it. */
                 rows: string;
-                /** @description The setting across the columns. */
-                columns: string;
+                /** @description The setting across the columns; left out: over `rows` alone, one column. */
+                columns?: string | null;
                 /** @description The place along training (as `along` places it); left out: the last any analysis is at. */
                 at?: number | null;
                 /** @description Settings held at one value, as a JSON object (`{"lr": 0.1}`); any other one is averaged over. */
@@ -11843,8 +11898,8 @@ export interface operations {
                 quantity: string;
                 /** @description The setting down the rows, by the name the lines give it. */
                 rows: string;
-                /** @description The setting across the columns. */
-                columns: string;
+                /** @description The setting across the columns; left out: over `rows` alone, one column. */
+                columns?: string | null;
                 /** @description The place along training (as `along` places it); left out: the last any analysis is at. */
                 at?: number | null;
                 /** @description Settings held at one value, as a JSON object (`{"lr": 0.1}`); any other one is averaged over. */
@@ -11899,6 +11954,142 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ValueOverSettingsView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_analysis_histogram_api_v1_presentation_analysis_histogram_get: {
+        parameters: {
+            query: {
+                /** @description The quantity: a scalar's tag, a family's name, or a tensor's. */
+                quantity: string;
+                /** @description How many equal bins, from the least value to the greatest. */
+                bins?: number;
+                /** @description The one entry of a quantity with an axis to count. */
+                entry?: string | null;
+                /** @description The value of each analysis over its samples: `mean`, `min` or `max` (and `last` for a quantity declared `progress`); left out: the first its role has. */
+                field?: string | null;
+                /** @description An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's). */
+                repeats?: string;
+                /** @description Only the analyses that ran this analysis session file; left out: every one. */
+                analysis?: string | null;
+                /** @description Where an analysis is placed along training: `iteration` (its checkpoint's training iteration) or `share` (that iteration's share of its run's training, 0 to 1). */
+                along?: string;
+                /** @description A launch, by its ID (repeatable). */
+                mission?: string[];
+                /** @description A recorded run, by its id or the start of it (repeatable). */
+                run?: string[];
+                /** @description Only sessions whose id matches one of these globs. */
+                include?: string[];
+                /** @description Not sessions whose id matches one of these globs. */
+                exclude?: string[];
+                /** @description A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag. */
+                metric?: string[];
+                /** @description Every tag matching this glob too (repeatable). */
+                tag?: string[];
+                /** @description Also the mean of each tag's last N points. */
+                last_n?: number | null;
+                /** @description Group sessions that differ only in their seed. */
+                seed_groups?: boolean;
+                /** @description The seed's config path (or `component:path`). */
+                seed_key?: string[];
+                /** @description Config keys left out of the comparison (each with what is under it). */
+                ignore_key?: string[];
+                /** @description Order by this metric (it needs a direction). */
+                sort?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisHistogramView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_analysis_histogram_api_v1_presentation_analysis_histogram_post: {
+        parameters: {
+            query: {
+                /** @description The quantity: a scalar's tag, a family's name, or a tensor's. */
+                quantity: string;
+                /** @description How many equal bins, from the least value to the greatest. */
+                bins?: number;
+                /** @description The one entry of a quantity with an axis to count. */
+                entry?: string | null;
+                /** @description The value of each analysis over its samples: `mean`, `min` or `max` (and `last` for a quantity declared `progress`); left out: the first its role has. */
+                field?: string | null;
+                /** @description An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's). */
+                repeats?: string;
+                /** @description Only the analyses that ran this analysis session file; left out: every one. */
+                analysis?: string | null;
+                /** @description Where an analysis is placed along training: `iteration` (its checkpoint's training iteration) or `share` (that iteration's share of its run's training, 0 to 1). */
+                along?: string;
+                /** @description A launch, by its ID (repeatable). */
+                mission?: string[];
+                /** @description A recorded run, by its id or the start of it (repeatable). */
+                run?: string[];
+                /** @description Only sessions whose id matches one of these globs. */
+                include?: string[];
+                /** @description Not sessions whose id matches one of these globs. */
+                exclude?: string[];
+                /** @description A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag. */
+                metric?: string[];
+                /** @description Every tag matching this glob too (repeatable). */
+                tag?: string[];
+                /** @description Also the mean of each tag's last N points. */
+                last_n?: number | null;
+                /** @description Group sessions that differ only in their seed. */
+                seed_groups?: boolean;
+                /** @description The seed's config path (or `component:path`). */
+                seed_key?: string[];
+                /** @description Config keys left out of the comparison (each with what is under it). */
+                ignore_key?: string[];
+                /** @description Order by this metric (it needs a direction). */
+                sort?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["Body_presented_analysis_histogram_api_v1_presentation_analysis_histogram_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisHistogramView"];
                 };
             };
             /** @description an error, in the one shape */

@@ -52,12 +52,14 @@ from naavik.presentation import field as fields
 from naavik.presentation.computing import operators
 from naavik.presentation.expressions import SOURCE_ITERATION
 from naavik.presentation.presentations import (Across, AcrossLine, AnalysedCheckpoint, AnalysedRun, AnalysedWith, AnalysisCell,
+                                               AnalysisHistogram,
                                                AnalysisQuantities, AnalysisQuantity, AnalysisSetting, AnalysisValues,
                                                OverTrainingLine, PresentationError, RecordedSession, Selection,
                                                ValueCells, ValueOverSettings, ValueOverTraining, ValueScatter,
                                                ValuesAgainst)
 from naavik.presentation.reading import RecordedScalars, SavedData, read_data_file, recorded_scalars
 from naavik.presentation.series import Series, gathered
+from naavik.presentation.values import histogram_of
 from naavik.quantities import QuantityDeclaration
 
 #: The values an analysis has of a quantity, by the quantity's role; the first is the one given unasked.
@@ -74,6 +76,8 @@ MOST_SHARES, SHARE_PARTS = 40, 20
 PLACE_ALONG_TRAINING = "place along training"
 #: Past so many values, a setting of numbers colours points by a scale rather than a colour each.
 MOST_COLOURS = 8
+#: The most bins a histogram of analyses' values has.
+MOST_BINS = 200
 #: The most values of one file reduced here; a larger tensor is summarised where it is recorded.
 MOST_VALUES_OF_A_FILE = 2_000_000
 
@@ -304,14 +308,15 @@ def change_between_checkpoints(selection: Selection, quantity: str, *, against: 
                   lines=_lines(lines.named, line, at, values), notes=tuple(notes))
 
 
-def value_over_settings(selection: Selection, quantity: str, *, rows: str, columns: str, at: float | None = None,
+def value_over_settings(selection: Selection, quantity: str, *, rows: str, columns: str | None, at: float | None = None,
                         fixed: Mapping[str, Any] | None = None, along: str = "iteration", field: str | None = None,
                         repeats: str = "newest", analysis: str | None = None,
                         entry: str | None = None, checkpoints: Sequence[AnalysedCheckpoint] | None = None) -> ValueOverSettings:
     """`quantity` of the selected analyses at one place along training (`at`,
     as `along` places them; None: the last any is at), over two of the
     settings they differ in (`rows`, `columns`: names as their lines name
-    them): a cell per pair of their values, each the mean of the values
+    them; `columns` None: over `rows` alone, one column): a cell per pair
+    of their values, each the mean of the values
     (`field`, as `analysis_values`) of the analyses there, each counting
     once. A setting in `fixed` is held at its value; any other one, and
     every seed, is averaged over (said). A quantity with an axis is laid out
@@ -329,18 +334,19 @@ def value_over_settings(selection: Selection, quantity: str, *, rows: str, colum
                                 + ", ".join(f"{point:g}" for point in points))
     named = {name for each in analysed.found for name in each.shown.group_settings}
     fixed = dict(fixed or {})
-    for name in (rows, columns, *fixed):
+    laid = (rows,) if columns is None else (rows, columns)
+    for name in (*laid, *fixed):
         if name not in named:
             raise PresentationError(f"the analyses do not differ in {name!r}; they differ in: "
                                     + (", ".join(sorted(named)) or "nothing"))
     if rows == columns:
         raise PresentationError(f"{rows!r} is down the rows: lay another setting across the columns")
-    if {rows, columns} & set(fixed):
+    if set(laid) & set(fixed):
         raise PresentationError("a setting laid out over the rows or columns is not also held at one value")
-    # Every value of the two settings among all the analyses, so a grid keeps its shape whatever is held.
+    # Every value of the settings laid out among all the analyses, so a grid keeps its shape whatever is held.
     labels = {name: _ordered({_same(each.shown.group_settings.get(name)): each.shown.group_settings.get(name)
-                              for each in analysed.found}.values()) for name in (rows, columns)}
-    index = {name: {_same(value): number for number, value in enumerate(labels[name])} for name in (rows, columns)}
+                              for each in analysed.found}.values()) for name in laid}
+    index = {name: {_same(value): number for number, value in enumerate(labels[name])} for name in laid}
     held = {name: _same(value) for name, value in fixed.items()}
     sums: dict[tuple[int, int], list[float]] = {}
     seen: dict[str, set] = {}
@@ -350,18 +356,18 @@ def value_over_settings(selection: Selection, quantity: str, *, rows: str, colum
         if value is None or analysed.at[int(placement)] != at or any(
                 _same(settings.get(name)) != wanted for name, wanted in held.items()):
             continue
-        cell = (index[rows][_same(settings.get(rows))], index[columns][_same(settings.get(columns))])
+        cell = (index[rows][_same(settings.get(rows))], 0 if columns is None else index[columns][_same(settings.get(columns))])
         sums.setdefault(cell, []).append(value)
         for name, setting in settings.items():
             seen.setdefault(name, set()).add(_same(setting))
     if not sums:
         raise PresentationError(f"no analysis has a value of {quantity} at {at:g} along training ({along})"
                                 + (" with " + ", ".join(f"{name}={value}" for name, value in fixed.items()) if fixed else ""))
-    shape = (len(labels[rows]), len(labels[columns]))
+    shape = (len(labels[rows]), 1 if columns is None else len(labels[columns]))
     values = [statistics.fmean(sums[(row, column)]) if (row, column) in sums else None
               for row in range(shape[0]) for column in range(shape[1])]
     counts = tuple(len(sums.get((row, column), ())) for row in range(shape[0]) for column in range(shape[1]))
-    averaged = tuple(name for name in seen if name not in (rows, columns) and name not in fixed and len(seen[name]) > 1)
+    averaged = tuple(name for name in seen if name not in laid and name not in fixed and len(seen[name]) > 1)
     if averaged:
         notes.append(f"each cell averages over {', '.join(averaged)} and any seed, each analysis counting once")
     elif max(counts) > 1:
@@ -375,9 +381,33 @@ def value_over_settings(selection: Selection, quantity: str, *, rows: str, colum
         quantity=quantity, entry=entry, field=field, role=analysed.role, repeats=repeats, along=along, at=at,
         points=tuple(points), rows=rows, columns=columns,
         cells=ValueCells(shape[0], shape[1], tuple(values), float(span[0]), float(span[1]), row_axis=rows,
-                         column_axis=columns, row_labels=tuple(str(value) for value in labels[rows]),
-                         column_labels=tuple(str(value) for value in labels[columns])),
+                         column_axis=columns or "", row_labels=tuple(str(value) for value in labels[rows]),
+                         column_labels=None if columns is None else tuple(str(value) for value in labels[columns])),
         analyses=counts, fixed=fixed, averaged=averaged, notes=tuple(notes))
+
+
+def analysis_histogram(selection: Selection, quantity: str, *, bins: int = 20, field: str | None = None,
+                       repeats: str = "newest", analysis: str | None = None, entry: str | None = None,
+                       along: str = "iteration", checkpoints: Sequence[AnalysedCheckpoint] | None = None) -> AnalysisHistogram:
+    """`quantity` of the selected analyses counted in `bins` equal bins, from
+    the least value to the greatest: each analysis's value (`field`, as
+    `analysis_values`) counted once, wherever along training it is (those
+    `along` can place). A quantity with an axis is counted one `entry` at a
+    time; `checkpoints` as `analysis_values`."""
+    if isinstance(bins, bool) or not isinstance(bins, int) or not 1 <= bins <= MOST_BINS:
+        raise PresentationError(f"a histogram has from 1 to {MOST_BINS} bins; got {bins!r}")
+    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along, checkpoints)
+    if entry is not None or analysed.axis is not None:
+        if entry is None:
+            raise PresentationError(f"{quantity} has a value per {analysed.axis}: name the one entry of it to count")
+        analysed = analysed.only(entry, quantity)
+    every = analysed.values(field)
+    values = [value for value in every if value is not None]
+    if len(values) < len(every):
+        notes.append(f"{len(every) - len(values)} of {len(every)} analyses have no finite value of {quantity}: not counted")
+    return AnalysisHistogram(quantity=quantity, entry=entry, field=field, role=analysed.role, repeats=repeats,
+                             histogram=histogram_of(np.asarray(values, np.float64), bins), analyses=len(values),
+                             notes=tuple(notes))
 
 
 def analysis_against(selection: Selection, x: str, y: str, z: str | None = None, *, colour_by: str | None = None,

@@ -16,6 +16,7 @@ ROUTES = {
     "change": {"quantity": "norm"},
     "over-settings": {"quantity": "acc", "rows": LR_SETTING, "columns": "probe.depth", "at": 20},
     "against": {"x": "acc", "y": "norm/fc2"},
+    "histogram": {"quantity": "norm", "entry": "fc1", "bins": 4},
 }
 
 
@@ -90,3 +91,12 @@ def test_a_route_reading_a_body_without_a_default_cannot_be_served_by_get_and_sa
         @domain_route(APIRouter(), "/picked", list[int])
         def picked(picks: list[int] = Body(..., embed=True)):
             return picks
+
+
+def test_one_value_over_one_setting_and_counted_in_bins(api, probed):
+    over = api.get("/api/v1/presentation/analysis/over-settings", params={"mission": "probe-1", "quantity": "acc", "rows": LR_SETTING, "at": 20})
+    assert over.status_code == 200, over.text
+    said = over.json()
+    assert (said["columns"], said["cells"]["row_labels"], said["cells"]["values"]) == (None, ["0.1", "0.5"], [21.5, 121.5])
+    counted = api.get("/api/v1/presentation/analysis/histogram", params={"mission": "probe-1", "quantity": "acc", "bins": 2}).json()
+    assert (counted["analyses"], counted["histogram"]["counts"], counted["histogram"]["edges"]) == (8, [4, 4], [11.0, 66.5, 122.0])
