@@ -6,7 +6,7 @@
  * itself (`useAnalysis`), only once it is to be drawn, and says when it is
  * still reading. */
 
-import { ActionIcon, Box, Group, Select, SegmentedControl, SimpleGrid, Stack, Table, Text, UnstyledButton } from "@mantine/core";
+import { Badge, Box, Button, Drawer, Group, Select, SegmentedControl, SimpleGrid, Stack, Table, Text, UnstyledButton } from "@mantine/core";
 import { IconArrowsLeftRight } from "@tabler/icons-react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 
@@ -20,7 +20,7 @@ import { inView, type Sizes, useScrolled } from "../../ui/windowed";
 import { markOf, toggledMark, type ExperimentRef } from "../sessionData/compare";
 import { MarkedBar } from "./Checkpoints";
 import type { AxisKind } from "./experimentTree";
-import { arrangedLines, arrangedRuns, layableSettings, placeText, type ResultsTable, resultsTable, type RunAnalysis, type Shown, tableLines } from "./resultsTable";
+import { arrangedLines, arrangedRuns, layableSettings, placeText, type ResultsTable, resultsTable, type TableRow, type RunAnalysis, type Shown, tableLines } from "./resultsTable";
 
 /** Up to this many runs, each is drawn on its own (a small grid each); past it, one at a time. */
 export const EACH_RUN_UP_TO = 12;
@@ -137,6 +137,8 @@ function BetterIs({ better, onBetter }: { better: Better; onBetter: (next: Bette
 function Numbers({ values, asking, better, entry }: { values: AnalysisValues; asking: Asking; better: Better; entry?: string }) {
   const [byColumn, setByColumn] = useState<{ checkpoint: number; ascending: boolean } | null>(null);
   const [marked, setMarked] = useState<ExperimentRef[]>([]);
+  // The cell open in the side panel: its run analysis and place along training (kept as the rows are sorted).
+  const [opened, setOpened] = useState<Opened | null>(null);
   const table = useMemo(() => {
     const first = resultsTable(values, { analyses: asking.analyses, shown: asking.shown, settings: asking.settings, order: { settings: asking.order }, better, entry });
     const column = byColumn === null ? -1 : first.columns.indexOf(byColumn.checkpoint);
@@ -151,14 +153,17 @@ function Numbers({ values, asking, better, entry }: { values: AnalysisValues; as
     <Stack gap={4}>
       {marked.length > 0 && <MarkedBar marked={marked} onMarked={setMarked} />}
       <NumbersTable table={table} quantity={values.quantity} byColumn={byColumn} onSort={sortBy}
-        cellOf={(cell, best) => (
+        cellOf={(cell, best, row, column) => (
           <NumberCell cell={cell} best={best} mark={cell.analysis_launch ? markOf(marked, ref(cell)) : null}
-            onMark={cell.analysis_launch ? () => setMarked(toggledMark(marked, ref(cell))) : undefined} />
+            onOpen={() => setOpened({ key: row.analysis.key, at: table.columns[column]! })} />
         )} />
       <Text size="xs" c="dimmed">
-        the iteration of each checkpoint across · "—" not analysed there · (2) analysed twice, the newest shown
-        {better ? ` · ★ the ${better === "higher" ? "highest" : "lowest"} in its column` : ""} · click a column to sort by it
+        {table.along === "share" ? "the share of training of each checkpoint across" : "the iteration of each checkpoint across"} · "—" not
+        analysed there · (2) analysed twice, the newest shown
+        {better ? ` · ★ the ${better === "higher" ? "highest" : "lowest"} in its column` : ""} · click a column to sort by it, a number for more of it
       </Text>
+      <CellPanel table={table} opened={opened} quantity={values.quantity} field={values.field} marked={marked} onMarked={setMarked}
+        onOpened={setOpened} />
     </Stack>
   );
 }
@@ -175,7 +180,7 @@ function NumbersTable({ table, quantity, byColumn, onSort, cellOf }: {
   quantity: string;
   byColumn: { checkpoint: number; ascending: boolean } | null;
   onSort: (checkpoint: number) => void;
-  cellOf: (cell: Cell, best: boolean) => ReactNode;
+  cellOf: (cell: Cell, best: boolean, row: TableRow, column: number) => ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const at = useScrolled(box);
@@ -225,7 +230,7 @@ function NumbersTable({ table, quantity, byColumn, onSort, cellOf }: {
                 {row.cells.slice(firstColumn, lastColumn).map((cell, offsetColumn) => (
                   <Table.Td key={offsetColumn} ta="right" style={{ whiteSpace: "nowrap" }}>
                     {cell === null ? <Text span size="xs" c="dimmed" title="not analysed here">—</Text>
-                      : cellOf(cell, table.best[firstColumn + offsetColumn]!.has(index))}
+                      : cellOf(cell, table.best[firstColumn + offsetColumn]!.has(index), row, firstColumn + offsetColumn)}
                   </Table.Td>
                 ))}
                 {gap("after", after)}
@@ -243,23 +248,90 @@ function NumbersTable({ table, quantity, byColumn, onSort, cellOf }: {
 
 const ref = (cell: Cell): ExperimentRef => ({ mission: cell.analysis_launch!, experiment: cell.analysis_experiment! });
 
-function NumberCell({ cell, best, mark, onMark }: { cell: Cell; best: boolean; mark: "A" | "B" | null; onMark?: () => void }) {
+/** A number of the table: a button opening the side panel on it; (n) when analysed more than once; its letter when
+ * marked to compare. */
+function NumberCell({ cell, best, mark, onOpen }: { cell: Cell; best: boolean; mark: "A" | "B" | null; onOpen: () => void }) {
   const text = `${cell.value === null ? "no value" : valueText(cell.value)}${best ? " ★" : ""}`;
   return (
     <Group gap={4} wrap="nowrap" justify="flex-end">
-      {cell.analysis_launch && cell.analysis_experiment ? (
-        <AnchorLink to="/launches/$launch/experiments/$" params={{ launch: cell.analysis_launch, _splat: cell.analysis_experiment }} size="xs"
-          fw={best ? 700 : undefined} title={`its analysis: ${cell.analysis_launch} · ${cell.analysis_experiment}`}>{text}</AnchorLink>
-      ) : <Text span size="xs" fw={best ? 700 : undefined}>{text}</Text>}
+      <UnstyledButton fz="xs" fw={best ? 700 : undefined} c="var(--mantine-color-anchor)" onClick={onOpen} title="More of this number">
+        {text}
+      </UnstyledButton>
       {cell.repeats > 1 && <Text span size="xs" c="dimmed" title={`analysed ${cell.repeats} times; the newest is shown`}>({cell.repeats})</Text>}
-      {onMark && (
-        <ActionIcon size="xs" variant={mark ? "filled" : "subtle"} aria-pressed={!!mark} onClick={onMark}
-          aria-label={`Compare the recorded data of ${ref(cell).mission} · ${ref(cell).experiment}`}
-          title={mark ? `Marked as ${mark}: click to unmark` : "Mark to compare its recorded data"}>
-          {mark ? <Text size="xs" fw={700} c="inherit">{mark}</Text> : <IconArrowsLeftRight size={12} />}
-        </ActionIcon>
-      )}
+      {mark && <Badge size="xs" variant="filled" title={`marked as ${mark} to compare its recorded data`}>{mark}</Badge>}
     </Group>
+  );
+}
+
+/** Which number the side panel is open on: its run analysis (row key) and place along training (column). */
+interface Opened {
+  key: string;
+  at: number;
+}
+
+/** The side panel of a number: what it says over its samples, the same run at its other points, its analysis, and
+ * marking it to compare its recorded data with another's (A, then B). */
+function CellPanel({ table, opened, quantity, field, marked, onMarked, onOpened }: {
+  table: ResultsTable; opened: Opened | null; quantity: string; field: string;
+  marked: ExperimentRef[]; onMarked: (next: ExperimentRef[]) => void; onOpened: (next: Opened | null) => void;
+}) {
+  const row = opened && table.rows.find((each) => each.analysis.key === opened.key);
+  const column = row && opened ? table.columns.indexOf(opened.at) : -1;
+  const cell = row && column >= 0 ? row.cells[column] ?? null : null;
+  const place = (at: number) => placeText(table.along, at);
+  const said: [string, string][] = cell ? [
+    [`${quantity} (${field})`, cell.value === null ? "no value" : valueText(cell.value)],
+    ["samples counted", String(cell.samples)],
+    ["left out: not finite", String(cell.nonfinite)],
+    ["left out: no weight", String(cell.missing_weight)],
+    ["mean over its samples", cell.mean === null ? "—" : valueText(cell.mean)],
+    ["their sample deviation", cell.deviation === null ? "—" : valueText(cell.deviation)],
+    ["lowest, highest", `${cell.low === null ? "—" : valueText(cell.low)}, ${cell.high === null ? "—" : valueText(cell.high)}`],
+    ["analysed", cell.repeats > 1 ? `${cell.repeats} times; the newest is shown` : "once"],
+  ] : [];
+  const mark = cell?.analysis_launch ? markOf(marked, ref(cell)) : null;
+  return (
+    <Drawer opened={cell !== null} onClose={() => onOpened(null)} position="right" size="md"
+      title={row && cell ? `${row.name} at ${place(table.columns[column]!)}` : ""}>
+      {row && cell && (
+        <Stack gap="md">
+          <Table aria-label="Its numbers" fz="sm">
+            <Table.Tbody>
+              {said.map(([what, value]) => (
+                <Table.Tr key={what}><Table.Td c="dimmed">{what}</Table.Td><Table.Td ta="right" ff="monospace">{value}</Table.Td></Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+          <Stack gap={4}>
+            <Text size="sm" fw={500}>The same run at its other points</Text>
+            <Group gap={6} role="group" aria-label="The same run at its other points">
+              {row.cells.flatMap((other, index) => (other === null || index === column ? [] : [
+                <Button key={index} size="compact-xs" variant="light" onClick={() => onOpened({ key: row.analysis.key, at: table.columns[index]! })}>
+                  {place(table.columns[index]!)}: {other.value === null ? "no value" : valueText(other.value)}
+                </Button>,
+              ]))}
+            </Group>
+          </Stack>
+          {cell.analysis_launch && cell.analysis_experiment && (
+            <Stack gap={6}>
+              <AnchorLink to="/launches/$launch/experiments/$" params={{ launch: cell.analysis_launch, _splat: cell.analysis_experiment }} size="sm"
+                title={`${cell.analysis_launch} · ${cell.analysis_experiment}`}>
+                Open its analysis: its logs and recorded data
+              </AnchorLink>
+              <Button size="xs" variant={mark ? "filled" : "light"} w="fit-content" aria-pressed={mark !== null}
+                leftSection={<IconArrowsLeftRight size={14} />} onClick={() => onMarked(toggledMark(marked, ref(cell)))}>
+                {mark ? `Marked as ${mark}: unmark` : `Mark as ${marked.length === 0 ? "A" : "B"} to compare its recorded data`}
+              </Button>
+              {cell.others.length > 0 && (
+                <Text size="xs" c="dimmed" title={cell.others.join(", ")}>
+                  {cell.others.length} older {cell.others.length === 1 ? "analysis" : "analyses"} of this checkpoint, not shown
+                </Text>
+              )}
+            </Stack>
+          )}
+        </Stack>
+      )}
+    </Drawer>
   );
 }
 

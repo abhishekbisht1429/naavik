@@ -439,7 +439,6 @@ test("an analysis's results: a quantity through training and its numbers, a row 
   const table = await numbers();
   expect(within(table).getAllByRole("columnheader").map((each) => each.textContent)).toEqual(["run", "2", "4"]);
   expect(rowsOf(table)).toEqual([["lr=1", "0.5", "0.71"], ["lr=2", "—", "0.64(2)"]]);
-  expect(within(table).getByRole("link", { name: "0.71" }).getAttribute("href")).toBe("/launches/eval-1/experiments/eval/test/000");
   const measured = asked.find((url) => url.pathname.endsWith("/quantities"))!;
   expect([measured.searchParams.getAll("mission"), measured.searchParams.get("analysis"), measured.searchParams.get("seed_groups")]).toEqual([["eval-1"], ANALYSIS, "false"]);
   const through = asked.find((url) => url.pathname.endsWith("/across-checkpoints"))!;
@@ -608,21 +607,33 @@ test("one value against another: a chart of its own, its values and colour chose
   expect(await screen.findByRole("region", { name: "n against acc and norm/fc2" })).toBeTruthy();
 });
 
-test("two results marked in the numbers open a comparison of their recorded data", async () => {
+test("a number opens its side panel: what it says, the run at its other points, its analysis; two marked there are compared", async () => {
   resultsPage(answerResults([]));
   const table = await numbers();
-  const mark = (experiment: string) => within(table).getByRole("button", { name: `Compare the recorded data of eval-1 · ${experiment}` });
-  fireEvent.click(mark("eval/test/000"));
+  fireEvent.click(within(table).getByRole("button", { name: "0.64" }));
+  let panel = await screen.findByRole("dialog", { name: "lr=2 at 4" });
+  const said = () => within(screen.getByRole("table", { name: "Its numbers" })).getAllByRole("row").map((row) => row.textContent);
+  expect(said()).toEqual(expect.arrayContaining(["acc (mean)0.64", "samples counted4", "analysed2 times; the newest is shown"]));
+  expect(within(panel).getByText("1 older analysis of this checkpoint, not shown").getAttribute("title")).toBe("eval/test/009");
+
+  fireEvent.click(within(table).getByRole("button", { name: "0.71" }));
+  panel = await screen.findByRole("dialog", { name: "lr=1 at 4" });
+  expect(within(panel).getByRole("link", { name: "Open its analysis: its logs and recorded data" }).getAttribute("href")).toBe("/launches/eval-1/experiments/eval/test/000");
+  fireEvent.click(within(panel).getByRole("button", { name: "Mark as A to compare its recorded data" }));
   const bar = screen.getByRole("group", { name: "Marked to compare" });
   expect(within(bar).getByText("mark another result to compare with")).toBeTruthy();
-  expect(mark("eval/test/000").getAttribute("aria-pressed")).toBe("true");
+  expect(rowsOf(table)[0]).toEqual(["lr=1", "0.5", "0.71A"]);                                 // the letter in its cell
 
-  fireEvent.click(mark("eval/test/001"));
+  fireEvent.click(within(within(panel).getByRole("group", { name: "The same run at its other points" })).getByRole("button", { name: "2: 0.5" }));
+  panel = await screen.findByRole("dialog", { name: "lr=1 at 2" });
+  fireEvent.click(within(panel).getByRole("button", { name: "Mark as B to compare its recorded data" }));
   const link = within(bar).getByRole("link", { name: "Compare their recorded data" });
   const search = new URL(link.getAttribute("href")!, "http://x").searchParams;
   expect([search.get("a"), search.get("b")].map((value) => JSON.parse(value!))).toEqual([
-    { mission: "eval-1", experiment: "eval/test/000" }, { mission: "eval-1", experiment: "eval/test/001" },
+    { mission: "eval-1", experiment: "eval/test/000" }, { mission: "eval-1", experiment: "eval/test/002" },
   ]);
+  fireEvent.click(within(panel).getByRole("button", { name: "Marked as B: unmark" }));
+  expect(within(bar).queryByRole("link", { name: "Compare their recorded data" })).toBeNull();
   fireEvent.click(within(bar).getByRole("button", { name: "Clear" }));
   expect(screen.queryByRole("group", { name: "Marked to compare" })).toBeNull();
 });

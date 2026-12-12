@@ -370,7 +370,7 @@ async function numbers() {
   fireEvent.click(within(within(chart).getByRole("radiogroup", { name: /: shown as$/ })).getByRole("radio", { name: "Numbers" }));
   return within(chart).findByRole("table", { name: "acc: the numbers" });
 }
-const valuesShown = (table: HTMLElement) => within(table).getAllByRole("link").map((link) => link.textContent);
+const valuesShown = (table: HTMLElement) => within(table).getAllByTitle("More of this number").map((each) => each.textContent);
 
 test("a file's analyses open their results together: each run's value of the newest analysis, from every launch that analysed with it", async () => {
   const asked: URL[] = [];
