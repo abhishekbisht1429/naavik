@@ -399,8 +399,8 @@ its fetched copy here), drawn as the tree of its runs: the launch at the
 left, a column per setting the launch varies (the one with the fewest values
 first, the seed last; a job and a recipe first where it has several), each
 branch a value of it, and the runs at the right ends. To the right of each
-run, its checkpoints are dots along training: on its share of training when
-the runs differ in length, else on the training iteration (switch above it;
+run, its checkpoints are dots along training: by **fraction of training** when
+the runs differ in length, else by **iteration** (switch above it;
 the slider shows a part of training only). A launch of a few runs opens
 whole; a larger one with its branches closed, each a row with a strip of
 where its runs have checkpoints -- open the branches you need, or
@@ -479,23 +479,22 @@ cannot be read either, its launch is an analysis of its own ("session file
 not recorded"). Together, a checkpoint analysed by several shows the newest
 one's result, and each analysis is named and linked to its own page.
 
-The page holds **selections**, in tabs: each its own picks on the tree, its overview and its charts (and
-whether seeds are averaged), in the same tab strip as the control room's pages. **+** adds an empty one;
-a tab's copy icon duplicates it (its picks and charts); double-click a tab to rename it; its × closes it
+The page holds **selections**, in tabs: each its own selected checkpoints on the tree, its overview and its
+charts (and whether seeds are averaged), in the same tab strip as the control room's pages. **+** adds an empty one;
+a tab's copy icon duplicates it (its selected checkpoints and charts); double-click a tab to rename it; its × closes it
 (never the last), and right-click offers the same. Only the open selection's charts ask for data. Where checkpoints
 are placed is the page's, for every selection alike.
 
 **Runs** is the launch's own tree, as on its analysis page (its levels and
 their order kept with it), each run split by the settings of the analysis
 under it, and each run's checkpoints along it, the analysed ones bright.
-Nothing is picked at first: click an analysed checkpoint to pick it, drag
-across the checkpoints of runs to pick that part of their training (Alt
-unpicks), or **Pick every analysed checkpoint**; a branch's own button
-clears its picks. A picked checkpoint is filled in the highlight colour
-within its glowing ring, and the lines leading to it are lit (brightest in the neon look); a closed branch shows where its
-picks are. The charts show what is picked, and each asks the bridge for
-those checkpoints alone. Checkpoints are placed by **training iteration**
-or by **share of training** (the checkpoint over its run's length), which
+Nothing is selected at first: click an analysed checkpoint to select it, drag
+to select a range of training across runs (Alt deselects), or **Select all analysed**; with a branch
+focused (clicked), both buttons act on it alone (**Clear selection in …**). A selected checkpoint is filled in the
+highlight color within its glowing ring, and the lines leading to it are lit (brightest in the neon look); a closed
+branch shows where its selected checkpoints are. The charts show the selection, and each asks the bridge for
+those checkpoints alone. Checkpoints are placed by **iteration**
+or by **fraction of training** (the checkpoint over its run's length), which
 the page opens on when the runs trained for different lengths; past 40
 places, shares are put into twenty equal parts; by share only when the analyses record how long their
 runs trained (else by iteration, which the page says). A branch with nothing analysed stays closed and
@@ -503,48 +502,50 @@ dimmed ("none analysed"), and along training every stretch with nothing analysed
 band marked by a break; hovering it says the checkpoints it hides ("3 checkpoints not analysed
 (iterations 6–10)"). Runs that differ only in their seed can be shown each or averaged.
 
-First is the **overview**: what its title picks, through training (each
-run's entries as a grid, for a quantity with entries such as a value per
-layer), its value named on the axis up. It folds away but is never removed.
+First is the **overview**: the metric chosen in its title (**Overview metric**) against iteration (each
+run's entries as a heatmap, for a metric with entries such as a value per
+layer). It collapses but is never removed.
 Below it are the **Charts**, none at first.
 
-**Add chart** opens a picker: on the left, everything the analyses offer to
-chart, found by typing its name and grouped as **Training** (where each
-checkpoint is along it), **Settings** (those the runs or the analyses
-differ in; seeds are averaged when grouped), **Axes of what was measured**
-(a quantity's layers, say) and **Measured** (each quantity; one with
-entries both as each entry and as one entry at a time). On the right are
-the slots **Across (x)**, **Up (y)**, **Deep (z)** and **Colour**: press a
-row's x, y, z or c, drag the row onto a slot, or click its name to put it in
-the first slot it fits; ⇅ swaps across and up. Any slot takes any row as
-long as the whole still makes a chart, whatever the order: a row that
-cannot go in a slot is greyed and says why, as the framework decides it
-(`naavik.presentation.check_chart`), and the picker names the chart the
-picks make. A measure in a slot is chosen further there: its value of each
-analysis (mean, lowest, highest), every entry or one, and its value or its
-change (from the checkpoint before, or from the last; as a distance, or
-relative to its size).
+Charts are named as *y vs x*: `acc vs iteration`, `acc vs lr × wd`, `norm[fc1] vs iteration`,
+`Δacc (vs previous) vs iteration`, `loss vs acc`, `acc distribution`. A hyperparameter is called by its short
+name (as the tree's columns: `lr` for `optimizer:optimizer.kwargs.lr`), its full key on hover.
 
-| What is placed | The chart |
+**Add chart** opens the chart editor, which sets the chart's *encoding*: on the left, every field the
+analyses offer (**Filter fields** by name), grouped as **Training** (`iteration` or `fraction of training`),
+**Hyperparameters** (those the runs or the analyses differ in; seeds are averaged when grouped),
+**Metric dimensions** (a metric's entry axes, its layers say) and **Metrics** (each metric; one with
+entries both as `norm[layer]`, every entry, and as `norm[layer=…]`, one at a time). On the right are
+the channels **x**, **y**, **z** and **color**: press a row's x, y, z or c, drag it onto a channel
+(**Drop a field here**), or click its name to put it in the first channel it fits; ⇅ swaps x and y. Any
+channel takes any field as long as the whole still makes a chart, whatever the order: a field that
+cannot go in a channel is greyed and says why, as the framework decides it
+(`naavik.presentation.check_chart`), and the editor names the chart and its form (`acc vs iteration —
+line`). A metric in a channel is set further there: **reduce over samples** (mean, min, max), all
+entries or one, and **transform**: none, **Δ vs previous checkpoint** or **Δ vs final checkpoint**
+(as **‖Δ‖₂ (L2)** or **‖Δ‖₂ / ‖x‖₂ (relative L2)**). With nothing placed, **Suggestions** offers a few
+metrics against iteration.
+
+| Encoding | Form |
 |---|---|
-| a measure alone | its spread over the analyses picked: **A dot each** (a row per run) or a **Histogram** per run |
-| two or three measures | values against each other, a run's points joined in order of training; three make it 3-D |
-| training (or a setting, an axis) and a measure | a line per run (for training, also a **Grid**, or its **Numbers**: each run against each place, ★ on the best of a column, sorted by a column when clicked) |
-| one coordinate and two measures | a path in 3-D |
-| two coordinates, a measure in colour | a grid per run (a setting down, another across; or training and a quantity's layers); deep instead of colour, a surface |
+| a metric alone | **distribution** over the selected analyses: **Strip** (a row per run) or **Histogram** per run |
+| two or three metrics | **scatter**, a run's points joined in order of training; three make it 3-D |
+| training (or a hyperparameter, a dimension) and a metric | **line** (categorical for unordered values), a line per run (against iteration, also as a **Heatmap** or a **Table**: each run against each checkpoint, ★ on the best of a column as **Better** says (higher or lower), sorted by a column when clicked) |
+| one coordinate and two metrics | **3-D trajectory** |
+| two coordinates, a metric in color | **heatmap** per run (a hyperparameter down, another across; or iteration and a metric's layers); in z instead of color, a **surface** |
 
-Colour takes a setting (each run's colour by its value) or a measure (a
-scale). Whatever is on no axis is chosen on the chart: training is held at
-one place (the last at first), and each setting is a line each, **averaged
-over**, or held at one value. **Change what it shows** in a chart's ⋮ menu
-opens the picker on its picks.
+Color takes a hyperparameter (each run's color by its value) or a metric (a
+scale). Whatever is on no axis is set on the chart: training is held at
+one checkpoint (`= 4`, the last at first), and each hyperparameter is **split** (a line each), **average**d,
+or held at one value (`= 0.1`). **Edit chart…** in a chart's ⋮ menu opens the editor on its encoding.
 
-Each chart zooms alone, and each chart of lines whose colour is not picked colours them by a setting of its own. On a chart of
+Each chart zooms alone, and each chart of lines with nothing in color is colored by a hyperparameter of its own
+(**color by**). On a chart of
 lines, the pointer reads every line where it is; its toolbar's pointer button reads the nearest point
 alone (its run, place, value, and how many runs it averages), and clicking a point opens its numbers in
-the side panel, as **Numbers** does. Its ⋮ menu moves or duplicates it, and **Keep these
-picks** holds its checkpoints while the picks on the tree change (**Follow
-the picks** lets them go). The charts are laid out in a grid of twelve
+the side panel, as **Table** does. Its ⋮ menu moves or duplicates it, **Reset size** puts it back to the
+layout's size, and **Freeze to this selection** holds its checkpoints while the tree's selection changes
+(**Follow selection** lets them go). The charts are laid out in a grid of twelve
 columns: drag a chart's bottom right corner to make it wider (a quarter, a
 third, a half, two thirds, three quarters or the whole row; the others move
 along) or taller (in steps of 40 pixels), or use the arrow keys on it; a
@@ -554,9 +555,9 @@ too. What is not drawn is said under its chart.
 **Open these launches in Comparisons** shows everything else Comparisons
 shows of them.
 
-A number in **Numbers** opens a side panel: what the value says over its
-samples (counted, left out, mean, deviation, lowest and highest), the
-same run at its other places, a link to its analysis experiment (its logs
+A value in **Table** opens a side panel: what it says over its
+samples (samples, excluded non-finite or missing weight, mean, sample std, min and max), **Same run,
+other checkpoints**, a link to its analysis experiment (its logs
 and recorded data), and **Mark as A** / **Mark as B**. To compare what two
 analyses recorded with
 [`data_recorder`](07-analysis-sessions.md#recording-results) -- say an

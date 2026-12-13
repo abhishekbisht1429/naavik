@@ -28,7 +28,7 @@ import { useLaunchAnalyses } from "./launchAnalyses";
 import { CheckpointsRead } from "./Checkpoints";
 import { ExperimentTree } from "./ExperimentTree";
 import { levelNames, nodeName, runsOfListing, type TreeNode } from "./experimentTree";
-import { latestOf, latestOfEach, type Listed, picksOf } from "./checkpointPicks";
+import { latestOf, latestOfEach, type Listed, picksOf } from "./checkpointSelection";
 import { LaunchedFrom } from "./LaunchPage";
 import { PickByRule, useRuleMatches } from "./PickByRule";
 import { useMissionStatus } from "./status";
@@ -233,8 +233,8 @@ function Analysing({ listed, host, campaign, experiment, active }: {
         {experiment && latestOf(listed, experiment).size === 0 && (
           <Text size="xs" c="yellow.8">{experiment} has no complete checkpoint listed here.</Text>
         )}
-        <ExperimentTree runs={treeRuns} pick={{ picked, onPicked: setPicked }} lit={open?.covered} analysed={at}
-          selected={branch?.id ?? null} onSelected={onBranch} />
+        <ExperimentTree runs={treeRuns} selecting={{ selected: picked, onSelected: setPicked }} lit={open?.covered} analysed={at}
+          branch={branch?.id ?? null} onBranch={onBranch} />
         {scope && (
           <Group gap={6} aria-label="Selected branch">
             <Text size="sm" c="dimmed">The latest of each and the rule pick in</Text>

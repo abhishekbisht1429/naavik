@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { useMemo, useState } from "react";
 import { afterEach, expect, test } from "vitest";
 
-import type { Listed } from "./checkpointPicks";
+import type { Listed } from "./checkpointSelection";
 import { ExperimentTree } from "./ExperimentTree";
 import { runsOfListing, type TreeNode } from "./experimentTree";
 
@@ -26,15 +26,15 @@ function sweep(lrs: number[], seeds: number, per: number): Listed {
   };
 }
 
-function Picking({ listed, onSelected }: { listed: Listed; onSelected?: (node: TreeNode | null) => void }) {
+function Picking({ listed, onBranch }: { listed: Listed; onBranch?: (node: TreeNode | null) => void }) {
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [selected, setSelected] = useState<string | null>(null);
+  const [branch, setBranch] = useState<string | null>(null);
   const runs = useMemo(() => runsOfListing(listed), [listed]);
   return (
     <>
       <span aria-label="Picked">{[...picked].sort().join(" ")}</span>
-      <ExperimentTree runs={runs} pick={{ picked, onPicked: setPicked }} selected={selected}
-        onSelected={(node) => { setSelected(node?.id ?? null); onSelected?.(node); }} />
+      <ExperimentTree runs={runs} selecting={{ selected: picked, onSelected: setPicked }} branch={branch}
+        onBranch={(node) => { setBranch(node?.id ?? null); onBranch?.(node); }} />
     </>
   );
 }
@@ -50,23 +50,23 @@ test("the runs open as a tree: a branch per value, its runs and their checkpoint
   fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
   expect(item("train-1, 4 runs").getAttribute("aria-expanded")).toBe("true");
   expect(item("lr 0.01, 2 runs").getAttribute("aria-expanded")).toBe("false");          // values in order, collapsed
-  expect(screen.queryByRole("checkbox", { name: /^Pick / })).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: /^Select / })).toBeNull();
   fireEvent.click(item("lr 0.1, 2 runs"));
   expect(item("seed 1 (cpu/sweep/000)")).toBeTruthy();
-  expect(screen.getAllByRole("checkbox", { name: /^Pick cpu\/sweep\/00[01] at / })).toHaveLength(6);
-  fireEvent.click(screen.getByRole("checkbox", { name: "Pick cpu/sweep/001 at 200" }));
+  expect(screen.getAllByRole("checkbox", { name: /^Select cpu\/sweep\/00[01] at / })).toHaveLength(6);
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select cpu/sweep/001 at 200" }));
   expect(picked()).toBe("200@cpu/sweep/001");
-  expect(screen.getByRole("checkbox", { name: "Pick cpu/sweep/001 at 200" }).getAttribute("aria-checked")).toBe("true");
-  expect(item("lr 0.1, 2 runs, 1 picked")).toBeTruthy();
+  expect(screen.getByRole("checkbox", { name: "Select cpu/sweep/001 at 200" }).getAttribute("aria-checked")).toBe("true");
+  expect(item("lr 0.1, 2 runs, 1 selected")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
-  expect(screen.getAllByRole("checkbox", { name: /^Pick / })).toHaveLength(12);
+  expect(screen.getAllByRole("checkbox", { name: /^Select / })).toHaveLength(12);
   fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
-  expect(screen.queryByRole("checkbox", { name: /^Pick / })).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: /^Select / })).toBeNull();
 });
 
 test("a branch clicked is selected for the page's picking; the keyboard moves through the tree and picks", () => {
   let selected: TreeNode | null = null;
-  show(<Picking listed={sweep([0.1, 0.01], 2, 3)} onSelected={(node) => { selected = node; }} />);
+  show(<Picking listed={sweep([0.1, 0.01], 2, 3)} onBranch={(node) => { selected = node; }} />);
   fireEvent.click(screen.getByRole("button", { name: "Collapse all" }));
   fireEvent.click(item("lr 0.01, 2 runs"));
   expect(selected!.runs).toEqual(["cpu/sweep/002", "cpu/sweep/003"]);
@@ -83,7 +83,7 @@ test("a branch clicked is selected for the page's picking; the keyboard moves th
   expect(document.activeElement).toBe(item("seed 1 (cpu/sweep/002)"));
   fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });                       // its first checkpoint
   fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
-  expect(document.activeElement).toBe(screen.getByRole("checkbox", { name: "Pick cpu/sweep/002 at 200" }));
+  expect(document.activeElement).toBe(screen.getByRole("checkbox", { name: "Select cpu/sweep/002 at 200" }));
   fireEvent.keyDown(document.activeElement!, { key: " " });
   expect(picked()).toBe("200@cpu/sweep/002");
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
@@ -108,23 +108,23 @@ test("dragging across the checkpoints of runs picks that part of their training;
     fireEvent.pointerMove(surface, { clientX: to[0], clientY: to[1], pointerId: 1 });
     fireEvent.pointerUp(surface, { clientX: to[0], clientY: to[1], pointerId: 1 });
   };
-  const left = (x("Pick cpu/sweep/000 at 100") + x("Pick cpu/sweep/000 at 200")) / 2;
-  const right = (x("Pick cpu/sweep/000 at 300") + x("Pick cpu/sweep/000 at 400")) / 2;
-  drag([left, row("Pick cpu/sweep/000 at 100")], [right, row("Pick cpu/sweep/001 at 100")]);   // two runs, 200..300
+  const left = (x("Select cpu/sweep/000 at 100") + x("Select cpu/sweep/000 at 200")) / 2;
+  const right = (x("Select cpu/sweep/000 at 300") + x("Select cpu/sweep/000 at 400")) / 2;
+  drag([left, row("Select cpu/sweep/000 at 100")], [right, row("Select cpu/sweep/001 at 100")]);   // two runs, 200..300
   expect(picked()).toBe("200@cpu/sweep/000 200@cpu/sweep/001 300@cpu/sweep/000 300@cpu/sweep/001");
-  drag([right, row("Pick cpu/sweep/001 at 100")], [(left + right) / 2, row("Pick cpu/sweep/001 at 100")], true);
+  drag([right, row("Select cpu/sweep/001 at 100")], [(left + right) / 2, row("Select cpu/sweep/001 at 100")], true);
   expect(picked()).toBe("200@cpu/sweep/000 200@cpu/sweep/001 300@cpu/sweep/000");
 
   // Pressed on a dot (on a crowded row every press is): a drag still, and the click after it picks nothing more.
-  const dot = screen.getByRole("checkbox", { name: "Pick cpu/sweep/002 at 100" });
-  fireEvent.pointerDown(dot, { button: 0, clientX: x("Pick cpu/sweep/002 at 100"), clientY: row("Pick cpu/sweep/002 at 100"), pointerId: 2 });
-  fireEvent.pointerMove(surface, { clientX: x("Pick cpu/sweep/002 at 200"), clientY: row("Pick cpu/sweep/002 at 100"), pointerId: 2 });
-  fireEvent.pointerUp(surface, { clientX: x("Pick cpu/sweep/002 at 200"), clientY: row("Pick cpu/sweep/002 at 100"), pointerId: 2 });
-  fireEvent.click(screen.getByRole("checkbox", { name: "Pick cpu/sweep/002 at 200" }));     // the release's click, on the dot it ended on
+  const dot = screen.getByRole("checkbox", { name: "Select cpu/sweep/002 at 100" });
+  fireEvent.pointerDown(dot, { button: 0, clientX: x("Select cpu/sweep/002 at 100"), clientY: row("Select cpu/sweep/002 at 100"), pointerId: 2 });
+  fireEvent.pointerMove(surface, { clientX: x("Select cpu/sweep/002 at 200"), clientY: row("Select cpu/sweep/002 at 100"), pointerId: 2 });
+  fireEvent.pointerUp(surface, { clientX: x("Select cpu/sweep/002 at 200"), clientY: row("Select cpu/sweep/002 at 100"), pointerId: 2 });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select cpu/sweep/002 at 200" }));     // the release's click, on the dot it ended on
   expect(picked()).toBe("100@cpu/sweep/002 200@cpu/sweep/000 200@cpu/sweep/001 200@cpu/sweep/002 300@cpu/sweep/000");
   await new Promise((resolve) => setTimeout(resolve, 0));
-  fireEvent.pointerDown(dot, { button: 0, clientX: x("Pick cpu/sweep/002 at 100"), clientY: row("Pick cpu/sweep/002 at 100"), pointerId: 3 });
-  fireEvent.pointerUp(dot, { clientX: x("Pick cpu/sweep/002 at 100"), clientY: row("Pick cpu/sweep/002 at 100"), pointerId: 3 });
+  fireEvent.pointerDown(dot, { button: 0, clientX: x("Select cpu/sweep/002 at 100"), clientY: row("Select cpu/sweep/002 at 100"), pointerId: 3 });
+  fireEvent.pointerUp(dot, { clientX: x("Select cpu/sweep/002 at 100"), clientY: row("Select cpu/sweep/002 at 100"), pointerId: 3 });
   fireEvent.click(dot);                                                                         // pressed and let go: a click
   expect(picked()).toBe("200@cpu/sweep/000 200@cpu/sweep/001 200@cpu/sweep/002 300@cpu/sweep/000");
 });
@@ -187,26 +187,26 @@ test("only the checkpoints a page allows are picked: by a click, a drag or a key
     return (
       <>
         <span aria-label="Picked">{[...picked].sort().join(" ")}</span>
-        <ExperimentTree runs={runs} pick={{ picked, onPicked: setPicked, pickable: only }} />
+        <ExperimentTree runs={runs} selecting={{ selected: picked, onSelected: setPicked, selectable: only }} />
       </>
     );
   }
   show(<Allowed />);
   fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
   expect(screen.getAllByRole("checkbox").map((dot) => dot.getAttribute("aria-label"))).toEqual(
-    ["Pick cpu/sweep/000 at 200", "Pick cpu/sweep/000 at 300", "Pick cpu/sweep/001 at 300"]);
+    ["Select cpu/sweep/000 at 200", "Select cpu/sweep/000 at 300", "Select cpu/sweep/001 at 300"]);
   const faint = screen.getByRole("img", { name: "cpu/sweep/000 at 100" });
   expect(faint.getAttribute("opacity")).toBe("0.35");
   fireEvent.click(faint);                                                                          // not allowed: nothing
   expect(picked()).toBe("");
-  fireEvent.click(screen.getByRole("checkbox", { name: "Pick cpu/sweep/000 at 200" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select cpu/sweep/000 at 200" }));
   expect(picked()).toBe("200@cpu/sweep/000");
   const x = (name: string) => Number(screen.getByRole(name.startsWith("Pick") ? "checkbox" : "img", { name }).querySelector("circle:last-child")!.getAttribute("cx"));
   const y = (name: string) => Number(screen.getByRole("checkbox", { name }).querySelector("circle:last-child")!.getAttribute("cy"));
   const surface = screen.getByRole("tree").closest("svg")!;
-  fireEvent.pointerDown(surface, { button: 0, clientX: x("cpu/sweep/000 at 100") - 4, clientY: y("Pick cpu/sweep/000 at 200"), pointerId: 1 });
-  fireEvent.pointerMove(surface, { clientX: x("cpu/sweep/000 at 400") + 4, clientY: y("Pick cpu/sweep/001 at 300"), pointerId: 1 });
-  fireEvent.pointerUp(surface, { clientX: x("cpu/sweep/000 at 400") + 4, clientY: y("Pick cpu/sweep/001 at 300"), pointerId: 1 });
+  fireEvent.pointerDown(surface, { button: 0, clientX: x("cpu/sweep/000 at 100") - 4, clientY: y("Select cpu/sweep/000 at 200"), pointerId: 1 });
+  fireEvent.pointerMove(surface, { clientX: x("cpu/sweep/000 at 400") + 4, clientY: y("Select cpu/sweep/001 at 300"), pointerId: 1 });
+  fireEvent.pointerUp(surface, { clientX: x("cpu/sweep/000 at 400") + 4, clientY: y("Select cpu/sweep/001 at 300"), pointerId: 1 });
   expect(picked()).toBe("200@cpu/sweep/000 300@cpu/sweep/000 300@cpu/sweep/001");           // the whole band: allowed ones only
 });
 
@@ -215,8 +215,8 @@ test("a picked checkpoint glows, a ring around it; the wires and the row leading
   fireEvent.click(screen.getByRole("button", { name: "Expand all" }));
   const surface = screen.getByRole("tree").closest("svg")!;
   expect(surface.querySelectorAll(".tree-ring, .tree-lit-line").length).toBe(0);
-  fireEvent.click(screen.getByRole("checkbox", { name: "Pick cpu/sweep/000 at 200" }));
-  const dot = screen.getByRole("checkbox", { name: "Pick cpu/sweep/000 at 200" });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select cpu/sweep/000 at 200" }));
+  const dot = screen.getByRole("checkbox", { name: "Select cpu/sweep/000 at 200" });
   expect([dot.querySelectorAll(".tree-ring").length, dot.querySelectorAll(".tree-halo").length]).toEqual([1, 1]);
   expect(within(screen.getByRole("group", { name: "Checkpoints of cpu/sweep/000" })).queryAllByRole("checkbox")
     .filter((each) => each.querySelector(".tree-ring")).length).toBe(1);
@@ -237,14 +237,14 @@ test("a launch of 230 runs and 19,000 checkpoints draws what is in view, fast", 
   expect(performance.now() - started).toBeLessThan(3000);
   expect(screen.getAllByRole("treeitem").length).toBeLessThan(120);
   expect(document.querySelectorAll("*").length).toBeLessThan(20_000);
-  expect(screen.queryByRole("checkbox", { name: "Pick cpu/sweep/229 at 8300" })).toBeNull();     // far below: not drawn
+  expect(screen.queryByRole("checkbox", { name: "Select cpu/sweep/229 at 8300" })).toBeNull();     // far below: not drawn
 });
 
 test("the checkpoints zoom in to a part of training dragged across on the scale, or with Ctrl and the wheel, and back", () => {
   show(<Picking listed={sweep([0.1], 1, 8)} />);                                              // at 100..800: on the iteration
   const scale = screen.getByRole("group", { name: "The scale of training: drag across it to zoom in" });
   const tick = (text: string) => Number(within(scale).getByText(text).getAttribute("x"));
-  const shown = () => screen.getAllByRole("checkbox", { name: /^Pick cpu\/sweep\/000 at / })
+  const shown = () => screen.getAllByRole("checkbox", { name: /^Select cpu\/sweep\/000 at / })
     .map((dot) => Number(dot.getAttribute("aria-label")!.split(" at ")[1]));
   expect(shown()).toEqual([100, 200, 300, 400, 500, 600, 700, 800]);
   fireEvent.pointerDown(scale, { button: 0, clientX: tick("200"), pointerId: 1 });

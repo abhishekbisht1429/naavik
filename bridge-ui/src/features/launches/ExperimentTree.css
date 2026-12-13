@@ -1,5 +1,5 @@
 /* The tree of runs, lit: picked checkpoints glow as rings, and the wires and rows leading to them as lines; the
-   branch selected glows. The light is the neon appearance's colour, strong there, softer in dark, faint in light
+   branch in focus glows. The light is the neon appearance's colour, strong there, softer in dark, faint in light
    (`--tree-glow`). Glows are extra strokes, not blurs: thousands of dots stay cheap to draw. */
 .experiment-tree {
   --tree-lit: var(--mantine-primary-color-filled);
@@ -51,13 +51,13 @@
   filter: drop-shadow(0 0 3px var(--tree-lit));
 }
 
-/* The branch selected (the page's picking acts on it). */
-.experiment-tree .node-box[data-selected] {
+/* The branch in focus (the page's selecting acts on it). */
+.experiment-tree .node-box[data-focused] {
   stroke: var(--tree-lit);
   stroke-width: 1.2;
   stroke-opacity: calc(0.4 + 0.6 * var(--tree-glow));
 }
-[data-neon][data-mantine-color-scheme="dark"] .experiment-tree .node-box[data-selected] {
+[data-neon][data-mantine-color-scheme="dark"] .experiment-tree .node-box[data-focused] {
   filter: drop-shadow(0 0 4px var(--tree-lit));
 }
 

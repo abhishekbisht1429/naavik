@@ -10,7 +10,7 @@
  * `ExperimentTree`. */
 
 import { settingLabels } from "./resultsTable";
-import type { Listed } from "./checkpointPicks";
+import type { Listed } from "./checkpointSelection";
 import { addressLabel, type MissionAddress, valueText } from "../missions/draft";
 
 type Listing = Listed["experiments"][number];

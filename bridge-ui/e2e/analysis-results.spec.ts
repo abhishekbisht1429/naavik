@@ -1,6 +1,6 @@
 // The results of a sweep's analyses (src/tests/bridge/test_bridge_analysis_results_e2e.py: two learning
 // rates x two seeds, each checkpoint analysed for real): the runs analysed, a quantity through training,
-// its numbers and a number's side panel, the analyses of one checkpoint picked, and one value against another.
+// its table and a value's side panel, the analyses of one checkpoint selected, and one metric against another.
 import { expect, type Page, test } from "@playwright/test";
 
 const address = process.env.BRIDGE_URL ?? "";
@@ -14,17 +14,17 @@ test.beforeAll(() => {
 });
 
 const PLACE = "place along training";
-const SLOT = { x: "Across (x)", y: "Up (y)", z: "Deep (z)", colour: "Colour" } as const;
+const SLOT = { x: "x", y: "y", z: "z", colour: "color" } as const;
 
-/** A chart added by picking: each slot given the field put in it (as its row is named). */
+/** A chart added in the editor: each channel given the field put in it (as its row is named). */
 async function addChart(page: Page, slots: Partial<Record<keyof typeof SLOT, string>>) {
   await page.getByRole("button", { name: "Add chart" }).click();
-  const dialog = page.getByRole("dialog", { name: "Add a chart" });
+  const dialog = page.getByRole("dialog", { name: "Add chart" });
   for (const [slot, field] of Object.entries(slots) as [keyof typeof SLOT, string][]) {
-    await dialog.getByRole("button", { name: `Put ${field} in ${SLOT[slot]}`, exact: true }).click();
+    await dialog.getByRole("button", { name: `Put ${field === PLACE ? "iteration" : field} in ${SLOT[slot]}`, exact: true }).click();
   }
   const add = dialog.getByRole("button", { name: "Add", exact: true });
-  await expect(add).toBeEnabled({ timeout: 30_000 });                       // the core says the picks make a chart
+  await expect(add).toBeEnabled({ timeout: 30_000 });                       // the core says the encoding makes a chart
   await add.click();
   await expect(dialog).toBeHidden();
 }
@@ -33,18 +33,18 @@ test("a sweep's analyses: the runs analysed, a chart through training, a number'
   test.setTimeout(120_000);
   await page.goto(address);
   await page.goto(new URL(`/launches/${launch}/analysis/results?file=${encodeURIComponent(file)}`, address).toString());
-  // The launch's own tree, nothing picked: 4 runs x 2 checkpoints analysed.
-  await expect(page.getByLabel("How many picked")).toHaveText("0 of 8 analysed checkpoints picked", { timeout: 60_000 });
+  // The launch's own tree, nothing selected: 4 runs x 2 checkpoints analysed.
+  await expect(page.getByLabel("How many selected")).toHaveText("0 of 8 analysed checkpoints selected", { timeout: 60_000 });
   await expect(page.getByRole("tree").first()).toBeVisible();
-  await page.getByRole("button", { name: "Pick every analysed checkpoint" }).click();
-  await expect(page.getByLabel("How many picked")).toHaveText("8 of 8 analysed checkpoints picked");
+  await page.getByRole("button", { name: "Select all analysed" }).click();
+  await expect(page.getByLabel("How many selected")).toHaveText("8 of 8 analysed checkpoints selected");
 
   await addChart(page, { x: PLACE, y: "acc" });
-  const chart = page.getByRole("region", { name: "acc · through training" }).last();
+  const chart = page.getByRole("region", { name: "acc vs iteration" }).last();
   await chart.scrollIntoViewIfNeeded();                                     // a chart asks for its data once seen
   await expect(chart.locator("canvas").first()).toBeVisible({ timeout: 30_000 });
   // Resized by its corner: dragged right and down, it spans more columns and draws taller; put back by a double-click.
-  const handle = chart.getByRole("button", { name: "Resize acc · through training" });
+  const handle = chart.getByRole("button", { name: "Resize acc vs iteration" });
   const drawing = chart.locator("[data-figure-drawing]").first();
   const [wide, tall] = [(await chart.boundingBox())!.width, Number(await drawing.getAttribute("data-figure-drawing"))];
   const corner = (await handle.boundingBox())!;
@@ -73,36 +73,36 @@ test("a sweep's analyses: the runs analysed, a chart through training, a number'
   await expect(pointPanel.getByRole("table", { name: "Its numbers" })).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press("Escape");
   await expect(pointPanel).toBeHidden();
-  await chart.getByText("Numbers", { exact: true }).click();
-  const table = chart.getByRole("table", { name: "acc: the numbers" });
+  await chart.getByText("Table", { exact: true }).click();
+  const table = chart.getByRole("table", { name: "acc: table" });
   await expect(table).toBeVisible();
   await table.getByTitle("More of this number").first().click();
   const panel = page.getByRole("dialog").filter({ has: page.getByRole("table", { name: "Its numbers" }) });
-  await expect(panel.getByRole("table", { name: "Its numbers" })).toContainText("samples counted3");      // batches of 4, 4 and 2
+  await expect(panel.getByRole("table", { name: "Its numbers" })).toContainText("samples3");      // batches of 4, 4 and 2
   await expect(panel.getByRole("link", { name: "Open its analysis: its logs and recorded data" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
 
-  // One checkpoint picked: the bridge is asked for its analyses alone.
+  // One checkpoint selected: the bridge is asked for its analyses alone.
   await expect(table.locator("tbody tr")).toHaveCount(4);
-  await page.getByRole("button", { name: "Clear the picks" }).click();
-  await page.getByRole("checkbox", { name: /^Pick / }).first().click();
-  await expect(page.getByLabel("How many picked")).toHaveText("1 of 8 analysed checkpoints picked");
+  await page.getByRole("button", { name: "Clear selection" }).click();
+  await page.getByRole("checkbox", { name: /^Select / }).first().click();
+  await expect(page.getByLabel("How many selected")).toHaveText("1 of 8 analysed checkpoints selected");
   await chart.scrollIntoViewIfNeeded();
   await expect(table.locator("tbody tr")).toHaveCount(1, { timeout: 30_000 });
-  await page.getByRole("button", { name: "Pick every analysed checkpoint" }).click();
+  await page.getByRole("button", { name: "Select all analysed" }).click();
 
-  // A value alone: its spread over the analyses picked, as a strip and counted.
+  // A metric alone: its distribution over the analyses selected, as a strip and counted.
   await addChart(page, { x: "acc" });
-  const spread = page.getByRole("region", { name: "acc · spread over the analyses" });
+  const spread = page.getByRole("region", { name: "acc distribution" });
   await spread.scrollIntoViewIfNeeded();
   await expect(spread.locator("canvas").first()).toBeVisible({ timeout: 30_000 });
   await spread.getByText("Histogram", { exact: true }).click();
   // Counted: a histogram per run, each its own entry in the legend.
-  await expect(spread.getByRole("group", { name: "acc spread over the analyses: legend" }).getByRole("button")).toHaveCount(4, { timeout: 30_000 });
+  await expect(spread.getByRole("group", { name: "acc distribution: legend" }).getByRole("button")).toHaveCount(4, { timeout: 30_000 });
 
   await addChart(page, { x: "acc", y: "weight" });
-  const against = page.getByRole("region", { name: "weight against acc" });
+  const against = page.getByRole("region", { name: "weight vs acc" });
   await against.scrollIntoViewIfNeeded();
   await expect(against.locator("canvas").first()).toBeVisible({ timeout: 30_000 });
   await expect(against.getByRole("button", { name: "Join each run's points" })).toHaveAttribute("aria-pressed", "true");

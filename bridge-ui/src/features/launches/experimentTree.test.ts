@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import type { Listed } from "./checkpointPicks";
+import type { Listed } from "./checkpointSelection";
 import {
   allExpanded, axisText, checkpointAxis, collapsed, defaultAxis, experimentTree, firstExpanded, labelRow, levelNames, movedLevel, niceTicks,
   nodeOf, parents, reopened, runsOfListing, strip, treeLayout,

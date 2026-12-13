@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 
+import type { AnalysisSetting } from "../../api/analysis";
 import type { ChartCheck } from "../../api/presentation";
-import { chartTitle, figureSlots, pickKey, placedIn, removedFrom, swapped, throughTraining, valuesOf } from "./chartPicks";
+import { chartTitle, coordinateNames, figureSlots, fieldKey, placedIn, removedFrom, swapped, throughTraining, valuesOf } from "./chartEncoding";
 
 const PLACE = "place along training";
 const acc = { measure: { quantity: "acc", field: null } };
@@ -13,18 +14,18 @@ const measure = (quantity: string, more: Partial<ChartCheck["measures"][number]>
 const check = (form: string | null, keep: string[], measures: ChartCheck["measures"]): ChartCheck =>
   ({ complete: form !== null, form, keep, measures, reason: form ? null : "place a measure", offers: [] });
 
-test("a pick put where another is takes its place; put again elsewhere, it moves; a slot cleared holds nothing", () => {
+test("a field put where another is takes its place; put again elsewhere, it moves; a channel cleared holds nothing", () => {
   const picked = placedIn(placedIn({}, "x", lr), "y", acc);
   expect(placedIn(picked, "x", loss)).toEqual({ x: loss, y: acc });
   expect(placedIn(picked, "colour", acc)).toEqual({ x: lr, colour: acc });
   // The same quantity's other value of each analysis is the same measure; another entry or a change is another.
-  expect(pickKey({ measure: { quantity: "acc", field: "max" } })).toBe(pickKey(acc));
-  expect(pickKey({ measure: { quantity: "acc", change: "previous" } })).not.toBe(pickKey(acc));
-  expect(pickKey({ measure: { quantity: "acc", change: "previous", distance: "relative" } })).not.toBe(pickKey({ measure: { quantity: "acc", change: "previous" } }));
+  expect(fieldKey({ measure: { quantity: "acc", field: "max" } })).toBe(fieldKey(acc));
+  expect(fieldKey({ measure: { quantity: "acc", change: "previous" } })).not.toBe(fieldKey(acc));
+  expect(fieldKey({ measure: { quantity: "acc", change: "previous", distance: "relative" } })).not.toBe(fieldKey({ measure: { quantity: "acc", change: "previous" } }));
   expect(removedFrom(picked, "x")).toEqual({ y: acc });
 });
 
-test("across and up swap, either of them empty", () => {
+test("x and y swap, either of them empty", () => {
   expect(swapped({ x: lr, y: acc, colour: loss }, "x", "y")).toEqual({ x: acc, y: lr, colour: loss });
   expect(swapped({ x: lr }, "x", "y")).toEqual({ y: lr });
 });
@@ -38,17 +39,23 @@ test("a quantity through training: its value up; with entry axes, each run's ent
   expect(throughTraining({ name: "norm", axes: ["layer"] })).toEqual({ x: { coordinate: PLACE }, y: { coordinate: "layer" }, colour: { measure: { quantity: "norm", field: null } } });
 });
 
-test("a chart is called by its measures, as the core names them once checked, and what they are over, against or their spread", () => {
-  const change = measure("acc", { change: "previous", name: "acc: change from the previous checkpoint" });
-  expect(chartTitle({ x: { coordinate: PLACE }, y: { measure: { quantity: "acc", change: "previous" } } }, check("lines", [PLACE], [change])))
-    .toBe("acc: change from the previous checkpoint · through training");
-  expect(chartTitle({ x: { coordinate: PLACE }, y: { measure: { quantity: "norm", entry: "fc1" } } })).toBe("norm/fc1 · through training");   // not checked yet
-  expect(chartTitle({ x: lr, y: { coordinate: "wd" }, colour: acc })).toBe("acc · over lr and wd");
-  expect(chartTitle({ x: acc, y: loss })).toBe("loss against acc");
-  expect(chartTitle({ x: acc, y: loss, z: { measure: { quantity: "n" } } })).toBe("loss against acc and n");
-  expect(chartTitle({ y: acc })).toBe("acc · spread over the analyses");
-  expect(chartTitle({ x: { coordinate: PLACE } })).toBe("training");
-  expect(chartTitle({})).toBe("nothing picked");
+test("a chart is called \"y vs x\": its measures by their entry and transform, over its coordinates by their short names", () => {
+  const names = coordinateNames("iteration", [{ name: "optimizer:optimizer.kwargs.lr", seed: false } as AnalysisSetting,
+    { name: "optimizer:optimizer.kwargs.wd", seed: false } as AnalysisSetting]);
+  const lrKey = { coordinate: "optimizer:optimizer.kwargs.lr" };
+  expect(chartTitle({ x: { coordinate: PLACE }, y: acc }, names)).toBe("acc vs iteration");
+  expect(chartTitle({ x: { coordinate: PLACE }, y: acc }, coordinateNames("share", []))).toBe("acc vs fraction of training");
+  expect(chartTitle({ x: { coordinate: PLACE }, y: { measure: { quantity: "norm", entry: "fc1" } } }, names)).toBe("norm[fc1] vs iteration");
+  expect(chartTitle({ x: { coordinate: PLACE }, y: { measure: { quantity: "acc", change: "previous" } } }, names)).toBe("Δacc (vs previous) vs iteration");
+  expect(chartTitle({ x: { coordinate: PLACE }, y: { measure: { quantity: "acc", change: "final", distance: "relative", field: "max" } } }, names))
+    .toBe("Δacc (vs final, relative) (max) vs iteration");
+  expect(chartTitle({ x: lrKey, y: { coordinate: "optimizer:optimizer.kwargs.wd" }, colour: acc }, names)).toBe("acc vs lr × wd");
+  expect(chartTitle({ x: lr, colour: acc }, names)).toBe("acc vs lr");   // a coordinate not named on the page: as itself
+  expect(chartTitle({ x: acc, y: loss }, names)).toBe("loss vs acc");
+  expect(chartTitle({ x: acc, y: loss, z: { measure: { quantity: "n" } } }, names)).toBe("loss vs acc and n");
+  expect(chartTitle({ y: acc }, names)).toBe("acc distribution");
+  expect(chartTitle({ x: { coordinate: PLACE } }, names)).toBe("iteration");
+  expect(chartTitle({}, names)).toBe("empty chart");
 });
 
 test("only one value through training has numbers, a row per run: not its change, nor over anything else", () => {

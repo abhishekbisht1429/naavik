@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import type { Model } from "../../api/models";
 import { ruleProblem } from "../missions/draft";
-import { latestOf, latestOfEach, type Listed, matchingRule } from "./checkpointPicks";
+import { latestOf, latestOfEach, type Listed, matchingRule } from "./checkpointSelection";
 
 function checkpoint(iteration: number | null): Model<"CheckpointView"> {
   return { path: `/runs/iteration_${String(iteration)}`, iteration, total_iterations: 30, created_at: null };

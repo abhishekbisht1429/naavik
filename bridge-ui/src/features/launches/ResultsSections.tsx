@@ -1,4 +1,4 @@
-/** What a chart of the results page draws: the chart its picks make (`/presentation/analysis/chart`, of the
+/** What a chart of the results page draws: the chart its encoding makes (`/presentation/analysis/chart`, of the
  * form the core named, `ChartCheck`), with what it holds at one value or averages over chosen on it; a
  * quantity through training also as its numbers (a row per run, a column per checkpoint), and a point
  * clicked opens its number's side panel. It asks only for itself (`useAnalysis`), only once it is to be
@@ -16,7 +16,7 @@ import { settingText, valueText } from "../../ui/format";
 import { AnchorLink } from "../../ui/links";
 import { inView, type Sizes, useScrolled } from "../../ui/windowed";
 import { markOf, toggledMark, type ExperimentRef } from "../sessionData/compare";
-import { type ChartPicks, figureSlots, valuesOf } from "./chartPicks";
+import { type ChartEncoding, coordinateText, figureSlots, valuesOf } from "./chartEncoding";
 import { MarkedBar } from "./Checkpoints";
 import type { AxisKind } from "./experimentTree";
 import { analysisOfLine, placeText, type ResultsTable, resultsTable, type TableRow, type RunAnalysis, type Shown } from "./resultsTable";
@@ -27,10 +27,10 @@ export interface Asking {
    * along training (its checkpoint's iteration, or its share of training). */
   base: { mission: string[]; seed_groups: boolean; analysis?: string; along: AxisKind };
   /** Every training run analysed with each combination of the analysis's own settings, and those shown (with a
-   * checkpoint picked). */
+   * checkpoint selected). */
   analyses: RunAnalysis[];
   shown: Shown;
-  /** The checkpoints picked: only their analyses are asked for. */
+  /** The checkpoints selected: only their analyses are asked for. */
   checkpoints: AnalysedCheckpoint[];
   settings: AnalysisSetting[];
   /** The settings rows are ordered by. */
@@ -79,8 +79,8 @@ function PointDetails({ values, asking, entry, opened, onOpened }: {
 function BetterIs({ better, onBetter }: { better: Better; onBetter: (next: Better) => void }) {
   return (
     <Group gap={6}>
-      <Text size="xs">Better is</Text>
-      <SegmentedControl size="xs" aria-label="Better is" value={better ?? "neither"} onChange={(value) => onBetter(value === "neither" ? null : value as Better)}
+      <Text size="xs">Better</Text>
+      <SegmentedControl size="xs" aria-label="Better" value={better ?? "neither"} onChange={(value) => onBetter(value === "neither" ? null : value as Better)}
         data={[{ value: "higher", label: "higher" }, { value: "lower", label: "lower" }, { value: "neither", label: "neither" }]} />
     </Group>
   );
@@ -111,9 +111,8 @@ function Numbers({ values, asking, better, entry }: { values: AnalysisValues; as
             onOpen={() => setOpened({ key: row.analysis.key, at: table.columns[column]! })} />
         )} />
       <Text size="xs" c="dimmed">
-        {table.along === "share" ? "the share of training of each checkpoint across" : "the iteration of each checkpoint across"} · "—" not
-        analysed there · (2) analysed twice, the newest shown
-        {better ? ` · ★ the ${better === "higher" ? "highest" : "lowest"} in its column` : ""} · click a column to sort by it, a number for more of it
+        {table.along === "share" ? "columns: fraction of training" : "columns: iteration"} · "—" not analysed · (2) analysed twice, newest shown
+        {better ? ` · ★ the ${better === "higher" ? "highest" : "lowest"} in its column` : ""} · click a column to sort, a value for details
       </Text>
       <CellPanel table={table} opened={opened} quantity={values.quantity} field={values.field} marked={marked} onMarked={setMarked}
         onOpened={setOpened} />
@@ -149,7 +148,7 @@ function NumbersTable({ table, quantity, byColumn, onSort, cellOf }: {
     ? <Table.Th key={key} p={0} style={{ width: px }} /> : <Table.Td key={key} p={0} style={{ width: px }} />);
   return (
     <Box ref={box} mah={520} style={{ overflow: "auto" }}>
-      <Table striped withTableBorder stickyHeader aria-label={`${quantity}: the numbers`} fz="xs" style={{ tableLayout: "fixed", width, minWidth: width }}>
+      <Table striped withTableBorder stickyHeader aria-label={`${quantity}: table`} fz="xs" style={{ tableLayout: "fixed", width, minWidth: width }}>
         <colgroup>
           <col style={{ width: NUMBERS.leading }} />
           {before > 0 && <col style={{ width: before }} />}
@@ -234,13 +233,13 @@ function CellPanel({ table, opened, quantity, field, marked, onMarked, onOpened 
   const place = (at: number) => placeText(table.along, at);
   const said: [string, string][] = cell ? [
     [`${quantity} (${field})`, cell.value === null ? "no value" : valueText(cell.value)],
-    ["samples counted", String(cell.samples)],
-    ["left out: not finite", String(cell.nonfinite)],
-    ["left out: no weight", String(cell.missing_weight)],
-    ["mean over its samples", cell.mean === null ? "—" : valueText(cell.mean)],
-    ["their sample deviation", cell.deviation === null ? "—" : valueText(cell.deviation)],
-    ["lowest, highest", `${cell.low === null ? "—" : valueText(cell.low)}, ${cell.high === null ? "—" : valueText(cell.high)}`],
-    ["analysed", cell.repeats > 1 ? `${cell.repeats} times; the newest is shown` : "once"],
+    ["samples", String(cell.samples)],
+    ["excluded: non-finite", String(cell.nonfinite)],
+    ["excluded: missing weight", String(cell.missing_weight)],
+    ["mean", cell.mean === null ? "—" : valueText(cell.mean)],
+    ["std (sample)", cell.deviation === null ? "—" : valueText(cell.deviation)],
+    ["min, max", `${cell.low === null ? "—" : valueText(cell.low)}, ${cell.high === null ? "—" : valueText(cell.high)}`],
+    ["analysed", cell.repeats > 1 ? `${cell.repeats} times; newest shown` : "once"],
   ] : [];
   const mark = cell?.analysis_launch ? markOf(marked, ref(cell)) : null;
   return (
@@ -256,8 +255,8 @@ function CellPanel({ table, opened, quantity, field, marked, onMarked, onOpened 
             </Table.Tbody>
           </Table>
           <Stack gap={4}>
-            <Text size="sm" fw={500}>The same run at its other points</Text>
-            <Group gap={6} role="group" aria-label="The same run at its other points">
+            <Text size="sm" fw={500}>Same run, other checkpoints</Text>
+            <Group gap={6} role="group" aria-label="Same run, other checkpoints">
               {row.cells.flatMap((other, index) => (other === null || index === column ? [] : [
                 <Button key={index} size="compact-xs" variant="light" onClick={() => onOpened({ key: row.analysis.key, at: table.columns[index]! })}>
                   {place(table.columns[index]!)}: {other.value === null ? "no value" : valueText(other.value)}
@@ -312,12 +311,12 @@ function treatedAs(choices: ChartChoices, name: string, treatment: string, value
   return { ...choices, held, averaged };
 }
 
-/** The chart `check` says the picks make, drawn: asked only while `enabled`. `view`: a quantity through
+/** The chart `check` says the encoding makes, drawn: asked only while `enabled`. `view`: a quantity through
  * training as lines, a grid or its numbers. `colourBy`: lines coloured by this setting where their colour is
- * not picked. */
-export function PickedChart({ asking, check, picks, choices, onChoices, view, colourBy, label, enabled }: {
-  asking: Asking; check: ChartCheck; picks: ChartPicks; choices: ChartChoices; onChoices: (next: Partial<ChartChoices>) => void;
-  view: ThroughView; colourBy: string | null; label: string; enabled: boolean;
+ * not selected. */
+export function EncodedChart({ asking, check, encoding, choices, onChoices, view, colourBy, label, names, enabled }: {
+  asking: Asking; check: ChartCheck; encoding: ChartEncoding; choices: ChartChoices; onChoices: (next: Partial<ChartChoices>) => void;
+  view: ThroughView; colourBy: string | null; label: string; names: ReadonlyMap<string, string>; enabled: boolean;
 }) {
   const [better, setBetter] = useState<Better>(null);
   // A point clicked on a line: its run analysis and place, its numbers in the side panel.
@@ -345,7 +344,7 @@ export function PickedChart({ asking, check, picks, choices, onChoices, view, co
   // A coordinate on no axis is a series each, averaged over (a setting) or held at one value, as chosen here.
   const treated = (chart.data?.coordinates ?? []).filter((each) => each.values.length > 1 && ["series", "averaged", "held"].includes(each.treatment)
     && !(each.of === "place" && each.treatment === "series"));
-  const slots = figureSlots(picks);
+  const slots = figureSlots(encoding);
   const lines = check.form === "lines" || check.form === "categories";
   const shownSlots = lines && !slots.colour && colourBy ? { ...slots, colour: { coordinate: colourBy } } : slots;
   const said = (of: string, value: unknown) => (of === "place" && typeof value === "number" ? placeText(asking.base.along, value) : settingText(value));
@@ -358,25 +357,25 @@ export function PickedChart({ asking, check, picks, choices, onChoices, view, co
       {(treated.length > 0 || spread) && (
         <Group gap="sm" align="flex-end">
           {spread && (
-            <SegmentedControl size="xs" aria-label={`${label}: spread shown as`} value={choices.bins === null ? "strip" : "histogram"}
+            <SegmentedControl size="xs" aria-label={`${label}: distribution as`} value={choices.bins === null ? "strip" : "histogram"}
               onChange={(next) => onChoices({ bins: next === "strip" ? null : SPREAD_BINS })}
-              data={[{ value: "strip", label: "A dot each" }, { value: "histogram", label: "Histogram" }]} />
+              data={[{ value: "strip", label: "Strip" }, { value: "histogram", label: "Histogram" }]} />
           )}
           {treated.map((each) => (
-            <Select key={each.name} size="xs" w={200} aria-label={`${each.name} in this chart`} allowDeselect={false}
-              leftSection={<Text size="xs" c="dimmed" pl={6} truncate>{each.of === "place" ? "training" : each.name}</Text>} leftSectionWidth={70}
+            <Select key={each.name} size="xs" w={200} aria-label={coordinateText(each.name, names)} allowDeselect={false}
+              leftSection={<Text size="xs" c="dimmed" pl={6} truncate title={each.name}>{coordinateText(each.name, names)}</Text>} leftSectionWidth={70}
               value={each.treatment === "held" ? `at:${each.values.findIndex((value) => settingText(value) === settingText(each.held))}` : each.treatment}
               data={[
-                ...(each.of !== "place" ? [{ value: "series", label: "each its own" }] : []),
-                ...(each.of === "setting" ? [{ value: "averaged", label: "averaged over" }] : []),
-                ...each.values.map((value, index) => ({ value: `at:${index}`, label: `at ${said(each.of, value)}` })),
+                ...(each.of !== "place" ? [{ value: "series", label: "split" }] : []),
+                ...(each.of === "setting" ? [{ value: "averaged", label: "average" }] : []),
+                ...each.values.map((value, index) => ({ value: `at:${index}`, label: `= ${said(each.of, value)}` })),
               ]}
               onChange={(next) => next !== null && onChoices(treatedAs(choices, each.name, next, each.values))} />
           ))}
         </Group>
       )}
       <Answered query={chart} what="its values">
-        {(data) => <ChartFigure chart={data} form={check.form!} slots={shownSlots} label={label}
+        {(data) => <ChartFigure chart={data} form={check.form!} slots={shownSlots} label={label} names={names}
           drawnAs={values ? (view === "grid" ? "grid" : "lines") : undefined} onPoint={values ? openPoint : undefined} />}
       </Answered>
       {numbers.data && opened && <PointDetails values={numbers.data} asking={asking} entry={entry} opened={opened} onOpened={setOpened} />}

@@ -4,7 +4,7 @@
  * analysed (by pick key) and the launches that did. */
 
 import type { AnalysisResult } from "./analysisResults";
-import { pickKey } from "./checkpointPicks";
+import { checkpointKey } from "./checkpointSelection";
 
 export interface AnalysisCard {
   /** The session file (or, for results that name none, what they are shown as). */
@@ -33,7 +33,7 @@ export function analysisCards(files: string[], results: AnalysisResult[], newest
   for (const result of results) {
     const card = cards.get(result.file) ?? { file: result.file, runnable: runnable.has(result.file), covered: new Set(), launches: [] };
     cards.set(result.file, card);
-    card.covered.add(pickKey(result.sourceExperiment, result.iteration));
+    card.covered.add(checkpointKey(result.sourceExperiment, result.iteration));
     if (!card.launches.includes(result.mission)) card.launches.push(result.mission);
   }
   for (const card of cards.values()) card.launches.sort((a, b) => age(a) - age(b));
@@ -99,7 +99,7 @@ export function ranAnalyses(newestFirst: string[], results: AnalysisResult[], on
     const each = ran.get(result.mission);
     if (!each) continue;
     if (!each.files.includes(result.file)) each.files.push(result.file);
-    each.checkpoints.add(pickKey(result.sourceExperiment, result.iteration));
+    each.checkpoints.add(checkpointKey(result.sourceExperiment, result.iteration));
     each.runs.add(result.sourceExperiment);
   }
   for (const each of ran.values()) {

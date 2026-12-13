@@ -1,19 +1,19 @@
 /** A results page's tree of runs: the training launch's runs as its checkpoint listing has them (the
  * launch's Analyse page's tree: the same levels, kept state and run keys), each split by the analysis's own
  * settings it was analysed with (levels under the training's), its analysed checkpoints the ones that can be
- * picked; or, where the listing cannot be read, the runs analysed alone. A row is a run analysis (its key) or
- * a run not analysed (its experiment). Picks are by pick key (`iteration@row`), as on the Analyse page. */
+ * selected; or, where the listing cannot be read, the runs analysed alone. A row is a run analysis (its key) or
+ * a run not analysed (its experiment). Selections are by checkpoint key (`iteration@row`), as on the Analyse page. */
 
 import type { AnalysedCheckpoint, AnalysisSetting } from "../../api/analysis";
-import { pickKey } from "./checkpointPicks";
+import { checkpointKey } from "./checkpointSelection";
 import type { TreeCheckpoint, TreeRun, TreeRuns } from "./experimentTree";
 import { type RunAnalysis, settingLabels } from "./resultsTable";
 
 /** A tree of the runs analysed, and which of its checkpoints were. */
 export interface AnalysedTree {
   runs: TreeRuns;
-  /** The pick keys of the analysed checkpoints: the only ones that can be picked. */
-  pickable: Set<string>;
+  /** The checkpoint keys of the analysed checkpoints: the only ones that can be selected. */
+  selectable: Set<string>;
   /** Each row's run analysis (by row key; a row not analysed has none). */
   analysisOf: Map<string, RunAnalysis>;
   /** Run analyses of runs the listing does not have (another launch's, or since removed): rows of their own. */
@@ -43,8 +43,8 @@ const analysedCheckpoints = (analysis: RunAnalysis): TreeCheckpoint[] =>
   analysis.checkpoints.map((iteration) => ({ iteration, total_iterations: analysis.length }));
 
 function made(runs: TreeRuns, rows: TreeRun[], analyses: Map<string, RunAnalysis>, unlisted: RunAnalysis[]): AnalysedTree {
-  const pickable = new Set([...analyses].flatMap(([row, analysis]) => analysis.checkpoints.map((iteration) => pickKey(row, iteration))));
-  return { runs: { ...runs, runs: rows }, pickable, analysisOf: analyses, unlisted };
+  const selectable = new Set([...analyses].flatMap(([row, analysis]) => analysis.checkpoints.map((iteration) => checkpointKey(row, iteration))));
+  return { runs: { ...runs, runs: rows }, selectable, analysisOf: analyses, unlisted };
 }
 
 /** The launch's tree (`listed`: its runs as its listing has them) with its analyses: a run analysed with
@@ -102,31 +102,31 @@ export function analysesTree(analyses: RunAnalysis[], settings: AnalysisSetting[
   return made(tree, rows, new Map(analyses.map((analysis) => [analysis.key, analysis])), []);
 }
 
-/** The run analyses with a checkpoint picked (by their keys). */
-export function shownOf(picked: ReadonlySet<string>, tree: AnalysedTree): Set<string> {
+/** The run analyses with a checkpoint selected (by their keys). */
+export function shownOf(selected: ReadonlySet<string>, tree: AnalysedTree): Set<string> {
   const shown = new Set<string>();
-  for (const key of picked) {
+  for (const key of selected) {
     const analysis = tree.analysisOf.get(key.slice(key.indexOf("@") + 1));
-    if (analysis && tree.pickable.has(key)) shown.add(analysis.key);
+    if (analysis && tree.selectable.has(key)) shown.add(analysis.key);
   }
   return shown;
 }
 
-/** The analysed checkpoints `picked` (those that can be), as the analysis routes name them. */
-export function checkpointsOf(picked: ReadonlySet<string>, tree: AnalysedTree): AnalysedCheckpoint[] {
+/** The analysed checkpoints `selected` (those that can be), as the analysis routes name them. */
+export function checkpointsOf(selected: ReadonlySet<string>, tree: AnalysedTree): AnalysedCheckpoint[] {
   const named: AnalysedCheckpoint[] = [];
-  for (const key of picked) {
+  for (const key of selected) {
     const at = key.indexOf("@");
     const analysis = tree.analysisOf.get(key.slice(at + 1));
-    if (!analysis || !tree.pickable.has(key)) continue;
+    if (!analysis || !tree.selectable.has(key)) continue;
     named.push({ launch: analysis.run.launch, experiment: analysis.run.experiment, iteration: Number(key.slice(0, at)), settings: analysis.analysis });
   }
   return named;
 }
 
-/** The picks a chart keeps as its own: each pick key it has, and every analysed checkpoint of a row key it has
- * (as charts kept them before checkpoints were picked). */
-export function picksOf(kept: readonly string[], tree: AnalysedTree): Set<string> {
+/** The checkpoints a chart keeps as its own: each checkpoint key it has, and every analysed checkpoint of a row key it has
+ * (as charts kept them before checkpoints were selected). */
+export function keptSelection(kept: readonly string[], tree: AnalysedTree): Set<string> {
   const rows = new Set(kept);
-  return new Set([...tree.pickable].filter((key) => rows.has(key) || rows.has(key.slice(key.indexOf("@") + 1))));
+  return new Set([...tree.selectable].filter((key) => rows.has(key) || rows.has(key.slice(key.indexOf("@") + 1))));
 }

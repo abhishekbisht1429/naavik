@@ -18,7 +18,7 @@ import {
 } from "./scenes";
 import { drawnAsPoints, gridScene, histogramScene, histogramsScene, linesScene, scatterScene, scattersComparedScene, type Strip,
   stripScene } from "./scenes";
-import { acrossOfChart, cellsOfChart, type ChartSlot, type ChartSlots, scatterOfChart, slotLabels, slotName, stripOfChart } from "./chart";
+import { acrossOfChart, cellsOfChart, type ChartSlot, type ChartSlots, type CoordinateNames, scatterOfChart, slotLabels, slotName, stripOfChart } from "./chart";
 
 /** Curves: a line per session and a band per seed group over iterations.
  * `detail`: the same curves of the range zoomed into, drawn in place of
@@ -167,8 +167,10 @@ export const GRIDS_UP_TO = 12;
  * up: paths), points against each other or a 3-D path, a grid or surface per series, or a spread (a strip of
  * dots, or a histogram when counted in bins). `onPoint`: a point of a line clicked, its series and where
  * along the coordinate across it is. */
-export function ChartFigure({ chart, form, slots, label, drawnAs, onPoint }: {
+export function ChartFigure({ chart, form, slots, label, names, drawnAs, onPoint }: {
   chart: AnalysisChart; form: string; slots: ChartSlots; label: string;
+  /** What coordinates are called on the axes (left out: by their names). */
+  names?: CoordinateNames;
   /** Lines: as lines or as a grid, the page's choice (left out: the figure's own). */
   drawnAs?: "lines" | "grid";
   onPoint?: (series: { name: string; settings: Record<string, unknown> }, at: number) => void;
@@ -191,7 +193,7 @@ export function ChartFigure({ chart, form, slots, label, drawnAs, onPoint }: {
     const measure = measureIn(slots.y);
     const colour = slots.colour;
     if (across !== null && measure !== null && (!colour || "coordinate" in colour)) {
-      return <AcrossFigure across={acrossOfChart(chart, across, measure)} label={label} colourBy={coordinateIn(colour)} drawnAs={drawnAs}
+      return <AcrossFigure across={acrossOfChart(chart, across, measure, names)} label={label} colourBy={coordinateIn(colour)} drawnAs={drawnAs}
         valueName={slotName(chart, { measure })} xLabels={slotLabels(chart, { coordinate: across })}
         onPoint={onPoint && ((line, x) => onPoint(line, x))} />;
     }
@@ -208,14 +210,14 @@ export function ChartFigure({ chart, form, slots, label, drawnAs, onPoint }: {
           data={chart.series.map((each, index) => ({ value: String(index), label: each.name }))} onChange={(next) => next !== null && setShownGrid(Number(next))} />}
         {shown.map((each) => {
           const index = chart.series.indexOf(each);
-          return <ChartGrid key={each.name} cells={cellsOfChart(chart, { x, y, value }, index)} label={chart.series.length > 1 ? `${label}: ${each.name}` : label}
+          return <ChartGrid key={each.name} cells={cellsOfChart(chart, { x, y, value }, index, names)} label={chart.series.length > 1 ? `${label}: ${each.name}` : label}
             notes={notes} opensAs={form === "surface" ? "surface" : "flat"} />;
         })}
       </Stack>
     );
   }
   // Points against each other, a 3-D path, and lines turned (their coordinate up) or coloured by a value: paths of points.
-  return <ScatterFigure scatter={scatterOfChart(chart, slots)} label={label} notes={notes} />;
+  return <ScatterFigure scatter={scatterOfChart(chart, slots, names)} label={label} notes={notes} />;
 }
 
 function ChartGrid({ cells, label, notes, opensAs }: { cells: ValueCells; label: string; notes: string[]; opensAs: "flat" | "surface" }) {

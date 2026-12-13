@@ -22,7 +22,7 @@ import { NotFetched } from "../comparisons/FetchMetrics";
 import { missionsToFetch } from "../comparisons/search";
 import { plural } from "../missions/describe";
 import { analysesTree, listedTree } from "./analysedTree";
-import type { Listed } from "./checkpointPicks";
+import type { Listed } from "./checkpointSelection";
 import { CheckpointsRead } from "./Checkpoints";
 import { type AxisKind, defaultAxis, runsOfListing, type TreeNode } from "./experimentTree";
 import { runAnalyses, runSettings, settingLabels } from "./resultsTable";
@@ -73,7 +73,7 @@ function ShownAnalyses({ training, file, launches, items, own, shown }: {
 }
 
 /** The analyses' results: the launch's tree of runs read where it ran (the Analyse page's tree), their
- * analysed checkpoints picked on it, and the charts of those picked. */
+ * analysed checkpoints selected on it, and the charts of those selected. */
 function Results(props: ResultsProps & { training: string }) {
   const { training, ...rest } = props;
   return (
@@ -91,7 +91,7 @@ interface ResultsProps {
   name: string; keptAs: string;
 }
 
-/** The page's choices: the checkpoints picked on the tree (`listed`: the launch's listing; null, unread:
+/** The page's choices: the checkpoints selected on the tree (`listed`: the launch's listing; null, unread:
  * the runs analysed alone, `unread` saying why), how runs are drawn, and the charts. */
 /** A selection of the page, as listed in its tabs: what it is called. */
 interface SelectionTab {
@@ -106,13 +106,13 @@ function ResultsOn({ measured, base, running, name, keptAs, listed, unread }: Re
   const analyses = useMemo(() => runAnalyses(measured.runs as AnalysedRun[], settings), [measured.runs, settings]);
   const tree = useMemo(() => (listed ? listedTree(runsOfListing(listed), analyses, settings) : analysesTree(analyses, settings, name, keptAs)),
     [listed, analyses, settings, name, keptAs]);
-  // A branch with no analysed checkpoint under it stays closed: nothing in it can be picked.
+  // A branch with no analysed checkpoint under it stays closed: nothing in it can be selected.
   const unanalysed = useMemo(() => {
-    const analysedRuns = new Set([...tree.pickable].map((key) => key.slice(key.indexOf("@") + 1)));
+    const analysedRuns = new Set([...tree.selectable].map((key) => key.slice(key.indexOf("@") + 1)));
     return (node: TreeNode) => (node.runs.some((run) => analysedRuns.has(run)) ? null : "none analysed");
-  }, [tree.pickable]);
+  }, [tree.selectable]);
   // Along training, the stretches with nothing analysed between analysed checkpoints are folded.
-  const folding = useMemo(() => ({ kept: (run: string, iteration: number) => tree.pickable.has(`${iteration}@${run}`) }), [tree.pickable]);
+  const folding = useMemo(() => ({ kept: (run: string, iteration: number) => tree.selectable.has(`${iteration}@${run}`) }), [tree.selectable]);
   // Placed by share of training when the runs trained for different lengths (the tree's dots and the charts alike),
   // and only when the analyses say how long their runs trained: the charts place them by that, not by the listing.
   const shareRefused = useMemo(() => ((measured.runs as AnalysedRun[]).some((run) => run.total_iterations != null) ? null
@@ -129,7 +129,7 @@ function ResultsOn({ measured, base, running, name, keptAs, listed, unread }: Re
     first: [...colours].sort((a, b) => a.values.length - b.values.length)[0]?.name ?? null,
   }), [colours, labels]);
   const order = useMemo(() => [...own, ...runSettings(settings)].map((setting) => setting.name), [own, settings]);
-  // The selections: each its own picks and charts, one shown at a time (only it asks for data).
+  // The selections: each its own selected checkpoints and charts, one shown at a time (only it asks for data).
   const [tabs, setTabs] = useKept<SelectionTab[]>(`results-selections:${keptAs}`, () => [{ id: "1", name: "Selection 1" }]);
   const [openId, setOpenId] = useKept<string>(`results-selection-open:${keptAs}`, "1");
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -139,7 +139,7 @@ function ResultsOn({ measured, base, running, name, keptAs, listed, unread }: Re
   if (quantities.length === 0) return <Text size="sm">These analyses recorded nothing to show yet.</Text>;
   const keptOf = (id: string) => `${keptAs}#${id}`;
   const nameOf = (id: string) => tabs.find((each) => each.id === id)?.name ?? "";
-  /** A new selection after the others: empty, or a copy of `of` (its picks and charts). */
+  /** A new selection after the others: empty, or a copy of `of` (its selected checkpoints and charts). */
   const add = (of: string | null) => {
     const id = String(Math.max(0, ...tabs.map((each) => Number(each.id))) + 1);
     if (of !== null) copyKept(keptOf(of), keptOf(id));

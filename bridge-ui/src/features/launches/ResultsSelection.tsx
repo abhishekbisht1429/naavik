@@ -1,4 +1,4 @@
-/** One selection of the results page: the tree of runs with its own picks, whether seeds are averaged, and
+/** One selection of the results page: the tree of runs with its own selected checkpoints, whether seeds are averaged, and
  * its overview and charts; everything it holds kept under its own `keptAs`. What every selection shares
  * (the analyses, where checkpoints are placed, the tree's open branches and zoom) is the page's. */
 
@@ -14,8 +14,8 @@ import { type ChartsAsking, ResultsCharts } from "./ResultsCharts";
 
 /** What every selection of the page is asked with and shows alike. */
 export interface SelectionShared {
-  /** What the charts are asked with, but whether seeds are averaged and what is picked (a selection's own). */
-  asking: Omit<ChartsAsking, "picked">;
+  /** What the charts are asked with, but whether seeds are averaged and what is selected (a selection's own). */
+  asking: Omit<ChartsAsking, "selected">;
   tree: AnalysedTree;
   /** Where the checkpoints are placed, and why not by share where they cannot be. */
   along: { kind: AxisKind; onKind: (kind: AxisKind) => void; shareRefused: string | null };
@@ -29,12 +29,12 @@ export interface SelectionShared {
 
 export function ResultsSelection({ shared, keptAs }: { shared: SelectionShared; keptAs: string }) {
   const { tree, along, locked, fold, seeds, unread } = shared;
-  // Nothing picked at first: the charts wait for checkpoints picked on the tree.
-  const [picked, setPicked] = useKept<Set<string>>(`results-picked:${keptAs}`, () => new Set());
+  // Nothing selected at first: the charts wait for checkpoints selected on the tree.
+  const [selected, setSelected] = useKept<Set<string>>(`results-selected:${keptAs}`, () => new Set());
   const [averaged, setAveraged] = useKept<boolean>(`results-averaged:${keptAs}`, false);
   const [branch, setBranch] = useState<TreeNode | null>(null);
-  const pickedCount = useMemo(() => [...picked].filter((key) => tree.pickable.has(key)).length, [picked, tree.pickable]);
-  const asking: ChartsAsking = { ...shared.asking, base: { ...shared.asking.base, seed_groups: averaged }, picked };
+  const selectedCount = useMemo(() => [...selected].filter((key) => tree.selectable.has(key)).length, [selected, tree.selectable]);
+  const asking: ChartsAsking = { ...shared.asking, base: { ...shared.asking.base, seed_groups: averaged }, selected };
   const scope = branch && branch.depth > 0 ? branch : null;
   const inScope = (key: string) => !scope || scope.runs.includes(key.slice(key.indexOf("@") + 1));
   return (
@@ -42,11 +42,11 @@ export function ResultsSelection({ shared, keptAs }: { shared: SelectionShared; 
       <Stack gap="xs" p="sm" style={{ border: "1px solid var(--mantine-color-default-border)", borderRadius: 8 }}>
         <Group justify="space-between" align="baseline">
           <Title order={5}>Runs</Title>
-          <Text size="xs" c="dimmed" aria-label="How many picked">{pickedCount} of {plural(tree.pickable.size, "analysed checkpoint")} picked</Text>
+          <Text size="xs" c="dimmed" aria-label="How many selected">{selectedCount} of {plural(tree.selectable.size, "analysed checkpoint")} selected</Text>
         </Group>
         {unread && <Text size="xs" c="dimmed">{unread}</Text>}
-        <ExperimentTree runs={tree.runs} pick={{ picked, onPicked: setPicked, pickable: tree.pickable }} along={along} locked={locked} fold={fold}
-          selected={branch?.id ?? null} onSelected={setBranch} />
+        <ExperimentTree runs={tree.runs} selecting={{ selected, onSelected: setSelected, selectable: tree.selectable }} along={along} locked={locked} fold={fold}
+          branch={branch?.id ?? null} onBranch={setBranch} />
         {tree.unlisted.length > 0 && (
           <Text size="xs" c="dimmed">
             {plural(tree.unlisted.length, "run analysis", "run analyses")} of runs the launch's listing does not have (another launch's, or
@@ -54,12 +54,12 @@ export function ResultsSelection({ shared, keptAs }: { shared: SelectionShared; 
           </Text>
         )}
         <Group gap="xs">
-          <Button size="compact-xs" variant="light" onClick={() => setPicked(new Set([...picked, ...[...tree.pickable].filter(inScope)]))}>
-            {scope ? `Pick every analysed checkpoint of ${nodeName(scope, tree.runs.names)}` : "Pick every analysed checkpoint"}
+          <Button size="compact-xs" variant="light" onClick={() => setSelected(new Set([...selected, ...[...tree.selectable].filter(inScope)]))}>
+            {scope ? `Select all analysed in ${nodeName(scope, tree.runs.names)}` : "Select all analysed"}
           </Button>
-          <Button size="compact-xs" variant="subtle" disabled={pickedCount === 0}
-            onClick={() => setPicked(new Set([...picked].filter((key) => !inScope(key))))}>
-            {scope ? `Clear the picks of ${nodeName(scope, tree.runs.names)}` : "Clear the picks"}
+          <Button size="compact-xs" variant="subtle" disabled={selectedCount === 0}
+            onClick={() => setSelected(new Set([...selected].filter((key) => !inScope(key))))}>
+            {scope ? `Clear selection in ${nodeName(scope, tree.runs.names)}` : "Clear selection"}
           </Button>
         </Group>
         {seeds && (
@@ -71,8 +71,8 @@ export function ResultsSelection({ shared, keptAs }: { shared: SelectionShared; 
           </Stack>
         )}
       </Stack>
-      {pickedCount === 0
-        ? <Text size="sm" c="dimmed" role="status">Pick checkpoints on the tree to see their results: click an analysed one, drag across several, or pick every analysed checkpoint.</Text>
+      {selectedCount === 0
+        ? <Text size="sm" c="dimmed" role="status">Select analysed checkpoints on the tree to chart their results: click one, drag across several, or Select all analysed.</Text>
         : <ResultsCharts asking={asking} keptAs={keptAs} />}
     </Stack>
   );

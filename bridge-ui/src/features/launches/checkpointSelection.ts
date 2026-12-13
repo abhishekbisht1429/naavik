@@ -9,7 +9,7 @@ import { type CheckpointRule, type Picks, ruleAdmits } from "../missions/draft";
 export type Listed = Model<"MissionCheckpointsView">;
 
 /** A pick's key: one experiment's checkpoint at one iteration. */
-export function pickKey(experiment: string, iteration: number): string {
+export function checkpointKey(experiment: string, iteration: number): string {
   return `${iteration}@${experiment}`;
 }
 
@@ -36,7 +36,7 @@ export function latestOfEach(listed: Listed, experiments: readonly string[] = []
   for (const item of listed.experiments) {
     if (experiments.length > 0 && !experiments.includes(item.experiment)) continue;
     const iterations = item.checkpoints.map((checkpoint) => checkpoint.iteration).filter((value): value is number => value !== null);
-    if (iterations.length) picked.add(pickKey(item.experiment, Math.max(...iterations)));
+    if (iterations.length) picked.add(checkpointKey(item.experiment, Math.max(...iterations)));
   }
   return picked;
 }
@@ -54,7 +54,7 @@ export function matchingRule(listed: Listed, rule: CheckpointRule, experiments: 
       .filter((iteration): iteration is number => iteration !== null && ruleAdmits(rule, iteration))
       .sort((a, b) => a - b);
     const kept = rule.latest === undefined ? admitted : admitted.slice(-rule.latest);
-    for (const iteration of kept) picked.add(pickKey(item.experiment, iteration));
+    for (const iteration of kept) picked.add(checkpointKey(item.experiment, iteration));
   }
   return picked;
 }

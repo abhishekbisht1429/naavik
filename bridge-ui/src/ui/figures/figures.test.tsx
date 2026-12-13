@@ -639,13 +639,13 @@ test("a chart's measure against a coordinate across is a line per series, its sp
   const fake = fakeRenderers();
   shown(<ChartFigure chart={CHART} form="lines" slots={{ x: { coordinate: "place along training" }, y: { measure: 0 } }} label="acc" drawnAs="lines" />, fake);
   const lines = await drawnScene(fake, "acc");
-  expect([lines.axes.x.name, lines.axes.y.name]).toEqual(["training iteration", "acc"]);
+  expect([lines.axes.x.name, lines.axes.y.name]).toEqual(["iteration", "acc"]);
   expect(lines.parts.filter((part) => part.kind === "line").map((part) => [part.name, (part as SceneLine).points])).toEqual([["lr=1", [[2, 0.5], [4, 0.7]]], ["lr=2", [[4, 0.6]]]]);
   expect(lines.parts.some((part) => part.kind === "band")).toBe(true);                         // two analyses averaged at a point: their spread
   cleanup();
   shown(<ChartFigure chart={CHART} form="lines" slots={{ x: { measure: 0 }, y: { coordinate: "place along training" } }} label="turned" />, fake);
   const turned = await drawnScene(fake, "turned");
-  expect([turned.axes.x.name, turned.axes.y.name]).toEqual(["acc", "training iteration"]);
+  expect([turned.axes.x.name, turned.axes.y.name]).toEqual(["acc", "iteration"]);
   expect((turned.parts as SceneDots[]).map((part) => [part.name, part.points, part.joined])).toEqual([["lr=1", [[0.5, 2], [0.7, 4]], true], ["lr=2", [[0.6, 4]], true]]);
 });
 
@@ -669,7 +669,7 @@ test("measures against each other are points, a path per series along training; 
   const fake = fakeRenderers();
   shown(<ChartFigure chart={CHART} form="against" slots={{ x: { measure: 0 }, y: { measure: 1 }, colour: { coordinate: "place along training" } }} label="acc and loss" />, fake);
   const flat = await drawnScene(fake, "acc and loss");
-  expect(within(screen.getByRole("figure", { name: "acc and loss" })).getByText("coloured by training iteration")).toBeTruthy();
+  expect(within(screen.getByRole("figure", { name: "acc and loss" })).getByText("coloured by iteration")).toBeTruthy();
   // One scale of colour; each point still on its series' path. lr=2 has no loss: no point.
   expect((flat.parts as SceneDots[]).map((part) => [part.points, part.shades, part.paths, part.joined])).toEqual([[[[0.5, 3], [0.7, 2]], [2, 4], ["lr=1", "lr=1"], true]]);
   cleanup();

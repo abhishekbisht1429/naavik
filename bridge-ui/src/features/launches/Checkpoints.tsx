@@ -11,7 +11,7 @@ import type { ExperimentRef } from "../sessionData/compare";
 import { ButtonLink } from "../../ui/links";
 import { plural } from "../missions/describe";
 import { Loading } from "../../ui/Loading";
-import type { Listed } from "./checkpointPicks";
+import type { Listed } from "./checkpointSelection";
 import { ExperimentTree } from "./ExperimentTree";
 import { runsOfListing } from "./experimentTree";
 

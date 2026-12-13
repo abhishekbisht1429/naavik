@@ -28,10 +28,16 @@ type Scatter = NonNullable<RecordedValue["scatter"]>;
 /** The coordinate called the place along training. */
 export const PLACE_ALONG_TRAINING = "place along training";
 
-/** What a coordinate or measure is called on an axis. */
-export function slotName(chart: AnalysisChart, slot: ChartSlot): string {
+/** What coordinates are called on a page, by their names (a setting's short name): one not there is itself. */
+export type CoordinateNames = ReadonlyMap<string, string>;
+
+/** What a coordinate or measure is called on an axis: a coordinate as `names` calls it, else itself (the place
+ * along training as it is placed). */
+export function slotName(chart: AnalysisChart, slot: ChartSlot, names?: CoordinateNames): string {
   if ("measure" in slot) return chart.measures[slot.measure]?.name ?? "";
-  if (slot.coordinate === PLACE_ALONG_TRAINING) return chart.along === "share" ? "share of training" : "training iteration";
+  const named = names?.get(slot.coordinate);
+  if (named !== undefined) return named;
+  if (slot.coordinate === PLACE_ALONG_TRAINING) return chart.along === "share" ? "fraction of training" : "iteration";
   return slot.coordinate;
 }
 
@@ -64,10 +70,10 @@ export function slotLabels(chart: AnalysisChart, slot: ChartSlot): string[] | nu
 
 /** Lines: `measure` against the coordinate `across`, a line per series; each point the mean of the analyses
  * there with their spread. */
-export function acrossOfChart(chart: AnalysisChart, across: string, measure: number): Across {
+export function acrossOfChart(chart: AnalysisChart, across: string, measure: number, names?: CoordinateNames): Across {
   const slot = { coordinate: across };
   return {
-    quantity: chart.measures[measure]?.name ?? "", field: chart.measures[measure]?.field ?? "", x: slotName(chart, slot), notes: chart.notes,
+    quantity: chart.measures[measure]?.name ?? "", field: chart.measures[measure]?.field ?? "", x: slotName(chart, slot, names), notes: chart.notes,
     lines: chart.series.map((series) => ({
       name: series.name, settings: series.settings,
       points: series.points.flatMap((point) => {
@@ -83,7 +89,7 @@ export function acrossOfChart(chart: AnalysisChart, across: string, measure: num
 /** Points: at what `x`, `y` (and `z`) hold, a path per series in its points' order (along training); coloured
  * by what `colour` holds: a coordinate's value (a colour each), a measure or the place along training (a
  * scale), or with nothing there, by series when there are several. */
-export function scatterOfChart(chart: AnalysisChart, slots: ChartSlots): Scatter {
+export function scatterOfChart(chart: AnalysisChart, slots: ChartSlots, names?: CoordinateNames): Scatter {
   const { x, y, z, colour } = slots;
   const xs: (number | null)[] = [];
   const ys: (number | null)[] = [];
@@ -105,9 +111,9 @@ export function scatterOfChart(chart: AnalysisChart, slots: ChartSlots): Scatter
   }
   const byLabel = labels.length > 0 && (colour !== undefined || chart.series.length > 1);
   return {
-    x_axis: x ? slotName(chart, x) : "", y_axis: y ? slotName(chart, y) : "", z_axis: z ? slotName(chart, z) : null,
+    x_axis: x ? slotName(chart, x, names) : "", y_axis: y ? slotName(chart, y, names) : "", z_axis: z ? slotName(chart, z, names) : null,
     x: xs, y: ys, z: z ? zs : null,
-    colour_by: colour ? slotName(chart, colour) : null,
+    colour_by: colour ? slotName(chart, colour, names) : null,
     labels: byLabel ? labels : null, label_order: byLabel ? [...new Set(labels)] : [],
     shades: shades.length > 0 ? shades : null, recorded: xs.length, paths,
   };
@@ -115,7 +121,7 @@ export function scatterOfChart(chart: AnalysisChart, slots: ChartSlots): Scatter
 
 /** Series `series` as a grid: what `y` holds down, what `x` holds across (both coordinates), each cell the
  * measure `value`; on the chart's one range of it, so every series' grid compares. */
-export function cellsOfChart(chart: AnalysisChart, slots: { x: string; y: string; value: number }, series: number): ValueCells {
+export function cellsOfChart(chart: AnalysisChart, slots: { x: string; y: string; value: number }, series: number, names?: CoordinateNames): ValueCells {
   const columns = coordinateOf(chart, slots.x)?.values ?? [];
   const rows = coordinateOf(chart, slots.y)?.values ?? [];
   const across = chart.keep.indexOf(slots.x);
@@ -128,7 +134,7 @@ export function cellsOfChart(chart: AnalysisChart, slots: { x: string; y: string
   return {
     rows: rows.length, columns: columns.length, low: range?.[0] ?? 0, high: range?.[1] ?? 1,
     values: rows.flatMap((row) => columns.map((column) => at.get(`${settingText(row)}\u0000${settingText(column)}`) ?? null)),
-    row_axis: slotName(chart, { coordinate: slots.y }), column_axis: slotName(chart, { coordinate: slots.x }),
+    row_axis: slotName(chart, { coordinate: slots.y }, names), column_axis: slotName(chart, { coordinate: slots.x }, names),
     row_labels: rows.map(settingText), column_labels: columns.map(settingText),
   };
 }

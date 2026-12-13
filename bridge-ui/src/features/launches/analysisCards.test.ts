@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import { analysesAt, analysisCards, coveredOf, groupedProblems } from "./analysisCards";
 import type { AnalysisResult } from "./analysisResults";
-import { pickKey } from "./checkpointPicks";
+import { checkpointKey } from "./checkpointSelection";
 
 function result(mission: string, file: string, sourceExperiment: string, iteration: number): AnalysisResult {
   return { mission, experiment: "eval/a/000", row: {} as AnalysisResult["row"], sourceExperiment, iteration, file };
@@ -17,8 +17,8 @@ test("every analysis session file is a card, those analysed with first, the most
     result("eval-old", "configs/analysis/probe.yaml", "lr2", 200),
   ], ["eval-new", "eval-old"]);
   expect(cards.map((card) => [card.file, card.runnable, card.launches, [...card.covered].sort()])).toEqual([
-    ["configs/analysis/probe.yaml", true, ["eval-new", "eval-old"], [pickKey("lr1", 100), pickKey("lr2", 200)]],
-    ["configs/analysis/attention.yaml", true, ["eval-old"], [pickKey("lr1", 100)]],
+    ["configs/analysis/probe.yaml", true, ["eval-new", "eval-old"], [checkpointKey("lr1", 100), checkpointKey("lr2", 200)]],
+    ["configs/analysis/attention.yaml", true, ["eval-old"], [checkpointKey("lr1", 100)]],
     ["configs/analysis/unused.yaml", true, [], []],
   ]);
 });
@@ -38,9 +38,9 @@ test("a card says how many of the picked checkpoints it analysed, and each check
     result("eval-new", "configs/analysis/probe.yaml", "lr1", 200),
   ], ["eval-new"]);
   const probe = cards.find((card) => card.file === "configs/analysis/probe.yaml")!;
-  expect(coveredOf(probe, new Set([pickKey("lr1", 100), pickKey("lr1", 300)]))).toBe(1);
-  expect(analysesAt(cards).get(pickKey("lr1", 100))?.sort()).toEqual(["configs/analysis/attention.yaml", "configs/analysis/probe.yaml"]);
-  expect(analysesAt(cards).get(pickKey("lr1", 300))).toBeUndefined();
+  expect(coveredOf(probe, new Set([checkpointKey("lr1", 100), checkpointKey("lr1", 300)]))).toBe(1);
+  expect(analysesAt(cards).get(checkpointKey("lr1", 100))?.sort()).toEqual(["configs/analysis/attention.yaml", "configs/analysis/probe.yaml"]);
+  expect(analysesAt(cards).get(checkpointKey("lr1", 300))).toBeUndefined();
 });
 
 test("problems differing only by their experiment are said once with how many (one of one experiment names it); others each as they are", () => {
