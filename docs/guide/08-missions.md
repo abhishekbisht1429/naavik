@@ -534,9 +534,11 @@ or by **fraction of training** (the checkpoint over its run's length), which
 the page opens on when the runs trained for different lengths; past 40
 places, shares are put into twenty equal parts; by share only when the analyses record how long their
 runs trained (else by iteration, which the page says). A branch with nothing analysed stays closed and
-dimmed ("none analysed"), and along training every stretch with nothing analysed is folded to a narrow
-band marked by a break; hovering it says the checkpoints it hides ("3 checkpoints not analysed
-(iterations 6–10)"). Runs that differ only in their seed can be shown each or averaged.
+dimmed ("none analysed"). Along training only the analysed checkpoints are drawn, their places evenly
+apart (not to scale): wherever a run has checkpoints not analysed, its row shows a break (//) there, and
+hovering it says what it hides ("lr1/s1: 3 checkpoints not analysed (iterations 6–10)"); the scale shows
+a break where any run has some. Zooming spreads the analysed places apart; it never shows the others.
+Runs that differ only in their seed can be shown each or averaged.
 
 First is the **overview**: the metric chosen in its title (**Overview metric**) against iteration (each
 run's entries as a heatmap, for a metric with entries such as a value per

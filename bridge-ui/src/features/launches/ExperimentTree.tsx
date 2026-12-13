@@ -19,7 +19,7 @@ import { LONG_LIST_HEIGHT } from "../../ui/DataTable";
 import { ago } from "../../ui/format";
 import { useScrolled } from "../../ui/windowed";
 import { plural } from "../missions/describe";
-import { foldedAxis, foldText, isFolded, spacedMarks } from "./axisFolds";
+import { type Fold, foldedAxis, foldText, isFolded, spacedMarks } from "./axisFolds";
 import { checkpointKey } from "./checkpointSelection";
 import { RunProgressLine, RunStatusIcon } from "./RunProgressLine";
 import { SvgResizeHandle } from "../../ui/SvgResizeHandle";
@@ -369,7 +369,9 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
     setFocus({ node, dot });
   };
   const dotsOf = (node: TreeNode) => (node.run === null ? [] : visibleDots(node.run));
+  // Folded, only the checkpoints kept are drawn: the others are said by the breaks.
   const visibleDots = (run: string): Checkpoint[] => (byRun.get(run)?.checkpoints ?? [])
+    .filter((checkpoint) => !fold || (checkpoint.iteration !== null && fold.kept(run, checkpoint.iteration)))
     .filter((checkpoint) => {
       const x = axis.x(run, checkpoint.iteration);
       return x !== null && x >= range[0] && x <= range[1];
@@ -465,7 +467,8 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
 
   // Strips of the collapsed rows (all of them: few), in the part of training shown.
   const strips = useMemo(() => new Map(layout.rows.filter((node) => node.run === null)
-    .map((node) => [node.id, strip(runs, node.runs, axis, BINS, range)])), [layout, runs, axis, range[0], range[1]]); // eslint-disable-line react-hooks/exhaustive-deps
+    .map((node) => [node.id, strip(runs, node.runs, axis, BINS, range, fold ? (run, iteration) => iteration !== null && fold.kept(run, iteration) : undefined)])),
+  [layout, runs, axis, range[0], range[1], fold]); // eslint-disable-line react-hooks/exhaustive-deps
   // Where in them the picks are: lit.
   const selectedStrips = useMemo(() => new Map(selecting === undefined || selecting.selected.size === 0 ? [] : layout.rows
     .filter((node) => node.run === null && selectedUnder(node) > 0)
@@ -475,7 +478,8 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
   const withoutIteration = runs.runs.reduce((count, item) => count + item.checkpoints.filter((checkpoint) => checkpoint.iteration === null).length, 0);
   // On a folded axis, ticks at the places kept (as many as fit), and its breaks marked; else round values.
   const folded = isFolded(axis) ? axis : null;
-  const folds = folded ? folded.folds.filter((each) => each.to >= range[0] && each.from <= range[1]) : [];
+  const inRange = (each: Fold) => each.at >= range[0] && each.at <= range[1];
+  const folds = folded ? folded.folds.filter(inRange) : [];
   const ticks = folded
     ? spacedMarks(folded.marks.filter((mark) => mark >= range[0] && mark <= range[1]), ((range[1] - range[0]) * 60) / Math.max(1, axisWidth))
     : niceTicks(range[0], range[1], Math.max(2, Math.floor(axisWidth / 90)));
@@ -504,7 +508,8 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
         <Button size="compact-xs" variant="subtle" onClick={() => setExpanded(allExpanded(root))}>Expand all</Button>
         <Button size="compact-xs" variant="subtle" onClick={() => setExpanded(collapsed(root))}>Collapse all</Button>
         {order.length > 0 && <Button size="compact-xs" variant="subtle" onClick={() => reorder([])}>Default order</Button>}
-        {selecting && <DotLegend analysed={Boolean(selecting.selectable || analysed)} lit={checkpointsLit} unlisted={checkpointsLit && unselectable} />}
+        {selecting && <DotLegend analysed={Boolean(selecting.selectable || analysed)} lit={checkpointsLit} unlisted={checkpointsLit && unselectable}
+          others={!fold} />}
       </Group>
       <Text size="xs" c="dimmed">
         {plural(runs.runs.length, "run")}, split by the hyperparameters they differ in (drag a column's heading to reorder the split).
@@ -580,21 +585,8 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
                 </text>
               </g>
             ))}
-            {folds.map((each) => {
-              // A break: two slanted strokes in the middle of the fold, what it hides said on hover.
-              const [left, right] = [xOf(each.from), xOf(each.to)];
-              const middle = (left + right) / 2;
-              const said = foldText(each, kind);
-              const y = HEADER - 14;
-              return (
-                <g key={each.from} className="tree-fold" role="img" aria-label={said}>
-                  <title>{said}</title>
-                  <rect x={Math.min(left, middle - 6)} y={y - 9} width={Math.max(12, right - left)} height={18} fill="transparent" />
-                  <path d={`M ${middle - 4.5} ${y + 5} L ${middle - 1.5} ${y - 5} M ${middle + 1.5} ${y + 5} L ${middle + 4.5} ${y - 5}`}
-                    fill="none" strokeWidth={1.5} strokeLinecap="round" />
-                </g>
-              );
-            })}
+            {/* the breaks of every run: what they hide said on hover */}
+            {folds.map((each) => <FoldBreak key={each.at} x={xOf(each.at)} y={HEADER - 14} said={foldText(each, kind)} />)}
             {statusColumn > 0 && <text x={statusX} y={HEADER - 10} textAnchor="middle" fontSize={11} fontWeight={600} fill="var(--mantine-color-dimmed)">status</text>}
             {selecting && <text x={selectedX} y={HEADER - 10} fontSize={11} fontWeight={600} fill="var(--mantine-color-dimmed)">selected</text>}
           </svg>
@@ -605,11 +597,6 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
           {ticks.map((tick) => (
             <line key={tick} x1={xOf(tick)} x2={xOf(tick)} y1={firstDrawn * ROW} y2={(lastDrawn + 1) * ROW}
               stroke="var(--mantine-color-default-border)" strokeDasharray="2 4" />
-          ))}
-          {/* the folded stretches: a band down the rows */}
-          {folds.map((each) => (
-            <rect key={each.from} x={xOf(each.from)} width={Math.max(2, xOf(each.to) - xOf(each.from))} y={firstDrawn * ROW}
-              height={(lastDrawn - firstDrawn + 1) * ROW} fill="var(--mantine-color-default-border)" opacity={0.35} aria-hidden="true" />
           ))}
           <g role="tree" aria-label={`The runs of ${runs.name}`}>
             {drawn.map((placed) => {
@@ -714,8 +701,12 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
               );
             }
             const progress = byRun.get(node.run)?.progress;
+            // Folded: the run's own breaks, on a thin line through them and its checkpoints kept.
+            const own = folded ? folded.foldsOf(node.run).filter(inRange) : [];
+            const along = [...own.map((each) => xOf(each.at)), ...visibleDots(node.run).map((checkpoint) => xOf(axis.x(node.run!, checkpoint.iteration)!))];
             return (
               <g key={node.id}>
+              {own.length > 0 && <line x1={Math.min(...along)} x2={Math.max(...along)} y1={y} y2={y} stroke="var(--mantine-color-gray-6)" aria-hidden="true" />}
               {progress && (
                 <RunProgressLine y={y} progress={progress}
                   xOf={(iteration) => xOf(axis.x(node.run!, iteration) ?? 0)} extent={[axisStart, axisStart + axisWidth]} />
@@ -727,6 +718,8 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
                 focused={focus.node === node.id ? focus.dot : null}
                 onFocusDot={(dot) => setFocus({ node: node.id, dot })} onDotKey={(event, dot, key) => onDotKey(event, node, dot, key)}
                 onFlip={flip} />
+              {/* its breaks over its line (between its checkpoints, never on one) */}
+              {own.map((each) => <FoldBreak key={each.at} x={xOf(each.at)} y={y} said={`${node.run}: ${foldText(each, kind)}`} cut />)}
               </g>
             );
           })}
@@ -744,6 +737,19 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
         </svg>
       </Box>
     </Stack>
+  );
+}
+
+/** A break of a folded axis at (`x`, `y`): two slanted strokes, what it hides said on hover and aloud; `cut`: on a line,
+ * which it cuts (the drawing's background behind it). As wide at any zoom. */
+function FoldBreak({ x, y, said, cut = false }: { x: number; y: number; said: string; cut?: boolean }) {
+  return (
+    <g className="tree-fold" role="img" aria-label={said}>
+      <title>{said}</title>
+      <rect x={x - 6} y={y - 9} width={12} height={18} fill={cut ? "var(--mantine-color-body)" : "transparent"} />
+      <path d={`M ${x - 4.5} ${y + 5} L ${x - 1.5} ${y - 5} M ${x + 1.5} ${y + 5} L ${x + 4.5} ${y - 5}`}
+        fill="none" strokeWidth={1.5} strokeLinecap="round" />
+    </g>
   );
 }
 
@@ -777,11 +783,12 @@ function dotTitle(run: string, checkpoint: Checkpoint, analyses: string[] | unde
   return `${run} at ${checkpoint.iteration}${total}${written}${by}${checkpoint.path ? `\n${checkpoint.path}` : ""}`;
 }
 
-/** What the dots are: a checkpoint, analysed (when the tree knows), selected, and (`unlisted`) one saved that cannot be
- * selected until listed; drawn as on the rows (`lit`: as `checkpointsLit` draws them). */
-function DotLegend({ analysed, lit, unlisted }: { analysed: boolean; lit: boolean; unlisted: boolean }) {
+/** What the dots are: a checkpoint (`others`: unless only the kept ones are drawn, folded), analysed (when the tree
+ * knows), selected, and (`unlisted`) one saved that cannot be selected until listed; drawn as on the rows (`lit`: as
+ * `checkpointsLit` draws them). */
+function DotLegend({ analysed, lit, unlisted, others }: { analysed: boolean; lit: boolean; unlisted: boolean; others: boolean }) {
   const entries: [DotKind, string, number | undefined][] = [
-    ["checkpoint", "checkpoint", undefined],
+    ...(others ? [["checkpoint", "checkpoint", undefined] as [DotKind, string, undefined]] : []),
     ...(analysed ? [["analysed", "analysed", undefined] as [DotKind, string, undefined]] : []),
     ["selected", "selected", undefined],
     ...(unlisted ? [["checkpoint", "not listed yet", 0.35] as [DotKind, string, number]] : []),

@@ -586,8 +586,9 @@ test("the launch's own tree, nothing picked at first; the runs with an analysed 
   await waitFor(() => expect(count()).toBe("0 of 3 analysed checkpoints selected"));
   expect(screen.getByText(/^Select analysed checkpoints on the tree to chart their results/).getAttribute("role")).toBe("status");
   expect(screen.queryByRole("region", { name: "Charts" })).toBeNull();
-  // lr1/s2 is the launch's, not analysed: its checkpoint is faint and cannot be picked.
-  expect(screen.getByRole("img", { name: "lr1/s2 at 2" }).getAttribute("opacity")).toBe("0.35");
+  // lr1/s2 is the launch's, not analysed: its checkpoints are not drawn, a break on its row says them.
+  expect(screen.queryByRole("img", { name: "lr1/s2 at 2" })).toBeNull();
+  expect(screen.getByRole("img", { name: "lr1/s2: 1 checkpoint not analysed (iteration 2)" })).toBeTruthy();
   fireEvent.click(screen.getByRole("checkbox", { name: "Select lr2/s1 at 4" }));
   const table = await numbers();
   expect(rowsOf(table)).toEqual([["lr=2", "0.64(2)"]]);
@@ -749,21 +750,24 @@ test("a branch with no analysed checkpoint stays closed: said so, and neither a 
   expect(screen.getByRole("treeitem", { name: "lr 3 (lr3/s1)" })).toBeTruthy();                // a run alone: a row as before
 });
 
-test("along training, a stretch with nothing analysed is folded to a break that says which checkpoints it hides", async () => {
+test("along training, only analysed checkpoints are drawn; a stretch of others is a break that says which checkpoints it hides", async () => {
   // lr1/s1 checkpointed on to 12; analysed at 2 and 4 only: 6, 8 and 10 lie between 4 and the end, none analysed.
   const listed = { ...SWEEP, experiments: SWEEP.experiments.map((each) => (each.experiment === "lr1/s1"
     ? { ...each, checkpoints: [2, 4, 6, 8, 10, 12].map(checkpoint) } : each)) };
   const answer = answerResults([]);
   await resultsPage((url, how) => (url.pathname === `/api/v1/missions/${SOURCE}/checkpoints` ? json(listed) : answer(url, how)));
-  expect(await screen.findByRole("img", { name: "3 checkpoints not analysed (iterations 6–10)" })).toBeTruthy();
+  // On the scale (every run's) and on lr1/s1's row (its own): one break after 4, where 6 to 12 are.
+  expect(await screen.findByRole("img", { name: "4 checkpoints not analysed (iterations 6–12)" })).toBeTruthy();
   expect(screen.getAllByRole("img", { name: /^\d+ checkpoints? not analysed/ })).toHaveLength(1);
-  // Folded: 4 to 12 (three checkpoints between) is drawn narrower than 2 to 4, which stays to scale.
+  expect(screen.getByRole("img", { name: "lr1/s1: 4 checkpoints not analysed (iterations 6–12)" })).toBeTruthy();
+  // Not drawn, however it is zoomed: only the analysed checkpoints are, evenly apart.
   const x = (name: RegExp) => Number(screen.getByLabelText(name).querySelector("circle.dot")!.getAttribute("cx"));
-  const [two, four, twelve] = [x(/lr1\/s1 at 2$/), x(/lr1\/s1 at 4$/), x(/lr1\/s1 at 12$/)];
-  expect(twelve - four).toBeLessThan(four - two);
-  // What the dots are: said beside the tree.
+  expect(screen.queryByLabelText(/lr1\/s1 at 12$/)).toBeNull();
+  const [two, four] = [x(/lr1\/s1 at 2$/), x(/lr1\/s1 at 4$/)];
+  expect(four).toBeGreaterThan(two);
+  // What the dots are: said beside the tree (no plain checkpoints: none is drawn).
   expect(within(screen.getByRole("list", { name: "What the dots are" })).getAllByRole("listitem").map((each) => each.textContent))
-    .toEqual(["checkpoint", "analysed", "selected"]);
+    .toEqual(["analysed", "selected"]);
   expect(screen.getByLabelText("How many selected").textContent).toContain("3 of 3 analysed checkpoints selected");   // picking as before
 });
 
