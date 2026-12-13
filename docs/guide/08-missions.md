@@ -390,8 +390,8 @@ generated, then the session file it was generated from as it was then (a
 launch from before naavik kept the generated text shows only the latter).
 
 **Analysing a launch's checkpoints from the control room.** A launch's
-page shows, in its **Experiment Run** phase (above its table of
-experiments), its checkpoints, read as `naavik checkpoints` reads them
+page shows, in its **Experiment Run** phase, its checkpoints, read as
+`naavik checkpoints` reads them
 (where the launch ran, read-only, or from its fetched copy here), drawn as
 the tree of its runs: the launch at the left, a column per setting the
 launch varies (the one with the fewest values first, the seed last; a job
@@ -401,7 +401,11 @@ rings along training: by **fraction of training** when the runs differ in
 length, else by **iteration** (switch above it; the slider shows a part of
 training only). A launch of a few runs opens whole; a larger one with its
 branches closed, each a row with a strip of where its runs have
-checkpoints -- open the branches you need, or **Expand all**.
+checkpoints -- open the branches you need, or **Expand all**. After each
+run's name, its star and a link to its experiment's page; hover the link
+for how the run stands (its state and attempt, why it waits or how it
+failed, its tags). While the checkpoints are listed, or when they cannot
+be, the tree shows the runs alone (with their links and status).
 
 The tree is live: each run's row says how far it is, read from the runs'
 own session events where they run (every run of the launch in one read,

@@ -146,8 +146,8 @@ test("a mission's page stars, tags and notes it, and groups its failures when as
     { target: { mission: MISSION }, kind: "tag", value: "oom", present: false },
   ]);
   fireEvent.click(screen.getByRole("button", { name: "Close launch annotations" }));
-  const experiments = screen.getByRole("table", { name: "Experiments" });
-  expect(within(experiments).getByRole("button", { name: `Star ${MISSION} run/seeds/000` })).toBeTruthy();
+  // Each run is starred on its row of the run tree.
+  expect(await screen.findByRole("button", { name: `Star ${MISSION} run/seeds/000` })).toBeTruthy();
 
   expect(bridge.asked.some((url) => url.pathname.endsWith("/failures"))).toBe(false);      // read only when asked
   const run = screen.getByRole("region", { name: "Experiment Run" });

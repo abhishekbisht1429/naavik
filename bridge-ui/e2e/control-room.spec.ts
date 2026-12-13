@@ -141,7 +141,7 @@ test("a page of the UI can be reloaded, the token kept for this tab", async ({ p
   await page.goto(new URL("/launches", address).toString());
   await page.getByRole("link", { name: mission }).click();
   await page.reload();
-  await expect(page.getByRole("table", { name: "Experiments" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Open experiment / }).first()).toBeVisible();      // its runs, on its tree
 });
 
 test("without the token the page says the bridge refused it", async ({ page }) => {

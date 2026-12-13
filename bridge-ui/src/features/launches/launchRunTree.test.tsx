@@ -32,7 +32,7 @@ const SWEEP: Model<"MissionCheckpointsView"> = {
   ],
 };
 
-function status(active = false) {
+function status(active = false, experiments: Model<"ExperimentState">[] = []) {
   return {
     warnings: [],
     mission: { mission: SOURCE, created: null, host: null, launched_with_host: "cluster", batch_dir: null, description: "lr sweep",
@@ -41,9 +41,15 @@ function status(active = false) {
                mission_file_version: null, source_missions: [] },
     host: { transport: "ssh", name: "cluster" },
     problem: null,
-    experiments: [],
+    experiments,
     steps: [],
   };
+}
+
+/** A run as the launch's status has it. */
+function row(name: string, state: string, detail = ""): Model<"ExperimentState"> {
+  return { name, values: "", variant: [{ address: { path: ["lr"] }, value: Number(name.slice(2, 3)) }], state, detail, attempt: 1,
+    live: false, in_queue: false, waiting: null, config_file: null, blocked_by: null, log: null, waiting_for: null, location: null };
 }
 
 function analysed(id: string, experiment: string, iteration: number, file: string | null, mission = "eval-1", acc = 0.5): Model<"SummaryView">["sessions"][number] {
@@ -90,12 +96,14 @@ interface Options {
   presented?: (url: URL) => Response | undefined;
   /** The launch's progress stream (none: not found). */
   progress?: () => Response;
-  /** Its checkpoint listing, each time it is read (the sweep's by default). */
-  listing?: () => Model<"MissionCheckpointsView">;
+  /** Its checkpoint listing, each time it is read (the sweep's by default); "pending": never answered; "missing": not found. */
+  listing?: (() => Model<"MissionCheckpointsView">) | "pending" | "missing";
+  /** Its runs, as its status has them (none by default). */
+  rows?: Model<"ExperimentState">[];
 }
 
 function renderAt(path: string, { analyses = [], preview = () => PREVIEWED, active = false, summary = SUMMARY, presented = () => undefined,
-  progress, listing = () => SWEEP }: Options = {}) {
+  progress, listing = () => SWEEP, rows = [] }: Options = {}) {
   const bridge = fakeBridge((url: URL, sent: Sent) => {
     if (url.pathname === "/api/v1/meta") return json(META);
     if (url.pathname.startsWith("/api/v1/presentation/analysis/")) return presented(url);
@@ -107,8 +115,10 @@ function renderAt(path: string, { analyses = [], preview = () => PREVIEWED, acti
     if (url.pathname === "/api/v1/missions" && url.searchParams.get("active") === "true") return json(NONE);
     if (url.pathname === "/api/v1/missions") return json({ ...NONE, items: analyses });
     if (url.pathname === "/api/v1/comparisons/summary") return json(summary);
-    if (url.pathname === `/api/v1/missions/${SOURCE}`) return json(status(active));
-    if (url.pathname === `/api/v1/missions/${SOURCE}/checkpoints`) return json(listing());
+    if (url.pathname === `/api/v1/missions/${SOURCE}`) return json(status(active, rows));
+    if (url.pathname === `/api/v1/missions/${SOURCE}/checkpoints`) {
+      return listing === "pending" ? new Promise<Response>(() => undefined) : listing === "missing" ? undefined : json(listing());
+    }
     if (url.pathname === `/api/v1/missions/${SOURCE}/progress/events` && progress) return progress();
     if (url.pathname === "/api/v1/campaigns") {
       return json([{ name: "vit", description: "", folder: "campaigns/vit", problem: null, sessions: [], missions: [] }]);
@@ -167,6 +177,26 @@ test("a launch's page shows its runs as a tree in its run phase; the address of 
   expect(tree.closest("[data-mission-phase='run']")).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Analyse this launch" })).toBeNull();
   expect((await screen.findByRole("region", { name: "New analysis" })).closest("[data-mission-phase='run']")).toBeTruthy();
+});
+
+test("its runs are on the tree, each linked to its page saying on hover how it stands, while its checkpoints are listed", async () => {
+  renderAt(`/launches/${SOURCE}`, { rows: [row("lr1/s1", "running"), row("lr2/s1", "failed (exit 1)", "RuntimeError: boom")], listing: "pending" });
+  const link = await screen.findByRole("link", { name: "Open experiment lr2/s1" });
+  expect(link.getAttribute("href")).toBe(`/launches/${SOURCE}/experiments/lr2/s1`);
+  expect(screen.getByText(/Listing the checkpoints/)).toBeTruthy();
+  expect(screen.getByRole("img", { name: "lr1/s1: running" })).toBeTruthy();                 // its status, in its column
+  expect(screen.getByRole("button", { name: `Star ${SOURCE} lr1/s1` })).toBeTruthy();
+  expect(screen.queryByRole("checkbox")).toBeNull();                                         // nothing to select until listed
+  fireEvent.mouseEnter(link);
+  expect(await screen.findByText("failed (exit 1), attempt 1")).toBeTruthy();
+  expect(screen.getByText("RuntimeError: boom")).toBeTruthy();
+});
+
+test("when its checkpoints cannot be listed, it says why and its runs are on the tree without them", async () => {
+  renderAt(`/launches/${SOURCE}`, { rows: [row("lr1/s1", "done")], listing: "missing" });
+  expect(await screen.findByText(/Its checkpoints could not be listed/)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Open experiment lr1/s1" })).toBeTruthy();
+  expect(screen.getByRole("img", { name: "lr1/s1: completed" })).toBeTruthy();
 });
 
 test("each checkpoint says what analysed it; each analysis run is a card, newest first, saying what it analysed", async () => {

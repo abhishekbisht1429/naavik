@@ -12,6 +12,7 @@ test("a run's state: how it ended by its own events, else by its scheduler; runn
   expect(runState(undefined, "pending")).toBe("queued");
   expect(runState(undefined, "not submitted yet")).toBe("queued");
   expect(runState(undefined)).toBe("queued");
+  expect(runState(undefined, "running")).toBe("running");                         // its scheduler runs it, nothing said yet
   expect(runState(said(), "running")).toBe("running");
   expect(runState(said())).toBe("running");
   expect(runState(said({ iteration: null }), "pending")).toBe("queued");          // a session folder, nothing run yet
@@ -55,7 +56,7 @@ test("a queued run shows only its tick; one that stopped short its marker where 
   expect(marks({ iteration: 97, finished: "ok" }).line).toEqual([10, 110]);                                  // its total reached
   expect(marks({ finished: "failed" })).toEqual({ line: [10, 50], pulse: false, tick: null, end: { marker: "failed", x: 50 } });
   expect(marks({ finished: "interrupted" }).end).toEqual({ marker: "cancelled", x: 50 });
-  expect(progressMarks(treeProgressOf(undefined, "cancelled"), x, [10, 110]).end).toEqual({ marker: "cancelled", x: 10 });
+  expect(progressMarks(treeProgressOf(undefined, "cancelled"), x, [10, 110]).end).toBeNull();               // never said how far: nowhere to mark
   expect(marks({ finished: "failed" }, undefined, [60, 110]).end).toBeNull();                               // not where shown
 });
 
@@ -80,7 +81,7 @@ test("the tree's runs get their progress, and a ring at a checkpoint said saved 
   expect(running!.progress).toEqual({ state: "running", iteration: 5, total: 8, perSecond: 2 });
   expect(running!.checkpoints.map((checkpoint) => [checkpoint.iteration, checkpoint.path])).toEqual([[2, "/p/2"], [4, undefined]]);
   expect(queued!.progress?.state).toBe("queued");
-  expect(ended!.progress).toBeUndefined();                // ended, never said anything: nothing to place its end at
+  expect(ended!.progress).toEqual({ state: "completed", iteration: null, total: null, perSecond: null });   // its scheduler's word
   expect(unknown!.progress).toBeUndefined();              // not known to its scheduler either
   expect(unlistedSaved(made)).toBe(1);
   expect(unlistedSaved(runs)).toBe(0);

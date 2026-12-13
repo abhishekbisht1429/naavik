@@ -170,8 +170,8 @@ test("a mission shows its experiments, linked, and its own events", async () => 
     }
     return undefined;
   });
-  const experiments = await screen.findByRole("table", { name: "Experiments" });
-  expect(within(experiments).getByRole("link", { name: "probes/frozen/001" }).getAttribute("href")).toBe(
+  // Each run of its tree links to its experiment's page.
+  expect((await screen.findByRole("link", { name: "Open experiment probes/frozen/001" })).getAttribute("href")).toBe(
     "/launches/sweep-1/experiments/probes/frozen/001",
   );
   expect(within(screen.getByRole("list", { name: "Setup steps" })).getByRole("heading", { name: "setup/env" })).toBeTruthy();

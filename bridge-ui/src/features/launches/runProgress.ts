@@ -47,8 +47,8 @@ function endedState(state: string): RunState | null {
 }
 
 /** A run's state: how its run ended, by its own events first, then by its scheduler; running once it has
- * said anything; queued before. `progress`: its progress on the stream (undefined: not said yet);
- * `scheduled`: its scheduler state (undefined: not known). */
+ * said anything, or its scheduler says it runs; queued before. `progress`: its progress on the stream
+ * (undefined: not said yet); `scheduled`: its scheduler state (undefined: not known). */
 export function runState(progress: RunProgress | undefined, scheduled?: string): RunState {
   if (progress?.finished) {
     return progress.finished === "ok" ? "completed" : progress.finished === "failed" ? "failed" : "cancelled";
@@ -58,6 +58,7 @@ export function runState(progress: RunProgress | undefined, scheduled?: string):
   if (progress && (progress.iteration !== null || scheduled === undefined || !NOT_STARTED.has(scheduled))) {
     return progress.stopping ? "stopping" : "running";
   }
+  if (scheduled === "running") return "running";
   return "queued";
 }
 
@@ -94,7 +95,7 @@ export interface ProgressMarks {
   pulse: boolean;
   /** The dim tick at its last iteration, while it has not ended (null: total not known, or ended). */
   tick: number | null;
-  /** Where it stopped short and how (null: not ended, or completed). */
+  /** Where it stopped short and how (null: not ended, completed, or it never said how far it got: nowhere to place it). */
   end: { marker: EndMarker; x: number } | null;
 }
 
@@ -115,7 +116,8 @@ export function progressMarks(progress: TreeRunProgress, xOf: (iteration: number
     line,
     pulse: (progress.state === "running" || progress.state === "stopping") && progress.total === null && shown(head),
     tick: tick !== null && shown(tick) ? tick : null,
-    end: (progress.state === "failed" || progress.state === "cancelled") && shown(head) ? { marker: progress.state, x: head } : null,
+    end: (progress.state === "failed" || progress.state === "cancelled") && progress.iteration !== null && shown(head)
+      ? { marker: progress.state, x: head } : null,
   };
 }
 
@@ -135,8 +137,8 @@ export function progressText(run: string, progress: TreeRunProgress): string {
 
 /** `runs` with each run's progress (`progress`: the stream's, by run; `scheduled`: each run's scheduler state)
  * and a ring at each checkpoint the stream says it saved that `runs` do not list yet (no path: it is selected
- * once listed). A run that ended without the stream saying anything of it (its session wrote no progress)
- * draws none: there is nothing to place its end at. */
+ * once listed). A run the stream says nothing of (its session wrote no progress) has its scheduler's state
+ * only: its status, no line (`progressMarks`). A run neither knows has none. */
 export function withProgress(runs: TreeRuns, progress: ReadonlyMap<string, RunProgress>,
   scheduled: ReadonlyMap<string, string>): TreeRuns {
   return {
@@ -144,8 +146,7 @@ export function withProgress(runs: TreeRuns, progress: ReadonlyMap<string, RunPr
     runs: runs.runs.map((run) => {
       const said = progress.get(run.run);
       const shown = treeProgressOf(said, scheduled.get(run.run));
-      const ended = shown.state === "completed" || shown.state === "failed" || shown.state === "cancelled";
-      if (!said && (ended || !scheduled.has(run.run))) return run;
+      if (!said && !scheduled.has(run.run)) return run;
       const listed = new Set(run.checkpoints.map((checkpoint) => checkpoint.iteration));
       const rings: TreeCheckpoint[] = (said?.checkpoints ?? []).filter((iteration) => !listed.has(iteration))
         .map((iteration) => ({ iteration, total_iterations: said?.max_iterations ?? null }));

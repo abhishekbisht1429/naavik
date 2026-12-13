@@ -10,7 +10,7 @@
  * buttons to act on. */
 
 import { Box, Button, Group, RangeSlider, SegmentedControl, Stack, Text } from "@mantine/core";
-import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { useKept } from "../../ui/kept";
 import "./ExperimentTree.css";
@@ -137,7 +137,7 @@ export interface Folding {
   kept: (run: string, iteration: number) => boolean;
 }
 
-export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit = false, branch = null, onBranch, along, locked, fold }: {
+export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit = false, runActions, branch = null, onBranch, along, locked, fold }: {
   runs: TreeRuns;
   /** Where the checkpoints are placed, as the page chooses (its charts placed alike), and why they cannot be placed
    * by share of training where they cannot (null: they can); left out, the tree keeps its own. */
@@ -148,6 +148,9 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
   /** Every checkpoint in the tree's light, a ring each (a launch's page: each one its training wrote; one that
    * cannot be selected yet, dim); left out, a checkpoint not analysed is a plain grey dot (a launch's results). */
   checkpointsLit?: boolean;
+  /** What each run's row offers after its name, in a column of `width` px before the checkpoints (a launch's page:
+   * its star and a link to its page); left out, nothing. */
+  runActions?: { width: number; render: (run: string) => ReactNode };
   branch?: string | null;
   onBranch?: (node: TreeNode | null) => void;
   /** Why a branch stays closed, said on it (null: it opens); left out, every branch opens. */
@@ -199,7 +202,9 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
     if (level !== null) widths[depth] = Math.max(widths[depth]!, Math.min(LABEL_MAX, headingOf(level).length * HEADING_CHAR));
   });
   const xs = widths.reduce<number[]>((at, _, depth) => [...at, depth === 0 ? 8 : at[depth - 1]! + widths[depth - 1]! + LEVEL_GAP], []);
-  const axisStart = xs[layout.depth]! + widths[layout.depth]! + 12;
+  /** Where the runs' actions start (`runActions`), and the checkpoints after them. */
+  const actionsX = xs[layout.depth]! + widths[layout.depth]! + 12;
+  const axisStart = actionsX + (runActions ? runActions.width + 8 : 0);
 
   // Reordering the levels: a heading dragged to another column's place, or moved with Alt and an arrow.
   const headings = layout.levels.flatMap((level, depth) => (level === null ? [] : [{ level, depth }]));
@@ -615,8 +620,14 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
                     );
                   })()}
                   {isRow && (
-                    <line className={selected > 0 ? "tree-lit-line" : undefined} x1={x + widthOf(node) + countWidth(node) - 2} x2={axisStart - 6} y1={y} y2={y}
+                    <line className={selected > 0 ? "tree-lit-line" : undefined} x1={x + widthOf(node) + countWidth(node) - 2}
+                      x2={runActions && node.run !== null ? actionsX - 4 : axisStart - 6} y1={y} y2={y}
                       stroke="var(--mantine-color-gray-4)" strokeDasharray="1 3" aria-hidden="true" />
+                  )}
+                  {runActions && node.run !== null && (
+                    <foreignObject x={actionsX} y={y - ROW / 2} width={runActions.width} height={ROW}>
+                      <div style={{ display: "flex", alignItems: "center", height: ROW }}>{runActions.render(node.run)}</div>
+                    </foreignObject>
                   )}
                   <g className="tree-node" role="treeitem" aria-level={node.depth + 1} aria-label={label} aria-selected={onBranch ? inFocus : undefined}
                     aria-expanded={node.children.length > 0 && !lockedWhy.has(node.id) ? open : undefined} data-node={entry.index}

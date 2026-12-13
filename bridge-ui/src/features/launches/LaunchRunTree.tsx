@@ -6,7 +6,7 @@
  * builder previews it), and the ways to start one (`AnalyseLinks`). */
 
 import { Badge, Button, Group, List, Paper, Select, Stack, Text, Title } from "@mantine/core";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 
 import { useDomain, useDomainPost, useStream } from "../../api/hooks";
 import { streamUrl } from "../../api/stream";
@@ -27,6 +27,7 @@ import { CheckpointsRead } from "./Checkpoints";
 import { ExperimentTree } from "./ExperimentTree";
 import { levelNames, nodeName, runsOfListing, type TreeNode } from "./experimentTree";
 import { checkpointKey, latestOf, latestOfEach, type Listed, picksOf } from "./checkpointSelection";
+import { RUN_LINKS_WIDTH, RunLinks } from "./RunLinks";
 import { SelectByRule, useRuleMatches } from "./SelectByRule";
 import { foldProgress, type RunProgress, unlistedSaved, withProgress } from "./runProgress";
 import { isActive, type useMissionStatus } from "./status";
@@ -151,9 +152,11 @@ function NewAnalysis({ cards, card, onCard, selected, campaigns, training, ...an
   );
 }
 
-function Analysing({ listed, host, campaign, experiment, active, progress, scheduled }: {
+function Analysing({ listed, host, campaign, experiment, active, progress, scheduled, runActions }: {
   listed: Listed; host: string | null; campaign: string | null; experiment?: string; active: boolean;
   progress: ReadonlyMap<string, RunProgress>; scheduled: ReadonlyMap<string, string>;
+  /** What each run's row offers after its name (its links). */
+  runActions: { width: number; render: (run: string) => ReactNode };
 }) {
   const mission = listed.mission;
   // The page's choices are kept: come back to (from an analysis's results, say), it is as it was left.
@@ -218,7 +221,7 @@ function Analysing({ listed, host, campaign, experiment, active, progress, sched
           <Text size="xs" c="yellow.8">{experiment} has no complete checkpoint listed here.</Text>
         )}
         <ExperimentTree runs={treeRuns} selecting={{ selected: selected, onSelected: setSelected, selectable: listedKeys }} lit={open?.covered}
-          analysed={at} checkpointsLit branch={branch?.id ?? null} onBranch={onBranch} />
+          analysed={at} checkpointsLit runActions={runActions} branch={branch?.id ?? null} onBranch={onBranch} />
         {scope && (
           <Group gap={6} aria-label="Focused branch">
             <Text size="sm" c="dimmed">Selecting the latest of each and by rule in</Text>
@@ -292,14 +295,31 @@ export function LaunchRunTree({ data, experiment }: { data: Status; experiment?:
   );
   const scheduled = useMemo(() => new Map(data.experiments.map((row) => [row.name, row.state])), [data.experiments]);
   const saved = [...live.state.values()].reduce((count, run) => count + run.checkpoints.length, 0);
+  // Each run's links after its name, how it stands (as the launch's status has it) said on hover.
+  const states = useMemo(() => new Map(data.experiments.map((row) => [row.name, row])), [data.experiments]);
+  const runActions = useMemo(() => ({
+    width: RUN_LINKS_WIDTH, render: (run: string) => <RunLinks mission={mission} run={run} state={states.get(run)} />,
+  }), [mission, states]);
+  // Its runs as its status has them, no checkpoints: shown while they are listed, or when they cannot be.
+  const statusRuns = useMemo(() => withProgress(runsOfListing({
+    warnings: [], mission, where: "", experiments: data.experiments.map((row) => ({ experiment: row.name, variant: row.variant ?? [], checkpoints: [] })),
+  }), live.state, scheduled), [mission, data.experiments, live.state, scheduled]);
+  const unlisted = data.experiments.length > 0 ? <ExperimentTree runs={statusRuns} checkpointsLit runActions={runActions} /> : null;
   return (
     <Stack gap="xs">
       {live.error && <Text size="xs" c="dimmed">How far its runs are could not be read: {live.error.message}</Text>}
       <CheckpointsRead mission={mission} experiments={data.mission.experiment_count ?? null} host={data.mission.launched_with_host ?? null}
-        readAgain={saved}>
+        readAgain={saved} whileListing={unlisted}
+        unread={(error) => (
+          <Stack gap="xs">
+            <Text size="sm" c="red">Its checkpoints could not be listed ({error.message}): its runs are shown without them.</Text>
+            {unlisted}
+          </Stack>
+        )}>
         {(listed) => (
           <Analysing listed={listed} host={data.mission.launched_with_host ?? null} campaign={data.mission.campaign ?? null}
-            experiment={experiment} active={active || data.experiments.some(isActive)} progress={live.state} scheduled={scheduled} />
+            experiment={experiment} active={active || data.experiments.some(isActive)} progress={live.state} scheduled={scheduled}
+            runActions={runActions} />
         )}
       </CheckpointsRead>
     </Stack>

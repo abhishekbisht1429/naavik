@@ -38,12 +38,14 @@ export function MarkedBar({ marked, onMarked }: { marked: ExperimentRef[]; onMar
  * here), then `children` given them. `shown`: whether they are in view.
  * Listing them reads the host, so it waits until they first are, and keeps
  * what it read after they are hidden; read again only on Refresh. */
-export function CheckpointsRead({ mission, shown = true, experiments = null, host = null, readAgain = 0, unread, children }: {
+export function CheckpointsRead({ mission, shown = true, experiments = null, host = null, readAgain = 0, unread, whileListing, children }: {
   mission: string; shown?: boolean;
   /** Read again each time this grows (as the launch's runs say they saved checkpoints not listed yet). */
   readAgain?: number;
   /** What is shown when they cannot be listed, given why (none: why, alone). */
   unread?: (error: Error) => ReactNode;
+  /** What is shown while they are listed, under the word that they are (none: nothing more). */
+  whileListing?: ReactNode;
   /** How many experiments it has and the host it ran on, when known: said while they are listed. */
   experiments?: number | null; host?: string | null;
   children: (listed: Listed) => ReactNode;
@@ -87,6 +89,7 @@ export function CheckpointsRead({ mission, shown = true, experiments = null, hos
           </Text>
         </Group>
       )}
+      {asked && listed.data === undefined && !listed.error && whileListing}
       {asked && listed.error && unread ? unread(listed.error)
         : asked && (listed.data !== undefined || listed.error) && <Loading query={listed}>{(data) => children(data)}</Loading>}
     </Stack>
