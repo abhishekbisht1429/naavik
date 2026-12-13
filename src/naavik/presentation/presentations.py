@@ -811,6 +811,85 @@ class AnalysisChart:
             raise ValueError(f"not an analysis chart: {error!r}") from None
 
 
+@dataclass(frozen=True)
+class ChartField:
+    """A coordinate or a measure a chart of the analyses can place in a slot (spec §12.2-12.3)."""
+
+    name: str
+    #: `coordinate` or `measure`.
+    kind: str
+    #: A coordinate: `place`, `setting` or `entries` (an axis of some measures' entries). A measure: `value`
+    #: (one value per analysis) or `entries` (a value per entry: kept, each entry a coordinate, unless one
+    #: entry is named or its change is measured).
+    of: str
+    #: A coordinate's values are numbers in an order that means something.
+    ordered: bool = False
+    #: A coordinate's values, or a measure's entries (by their flattened labels), in order.
+    values: tuple = ()
+    #: The entry axes: of a measure that keeps its entries, or (one) of an entry coordinate.
+    axes: tuple[str, ...] = ()
+    #: The values an analysis's measure may be (`mean`, `min`, `max`, `last`), the first given unasked.
+    fields: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ChartFields:
+    """Every coordinate and measure on offer for charts of the analyses (`chart_fields`)."""
+
+    fields: tuple[ChartField, ...]
+
+    def as_json(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+    @classmethod
+    def from_json(cls, raw: dict[str, Any]) -> ChartFields:
+        try:
+            return cls(tuple(ChartField(**{**each, "values": tuple(each["values"]), "axes": tuple(each["axes"]),
+                                           "fields": tuple(each["fields"])}) for each in raw["fields"]))
+        except (KeyError, TypeError) as error:
+            raise ValueError(f"not chart fields: {error!r}") from None
+
+
+@dataclass(frozen=True)
+class ChartPick:
+    """What is placed in a slot of a chart: a coordinate by its name, or a measure."""
+
+    coordinate: str | None = None
+    measure: ChartMeasure | None = None
+
+
+@dataclass(frozen=True)
+class ChartOffer:
+    """Whether a field placed in a slot (in place of what is there) can still make a chart, and if not why.
+    A measure with entries is offered twice: keeping its entries, and as one value (an entry, or its change)."""
+
+    field: str
+    one_value: bool
+    slot: str
+    fits: bool
+    #: Why it does not fit, with the rule (spec §12.5); None when it fits.
+    reason: str | None
+
+
+@dataclass(frozen=True)
+class ChartCheck:
+    """What the picks placed in slots make (`check_chart`): a chart or not yet, its form, what to ask
+    `analysis_chart` for, and for every field and slot whether it fits."""
+
+    complete: bool
+    #: `spread`, `against`, `lines`, `categories`, `path`, `grid` or `surface`; None while incomplete.
+    form: str | None
+    #: The measures (in slot order) and the coordinates kept on axes, for `analysis_chart`.
+    measures: tuple[ChartMeasure, ...]
+    keep: tuple[str, ...]
+    #: Why what is placed makes no chart, or what it still needs; None when complete.
+    reason: str | None
+    offers: tuple[ChartOffer, ...]
+
+    def as_json(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+
 #: What a recorded tensor or table can be drawn as, in the order offered.
 VIEWS = ("line", "heatmap", "image", "histogram", "scatter", "table")
 
