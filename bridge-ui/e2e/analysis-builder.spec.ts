@@ -26,7 +26,7 @@ test("a trained mission's checkpoint is picked and an analysis over it is drafte
   const runs = page.getByRole("tree", { name: `The runs of ${mission}` });
   await expect(runs.getByRole("treeitem", { name: "seed 2 (cpu/seeds/001)" })).toBeVisible({ timeout: 60_000 });
 
-  const dot = page.getByRole("checkbox", { name: "Pick cpu/seeds/000 at 2" });
+  const dot = page.getByRole("checkbox", { name: "Select cpu/seeds/000 at 2" });
   await dot.click();
   await expect(dot).toHaveAttribute("aria-checked", "true");
   const analysis = page.getByRole("region", { name: "New analysis" });
