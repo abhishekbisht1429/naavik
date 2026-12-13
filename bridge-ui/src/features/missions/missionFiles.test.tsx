@@ -191,7 +191,7 @@ test("a new mission goes back to where it was opened from: a launch's analysis, 
     return said;
   };
   const picks = encodeURIComponent(JSON.stringify({ "cpu/seeds/000": [2] }));
-  expect(await backTo(`/missions/new?from=${BASE}&analyse=train-1&picks=${picks}`)).toEqual(["Back to analysing train-1", "/launches/train-1/analysis"]);
+  expect(await backTo(`/missions/new?from=${BASE}&analyse=train-1&picks=${picks}`)).toEqual(["Back to launch train-1", "/launches/train-1"]);
   expect(await backTo(`/missions/new?from=${BASE}&openedFrom=campaign`)).toEqual(["Back to campaign vit", "/campaigns/vit"]);
   expect(await backTo(`/missions/new?from=${BASE}&openedFrom=mission`)).toEqual(["Back to its generated mission", `/missions/${BASE}`]);
   expect(await backTo(`/missions/new?from=${BASE}`)).toEqual(["Back to session base", `/sessions/${BASE}`]);

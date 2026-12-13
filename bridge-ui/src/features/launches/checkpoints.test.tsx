@@ -65,7 +65,7 @@ const DRAFT: Mission = {
   jobs: { analysis: { recipes: [{ name: "at-2", from_mission: { id: SOURCE, experiments: ["cpu/seeds/000"], checkpoint: [2] } }] } },
 };
 
-test("an analysis of picked checkpoints opens in the builder, each experiment naming what it analyses", async () => {
+test("an analysis of selected checkpoints opens in the builder, each experiment naming what it analyses", async () => {
   const picks = encodeURIComponent(JSON.stringify({ "cpu/seeds/000": [2] }));
   const bridge = renderAt(`/mission-files/new?from=${ANALYSIS}&analyse=${SOURCE}&picks=${picks}`, (url, sent) => {
     if (url.pathname === "/api/v1/mission-draft/analysis") return json(DRAFT);
@@ -101,10 +101,10 @@ test("an analysis of picked checkpoints opens in the builder, each experiment na
   }, { timeout: 3000 });
 });
 
-test("picked checkpoints that cannot be read are said, not guessed", async () => {
+test("selected checkpoints that cannot be read are said, not guessed", async () => {
   for (const picks of ["nope", encodeURIComponent('{"cpu/seeds/000":[1.5]}'), encodeURIComponent("{}")]) {
     const bridge = renderAt(`/mission-files/new?from=${ANALYSIS}&analyse=${SOURCE}&picks=${picks}`, () => undefined);
-    expect(await screen.findByText("Could not read the picked checkpoints")).toBeTruthy();
+    expect(await screen.findByText("Could not read the selected checkpoints")).toBeTruthy();
     expect(bridge.sent.some((item) => item.url.pathname === "/api/v1/mission-draft/analysis")).toBe(false);
     cleanup();
   }
@@ -197,9 +197,9 @@ function answering(analyses: (url: URL, sent: Sent) => Response | undefined, act
 /** The tree of the launch's runs, once listed. */
 const runsTree = () => screen.findByRole("tree", { name: `The runs of ${SOURCE}` });
 
-/** The launch's analysis page, its checkpoints listed. */
+/** The launch's page, its checkpoints listed on its run tree. */
 async function listedTree(analyses: (url: URL) => Response | undefined = answerNone, active = false) {
-  const { router } = renderWithRouter(`/launches/${SOURCE}/analysis`, answering(analyses, active));
+  const { router } = renderWithRouter(`/launches/${SOURCE}`, answering(analyses, active));
   return { router, tree: await runsTree() };
 }
 
@@ -212,6 +212,8 @@ async function resultsPage(analyses: (url: URL, sent: Sent) => Response | undefi
 }
 
 const card = () => screen.getByRole("region", { name: "New analysis" });
+/** The new analysis's part of the launch page, once the repository's session files are listed. */
+const shownCard = () => screen.findByRole("region", { name: "New analysis" });
 
 function renderWithRouter(path: string, answer: (url: URL, sent: Sent) => Response | undefined) {
   const bridge = fakeBridge((url, sent) => (url.pathname === "/api/v1/meta" ? json(META) : answer(url, sent)));
@@ -232,7 +234,7 @@ function renderWithRouter(path: string, answer: (url: URL, sent: Sent) => Respon
 const box = (name: string) => screen.getByRole("checkbox", { name });
 const checked = (name: string) => box(name).getAttribute("aria-checked") === "true";
 
-test("a launch's checkpoints are the tree of its runs, a dot per checkpoint, picked one by one", async () => {
+test("a launch's checkpoints are the tree of its runs, a dot per checkpoint, selected one by one", async () => {
   const { tree } = await listedTree();
   expect(within(tree).getAllByRole("treeitem").map((node) => node.getAttribute("aria-label"))).toEqual([
     `${SOURCE}, 3 runs`, "lr 1, 2 runs", "seed 1 (lr1/s1)", "seed 2 (lr1/s2)", "lr 2 (lr2/s1)",
@@ -244,70 +246,70 @@ test("a launch's checkpoints are the tree of its runs, a dot per checkpoint, pic
   fireEvent.click(box("Select lr1/s2 at 2"));
   expect([checked("Select lr1/s1 at 2"), checked("Select lr1/s2 at 2"), checked("Select lr1/s1 at 4")]).toEqual([true, true, false]);
   expect(within(tree).getByRole("treeitem", { name: "lr 1, 2 runs, 2 selected" })).toBeTruthy();
-  fireEvent.click(box("Select lr1/s1 at 2"));                                                    // picked: unpicked
+  fireEvent.click(box("Select lr1/s1 at 2"));                                                    // selected: deselected
   expect(checked("Select lr1/s1 at 2")).toBe(false);
-  expect(within(card()).getByRole("link", { name: "Analyse picked (1)" })).toBeTruthy();
+  expect(within(card()).getByRole("link", { name: "Analyse selected checkpoints (1)" })).toBeTruthy();
 });
 
-test("a branch selected is where the latest of each and the rule pick, until every run is chosen again", async () => {
+test("a focused branch is where the latest of each and the rule select, until every run is chosen again", async () => {
   const { tree } = await listedTree();
   fireEvent.click(within(tree).getByRole("treeitem", { name: "lr 1, 2 runs" }));
-  expect(within(screen.getByLabelText("Selected branch")).getByText("lr 1")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Pick the latest of each of its 2 runs" }));
-  expect(within(card()).getByRole("link", { name: "Analyse picked (2)" })).toBeTruthy();      // lr1/s1 at 4, lr1/s2 at 2
-  fireEvent.click(screen.getByRole("button", { name: "Pick by rule" }));
-  const rule = screen.getByRole("group", { name: "Pick by rule" });
+  expect(within(screen.getByLabelText("Focused branch")).getByText("lr 1")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Select the latest of each of its 2 runs" }));
+  expect(within(card()).getByRole("link", { name: "Analyse selected checkpoints (2)" })).toBeTruthy();      // lr1/s1 at 4, lr1/s2 at 2
+  fireEvent.click(screen.getByRole("button", { name: "Select by rule" }));
+  const rule = await screen.findByRole("group", { name: "Select by rule" });
   fireEvent.change(within(rule).getByLabelText("Iteration a multiple of"), { target: { value: "4" } });
   expect(within(rule).getByLabelText("What the rule matches").textContent).toBe("matches 1 checkpoint in 1 experiment");
-  fireEvent.click(screen.getByRole("button", { name: "Pick in every run" }));
-  expect(screen.queryByLabelText("Selected branch")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Select in every run" }));
+  expect(screen.queryByLabelText("Focused branch")).toBeNull();
   expect(within(rule).getByLabelText("What the rule matches").textContent).toBe("matches 2 checkpoints in 2 experiments");
-  fireEvent.click(screen.getByRole("button", { name: "Pick the latest of each" }));
-  expect(within(card()).getByRole("link", { name: "Analyse picked (3)" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Select the latest of each" }));
+  expect(within(card()).getByRole("link", { name: "Analyse selected checkpoints (3)" })).toBeTruthy();
 });
 
-test("the checkpoints picked open the analysis builder with each experiment's iterations", async () => {
+test("the checkpoints selected open the analysis builder with each experiment's iterations", async () => {
   const { router } = await listedTree();
   fireEvent.click(box("Select lr1/s1 at 4"));
   fireEvent.click(box("Select lr2/s1 at 4"));
   fireEvent.click(box("Select lr1/s2 at 2"));
   expect((screen.getByRole("combobox", { name: "Analysis session file" }) as HTMLInputElement).value).toBe(ANALYSIS);    // not the training file
-  fireEvent.click(await within(card()).findByRole("link", { name: "Analyse picked (3)" }));
+  fireEvent.click(await within(card()).findByRole("link", { name: "Analyse selected checkpoints (3)" }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/missions/new"));
   expect(router.state.location.search).toMatchObject({
     from: ANALYSIS, analyse: SOURCE, picks: { "lr1/s1": [4], "lr1/s2": [2], "lr2/s1": [4] },
   });
 });
 
-test("checkpoints are picked by a rule: what it matches is said, and picking replaces the picks", async () => {
+test("checkpoints are selected by a rule: what it matches is said, and selecting replaces the selection", async () => {
   const { router } = await listedTree();
   fireEvent.click(box("Select lr1/s2 at 2"));
-  fireEvent.click(screen.getByRole("button", { name: "Pick by rule" }));
-  const rule = screen.getByRole("group", { name: "Pick by rule" });
+  fireEvent.click(screen.getByRole("button", { name: "Select by rule" }));
+  const rule = await screen.findByRole("group", { name: "Select by rule" });
   expect(within(rule).getByText("give at least one part of the rule")).toBeTruthy();
-  expect(within(rule).getByRole("button", { name: "Pick matching" })).toHaveProperty("disabled", true);
+  expect(within(rule).getByRole("button", { name: "Select matching" })).toHaveProperty("disabled", true);
 
   fireEvent.change(within(rule).getByLabelText("Iteration a multiple of"), { target: { value: "4" } });
   expect(within(rule).getByLabelText("What the rule matches").textContent).toBe("matches 2 checkpoints in 2 experiments");
-  fireEvent.click(within(rule).getByRole("button", { name: "Pick matching" }));
+  fireEvent.click(within(rule).getByRole("button", { name: "Select matching" }));
   expect([checked("Select lr1/s1 at 4"), checked("Select lr2/s1 at 4"), checked("Select lr1/s2 at 2")]).toEqual([true, true, false]);
 
-  fireEvent.click(await within(card()).findByRole("link", { name: "Analyse picked (2)" }));
+  fireEvent.click(await within(card()).findByRole("link", { name: "Analyse selected checkpoints (2)" }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/missions/new"));
   expect(router.state.location.search).toMatchObject({ picks: { "lr1/s1": [4], "lr2/s1": [4] } });
 });
 
-test("a rule that can match nothing says why, and one that matches nothing picks nothing", async () => {
+test("a rule that can match nothing says why, and one that matches nothing selects nothing", async () => {
   await listedTree();
-  fireEvent.click(screen.getByRole("button", { name: "Pick by rule" }));
-  const rule = screen.getByRole("group", { name: "Pick by rule" });
+  fireEvent.click(screen.getByRole("button", { name: "Select by rule" }));
+  const rule = await screen.findByRole("group", { name: "Select by rule" });
   fireEvent.change(within(rule).getByLabelText("From iteration"), { target: { value: "4" } });
   fireEvent.change(within(rule).getByLabelText("To iteration"), { target: { value: "2" } });
   expect(within(rule).getByText("at_least is more than at_most, so nothing can match")).toBeTruthy();
   fireEvent.change(within(rule).getByLabelText("To iteration"), { target: { value: "" } });
   fireEvent.change(within(rule).getByLabelText("Iteration a multiple of"), { target: { value: "3" } });
   expect(within(rule).getByLabelText("What the rule matches").textContent).toBe("matches 0 checkpoints in 0 experiments");
-  expect(within(rule).getByRole("button", { name: "Pick matching" })).toHaveProperty("disabled", true);
+  expect(within(rule).getByRole("button", { name: "Select matching" })).toHaveProperty("disabled", true);
 });
 
 function analysisSession(id: string, experiment: string, iteration: number, acc: number, loss: number): Model<"SummaryView">["sessions"][number] {
@@ -974,7 +976,7 @@ test("a launch whose analyses did not run this file says there are no results ye
 
 test("a launch is analysed when it ends: the builder opens with an analysis run after it", async () => {
   const { router } = await listedTree(answerNone, true);
-  fireEvent.click(await within(card()).findByRole("link", { name: "Analyse when it ends" }));
+  fireEvent.click(await within(await shownCard()).findByRole("link", { name: "Analyse when it ends" }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/missions/new"));
   expect(router.state.location.search).toMatchObject({ from: ANALYSIS, analyse: SOURCE, afterIt: true });
   expect(router.state.location.search).not.toHaveProperty("picks");
@@ -1079,46 +1081,39 @@ function gridFor(path: string) {
   return renderWithRouter(path, answering(answerNone));
 }
 
-test("the checkpoints are read from the host only once their section opens, and again on Refresh", async () => {
+test("the checkpoints are read from the host once as the launch page opens, and again on Refresh", async () => {
   const { asked } = gridFor(`/launches/${SOURCE}`);
   const readings = () => asked.filter((url) => url.pathname === `/api/v1/missions/${SOURCE}/checkpoints`).length;
-  const section = await screen.findByRole("button", { name: "Checkpoints" });
-  expect(readings()).toBe(0);
-
-  fireEvent.click(section);
   await runsTree();
-  expect(readings()).toBe(1);
-
-  fireEvent.click(section);
-  fireEvent.click(section);
   expect(readings()).toBe(1);
   fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
   await waitFor(() => expect(readings()).toBe(2));
 });
 
-test("the launch page shows its checkpoints, picked and analysed on its analysis page", async () => {
+test("the launch page shows its checkpoints on its run tree, to select and analyse there", async () => {
   gridFor(`/launches/${SOURCE}`);
-  fireEvent.click(await screen.findByRole("button", { name: "Checkpoints" }));
   await runsTree();
-  expect(screen.queryAllByRole("checkbox")).toHaveLength(0);
-  expect(screen.getByRole("img", { name: "lr1/s1 at 4" })).toBeTruthy();
+  expect(screen.getByRole("checkbox", { name: "Select lr1/s1 at 4" })).toBeTruthy();
   expect(screen.getByText(/1 checkpoint without an iteration cannot be placed/)).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Analyse these checkpoints" }).getAttribute("href")).toBe(`/launches/${SOURCE}/analysis`);
+  expect(screen.queryByRole("link", { name: "Analyse these checkpoints" })).toBeNull();
 });
 
-test("an address from before the analysis page opens it, the experiment's newest checkpoint picked", async () => {
-  const { router } = gridFor(`/launches/${SOURCE}?analyseExperiment=lr1/s1`);
-  await runsTree();
-  expect(router.state.location.pathname).toBe(`/launches/${SOURCE}/analysis`);
-  const analyse = await within(card()).findByRole("link", { name: "Analyse picked (1)" });
-  const search = new URL(analyse.getAttribute("href")!, "http://x").searchParams;
-  expect(JSON.parse(search.get("picks")!)).toEqual({ "lr1/s1": [4] });
+test("an address of an experiment's analysis opens the launch page, the experiment's newest checkpoint selected", async () => {
+  for (const path of [`/launches/${SOURCE}?analyseExperiment=lr1/s1`, `/launches/${SOURCE}/analysis?experiment=lr1/s1`]) {
+    const { router } = gridFor(path);
+    await runsTree();
+    expect(router.state.location.pathname).toBe(`/launches/${SOURCE}`);
+    const analyse = await within(await shownCard()).findByRole("link", { name: "Analyse selected checkpoints (1)" });
+    const search = new URL(analyse.getAttribute("href")!, "http://x").searchParams;
+    expect(JSON.parse(search.get("picks")!)).toEqual({ "lr1/s1": [4] });
+    cleanup();
+  }
 });
 
-test("opened to analyse an experiment without a listed checkpoint, the page says so and picks nothing", async () => {
+test("opened to analyse an experiment without a listed checkpoint, the page says so and selects nothing", async () => {
   gridFor(`/launches/${SOURCE}/analysis?experiment=lr3/s1`);
   expect(await screen.findByText("lr3/s1 has no complete checkpoint listed here.")).toBeTruthy();
-  expect(await within(card()).findByRole("button", { name: "Analyse picked (0)" })).toHaveProperty("disabled", true);
+  expect(await within(await shownCard()).findByRole("button", { name: "Analyse selected checkpoints (0)" })).toHaveProperty("disabled", true);
 });
 
 const BY_RULE: Mission = {
@@ -1156,9 +1151,9 @@ test("the checkpoints a rule matches are analysed with the rule kept", async () 
   const { router } = await listedTree();
   await screen.findByRole("region", { name: "New analysis" });
   expect(within(card()).queryByRole("link", { name: /Analyse matching/ })).toBeNull();     // only with the rule open
-  fireEvent.click(screen.getByRole("button", { name: "Pick by rule" }));
+  fireEvent.click(screen.getByRole("button", { name: "Select by rule" }));
   expect(within(card()).queryByRole("link", { name: /Analyse matching/ })).toBeNull();     // no rule given yet
-  const rule = screen.getByRole("group", { name: "Pick by rule" });
+  const rule = await screen.findByRole("group", { name: "Select by rule" });
   fireEvent.change(within(rule).getByLabelText("Iteration a multiple of"), { target: { value: "4" } });
   fireEvent.click(await within(card()).findByRole("link", { name: "Analyse matching (2)" }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/missions/new"));

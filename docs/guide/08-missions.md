@@ -389,34 +389,50 @@ does. A launch of it picked under **Launches** shows the mission file it
 generated, then the session file it was generated from as it was then (a
 launch from before naavik kept the generated text shows only the latter).
 
-**Analysing a launch's checkpoints from the control room.** On a
-launch's page, **Analyse this launch** (after its experiments; the
-Checkpoints section's **Analyse these checkpoints** too) opens its analysis
-page. At its top, the launch in short: its state, how many experiments, the
-mission file it ran, where and when. Then its checkpoints, read as
-`naavik checkpoints` reads them (where the launch ran, read-only, or from
-its fetched copy here), drawn as the tree of its runs: the launch at the
-left, a column per setting the launch varies (the one with the fewest values
-first, the seed last; a job and a recipe first where it has several), each
-branch a value of it, and the runs at the right ends. To the right of each
-run, its checkpoints are dots along training: by **fraction of training** when
-the runs differ in length, else by **iteration** (switch above it;
-the slider shows a part of training only). A launch of a few runs opens
-whole; a larger one with its branches closed, each a row with a strip of
-where its runs have checkpoints -- open the branches you need, or
-**Expand all**. Hover a dot for its path, when it was written and what
-analysed it (an analysed one is a hollow lit ring; one analysed but since
-removed is a dashed ring; the legend beside the tree says which is which). Click a dot to pick that checkpoint; drag across the dots of some
-runs to pick their checkpoints in that part of training (with Alt, to
-unpick them). Clicking a branch also selects it: **Pick the latest of each**
-then ticks the newest checkpoint of each of its runs, and **Pick by rule**
-starts with its runs (**Pick in every run** goes back to all). **Pick by
-rule** takes a rule (an iteration a multiple of n, from and to an iteration,
-only each experiment's newest few; of every experiment or the ones named),
-says how many checkpoints it matches, and **Pick matching** ticks them (to
+**Analysing a launch's checkpoints from the control room.** A launch's
+page shows, in its **Experiment Run** phase (above its table of
+experiments), its checkpoints, read as `naavik checkpoints` reads them
+(where the launch ran, read-only, or from its fetched copy here), drawn as
+the tree of its runs: the launch at the left, a column per setting the
+launch varies (the one with the fewest values first, the seed last; a job
+and a recipe first where it has several), each branch a value of it, and
+the runs at the right ends. To the right of each run, its checkpoints are
+rings along training: by **fraction of training** when the runs differ in
+length, else by **iteration** (switch above it; the slider shows a part of
+training only). A launch of a few runs opens whole; a larger one with its
+branches closed, each a row with a strip of where its runs have
+checkpoints -- open the branches you need, or **Expand all**.
+
+The tree is live: each run's row says how far it is, read from the runs'
+own session events where they run (every run of the launch in one read,
+every two seconds, while the page is open). While a run trains, a green
+line grows along its row to its current iteration, moving on evenly
+between readings (it jumps where reduced motion is asked), toward a dim
+tick at its last iteration; when its total is not known yet there is no
+tick, and the line's head pulses. A checkpoint it saves appears as a ring
+at once, and can be selected once the listing has read it (it is read
+again by itself). How a run ended is marked where its line stopped: a
+flag where it completed, a red cross where it failed, a grey square where
+it was cancelled. A run still queued has no line. Hover a row for its
+state and iteration in words. A launch that has ended shows how each run
+ended; runs written before naavik recorded their progress show their
+checkpoints only.
+
+Hover a ring for its path, when it was written and what analysed it (an
+analysed one is a hollow lit ring; one analysed but since removed is a
+dashed ring; the legend beside the tree says which is which). Click a ring
+to select that checkpoint; drag across the rings of some runs to select
+their checkpoints in that part of training (with Alt, to deselect them).
+Clicking a branch focuses it: **Select the latest of each** then selects
+the newest checkpoint of each of its runs, and **Select by rule** starts
+with its runs (**Select in every run** goes back to all). **Select by rule**
+takes a rule (an iteration a multiple of n, from and to an iteration, only
+each experiment's newest few; of every experiment or the ones named), says
+how many checkpoints it matches, and **Select matching** selects them (to
 adjust by hand). The keyboard moves through the tree too: the arrows go up,
-down, into and out of branches and along a run's checkpoints; Enter opens or
-closes a branch, Space selects it or picks a checkpoint.
+down, into and out of branches and along a run's checkpoints; Enter opens
+or closes a branch, Space focuses it or selects a checkpoint. What is
+selected is kept with the launch while the control room is open.
 
 Below the tree, **Analyses run**: a card for each analysis launched on
 these checkpoints, the newest first. A card names its launch (linked), its
@@ -428,16 +444,16 @@ analysed with and how many checkpoints of how many runs it analysed;
 Then **New analysis**: pick its **Analysis session file** (the repository's
 analysis session files, those analysed with first, then those of the
 launch's campaign); the page says how many checkpoints it analysed before,
-and how many of the picked ones, and its checkpoints are lit among the
-runs' checkpoints. It is checked against the picked checkpoints -- or, none
-picked, the rule's -- as a launch would be: its draft previewed on the host the
+and how many of the selected ones, and its checkpoints are lit among the
+runs' checkpoints. It is checked against the selected checkpoints -- or, none
+selected, the rule's -- as a launch would be: its draft previewed on the host the
 training ran on, saying how many experiments it would launch, or each
 problem (a checkpoint missing, a session check failing, the host unable to
 read the training's checkpoints), a problem of many experiments said once
 with how many, at most five listed. Only what this page decides is
 checked: how it is launched -- its job's GPUs, CPUs and walltime, how many
 experiments a job holds, uncommitted files -- is the builder's, so it is
-left out here. **Analyse picked** opens the builder on a new
+left out here. **Analyse selected checkpoints** opens the builder on a new
 mission file analysing exactly those, its job asking for the GPUs the
 session needs (none for one on the CPU): a recipe per set of iterations
 (more than three named by how many and their range,
@@ -464,9 +480,14 @@ session file's, so its launch IDs carry one time only. An analysis whose
 session file the repository no longer has (as an analysis session file)
 keeps its card, to see its results, but cannot be picked for another.
 
+While the launch runs, **Analyse when it ends** opens the builder on an
+analysis that runs after it, on each experiment's newest checkpoint then.
+The builder's **Back to launch** returns to this page.
+
 An experiment's page links here: **Analyse**, under **Checkpoints and
-attempts**, opens its launch's analysis page with that experiment's newest
-complete checkpoint picked.
+attempts**, opens its launch's page with that experiment's newest complete
+checkpoint selected (an address of the analysis page this tree replaced,
+`/launches/<launch>/analysis`, opens it too).
 
 **View results** on a card opens what that analysis found, on a page of its
 own; **Show together with the other analyses with this file** shows the
@@ -485,7 +506,7 @@ a tab's copy icon duplicates it (its selected checkpoints and charts); double-cl
 (never the last), and right-click offers the same. Only the open selection's charts ask for data. Where checkpoints
 are placed is the page's, for every selection alike.
 
-**Runs** is the launch's own tree, as on its analysis page (its levels and
+**Runs** is the launch's own tree, as on its page (its levels and
 their order kept with it), each run split by the settings of the analysis
 under it, and each run's checkpoints along it, the analysed ones bright.
 Nothing is selected at first: click an analysed checkpoint to select it, drag
@@ -645,7 +666,7 @@ ok: 6 experiment(s) in 1 job(s); commit ...
 - **A training launch's analyses are found by it.** The receipt of an
   analysis launch names the launches it analyses (`source_missions`), so
   `naavik launches --analysing <id>` lists the launches analysing `<id>`'s
-  checkpoints, as the control room's analysis page does. An analysis
+  checkpoints, as the run tree of the control room's launch page does. An analysis
   launch whose receipt was written before receipts recorded this is not
   found; compare it by its id instead.
 - **A launch's receipt records its experiments' sessions.** Each
@@ -1052,8 +1073,8 @@ which iterations the experiment has. `checkpoint: all` is refused: how many
 experiments it would make is not known before the training has run. The
 training must be on the same host (as `after` requires), and the launch's
 naavik must be one that chooses checkpoints at start (its setup says so
-otherwise). In the control room, a running training launch's analysis
-page has **Analyse when it ends** under **New analysis** (beside **Analyse picked**):
+otherwise). In the control room, a running training launch's page has
+**Analyse when it ends** under **New analysis** (beside **Analyse selected checkpoints**):
 it opens the builder with such an analysis, and the builder's **Run after
 it** on a recipe's `from_mission` turns the waiting on or off. The cards of
 analyses not ended yet say their state; their results are shown when they end.

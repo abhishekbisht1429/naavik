@@ -505,7 +505,7 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
 /** A new mission file that starts as the session file `from` runs alone,
  * or (`analyse`, `picks`) analyses those checkpoints of that mission, or
  * (`analyse`, `rule`, `experiments`) those a rule chooses, the rule kept. */
-/** Where a new mission's builder was opened from, when not a launch's analysis page: the session file
+/** Where a new mission's builder was opened from, when not a launch's run tree: the session file
  * `from` (its page), its campaign (building one of the campaign's sessions), or its generated mission's page. */
 export type OpenedFrom = "session" | "campaign" | "mission";
 
@@ -521,14 +521,14 @@ export function NewMissionFilePage({ from, analyse, picks, rule, experiments, af
   return <NewDraftPage from={from} openedFrom={openedFrom ?? "session"} />;
 }
 
-/** The way back from a new mission's builder to the page it was opened from: a launch's analysis page
- * (`analysed`), else as `openedFrom` says. */
+/** The way back from a new mission's builder to the page it was opened from: the page of the launch it
+ * analyses (`analysed`; its run tree), else as `openedFrom` says. */
 function OpenedFromLink({ analysed, from, openedFrom, campaigns }: {
   analysed: string | null; from: string; openedFrom: OpenedFrom; campaigns: Model<"CampaignView">[];
 }) {
   const props = { variant: "subtle", size: "xs", leftSection: <ActionGlyph action="back" /> } as const;
   if (analysed !== null) {
-    return <ButtonLink to="/launches/$launch/analysis" params={{ launch: analysed }} {...props}>Back to analysing {analysed}</ButtonLink>;
+    return <ButtonLink to="/launches/$launch" params={{ launch: analysed }} {...props}>Back to launch {analysed}</ButtonLink>;
   }
   const campaign = campaignOf(campaigns, from);
   if (openedFrom === "campaign" && campaign) {
@@ -595,7 +595,7 @@ function NewAnalysisByRulePage({ from, mission, rule, experiments, host }: {
   if (!rule) {
     return (
       <Alert color="red" title="Could not read the rule">
-        Give the rule again on <AnchorLink to="/launches/$launch/analysis" params={{ launch: mission }}>the launch's analysis page</AnchorLink>.
+        Give the rule again on <AnchorLink to="/launches/$launch" params={{ launch: mission }}>the launch's page</AnchorLink>.
       </Alert>
     );
   }
@@ -608,8 +608,8 @@ function NewAnalysisPage({ from, mission, picks, host }: { from: string; mission
   const draft = useDomainPost("/api/v1/mission-draft/analysis", picks ? { session_file: from, mission, picks } : null);
   if (!picks) {
     return (
-      <Alert color="red" title="Could not read the picked checkpoints">
-        Pick them again on <AnchorLink to="/launches/$launch/analysis" params={{ launch: mission }}>the launch's analysis page</AnchorLink>.
+      <Alert color="red" title="Could not read the selected checkpoints">
+        Select them again on <AnchorLink to="/launches/$launch" params={{ launch: mission }}>the launch's page</AnchorLink>.
       </Alert>
     );
   }

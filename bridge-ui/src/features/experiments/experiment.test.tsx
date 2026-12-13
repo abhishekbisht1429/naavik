@@ -172,14 +172,14 @@ test("a run of a mission links back to its experiment", async () => {
   expect((await screen.findByRole("link", { name: `Back to experiment ${NAME}` })).getAttribute("href")).toBe(`/launches/m/experiments/${NAME}`);
 });
 
-test("an experiment with checkpoints links to its launch's analysis page, its newest picked", async () => {
+test("an experiment with checkpoints links to its launch's run tree, its newest selected", async () => {
   const checkpoints = [2, 4].map((iteration) => ({ path: `/runs/iteration_${iteration}`, iteration, total_iterations: 4 }));
   show({ ...DETAIL, checkpoints });
   fireEvent.click(await screen.findByRole("tab", { name: /Checkpoints and attempts/ }));
   const link = await screen.findByRole("link", { name: "Analyse" });
   const target = new URL(link.getAttribute("href")!, "http://x");
-  expect(target.pathname).toBe("/launches/m/analysis");
-  expect(target.searchParams.get("experiment")).toBe(NAME);
+  expect(target.pathname).toBe("/launches/m");
+  expect(target.searchParams.get("analyseExperiment")).toBe(NAME);
 });
 
 test("an experiment without checkpoints offers no analysis", async () => {

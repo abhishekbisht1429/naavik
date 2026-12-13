@@ -63,12 +63,6 @@ const AXIS_MIN = 360;
 const SELECTED_COLUMN = 84;
 const DOT = 4;
 const BINS = 64;
-/** The keyboard's place, shown only while it is there. */
-const FOCUS_STYLE = `
-.tree-node:focus-visible > .node-box { stroke: var(--mantine-primary-color-filled); stroke-width: 1.5; }
-.tree-heading:focus-visible > .heading-box { stroke: var(--mantine-primary-color-filled); stroke-width: 1.5; }
-.tree-dot:focus-visible > .dot { stroke: var(--mantine-color-text); stroke-width: 2; }
-`;
 /** Dots further apart than this (px) are drawn as rings; closer, as smaller filled dots. */
 const RING_SPACING = 14;
 /** Two dots closer than this (px) on one row: one is drawn (the selected or lit one first). */
@@ -513,7 +507,6 @@ export function ExperimentTree({ runs, selecting, lit, analysed, branch = null, 
         </Box>
         <svg width={width} height={height} style={{ display: "block", touchAction: "none", userSelect: "none" }}
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={() => setBand(null)}>
-          <style>{FOCUS_STYLE}</style>
           {/* tick lines down the axis */}
           {ticks.map((tick) => (
             <line key={tick} x1={xOf(tick)} x2={xOf(tick)} y1={firstDrawn * ROW} y2={(lastDrawn + 1) * ROW}

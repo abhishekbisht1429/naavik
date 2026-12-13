@@ -1,4 +1,4 @@
-/** The analyses a training launch's analysis page offers: one per analysis
+/** The analyses a training launch's run tree offers: one per analysis
  * session file of the repository, and one per analysis its results name
  * that the repository has not (now) as one -- each with the checkpoints it
  * analysed (by pick key) and the launches that did. */

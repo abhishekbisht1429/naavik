@@ -83,7 +83,7 @@ export function levelNames(listed: Listed): Map<string, string> {
 }
 
 /** A launch's checkpoint listing as runs: each experiment, its job and recipe (from its name) and the
- * settings it varies as levels. Kept as the launch's (its Analyse and launch pages share the tree's state). */
+ * settings it varies as levels. Kept as the launch's (its page and its analyses' results share the tree's state). */
 export function runsOfListing(listed: Listed): TreeRuns {
   const runs = listed.experiments.map((item: Listing): TreeRun => {
     const values = new Map<string, unknown>();

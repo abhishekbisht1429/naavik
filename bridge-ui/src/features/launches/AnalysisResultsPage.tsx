@@ -275,7 +275,7 @@ export function AnalysisResultsPage({ launch, file, launches: asked = [] }: {
   }
   return (
     <Stack>
-      <BackLink to="/launches/$launch/analysis" params={{ launch }}>Back to analysing {launch}</BackLink>
+      <BackLink to="/launches/$launch" params={{ launch }}>Back to launch {launch}</BackLink>
       <Title order={3} style={{ overflowWrap: "anywhere" }}>
         Analysis results · <Code fz="inherit">{chosen.length === 1 ? chosen[0] : file}</Code>
       </Title>

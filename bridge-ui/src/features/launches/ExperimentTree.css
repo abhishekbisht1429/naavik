@@ -105,3 +105,9 @@
 .experiment-tree .tree-end-completed { fill: var(--mantine-color-green-6); stroke: var(--mantine-color-green-6); }
 .experiment-tree .tree-end-failed { stroke: var(--mantine-color-red-6); stroke-width: 2.2; stroke-linecap: round; }
 .experiment-tree .tree-end-cancelled { fill: var(--mantine-color-gray-6); }
+
+/* The keyboard's place, shown only while it is there (a stylesheet, not an inline <style>: the bridge's
+   content security policy allows only its own). */
+.experiment-tree .tree-node:focus-visible > .node-box { stroke: var(--mantine-primary-color-filled); stroke-width: 1.5; }
+.experiment-tree .tree-heading:focus-visible > .heading-box { stroke: var(--mantine-primary-color-filled); stroke-width: 1.5; }
+.experiment-tree .tree-dot:focus-visible > .dot { stroke: var(--mantine-color-text); stroke-width: 2; }

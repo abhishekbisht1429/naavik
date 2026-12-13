@@ -1,21 +1,19 @@
-/** Analysing a training launch (`/launches/$launch/analysis`): the launch in
- * short, its checkpoints as the tree of its runs to pick from (each saying
- * what analysed it), the analyses run on it (a card each, newest first:
- * `AnalysesRun`), and a new analysis: an analysis session file picked, how
- * much of the picks it analysed already, whether an analysis of them with
- * it would launch (the draft previewed as the mission builder previews it),
- * and the ways to start one (`AnalyseLinks`). */
+/** A launch's runs as they train (the launch page's run phase): the tree of its runs, each run's progress drawn
+ * on its row as it comes (`runProgress`, read from the launch's progress stream), its checkpoints as rings to
+ * select (each saying what analysed it), the analyses run on it (a card each, newest first: `AnalysesRun`), and
+ * a new analysis of the selected checkpoints: an analysis session file selected, how much of the selection it
+ * analysed already, whether an analysis of them with it would launch (the draft previewed as the mission
+ * builder previews it), and the ways to start one (`AnalyseLinks`). */
 
-import { Badge, Button, Code, Group, List, Paper, Select, Stack, Text, Title } from "@mantine/core";
+import { Badge, Button, Group, List, Paper, Select, Stack, Text, Title } from "@mantine/core";
 import { useMemo, useState } from "react";
 
-import { useDomain, useDomainPost } from "../../api/hooks";
+import { useDomain, useDomainPost, useStream } from "../../api/hooks";
+import { streamUrl } from "../../api/stream";
 import { useDebounced } from "../../ui/debounce";
 import { useKept } from "../../ui/kept";
 import { ErrorPanel } from "../../ui/ErrorPanel";
-import { ago } from "../../ui/format";
-import { BackLink, ButtonLink } from "../../ui/links";
-import { StateBadge } from "../../ui/StateBadge";
+import { ButtonLink } from "../../ui/links";
 import { campaignOf, newAnalysisMissionPath } from "../campaigns/campaigns";
 import { NotFetched } from "../comparisons/FetchMetrics";
 import { missionsToFetch } from "../comparisons/search";
@@ -28,37 +26,19 @@ import { useLaunchAnalyses } from "./launchAnalyses";
 import { CheckpointsRead } from "./Checkpoints";
 import { ExperimentTree } from "./ExperimentTree";
 import { levelNames, nodeName, runsOfListing, type TreeNode } from "./experimentTree";
-import { latestOf, latestOfEach, type Listed, picksOf } from "./checkpointSelection";
-import { LaunchedFrom } from "./LaunchPage";
-import { PickByRule, useRuleMatches } from "./PickByRule";
-import { useMissionStatus } from "./status";
+import { checkpointKey, latestOf, latestOfEach, type Listed, picksOf } from "./checkpointSelection";
+import { SelectByRule, useRuleMatches } from "./SelectByRule";
+import { foldProgress, type RunProgress, unlistedSaved, withProgress } from "./runProgress";
+import { isActive, type useMissionStatus } from "./status";
 
-/** How long picking settles before the opened analysis is checked again (ms). */
+/** How long selecting settles before the opened analysis is checked again (ms). */
 /** The most problems a card lists. */
 const PROBLEMS_LISTED = 5;
 const CHECK_AFTER_MS = 600;
 
 type Status = NonNullable<ReturnType<typeof useMissionStatus>["data"]>;
 
-/** The launch in short: its state, the file it ran, where and when, and its experiments. */
-function LaunchSummary({ data }: { data: Status }) {
-  const { mission } = data;
-  return (
-    <Stack gap={4} aria-label="Launch summary">
-      <Group gap="sm">
-        <StateBadge state={mission.state ?? mission.status} />
-        <Text size="sm">{plural(mission.experiment_count ?? data.experiments.length, "experiment")}</Text>
-      </Group>
-      <LaunchedFrom file={mission.launched_file ?? null} version={mission.mission_file_version ?? null} />
-      <Text size="sm" c="dimmed">
-        on <b>{data.host.name}</b> · launched {ago(mission.created)}
-        {mission.description ? ` · ${mission.description}` : ""}
-      </Text>
-    </Stack>
-  );
-}
-
-/** Whether an analysis of the picked checkpoints (or, none picked, of
+/** Whether an analysis of the selected checkpoints (or, none selected, of
  * those `matching` chooses) with `file` would launch: its draft, previewed
  * on `host` as the mission builder previews it. */
 function AnalysisCheck({ mission, file, picks, matching, host }: {
@@ -86,7 +66,7 @@ function AnalysisCheck({ mission, file, picks, matching, host }: {
     : null;
   const preview = useDomainPost("/api/v1/mission-files/preview", body);
   if (!asked) {
-    return <Text size="xs" c="dimmed">Pick checkpoints (or give a rule) to check what an analysis with it would launch.</Text>;
+    return <Text size="xs" c="dimmed">Select checkpoints (or select by rule) to check what an analysis with it would launch.</Text>;
   }
   if (draft.error) return <ErrorPanel error={draft.error} title="Could not make its draft" />;
   if (preview.error) return <ErrorPanel error={preview.error} title="Could not check it" />;
@@ -121,13 +101,13 @@ function AnalysisCheck({ mission, file, picks, matching, host }: {
   );
 }
 
-/** A new analysis: its session file picked from the repository's (`cards`, in order), how much of the
- * picks it analysed already, whether an analysis of them with it would launch, and the ways to start one. */
-function NewAnalysis({ cards, card, onCard, picked, campaigns, training, ...analyse }: {
+/** A new analysis: its session file selected from the repository's (`cards`, in order), how much of the
+ * selection it analysed already, whether an analysis of them with it would launch, and the ways to start one. */
+function NewAnalysis({ cards, card, onCard, selected, campaigns, training, ...analyse }: {
   cards: AnalysisCard[];
   card: AnalysisCard | null;
   onCard: (file: string) => void;
-  picked: Set<string>;
+  selected: Set<string>;
   campaigns: Map<string, string | null>;
   training: string;
   mission: string;
@@ -140,7 +120,7 @@ function NewAnalysis({ cards, card, onCard, picked, campaigns, training, ...anal
     return <Text size="sm" c="dimmed">No analysis session file in the repository yet: make one under a campaign's sessions.</Text>;
   }
   const campaign = campaigns.get(card.file) ?? null;
-  const covered = coveredOf(card, picked);
+  const covered = coveredOf(card, selected);
   return (
     <Paper component="section" withBorder p="xs" aria-label="New analysis" data-tone="violet">
       <Stack gap={6}>
@@ -154,7 +134,7 @@ function NewAnalysis({ cards, card, onCard, picked, campaigns, training, ...anal
           {card.launches.length === 0
             ? "Not analysed with yet."
             : `Analysed ${plural(card.covered.size, "checkpoint")} with it before, in ${plural(card.launches.length, "launch", "launches")}`
-              + (picked.size > 0 ? `; ${covered} of the ${picked.size} picked.` : ".")}
+              + (selected.size > 0 ? `; ${covered} of the ${selected.size} selected.` : ".")}
         </Text>
         <AnalysisCheck mission={analyse.mission} file={card.file} picks={analyse.picks} matching={analyse.matching} host={analyse.host} />
         <Group gap="xs">
@@ -171,18 +151,19 @@ function NewAnalysis({ cards, card, onCard, picked, campaigns, training, ...anal
   );
 }
 
-function Analysing({ listed, host, campaign, experiment, active }: {
+function Analysing({ listed, host, campaign, experiment, active, progress, scheduled }: {
   listed: Listed; host: string | null; campaign: string | null; experiment?: string; active: boolean;
+  progress: ReadonlyMap<string, RunProgress>; scheduled: ReadonlyMap<string, string>;
 }) {
   const mission = listed.mission;
   // The page's choices are kept: come back to (from an analysis's results, say), it is as it was left.
   const kept = `analyse:${mission}:${experiment ?? ""}`;
-  const [picked, setPicked] = useKept<Set<string>>(`${kept}:picked`, () => (experiment ? latestOf(listed, experiment) : new Set()));
+  const [selected, setSelected] = useKept<Set<string>>(`${kept}:picked`, () => (experiment ? latestOf(listed, experiment) : new Set()));
   const [ruleShown, setRuleShown] = useKept(`${kept}:rule-shown`, false);
   const [rule, setRule] = useKept<CheckpointRule>(`${kept}:rule`, {});
   const [ruleExperiments, setRuleExperiments] = useKept<string[]>(`${kept}:rule-runs`, []);
   const [opened, setOpened] = useKept<string | null>(`${kept}:file`, null);
-  /** The branch of the tree the picking buttons act on (none: every run). */
+  /** The branch of the tree the selecting buttons act on (none: every run). */
   const [branch, setBranch] = useKept<TreeNode | null>(`${kept}:branch`, null);
   const onBranch = (node: TreeNode | null) => {
     setBranch(node);
@@ -190,8 +171,12 @@ function Analysing({ listed, host, campaign, experiment, active }: {
   };
   const scope = branch && branch.depth > 0 ? branch : null;
   const names = useMemo(() => levelNames(listed), [listed]);
-  const treeRuns = useMemo(() => runsOfListing(listed), [listed]);
-  const picks = useMemo(() => picksOf(picked), [picked]);
+  const treeRuns = useMemo(() => withProgress(runsOfListing(listed), progress, scheduled), [listed, progress, scheduled]);
+  // A ring the stream drew before the listing has it is selected once listed.
+  const listedKeys = useMemo(() => (unlistedSaved(treeRuns) === 0 ? undefined
+    : new Set(listed.experiments.flatMap((item) => item.checkpoints.map((checkpoint) => checkpointKey(item.experiment, checkpoint.iteration!))))),
+  [treeRuns, listed]);
+  const picks = useMemo(() => picksOf(selected), [selected]);
   const matched = useRuleMatches(listed, rule, ruleExperiments);
   const { analyses, newestFirst, pending, running, summary, placed } = useLaunchAnalyses(mission);
   const sessions = useDomain("/api/v1/configs", {});
@@ -224,36 +209,35 @@ function Analysing({ listed, host, campaign, experiment, active }: {
   const total = listed.experiments.reduce((count, item) => count + item.checkpoints.length, 0);
   return (
     <Stack gap="lg">
-      <Stack gap="xs" aria-label="Pick checkpoints">
-        <Title order={4}>Checkpoints</Title>
+      <Stack gap="xs" aria-label="Select checkpoints">
         <Text size="xs" c="dimmed">
-          {plural(total, "checkpoint")}, read {listed.where}. Analysed checkpoints are grey (hover one to see what analysed it);
-          the opened analysis's are lit.
+          {plural(total, "checkpoint")}, read {listed.where}. Each run's line grows as it trains; a ring is a checkpoint it saved.
+          Hover a ring to see what analysed it; the opened analysis's are lit.
         </Text>
         {experiment && latestOf(listed, experiment).size === 0 && (
           <Text size="xs" c="yellow.8">{experiment} has no complete checkpoint listed here.</Text>
         )}
-        <ExperimentTree runs={treeRuns} selecting={{ selected: picked, onSelected: setPicked }} lit={open?.covered} analysed={at}
-          branch={branch?.id ?? null} onBranch={onBranch} />
+        <ExperimentTree runs={treeRuns} selecting={{ selected: selected, onSelected: setSelected, selectable: listedKeys }} lit={open?.covered}
+          analysed={at} branch={branch?.id ?? null} onBranch={onBranch} />
         {scope && (
-          <Group gap={6} aria-label="Selected branch">
-            <Text size="sm" c="dimmed">The latest of each and the rule pick in</Text>
+          <Group gap={6} aria-label="Focused branch">
+            <Text size="sm" c="dimmed">Selecting the latest of each and by rule in</Text>
             <Text size="sm" fw={600}>{nodeName(scope, names)}</Text>
             <Text size="sm" c="dimmed">({plural(scope.runs.length, "run")})</Text>
-            <Button size="compact-xs" variant="subtle" onClick={() => onBranch(null)}>Pick in every run</Button>
+            <Button size="compact-xs" variant="subtle" onClick={() => onBranch(null)}>Select in every run</Button>
           </Group>
         )}
         {ruleShown && (
-          <PickByRule listed={listed} rule={rule} experiments={ruleExperiments} matched={matched} onRule={setRule}
-            onExperiments={setRuleExperiments} onPick={setPicked} />
+          <SelectByRule listed={listed} rule={rule} experiments={ruleExperiments} matched={matched} onRule={setRule}
+            onExperiments={setRuleExperiments} onSelect={setSelected} />
         )}
         <Group>
-          <Text size="sm" aria-label="Picked">{plural(picked.size, "checkpoint")} picked</Text>
-          <Button size="xs" variant="light" onClick={() => setPicked(latestOfEach(listed, scope?.runs))}>
-            {scope ? `Pick the latest of each of its ${plural(scope.runs.length, "run")}` : "Pick the latest of each"}
+          <Text size="sm" aria-label="Selected">{plural(selected.size, "checkpoint")} selected</Text>
+          <Button size="xs" variant="light" onClick={() => setSelected(latestOfEach(listed, scope?.runs))}>
+            {scope ? `Select the latest of each of its ${plural(scope.runs.length, "run")}` : "Select the latest of each"}
           </Button>
-          <Button size="xs" variant="light" aria-expanded={ruleShown} onClick={() => setRuleShown((shown) => !shown)}>Pick by rule</Button>
-          <Button size="xs" variant="subtle" onClick={() => setPicked(new Set())} disabled={picked.size === 0}>Clear picks</Button>
+          <Button size="xs" variant="light" aria-expanded={ruleShown} onClick={() => setRuleShown((shown) => !shown)}>Select by rule</Button>
+          <Button size="xs" variant="subtle" onClick={() => setSelected(new Set())} disabled={selected.size === 0}>Clear selection</Button>
         </Group>
       </Stack>
       <Stack gap="xs" aria-label="Analyses">
@@ -279,14 +263,14 @@ function Analysing({ listed, host, campaign, experiment, active }: {
           <AnalysesRun ran={ran} launches={analyses.data?.items ?? []} pending={pending} training={mission} />
         )}
       </Stack>
-      <Stack gap="xs" aria-label="New analysis of the picked checkpoints">
+      <Stack gap="xs" aria-label="New analysis of the selected checkpoints">
         <Title order={4}>New analysis</Title>
         <Text size="xs" c="dimmed">
-          An analysis session file of the repository, checked against the picked checkpoints (or the rule's) as a launch
+          An analysis session file of the repository, checked against the selected checkpoints (or the rule's) as a launch
           would be; its buttons open the mission builder on a new analysis mission.
         </Text>
         {sessions.isPending ? <Text size="xs" c="dimmed">Loading…</Text> : (
-          <NewAnalysis cards={runnable} card={open} onCard={setOpened} picked={picked} campaigns={campaignNames} training={mission}
+          <NewAnalysis cards={runnable} card={open} onCard={setOpened} selected={selected} campaigns={campaignNames} training={mission}
             mission={mission} picks={picks} matching={matching} host={host} offerWhenItEnds={active} />
         )}
       </Stack>
@@ -294,22 +278,28 @@ function Analysing({ listed, host, campaign, experiment, active }: {
   );
 }
 
-/** `experiment`: that experiment's newest checkpoint picked. */
-export function LaunchAnalysisPage({ launch, experiment }: { launch: string; experiment?: string }) {
-  const status = useMissionStatus(launch);
-  const data = status.data;
-  const active = data ? data.mission.active ?? false : false;
+/** The streams' place: what the launch's runs said of their progress so far, by run. */
+const NO_PROGRESS: ReadonlyMap<string, RunProgress> = new Map();
+
+/** A launch's runs as they train (its page's run phase). `experiment`: that experiment's newest checkpoint
+ * selected. Its runs' progress is followed while the launch is active, read once otherwise. */
+export function LaunchRunTree({ data, experiment }: { data: Status; experiment?: string }) {
+  const mission = data.mission.mission;
+  const active = data.mission.active ?? false;
+  const live = useStream(
+    streamUrl("/api/v1/missions/{mission}/progress/events", { path: { mission }, query: { follow: active } }),
+    foldProgress, NO_PROGRESS, null,
+  );
+  const scheduled = useMemo(() => new Map(data.experiments.map((row) => [row.name, row.state])), [data.experiments]);
+  const saved = [...live.state.values()].reduce((count, run) => count + run.checkpoints.length, 0);
   return (
-    <Stack>
-      <BackLink to="/launches/$launch" params={{ launch }}>Back to launch {launch}</BackLink>
-      <Title order={3} style={{ overflowWrap: "anywhere" }}>Analyse launch <Code fz="inherit">{launch}</Code></Title>
-      {data ? <LaunchSummary data={data} />
-        : status.error ? <Text size="xs" c="dimmed">its status could not be read: {status.error.message}</Text>
-        : <Text size="xs" c="dimmed">Reading its status…</Text>}
-      <CheckpointsRead mission={launch} experiments={data?.mission.experiment_count ?? null} host={data?.mission.launched_with_host ?? null}>
+    <Stack gap="xs">
+      {live.error && <Text size="xs" c="dimmed">How far its runs are could not be read: {live.error.message}</Text>}
+      <CheckpointsRead mission={mission} experiments={data.mission.experiment_count ?? null} host={data.mission.launched_with_host ?? null}
+        readAgain={saved}>
         {(listed) => (
-          <Analysing listed={listed} host={data?.mission.launched_with_host ?? null} campaign={data?.mission.campaign ?? null}
-            experiment={experiment} active={active} />
+          <Analysing listed={listed} host={data.mission.launched_with_host ?? null} campaign={data.mission.campaign ?? null}
+            experiment={experiment} active={active || data.experiments.some(isActive)} progress={live.state} scheduled={scheduled} />
         )}
       </CheckpointsRead>
     </Stack>

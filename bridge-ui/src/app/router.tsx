@@ -21,7 +21,6 @@ import { annotationFilters, AnnotationsPage } from "../features/annotations/Anno
 import { type CheckpointRule, type Picks, picksOrNull, ruleOrNull } from "../features/missions/draft";
 import { launchFilters } from "../features/launches/filters";
 import { LaunchPage } from "../features/launches/LaunchPage";
-import { LaunchAnalysisPage } from "../features/launches/LaunchAnalysisPage";
 import { AnalysisResultsPage } from "../features/launches/AnalysisResultsPage";
 import { LaunchesPage } from "../features/launches/LaunchesPage";
 import { OperationPage, OperationsPage } from "../features/operations/OperationsPage";
@@ -98,23 +97,21 @@ const launch = createRoute({
   component: function Launch() {
     const { launch: name } = launch.useParams();
     const { setup, analyseExperiment } = launch.useSearch();
-    // An address from before the analysis page: that experiment's analysis is there now.
-    if (analyseExperiment) {
-      return <Navigate to="/launches/$launch/analysis" params={{ launch: name }} search={{ experiment: analyseExperiment }} replace />;
-    }
-    return <LaunchPage key={name} mission={name} openSetup={setup} />;
+    return <LaunchPage key={name} mission={name} openSetup={setup} analyseExperiment={analyseExperiment} />;
   },
 });
 
 const launchAnalysis = createRoute({
   getParentRoute: () => root,
-  path: "/launches/$launch/analysis", staticData: { title: ({ params }) => `Analyse · ${params.launch}`, kind: "launch" },
+  path: "/launches/$launch/analysis", staticData: { title: ({ params }) => `Launch · ${params.launch}`, kind: "launch" },
   validateSearch: (search: Record<string, unknown>): { experiment?: string } => ({
     experiment: typeof search.experiment === "string" && search.experiment ? search.experiment : undefined,
   }),
+  // An address from before the run tree: the launch page's run phase selects and analyses its checkpoints now.
   component: function LaunchAnalysis() {
     const { launch: name } = launchAnalysis.useParams();
-    return <LaunchAnalysisPage key={name} launch={name} experiment={launchAnalysis.useSearch().experiment} />;
+    const { experiment } = launchAnalysis.useSearch();
+    return <Navigate to="/launches/$launch" params={{ launch: name }} search={experiment ? { analyseExperiment: experiment } : {}} replace />;
   },
 });
 
@@ -361,7 +358,7 @@ const newMission = createRoute({
   // that launch when it ends (run after it), no checkpoint picked. `analyse`
   // with `rule` (and `experiments`, none: every one): the checkpoints a rule
   // chooses, the rule kept in the mission file (null when it is not one).
-  // `openedFrom`: where it was opened from, but a launch's analysis page (`OpenedFrom`; none: the session).
+  // `openedFrom`: where it was opened from, but a launch's run tree (`OpenedFrom`; none: the session).
   validateSearch: (search: Record<string, unknown>): {
     from: string; analyse?: string; picks?: Picks | null; rule?: CheckpointRule | null; experiments?: string[];
     afterIt?: boolean; host?: string; openedFrom?: OpenedFrom;
