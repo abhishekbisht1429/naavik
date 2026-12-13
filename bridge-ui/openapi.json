@@ -12216,6 +12216,816 @@
           }
         }
       }
+    },
+    "/api/v1/presentation/analysis/chart": {
+      "post": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Analysis Chart",
+        "description": "A chart of the analyses compared: its measures at each value of the\ncoordinates kept, every other coordinate held, averaged or a series.",
+        "operationId": "presented_analysis_chart_api_v1_presentation_analysis_chart_post",
+        "parameters": [
+          {
+            "name": "repeats",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's).",
+              "default": "newest",
+              "title": "Repeats"
+            },
+            "description": "An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's)."
+          },
+          {
+            "name": "analysis",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the analyses that ran this analysis session file; left out: every one.",
+              "title": "Analysis"
+            },
+            "description": "Only the analyses that ran this analysis session file; left out: every one."
+          },
+          {
+            "name": "along",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Where an analysis is placed along training: `iteration` (its checkpoint's training iteration) or `share` (that iteration's share of its run's training, 0 to 1).",
+              "default": "iteration",
+              "title": "Along"
+            },
+            "description": "Where an analysis is placed along training: `iteration` (its checkpoint's training iteration) or `share` (that iteration's share of its run's training, 0 to 1)."
+          },
+          {
+            "name": "mission",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A launch, by its ID (repeatable).",
+              "default": [],
+              "title": "Mission"
+            },
+            "description": "A launch, by its ID (repeatable)."
+          },
+          {
+            "name": "run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A recorded run, by its id or the start of it (repeatable).",
+              "default": [],
+              "title": "Run"
+            },
+            "description": "A recorded run, by its id or the start of it (repeatable)."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Only sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Include"
+            },
+            "description": "Only sessions whose id matches one of these globs."
+          },
+          {
+            "name": "exclude",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Not sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Exclude"
+            },
+            "description": "Not sessions whose id matches one of these globs."
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag.",
+              "default": [],
+              "title": "Metric"
+            },
+            "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag."
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Every tag matching this glob too (repeatable).",
+              "default": [],
+              "title": "Tag"
+            },
+            "description": "Every tag matching this glob too (repeatable)."
+          },
+          {
+            "name": "last_n",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Also the mean of each tag's last N points.",
+              "title": "Last N"
+            },
+            "description": "Also the mean of each tag's last N points."
+          },
+          {
+            "name": "seed_groups",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Group sessions that differ only in their seed.",
+              "default": true,
+              "title": "Seed Groups"
+            },
+            "description": "Group sessions that differ only in their seed."
+          },
+          {
+            "name": "seed_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The seed's config path (or `component:path`).",
+              "default": [
+                "session_config.rng_seed"
+              ],
+              "title": "Seed Key"
+            },
+            "description": "The seed's config path (or `component:path`)."
+          },
+          {
+            "name": "ignore_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Config keys left out of the comparison (each with what is under it).",
+              "default": [
+                "session_config.sessions_dir",
+                "ddp.master_addr",
+                "ddp.master_port",
+                "resources.ddp.master_addr",
+                "resources.ddp.master_port"
+              ],
+              "title": "Ignore Key"
+            },
+            "description": "Config keys left out of the comparison (each with what is under it)."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Order by this metric (it needs a direction).",
+              "title": "Sort"
+            },
+            "description": "Order by this metric (it needs a direction)."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_presented_analysis_chart_api_v1_presentation_analysis_chart_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisChartView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Analysis Chart",
+        "description": "A chart of the analyses compared: its measures at each value of the\ncoordinates kept, every other coordinate held, averaged or a series.",
+        "operationId": "presented_analysis_chart_api_v1_presentation_analysis_chart_get",
+        "parameters": [
+          {
+            "name": "repeats",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's).",
+              "default": "newest",
+              "title": "Repeats"
+            },
+            "description": "An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's)."
+          },
+          {
+            "name": "analysis",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the analyses that ran this analysis session file; left out: every one.",
+              "title": "Analysis"
+            },
+            "description": "Only the analyses that ran this analysis session file; left out: every one."
+          },
+          {
+            "name": "along",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Where an analysis is placed along training: `iteration` (its checkpoint's training iteration) or `share` (that iteration's share of its run's training, 0 to 1).",
+              "default": "iteration",
+              "title": "Along"
+            },
+            "description": "Where an analysis is placed along training: `iteration` (its checkpoint's training iteration) or `share` (that iteration's share of its run's training, 0 to 1)."
+          },
+          {
+            "name": "mission",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A launch, by its ID (repeatable).",
+              "default": [],
+              "title": "Mission"
+            },
+            "description": "A launch, by its ID (repeatable)."
+          },
+          {
+            "name": "run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A recorded run, by its id or the start of it (repeatable).",
+              "default": [],
+              "title": "Run"
+            },
+            "description": "A recorded run, by its id or the start of it (repeatable)."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Only sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Include"
+            },
+            "description": "Only sessions whose id matches one of these globs."
+          },
+          {
+            "name": "exclude",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Not sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Exclude"
+            },
+            "description": "Not sessions whose id matches one of these globs."
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag.",
+              "default": [],
+              "title": "Metric"
+            },
+            "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag."
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Every tag matching this glob too (repeatable).",
+              "default": [],
+              "title": "Tag"
+            },
+            "description": "Every tag matching this glob too (repeatable)."
+          },
+          {
+            "name": "last_n",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Also the mean of each tag's last N points.",
+              "title": "Last N"
+            },
+            "description": "Also the mean of each tag's last N points."
+          },
+          {
+            "name": "seed_groups",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Group sessions that differ only in their seed.",
+              "default": true,
+              "title": "Seed Groups"
+            },
+            "description": "Group sessions that differ only in their seed."
+          },
+          {
+            "name": "seed_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The seed's config path (or `component:path`).",
+              "default": [
+                "session_config.rng_seed"
+              ],
+              "title": "Seed Key"
+            },
+            "description": "The seed's config path (or `component:path`)."
+          },
+          {
+            "name": "ignore_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Config keys left out of the comparison (each with what is under it).",
+              "default": [
+                "session_config.sessions_dir",
+                "ddp.master_addr",
+                "ddp.master_port",
+                "resources.ddp.master_addr",
+                "resources.ddp.master_port"
+              ],
+              "title": "Ignore Key"
+            },
+            "description": "Config keys left out of the comparison (each with what is under it)."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Order by this metric (it needs a direction).",
+              "title": "Sort"
+            },
+            "description": "Order by this metric (it needs a direction)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisChartView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/analysis/chart-fields": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Chart Fields",
+        "description": "Every coordinate and measure on offer for charts of the analyses compared.",
+        "operationId": "presented_chart_fields_api_v1_presentation_analysis_chart_fields_get",
+        "parameters": [
+          {
+            "name": "analysis",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the analyses that ran this analysis session file; left out: every one.",
+              "title": "Analysis"
+            },
+            "description": "Only the analyses that ran this analysis session file; left out: every one."
+          },
+          {
+            "name": "mission",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A launch, by its ID (repeatable).",
+              "default": [],
+              "title": "Mission"
+            },
+            "description": "A launch, by its ID (repeatable)."
+          },
+          {
+            "name": "run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A recorded run, by its id or the start of it (repeatable).",
+              "default": [],
+              "title": "Run"
+            },
+            "description": "A recorded run, by its id or the start of it (repeatable)."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Only sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Include"
+            },
+            "description": "Only sessions whose id matches one of these globs."
+          },
+          {
+            "name": "exclude",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Not sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Exclude"
+            },
+            "description": "Not sessions whose id matches one of these globs."
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag.",
+              "default": [],
+              "title": "Metric"
+            },
+            "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag."
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Every tag matching this glob too (repeatable).",
+              "default": [],
+              "title": "Tag"
+            },
+            "description": "Every tag matching this glob too (repeatable)."
+          },
+          {
+            "name": "last_n",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Also the mean of each tag's last N points.",
+              "title": "Last N"
+            },
+            "description": "Also the mean of each tag's last N points."
+          },
+          {
+            "name": "seed_groups",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Group sessions that differ only in their seed.",
+              "default": true,
+              "title": "Seed Groups"
+            },
+            "description": "Group sessions that differ only in their seed."
+          },
+          {
+            "name": "seed_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The seed's config path (or `component:path`).",
+              "default": [
+                "session_config.rng_seed"
+              ],
+              "title": "Seed Key"
+            },
+            "description": "The seed's config path (or `component:path`)."
+          },
+          {
+            "name": "ignore_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Config keys left out of the comparison (each with what is under it).",
+              "default": [
+                "session_config.sessions_dir",
+                "ddp.master_addr",
+                "ddp.master_port",
+                "resources.ddp.master_addr",
+                "resources.ddp.master_port"
+              ],
+              "title": "Ignore Key"
+            },
+            "description": "Config keys left out of the comparison (each with what is under it)."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Order by this metric (it needs a direction).",
+              "title": "Sort"
+            },
+            "description": "Order by this metric (it needs a direction)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChartFieldsView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/chart-check": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Chart Check",
+        "description": "What the picks placed in slots make, and for every field and slot\nwhether it can still make a chart (reads nothing).",
+        "operationId": "presented_chart_check_api_v1_presentation_chart_check_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChartCheckView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Chart Check",
+        "description": "What the picks placed in slots make, and for every field and slot\nwhether it can still make a chart (reads nothing).",
+        "operationId": "presented_chart_check_api_v1_presentation_chart_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_presented_chart_check_api_v1_presentation_chart_check_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChartCheckView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -12724,6 +13534,102 @@
         ],
         "title": "AnalysisCellView",
         "description": "One analysis of one checkpoint, as one value of its quantity (`presentation.AnalysisCell`)."
+      },
+      "AnalysisChartView": {
+        "properties": {
+          "measures": {
+            "items": {
+              "$ref": "#/components/schemas/ChartMeasureView"
+            },
+            "type": "array",
+            "title": "Measures"
+          },
+          "keep": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Keep"
+          },
+          "coordinates": {
+            "items": {
+              "$ref": "#/components/schemas/ChartCoordinateView"
+            },
+            "type": "array",
+            "title": "Coordinates"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/ChartSeriesView"
+            },
+            "type": "array",
+            "title": "Series"
+          },
+          "ranges": {
+            "items": {
+              "anyOf": [
+                {
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array",
+                  "maxItems": 2,
+                  "minItems": 2
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Ranges"
+          },
+          "bins": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bins"
+          },
+          "along": {
+            "type": "string",
+            "title": "Along"
+          },
+          "repeats": {
+            "type": "string",
+            "title": "Repeats"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "measures",
+          "keep",
+          "coordinates",
+          "series",
+          "ranges",
+          "bins",
+          "along",
+          "repeats",
+          "notes"
+        ],
+        "title": "AnalysisChartView",
+        "description": "A chart of the analyses' values (`presentation.AnalysisChart`)."
       },
       "AnalysisHistogramView": {
         "properties": {
@@ -13456,6 +14362,97 @@
         "type": "object",
         "title": "Body_presented_analysis_against_api_v1_presentation_analysis_against_post"
       },
+      "Body_presented_analysis_chart_api_v1_presentation_analysis_chart_post": {
+        "properties": {
+          "measures": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ChartMeasure"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measures",
+            "description": "What the chart measures: 1 to 3, each a quantity with its value, one entry or every entry, or its change along training."
+          },
+          "keep": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep",
+            "description": "The coordinates on the chart's axes (at most two): `place along training`, a setting, an axis of a measure's entries."
+          },
+          "held": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held",
+            "description": "Coordinates held at one value each."
+          },
+          "averaged": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Averaged",
+            "description": "Settings averaged over, each analysis counting once."
+          },
+          "bins": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bins",
+            "description": "One measure counted in this many equal bins per series; null: points."
+          },
+          "checkpoints": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AnalysedCheckpoint"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoints",
+            "description": "Only the analyses of these checkpoints, each a training run's checkpoint as one analysis analysed it: its launch, experiment, iteration and the analysis's own settings (as `analysed_with` gives them); left out: every one. Sent by POST."
+          }
+        },
+        "type": "object",
+        "title": "Body_presented_analysis_chart_api_v1_presentation_analysis_chart_post"
+      },
       "Body_presented_analysis_histogram_api_v1_presentation_analysis_histogram_post": {
         "properties": {
           "checkpoints": {
@@ -13518,6 +14515,38 @@
         },
         "type": "object",
         "title": "Body_presented_change_between_checkpoints_api_v1_presentation_analysis_change_post"
+      },
+      "Body_presented_chart_check_api_v1_presentation_chart_check_post": {
+        "properties": {
+          "fields": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChartFields"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The fields on offer, as `/presentation/analysis/chart-fields` gave them."
+          },
+          "placed": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/ChartPick"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Placed",
+            "description": "What is placed in each slot (`x`, `y`, `z`, `colour`)."
+          }
+        },
+        "type": "object",
+        "title": "Body_presented_chart_check_api_v1_presentation_chart_check_post"
       },
       "Body_presented_value_over_settings_api_v1_presentation_analysis_over_settings_post": {
         "properties": {
@@ -13880,6 +14909,560 @@
         ],
         "title": "Change",
         "description": "A key that differs between two runs (`compare.Change`)."
+      },
+      "ChartCheckView": {
+        "properties": {
+          "complete": {
+            "type": "boolean",
+            "title": "Complete"
+          },
+          "form": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Form"
+          },
+          "measures": {
+            "items": {
+              "$ref": "#/components/schemas/ChartMeasureView"
+            },
+            "type": "array",
+            "title": "Measures"
+          },
+          "keep": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Keep"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "offers": {
+            "items": {
+              "$ref": "#/components/schemas/ChartOfferView"
+            },
+            "type": "array",
+            "title": "Offers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "complete",
+          "form",
+          "measures",
+          "keep",
+          "reason",
+          "offers"
+        ],
+        "title": "ChartCheckView",
+        "description": "What the picks placed in slots make (`presentation.ChartCheck`)."
+      },
+      "ChartCoordinateView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "of": {
+            "type": "string",
+            "title": "Of"
+          },
+          "ordered": {
+            "type": "boolean",
+            "title": "Ordered"
+          },
+          "values": {
+            "items": {},
+            "type": "array",
+            "title": "Values"
+          },
+          "treatment": {
+            "type": "string",
+            "title": "Treatment"
+          },
+          "held": {
+            "title": "Held"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "of",
+          "ordered",
+          "values",
+          "treatment",
+          "held"
+        ],
+        "title": "ChartCoordinateView",
+        "description": "A coordinate of a chart's analyses and what the chart does with it (`presentation.ChartCoordinate`)."
+      },
+      "ChartField": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "of": {
+            "type": "string",
+            "title": "Of"
+          },
+          "ordered": {
+            "type": "boolean",
+            "title": "Ordered",
+            "default": false
+          },
+          "values": {
+            "items": {},
+            "type": "array",
+            "title": "Values",
+            "default": []
+          },
+          "axes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Axes",
+            "default": []
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fields",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "of"
+        ],
+        "title": "ChartField",
+        "description": "A coordinate or a measure a chart of the analyses can place in a slot (spec §12.2-12.3)."
+      },
+      "ChartFieldView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "of": {
+            "type": "string",
+            "title": "Of"
+          },
+          "ordered": {
+            "type": "boolean",
+            "title": "Ordered"
+          },
+          "values": {
+            "items": {},
+            "type": "array",
+            "title": "Values"
+          },
+          "axes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Axes"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fields"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "of",
+          "ordered",
+          "values",
+          "axes",
+          "fields"
+        ],
+        "title": "ChartFieldView",
+        "description": "A coordinate or a measure a chart can place in a slot (`presentation.ChartField`)."
+      },
+      "ChartFields": {
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ChartField"
+            },
+            "type": "array",
+            "title": "Fields"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fields"
+        ],
+        "title": "ChartFields",
+        "description": "Every coordinate and measure on offer for charts of the analyses (`chart_fields`)."
+      },
+      "ChartFieldsView": {
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ChartFieldView"
+            },
+            "type": "array",
+            "title": "Fields"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fields"
+        ],
+        "title": "ChartFieldsView",
+        "description": "Every coordinate and measure on offer for charts of the analyses (`presentation.ChartFields`)."
+      },
+      "ChartMeasure": {
+        "properties": {
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "entry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry"
+          },
+          "change": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change"
+          },
+          "distance": {
+            "type": "string",
+            "title": "Distance",
+            "default": "l2"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quantity"
+        ],
+        "title": "ChartMeasure",
+        "description": "What a chart measures (spec §12.3): one quantity of the analyses, as the value `field` of each analysis\n(None: the first its role has); `entry`: one entry of a quantity with entries (None: every entry, its\naxes then coordinates of the chart); `change`: how far it moved along training within each analysed run,\nfrom the checkpoint before (`previous`) or to the run's last (`final`), every entry together, as the L2\n`distance` or the `relative` one (that over the size of the value compared with)."
+      },
+      "ChartMeasureView": {
+        "properties": {
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "entry": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry"
+          },
+          "change": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change"
+          },
+          "distance": {
+            "type": "string",
+            "title": "Distance"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quantity",
+          "field",
+          "entry",
+          "change",
+          "distance",
+          "name"
+        ],
+        "title": "ChartMeasureView",
+        "description": "What a chart measures (`presentation.ChartMeasure`)."
+      },
+      "ChartOfferView": {
+        "properties": {
+          "field": {
+            "type": "string",
+            "title": "Field"
+          },
+          "one_value": {
+            "type": "boolean",
+            "title": "One Value"
+          },
+          "slot": {
+            "type": "string",
+            "title": "Slot"
+          },
+          "fits": {
+            "type": "boolean",
+            "title": "Fits"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "field",
+          "one_value",
+          "slot",
+          "fits",
+          "reason"
+        ],
+        "title": "ChartOfferView",
+        "description": "Whether a field placed in a slot can still make a chart, and if not why (`presentation.ChartOffer`)."
+      },
+      "ChartPick": {
+        "properties": {
+          "coordinate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coordinate"
+          },
+          "measure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChartMeasure"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ChartPick",
+        "description": "What is placed in a slot of a chart: a coordinate by its name, or a measure."
+      },
+      "ChartPointView": {
+        "properties": {
+          "at": {
+            "items": {},
+            "type": "array",
+            "title": "At"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place"
+          },
+          "measures": {
+            "items": {
+              "$ref": "#/components/schemas/ChartStatisticView"
+            },
+            "type": "array",
+            "title": "Measures"
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "place",
+          "measures"
+        ],
+        "title": "ChartPointView",
+        "description": "A point of a series (`presentation.ChartPoint`)."
+      },
+      "ChartSeriesView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "settings": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Settings"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/ChartPointView"
+            },
+            "type": "array",
+            "title": "Points"
+          },
+          "histogram": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ValueHistogramView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "settings",
+          "points",
+          "histogram"
+        ],
+        "title": "ChartSeriesView",
+        "description": "The analyses that share every series coordinate's value (`presentation.ChartSeries`)."
+      },
+      "ChartStatisticView": {
+        "properties": {
+          "analyses": {
+            "type": "integer",
+            "title": "Analyses"
+          },
+          "mean": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean"
+          },
+          "deviation": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deviation"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          }
+        },
+        "type": "object",
+        "required": [
+          "analyses",
+          "mean",
+          "deviation",
+          "low",
+          "high"
+        ],
+        "title": "ChartStatisticView",
+        "description": "One measure at one point, each analysis there counting once (`presentation.ChartStatistic`)."
       },
       "Checked": {
         "properties": {

@@ -11,7 +11,7 @@ from fastapi import APIRouter, Body, Depends, Query
 
 from naavik.bridge.api.v1.comparisons import Compared
 from naavik.bridge.api.v1.routing import FromDomain, Reading, domain_route
-from naavik.presentation import DEFAULT_POINTS, AnalysedCheckpoint
+from naavik.presentation import DEFAULT_POINTS, AnalysedCheckpoint, ChartFields, ChartMeasure, ChartPick
 
 router = APIRouter(tags=["presentation"])
 
@@ -815,3 +815,169 @@ def presented_analysis_against(
 
     return analysis_against(compared.selection(), x, y, z, colour_by=colour_by, field=field, repeats=repeats,
                             analysis=analysis, along=along, checkpoints=checkpoints)
+
+
+# -- charts of the analyses' values (`naavik.presentation.charts`, `chart_rules`; spec §12) ------------
+
+
+class ChartMeasureView(FromDomain):
+    """What a chart measures (`presentation.ChartMeasure`)."""
+
+    quantity: str
+    #: The value of each analysis (`mean`, `min`, `max`, `last`); null: the first its role has.
+    field: str | None
+    #: One entry of a quantity with entries; null: every entry (its axes then coordinates of the chart).
+    entry: str | None
+    #: `previous` or `final`: how far it moved within each analysed run, every entry together; null: itself.
+    change: str | None
+    #: `l2` or `relative`.
+    distance: str
+    #: The measure said: `acc`, `norm/fc1`, `norm: change from the previous checkpoint`.
+    name: str
+
+
+class ChartCoordinateView(FromDomain):
+    """A coordinate of a chart's analyses and what the chart does with it (`presentation.ChartCoordinate`)."""
+
+    name: str
+    #: `place`, `setting` or `entries`.
+    of: str
+    ordered: bool
+    values: list[Any]
+    #: `kept`, `series`, `point`, `held`, `averaged` or `pooled`.
+    treatment: str
+    held: Any
+
+
+class ChartStatisticView(FromDomain):
+    """One measure at one point, each analysis there counting once (`presentation.ChartStatistic`)."""
+
+    analyses: int
+    mean: float | None
+    deviation: float | None
+    low: float | None
+    high: float | None
+
+
+class ChartPointView(FromDomain):
+    """A point of a series (`presentation.ChartPoint`)."""
+
+    #: Its value of each kept coordinate, in the chart's `keep` order.
+    at: list[Any]
+    #: Its place along training when the place is a point of the series (a path's order); else null.
+    place: float | None
+    measures: list[ChartStatisticView]
+
+
+class ChartSeriesView(FromDomain):
+    """The analyses that share every series coordinate's value (`presentation.ChartSeries`)."""
+
+    name: str
+    settings: dict[str, Any]
+    points: list[ChartPointView]
+    histogram: ValueHistogramView | None
+
+
+class AnalysisChartView(FromDomain):
+    """A chart of the analyses' values (`presentation.AnalysisChart`)."""
+
+    measures: list[ChartMeasureView]
+    keep: list[str]
+    coordinates: list[ChartCoordinateView]
+    series: list[ChartSeriesView]
+    #: Each measure's least and greatest value shown (null: none).
+    ranges: list[tuple[float, float] | None]
+    bins: int | None
+    along: str
+    repeats: str
+    notes: list[str]
+
+
+class ChartFieldView(FromDomain):
+    """A coordinate or a measure a chart can place in a slot (`presentation.ChartField`)."""
+
+    name: str
+    #: `coordinate` or `measure`.
+    kind: str
+    #: A coordinate: `place`, `setting` or `entries`; a measure: `value` or `entries`.
+    of: str
+    ordered: bool
+    values: list[Any]
+    axes: list[str]
+    fields: list[str]
+
+
+class ChartFieldsView(FromDomain):
+    """Every coordinate and measure on offer for charts of the analyses (`presentation.ChartFields`)."""
+
+    fields: list[ChartFieldView]
+
+
+class ChartOfferView(FromDomain):
+    """Whether a field placed in a slot can still make a chart, and if not why (`presentation.ChartOffer`)."""
+
+    field: str
+    one_value: bool
+    slot: str
+    fits: bool
+    reason: str | None
+
+
+class ChartCheckView(FromDomain):
+    """What the picks placed in slots make (`presentation.ChartCheck`)."""
+
+    complete: bool
+    #: `spread`, `against`, `lines`, `categories`, `path`, `grid` or `surface`; null while incomplete.
+    form: str | None
+    #: What to ask `/presentation/analysis/chart` for.
+    measures: list[ChartMeasureView]
+    keep: list[str]
+    reason: str | None
+    offers: list[ChartOfferView]
+
+
+_MEASURES = Body(None, embed=True, description="What the chart measures: 1 to 3, each a quantity with its value, one "
+                                              "entry or every entry, or its change along training.")
+
+
+@domain_route(router, "/presentation/analysis/chart", AnalysisChartView)
+def presented_analysis_chart(
+        measures: list[ChartMeasure] | None = _MEASURES,
+        keep: list[str] | None = Body(None, embed=True, description="The coordinates on the chart's axes (at most "
+                                                                    "two): `place along training`, a setting, an "
+                                                                    "axis of a measure's entries."),
+        held: dict[str, Any] | None = Body(None, embed=True, description="Coordinates held at one value each."),
+        averaged: list[str] | None = Body(None, embed=True, description="Settings averaged over, each analysis "
+                                                                        "counting once."),
+        bins: int | None = Body(None, embed=True, description="One measure counted in this many equal bins per "
+                                                              "series; null: points."),
+        repeats: str = _REPEATS, analysis: str | None = _ANALYSIS, along: str = _ALONG,
+        checkpoints: list[AnalysedCheckpoint] | None = _CHECKPOINTS, compared: Compared = Depends()):
+    """A chart of the analyses compared: its measures at each value of the
+    coordinates kept, every other coordinate held, averaged or a series."""
+    from naavik.presentation import analysis_chart
+
+    return analysis_chart(compared.selection(), measures or (), keep or (), held=held, averaged=averaged or (),
+                          bins=bins, along=along, repeats=repeats, analysis=analysis, checkpoints=checkpoints)
+
+
+@domain_route(router, "/presentation/analysis/chart-fields", ChartFieldsView)
+def presented_chart_fields(analysis: str | None = _ANALYSIS, compared: Compared = Depends()):
+    """Every coordinate and measure on offer for charts of the analyses compared."""
+    from naavik.presentation import analysis_quantities, chart_fields
+
+    return chart_fields(analysis_quantities(compared.selection(), analysis=analysis))
+
+
+@domain_route(router, "/presentation/chart-check", ChartCheckView)
+def presented_chart_check(
+        fields: ChartFields | None = Body(None, embed=True, description="The fields on offer, as "
+                                                                        "`/presentation/analysis/chart-fields` gave them."),
+        placed: dict[str, ChartPick] | None = Body(None, embed=True, description="What is placed in each slot "
+                                                                                  "(`x`, `y`, `z`, `colour`)."),
+):
+    """What the picks placed in slots make, and for every field and slot
+    whether it can still make a chart (reads nothing)."""
+    from naavik.presentation import check_chart
+
+    return check_chart(fields or ChartFields(()), placed or {})

@@ -2651,6 +2651,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/presentation/analysis/chart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Analysis Chart
+         * @description A chart of the analyses compared: its measures at each value of the
+         *     coordinates kept, every other coordinate held, averaged or a series.
+         */
+        get: operations["presented_analysis_chart_api_v1_presentation_analysis_chart_get"];
+        put?: never;
+        /**
+         * Presented Analysis Chart
+         * @description A chart of the analyses compared: its measures at each value of the
+         *     coordinates kept, every other coordinate held, averaged or a series.
+         */
+        post: operations["presented_analysis_chart_api_v1_presentation_analysis_chart_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/analysis/chart-fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Chart Fields
+         * @description Every coordinate and measure on offer for charts of the analyses compared.
+         */
+        get: operations["presented_chart_fields_api_v1_presentation_analysis_chart_fields_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/chart-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Chart Check
+         * @description What the picks placed in slots make, and for every field and slot
+         *     whether it can still make a chart (reads nothing).
+         */
+        get: operations["presented_chart_check_api_v1_presentation_chart_check_get"];
+        put?: never;
+        /**
+         * Presented Chart Check
+         * @description What the picks placed in slots make, and for every field and slot
+         *     whether it can still make a chart (reads nothing).
+         */
+        post: operations["presented_chart_check_api_v1_presentation_chart_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2852,6 +2924,33 @@ export interface components {
             others: string[];
             /** At */
             at: number | null;
+        };
+        /**
+         * AnalysisChartView
+         * @description A chart of the analyses' values (`presentation.AnalysisChart`).
+         */
+        AnalysisChartView: {
+            /** Measures */
+            measures: components["schemas"]["ChartMeasureView"][];
+            /** Keep */
+            keep: string[];
+            /** Coordinates */
+            coordinates: components["schemas"]["ChartCoordinateView"][];
+            /** Series */
+            series: components["schemas"]["ChartSeriesView"][];
+            /** Ranges */
+            ranges: ([
+                number,
+                number
+            ] | null)[];
+            /** Bins */
+            bins: number | null;
+            /** Along */
+            along: string;
+            /** Repeats */
+            repeats: string;
+            /** Notes */
+            notes: string[];
         };
         /**
          * AnalysisHistogramView
@@ -3122,6 +3221,41 @@ export interface components {
              */
             checkpoints?: components["schemas"]["AnalysedCheckpoint"][] | null;
         };
+        /** Body_presented_analysis_chart_api_v1_presentation_analysis_chart_post */
+        Body_presented_analysis_chart_api_v1_presentation_analysis_chart_post: {
+            /**
+             * Measures
+             * @description What the chart measures: 1 to 3, each a quantity with its value, one entry or every entry, or its change along training.
+             */
+            measures?: components["schemas"]["ChartMeasure"][] | null;
+            /**
+             * Keep
+             * @description The coordinates on the chart's axes (at most two): `place along training`, a setting, an axis of a measure's entries.
+             */
+            keep?: string[] | null;
+            /**
+             * Held
+             * @description Coordinates held at one value each.
+             */
+            held?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Averaged
+             * @description Settings averaged over, each analysis counting once.
+             */
+            averaged?: string[] | null;
+            /**
+             * Bins
+             * @description One measure counted in this many equal bins per series; null: points.
+             */
+            bins?: number | null;
+            /**
+             * Checkpoints
+             * @description Only the analyses of these checkpoints, each a training run's checkpoint as one analysis analysed it: its launch, experiment, iteration and the analysis's own settings (as `analysed_with` gives them); left out: every one. Sent by POST.
+             */
+            checkpoints?: components["schemas"]["AnalysedCheckpoint"][] | null;
+        };
         /** Body_presented_analysis_histogram_api_v1_presentation_analysis_histogram_post */
         Body_presented_analysis_histogram_api_v1_presentation_analysis_histogram_post: {
             /**
@@ -3145,6 +3279,18 @@ export interface components {
              * @description Only the analyses of these checkpoints, each a training run's checkpoint as one analysis analysed it: its launch, experiment, iteration and the analysis's own settings (as `analysed_with` gives them); left out: every one. Sent by POST.
              */
             checkpoints?: components["schemas"]["AnalysedCheckpoint"][] | null;
+        };
+        /** Body_presented_chart_check_api_v1_presentation_chart_check_post */
+        Body_presented_chart_check_api_v1_presentation_chart_check_post: {
+            /** @description The fields on offer, as `/presentation/analysis/chart-fields` gave them. */
+            fields?: components["schemas"]["ChartFields"] | null;
+            /**
+             * Placed
+             * @description What is placed in each slot (`x`, `y`, `z`, `colour`).
+             */
+            placed?: {
+                [key: string]: components["schemas"]["ChartPick"];
+            } | null;
         };
         /** Body_presented_value_over_settings_api_v1_presentation_analysis_over_settings_post */
         Body_presented_value_over_settings_api_v1_presentation_analysis_over_settings_post: {
@@ -3295,6 +3441,219 @@ export interface components {
             in_left: boolean;
             /** In Right */
             in_right: boolean;
+        };
+        /**
+         * ChartCheckView
+         * @description What the picks placed in slots make (`presentation.ChartCheck`).
+         */
+        ChartCheckView: {
+            /** Complete */
+            complete: boolean;
+            /** Form */
+            form: string | null;
+            /** Measures */
+            measures: components["schemas"]["ChartMeasureView"][];
+            /** Keep */
+            keep: string[];
+            /** Reason */
+            reason: string | null;
+            /** Offers */
+            offers: components["schemas"]["ChartOfferView"][];
+        };
+        /**
+         * ChartCoordinateView
+         * @description A coordinate of a chart's analyses and what the chart does with it (`presentation.ChartCoordinate`).
+         */
+        ChartCoordinateView: {
+            /** Name */
+            name: string;
+            /** Of */
+            of: string;
+            /** Ordered */
+            ordered: boolean;
+            /** Values */
+            values: unknown[];
+            /** Treatment */
+            treatment: string;
+            /** Held */
+            held: unknown;
+        };
+        /**
+         * ChartField
+         * @description A coordinate or a measure a chart of the analyses can place in a slot (spec §12.2-12.3).
+         */
+        ChartField: {
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string;
+            /** Of */
+            of: string;
+            /**
+             * Ordered
+             * @default false
+             */
+            ordered?: boolean;
+            /**
+             * Values
+             * @default []
+             */
+            values?: unknown[];
+            /**
+             * Axes
+             * @default []
+             */
+            axes?: string[];
+            /**
+             * Fields
+             * @default []
+             */
+            fields?: string[];
+        };
+        /**
+         * ChartFieldView
+         * @description A coordinate or a measure a chart can place in a slot (`presentation.ChartField`).
+         */
+        ChartFieldView: {
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string;
+            /** Of */
+            of: string;
+            /** Ordered */
+            ordered: boolean;
+            /** Values */
+            values: unknown[];
+            /** Axes */
+            axes: string[];
+            /** Fields */
+            fields: string[];
+        };
+        /**
+         * ChartFields
+         * @description Every coordinate and measure on offer for charts of the analyses (`chart_fields`).
+         */
+        ChartFields: {
+            /** Fields */
+            fields: components["schemas"]["ChartField"][];
+        };
+        /**
+         * ChartFieldsView
+         * @description Every coordinate and measure on offer for charts of the analyses (`presentation.ChartFields`).
+         */
+        ChartFieldsView: {
+            /** Fields */
+            fields: components["schemas"]["ChartFieldView"][];
+        };
+        /**
+         * ChartMeasure
+         * @description What a chart measures (spec §12.3): one quantity of the analyses, as the value `field` of each analysis
+         *     (None: the first its role has); `entry`: one entry of a quantity with entries (None: every entry, its
+         *     axes then coordinates of the chart); `change`: how far it moved along training within each analysed run,
+         *     from the checkpoint before (`previous`) or to the run's last (`final`), every entry together, as the L2
+         *     `distance` or the `relative` one (that over the size of the value compared with).
+         */
+        ChartMeasure: {
+            /** Quantity */
+            quantity: string;
+            /** Field */
+            field?: string | null;
+            /** Entry */
+            entry?: string | null;
+            /** Change */
+            change?: string | null;
+            /**
+             * Distance
+             * @default l2
+             */
+            distance?: string;
+        };
+        /**
+         * ChartMeasureView
+         * @description What a chart measures (`presentation.ChartMeasure`).
+         */
+        ChartMeasureView: {
+            /** Quantity */
+            quantity: string;
+            /** Field */
+            field: string | null;
+            /** Entry */
+            entry: string | null;
+            /** Change */
+            change: string | null;
+            /** Distance */
+            distance: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * ChartOfferView
+         * @description Whether a field placed in a slot can still make a chart, and if not why (`presentation.ChartOffer`).
+         */
+        ChartOfferView: {
+            /** Field */
+            field: string;
+            /** One Value */
+            one_value: boolean;
+            /** Slot */
+            slot: string;
+            /** Fits */
+            fits: boolean;
+            /** Reason */
+            reason: string | null;
+        };
+        /**
+         * ChartPick
+         * @description What is placed in a slot of a chart: a coordinate by its name, or a measure.
+         */
+        ChartPick: {
+            /** Coordinate */
+            coordinate?: string | null;
+            measure?: components["schemas"]["ChartMeasure"] | null;
+        };
+        /**
+         * ChartPointView
+         * @description A point of a series (`presentation.ChartPoint`).
+         */
+        ChartPointView: {
+            /** At */
+            at: unknown[];
+            /** Place */
+            place: number | null;
+            /** Measures */
+            measures: components["schemas"]["ChartStatisticView"][];
+        };
+        /**
+         * ChartSeriesView
+         * @description The analyses that share every series coordinate's value (`presentation.ChartSeries`).
+         */
+        ChartSeriesView: {
+            /** Name */
+            name: string;
+            /** Settings */
+            settings: {
+                [key: string]: unknown;
+            };
+            /** Points */
+            points: components["schemas"]["ChartPointView"][];
+            histogram: components["schemas"]["ValueHistogramView"] | null;
+        };
+        /**
+         * ChartStatisticView
+         * @description One measure at one point, each analysis there counting once (`presentation.ChartStatistic`).
+         */
+        ChartStatisticView: {
+            /** Analyses */
+            analyses: number;
+            /** Mean */
+            mean: number | null;
+            /** Deviation */
+            deviation: number | null;
+            /** Low */
+            low: number | null;
+            /** High */
+            high: number | null;
         };
         /**
          * Checked
@@ -12242,6 +12601,242 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ValuesAgainstView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_analysis_chart_api_v1_presentation_analysis_chart_get: {
+        parameters: {
+            query?: {
+                /** @description An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's). */
+                repeats?: string;
+                /** @description Only the analyses that ran this analysis session file; left out: every one. */
+                analysis?: string | null;
+                /** @description Where an analysis is placed along training: `iteration` (its checkpoint's training iteration) or `share` (that iteration's share of its run's training, 0 to 1). */
+                along?: string;
+                /** @description A launch, by its ID (repeatable). */
+                mission?: string[];
+                /** @description A recorded run, by its id or the start of it (repeatable). */
+                run?: string[];
+                /** @description Only sessions whose id matches one of these globs. */
+                include?: string[];
+                /** @description Not sessions whose id matches one of these globs. */
+                exclude?: string[];
+                /** @description A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag. */
+                metric?: string[];
+                /** @description Every tag matching this glob too (repeatable). */
+                tag?: string[];
+                /** @description Also the mean of each tag's last N points. */
+                last_n?: number | null;
+                /** @description Group sessions that differ only in their seed. */
+                seed_groups?: boolean;
+                /** @description The seed's config path (or `component:path`). */
+                seed_key?: string[];
+                /** @description Config keys left out of the comparison (each with what is under it). */
+                ignore_key?: string[];
+                /** @description Order by this metric (it needs a direction). */
+                sort?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisChartView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_analysis_chart_api_v1_presentation_analysis_chart_post: {
+        parameters: {
+            query?: {
+                /** @description An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's). */
+                repeats?: string;
+                /** @description Only the analyses that ran this analysis session file; left out: every one. */
+                analysis?: string | null;
+                /** @description Where an analysis is placed along training: `iteration` (its checkpoint's training iteration) or `share` (that iteration's share of its run's training, 0 to 1). */
+                along?: string;
+                /** @description A launch, by its ID (repeatable). */
+                mission?: string[];
+                /** @description A recorded run, by its id or the start of it (repeatable). */
+                run?: string[];
+                /** @description Only sessions whose id matches one of these globs. */
+                include?: string[];
+                /** @description Not sessions whose id matches one of these globs. */
+                exclude?: string[];
+                /** @description A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag. */
+                metric?: string[];
+                /** @description Every tag matching this glob too (repeatable). */
+                tag?: string[];
+                /** @description Also the mean of each tag's last N points. */
+                last_n?: number | null;
+                /** @description Group sessions that differ only in their seed. */
+                seed_groups?: boolean;
+                /** @description The seed's config path (or `component:path`). */
+                seed_key?: string[];
+                /** @description Config keys left out of the comparison (each with what is under it). */
+                ignore_key?: string[];
+                /** @description Order by this metric (it needs a direction). */
+                sort?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["Body_presented_analysis_chart_api_v1_presentation_analysis_chart_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisChartView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_chart_fields_api_v1_presentation_analysis_chart_fields_get: {
+        parameters: {
+            query?: {
+                /** @description Only the analyses that ran this analysis session file; left out: every one. */
+                analysis?: string | null;
+                /** @description A launch, by its ID (repeatable). */
+                mission?: string[];
+                /** @description A recorded run, by its id or the start of it (repeatable). */
+                run?: string[];
+                /** @description Only sessions whose id matches one of these globs. */
+                include?: string[];
+                /** @description Not sessions whose id matches one of these globs. */
+                exclude?: string[];
+                /** @description A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag. */
+                metric?: string[];
+                /** @description Every tag matching this glob too (repeatable). */
+                tag?: string[];
+                /** @description Also the mean of each tag's last N points. */
+                last_n?: number | null;
+                /** @description Group sessions that differ only in their seed. */
+                seed_groups?: boolean;
+                /** @description The seed's config path (or `component:path`). */
+                seed_key?: string[];
+                /** @description Config keys left out of the comparison (each with what is under it). */
+                ignore_key?: string[];
+                /** @description Order by this metric (it needs a direction). */
+                sort?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChartFieldsView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_chart_check_api_v1_presentation_chart_check_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChartCheckView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_chart_check_api_v1_presentation_chart_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["Body_presented_chart_check_api_v1_presentation_chart_check_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChartCheckView"];
                 };
             };
             /** @description an error, in the one shape */
