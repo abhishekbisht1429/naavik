@@ -691,6 +691,126 @@ class ValuesAgainst:
             raise ValueError(f"not a presentation of values against each other: {error!r}") from None
 
 
+@dataclass(frozen=True)
+class ChartMeasure:
+    """What a chart measures (spec §12.3): one quantity of the analyses, as the value `field` of each analysis
+    (None: the first its role has); `entry`: one entry of a quantity with entries (None: every entry, its
+    axes then coordinates of the chart); `change`: how far it moved along training within each analysed run,
+    from the checkpoint before (`previous`) or to the run's last (`final`), every entry together, as the L2
+    `distance` or the `relative` one (that over the size of the value compared with)."""
+
+    quantity: str
+    field: str | None = None
+    entry: str | None = None
+    change: str | None = None
+    distance: str = "l2"
+
+    @property
+    def name(self) -> str:
+        """The measure said: `acc`, `norm/fc1`, `norm: change from the previous checkpoint (relative)`."""
+        said = self.quantity if self.entry is None else f"{self.quantity}/{self.entry}"
+        if self.change is not None:
+            said += f": change from the {self.change} checkpoint" + (" (relative)" if self.distance == "relative" else "")
+        return said
+
+
+@dataclass(frozen=True)
+class ChartCoordinate:
+    """A coordinate of a chart's analyses (spec §12.2) and what the chart does with it (§12.4)."""
+
+    name: str
+    #: `place` (along training), `setting` (the training's, or the analysis's own) or `entries` (an axis of a
+    #: measure's entries).
+    of: str
+    #: Whether its values are in an order that means something (numbers), or only told apart.
+    ordered: bool
+    #: Every value it has among the chart's analyses, in order.
+    values: tuple
+    #: `kept` (on an axis), `series` (tells marks apart), `point` (a path's points, on no axis), `held` (at
+    #: one value), `averaged` (pushed forward away, each analysis counting once) or `pooled` (counted
+    #: together, in a histogram).
+    treatment: str
+    #: The value it is held at, when held.
+    held: Any = None
+
+
+@dataclass(frozen=True)
+class ChartStatistic:
+    """One measure at one point of a chart: over the analyses there, each counting once."""
+
+    analyses: int
+    mean: float | None
+    #: Their sample standard deviation; None with fewer than two.
+    deviation: float | None
+    low: float | None
+    high: float | None
+
+
+@dataclass(frozen=True)
+class ChartPoint:
+    """A point of a series: its value of each kept coordinate (in `AnalysisChart.keep`'s order), its place
+    along training when the place is a point of the series (a path's order; else None), and each measure
+    there (in `AnalysisChart.measures`' order)."""
+
+    at: tuple
+    place: float | None
+    measures: tuple[ChartStatistic, ...]
+
+
+@dataclass(frozen=True)
+class ChartSeries:
+    """The analyses that share every series coordinate's value (`settings`): their points in order, or in a
+    histogram the counts of their values."""
+
+    name: str
+    settings: Mapping[str, Any]
+    points: tuple[ChartPoint, ...]
+    histogram: ValueHistogram | None = None
+
+
+@dataclass(frozen=True)
+class AnalysisChart:
+    """A chart of the analyses' values (spec §12): its measures joined on what they share, pushed forward
+    onto (series, the coordinates kept), every other coordinate held, averaged or a series as asked. How it
+    is drawn (which slot holds what) is not part of it."""
+
+    measures: tuple[ChartMeasure, ...]
+    #: The coordinates on its axes, in the order asked.
+    keep: tuple[str, ...]
+    #: Every coordinate of its analyses, with its treatment.
+    coordinates: tuple[ChartCoordinate, ...]
+    series: tuple[ChartSeries, ...]
+    #: Each measure's least and greatest value shown (None: none), in `measures`' order.
+    ranges: tuple[tuple[float, float] | None, ...]
+    #: The bins of a histogram (None: points).
+    bins: int | None
+    along: str
+    repeats: str
+    notes: tuple[str, ...]
+
+    def as_json(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+    @classmethod
+    def from_json(cls, raw: dict[str, Any]) -> AnalysisChart:
+        try:
+            return cls(
+                measures=tuple(ChartMeasure(**each) for each in raw["measures"]), keep=tuple(raw["keep"]),
+                coordinates=tuple(ChartCoordinate(**{**each, "values": tuple(each["values"])}) for each in raw["coordinates"]),
+                series=tuple(ChartSeries(
+                    each["name"], dict(each["settings"]),
+                    tuple(ChartPoint(tuple(point["at"]), point["place"],
+                                     tuple(ChartStatistic(**measure) for measure in point["measures"]))
+                          for point in each["points"]),
+                    None if each["histogram"] is None else ValueHistogram(
+                        tuple(each["histogram"]["edges"]), tuple(each["histogram"]["counts"]), each["histogram"]["nonfinite"]))
+                    for each in raw["series"]),
+                ranges=tuple(None if span is None else (span[0], span[1]) for span in raw["ranges"]),
+                bins=raw["bins"], along=raw["along"], repeats=raw["repeats"], notes=tuple(raw["notes"]))
+        except (KeyError, TypeError) as error:
+            raise ValueError(f"not an analysis chart: {error!r}") from None
+
+
 #: What a recorded tensor or table can be drawn as, in the order offered.
 VIEWS = ("line", "heatmap", "image", "histogram", "scatter", "table")
 

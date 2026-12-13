@@ -342,3 +342,15 @@ def test_an_implementation_is_asked_for_by_its_name():
     assert SUMMARY_OPERATORS == ("numpy", "torch") and all(summary_operators(name).name == name for name in SUMMARY_OPERATORS)
     with pytest.raises(ValueError, match="'pandas' is not an implementation of the summary operators; there are: "):
         summary_operators("pandas")
+
+
+def test_relative_distances_are_each_rows_distance_over_the_size_compared_with(operators):
+    nan = math.nan
+    a = [[3.0, nan], [1.5, 1.5], [nan, nan], [1.0, 2.0], [4.0, 0.0]]
+    b = [[0.0, 4.0], [1.5, 1.5], [1.0, 1.0], [0.0, 0.0], [0.0, 3.0]]
+    found = operators.relative_distances(a, b)
+    # Row 0: only the first entry is finite in both: 3 apart, size 0 there. Row 4: 5 apart, size 3.
+    assert math.isnan(found[0]) and found[1] == 0.0 and math.isnan(found[2]) and math.isnan(found[3])
+    assert found[4] == pytest.approx(5.0 / 3.0)
+    assert found.tolist()[4] == pytest.approx(operators.distances(a, b)[4] / 3.0)
+    assert operators.relative_distances(np.empty((0, 3)), np.empty((0, 3))).shape == (0,)

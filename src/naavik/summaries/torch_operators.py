@@ -273,6 +273,17 @@ class TorchOperators(SummaryOperators):
         found = torch.sqrt(squares.sum(dim=1))
         return torch.where(finite.any(dim=1), found, torch.full_like(found, float("nan"))).cpu().numpy()
 
+    def relative_distances(self, a, b) -> np.ndarray:
+        b = self._real(b)
+        apart = self._real(a) - b
+        apart, b = (each.reshape(each.shape[0], math.prod(each.shape[1:])) for each in (apart, b))
+        finite = torch.isfinite(apart)
+        zero = torch.zeros_like(apart)
+        distance = torch.sqrt((torch.where(finite, apart, zero) ** 2).sum(dim=1))
+        size = torch.sqrt((torch.where(finite, b, zero) ** 2).sum(dim=1))
+        found = distance / torch.where(size > 0, size, torch.ones_like(size))
+        return torch.where(finite.any(dim=1) & (size > 0), found, torch.full_like(found, float("nan"))).cpu().numpy()
+
     def difference_size(self, apart) -> Mapping[str, float]:
         apart = self._real(apart)
         finite = torch.abs(apart[torch.isfinite(apart)])

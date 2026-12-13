@@ -254,6 +254,16 @@ class NumpyOperators(SummaryOperators):
         with np.errstate(invalid="ignore"):
             return np.where(finite.any(axis=1), np.sqrt(squares.sum(axis=1)), np.nan)
 
+    def relative_distances(self, a, b) -> np.ndarray:
+        b = np.asarray(b, np.float64)
+        apart = self.difference(a, b)
+        apart, b = (each.reshape(each.shape[0], math.prod(each.shape[1:])) for each in (apart, b))
+        finite = np.isfinite(apart)
+        distance = np.sqrt((np.where(finite, apart, 0.0) ** 2).sum(axis=1))
+        size = np.sqrt((np.where(finite, b, 0.0) ** 2).sum(axis=1))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return np.where(finite.any(axis=1) & (size > 0), distance / size, np.nan)
+
     def difference_size(self, apart) -> Mapping[str, float]:
         apart = np.asarray(apart, np.float64)
         finite = np.abs(apart[np.isfinite(apart)])
