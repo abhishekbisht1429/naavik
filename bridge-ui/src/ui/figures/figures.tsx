@@ -2,12 +2,12 @@
  * gives it and draws it. A page gives the presentation and a label, and
  * knows nothing of how it is drawn. */
 
-import { SegmentedControl, Stack, Table, Text } from "@mantine/core";
+import { SegmentedControl, Select, Stack, Table, Text } from "@mantine/core";
 import { Button } from "@mantine/core";
 import { useCallback, useMemo, useState } from "react";
 
 import { valueText } from "../format";
-import type { Across, Curves, RecordedValue, ValueCells, ValueOverTraining } from "../../api/presentation";
+import type { Across, AnalysisChart, Curves, RecordedValue, ValueCells, ValueOverTraining } from "../../api/presentation";
 import { withDetail } from "./data";
 import { Figure3D, GridFigure, ImageFigure, SceneFigure, useFigureTheme } from "./Figure";
 import { FigureSettings } from "./FigureSettings";
@@ -16,7 +16,9 @@ import type { ShownRange } from "./range";
 import {
   acrossColumns, acrossGridScene, acrossScene, curvesScene, overTrainingAtScene, overTrainingLineScene, THIN_PAST,
 } from "./scenes";
-import { drawnAsPoints, gridScene, histogramScene, linesScene, overSettingScene, scatterScene, scattersComparedScene, type Strip, stripScene } from "./scenes";
+import { drawnAsPoints, gridScene, histogramScene, histogramsScene, linesScene, overSettingScene, scatterScene, scattersComparedScene, type Strip,
+  stripScene } from "./scenes";
+import { acrossOfChart, cellsOfChart, type ChartSlot, type ChartSlots, scatterOfChart, slotLabels, slotName, stripOfChart } from "./chart";
 
 /** Curves: a line per session and a band per seed group over iterations.
  * `detail`: the same curves of the range zoomed into, drawn in place of
@@ -52,8 +54,10 @@ export function opensAsGrid(lines: number): boolean {
 
 /** `drawnAs`: lines or a grid as its page chooses (its own switch then not shown); left out, the figure
  * offers the switch from a few lines over a few points, and opens by how many lines there are. */
-export function AcrossFigure({ across, label, colourBy = null, diverging = false, drawnAs: asked, valueName = "", onPoint }: {
+export function AcrossFigure({ across, label, colourBy = null, diverging = false, drawnAs: asked, valueName = "", xLabels = null, onPoint }: {
   across: Across; label: string; colourBy?: string | null; diverging?: boolean; drawnAs?: "lines" | "grid";
+  /** Its x values are places among these, each named so (a coordinate only told apart); null: numbers. */
+  xLabels?: string[] | null;
   /** What the value axis is named (none by default). */
   valueName?: string;
   /** Called with a point of a line the reader clicks: the line, and where along x it is. */
@@ -63,7 +67,7 @@ export function AcrossFigure({ across, label, colourBy = null, diverging = false
   const [picked, setPicked] = useState<"lines" | "grid" | null>(null);
   const offered = asked === undefined && across.lines.length >= GRID_FROM && acrossColumns(across).length >= GRID_FROM;
   const drawnAs = asked ?? (offered ? picked ?? (opensAsGrid(across.lines.length) ? "grid" : "lines") : "lines");
-  const lines = useCallback((logY: boolean) => acrossScene(across, { theme, logY }, colourBy, valueName), [across, theme, colourBy, valueName]);
+  const lines = useCallback((logY: boolean) => acrossScene(across, { theme, logY }, colourBy, valueName, xLabels), [across, theme, colourBy, valueName, xLabels]);
   const grid = useCallback(() => acrossGridScene(across, { theme }, diverging), [across, theme, diverging]);
   const banded = across.lines.some((each) => each.points.some((point) => point.sessions > 1));
   const choice = offered && (
@@ -197,4 +201,69 @@ export function ValueFigure({ value, label, diverging = false }: { value: Record
   if (cells) return <GridFigure key={value.view} label={named} scene={scene} notes={notes} />;
   if (value.scatter) return <ScatterFigure key={value.view} scatter={value.scatter} label={named} notes={notes} />;
   return <SceneFigure key={value.view} label={named} scene={scene} notes={notes} height={cells ? 420 : 300} logScale={lines.length > 0} />;
+}
+
+/** Up to this many series of a grid are drawn each on its own; past it, one at a time. */
+export const GRIDS_UP_TO = 12;
+
+/** A chart of the analyses' values (`analysis_chart`) drawn as the core named its form (`check_chart`), with
+ * what each slot holds (`slots`): lines (across: a line per series with its spread, offered as a grid too;
+ * up: paths), points against each other or a 3-D path, a grid or surface per series, or a spread (a strip of
+ * dots, or a histogram when counted in bins). `onPoint`: a point of a line clicked, its series and where
+ * along the coordinate across it is. */
+export function ChartFigure({ chart, form, slots, label, drawnAs, onPoint }: {
+  chart: AnalysisChart; form: string; slots: ChartSlots; label: string;
+  /** Lines: as lines or as a grid, the page's choice (left out: the figure's own). */
+  drawnAs?: "lines" | "grid";
+  onPoint?: (series: { name: string; settings: Record<string, unknown> }, at: number) => void;
+}) {
+  const theme = useFigureTheme();
+  const [shownGrid, setShownGrid] = useState(0);
+  const histograms = useCallback(() => histogramsScene(chart.series.flatMap((each) => (each.histogram ? [{ name: each.name, histogram: each.histogram }] : [])),
+    { theme }, chart.measures[0]?.name ?? "value"), [chart, theme]);
+  const measureIn = (slot: ChartSlot | undefined): number | null => (slot && "measure" in slot ? slot.measure : null);
+  const coordinateIn = (slot: ChartSlot | undefined): string | null => (slot && "coordinate" in slot ? slot.coordinate : null);
+  const notes = chart.notes;
+  if (chart.series.length === 0) return <Text size="sm" c="dimmed" role="figure" aria-label={label}>no analysis has a value of it</Text>;
+  if (chart.bins !== null) return <SceneFigure label={label} scene={histograms} notes={notes} height={300} />;
+  if (form === "spread") {
+    const measure = measureIn(slots.x) ?? measureIn(slots.y) ?? 0;
+    return <StripFigure strip={stripOfChart(chart, measure)} label={label} valueName={chart.measures[measure]?.name ?? ""} notes={notes} />;
+  }
+  if (form === "lines" || form === "categories") {
+    const across = coordinateIn(slots.x);
+    const measure = measureIn(slots.y);
+    const colour = slots.colour;
+    if (across !== null && measure !== null && (!colour || "coordinate" in colour)) {
+      return <AcrossFigure across={acrossOfChart(chart, across, measure)} label={label} colourBy={coordinateIn(colour)} drawnAs={drawnAs}
+        valueName={slotName(chart, { measure })} xLabels={slotLabels(chart, { coordinate: across })}
+        onPoint={onPoint && ((line, x) => onPoint(line, x))} />;
+    }
+  }
+  if (form === "grid" || form === "surface") {
+    const x = coordinateIn(slots.x)!;
+    const y = coordinateIn(slots.y)!;
+    const value = measureIn(form === "grid" ? slots.colour : slots.z) ?? 0;
+    const many = chart.series.length > GRIDS_UP_TO;
+    const shown = many ? [chart.series[Math.min(shownGrid, chart.series.length - 1)]!] : chart.series;
+    return (
+      <Stack gap="xs">
+        {many && <Select size="xs" w={320} aria-label={`${label}: the series shown`} allowDeselect={false} value={String(shownGrid)}
+          data={chart.series.map((each, index) => ({ value: String(index), label: each.name }))} onChange={(next) => next !== null && setShownGrid(Number(next))} />}
+        {shown.map((each) => {
+          const index = chart.series.indexOf(each);
+          return <ChartGrid key={each.name} cells={cellsOfChart(chart, { x, y, value }, index)} label={chart.series.length > 1 ? `${label}: ${each.name}` : label}
+            notes={notes} opensAs={form === "surface" ? "surface" : "flat"} />;
+        })}
+      </Stack>
+    );
+  }
+  // Points against each other, a 3-D path, and lines turned (their coordinate up) or coloured by a value: paths of points.
+  return <ScatterFigure scatter={scatterOfChart(chart, slots)} label={label} notes={notes} />;
+}
+
+function ChartGrid({ cells, label, notes, opensAs }: { cells: ValueCells; label: string; notes: string[]; opensAs: "flat" | "surface" }) {
+  const theme = useFigureTheme();
+  const scene = useCallback(() => gridScene(cells, { theme }), [cells, theme]);
+  return <GridFigure label={label} scene={scene} notes={notes} opensAs={opensAs} height={Math.min(560, 160 + 18 * cells.rows)} />;
 }

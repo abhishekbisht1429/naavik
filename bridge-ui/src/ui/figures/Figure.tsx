@@ -388,12 +388,14 @@ export function Figure3D({ label, scene, notes = [], height = 420, firstControls
 
 /** A grid: drawn flat, as cells coloured by value, or as a surface whose height is the value. Switching
  * keeps the figure and its toolbar; only what is drawn and its own controls change. */
-export function GridFigure({ label, scene, notes = [], height = 420, firstControls }: {
+export function GridFigure({ label, scene, notes = [], height = 420, firstControls, opensAs = "flat" }: {
   label: string; scene: (logY: boolean) => Scene; notes?: string[]; height?: number;
   /** Controls first in its toolbar (its owner's switches). */
   firstControls?: ReactNode;
+  /** How it is drawn at first. */
+  opensAs?: "flat" | "surface";
 }) {
-  const [drawnAs, setDrawnAs] = useState<"flat" | "surface">("flat");
+  const [drawnAs, setDrawnAs] = useState<"flat" | "surface">(opensAs);
   const flat = useFlat({ label, scene, height });
   const surfaceScene = useMemo(() => drawnAs === "surface" ? scene(false) : null, [drawnAs, scene]);
   const surface = use3D(label, surfaceScene, height, "surface");

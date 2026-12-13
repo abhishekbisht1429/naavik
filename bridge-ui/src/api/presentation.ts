@@ -24,6 +24,12 @@ export type ValueLine = Model<"ValueLineView">;
 export type ValueOverTraining = Model<"ValueOverTrainingView">;
 export type ValueOverSettings = Model<"ValueOverSettingsView">;
 export type ValueCells = Model<"ValueCellsView">;
+export type AnalysisChart = Model<"AnalysisChartView">;
+export type ChartMeasure = Model<"ChartMeasureView">;
+export type ChartFields = Model<"ChartFieldsView">;
+export type ChartField = Model<"ChartFieldView">;
+export type ChartCheck = Model<"ChartCheckView">;
+export type ChartOffer = Model<"ChartOfferView">;
 
 interface Bucketed<Bucket extends { start: number }> {
   buckets: Bucket[];

@@ -80,6 +80,16 @@ export function curvesScene(curves: Curves, look: Look): Scene {
   };
 }
 
+/** An axis whose values are all one value is centred on it, with room either side (a chart library puts a
+ * lone value at an edge); else nothing is set. */
+export function centredOn(values: (number | null)[]): Partial<SceneAxis> {
+  const finite = values.filter((value): value is number => value !== null && Number.isFinite(value));
+  if (finite.length === 0 || finite.some((value) => value !== finite[0])) return {};
+  const value = finite[0]!;
+  const room = Math.abs(value) / 2 || 1;
+  return { min: value - room, max: value + room };
+}
+
 /** Lines drawn with more than this many are thin. */
 export const THIN_PAST = 12;
 
@@ -107,7 +117,7 @@ export function colouredBy(lines: { settings: Record<string, unknown> }[], setti
  * of the other settings, with a band of ± one deviation where seeds merge.
  * `colourBy`: each line coloured by its value of that setting, the legend
  * one entry per value (the read-out still names each line). */
-export function acrossScene(across: Across, look: Look, colourBy: string | null = null, valueName = ""): Scene {
+export function acrossScene(across: Across, look: Look, colourBy: string | null = null, valueName = "", xLabels: string[] | null = null): Scene {
   const { theme } = look;
   const parts: ScenePart[] = [];
   const by = colourBy === null ? null : colouredBy(across.lines, colourBy, theme);
@@ -129,8 +139,11 @@ export function acrossScene(across: Across, look: Look, colourBy: string | null 
     }));
     if (!by) legend.push({ key, name: each.name, colour });
   });
+  // Values only told apart are drawn at their places, named; numbers at their values, a lone one centred.
+  const x: SceneAxis = xLabels ? { name: across.x, scale: "category", labels: xLabels }
+    : { name: across.x, scale: "linear", ...centredOn(acrossColumns(across)) };
   return {
-    dimensions: 2, axes: { x: { name: across.x, scale: "linear" }, y: valueAxis(valueName, look) }, parts, legend,
+    dimensions: 2, axes: { x, y: valueAxis(valueName, look) }, parts, legend,
     readOut: "along x", zoom: "x", overview: false, colourScale: null, look: frame(look),
   };
 }
@@ -306,8 +319,9 @@ export function scatterScene(scatter: NonNullable<RecordedValue["scatter"]>, loo
   return {
     dimensions: 2,
     axes: {
-      x: { name: scatter.x_axis, scale: "linear" }, y: { name: scatter.y_axis, scale: "linear" },
-      ...(third ? { z: { name: scatter.z_axis ?? "z", scale: "linear" as const } } : {}),
+      x: { name: scatter.x_axis, scale: "linear", ...centredOn(kept.map((index) => scatter.x[index]!)) },
+      y: { name: scatter.y_axis, scale: "linear", ...centredOn(kept.map((index) => scatter.y[index]!)) },
+      ...(third ? { z: { name: scatter.z_axis ?? "z", scale: "linear" as const, ...centredOn(kept.map((index) => scatter.z![index]!)) } } : {}),
     },
     parts, legend, readOut: "under", zoom: "both", overview: false, colourScale, look: frame(look),
   };
@@ -334,6 +348,20 @@ export function histogramScene(histogram: NonNullable<RecordedValue["histogram"]
     axes: { x: { name: valueName, scale: "linear", min: edges[0], max: edges[edges.length - 1] }, y: { name: "count", scale: "linear", min: 0, whole: true } },
     parts: [{ kind: "bars", id: "bins", name: "count", edges, counts, colour: look.theme.series(0) }],
     legend: [], readOut: "under", zoom: "x", overview: false, colourScale: null, look: frame(look),
+  };
+}
+
+/** Several counts in the same bins, each its own colour and legend entry (one alone: as `histogramScene`). */
+export function histogramsScene(histograms: { name: string; histogram: NonNullable<RecordedValue["histogram"]> }[], look: Look, valueName = "value"): Scene {
+  const first = histograms.find((each) => each.histogram.edges.length > 0)?.histogram;
+  if (histograms.length <= 1 || !first) return histogramScene(histograms[0]?.histogram ?? { edges: [], counts: [], nonfinite: 0 }, look, valueName);
+  const parts: ScenePart[] = histograms.map((each, slot) => ({ kind: "bars", id: `bins:${each.name}`, name: each.name, legend: `bins:${each.name}`,
+    edges: each.histogram.edges, counts: each.histogram.counts, colour: withAlpha(look.theme.series(slot), 0.7) }));
+  return {
+    dimensions: 2,
+    axes: { x: { name: valueName, scale: "linear", min: first.edges[0], max: first.edges[first.edges.length - 1] }, y: { name: "count", scale: "linear", min: 0, whole: true } },
+    parts, legend: histograms.map((each, slot) => ({ key: `bins:${each.name}`, name: each.name, colour: look.theme.series(slot) })),
+    readOut: "under", zoom: "x", overview: false, colourScale: null, look: frame(look),
   };
 }
 

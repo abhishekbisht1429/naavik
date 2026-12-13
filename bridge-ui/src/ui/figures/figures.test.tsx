@@ -2,9 +2,9 @@ import { MantineProvider } from "@mantine/core";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 
-import type { Across, Curves, LineBucket, RecordedValue, ValueLine, ValueOverTraining } from "../../api/presentation";
+import type { Across, AnalysisChart, Curves, LineBucket, RecordedValue, ValueLine, ValueOverTraining } from "../../api/presentation";
 import { inOrder, linePoints, withDetail } from "./data";
-import { AcrossFigure, CellsFigure, CurvesFigure, drawnHeightIn, FigureHeight, OverTrainingFigure, ScatterFigure, type ShownRange, SharedRange, StripFigure, ValueFigure } from "./index";
+import { AcrossFigure, CellsFigure, ChartFigure, CurvesFigure, drawnHeightIn, FigureHeight, OverTrainingFigure, ScatterFigure, type ShownRange, SharedRange, StripFigure, ValueFigure } from "./index";
 import { FIGURE_PREFERENCES_KEY, preferencesOf } from "./preferences";
 import { readOutAt, readOutOfPart } from "./readout";
 import { fakeRenderers } from "./renderers/fake";
@@ -629,4 +629,101 @@ test("a line point read alone, nearest the pointer, with what it averages; click
   expect(clicked).toEqual([["momentum=0", 0.1]]);
   act(() => drawing.point({ left: 10, top: 20, x: 0.3, y: 0.1 }));                             // near no point
   expect(readOut()).toBeNull();
+});
+
+const statistic = (mean: number | null, analyses = 1) => ({ analyses, mean, deviation: analyses > 1 ? 0.1 : null, low: mean, high: mean });
+const measure = (quantity: string) => ({ quantity, field: "mean", entry: null, change: null, distance: "l2", name: quantity });
+const PLACE = { name: "place along training", of: "training", ordered: true, values: [2, 4], treatment: "kept", held: null };
+/** Two runs (lr 1 and 2) analysed at iterations 2 and 4: acc and loss at each. */
+const CHART: AnalysisChart = {
+  measures: [measure("acc"), measure("loss")], keep: ["place along training"], coordinates: [PLACE, { name: "lr", of: "training", ordered: true, values: [1, 2], treatment: "series", held: null }],
+  series: [
+    { name: "lr=1", settings: { lr: 1 }, histogram: null, points: [
+      { at: [2], place: 2, measures: [statistic(0.5, 2), statistic(3)] }, { at: [4], place: 4, measures: [statistic(0.7, 2), statistic(2)] }] },
+    { name: "lr=2", settings: { lr: 2 }, histogram: null, points: [{ at: [4], place: 4, measures: [statistic(0.6), statistic(null)] }] },
+  ],
+  ranges: [[0.5, 0.7], [2, 3]], bins: null, along: "iteration", repeats: "newest", notes: ["a note"],
+};
+
+/** The last scene `fake` was given, once the figure `name` is drawn. */
+async function drawnScene(fake: ReturnType<typeof fakeRenderers>, name: string, control = "Zoom in") {
+  await within(screen.getByRole("figure", { name })).findByRole("button", { name: control });
+  return fake.drawings.at(-1)!.scenes.at(-1)!;
+}
+
+test("a chart's measure against a coordinate across is a line per series, its spread a band; turned, the same points as paths", async () => {
+  const fake = fakeRenderers();
+  shown(<ChartFigure chart={CHART} form="lines" slots={{ x: { coordinate: "place along training" }, y: { measure: 0 } }} label="acc" drawnAs="lines" />, fake);
+  const lines = await drawnScene(fake, "acc");
+  expect([lines.axes.x.name, lines.axes.y.name]).toEqual(["training iteration", "acc"]);
+  expect(lines.parts.filter((part) => part.kind === "line").map((part) => [part.name, (part as SceneLine).points])).toEqual([["lr=1", [[2, 0.5], [4, 0.7]]], ["lr=2", [[4, 0.6]]]]);
+  expect(lines.parts.some((part) => part.kind === "band")).toBe(true);                         // two analyses averaged at a point: their spread
+  cleanup();
+  shown(<ChartFigure chart={CHART} form="lines" slots={{ x: { measure: 0 }, y: { coordinate: "place along training" } }} label="turned" />, fake);
+  const turned = await drawnScene(fake, "turned");
+  expect([turned.axes.x.name, turned.axes.y.name]).toEqual(["acc", "training iteration"]);
+  expect((turned.parts as SceneDots[]).map((part) => [part.name, part.points, part.joined])).toEqual([["lr=1", [[0.5, 2], [0.7, 4]], true], ["lr=2", [[0.6, 4]], true]]);
+});
+
+test("a coordinate only told apart is drawn at its places, named; a lone value across is centred, not at an edge", async () => {
+  const fake = fakeRenderers();
+  const optimiser = { name: "optimiser", of: "training", ordered: false, values: ["adam", "sgd"], treatment: "kept", held: null };
+  const byName: AnalysisChart = { ...CHART, keep: ["optimiser"], coordinates: [optimiser], series: [{ name: "all", settings: {}, histogram: null,
+    points: [{ at: ["sgd"], place: null, measures: [statistic(0.4), statistic(1)] }, { at: ["adam"], place: null, measures: [statistic(0.6), statistic(1)] }] }] };
+  shown(<ChartFigure chart={byName} form="categories" slots={{ x: { coordinate: "optimiser" }, y: { measure: 0 } }} label="by optimiser" drawnAs="lines" />, fake);
+  const categories = await drawnScene(fake, "by optimiser");
+  expect([categories.axes.x.scale, categories.axes.x.labels]).toEqual(["category", ["adam", "sgd"]]);
+  expect((categories.parts.find((part) => part.kind === "line") as SceneLine).points).toEqual([[0, 0.6], [1, 0.4]]);
+  cleanup();
+  const once: AnalysisChart = { ...CHART, series: [{ ...CHART.series[1]! }] };
+  shown(<ChartFigure chart={once} form="lines" slots={{ x: { coordinate: "place along training" }, y: { measure: 0 } }} label="once" drawnAs="lines" />, fake);
+  const lone = await drawnScene(fake, "once");
+  expect([lone.axes.x.min, lone.axes.x.max]).toEqual([2, 6]);
+});
+
+test("measures against each other are points, a path per series along training; coloured by a measure on a scale, in 3-D with a third", async () => {
+  const fake = fakeRenderers();
+  shown(<ChartFigure chart={CHART} form="against" slots={{ x: { measure: 0 }, y: { measure: 1 }, colour: { coordinate: "place along training" } }} label="acc and loss" />, fake);
+  const flat = await drawnScene(fake, "acc and loss");
+  expect(within(screen.getByRole("figure", { name: "acc and loss" })).getByText("coloured by training iteration")).toBeTruthy();
+  // One scale of colour; each point still on its series' path. lr=2 has no loss: no point.
+  expect((flat.parts as SceneDots[]).map((part) => [part.points, part.shades, part.paths, part.joined])).toEqual([[[[0.5, 3], [0.7, 2]], [2, 4], ["lr=1", "lr=1"], true]]);
+  cleanup();
+  shown(<ChartFigure chart={CHART} form="path" slots={{ x: { coordinate: "place along training" }, y: { measure: 0 }, z: { measure: 1 } }} label="path" />, fake);
+  const solid = await drawnScene(fake, "path", "Taller");
+  expect([solid.axes.z?.name, (solid.parts[0] as SceneDots).points]).toEqual(["loss", [[2, 0.5, 3], [4, 0.7, 2]]]);
+});
+
+test("a grid of a measure over two coordinates is one per series on the chart's one range; past twelve, one at a time", async () => {
+  const fake = fakeRenderers();
+  const wd = { name: "wd", of: "training", ordered: true, values: [0, 1], treatment: "kept", held: null };
+  const point = (place: number, decay: number, value: number) => ({ at: [place, decay], place, measures: [statistic(value)] });
+  const series = (name: string) => ({ name, settings: {}, histogram: null, points: [point(2, 0, 1), point(4, 1, 4)] });
+  const grid: AnalysisChart = { ...CHART, measures: [measure("acc")], keep: ["place along training", "wd"], coordinates: [PLACE, wd],
+    series: [series("a"), series("b")], ranges: [[0, 9]] };
+  shown(<ChartFigure chart={grid} form="grid" slots={{ x: { coordinate: "place along training" }, y: { coordinate: "wd" }, colour: { measure: 0 } }} label="acc" />, fake);
+  await drawnScene(fake, "acc: a");
+  expect(screen.getByRole("figure", { name: "acc: b" })).toBeTruthy();
+  const cells = fake.drawings.at(-1)!.scenes.at(-1)!.parts[0] as SceneGrid;
+  expect([cells.rows, cells.columns, cells.values, cells.low, cells.high]).toEqual([2, 2, [1, null, null, 4], 0, 9]);
+  cleanup();
+  const many = { ...grid, series: Array.from({ length: 13 }, (_, index) => series(`s${index}`)) };
+  shown(<ChartFigure chart={many} form="grid" slots={{ x: { coordinate: "place along training" }, y: { coordinate: "wd" }, colour: { measure: 0 } }} label="many" />, fake);
+  expect(screen.getAllByRole("figure").map((each) => each.getAttribute("aria-label"))).toEqual(["many: s0"]);
+  expect(screen.getByRole("combobox", { name: "many: the series shown" })).toBeTruthy();
+});
+
+test("a measure alone is its spread: a dot per analysis in its series' row, or each series' counts in the chart's bins", async () => {
+  const fake = fakeRenderers();
+  shown(<ChartFigure chart={CHART} form="spread" slots={{ x: { measure: 0 } }} label="spread" />, fake);
+  const strip = await drawnScene(fake, "spread");
+  expect([(strip.parts[0] as SceneDots).points, strip.axes.y.labels]).toEqual([[[0.5, 0], [0.7, 0], [0.6, 1]], ["lr=1", "lr=2"]]);
+  cleanup();
+  const counted: AnalysisChart = { ...CHART, bins: 2, series: CHART.series.map((each, index) => ({ ...each, histogram: { edges: [0, 0.5, 1], counts: [index, 2], nonfinite: 0 } })) };
+  shown(<ChartFigure chart={counted} form="spread" slots={{ x: { measure: 0 } }} label="counted" />, fake);
+  const bars = await drawnScene(fake, "counted");
+  expect([bars.legend.map((entry) => entry.name), bars.axes.x.name]).toEqual([["lr=1", "lr=2"], "acc"]);
+  cleanup();
+  shown(<ChartFigure chart={{ ...CHART, series: [] }} form="spread" slots={{ x: { measure: 0 } }} label="none" />, fake);
+  expect(screen.getByRole("figure", { name: "none" }).textContent).toBe("no analysis has a value of it");
 });
