@@ -480,8 +480,9 @@ not recorded"). Together, a checkpoint analysed by several shows the newest
 one's result, and each analysis is named and linked to its own page.
 
 The page holds **selections**, in tabs: each its own picks on the tree, its overview and its charts (and
-whether seeds are averaged); **+** adds one with nothing picked or a copy of the one open, and the open one
-can be renamed or closed (not the last). Only the open selection's charts ask for data. Where checkpoints
+whether seeds are averaged), in the same tab strip as the control room's pages. **+** adds an empty one;
+a tab's copy icon duplicates it (its picks and charts); double-click a tab to rename it; its × closes it
+(never the last), and right-click offers the same. Only the open selection's charts ask for data. Where checkpoints
 are placed is the page's, for every selection alike.
 
 **Runs** is the launch's own tree, as on its analysis page (its levels and

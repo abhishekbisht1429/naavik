@@ -8,14 +8,15 @@
  * quantity at a time: a single value through training and its numbers; a quantity with an axis per run and at one point.
  * Every number is the core's (`naavik.presentation`); the page arranges. */
 
-import { ActionIcon, Code, Group, Menu, Stack, Tabs, Text, TextInput, Title } from "@mantine/core";
-import { IconPencil, IconPlus, IconX } from "@tabler/icons-react";
+import { ActionIcon, Code, Group, Menu, Stack, Text, TextInput, Title, Tooltip } from "@mantine/core";
+import { IconCopy, IconPlus } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 
 import { type AnalysedRun, type AnalysisQuantities, type AnalysisSetting, useAnalysis } from "../../api/analysis";
 import { useDomain } from "../../api/hooks";
 import { ago } from "../../ui/format";
 import { useKept, useKeptCopy } from "../../ui/kept";
+import { SlideIn, TabStrip, useSlideFrom } from "../../ui/TabStrip";
 import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { NotFetched } from "../comparisons/FetchMetrics";
 import { missionsToFetch } from "../comparisons/search";
@@ -131,22 +132,29 @@ function ResultsOn({ measured, base, running, name, keptAs, listed, unread }: Re
   // The selections: each its own picks and charts, one shown at a time (only it asks for data).
   const [tabs, setTabs] = useKept<SelectionTab[]>(`results-selections:${keptAs}`, () => [{ id: "1", name: "Selection 1" }]);
   const [openId, setOpenId] = useKept<string>(`results-selection-open:${keptAs}`, "1");
-  const [renaming, setRenaming] = useState(false);
+  const [renaming, setRenaming] = useState<string | null>(null);
   const copyKept = useKeptCopy();
-  if (quantities.length === 0) return <Text size="sm">These analyses recorded nothing to show yet.</Text>;
   const open = tabs.find((each) => each.id === openId) ?? tabs[0]!;
+  const slideFrom = useSlideFrom(tabs.map((each) => each.id), open.id);
+  if (quantities.length === 0) return <Text size="sm">These analyses recorded nothing to show yet.</Text>;
   const keptOf = (id: string) => `${keptAs}#${id}`;
-  const add = (copy: boolean) => {
+  const nameOf = (id: string) => tabs.find((each) => each.id === id)?.name ?? "";
+  /** A new selection after the others: empty, or a copy of `of` (its picks and charts). */
+  const add = (of: string | null) => {
     const id = String(Math.max(0, ...tabs.map((each) => Number(each.id))) + 1);
-    if (copy) copyKept(keptOf(open.id), keptOf(id));
-    setTabs([...tabs, { id, name: copy ? `${open.name} (copy)` : `Selection ${id}` }]);
+    if (of !== null) copyKept(keptOf(of), keptOf(id));
+    setTabs([...tabs, { id, name: of !== null ? `${nameOf(of)} (copy)` : `Selection ${id}` }]);
     setOpenId(id);
   };
-  const close = () => {
-    const at = tabs.findIndex((each) => each.id === open.id);
-    const rest = tabs.filter((each) => each.id !== open.id);
+  const close = (id: string) => {
+    const at = tabs.findIndex((each) => each.id === id);
+    const rest = tabs.filter((each) => each.id !== id);
     setTabs(rest);
-    setOpenId(rest[Math.min(at, rest.length - 1)]!.id);
+    if (id === open.id) setOpenId(rest[Math.min(at, rest.length - 1)]!.id);
+  };
+  const closeOthers = (id: string) => {
+    setTabs(tabs.filter((each) => each.id === id));
+    setOpenId(id);
   };
   const shared: SelectionShared = {
     asking: { base: { ...base, along, seed_groups: false }, quantities, analyses, tree, settings, order, colouring, running },
@@ -154,32 +162,45 @@ function ResultsOn({ measured, base, running, name, keptAs, listed, unread }: Re
   };
   return (
     <Stack gap="sm">
-      <Group gap="xs" wrap="nowrap" align="center">
-        <Tabs value={open.id} onChange={(value) => { if (value) { setOpenId(value); setRenaming(false); } }} variant="outline">
-          <Tabs.List aria-label="Selections">
-            {tabs.map((each) => <Tabs.Tab key={each.id} value={each.id}>{each.name}</Tabs.Tab>)}
-          </Tabs.List>
-        </Tabs>
-        <Menu position="bottom-start" withinPortal>
-          <Menu.Target>
-            <ActionIcon variant="subtle" size="sm" aria-label="New selection"><IconPlus size={16} /></ActionIcon>
-          </Menu.Target>
-          <Menu.Dropdown>
-            <Menu.Item onClick={() => add(false)}>New: nothing picked</Menu.Item>
-            <Menu.Item onClick={() => add(true)}>{`A copy of ${open.name}`}</Menu.Item>
-          </Menu.Dropdown>
-        </Menu>
-        {renaming
-          ? <TextInput size="xs" aria-label="Name of this selection" defaultValue={open.name} autoFocus w={200}
-              onBlur={(event) => { rename(event.currentTarget.value); }}
+      <TabStrip label="Selections" active={open.id} maxTitleWidth={200}
+        onSelect={(id) => { setOpenId(id); setRenaming(null); }}
+        onClose={close} onTitleDoubleClick={setRenaming}
+        tabs={tabs.map((each) => ({
+          id: each.id, title: each.name, closable: tabs.length > 1,
+          editor: renaming === each.id ? (
+            <TextInput size="xs" aria-label={`Name of ${each.name}`} defaultValue={each.name} autoFocus w={180}
+              onBlur={(event) => rename(each.id, event.currentTarget.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter") rename(event.currentTarget.value);
-                if (event.key === "Escape") setRenaming(false);
+                if (event.key === "Enter") rename(each.id, event.currentTarget.value);
+                if (event.key === "Escape") setRenaming(null);
               }} />
-          : <ActionIcon variant="subtle" size="sm" aria-label="Rename this selection" onClick={() => setRenaming(true)}><IconPencil size={15} /></ActionIcon>}
-        <ActionIcon variant="subtle" size="sm" aria-label="Close this selection" disabled={tabs.length === 1} onClick={close}><IconX size={15} /></ActionIcon>
-      </Group>
-      <ResultsSelection key={keptOf(open.id)} shared={shared} keptAs={keptOf(open.id)} />
+          ) : undefined,
+          extra: (
+            <Tooltip label="Duplicate: a new selection with the same checkpoints and charts" withinPortal>
+              <ActionIcon size="xs" variant="subtle" color="gray" aria-label={`Duplicate ${each.name}`} onClick={() => add(each.id)}>
+                <IconCopy size={12} />
+              </ActionIcon>
+            </Tooltip>
+          ),
+        }))}
+        menu={(id) => (
+          <>
+            <Menu.Item onClick={() => setRenaming(id)}>Rename</Menu.Item>
+            <Menu.Item onClick={() => add(id)}>Duplicate</Menu.Item>
+            <Menu.Item disabled={tabs.length === 1} onClick={() => close(id)}>Close</Menu.Item>
+            <Menu.Item disabled={tabs.length === 1} onClick={() => closeOthers(id)}>Close others</Menu.Item>
+          </>
+        )}
+        actions={(
+          <Tooltip label="Add a new selection of analysed checkpoints" withinPortal>
+            <ActionIcon variant="subtle" size="sm" aria-label="Add a new selection of analysed checkpoints" onClick={() => add(null)}>
+              <IconPlus size={16} />
+            </ActionIcon>
+          </Tooltip>
+        )} />
+      <SlideIn key={open.id} from={slideFrom}>
+        <ResultsSelection key={keptOf(open.id)} shared={shared} keptAs={keptOf(open.id)} />
+      </SlideIn>
       {measured.notes.length > 0 && (
         <Stack gap={2} aria-label="Notes">
           {measured.notes.map((note) => <Text key={note} size="xs" c="dimmed">{note}</Text>)}
@@ -188,10 +209,10 @@ function ResultsOn({ measured, base, running, name, keptAs, listed, unread }: Re
     </Stack>
   );
 
-  function rename(next: string) {
+  function rename(id: string, next: string) {
     const named = next.trim();
-    if (named) setTabs((now) => now.map((each) => (each.id === open.id ? { ...each, name: named } : each)));
-    setRenaming(false);
+    if (named) setTabs((now) => now.map((each) => (each.id === id ? { ...each, name: named } : each)));
+    setRenaming(null);
   }
 }
 

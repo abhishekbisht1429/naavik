@@ -13,14 +13,7 @@
  * canvas; a hidden tab's polling pauses. The address bar is the tab
  * showing; the open tabs are kept per browser (`pageTabs`). */
 
-import {
-  ActionIcon,
-  Box,
-  Group,
-  Menu,
-  Text,
-  UnstyledButton,
-} from "@mantine/core";
+import { Box, Menu, Text } from "@mantine/core";
 import {
   type AnyRouter,
   createMemoryHistory,
@@ -32,7 +25,6 @@ import {
 import {
   Activity,
   createContext,
-  type MouseEvent as ReactMouseEvent,
   useCallback,
   useEffect,
   useRef,
@@ -53,6 +45,7 @@ import {
   readTabs,
   saveTabs,
 } from "../ui/pageTabs";
+import { TabStrip } from "../ui/TabStrip";
 import { LeaveDialog, UnsavedContext } from "../ui/unsaved";
 
 /** Whether the routes are drawn in a tab (the page alone) or not (the
@@ -141,7 +134,6 @@ export function PageTabs() {
   const [state, setState] = useState<PageTabState>(() => readTabs(href));
   const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(new Set());
   const [closing, setClosing] = useState<string | null>(null);
-  const [menu, setMenu] = useState<string | null>(null);
   const current = useRef(state);
   current.current = state;
   const unsavedNow = useRef(unsaved);
@@ -305,13 +297,6 @@ export function PageTabs() {
 
   const close = (id: string) =>
     unsaved.has(id) ? setClosing(id) : setState((state) => closed(state, id));
-  const onTabMouse = (id: string) => (event: ReactMouseEvent) => {
-    if (event.button === 1) {
-      event.preventDefault();
-      close(id);
-    }
-  };
-
   return (
     <Box
       style={{
@@ -321,109 +306,25 @@ export function PageTabs() {
         minHeight: 0,
       }}
     >
-      <Group
-        role="tablist"
-        aria-label="Pages"
-        gap={0}
-        wrap="nowrap"
-        style={{
-          overflowX: "auto",
-          scrollbarWidth: "thin",
-          paddingBottom: 10,
-          flexShrink: 0,
-          borderBottom: "1px solid var(--mantine-color-default-border)",
-        }}
-      >
-        {state.tabs.map((tab) => {
-          const title = titleOf(outer, tab.href);
-          const selected = tab.id === state.active;
-          return (
-            <Menu
-              key={tab.id}
-              opened={menu === tab.id}
-              // Opened by a right click only (below): a plain click, which selects the tab, must not.
-              onChange={(open) => !open && setMenu(null)}
-              position="bottom-start"
-            >
-              <Menu.Target>
-                <Group
-                  gap={2}
-                  wrap="nowrap"
-                  pl="sm"
-                  pr={4}
-                  py={4}
-                  onAuxClick={onTabMouse(tab.id)}
-                  onContextMenu={(event) => {
-                    event.preventDefault();
-                    setMenu(tab.id);
-                  }}
-                  style={{
-                    flexShrink: 0,
-                    borderRight:
-                      "1px solid var(--mantine-color-default-border)",
-                    borderBottom: selected
-                      ? "2px solid var(--ui-highlight)"
-                      : "2px solid transparent",
-                    background: selected
-                      ? "var(--mantine-color-body)"
-                      : undefined,
-                  }}
-                >
-                  <UnstyledButton
-                    role="tab"
-                    aria-selected={selected}
-                    onClick={() =>
-                      setState((state) => activated(state, tab.id))
-                    }
-                  >
-                    <Text
-                      size="sm"
-                      truncate
-                      maw={240}
-                      fw={selected ? 600 : 400}
-                    >
-                      {title}
-                    </Text>
-                  </UnstyledButton>
-                  {unsaved.has(tab.id) && (
-                    <Text
-                      c="orange"
-                      size="sm"
-                      aria-label="unsaved changes"
-                      title="unsaved changes"
-                    >
-                      ●
-                    </Text>
-                  )}
-                  <ActionIcon
-                    size="xs"
-                    variant="subtle"
-                    color="gray"
-                    aria-label={`Close ${title}`}
-                    onClick={() => close(tab.id)}
-                  >
-                    ×
-                  </ActionIcon>
-                </Group>
-              </Menu.Target>
-              <Menu.Dropdown>
-                <Menu.Item
-                  onClick={() =>
-                    setState((state) => closedOthers(state, tab.id))
-                  }
-                >
-                  Close others
-                </Menu.Item>
-                <Menu.Item
-                  onClick={() => setState((state) => closedAll(state))}
-                >
-                  Close all
-                </Menu.Item>
-              </Menu.Dropdown>
-            </Menu>
-          );
-        })}
-      </Group>
+      <TabStrip
+        label="Pages"
+        tabs={state.tabs.map((tab) => ({
+          id: tab.id,
+          title: titleOf(outer, tab.href),
+          mark: unsaved.has(tab.id) && (
+            <Text c="orange" size="sm" aria-label="unsaved changes" title="unsaved changes">●</Text>
+          ),
+        }))}
+        active={state.active}
+        onSelect={(id) => setState((state) => activated(state, id))}
+        onClose={close}
+        menu={(id) => (
+          <>
+            <Menu.Item onClick={() => setState((state) => closedOthers(state, id))}>Close others</Menu.Item>
+            <Menu.Item onClick={() => setState((state) => closedAll(state))}>Close all</Menu.Item>
+          </>
+        )}
+      />
       {state.tabs.map((tab) => {
         const { router, mark } = tabOf(tab);
         return (
