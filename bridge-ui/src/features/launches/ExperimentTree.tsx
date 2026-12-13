@@ -166,6 +166,8 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
   const [order, setOrder] = useKept<string[]>(`tree-order:${runs.keptAs}`, []);
   /** The widths given to levels' columns (by level; one not given is as wide as its labels). */
   const [columnWidths, setColumnWidths] = useKept<Record<string, number>>(`tree-widths:${runs.keptAs}`, {});
+  /** How wide the tree's columns were made, all together, against the checkpoints (null: as wide as they are). */
+  const [treeSpan, setTreeSpan] = useKept<number | null>(`tree-span:${runs.keptAs}`, null);
   const root = useMemo(() => experimentTree(runs, order), [runs, order]);
   const names = runs.names;
   const parentOf = useMemo(() => parents(root), [root]);
@@ -211,13 +213,24 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
     const chosen = level === null ? undefined : columnWidths[level];
     if (chosen !== undefined) widths[depth] = Math.max(COLUMN_MIN, chosen);
   });
+  // The tree as wide as it was made (the handle between it and the checkpoints): narrower, its columns narrower alike;
+  // wider, more room after its runs' names.
+  const gaps = LEVEL_GAP * layout.depth;
+  const fittedSpan = widths.reduce((sum, width) => sum + width, 0) + gaps;
+  const spanMin = widths.length * COLUMN_MIN + gaps;
+  const span = treeSpan === null ? fittedSpan : Math.max(spanMin, treeSpan);
+  if (span < fittedSpan) {
+    const share = (span - gaps) / (fittedSpan - gaps);
+    widths.forEach((width, depth) => { widths[depth] = Math.max(COLUMN_MIN, width * share); });
+  }
+  const roomAfter = Math.max(0, span - fittedSpan);
   /** A label's width as drawn: as it fits its column. */
   const shownWidth = (node: TreeNode) => Math.min(widthOf(node), widths[node.depth]!);
   /** A label as it fits its column: cut with "…" (a closed branch's count runs on to the right, as it does). */
   const fitted = (node: TreeNode) => clip(labelText(node), (Math.min(maxOf(node), widths[node.depth]!) - (node.children.length ? 14 : 0) - 8) / CHAR);
   const xs = widths.reduce<number[]>((at, _, depth) => [...at, depth === 0 ? 8 : at[depth - 1]! + widths[depth - 1]! + LEVEL_GAP], []);
   /** Where the runs' actions start (`runActions`), and the checkpoints after them. */
-  const actionsX = xs[layout.depth]! + widths[layout.depth]! + 12;
+  const actionsX = xs[layout.depth]! + widths[layout.depth]! + 12 + roomAfter;
   const axisStart = actionsX + (runActions ? runActions.width + 8 : 0);
 
   // Reordering the levels: a heading dragged to another column's place, or moved with Alt and an arrow.
@@ -240,6 +253,8 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
   const at = useScrolled(box);
   const statusColumn = runs.runs.some((item) => item.progress) ? STATUS_COLUMN : 0;
   const axisWidth = Math.max(AXIS_MIN, at.width - axisStart - statusColumn - SELECTED_COLUMN - 12);
+  /** The widest the tree is made: the checkpoints keep at least AXIS_MIN. */
+  const spanMax = span + Math.max(0, axisWidth - AXIS_MIN);
   /** Where the status column's icons are, and where the selected column starts. */
   const statusX = axisStart + axisWidth + 4 + statusColumn / 2;
   const selectedX = axisStart + axisWidth + statusColumn + 16;
@@ -722,14 +737,21 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
               fill={band.remove ? "var(--mantine-color-red-light)" : "var(--mantine-primary-color-light)"}
               stroke={band.remove ? "var(--mantine-color-red-filled)" : "var(--mantine-primary-color-filled)"} aria-hidden="true" />
           )}
+          {/* between the tree and the checkpoints: their share of the width */}
+          <SvgResizeHandle className="tree-span-handle" x={axisStart - 5} y={0} height={height} value={span}
+            min={spanMin} max={Math.max(span, spanMax)} onChange={(next) => setTreeSpan(Math.round(next))} onReset={() => setTreeSpan(null)}
+            label="Width of the tree against the checkpoints" />
         </svg>
       </Box>
     </Stack>
   );
 }
 
+/** `text` in at most `characters` (whole ones: a width divided by a character's is counted as the characters it holds,
+ * not one fewer for the float's error), cut with "…". */
 function clip(text: string, characters: number): string {
-  return text.length > characters ? `${text.slice(0, Math.max(1, characters - 1))}…` : text;
+  const room = Math.floor(characters + 1e-6);
+  return text.length > room ? `${text.slice(0, Math.max(1, room - 1))}…` : text;
 }
 
 /** A run's analysed checkpoints no longer listed, in the part of training shown: iterations. */

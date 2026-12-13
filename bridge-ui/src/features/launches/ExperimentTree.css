@@ -127,3 +127,9 @@
 .experiment-tree svg .tree-column-handle:hover .svg-resize-handle-line,
 .experiment-tree svg .tree-column-handle:focus-visible .svg-resize-handle-line,
 .experiment-tree svg .tree-column-handle[data-dragging] .svg-resize-handle-line { opacity: 1; }
+
+/* The handle between the tree and the checkpoints: faint while the tree is hovered, whole while it is. */
+.experiment-tree svg:hover .tree-span-handle .svg-resize-handle-line { opacity: 0.3; }
+.experiment-tree svg .tree-span-handle:hover .svg-resize-handle-line,
+.experiment-tree svg .tree-span-handle:focus-visible .svg-resize-handle-line,
+.experiment-tree svg .tree-span-handle[data-dragging] .svg-resize-handle-line { opacity: 1; }

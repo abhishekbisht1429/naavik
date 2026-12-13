@@ -404,7 +404,11 @@ branches closed, each a row with a strip of where its runs have
 checkpoints -- open the branches you need, or **Expand all**. Hover a
 column's heading for the handle at its right edge: drag it (or use the arrow
 keys) to make the column narrower, its values cut to fit, or wider;
-double-click it to fit the values again. After each
+double-click it to fit the values again. The handle between the tree and
+the checkpoints (shown while the tree is hovered, just before the
+checkpoints) gives one more room against the other: dragged left, the
+tree's columns narrow alike; dragged right, the checkpoints narrow (down to a
+width they keep); a double-click puts it back. After each
 run's name, its star and a link to its experiment's page; hover the link
 for how the run stands (its state and attempt, why it waits or how it
 failed, its tags). While the checkpoints are listed, or when they cannot

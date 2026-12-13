@@ -172,6 +172,21 @@ test("a level's column is made narrower or wider by its heading's handle, its va
   expect(labels().some((text) => text?.includes("0.000125"))).toBe(true);
 });
 
+test("the tree is made narrower against the checkpoints by the handle between them, its columns alike; double-click: as wide as it is", () => {
+  show(<ExperimentTree runs={runsOfListing(sweep([0.000125, 0.0005], 1, 2))} />);
+  const handle = screen.getByRole("separator", { name: "Width of the tree against the checkpoints" });
+  const column = screen.getByRole("separator", { name: "Width of the lr column" });
+  const [span, width] = [Number(handle.getAttribute("aria-valuenow")), Number(column.getAttribute("aria-valuenow"))];
+  const labels = () => screen.getAllByRole("treeitem").map((node) => node.textContent).filter((text) => text?.includes("0.000"));
+  for (let step = 0; step < 3; step++) fireEvent.keyDown(handle, { key: "ArrowLeft" });
+  expect(Number(handle.getAttribute("aria-valuenow"))).toBe(span - 48);
+  expect(Number(column.getAttribute("aria-valuenow"))).toBeLessThan(width);
+  expect(labels().every((text) => text?.includes("…"))).toBe(true);
+  fireEvent.doubleClick(handle);
+  expect([handle, column].map((each) => Number(each.getAttribute("aria-valuenow")))).toEqual([span, width]);
+  expect(labels().some((text) => text?.includes("0.000125"))).toBe(true);                               // whole again
+});
+
 test("a level's heading moved (Alt and an arrow, or dragged) splits the runs by it earlier or later; Default order goes back", () => {
   show(<ExperimentTree runs={runsOfListing(sweep([0.1, 0.01], 2, 2))} />);
   const heading = (name: string) => screen.getByRole("button", { name: new RegExp(`^Level ${name}:`) });
