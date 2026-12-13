@@ -68,3 +68,12 @@
 .experiment-tree .tree-fold:hover path {
   stroke: var(--mantine-color-text);
 }
+
+/* An analysed checkpoint: a hollow ring in the tree's light; a selected one is filled within its lit ring. */
+.experiment-tree .tree-dot-analysed {
+  stroke-opacity: calc(0.6 + 0.4 * var(--tree-glow));
+}
+[data-neon][data-mantine-color-scheme="dark"] .experiment-tree .tree-dot-analysed,
+[data-neon][data-mantine-color-scheme="dark"] .experiment-tree .tree-dot-selected {
+  filter: drop-shadow(0 0 2px var(--tree-lit));
+}

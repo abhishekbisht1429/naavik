@@ -36,6 +36,9 @@ export interface Picking {
 
 /** Whether `key` can be picked as `pick` allows. */
 const canPick = (pick: Picking | undefined, key: string) => pick !== undefined && (!pick.pickable || pick.pickable.has(key));
+/** Whether a checkpoint is analysed: one of those that alone can be picked, or one the page says was analysed. */
+const isAnalysed = (pick: Picking | undefined, analysed: ReadonlyMap<string, string[]> | undefined, key: string) =>
+  pick?.pickable ? pick.pickable.has(key) : analysed?.has(key) ?? false;
 
 const ROW = 24;
 const HEADER = 34;
@@ -420,6 +423,7 @@ export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onS
         <Button size="compact-xs" variant="subtle" onClick={() => setExpanded(allExpanded(root))}>Expand all</Button>
         <Button size="compact-xs" variant="subtle" onClick={() => setExpanded(collapsed(root))}>Collapse all</Button>
         {order.length > 0 && <Button size="compact-xs" variant="subtle" onClick={() => reorder([])}>Default order</Button>}
+        {pick && <DotLegend analysed={Boolean(pick.pickable || analysed)} />}
       </Group>
       <Text size="xs" c="dimmed">
         {plural(runs.runs.length, "run")}, split by what they differ in (drag a column's heading to split by it earlier or later). Open a branch to see its runs
@@ -664,6 +668,28 @@ function dotTitle(run: string, checkpoint: Checkpoint, analyses: string[] | unde
   return `${run} at ${checkpoint.iteration}${total}${written}${by}${checkpoint.path ? `\n${checkpoint.path}` : ""}`;
 }
 
+/** What the dots are: a checkpoint, analysed (when the tree knows), selected; drawn as on the rows. */
+function DotLegend({ analysed }: { analysed: boolean }) {
+  const entries: [string, string, string][] = [
+    ["dot", "var(--mantine-color-body)", "checkpoint"],
+    ...(analysed ? [["dot tree-dot-analysed", "var(--mantine-color-body)", "analysed"] as [string, string, string]] : []),
+    ["dot tree-dot-selected", "var(--ui-highlight)", "selected"],
+  ];
+  return (
+    <Group gap={10} ml="auto" role="list" aria-label="What the dots are" wrap="nowrap">
+      {entries.map(([className, fill, name]) => (
+        <Group key={name} gap={4} wrap="nowrap" role="listitem">
+          <svg width={12} height={12} aria-hidden="true">
+            <circle className={className} cx={6} cy={6} r={name === "selected" ? 4.5 : DOT} fill={fill}
+              stroke={name === "checkpoint" ? "var(--mantine-color-gray-6)" : "var(--tree-lit)"} strokeWidth={name === "analysed" ? 1.6 : 1.25} />
+          </svg>
+          <Text size="xs" c="dimmed">{name}</Text>
+        </Group>
+      ))}
+    </Group>
+  );
+}
+
 /** A run's checkpoints on its row: a line through them and a dot each. */
 function LeafDots({ run, index, y, dots, removed, xOf, pick, lit, analysed, focused, onFocusDot, onDotKey, onFlip }: {
   run: string;
@@ -684,7 +710,7 @@ function LeafDots({ run, index, y, dots, removed, xOf, pick, lit, analysed, focu
   const placed = dots.map((checkpoint, dot) => {
     const key = pickKey(run, checkpoint.iteration!);
     return { checkpoint, dot, key, x: xOf(checkpoint.iteration!), picked: pick?.picked.has(key) ?? false, lit: lit?.has(key) ?? false,
-      pickable: canPick(pick, key) };
+      pickable: canPick(pick, key), analysed: isAnalysed(pick, analysed, key) };
   });
   const kept = new Map<number, (typeof placed)[number]>();
   for (const item of placed) {
@@ -734,11 +760,13 @@ function LeafDots({ run, index, y, dots, removed, xOf, pick, lit, analysed, focu
               <circle className="tree-ring" cx={item.x} cy={y} r={radius + 3} />
             </>
           )}
-          <circle className="dot" cx={item.x} cy={y} r={item.picked ? radius + 1.5 : radius}
-            fill={item.picked ? "var(--tree-lit)" : analysed?.has(item.key) ? "var(--mantine-color-gray-6)"
+          {/* selected: filled in the highlight within its lit ring; analysed: a hollow lit ring; else a plain dot */}
+          <circle className={item.picked ? "dot tree-dot-selected" : item.analysed ? "dot tree-dot-analysed" : "dot"}
+            cx={item.x} cy={y} r={item.picked ? radius + 1.5 : radius}
+            fill={item.picked ? "var(--ui-highlight)" : item.analysed ? "var(--mantine-color-body)"
               : dense ? "var(--mantine-color-gray-5)" : "var(--mantine-color-body)"}
-            stroke={item.picked ? "var(--tree-lit)" : dense ? "none" : "var(--mantine-color-gray-6)"}
-            strokeWidth={1.25} />
+            stroke={item.picked || item.analysed ? "var(--tree-lit)" : dense ? "none" : "var(--mantine-color-gray-6)"}
+            strokeWidth={item.analysed && !item.picked ? 1.6 : 1.25} />
         </g>
       ))}
     </g>

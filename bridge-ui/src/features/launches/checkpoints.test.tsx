@@ -758,6 +758,9 @@ test("along training, a stretch with nothing analysed is folded to a break that 
   const x = (name: RegExp) => Number(screen.getByLabelText(name).querySelector("circle.dot")!.getAttribute("cx"));
   const [two, four, twelve] = [x(/lr1\/s1 at 2$/), x(/lr1\/s1 at 4$/), x(/lr1\/s1 at 12$/)];
   expect(twelve - four).toBeLessThan(four - two);
+  // What the dots are: said beside the tree.
+  expect(within(screen.getByRole("list", { name: "What the dots are" })).getAllByRole("listitem").map((each) => each.textContent))
+    .toEqual(["checkpoint", "analysed", "selected"]);
   expect(screen.getByLabelText("How many picked").textContent).toContain("3 of 3 analysed checkpoints picked");   // picking as before
 });
 

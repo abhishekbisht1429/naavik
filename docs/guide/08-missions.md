@@ -405,8 +405,8 @@ the slider shows a part of training only). A launch of a few runs opens
 whole; a larger one with its branches closed, each a row with a strip of
 where its runs have checkpoints -- open the branches you need, or
 **Expand all**. Hover a dot for its path, when it was written and what
-analysed it (analysed ones are grey; one analysed but since removed is
-hollow). Click a dot to pick that checkpoint; drag across the dots of some
+analysed it (an analysed one is a hollow lit ring; one analysed but since
+removed is a dashed ring; the legend beside the tree says which is which). Click a dot to pick that checkpoint; drag across the dots of some
 runs to pick their checkpoints in that part of training (with Alt, to
 unpick them). Clicking a branch also selects it: **Pick the latest of each**
 then ticks the newest checkpoint of each of its runs, and **Pick by rule**
@@ -491,8 +491,8 @@ under it, and each run's checkpoints along it, the analysed ones bright.
 Nothing is picked at first: click an analysed checkpoint to pick it, drag
 across the checkpoints of runs to pick that part of their training (Alt
 unpicks), or **Pick every analysed checkpoint**; a branch's own button
-clears its picks. A picked checkpoint glows as a ring and the lines leading
-to it are lit (brightest in the neon look); a closed branch shows where its
+clears its picks. A picked checkpoint is filled in the highlight colour
+within its glowing ring, and the lines leading to it are lit (brightest in the neon look); a closed branch shows where its
 picks are. The charts show what is picked, and each asks the bridge for
 those checkpoints alone. Checkpoints are placed by **training iteration**
 or by **share of training** (the checkpoint over its run's length), which
