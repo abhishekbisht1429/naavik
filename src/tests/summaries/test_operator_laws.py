@@ -155,6 +155,25 @@ def test_runs_of_consecutive_values_are_those_values_merged_run_by_run(operators
     assert operators.size(operators.of_runs([], [], [])) == 0
 
 
+def test_a_reference_per_run_or_entry_is_each_ones_own(operators):
+    rng = random.Random(13)
+    records = sorted(random_records(rng, 30, weighted=True), key=lambda r: (r[0], r[1], r[2]))
+    columns = list(zip(*records))
+    weight = [math.nan if w is None else w for w in columns[4]]
+    starts = [0, 7, 8, 19]
+    references = [rng.randrange(-64, 64) / 8 for _ in starts]
+    together = operators.of_runs(columns[0], columns[3], starts, attempt=columns[1], position=columns[2],
+                                 weight=weight, reference=references)
+    for index, (low, high) in enumerate(zip(starts, [*starts[1:], len(records)])):
+        alone = operators.of_runs(columns[0][low:high], columns[3][low:high], [0], attempt=columns[1][low:high],
+                                  position=columns[2][low:high], weight=weight[low:high], reference=references[index])
+        assert {name: float(part[0]) for name, part in operators.parts(alone).items()} == pytest.approx(
+            {name: float(part[index]) for name, part in operators.parts(together).items()}, nan_ok=True)
+    moved = operators.about(together, references[::-1])
+    assert operators.parts(moved)["reference"].tolist() == references[::-1]
+    assert all(same(a, b) for a, b in zip(read(operators, moved), read(operators, together)))
+
+
 def test_what_a_summary_says_does_not_depend_on_what_its_moments_are_taken_about(operators):
     rng = random.Random(11)
     records = random_records(rng, 30, weighted=True)
@@ -227,6 +246,18 @@ def test_the_values_of_one_tensor_are_ranged_pooled_counted_levelled_and_differe
     assert operators.difference_size([nan]) == {"elements": 1, "differing": 0, "nonfinite": 1, "greatest": 0.0, "mean": 0.0}
     assert operators.distance([[3.0, nan], [0.0, 1.0]], [[0.0, 2.0], [4.0, 1.0]]) == 5.0   # 3 and 4 apart; the NaN left out
     assert operators.distance([1.5], [1.5]) == 0.0 and math.isnan(operators.distance([nan], [1.0]))
+
+
+def test_distances_are_each_rows_distance(operators):
+    nan, inf = math.nan, math.inf
+    a = [[[3.0, nan], [0.0, 1.0]], [[1.5, 1.5], [1.5, 1.5]], [[nan, nan], [nan, nan]], [[inf, 2.0], [1.0, 1.0]]]
+    b = [[[0.0, 2.0], [4.0, 1.0]], [[1.5, 1.5], [1.5, 1.5]], [[1.0, 1.0], [1.0, 1.0]], [[0.0, 0.0], [1.0, 1.0]]]
+    found = operators.distances(a, b)
+    one_by_one = [operators.distance(row_a, row_b) for row_a, row_b in zip(a, b)]
+    assert found.shape == (4,) and found[:2].tolist() == one_by_one[:2] == [5.0, 0.0]
+    assert math.isnan(found[2]) and math.isnan(one_by_one[2])                       # nothing finite in both
+    assert found[3] == one_by_one[3] == 2.0                                          # the infinite entry left out
+    assert operators.distances(np.empty((0, 3)), np.empty((0, 3))).shape == (0,)
 
 
 def test_summaries_are_taken_joined_and_given_as_their_parts(operators):
@@ -311,3 +342,15 @@ def test_an_implementation_is_asked_for_by_its_name():
     assert SUMMARY_OPERATORS == ("numpy", "torch") and all(summary_operators(name).name == name for name in SUMMARY_OPERATORS)
     with pytest.raises(ValueError, match="'pandas' is not an implementation of the summary operators; there are: "):
         summary_operators("pandas")
+
+
+def test_relative_distances_are_each_rows_distance_over_the_size_compared_with(operators):
+    nan = math.nan
+    a = [[3.0, nan], [1.5, 1.5], [nan, nan], [1.0, 2.0], [4.0, 0.0]]
+    b = [[0.0, 4.0], [1.5, 1.5], [1.0, 1.0], [0.0, 0.0], [0.0, 3.0]]
+    found = operators.relative_distances(a, b)
+    # Row 0: only the first entry is finite in both: 3 apart, size 0 there. Row 4: 5 apart, size 3.
+    assert math.isnan(found[0]) and found[1] == 0.0 and math.isnan(found[2]) and math.isnan(found[3])
+    assert found[4] == pytest.approx(5.0 / 3.0)
+    assert found.tolist()[4] == pytest.approx(operators.distances(a, b)[4] / 3.0)
+    assert operators.relative_distances(np.empty((0, 3)), np.empty((0, 3))).shape == (0,)

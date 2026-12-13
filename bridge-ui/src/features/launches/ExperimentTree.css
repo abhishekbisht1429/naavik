@@ -1,0 +1,135 @@
+/* The tree of runs, lit: picked checkpoints glow as rings, and the wires and rows leading to them as lines; the
+   branch in focus glows. The light is the neon appearance's colour, strong there, softer in dark, faint in light
+   (`--tree-glow`). Glows are extra strokes, not blurs: thousands of dots stay cheap to draw. */
+.experiment-tree {
+  --tree-lit: var(--mantine-primary-color-filled);
+  --tree-glow: 0.35;
+}
+[data-mantine-color-scheme="dark"] .experiment-tree {
+  --tree-glow: 0.7;
+}
+[data-neon][data-mantine-color-scheme="dark"] .experiment-tree {
+  --tree-lit: var(--neon);
+  --tree-glow: 1;
+}
+
+/* A picked checkpoint: the dot, a ring around it and a halo. */
+.experiment-tree .tree-ring {
+  fill: none;
+  stroke: var(--tree-lit);
+  stroke-width: 1.4;
+  stroke-opacity: calc(0.45 + 0.55 * var(--tree-glow));
+}
+.experiment-tree .tree-halo {
+  fill: none;
+  stroke: var(--tree-lit);
+  stroke-width: 4;
+  stroke-opacity: calc(0.25 * var(--tree-glow));
+}
+[data-neon][data-mantine-color-scheme="dark"] .experiment-tree .tree-ring {
+  filter: drop-shadow(0 0 3px var(--tree-lit));
+}
+
+/* A line leading to picks (a wire, a run's row): lit, over a wide soft stroke. */
+.experiment-tree .tree-lit-line {
+  stroke: var(--tree-lit);
+  stroke-opacity: calc(0.55 + 0.45 * var(--tree-glow));
+}
+.experiment-tree .tree-glow-line {
+  stroke: var(--tree-lit);
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-opacity: calc(0.18 * var(--tree-glow));
+}
+
+/* Where a collapsed branch's picks are. */
+.experiment-tree .tree-lit-bin {
+  fill: var(--tree-lit);
+  fill-opacity: calc(0.55 + 0.35 * var(--tree-glow));
+}
+[data-neon][data-mantine-color-scheme="dark"] .experiment-tree .tree-lit-bin {
+  filter: drop-shadow(0 0 3px var(--tree-lit));
+}
+
+/* The branch in focus (the page's selecting acts on it). */
+.experiment-tree .node-box[data-focused] {
+  stroke: var(--tree-lit);
+  stroke-width: 1.2;
+  stroke-opacity: calc(0.4 + 0.6 * var(--tree-glow));
+}
+[data-neon][data-mantine-color-scheme="dark"] .experiment-tree .node-box[data-focused] {
+  filter: drop-shadow(0 0 4px var(--tree-lit));
+}
+
+/* A folded stretch of training: a break on the scale, brighter on hover. */
+.experiment-tree .tree-fold path {
+  stroke: var(--mantine-color-dimmed);
+}
+.experiment-tree .tree-fold:hover path {
+  stroke: var(--mantine-color-text);
+}
+
+/* An analysed checkpoint: a hollow ring in the tree's light (on a launch's page, with a centre); a selected one is
+   filled within its lit ring; on a launch's page every checkpoint saved is a ring in the light too. */
+.experiment-tree .tree-dot-analysed,
+.experiment-tree .tree-dot-saved {
+  stroke-opacity: calc(0.6 + 0.4 * var(--tree-glow));
+}
+.experiment-tree .tree-dot-centre {
+  fill: var(--tree-lit);
+}
+[data-neon][data-mantine-color-scheme="dark"] .experiment-tree .tree-dot-saved,
+[data-neon][data-mantine-color-scheme="dark"] .experiment-tree .tree-dot-analysed,
+[data-neon][data-mantine-color-scheme="dark"] .experiment-tree .tree-dot-selected {
+  filter: drop-shadow(0 0 2px var(--tree-lit));
+}
+
+/* A run's progress on its row: a green line grown to where it is, a dim tick at its last iteration, and how it
+   ended (a flag where it completed, a red cross where it failed, a grey square where it was cancelled). While
+   its total is not known, the line's head pulses (not where reduced motion is asked). */
+.experiment-tree .tree-progress-line {
+  stroke: var(--mantine-color-green-6);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-opacity: 0.85;
+}
+.experiment-tree .tree-progress-tick {
+  stroke: var(--mantine-color-dimmed);
+  stroke-width: 1.5;
+  stroke-opacity: 0.6;
+}
+.experiment-tree .tree-progress-head {
+  fill: var(--mantine-color-green-6);
+  animation: tree-progress-pulse 1.4s ease-in-out infinite;
+}
+@keyframes tree-progress-pulse {
+  50% { fill-opacity: 0.25; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .experiment-tree .tree-progress-head { animation: none; }
+}
+/* A run's status icon, in the status column. */
+.experiment-tree .tree-status-queued { fill: none; stroke: var(--mantine-color-gray-5); stroke-width: 1.5; }
+.experiment-tree .tree-status-running { fill: var(--mantine-color-green-6); }
+.experiment-tree .tree-status-stopping { fill: var(--mantine-color-yellow-6); }
+.experiment-tree .tree-status-completed { fill: var(--mantine-color-green-6); stroke: var(--mantine-color-green-6); }
+.experiment-tree .tree-end-failed { stroke: var(--mantine-color-red-6); stroke-width: 2.2; stroke-linecap: round; }
+.experiment-tree .tree-end-cancelled { fill: var(--mantine-color-gray-6); }
+
+/* The keyboard's place, shown only while it is there (a stylesheet, not an inline <style>: the bridge's
+   content security policy allows only its own). */
+.experiment-tree .tree-node:focus-visible > .node-box { stroke: var(--mantine-primary-color-filled); stroke-width: 1.5; }
+.experiment-tree .tree-heading:focus-visible > .heading-box { stroke: var(--mantine-primary-color-filled); stroke-width: 1.5; }
+.experiment-tree .tree-dot:focus-visible > .dot { stroke: var(--mantine-color-text); stroke-width: 2; }
+
+/* A level's column handle shows, faint, while its headings are hovered; whole while it is. */
+.experiment-tree svg:hover .tree-column-handle .svg-resize-handle-line { opacity: 0.4; }
+.experiment-tree svg .tree-column-handle:hover .svg-resize-handle-line,
+.experiment-tree svg .tree-column-handle:focus-visible .svg-resize-handle-line,
+.experiment-tree svg .tree-column-handle[data-dragging] .svg-resize-handle-line { opacity: 1; }
+
+/* The handle between the tree and the checkpoints: faint while the tree is hovered, whole while it is. */
+.experiment-tree svg:hover .tree-span-handle .svg-resize-handle-line { opacity: 0.3; }
+.experiment-tree svg .tree-span-handle:hover .svg-resize-handle-line,
+.experiment-tree svg .tree-span-handle:focus-visible .svg-resize-handle-line,
+.experiment-tree svg .tree-span-handle[data-dragging] .svg-resize-handle-line { opacity: 1; }

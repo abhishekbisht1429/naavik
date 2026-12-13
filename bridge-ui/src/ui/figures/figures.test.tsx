@@ -2,15 +2,16 @@ import { MantineProvider } from "@mantine/core";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 
-import type { Across, Curves, LineBucket, RecordedValue, ValueLine } from "../../api/presentation";
+import type { Across, AnalysisChart, Curves, LineBucket, RecordedValue, ValueLine } from "../../api/presentation";
 import { inOrder, linePoints, withDetail } from "./data";
-import { AcrossFigure, CurvesFigure, ScatterFigure, type ShownRange, SharedRange, ValueFigure } from "./index";
+import { AcrossFigure, ChartFigure, CurvesFigure, drawnHeightIn, FigureHeight, ScatterFigure, type ShownRange, SharedRange, StripFigure, ValueFigure } from "./index";
 import { FIGURE_PREFERENCES_KEY, preferencesOf } from "./preferences";
 import { readOutAt, readOutOfPart } from "./readout";
 import { fakeRenderers } from "./renderers/fake";
 import { RenderersContext } from "./renderers/registry";
-import type { Scene, SceneBand, SceneDots, SceneLine } from "./scene";
-import { acrossScene, curveSlots, curvesScene, drawnAsPoints, gridScene, histogramScene, linesScene, MOST_CLASSES, scatterScene } from "./scenes";
+import type { Scene, SceneBand, SceneDots, SceneGrid, SceneLine } from "./scene";
+import { pathsOf, withoutHidden } from "./scene";
+import { acrossGridScene, acrossScene, curveSlots, curvesScene, drawnAsPoints, gridScene, histogramScene, linesScene, MOST_CLASSES, scatterScene, stripScene } from "./scenes";
 import { figureTheme, seriesColor, withAlpha } from "./theme";
 
 afterEach(cleanup);
@@ -114,6 +115,7 @@ test("across: a marked line per combination of settings, a band where seeds merg
   expect([line.points, line.marked]).toEqual([[[0.1, 0.6], [0.5, 0.8]], true]);
   expect((scene.parts[0] as SceneBand).lower).toEqual([0.5, 0.6000000000000001]);
   expect(scene.axes.x.name).toBe("lr");
+  expect([scene.axes.y.name, acrossScene(ACROSS, look, null, "acc (mean)").axes.y.name]).toEqual(["", "acc (mean)"]);   // named when asked
 });
 
 test("values against an x that does not only rise are points, not a line", () => {
@@ -209,6 +211,14 @@ test("a figure says so where the browser cannot draw, and offers no controls", a
   // The real renderer, in a browser without a canvas (jsdom), says the same.
   render(<MantineProvider><AcrossFigure across={ACROSS} label="acc across lr" /></MantineProvider>);
   expect(await within(screen.getByRole("figure", { name: "acc across lr" })).findByText("this browser cannot draw figures")).toBeTruthy();
+});
+
+test("a figure with nothing of value to draw says so, not empty axes", async () => {
+  const none = { ...ACROSS, lines: ACROSS.lines.map((line) => ({ ...line, points: [] })) };          // runs shown, none with a value
+  shown(<><AcrossFigure across={none} label="no values" /><AcrossFigure across={ACROSS} label="values" /></>);
+  expect((await within(screen.getByRole("figure", { name: "no values" })).findByRole("status")).textContent)
+    .toBe("no value to draw: none of what is shown has one");
+  expect(within(screen.getByRole("figure", { name: "values" })).queryByRole("status")).toBeNull();
 });
 
 const VALUE: RecordedValue = {
@@ -420,7 +430,7 @@ test("figures in one shared range move together; one shown later starts where th
 type Scatter = NonNullable<RecordedValue["scatter"]>;
 const SCATTER: Scatter = {
   x_axis: "pc1", y_axis: "pc2", z_axis: null, x: [0, 1, 2, null], y: [0, 10, 20, 30], z: null,
-  colour_by: null, labels: null, label_order: [], shades: null, recorded: 4,
+  colour_by: null, labels: null, label_order: [], shades: null, recorded: 4, paths: null,
 };
 
 test("points are coloured by class, past eight classes the rest together, or along a scale by number", () => {
@@ -467,4 +477,237 @@ test("a scatter is drawn flat or, with a third coordinate, in 3-D; joined in ord
   shown(<ScatterFigure scatter={SCATTER} compared={{ ...SCATTER, x: [5, 6, 7, 8] }} label="A and B" />, fake);
   await within(screen.getByRole("figure", { name: "A and B" })).findByRole("button", { name: "Zoom in" });
   expect(fake.drawings.at(-1)!.scenes.at(-1)!.parts.map((part) => [part.name, (part as SceneDots).points.length])).toEqual([["A", 3], ["B", 4]]);
+});
+
+/** `count` runs, each a line over checkpoints 10, 20, 30 at `lr` 0.1 or 0.5 by turns. */
+function runs(count: number, lrs: number[] = [0.1, 0.5]): Across {
+  return {
+    quantity: "acc", field: "mean", x: "training iteration", notes: [],
+    lines: Array.from({ length: count }, (_, index) => ({
+      name: `run ${index}`, settings: { lr: lrs[index % lrs.length], seed: index },
+      points: [10, 20, 30].slice(0, index === 1 ? 2 : 3).map((x) => ({ x, sessions: 1, mean: index + x / 100, deviation: null, low: 0, high: 1 })),
+    })),
+  };
+}
+
+test("lines coloured by a setting: a hue per value, its legend entry hides all its lines; past 8 numbers one hue scaled", () => {
+  const scene = acrossScene(runs(4), look, "lr");
+  expect(scene.legend.map((entry) => entry.name)).toEqual(["lr = 0.1", "lr = 0.5"]);
+  const lines = scene.parts as SceneLine[];
+  expect(lines.map((each) => each.legend)).toEqual(["value:0.1", "value:0.5", "value:0.1", "value:0.5"]);
+  expect(lines.map((each) => each.colour)).toEqual([seriesColor(0, "light"), seriesColor(1, "light"), seriesColor(0, "light"), seriesColor(1, "light")]);
+  expect(readOutAt(scene, 20, 0)!.rows.map((row) => row.name)).toContain("run 2");           // the read-out still names the run
+  expect(withoutHidden(scene, new Set(["value:0.1"])).parts.map((part) => part.id)).toEqual(["line:run 1", "line:run 3"]);
+  const many = acrossScene(runs(10, [5, 1, 2, 3, 4, 6, 7, 8, 9, 10]), look, "lr");
+  expect(many.legend.map((entry) => entry.name).slice(0, 3)).toEqual(["lr = 1", "lr = 2", "lr = 3"]);   // least first
+  expect([many.legend[0]!.colour, many.legend.at(-1)!.colour]).toEqual([look.theme.sequential[0], look.theme.sequential.at(-1)]);
+  expect((acrossScene(runs(13), look).parts[0] as SceneLine).width).toBe(1);                // many lines are thin
+});
+
+test("across as a grid: its lines down in their order, its x values across, nothing where a line has no value", () => {
+  const scene = acrossGridScene(runs(3), look);
+  const grid = scene.parts[0] as SceneGrid;
+  expect([scene.axes.y.labels, scene.axes.x.labels, scene.axes.x.name]).toEqual([["run 0", "run 1", "run 2"], ["10", "20", "30"], "training iteration"]);
+  expect(grid.values).toEqual([0.1, 0.2, 0.3, 1.1, 1.2, null, 2.1, 2.2, 2.3]);
+  expect([grid.low, grid.high, grid.colours]).toEqual([0.1, 2.3, look.theme.sequential]);
+  expect(readOutAt(scene, 1, 2)!.heading).toBe("run run 2, training iteration 20");
+  const change = acrossGridScene({ ...runs(3), lines: runs(3).lines.map((each) => ({ ...each, points: each.points.map((point) => ({ ...point, mean: -point.mean })) })) }, look, true);
+  expect([(change.parts[0] as SceneGrid).low, (change.parts[0] as SceneGrid).high, (change.parts[0] as SceneGrid).colours]).toEqual([-2.3, 2.3, look.theme.diverging]);
+});
+
+test("across offers lines or a grid from 3 lines and 3 points, opening on the grid past 12 lines", async () => {
+  const fake = fakeRenderers();
+  shown(<><AcrossFigure across={runs(4)} label="few" colourBy="lr" /><AcrossFigure across={runs(13)} label="many" /><AcrossFigure across={runs(2)} label="two" /></>, fake);
+  const few = screen.getByRole("figure", { name: "few" });
+  await within(few).findByRole("button", { name: "Zoom in" });
+  expect(fake.drawings[0]!.scenes.at(-1)!.parts[0]!.kind).toBe("line");
+  expect(fake.drawings[1]!.scenes.at(-1)!.parts[0]!.kind).toBe("grid");
+  expect(within(screen.getByRole("figure", { name: "many" })).getByRole("radiogroup", { name: "many: drawn as" })).toBeTruthy();  // flat or surface
+  expect(within(screen.getByRole("figure", { name: "two" })).queryByRole("radiogroup", { name: "two: lines or grid" })).toBeNull();
+  fireEvent.click(within(within(few).getByRole("radiogroup", { name: "few: lines or grid" })).getByRole("radio", { name: "Grid" }));
+  await within(screen.getByRole("figure", { name: "few" })).findByRole("img", { name: "few: colours" });
+  expect(fake.drawings.at(-1)!.scenes.at(-1)!.parts[0]!.kind).toBe("grid");
+});
+
+test("points on paths open joined, a path's points joined in order; without paths, all of them, when asked", async () => {
+  const scatter = { x_axis: "loss", y_axis: "acc", z_axis: null, x: [1, 2, 3], y: [3, 2, 1], z: null, colour_by: null, labels: null,
+    label_order: [], shades: null, recorded: 3, paths: ["lr=0.1", "lr=0.5", "lr=0.1"] };
+  const [dots] = scatterScene(scatter, look, true).parts as SceneDots[];
+  expect([dots!.paths, pathsOf(dots!)]).toEqual([["lr=0.1", "lr=0.5", "lr=0.1"], [[0, 2], [1]]]);
+  expect(pathsOf((scatterScene({ ...scatter, paths: null }, look, true).parts as SceneDots[])[0]!)).toEqual([[0, 1, 2]]);
+  shown(<><ScatterFigure scatter={scatter} label="on paths" /><ScatterFigure scatter={{ ...scatter, paths: null }} label="points" /></>);
+  const join = within(screen.getByRole("figure", { name: "on paths" })).getByRole("button", { name: "Join each run's points" });
+  expect(join.getAttribute("aria-pressed")).toBe("true");
+  expect(within(screen.getByRole("figure", { name: "points" })).getByRole("button", { name: "Join in order" }).getAttribute("aria-pressed")).toBe("false");
+});
+
+test("a grid over two settings: its rows and columns named by them, flat or as a surface", async () => {
+  const cells = { rows: 2, columns: 2, values: [1, 2, null, 4], low: 1, high: 4, row_axis: "lr", column_axis: "depth", row_labels: ["0.1", "0.5"], column_labels: ["1", "2"] };
+  const scene = gridScene(cells, look);
+  expect([scene.axes.y.name, scene.axes.y.labels, scene.axes.x.name, scene.axes.x.labels]).toEqual(["lr", ["0.1", "0.5"], "depth", ["1", "2"]]);
+  const lr = { name: "lr", of: "setting", ordered: true, values: [0.1, 0.5], treatment: "kept", held: null };
+  const depth = { name: "depth", of: "setting", ordered: true, values: [1, 2], treatment: "kept", held: null };
+  const point = (at: [number, number], value: number) => ({ at, place: null, measures: [statistic(value)] });
+  const overTwo: AnalysisChart = { ...CHART, measures: [measure("acc")], keep: ["lr", "depth"], coordinates: [lr, depth],
+    notes: ["each cell averages over wd"], ranges: [[1, 4]],
+    series: [{ name: "acc", settings: {}, histogram: null, points: [point([0.1, 1], 1), point([0.1, 2], 2), point([0.5, 2], 4)] }] };
+  shown(<ChartFigure chart={overTwo} form="grid" slots={{ x: { coordinate: "depth" }, y: { coordinate: "lr" }, colour: { measure: 0 } }}
+    label="acc over lr and depth" />);
+  const figure = screen.getByRole("figure", { name: "acc over lr and depth" });
+  expect(await within(figure).findByRole("img", { name: "acc over lr and depth: colours" })).toBeTruthy();
+  expect(within(figure).getByText("each cell averages over wd")).toBeTruthy();
+  expect(within(figure).getByRole("radio", { name: "Surface" })).toBeTruthy();
+});
+
+test("a grid in a shared range does not follow it: its x is a list of names, not a range", async () => {
+  const renderers = fakeRenderers();
+  render(
+    <MantineProvider><RenderersContext.Provider value={renderers.renderers}>
+      <SharedRange>
+        <AcrossFigure across={runs(4)} label="lines" />
+        <AcrossFigure across={runs(13)} label="grid" />
+        <AcrossFigure across={runs(5)} label="more lines" />
+      </SharedRange>
+    </RenderersContext.Provider></MantineProvider>,
+  );
+  await within(screen.getByRole("figure", { name: "grid" })).findByRole("button", { name: "Zoom in" });
+  const [lines, grid, more] = renderers.drawings;
+  act(() => lines!.move({ first: 10, last: 20 }));
+  expect([more!.commands, grid!.commands]).toEqual([["show 10 20"], []]);
+  act(() => grid!.move({ first: 0, last: 1 }));
+  expect(lines!.commands).toEqual([]);
+});
+
+test("a strip: a dot per value in its row, the rows named down", () => {
+  const strip = stripScene({ rows: ["lr=0.1", "lr=0.5"], dots: [{ row: 0, value: 2 }, { row: 1, value: 3 }, { row: 1, value: 4 }] }, look, "acc (mean)");
+  expect([strip.axes.x.name, strip.axes.y.scale, strip.axes.y.labels, strip.axes.y.reversed]).toEqual(["acc (mean)", "category", ["lr=0.1", "lr=0.5"], true]);
+  expect((strip.parts[0] as SceneDots).points).toEqual([[2, 0], [3, 1], [4, 1]]);
+  expect(histogramScene({ edges: [0, 1], counts: [2], nonfinite: 0 }, look, "acc (mean)").axes.x.name).toBe("acc (mean)");
+});
+
+test("figures inside a FigureHeight are drawn that tall; outside, each as tall as its own", () => {
+  const strip = { rows: ["a", "b"], dots: [{ row: 0, value: 1 }, { row: 1, value: 2 }] };
+  const { container } = shown(<><div data-testid="own"><StripFigure strip={strip} label="own" valueName="acc" /></div>
+    <div data-testid="set"><FigureHeight height={520}><StripFigure strip={strip} label="set" valueName="acc" /></FigureHeight></div></>);
+  const [own, set] = ["own", "set"].map((id) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)!);
+  expect([drawnHeightIn(own!), drawnHeightIn(set!)]).toEqual([120 + 22 * 2, 520]);
+  expect(drawnHeightIn(document.createElement("div"))).toBeNull();                            // no figure inside
+});
+
+test("a line point read alone, nearest the pointer, with what it averages; clicked, it is told as its line and place", async () => {
+  const clicked: [string, number][] = [];
+  const { drawings } = shown(<AcrossFigure across={ACROSS} label="acc across lr" onPoint={(line, x) => clicked.push([line.name, x])} />);
+  const figure = screen.getByRole("figure", { name: "acc across lr" });
+  const alone = await within(figure).findByRole("button", { name: /^Read the nearest point alone/ });
+  const drawing = drawings[0]!;
+  const readOut = () => within(figure).queryByRole("status", { name: "acc across lr: read-out" })?.textContent ?? null;
+  act(() => drawing.point({ left: 10, top: 20, x: 0.1, y: 0.6 }));
+  expect(readOut()).toContain("momentum=0.9");                                                 // every line where the pointer is
+  fireEvent.click(alone);
+  expect(alone.getAttribute("aria-pressed")).toBe("true");
+  act(() => drawing.point({ left: 10, top: 20, x: 0.1, y: 0.6 }));
+  expect(readOut()).toContain("momentum=0");
+  expect(readOut()).not.toContain("momentum=0.9");                                             // the nearest alone
+  expect(readOut()).toContain("the mean of 2 runs, ± 0.1");
+  fireEvent.click(within(figure).getByRole("status", { name: "acc across lr: read-out" }));     // a click where the pointer is
+  expect(clicked).toEqual([["momentum=0", 0.1]]);
+  act(() => drawing.point({ left: 10, top: 20, x: 0.3, y: 0.1 }));                             // near no point
+  expect(readOut()).toBeNull();
+});
+
+const statistic = (mean: number | null, analyses = 1) => ({ analyses, mean, deviation: analyses > 1 ? 0.1 : null, low: mean, high: mean });
+const measure = (quantity: string) => ({ quantity, field: "mean", entry: null, change: null, distance: "l2", name: quantity });
+const PLACE = { name: "place along training", of: "place", ordered: true, values: [2, 4], treatment: "kept", held: null };
+/** Two runs (lr 1 and 2) analysed at iterations 2 and 4: acc and loss at each. */
+const CHART: AnalysisChart = {
+  measures: [measure("acc"), measure("loss")], keep: ["place along training"], coordinates: [PLACE, { name: "lr", of: "setting", ordered: true, values: [1, 2], treatment: "series", held: null }],
+  series: [
+    { name: "lr=1", settings: { lr: 1 }, histogram: null, points: [
+      { at: [2], place: 2, measures: [statistic(0.5, 2), statistic(3)] }, { at: [4], place: 4, measures: [statistic(0.7, 2), statistic(2)] }] },
+    { name: "lr=2", settings: { lr: 2 }, histogram: null, points: [{ at: [4], place: 4, measures: [statistic(0.6), statistic(null)] }] },
+  ],
+  ranges: [[0.5, 0.7], [2, 3]], bins: null, along: "iteration", repeats: "newest", notes: ["a note"],
+};
+
+/** The last scene `fake` was given, once the figure `name` is drawn. */
+async function drawnScene(fake: ReturnType<typeof fakeRenderers>, name: string, control = "Zoom in") {
+  await within(screen.getByRole("figure", { name })).findByRole("button", { name: control });
+  return fake.drawings.at(-1)!.scenes.at(-1)!;
+}
+
+test("a chart's measure against a coordinate across is a line per series, its spread a band; turned, the same points as paths", async () => {
+  const fake = fakeRenderers();
+  shown(<ChartFigure chart={CHART} form="lines" slots={{ x: { coordinate: "place along training" }, y: { measure: 0 } }} label="acc" drawnAs="lines" />, fake);
+  const lines = await drawnScene(fake, "acc");
+  expect([lines.axes.x.name, lines.axes.y.name]).toEqual(["iteration", "acc"]);
+  expect(lines.parts.filter((part) => part.kind === "line").map((part) => [part.name, (part as SceneLine).points])).toEqual([["lr=1", [[2, 0.5], [4, 0.7]]], ["lr=2", [[4, 0.6]]]]);
+  expect(lines.parts.some((part) => part.kind === "band")).toBe(true);                         // two analyses averaged at a point: their spread
+  cleanup();
+  shown(<ChartFigure chart={CHART} form="lines" slots={{ x: { measure: 0 }, y: { coordinate: "place along training" } }} label="turned" />, fake);
+  const turned = await drawnScene(fake, "turned");
+  expect([turned.axes.x.name, turned.axes.y.name]).toEqual(["acc", "iteration"]);
+  expect((turned.parts as SceneDots[]).map((part) => [part.name, part.points, part.joined])).toEqual([["lr=1", [[0.5, 2], [0.7, 4]], true], ["lr=2", [[0.6, 4]], true]]);
+});
+
+test("a coordinate only told apart is drawn at its places, named; a lone value across is centred, not at an edge", async () => {
+  const fake = fakeRenderers();
+  const optimiser = { name: "optimiser", of: "setting", ordered: false, values: ["adam", "sgd"], treatment: "kept", held: null };
+  const byName: AnalysisChart = { ...CHART, keep: ["optimiser"], coordinates: [optimiser], series: [{ name: "all", settings: {}, histogram: null,
+    points: [{ at: ["sgd"], place: null, measures: [statistic(0.4), statistic(1)] }, { at: ["adam"], place: null, measures: [statistic(0.6), statistic(1)] }] }] };
+  shown(<ChartFigure chart={byName} form="categories" slots={{ x: { coordinate: "optimiser" }, y: { measure: 0 } }} label="by optimiser" drawnAs="lines" />, fake);
+  const categories = await drawnScene(fake, "by optimiser");
+  expect([categories.axes.x.scale, categories.axes.x.labels]).toEqual(["category", ["adam", "sgd"]]);
+  expect((categories.parts.find((part) => part.kind === "line") as SceneLine).points).toEqual([[0, 0.6], [1, 0.4]]);
+  cleanup();
+  const once: AnalysisChart = { ...CHART, series: [{ ...CHART.series[1]! }] };
+  shown(<ChartFigure chart={once} form="lines" slots={{ x: { coordinate: "place along training" }, y: { measure: 0 } }} label="once" drawnAs="lines" />, fake);
+  const lone = await drawnScene(fake, "once");
+  expect([lone.axes.x.min, lone.axes.x.max]).toEqual([2, 6]);
+});
+
+test("measures against each other are points, a path per series along training; coloured by a measure on a scale, in 3-D with a third", async () => {
+  const fake = fakeRenderers();
+  shown(<ChartFigure chart={CHART} form="against" slots={{ x: { measure: 0 }, y: { measure: 1 }, colour: { coordinate: "place along training" } }} label="acc and loss" />, fake);
+  const flat = await drawnScene(fake, "acc and loss");
+  expect(within(screen.getByRole("figure", { name: "acc and loss" })).getByText("coloured by iteration")).toBeTruthy();
+  // One scale of colour; each point still on its series' path. lr=2 has no loss: no point.
+  expect((flat.parts as SceneDots[]).map((part) => [part.points, part.shades, part.paths, part.joined])).toEqual([[[[0.5, 3], [0.7, 2]], [2, 4], ["lr=1", "lr=1"], true]]);
+  cleanup();
+  shown(<ChartFigure chart={CHART} form="path" slots={{ x: { coordinate: "place along training" }, y: { measure: 0 }, z: { measure: 1 } }} label="path" />, fake);
+  const solid = await drawnScene(fake, "path", "Taller");
+  expect([solid.axes.z?.name, (solid.parts[0] as SceneDots).points]).toEqual(["loss", [[2, 0.5, 3], [4, 0.7, 2]]]);
+});
+
+test("a grid of a measure over two coordinates is one per series on the chart's one range; past twelve, one at a time", async () => {
+  const fake = fakeRenderers();
+  const wd = { name: "wd", of: "setting", ordered: true, values: [0, 1], treatment: "kept", held: null };
+  const point = (place: number, decay: number, value: number) => ({ at: [place, decay], place, measures: [statistic(value)] });
+  const series = (name: string) => ({ name, settings: {}, histogram: null, points: [point(2, 0, 1), point(4, 1, 4)] });
+  const grid: AnalysisChart = { ...CHART, measures: [measure("acc")], keep: ["place along training", "wd"], coordinates: [PLACE, wd],
+    series: [series("a"), series("b")], ranges: [[0, 9]] };
+  shown(<ChartFigure chart={grid} form="grid" slots={{ x: { coordinate: "place along training" }, y: { coordinate: "wd" }, colour: { measure: 0 } }} label="acc" />, fake);
+  await drawnScene(fake, "acc: a");
+  expect(screen.getByRole("figure", { name: "acc: b" })).toBeTruthy();
+  const cells = fake.drawings.at(-1)!.scenes.at(-1)!.parts[0] as SceneGrid;
+  expect([cells.rows, cells.columns, cells.values, cells.low, cells.high]).toEqual([2, 2, [1, null, null, 4], 0, 9]);
+  cleanup();
+  const many = { ...grid, series: Array.from({ length: 13 }, (_, index) => series(`s${index}`)) };
+  shown(<ChartFigure chart={many} form="grid" slots={{ x: { coordinate: "place along training" }, y: { coordinate: "wd" }, colour: { measure: 0 } }} label="many" />, fake);
+  expect(screen.getAllByRole("figure").map((each) => each.getAttribute("aria-label"))).toEqual(["many: s0"]);
+  expect(screen.getByRole("combobox", { name: "many: the series shown" })).toBeTruthy();
+});
+
+test("a measure alone is its spread: a dot per analysis in its series' row, or each series' counts in the chart's bins", async () => {
+  const fake = fakeRenderers();
+  shown(<ChartFigure chart={CHART} form="spread" slots={{ x: { measure: 0 } }} label="spread" />, fake);
+  const strip = await drawnScene(fake, "spread");
+  expect([(strip.parts[0] as SceneDots).points, strip.axes.y.labels]).toEqual([[[0.5, 0], [0.7, 0], [0.6, 1]], ["lr=1", "lr=2"]]);
+  cleanup();
+  const counted: AnalysisChart = { ...CHART, bins: 2, series: CHART.series.map((each, index) => ({ ...each, histogram: { edges: [0, 0.5, 1], counts: [index, 2], nonfinite: 0 } })) };
+  shown(<ChartFigure chart={counted} form="spread" slots={{ x: { measure: 0 } }} label="counted" />, fake);
+  const bars = await drawnScene(fake, "counted");
+  expect([bars.legend.map((entry) => entry.name), bars.axes.x.name]).toEqual([["lr=1", "lr=2"], "acc"]);
+  cleanup();
+  shown(<ChartFigure chart={{ ...CHART, series: [] }} form="spread" slots={{ x: { measure: 0 } }} label="none" />, fake);
+  expect(screen.getByRole("figure", { name: "none" }).textContent).toBe("no analysis has a value of it");
 });

@@ -43,11 +43,12 @@ class SummaryOperators(ABC):
 
     @abstractmethod
     def of_runs(self, iteration, value, starts, *, attempt=None, position=None, wall_time=None, weight=None,
-                reference: float = 0.0) -> Any:
+                reference=0.0) -> Any:
         """One summary per run of consecutive values: run r is the entries
         from `starts[r]` up to `starts[r + 1]` (the last: to the end), the
         entries being in stamp order. The same summaries as `of_values`
-        merged run by run, with their moments about `reference`."""
+        merged run by run, with their moments about `reference` (a number,
+        or one per run)."""
 
     @abstractmethod
     def reference_for(self, values) -> float | None:
@@ -83,8 +84,8 @@ class SummaryOperators(ABC):
         group's number. A group no entry names is a summary of nothing."""
 
     @abstractmethod
-    def about(self, summaries: Any, reference: float) -> Any:
-        """The same summaries with their moments about `reference`."""
+    def about(self, summaries: Any, reference) -> Any:
+        """The same summaries with their moments about `reference` (a number, or one per entry)."""
 
     # -- reading -----------------------------------------------------------------------------
 
@@ -133,6 +134,18 @@ class SummaryOperators(ABC):
         """How far apart two tensors of one shape are: the root of the sum of
         the squares of `a − b` over the entries where both are finite; NaN
         when there is none."""
+
+    @abstractmethod
+    def distances(self, a, b) -> np.ndarray:
+        """`distance` of each row of `a` from the same row of `b` (two arrays of
+        one shape, a row per pair compared): one number per row, NaN for a row
+        with no entry finite in both."""
+
+    @abstractmethod
+    def relative_distances(self, a, b) -> np.ndarray:
+        """`distances` of each row of `a` from the same row of `b`, each over the
+        size (L2 norm) of that row of `b`, both over the entries finite in both:
+        NaN for a row with none, or where that size is 0."""
 
     @abstractmethod
     def difference_size(self, apart) -> Mapping[str, float]:

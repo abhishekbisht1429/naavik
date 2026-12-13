@@ -2,7 +2,7 @@
  * shown: a star to toggle and its tags in a table, and the whole of them,
  * editable, on its own page. */
 
-import { ActionIcon, Badge, Button, CloseButton, Group, Stack, Text, Textarea, TextInput, Tooltip } from "@mantine/core";
+import { ActionIcon, type ActionIconProps, Badge, Button, CloseButton, Group, Stack, Text, Textarea, TextInput, Tooltip } from "@mantine/core";
 import { useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
@@ -14,7 +14,8 @@ export function targetLabel(target: Target): string {
   return "run" in target ? target.run : [target.mission, target.experiment].filter(Boolean).join(" ");
 }
 
-export function StarToggle({ target }: { target: Target }) {
+/** `size`: the icon button's (Mantine's; its default left out). */
+export function StarToggle({ target, size }: { target: Target; size?: ActionIconProps["size"] }) {
   const all = useAnnotations();
   const { annotate, isPending } = useAnnotate();
   const starred = annotationsOf(all, target).starred;
@@ -23,6 +24,7 @@ export function StarToggle({ target }: { target: Target }) {
     <Tooltip label={starred ? "Starred" : "Star it"}>
       <ActionIcon
         variant="subtle"
+        size={size}
         color={starred ? "yellow" : "gray"}
         aria-label={label}
         aria-pressed={starred}

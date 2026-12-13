@@ -18,18 +18,19 @@ from naavik.events.event_types import (
     Delivery, EventTypeInfo, WriterAbandoned, WriterClosed, WriterConflicting, WriterOpened,
     LogMessage, StoreRepaired, OutputText, decode, event_type, event_types, type_info, whole_type_names,
 )
-from naavik.events.byte_sources import ByteSource, LocalByteSource
+from naavik.events.byte_sources import (ByteSource, ByteSourceBatch, FetchedFile, FileRead, LocalByteSource,
+                                        LocalByteSourceBatch, RemoteByteSourceBatch)
 from naavik.events.writer import EventWriter
 from naavik.events.log_messages import LOG_MESSAGE_ORIGINS, LogMessageHandler
 from naavik.events.reader import EventReader, Snapshot, Subscription
 from naavik.events.file_formats import JSON_LINES, EventFileFormat, JsonLinesFormat
 from naavik.events.stores import (
-    EventStore, FileStore, MemoryStore, ReadOnlyStore, ResumePoint, TeeStore, TextOutputStore,
+    EventStore, FileStore, MemoryStore, ReadOnlyStore, ResumePoint, TeeStore, TextOutputStore, summary_name,
 )
 
 __all__ = [
     "EventFileFormat", "JSON_LINES", "JsonLinesFormat",
-    "ByteSource", "Cursor", "DERIVED", "Delivery", "Durability", "Event", "EventWriter", "EventReader",
+    "ByteSource", "ByteSourceBatch", "summary_name", "Cursor", "FetchedFile", "FileRead", "LocalByteSourceBatch", "RemoteByteSourceBatch", "DERIVED", "Delivery", "Durability", "Event", "EventWriter", "EventReader",
     "EventStore", "EventTypeInfo", "FileStore", "LOG_MESSAGE_ORIGINS", "LocalByteSource", "LogMessageHandler", "Guarantees", "WriterAbandoned", "WriterClosed",
     "WriterConflicting", "WriterOpened", "LogMessage", "StoreRepaired", "MemoryStore",
     "OutputText", "RECORDED", "ReadOnlyStore", "ReadResult", "ResumePoint", "Snapshot",

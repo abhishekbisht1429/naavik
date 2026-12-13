@@ -1,6 +1,6 @@
 // A trained mission's checkpoints, against a real bridge serving the
 // repository it was trained from (src/tests/bridge/test_bridge_e2e.py):
-// listed on its launch's analysis page, one picked and checked with the
+// listed on its launch page's run tree, one selected and checked with the
 // analysis session file, and an analysis mission over it drafted in the
 // builder, previewed (each experiment naming the checkpoint it analyses)
 // and saved. The test commits it; analysis-launch.spec.ts
@@ -17,26 +17,31 @@ test.beforeAll(() => {
   expect(sessionFile, "SESSION_FILE: the analysis session file").not.toBe("");
 });
 
-test("a trained mission's checkpoint is picked and an analysis over it is drafted and saved", async ({ page }) => {
+test("a trained mission's checkpoint is selected on its launch page and an analysis over it is drafted and saved", async ({ page }) => {
   test.setTimeout(150_000);
   await page.goto(address);
   await page.goto(new URL("/launches", address).toString());
   await page.getByRole("link", { name: mission }).click();
-  await page.getByRole("link", { name: "Analyse this launch" }).click();
-  const checkpoints = page.getByRole("table", { name: "Checkpoints" });
-  await expect(checkpoints).toContainText("cpu/seeds/001", { timeout: 60_000 });
-  await expect(checkpoints).toContainText("session_config.rng_seed=2");
+  const runs = page.getByRole("tree", { name: `The runs of ${mission}` });
+  await expect(runs.getByRole("treeitem", { name: "seed 2 (cpu/seeds/001)" })).toBeVisible({ timeout: 60_000 });
 
-  await page.getByRole("checkbox", { name: "Pick cpu/seeds/000 at 2" }).check();
-  const analysis = page.getByRole("region", { name: `Analysis ${sessionFile}` });
-  // Opened (the only analysis session file), it is checked as a launch would be.
+  const dot = page.getByRole("checkbox", { name: "Select cpu/seeds/000 at 2" });
+  await dot.click();
+  await expect(dot).toHaveAttribute("aria-checked", "true");
+  const analysis = page.getByRole("region", { name: "New analysis" });
+  // The only analysis session file, picked: it is checked as a launch would be.
+  await expect(analysis.getByRole("textbox", { name: "Analysis session file" }).or(analysis.getByRole("combobox", { name: "Analysis session file" }))).toHaveValue(sessionFile);
   await expect(analysis).toContainText(/Would launch 1 experiment/, { timeout: 60_000 });
-  await analysis.getByRole("link", { name: "Analyse picked (1)" }).click();
+  await analysis.getByRole("link", { name: "Analyse selected checkpoints (1)" }).click();
 
   await expect(page.getByRole("heading", { name: "New mission" })).toBeVisible();
   await expect(page.getByLabel("Checkpoints analysed")).toContainText(mission);
   const experiments = page.getByRole("table", { name: "Experiments" });
   await expect(experiments).toContainText("cpu/seeds/000 @ 2", { timeout: 60_000 });
+  await expect(page.getByRole("link", { name: `Back to launch ${mission}` })).toBeVisible();
   await page.getByRole("button", { name: "Create mission" }).click();
-  await expect(page.getByLabel("Where it is launched").getByRole("link", { name: "its mission page" })).toBeVisible();
+  // Created: its mission page in the form's place; back from it, the launch's page.
+  await expect(page.getByRole("heading", { name: /^Mission · / })).toBeVisible({ timeout: 30_000 });
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: `Launch: ${mission}` })).toBeVisible({ timeout: 30_000 });
 });

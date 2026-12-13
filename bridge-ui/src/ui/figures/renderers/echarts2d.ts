@@ -8,7 +8,7 @@ import * as echarts from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 
 import { valueText } from "../../format";
-import { type Scene, type SceneAxis, type SceneLook, type ScenePart, xExtent } from "../scene";
+import { pathsOf, type Scene, type SceneAxis, type SceneLook, type ScenePart, xExtent } from "../scene";
 import { canvasDrawn } from "../../canvas";
 import type { Drawing2D, PointerAt, Renderer2D, Shown2D } from "./renderer";
 
@@ -82,10 +82,10 @@ function series(part: ScenePart, look: SceneLook): object[] {
       }];
     }
     case "dots": {
-      const path = part.joined ? [{
-        id: `${part.id}:path`, name: part.name, type: "line", data: part.points, showSymbol: false, silent: true, z: 1,
+      const path = part.joined ? pathsOf(part).filter((indices) => indices.length > 1).map((indices, slot) => ({
+        id: `${part.id}:path:${slot}`, name: part.name, type: "line", data: indices.map((index) => part.points[index]), showSymbol: false, silent: true, z: 1,
         lineStyle: { width: 1, color: part.colour, opacity: 0.5 }, emphasis: { disabled: true },
-      }] : [];
+      })) : [];
       const data = part.colours ? part.points.map((point, index) => ({ value: point, itemStyle: { color: part.colours![index] } })) : part.points;
       return [...path, {
         id: part.id, name: part.name, type: "scatter", data, symbolSize: 6, z: 2, itemStyle: { color: part.colour, opacity: 0.85 },

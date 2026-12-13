@@ -118,7 +118,7 @@ def test_jobs_still_queued_are_found_across_attempts():
 
 def test_the_newest_complete_checkpoint_is_chosen(tmp_path):
     batch = with_checkpoints(tmp_path)
-    found, configs = resuming.find_checkpoints(LocalExecutor(), batch["batch_dir"], ["g/e/002"])
+    found, configs = resuming.find_checkpoints(LocalExecutor(), batch["batch_dir"], ["g/e/002"], configs=True)[:2]
     paths = sorted(Path(checkpoint.path).name for checkpoint in found["g/e/002"])
     assert paths == ["a", "b"]                               # not c.tmp, not d
     candidate = resuming.Candidate("g/e/002", "g", 2, "interrupted")
@@ -130,7 +130,7 @@ def test_the_newest_complete_checkpoint_is_chosen(tmp_path):
 def test_reasons_when_a_task_cannot_be_resumed(tmp_path):
     batch = with_checkpoints(tmp_path, max_iterations=300)
     found, configs = resuming.find_checkpoints(LocalExecutor(), batch["batch_dir"],
-                                               ["g/e/002", "g/e/001"])
+                                               ["g/e/002", "g/e/001"], configs=True)[:2]
     at_end = resuming.Candidate("g/e/002", "g", 2, "interrupted")
     no_config = resuming.Candidate("g/e/001", "g", 1, "failed (exit 1)")
     resuming.choose_checkpoints([at_end, no_config], found, configs)
@@ -152,7 +152,7 @@ def test_the_manifest_total_is_preferred_to_the_config(tmp_path):
     write_checkpoint(task_dir(batch, "g/e/003") / "sessions" / "session_1" / "checkpoints" / "e",
                      400, total_iterations=400)                       # extended to 400
     found, configs = resuming.find_checkpoints(LocalExecutor(), batch["batch_dir"],
-                                               ["g/e/002", "g/e/003"])
+                                               ["g/e/002", "g/e/003"], configs=True)[:2]
     by_epochs = resuming.Candidate("g/e/002", "g", 2, "interrupted")
     at_end = resuming.Candidate("g/e/003", "g", 3, "interrupted")
     resuming.choose_checkpoints([by_epochs, at_end], found, configs)
@@ -164,7 +164,7 @@ def test_a_length_in_epochs_without_a_manifest_total_is_unknown(tmp_path):
     batch = with_checkpoints(tmp_path)
     (task_dir(batch, "g/e/002") / "config.yaml").write_text(json.dumps({"sessions": [{
         "session_config": {"epochs": 3}, "checkpointer": {"checkpoint_every": 100}}]}))
-    found, configs = resuming.find_checkpoints(LocalExecutor(), batch["batch_dir"], ["g/e/002"])
+    found, configs = resuming.find_checkpoints(LocalExecutor(), batch["batch_dir"], ["g/e/002"], configs=True)[:2]
     candidate = resuming.Candidate("g/e/002", "g", 2, "interrupted")
     resuming.choose_checkpoints([candidate], found, configs)
     assert candidate.iteration == 300
@@ -410,7 +410,7 @@ def test_a_resumed_task_continues_from_its_checkpoint_and_finishes(tmp_path, tmp
     files = fetch_batches(executor, [plan.batch_dir])[plan.batch_dir]
     rows = task_rows(receipt.data, files, {})
     candidates = resuming.select_tasks(receipt.data, rows, resuming.task_index(files.tables))
-    found, configs = resuming.find_checkpoints(executor, plan.batch_dir, [c.task for c in candidates])
+    found, configs = resuming.find_checkpoints(executor, plan.batch_dir, [c.task for c in candidates], configs=True)[:2]
     resuming.choose_checkpoints(candidates, found, configs)
     assert [(c.task, c.iteration, c.max_iterations) for c in candidates] == [("cpu/seeds/000", 3, 6)]
     plan_data = resuming.read_plan(FS, plan.batch_dir)

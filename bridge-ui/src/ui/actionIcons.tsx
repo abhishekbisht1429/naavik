@@ -1,7 +1,7 @@
 import {
   IconArrowBackUp, IconArrowForwardUp, IconArrowLeft, IconBell, IconHistory, IconClockPlus, IconDeviceFloppy, IconDownload, IconFilePlus, IconFileText,
   IconChartDots, IconGitCompare, IconPlayerPlay, IconPlayerStop, IconPlus, IconRefresh, IconRestore, IconRocket,
-  IconSettings, type IconProps,
+  IconSettings, IconArrowUpRight, type IconProps,
 } from "@tabler/icons-react";
 
 export const actionIcons = {
@@ -24,6 +24,7 @@ export const actionIcons = {
   settings: IconSettings,
   back: IconArrowLeft,
   history: IconHistory,
+  open: IconArrowUpRight,
   notify: IconBell,
 };
 

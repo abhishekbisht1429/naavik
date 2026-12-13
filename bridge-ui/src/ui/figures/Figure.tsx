@@ -11,10 +11,11 @@
  * (`renderers/`); everything a reader sees besides the plot is drawn here,
  * the same whichever renderer draws. */
 
+import { DRAWING, useDrawnHeight } from "./height";
 import { ActionIcon, Box, Button, Group, List, SegmentedControl, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import {
   IconArrowAutofitHeight, IconArrowsMinimize, IconChevronLeft, IconChevronRight, IconFocusCentered, IconMathFunction,
-  IconZoomIn, IconZoomInArea, IconZoomOut,
+  IconPointer, IconZoomIn, IconZoomInArea, IconZoomOut,
 } from "@tabler/icons-react";
 import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 
@@ -22,11 +23,11 @@ import { useShownScheme } from "../appearance";
 import { canvasDrawn } from "../canvas";
 import { valueText } from "../format";
 import { ImageViewer } from "./ImageViewer";
-import { type ReadOut, readOutAt, readOutOfPart } from "./readout";
+import { linePointReadOut, pointNear, type ReadOut, readOutAt, readOutOfPart } from "./readout";
 import { rangeText, type ShownRange, stepped, widthsWithin, widthText } from "./range";
 import type { Drawing, Renderer, Shown2D, View, View2D, View3D } from "./renderers/renderer";
 import { useRenderer2D, useRenderer3D } from "./renderers/registry";
-import { type LegendEntry, type Scene, withoutHidden, xExtent } from "./scene";
+import { hasValues, type LegendEntry, type Scene, withoutHidden, xExtent } from "./scene";
 import { type RangeCommand, useSharedRange } from "./sharedRange";
 import { type FigureTheme, figureTheme } from "./theme";
 
@@ -184,10 +185,14 @@ function ReadOutBox({ label, readOut, left, top, theme }: { label: string; readO
 }
 
 /** A scene drawn by a renderer into a box of `height`, its read-out over it. */
-function Drawn<V extends View, Shown>({ renderer, label, scene, height, view, onView, theme }: {
+function Drawn<V extends View, Shown>({ renderer, label, scene, height, view, onView, theme, nearest = false, onPoint }: {
   renderer: Renderer<V, Shown>; label: string; scene: Scene; height: number; view: RefObject<V | null>;
   /** Called with what is shown (null: everything) whenever it changes, and whether the reader did it. */
   onView?: (shown: Shown | null, byReader: boolean) => void; theme: FigureTheme;
+  /** Read the line point nearest the pointer alone (else every line where it is, as the scene says). */
+  nearest?: boolean;
+  /** Called with the line point nearest where the reader clicks (none near: not called). */
+  onPoint?: (part: string, index: number) => void;
 }) {
   const element = useRef<HTMLDivElement>(null);
   const drawing = useRef<Drawing<V, Shown> | null>(null);
@@ -196,6 +201,10 @@ function Drawn<V extends View, Shown>({ renderer, label, scene, height, view, on
   shown.current = scene;
   const told = useRef(onView);
   told.current = onView;
+  const alone = useRef(nearest);
+  alone.current = nearest;
+  /** Where the pointer last was, on the axes: a click is there. */
+  const last = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     if (!element.current) return;
@@ -205,7 +214,10 @@ function Drawn<V extends View, Shown>({ renderer, label, scene, height, view, on
     const left = [
       drawn.onViewChange((_, byReader) => told.current?.(drawn.shown(), byReader)),
       drawn.onPointer((at) => {
+        last.current = at?.x !== undefined && at.y !== undefined ? { x: at.x, y: at.y } : null;
+        const near = alone.current && last.current ? pointNear(shown.current, last.current.x, last.current.y) : null;
         const readOut = !at ? null : at.part !== undefined && at.index !== undefined ? readOutOfPart(shown.current, at.part, at.index)
+          : alone.current ? near && linePointReadOut(shown.current, near.part, near.index)
           : at.x !== undefined && at.y !== undefined ? readOutAt(shown.current, at.x, at.y) : null;
         setPointer(at && readOut ? { left: at.left, top: at.top, readOut } : null);
       }),
@@ -225,7 +237,11 @@ function Drawn<V extends View, Shown>({ renderer, label, scene, height, view, on
   useEffect(() => { drawing.current?.draw(scene); }, [scene]);
 
   return (
-    <div style={{ position: "relative" }} onPointerLeave={() => setPointer(null)}>
+    <div style={{ position: "relative" }} onPointerLeave={() => setPointer(null)}
+      onClick={() => {
+        const near = onPoint && last.current ? pointNear(shown.current, last.current.x, last.current.y) : null;
+        if (near) onPoint!(near.part, near.index);
+      }}>
       <div ref={element} style={{ width: "100%", height }} />
       {pointer && <ReadOutBox label={label} readOut={pointer.readOut} left={pointer.left} top={pointer.top} theme={theme} />}
     </div>
@@ -243,6 +259,8 @@ interface FlatProps {
   ranged?: Ranged;
   /** Called with what is shown along x (null: everything) whenever it changes. */
   onShown?: (shown: ShownRange | null) => void;
+  /** Called with a line point the reader clicks: its line (the part's id) and its index. */
+  onPoint?: (part: string, index: number) => void;
 }
 
 /** What a figure is made of besides its frame: the controls it adds to the toolbar, and what is drawn. */
@@ -252,39 +270,50 @@ interface FigureParts {
 }
 
 /** A scene drawn flat by the 2-D renderer, with its legend, range row and colour scale. */
-function useFlat({ label, scene, height, logScale = false, ranged, onShown }: FlatProps): FigureParts {
+function useFlat({ label, scene, height: own, logScale = false, ranged, onShown, onPoint }: FlatProps): FigureParts {
+  const height = useDrawnHeight(own);
   const theme = useFigureTheme();
   const renderer = useRenderer2D();
   const drawable = renderer !== null && renderer.available();
   const view = useRef<View2D>(null);
   const [logY, setLogY] = useState(false);
+  const [nearest, setNearest] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const whole = useMemo(() => scene(logY), [scene, logY]);
   const drawn = useMemo(() => withoutHidden(whole, hidden), [whole, hidden]);
   const extent = useMemo(() => xExtent(whole), [whole]);
-  const range = useRange(view, drawable, extent, ranged, onShown);
+  // A grid's x is a list of names, not a range: it does not follow a `SharedRange`.
+  const range = useRange(view, drawable, extent, ranged, onShown, whole.axes.x.scale !== "category");
   const toggle = (key: string) => setHidden((now) => {
     const next = new Set(now);
     if (!next.delete(key)) next.add(key);
     return next;
   });
+  const marked = (body: ReactNode) => <div {...{ [DRAWING]: height }}>{body}</div>;
   return {
     controls: drawable && (
       <>
         {logScale && <Control label="Logarithmic y axis" pressed={logY} onClick={() => setLogY(!logY)}><IconMathFunction size={15} /></Control>}
+        {whole.readOut === "along x" && whole.parts.some((part) => part.kind === "line" && part.readOut) && (
+          <Control label="Read the nearest point alone (else every line where the pointer is)" pressed={nearest} onClick={() => setNearest(!nearest)}>
+            <IconPointer size={15} />
+          </Control>
+        )}
         <Zooming view={view} select={{ active: selecting, set: setSelecting }} onMoved={range.moved} />
       </>
     ),
-    body: renderer === null ? <div style={{ height }} /> : !drawable ? <Text size="sm" c="dimmed">this browser cannot draw figures</Text> : (
+    body: marked(renderer === null ? <div style={{ height }} /> : !drawable ? <Text size="sm" c="dimmed">this browser cannot draw figures</Text>
+      : !hasValues(whole) ? <Text size="sm" c="dimmed" role="status">no value to draw: none of what is shown has one</Text> : (
       <>
         <Legend label={label} entries={whole.legend} hidden={hidden} onToggle={toggle} />
-        <Drawn renderer={renderer} label={label} scene={drawn} height={height} view={view} onView={range.viewed} theme={theme} />
+        <Drawn renderer={renderer} label={label} scene={drawn} height={height} view={view} onView={range.viewed} theme={theme}
+          nearest={nearest} onPoint={onPoint} />
         {ranged && extent && <RangeRow label={label} ranged={ranged} extent={extent} shown={range.shown} following={range.following}
           newer={range.newer} onCommand={(command) => range.command(command, true)} />}
         {whole.colourScale && <ColourScale label={label} scale={whole.colourScale} />}
       </>
-    ),
+    )),
   };
 }
 
@@ -302,7 +331,8 @@ export function SceneFigure({ notes = [], height = 300, firstControls, ...props 
 /** A scene drawn by the 3-D renderer (loaded once `scene` is given): a grid as a surface, its height and
  * colour the value, or points in a box. Dragging turns it, the wheel goes nearer or further; focused, the
  * arrow keys turn it. `what` it is, as the reader is told ("surface", "points"). */
-function use3D(label: string, scene: Scene | null, height: number, what: string): FigureParts {
+function use3D(label: string, scene: Scene | null, own: number, what: string): FigureParts {
+  const height = useDrawnHeight(own);
   const theme = useFigureTheme();
   const renderer = useRenderer3D(scene !== null);
   const drawable = renderer !== null && renderer.available();
@@ -323,6 +353,7 @@ function use3D(label: string, scene: Scene | null, height: number, what: string)
   const side = (name: "above" | "front" | "side") => (
     <Button size="compact-xs" variant="subtle" color="gray" onClick={() => view.current?.viewFrom(name)}>{name}</Button>
   );
+  const marked = (body: ReactNode) => <div {...{ [DRAWING]: height }}>{body}</div>;
   return {
     controls: drawable && (
       <>
@@ -334,7 +365,7 @@ function use3D(label: string, scene: Scene | null, height: number, what: string)
         <Control label="Show everything" onClick={() => view.current?.reset()}><IconFocusCentered size={15} /></Control>
       </>
     ),
-    body: scene === null || drawn === null || renderer === null ? <div style={{ height }} />
+    body: marked(scene === null || drawn === null || renderer === null ? <div style={{ height }} />
       : !drawable ? <Text size="sm" c="dimmed">this browser cannot draw 3-D figures</Text> : (
       <>
         <Legend label={label} entries={scene.legend} hidden={hidden} onToggle={toggle} />
@@ -343,7 +374,7 @@ function use3D(label: string, scene: Scene | null, height: number, what: string)
         </div>
         {scene.colourScale && <ColourScale label={label} scale={scene.colourScale} />}
       </>
-    ),
+    )),
   };
 }
 
@@ -357,10 +388,14 @@ export function Figure3D({ label, scene, notes = [], height = 420, firstControls
 
 /** A grid: drawn flat, as cells coloured by value, or as a surface whose height is the value. Switching
  * keeps the figure and its toolbar; only what is drawn and its own controls change. */
-export function GridFigure({ label, scene, notes = [], height = 420 }: {
+export function GridFigure({ label, scene, notes = [], height = 420, firstControls, opensAs = "flat" }: {
   label: string; scene: (logY: boolean) => Scene; notes?: string[]; height?: number;
+  /** Controls first in its toolbar (its owner's switches). */
+  firstControls?: ReactNode;
+  /** How it is drawn at first. */
+  opensAs?: "flat" | "surface";
 }) {
-  const [drawnAs, setDrawnAs] = useState<"flat" | "surface">("flat");
+  const [drawnAs, setDrawnAs] = useState<"flat" | "surface">(opensAs);
   const flat = useFlat({ label, scene, height });
   const surfaceScene = useMemo(() => drawnAs === "surface" ? scene(false) : null, [drawnAs, scene]);
   const surface = use3D(label, surfaceScene, height, "surface");
@@ -368,6 +403,7 @@ export function GridFigure({ label, scene, notes = [], height = 420 }: {
   return (
     <Frame label={label} notes={notes} controls={(
       <>
+        {firstControls}
         <SegmentedControl size="xs" aria-label={`${label}: drawn as`} value={drawnAs} onChange={(value) => setDrawnAs(value as "flat" | "surface")}
           data={[{ value: "flat", label: "Flat" }, { value: "surface", label: "Surface" }]} />
         {shown.controls}
@@ -382,8 +418,9 @@ export function GridFigure({ label, scene, notes = [], height = 420 }: {
 /** What a figure shows along x, kept as the view reports it, moved by commands (its own and its
  * `SharedRange`'s), opened on the latest when `ranged` says so, and told to `onShown`. */
 function useRange(view: RefObject<View2D | null>, drawable: boolean, extent: [number, number] | null, ranged: Ranged | undefined,
-  onShown: ((shown: ShownRange | null) => void) | undefined) {
-  const channel = useSharedRange();
+  onShown: ((shown: ShownRange | null) => void) | undefined, shares: boolean) {
+  const sharedRange = useSharedRange();
+  const channel = shares ? sharedRange : null;
   const [me] = useState(() => Symbol("figure"));
   const [shown, setShown] = useState<Shown2D | null>(null);
   const [following, setFollowing] = useState(false);

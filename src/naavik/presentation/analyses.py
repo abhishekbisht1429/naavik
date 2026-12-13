@@ -10,13 +10,14 @@ summaries, composed with the link (`linking`: which session stands for
 which analysis of which checkpoint) and the field operators:
 
 - `analysis_values`: a cell per analysis, checkpoint and entry;
-- `across_checkpoints`: each analysis's value as one value of its line at
-  its checkpoint, the analyses that differ only in a seed (the analysis's
-  own, the training's) on one line, each counting once;
-- `value_over_training`: a quantity with an axis, as a grid of its entries
-  against the checkpoints;
-- `change_between_checkpoints`: how far an analysis of one training session
-  moved from the checkpoint before, or stands from the last.
+- `analysis_quantities`: what the analyses measured, the runs they analysed
+  and the settings they differ in.
+
+Every chart of these values is one expression over the same summaries
+(`charts.analysis_chart`, spec §12). Each places an analysis *along training* (`along`): at its checkpoint's
+training iteration, or at that iteration's share of its run's training (0
+to 1; the run's length as its checkpoints' manifests said when the analysis
+was planned), so runs of different lengths line up.
 
 What an analysis's iterations are to a quantity is its *role*
 (`naavik.quantities`): `sample` unless the quantity declares `progress`.
@@ -30,7 +31,9 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from contextlib import ExitStack
+import dataclasses
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Any
 
 import numpy as np
@@ -39,244 +42,443 @@ from naavik.presentation import decoding, linking, selecting
 from naavik.presentation import field as fields
 from naavik.presentation.computing import operators
 from naavik.presentation.expressions import SOURCE_ITERATION
-from naavik.presentation.presentations import (Across, AcrossLine, AnalysisCell, AnalysisValues, OverTrainingLine,
-                                               PresentationError, RecordedSession, Selection, ValueOverTraining)
+from naavik.presentation.presentations import (AnalysedCheckpoint, AnalysedRun, AnalysedWith, AnalysisCell, AnalysisQuantities,
+                                               AnalysisQuantity, AnalysisSetting, AnalysisValues, EntryAxis, PresentationError,
+                                               RecordedSession, Selection)
 from naavik.presentation.reading import RecordedScalars, SavedData, read_data_file, recorded_scalars
-from naavik.presentation.series import Series
+from naavik.presentation.series import Series, gathered
 from naavik.quantities import QuantityDeclaration
 
 #: The values an analysis has of a quantity, by the quantity's role; the first is the one given unasked.
 ANALYSIS_FIELDS = {"sample": ("mean", "min", "max"), "progress": ("last", "mean", "min", "max")}
-#: What a change between checkpoints is measured against.
-AGAINST = ("previous", "final")
+#: What a place along training is: a checkpoint's training iteration, or its share of its run's training.
+ALONG = ("iteration", "share")
+#: Past so many distinct shares of training, analyses are placed in this many equal parts of it.
+MOST_SHARES, SHARE_PARTS = 40, 20
+#: The coordinate of a chart that is where an analysis is along training (`charts`, `chart_rules`).
+PLACE_ALONG_TRAINING = "place along training"
+#: The most bins a histogram of analyses' values has.
+MOST_BINS = 200
 #: The most values of one file reduced here; a larger tensor is summarised where it is recorded.
 MOST_VALUES_OF_A_FILE = 2_000_000
 
 
 @dataclass(frozen=True)
-class _Reduced:
-    """One placement's quantity, reduced over its samples: a summary per entry."""
+class _Analysed:
+    """Every placement's quantity reduced over its samples, as one field: an
+    entry per placement and entry of the quantity (its coordinates:
+    `placement`, an index of `found`; `entry`, an index of `labels`)."""
 
-    placed: linking.Placed
+    found: tuple[linking.Placed, ...]
     #: Each entry's label: a family's key, a tensor's label; None for a scalar's one entry.
-    entries: tuple
-    #: One summary per entry (the summary operators' own).
-    summaries: Any
+    labels: tuple
+    reduced: fields.Field
+    axis: str | None
+    role: str
+    #: Each placement's place along training (as asked: its iteration, or its share of training).
+    at: tuple[float, ...]
+    #: The entries' axes each apart, and each entry's label along each of them (in `labels`' order).
+    entry_axes: tuple[EntryAxis, ...] = ()
+    parts: tuple[tuple[str, ...], ...] = ()
+
+    @cached_property
+    def groups(self) -> tuple[tuple, ...]:
+        """Each placement's seed group (of the session shown for it)."""
+        return tuple(each.shown.group for each in self.found)
+
+    def only(self, label: str, quantity: str) -> _Analysed:
+        """The same, with only the entry `label`."""
+        if self.axis is None:
+            raise PresentationError(f"{quantity} is one value per analysis: it has no entries to choose from")
+        if label not in self.labels:
+            raise PresentationError(f"{quantity} has no entry {label!r} along {self.axis}; it has: "
+                                    + ", ".join(map(str, self.labels)))
+        keep = self.reduced.coordinates["entry"] == self.labels.index(label)
+        return dataclasses.replace(self, reduced=fields.restrict(self.reduced, keep))
+
+    def entries(self) -> list[tuple[linking.Placed, Any]]:
+        """(the placement, the entry's label) of each entry of `reduced`, in its order."""
+        return [(self.found[int(placement)], self.labels[int(entry)])
+                for placement, entry in zip(self.reduced.coordinates["placement"], self.reduced.coordinates["entry"])]
+
+    def values(self, field: str) -> list[float | None]:
+        """The `field` of each entry of `reduced`; None where it is not defined."""
+        summaries = self.reduced.summaries
+        read = {"mean": lambda: fields.mean(summaries), "min": lambda: fields.parts(summaries)["low"],
+                "max": lambda: fields.parts(summaries)["high"],
+                "last": lambda: fields.parts(summaries)["last_value"]}[field]()
+        return list(decoding.numbers(read))
 
 
 # -- the presentations ---------------------------------------------------------------------------
 
 
 def analysis_values(selection: Selection, quantity: str, *, field: str | None = None,
-                    repeats: str = "newest") -> AnalysisValues:
+                    repeats: str = "newest", analysis: str | None = None, entry: str | None = None,
+                    along: str = "iteration", checkpoints: Sequence[AnalysedCheckpoint] | None = None) -> AnalysisValues:
     """`quantity` of the selected analyses: a cell per analysis, checkpoint
     and entry, each with the value asked for (`field`: `mean`, `min` or
     `max`, and `last` for a quantity whose iterations are progress; None:
     the first its role has) and what it says over its samples: how many it
     counts and left out, their mean, spread and extremes. An analysis run
     again on a checkpoint is shown by its newest repeat (`repeats="pooled"`:
-    every repeat's samples as one analysis's)."""
-    reduced, axis, role, field, notes = _analysed(selection, quantity, field, repeats)
-    cells, unweighed = [], 0
-    for each in reduced:
-        shown = each.placed.shown
-        settings = dict(shown.analysis[1])
-        name = ", ".join(f"{key}={value}" for key, value in settings.items()) or shown.analysis[0] or quantity
-        said, values = fields.parts(each.summaries), _values(each, field)
-        mean, deviation = fields.mean(each.summaries), fields.sample_deviation(each.summaries)
-        for index, entry in enumerate(each.entries):
-            count = int(said["count"][index])
-            unweighed += int(said["missing_weight"][index])
-            cells.append(AnalysisCell(
-                analysis=name, settings=settings, launch=shown.trained[0], experiment=shown.trained[1],
-                checkpoint=shown.checkpoint, entry=entry, session_id=shown.session.session_id,
-                repeats=each.placed.repeats, value=values[index], samples=count,
-                nonfinite=int(said["nonfinite"][index]), missing_weight=int(said["missing_weight"][index]),
-                mean=decoding.finite(mean[index]), deviation=decoding.finite(deviation[index]) if count > 1 else None,
-                low=decoding.finite(said["low"][index]), high=decoding.finite(said["high"][index])))
+    every repeat's samples as one analysis's). `analysis`: only the analyses
+    that ran that analysis session file; `entry`: only that entry of a
+    quantity with an axis (a family's key, a tensor's label); `along`: each
+    cell's place along training (`at`), its iteration or its share of
+    training (see `ALONG`); `checkpoints`: only the analyses they name (see
+    `AnalysedCheckpoint`; None: every one)."""
+    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along, checkpoints)
+    if entry is not None:
+        analysed = analysed.only(entry, quantity)
+    summaries = analysed.reduced.summaries
+    said, values = fields.parts(summaries), analysed.values(field)
+    mean, deviation = fields.mean(summaries), fields.sample_deviation(summaries)
+    cells, named = [], {}
+    for index, ((each, label), placement) in enumerate(zip(analysed.entries(), analysed.reduced.coordinates["placement"])):
+        shown = each.shown
+        if shown.analysis not in named:
+            settings = dict(shown.analysis[1])
+            named[shown.analysis] = (", ".join(f"{key}={value}" for key, value in settings.items())
+                                     or shown.analysis[0] or quantity, settings)
+        name, settings = named[shown.analysis]
+        count = int(said["count"][index])
+        cells.append(AnalysisCell(
+            analysis=name, settings=settings, launch=shown.trained[0], experiment=shown.trained[1],
+            checkpoint=shown.checkpoint, entry=label, session_id=shown.session.session_id,
+            repeats=each.repeats, value=values[index], samples=count,
+            nonfinite=int(said["nonfinite"][index]), missing_weight=int(said["missing_weight"][index]),
+            mean=decoding.finite(mean[index]), deviation=decoding.finite(deviation[index]) if count > 1 else None,
+            low=decoding.finite(said["low"][index]), high=decoding.finite(said["high"][index]),
+            file=shown.analysis[0], analysis_launch=shown.launch, analysis_experiment=shown.experiment,
+            others=tuple(older.session.session_id for older in each.older), at=analysed.at[int(placement)]))
+    unweighed = sum(cell.missing_weight for cell in cells)
     if unweighed:
         notes.append(f"{unweighed} values of {quantity} have no weight where one is declared: left out of the means")
-    return AnalysisValues(quantity=quantity, field=field, role=role, repeats=repeats, axis=axis, cells=tuple(cells),
-                          notes=tuple(notes))
+    return AnalysisValues(quantity=quantity, field=field, role=analysed.role, repeats=repeats, axis=analysed.axis,
+                          cells=tuple(cells), notes=tuple(notes), along=along)
 
 
-def across_checkpoints(selection: Selection, quantity: str, *, field: str | None = None,
-                       repeats: str = "newest") -> Across:
-    """`quantity` of the selected analyses against the training iteration of
-    the checkpoint each analysed: an analysis's value (`field`, as
-    `analysis_values`) is one value of its line at its checkpoint. A line is
-    the analyses that differ only in a seed -- the analysis's own, or the
-    training's -- each counting once: its spread is across those analyses,
-    not over any one's samples. A quantity with an axis has a line per entry."""
-    reduced, axis, _, field, notes = _analysed(selection, quantity, field, repeats)
-    lines: dict[tuple, tuple[str, dict]] = {}
-    line, at, values, undefined = [], [], [], []
-    for each in reduced:
-        shown = each.placed.shown
-        for entry, value in zip(each.entries, _values(each, field)):
-            if value is None:
-                undefined.append(shown.session.session_id)
-                continue
-            key = (shown.group, entry)
-            if key not in lines:
-                settings = {**shown.group_settings, **({} if entry is None else {axis: entry})}
-                lines[key] = (", ".join(f"{name}={setting}" for name, setting in settings.items()) or quantity, settings)
-            line.append(list(lines).index(key)); at.append(float(shown.checkpoint)); values.append(value)
-    if undefined:
-        notes.append(f"no {field} of {quantity}, left out: {', '.join(dict.fromkeys(undefined))}")
-    return Across(quantity=quantity, field=field, x=SOURCE_ITERATION, lines=_lines(list(lines.values()), line, at, values),
-                  notes=tuple(notes))
+def _same(value: Any) -> Any:
+    """A setting's value as something two equal ones share: a number as a float (1 and 1.0 are one value,
+    however a client wrote it), anything else as it is written."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    return repr(value)
 
 
-def value_over_training(selection: Selection, quantity: str, *, field: str | None = None,
-                        repeats: str = "newest") -> ValueOverTraining:
-    """A quantity with an axis (a family, a tensor with an axis beside its
-    samples) of the selected analyses, as a grid per line: its entries down,
-    the checkpoints across, each cell the mean over the line's analyses
-    (those that differ only in a seed, each counting once) of each one's
-    value of that entry (`field`, as `analysis_values`)."""
-    reduced, axis, role, field, notes = _analysed(selection, quantity, field, repeats)
-    if axis is None:
-        raise PresentationError(f"{quantity} is one value per analysis: it has no axis to lay against the checkpoints "
-                                "(it is drawn across checkpoints)")
-    entries = list(dict.fromkeys(entry for each in reduced for entry in each.entries))
-    groups: dict[tuple, list[_Reduced]] = {}
-    for each in reduced:
-        groups.setdefault(each.placed.shown.group, []).append(each)
-    made, shown_values = [], []
-    for members in groups.values():
-        settings = members[0].placed.shown.group_settings
-        checkpoints = sorted({each.placed.shown.checkpoint for each in members})
-        row, column, values = [], [], []
-        for each in members:
-            for entry, value in zip(each.entries, _values(each, field)):
-                if value is not None:
-                    row.append(entries.index(entry)); column.append(checkpoints.index(each.placed.shown.checkpoint))
-                    values.append(value)
-        # Each analysis's value is one value of its line's cell: lifted already, pushed forward onto the cell.
-        cell = fields.field_of_values({"entry": np.array(row, np.int64), "checkpoint": np.array(column, np.int64)},
-                                      np.ones(len(values), np.int64), values)
-        mean = decoding.numbers(fields.mean(cell.summaries))
-        at = {(int(entry), int(checkpoint)): mean[index]
-              for index, (entry, checkpoint) in enumerate(zip(cell.coordinates["entry"], cell.coordinates["checkpoint"]))}
-        grid = tuple(tuple(at.get((entry, checkpoint)) for checkpoint in range(len(checkpoints)))
-                     for entry in range(len(entries)))
-        shown_values.extend(value for value in mean if value is not None)
-        made.append(OverTrainingLine(
-            name=", ".join(f"{name}={setting}" for name, setting in settings.items()) or quantity, settings=settings,
-            checkpoints=tuple(checkpoints), values=grid,
-            analyses=tuple(sum(each.placed.shown.checkpoint == checkpoint for each in members) for checkpoint in checkpoints)))
-    span = operators().finite_range(shown_values) if shown_values else None
-    return ValueOverTraining(quantity=quantity, field=field, role=role, repeats=repeats, axis=axis,
-                             entries=tuple(str(entry) for entry in entries), lines=tuple(made),
-                             low=None if span is None else span[0], high=None if span is None else span[1],
-                             notes=tuple(notes))
+def analysis_quantities(selection: Selection, *, analysis: str | None = None) -> AnalysisQuantities:
+    """What the selected analyses (`analysis`: only those that ran that
+    analysis session file) measured, each quantity once: a family as one
+    quantity with its keys, a tensor with the labels of its entries, a
+    weight marked as the weight it is; the training runs they analysed with
+    their settings; the settings the analyses differ in, with their values."""
+    from naavik.reporting.summary import SOURCE_PREFIX
+
+    analysed = _of_analysis(selecting.settings_of(selection)[2], analysis)
+    found: dict[str, dict] = {}
+    unread: list[str] = []
+
+    def add(name: str, kind: str, declared: QuantityDeclaration, axis, labels: tuple, axes: tuple = ()) -> None:
+        role = declared.role or "sample"
+        made = found.setdefault(name, {"kind": kind, "axis": axis, "labels": {}, "role": role,
+                                       "weight": declared.weight, "analyses": 0, "axes": {}})
+        made["analyses"] += 1
+        made["labels"].update(dict.fromkeys(labels))
+        for named in axes:
+            made["axes"].setdefault(named.name, {}).update(dict.fromkeys(named.labels))
+
+    with ExitStack() as held:
+        for session in {each.session.session_id: each.session for each in analysed}.values():
+            scalars = held.enter_context(recorded_scalars(session.session_dir, store=session.store, host=session.host))
+            unread.extend(f"{session.session_id}: {problem}" for problem in scalars.problems)
+            families = {name: declared for name, declared in scalars.declared.items() if declared.family is not None}
+            members: dict[str, list[str]] = {}
+            for tag in scalars.series:
+                family, _, key = tag.rpartition("/")
+                if family in families and "/" not in key:
+                    members.setdefault(family, []).append(key)
+                else:
+                    add(tag, "scalar", scalars.declared.get(tag, QuantityDeclaration()), None, ())
+            for family, keys in members.items():
+                keys = tuple(sorted(keys))
+                add(family, "family", families[family], families[family].family, keys,
+                    (EntryAxis(families[family].family, keys),))
+            for name, saved in scalars.saved.items():
+                if saved.kind not in ("tensor", "summary"):
+                    continue                         # a table: not reduced over samples
+                declared = scalars.declared.get(name, QuantityDeclaration())
+                shape = tuple(saved.shape)
+                if saved.kind == "tensor" and declared.axes is not None and declared.sample_axis is not None \
+                        and len(declared.axes) == len(shape):
+                    shape = tuple(size for axis, size in zip(declared.axes, shape) if axis != declared.sample_axis)
+                axis, labels, axes, _ = _labelled(declared, shape)
+                add(name, saved.kind, declared, axis, () if axis is None else labels, axes)
+    weighs: dict[str, list[str]] = {}
+    for name, made in found.items():
+        if made["weight"] is not None:
+            weighs.setdefault(made["weight"], []).append(name)
+    quantities = tuple(AnalysisQuantity(
+        name=name, kind=made["kind"], axis=made["axis"], entries=tuple(str(label) for label in made["labels"]),
+        role=made["role"], fields=ANALYSIS_FIELDS[made["role"]], weight=made["weight"],
+        weighs=tuple(sorted(weighs.get(name, ()))), analyses=made["analyses"],
+        axes=tuple(EntryAxis(axis, tuple(str(label) for label in labels)) for axis, labels in made["axes"].items()))
+        for name, made in sorted(found.items()))
+
+    runs: dict[tuple, dict] = {}
+    settings: dict[tuple[str, str], dict] = {}
+
+    def setting(name: str, of: str, value, seed: bool) -> None:
+        made = settings.setdefault((of, name), {"values": {}, "seed": seed})
+        made["values"].setdefault(repr(value), value)
+
+    for each in analysed:
+        seeds = {name[len(SOURCE_PREFIX):] if name.startswith(SOURCE_PREFIX) else name: value
+                 for name, value in each.training_seed}
+        run = runs.setdefault(each.trained, {"settings": {**each.training, **seeds}, "checkpoints": set(), "with": {}})
+        if each.total_iterations is not None:
+            run["length"] = max(run.get("length", 0), each.total_iterations)
+        run["checkpoints"].add(each.checkpoint)
+        made = run["with"].setdefault(repr(each.analysis[1]), {"settings": dict(each.analysis[1]), "checkpoints": set()})
+        made["checkpoints"].add(each.checkpoint)
+        for name, value in each.training.items():
+            setting(name, "training", value, False)
+        for name, value in seeds.items():
+            setting(name, "training", value, True)
+        own = dict(each.analysis_group[1])
+        for name, value in each.analysis[1]:
+            setting(name, "analysis", value, name not in own)
+    return AnalysisQuantities(
+        analysis=analysis, quantities=quantities,
+        runs=tuple(AnalysedRun(launch, experiment, run["settings"], tuple(sorted(run["checkpoints"])),
+                               tuple(AnalysedWith(made["settings"], tuple(sorted(made["checkpoints"])))
+                                     for made in run["with"].values()), run.get("length"))
+                   for (launch, experiment), run in runs.items()),
+        settings=tuple(AnalysisSetting(name, of, tuple(_ordered(made["values"].values())), made["seed"])
+                       for (of, name), made in settings.items()),
+        notes=tuple(dict.fromkeys(unread)),
+        launches=tuple(dict.fromkeys(each.launch for each in analysed if each.launch is not None)))
 
 
-def change_between_checkpoints(selection: Selection, quantity: str, *, against: str = "previous",
-                               field: str | None = None, repeats: str = "newest") -> Across:
-    """How far `quantity` moved as the model trained: for each analysis of
-    one training session, the distance between its values (`field`, every
-    entry of the quantity together) at a checkpoint and at the checkpoint
-    before it (`against="previous"`), or at its last one (`"final"`). Those
-    distances are placed as `across_checkpoints` places values: a line per
-    seed group, each analysed training session counting once."""
-    if against not in AGAINST:
-        raise PresentationError(f"a change is measured against one of {', '.join(AGAINST)}; got {against!r}")
-    reduced, _, _, field, notes = _analysed(selection, quantity, field, repeats)
-    entries = list(dict.fromkeys(entry for each in reduced for entry in each.entries))
-    runs: dict[tuple, list[tuple[int, _Reduced, list[float]]]] = {}
-    for each in reduced:
-        held = dict(zip(each.entries, _values(each, field)))
-        vector = [math.nan if held.get(entry) is None else held[entry] for entry in entries]   # nothing there: not compared
-        runs.setdefault(each.placed.shown.run, []).append((each.placed.shown.checkpoint, each, vector))
-    lines: dict[tuple, tuple[str, dict]] = {}
-    line, at, values, apart = [], [], [], []
-    for of_run in runs.values():
-        of_run.sort(key=lambda item: item[0])
-        for index, (checkpoint, each, vector) in enumerate(of_run):
-            if against == "previous" and index == 0:
-                continue                                   # nothing before the first
-            other = of_run[index - 1][2] if against == "previous" else of_run[-1][2]
-            distance = operators().distance(vector, other)
-            shown = each.placed.shown
-            if not math.isfinite(distance):
-                apart.append(f"{shown.trained[1]} at {checkpoint}")
-                continue
-            if shown.group not in lines:
-                settings = shown.group_settings
-                lines[shown.group] = (", ".join(f"{name}={setting}" for name, setting in settings.items()) or quantity, settings)
-            line.append(list(lines).index(shown.group)); at.append(float(checkpoint)); values.append(distance)
-    if apart:
-        notes.append(f"no value of {quantity} in common to compare, left out: {', '.join(apart)}")
-    said = "change since the checkpoint before" if against == "previous" else "change from the last checkpoint"
-    return Across(quantity=quantity, field=f"{said} ({field})", x=SOURCE_ITERATION,
-                  lines=_lines(list(lines.values()), line, at, values), notes=tuple(notes))
+def _ordered(values) -> list:
+    """Values in their order when they are all numbers or all texts; else as met."""
+    values = list(values)
+    for kind in ((int, float), str):
+        if all(isinstance(value, kind) and not isinstance(value, bool) for value in values):
+            return sorted(values)
+    return values
 
 
-# -- from the selection to each placement's quantity, reduced over its samples -----------------------
+# -- from the selection to every placement's quantity, reduced over its samples, as one field --------
 
 
-def _analysed(selection: Selection, quantity: str, field: str | None, repeats: str):
-    """(each placement's `quantity` reduced, the quantity's axis, its role,
-    the field given, the notes so far)."""
+def _analysed(selection: Selection, quantity: str, field: str | None, repeats: str, analysis: str | None, along: str,
+              checkpoints: Sequence[AnalysedCheckpoint] | None) -> tuple[_Analysed, str, list[str]]:
+    """(every placement's `quantity` reduced, at its place `along` training, the field given, the notes so far)."""
     if not isinstance(quantity, str) or not quantity:
         raise PresentationError("name the quantity of the analyses to give")
-    _, _, analysed = selecting.settings_of(selection)
-    if not analysed:
-        raise PresentationError("no selected session analysed a checkpoint: there is nothing to place at one")
+    if along not in ALONG:
+        raise PresentationError(f"analyses are placed along training by one of {', '.join(ALONG)}; got {along!r}")
+    analysed = _of_checkpoints(_of_analysis(selecting.settings_of(selection)[2], analysis), checkpoints)
     found = linking.placed(analysed, repeats)
-    reduced, axis, role, notes = _reduced(found, quantity)
-    allowed = ANALYSIS_FIELDS[role]
+    found, at, placing = _placed_along(found, along, _lengths(analysed))
+    reduced, notes = _reduced(found, quantity, at)
+    notes = placing + notes
+    allowed = ANALYSIS_FIELDS[reduced.role]
     field = allowed[0] if field is None else field
     if field not in allowed:
         raise PresentationError(
             f"{quantity} of an analysis is one of {', '.join(allowed)}; got {field!r}"
             + (" (its iterations are samples in no order; a quantity whose iterations are the steps of one process "
-               "declares role: progress where it is recorded)" if role == "sample" and field in ANALYSIS_FIELDS["progress"] else ""))
-    return reduced, axis, role, field, linking.repeat_notes(found, repeats) + notes
+               "declares role: progress where it is recorded)" if reduced.role == "sample" and field in ANALYSIS_FIELDS["progress"] else ""))
+    return reduced, field, linking.repeat_notes(found, repeats) + notes
 
 
-def _reduced(found: Sequence[linking.Placed], quantity: str) -> tuple[list[_Reduced], str | None, str, list[str]]:
-    reduced, without, written, unread = [], [], set(), []
+def _of_analysis(analysed: list[linking.Analysed], analysis: str | None) -> list[linking.Analysed]:
+    """The analyses that ran the analysis session file `analysis` (None: every
+    one). A task's record names its file when its launch ran more than one;
+    one naming none is of a launch that ran one, chosen by the selection."""
+    if not analysed:
+        raise PresentationError("no selected session analysed a checkpoint: there is nothing to place at one")
+    if analysis is None:
+        return analysed
+    kept = [each for each in analysed if each.analysis[0] in (None, analysis)]
+    if not kept:
+        ran = sorted({each.analysis[0] for each in analysed})
+        raise PresentationError(f"no selected analysis ran {analysis!r}; they ran: {', '.join(ran)}")
+    return kept
+
+
+def _of_checkpoints(analysed: list[linking.Analysed],
+                    checkpoints: Sequence[AnalysedCheckpoint] | None) -> list[linking.Analysed]:
+    """The analyses `checkpoints` name (None: every one)."""
+    if checkpoints is None:
+        return analysed
+    if not checkpoints:
+        raise PresentationError("no analysed checkpoint was named: name at least one, or none at all for every one")
+    kept = linking.of_checkpoints(analysed, checkpoints)
+    if not kept:
+        raise PresentationError(f"none of the {len(checkpoints)} analysed checkpoints named is among the analyses "
+                                "selected (a checkpoint is named by its training run, its iteration and the "
+                                "analysis's own settings)")
+    return kept
+
+
+class _Gathered:
+    """A quantity's values from many sessions, each at its placement and
+    entry, kept as the arrays they were read as; made one field once every
+    session is read, so the operators are asked as often for thousands of
+    sessions as for one."""
+
+    def __init__(self) -> None:
+        #: Many values of one placement and entry (a series): (placement, entry, the series, what weighs it).
+        self._runs: list[tuple[int, int, Series, Series | None]] = []
+        #: Values of one placement at many entries (a tensor's file): (placement, entries, columns).
+        self._values: list[tuple[int, np.ndarray, dict]] = []
+        #: Summaries recorded as such (a summary's file): (placement, entries, their parts).
+        self._summaries: list[tuple[int, np.ndarray, dict]] = []
+
+    def __bool__(self) -> bool:
+        return bool(self._runs or self._values or self._summaries)
+
+    def run(self, placement: int, entry: int, series: Series, weights: Series | None) -> None:
+        self._runs.append((placement, entry, series, weights))
+
+    def values(self, placement: int, entries: np.ndarray, columns: dict) -> None:
+        self._values.append((placement, entries, columns))
+
+    def summaries(self, placement: int, entries: np.ndarray, parts: dict) -> None:
+        self._summaries.append((placement, entries, parts))
+
+    def field(self) -> fields.Field:
+        made = []
+        if self._runs or self._values:
+            lengths, of_runs = gathered([series for _, _, series, _ in self._runs],
+                                        [weights for _, _, _, weights in self._runs])
+            placement = [np.repeat(np.array([placement for placement, _, _, _ in self._runs], np.int64), lengths)]
+            entry = [np.repeat(np.array([entry for _, entry, _, _ in self._runs], np.int64), lengths)]
+            placement += [np.full(len(entries), placement_of, np.int64) for placement_of, entries, _ in self._values]
+            entry += [entries for _, entries, _ in self._values]
+            columns = [of_runs] + [columns for _, _, columns in self._values]
+            made.append(fields.Field(
+                {"placement": np.concatenate(placement), "entry": np.concatenate(entry)},
+                fields.summaries_of_values(**{name: np.concatenate([each[name] for each in columns])
+                                              for name in columns[0]})))
+        if self._summaries:
+            made.append(fields.Field(
+                {"placement": np.concatenate([np.full(len(entries), placement, np.int64)
+                                              for placement, entries, _ in self._summaries]),
+                 "entry": np.concatenate([entries for _, entries, _ in self._summaries])},
+                operators().of_parts({name: np.concatenate([parts[name] for _, _, parts in self._summaries])
+                                      for name in self._summaries[0][2]})))
+        whole = made[0] if len(made) == 1 else fields.Field(
+            {axis: np.concatenate([each.coordinates[axis] for each in made]) for axis in ("placement", "entry")},
+            fields.joined(each.summaries for each in made))
+        return fields.push_forward(whole, whole.coordinates)
+
+
+def _lengths(analysed: Sequence[linking.Analysed]) -> dict[tuple[str, str], int]:
+    """Each training run's length: the largest its analysed checkpoints say (an extended run's earlier
+    checkpoints say the length it had then); a run none says is not there."""
+    lengths: dict[tuple[str, str], int] = {}
+    for each in analysed:
+        if each.total_iterations is not None:
+            lengths[each.trained] = max(lengths.get(each.trained, 0), each.total_iterations)
+    return lengths
+
+
+def _placed_along(found: list[linking.Placed], along: str,
+                  lengths: dict[tuple[str, str], int]) -> tuple[list[linking.Placed], list[float], list[str]]:
+    """(the placements kept, each one's place along training, what is said of them). By iteration: every
+    one, at its checkpoint's. By share: those whose run's length is known, at their share of it; past
+    `MOST_SHARES` distinct shares, each in one of `SHARE_PARTS` equal parts of training (at its end), a
+    run's latest checkpoint in a part standing for it there."""
+    if along == "iteration":
+        return found, [float(each.shown.checkpoint) for each in found], []
+    notes: list[str] = []
+    unknown = list(dict.fromkeys(each.shown.trained[1] for each in found if each.shown.trained not in lengths))
+    if unknown:
+        notes.append(f"how long the training was is not recorded for {_listed(unknown)} (analysed before it "
+                     "was): left out of the share of training")
+    known = [each for each in found if each.shown.trained in lengths]
+    if not known:
+        raise PresentationError("no analysed run says how long its training was, so none can be placed at a share "
+                                "of it; place the analyses by iteration")
+    exact = {(each.shown.checkpoint, lengths[each.shown.trained]) for each in known}
+    if len({checkpoint / length for checkpoint, length in exact}) <= MOST_SHARES:
+        return known, [each.shown.checkpoint / lengths[each.shown.trained] for each in known], notes
+    # The part a checkpoint ends in, counted in whole numbers: 0 (its start), then 1..SHARE_PARTS.
+    part = [-(-each.shown.checkpoint * SHARE_PARTS // lengths[each.shown.trained]) for each in known]
+    latest: dict[tuple, int] = {}
+    crowded: list[str] = []
+    for index, each in enumerate(known):
+        key = (each.shown.run, part[index])
+        if key in latest:
+            crowded.append(each.shown.trained[1])
+            if known[latest[key]].shown.checkpoint >= each.shown.checkpoint:
+                continue
+        latest[key] = index
+    kept = sorted(latest.values())
+    notes.append(f"{len(exact)} places along training, put in {SHARE_PARTS} equal parts of it"
+                 + (f"; where a run has more than one checkpoint in a part, its latest stands for it there: "
+                    f"{_listed(list(dict.fromkeys(crowded)))}" if crowded else ""))
+    return [known[index] for index in kept], [part[index] / SHARE_PARTS for index in kept], notes
+
+
+def _listed(names: list[str], most: int = 5) -> str:
+    """`names` said, the first `most` of them and how many more."""
+    return ", ".join(names[:most]) + (f" and {len(names) - most} more" if len(names) > most else "")
+
+
+def _reduced(found: Sequence[linking.Placed], quantity: str, at: Sequence[float]) -> tuple[_Analysed, list[str]]:
+    gatherer, labels, parts_of = _Gathered(), {}, {}
+    without, written, unread = [], set(), []
     axes: dict[str | None, str] = {}
     roles: dict[str, str] = {}
+    named: dict[str, dict] = {}
+
+    def entry_of(label, parts) -> int:
+        parts_of.setdefault(label, tuple(parts))
+        return labels.setdefault(label, len(labels))
+
     with ExitStack() as held:                # every session read to its end, none changing meanwhile
-        for each in found:
-            parts = []
+        for placement, each in enumerate(found):
+            wrote = False
             for analysed in each.sessions:
                 session = analysed.session
                 scalars = held.enter_context(recorded_scalars(session.session_dir, store=session.store, host=session.host))
                 written.update(scalars.series, scalars.saved)
                 unread.extend(f"{session.session_id}: {problem}" for problem in scalars.problems)
-                got = _entries(session, quantity, scalars)
+                got = _entries(session, quantity, scalars, lambda labels_of, parts: np.array(
+                    [entry_of(label, of) for label, of in zip(labels_of, parts)], np.int64), placement, gatherer)
                 if got is not None:
-                    parts.append(got)
+                    wrote = True
                     axes.setdefault(got[0], session.session_id)
-                    roles.setdefault(got[3], session.session_id)
-            if not parts:
+                    roles.setdefault(got[1], session.session_id)
+                    for axis in got[2]:
+                        named.setdefault(axis.name, {}).update(dict.fromkeys(axis.labels))
+            if not wrote:
                 without.append(each.shown.session.session_id)
-                continue
-            labels = list(dict.fromkeys(label for _, of_part, _, _ in parts for label in of_part))
-            summaries = parts[0][2]
-            if len(parts) > 1:               # pooled: every repeat's samples, entry by entry
-                group = np.array([labels.index(label) for _, of_part, _, _ in parts for label in of_part], np.int64)
-                summaries = operators().merged(operators().joined([part[2] for part in parts]), group, len(labels))
-            reduced.append(_Reduced(each, tuple(labels), summaries))
-    if not reduced:
-        raise PresentationError(f"no analysis writes {quantity!r}; they write: {', '.join(sorted(written)) or '(none)'}")
+        if not gatherer:
+            raise PresentationError(f"no analysis writes {quantity!r}; they write: {', '.join(sorted(written)) or '(none)'}")
+        reduced = gatherer.field()
     for what, seen in (("axis", axes), ("role", roles)):
         if len(seen) > 1:
             said = "; ".join(f"{value!r} in {session_id}" for value, session_id in seen.items())
             raise PresentationError(f"the analyses do not agree on the {what} of {quantity}: {said}")
     notes = [f"{quantity} is not written by: {', '.join(without)}"] if without else []
-    return reduced, next(iter(axes)), next(iter(roles)), notes + list(dict.fromkeys(unread))
+    entry_axes = tuple(EntryAxis(name, tuple(str(label) for label in of)) for name, of in named.items())
+    return (_Analysed(tuple(found), tuple(labels), reduced, next(iter(axes)), next(iter(roles)), tuple(at),
+                      entry_axes, tuple(parts_of[label] for label in labels)),
+            notes + list(dict.fromkeys(unread)))
 
 
-def _entries(session: RecordedSession, quantity: str, scalars: RecordedScalars):
-    """(the axis of the quantity's entries, their labels, a summary per entry
-    over the session's samples, the quantity's role); None when the session
-    did not record it."""
+def _entries(session: RecordedSession, quantity: str, scalars: RecordedScalars, entries_of, placement: int,
+             gatherer: _Gathered):
+    """Gathers what the session recorded of the quantity, at `placement`:
+    (the axis of its entries, its role), or None when it recorded none of it.
+    `entries_of(labels, parts)`: the entry of each label (`parts`: each one's label along each of the
+    entries' axes, `axes`)."""
     declared = scalars.declared.get(quantity, QuantityDeclaration())
     role = declared.role or "sample"
     # A weight declared and not recorded: every value's weight is missing, and said.
@@ -286,31 +488,37 @@ def _entries(session: RecordedSession, quantity: str, scalars: RecordedScalars):
         if any(name.startswith(prefix) for name in scalars.saved):
             raise PresentationError(f"{quantity} is a family of tensors: each is presented by its own name ({prefix}<key>)")
         members = sorted(tag for tag in scalars.series if tag.startswith(prefix) and "/" not in tag[len(prefix):])
-        made = [(tag[len(prefix):], scalars.series[tag].summary(weights=weights)) for tag in members]
-        made = [(label, summary) for label, summary in made if operators().size(summary)]
+        made = [(tag[len(prefix):], scalars.series[tag]) for tag in members if len(scalars.series[tag])]
         if not made:
             return None
-        return declared.family, tuple(label for label, _ in made), operators().joined([summary for _, summary in made]), role
+        keys = [label for label, _ in made]
+        for entry, (_, series) in zip(entries_of(keys, [(key,) for key in keys]), made):
+            gatherer.run(placement, int(entry), series, weights)
+        return declared.family, role, (EntryAxis(declared.family, tuple(keys)),)
     if quantity in scalars.series:
-        summary = scalars.series[quantity].summary(weights=weights)
-        return None if operators().size(summary) == 0 else (None, (None,), summary, role)
+        series = scalars.series[quantity]
+        if not len(series):
+            return None
+        gatherer.run(placement, int(entries_of([None], [()])[0]), series, weights)
+        return None, role, ()
     if quantity in scalars.saved:
-        return _tensor_entries(session, quantity, scalars.saved[quantity], declared, weights, role)
+        return _tensor_entries(session, quantity, scalars.saved[quantity], declared, weights, role, entries_of,
+                               placement, gatherer)
     return None
 
 
 def _tensor_entries(session: RecordedSession, quantity: str, saved: SavedData, declared: QuantityDeclaration,
-                    weights: Series | None, role: str):
+                    weights: Series | None, role: str, entries_of, placement: int, gatherer: _Gathered):
     """A recorded tensor's entries over the session's samples: its declared
     sample axis and its iterations together are the samples, every other
     index an entry."""
     if saved.kind == "summary":
-        return _summary_entries(session, quantity, saved, declared, role)
+        return _summary_entries(session, quantity, saved, declared, role, entries_of, placement, gatherer)
     if saved.kind != "tensor":
         raise PresentationError(f"{quantity} is a {saved.kind}: a scalar, a family of scalars or a tensor is placed at "
                                 "a checkpoint")
     axes, sample = declared.axes, declared.sample_axis
-    shape, entries, made = None, 0, []
+    shape, read = None, []
     for iteration in sorted(saved.files):
         values = np.asarray(read_data_file(session, saved, saved.files[iteration]), np.float64)
         where = f"{session.session_id}: {quantity} at iteration {iteration}"
@@ -324,22 +532,27 @@ def _tensor_entries(session: RecordedSession, quantity: str, saved: SavedData, d
         if values.size > MOST_VALUES_OF_A_FILE:
             raise PresentationError(f"{where} holds {values.size} values, more than are reduced when presenting "
                                     f"({MOST_VALUES_OF_A_FILE}): record its summary where it is computed")
-        samples = values.shape[0]
-        entries = values.reshape(samples, -1).shape[1] if samples else entries     # how many indices beside the samples
-        weight = None if weights is None else np.full(values.size, _weight_at(weights, iteration))
-        single = operators().of_values(np.full(values.size, iteration, np.int64), values.reshape(-1), weight=weight)
-        made.append(operators().merged(single, np.tile(np.arange(entries), samples), entries))
-    if not made:
+        read.append((iteration, values))
+    if shape is None:
         return None
-    summaries = operators().merged(operators().joined(made), np.tile(np.arange(entries), len(made)), entries)
-    return _labelled(declared, shape, summaries, role)
+    axis, labels, axes, parts = _labelled(declared, shape)
+    entries = entries_of(labels, parts)
+    for iteration, values in read:
+        samples, size = values.shape[0], values.size
+        weight = np.ones(size) if weights is None else np.full(size, _weight_at(weights, iteration))
+        gatherer.values(placement, np.tile(entries, samples), {
+            "iteration": np.full(size, iteration, np.int64), "attempt": np.ones(size, np.int64),
+            "position": np.zeros(size, np.int64), "value": values.reshape(-1), "wall_time": np.full(size, math.nan),
+            "weight": weight})
+    return axis, role, axes
 
 
-def _summary_entries(session: RecordedSession, quantity: str, saved: SavedData, declared: QuantityDeclaration, role: str):
+def _summary_entries(session: RecordedSession, quantity: str, saved: SavedData, declared: QuantityDeclaration,
+                     role: str, entries_of, placement: int, gatherer: _Gathered):
     """A quantity recorded as its summary (reduced over its samples where it
     was computed): each iteration's file holds a summary per entry, and the
     session's summary is their merge, entry by entry."""
-    shape, entries, made = None, 0, []
+    shape, read = None, []
     for iteration in sorted(saved.files):
         parts = read_data_file(session, saved, saved.files[iteration])
         of_file = next(iter(parts.values())).shape
@@ -347,28 +560,31 @@ def _summary_entries(session: RecordedSession, quantity: str, saved: SavedData, 
             raise PresentationError(f"{session.session_id}: {quantity} at iteration {iteration} has the shape {of_file} "
                                     f"and {shape} before: its entries are the same at every iteration")
         shape = of_file
-        single = operators().of_parts({name: part.reshape(-1) for name, part in parts.items()})
-        entries = operators().size(single)
-        made.append(single)
-    if not made:
+        read.append({name: np.asarray(part).reshape(-1) for name, part in parts.items()})
+    if shape is None:
         return None
-    summaries = operators().merged(operators().joined(made), np.tile(np.arange(entries), len(made)), entries)
-    return _labelled(declared, shape, summaries, role)
+    axis, labels, axes, of_entries = _labelled(declared, shape)
+    entries = entries_of(labels, of_entries)
+    for parts in read:
+        gatherer.summaries(placement, entries, parts)
+    return axis, role, axes
 
 
-def _labelled(declared: QuantityDeclaration, shape: tuple, summaries: Any, role: str):
-    """(the axis of a value's entries, their labels, the summaries, the role): a
-    value of the shape `shape` beside its samples, its axes named and
-    labelled as declared (`axis 0`, ... and each index's number without)."""
+def _labelled(declared: QuantityDeclaration, shape: tuple) -> tuple[str | None, tuple, tuple[EntryAxis, ...], tuple]:
+    """(the axis of a value's entries, their labels, the entries' axes each apart, each entry's label along each
+    of them): a value of the shape `shape` beside its samples, its axes named and labelled as declared
+    (`axis 0`, ... and each index's number without). Several axes are flattened into one (`head × layer`,
+    `cls, 0`) for `axis` and the labels, and kept apart in the axes."""
     axes, sample = declared.axes, declared.sample_axis
     own = [axis for axis in axes if axis != sample] if axes is not None else [f"axis {number}" for number in range(len(shape))]
     if not shape:
-        return None, (None,), summaries, role
+        return None, (None,), (), ((),)
+    labelled = [tuple(declared.labels.get(axis, tuple(map(str, range(size))))) for axis, size in zip(own, shape)]
+    named = tuple(EntryAxis(axis, labels) for axis, labels in zip(own, labelled))
     if len(shape) == 1:
-        return own[0], tuple(declared.labels.get(own[0], map(str, range(shape[0])))), summaries, role
-    labelled = [declared.labels.get(axis, tuple(map(str, range(size)))) for axis, size in zip(own, shape)]
-    return (" × ".join(own), tuple(", ".join(labelled[axis][index[axis]] for axis in range(len(shape)))
-                                   for index in np.ndindex(*shape)), summaries, role)
+        return own[0], labelled[0], named, tuple((label,) for label in labelled[0])
+    parts = tuple(tuple(labelled[axis][index[axis]] for axis in range(len(shape))) for index in np.ndindex(*shape))
+    return " × ".join(own), tuple(", ".join(each) for each in parts), named, parts
 
 
 def _weight_at(weights: Series, iteration: int) -> float:
@@ -377,21 +593,4 @@ def _weight_at(weights: Series, iteration: int) -> float:
     return float(weights.values[at]) if at < len(weights) and int(weights.iterations[at]) == iteration else math.nan
 
 
-def _values(each: _Reduced, field: str) -> list[float | None]:
-    """The `field` of each entry of a placement's quantity; None where it is not defined."""
-    said = fields.parts(each.summaries)
-    read = {"mean": lambda: fields.mean(each.summaries), "min": lambda: said["low"], "max": lambda: said["high"],
-            "last": lambda: said["last_value"]}[field]()
-    return list(decoding.numbers(read))
-
-
-def _lines(named: list[tuple[str, dict]], line: list[int], at: list[float], values: list[float]) -> tuple[AcrossLine, ...]:
-    """Single values, each of line `line[n]` at x `at[n]`, pushed forward onto (line, x)."""
-    merged = fields.field_of_values({"line": np.array(line, np.int64), "x": np.array(at, np.float64)},
-                                    np.ones(len(values), np.int64), values)
-    return tuple(AcrossLine(name, settings, decoding.across_points(merged, np.flatnonzero(merged.coordinates["line"] == index)))
-                 for index, (name, settings) in enumerate(named))
-
-
-__all__ = ["AGAINST", "ANALYSIS_FIELDS", "SOURCE_ITERATION", "across_checkpoints", "analysis_values",
-           "change_between_checkpoints", "value_over_training"]
+__all__ = ["ALONG", "ANALYSIS_FIELDS", "PLACE_ALONG_TRAINING", "SOURCE_ITERATION", "analysis_quantities", "analysis_values"]

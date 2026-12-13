@@ -48,7 +48,7 @@ test("a session file is edited, checked, launched and its mission followed", asy
   expect(mission, did).toBeTruthy();
 
   await page.goto(new URL(`/launches/${mission}`, address).toString());
-  await expect(page.getByRole("table", { name: "Experiments" })).toContainText("run/base/000");
+  await expect(page.getByRole("link", { name: "Open experiment run/base/000" })).toBeVisible();     // its run, on its tree
 
   // Queued jobs cannot be resumed, so the action is unavailable up front.
   await expect(page.getByRole("button", { name: "Resume", exact: true })).toBeDisabled();

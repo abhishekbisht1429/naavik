@@ -215,6 +215,8 @@ class SourceCheckpoint:
 
     path: str
     iteration: int
+    #: The iterations its run was resolved to (its manifest's); None when the manifest does not say.
+    total_iterations: int | None = None
 
 
 @dataclass(frozen=True)
@@ -1416,10 +1418,13 @@ def _choose_checkpoints(manifest, checkpoint_facts, problems, notes):
 
 def _source_of(mission, name, checkpoint, into, variant) -> dict:
     """A task's source: {mission, experiment, checkpoint, iteration, into,
-    variant}; a checkpoint chosen when the task starts has no path yet, and
+    variant}, and `total_iterations` (its run's length) when its manifest
+    says it; a checkpoint chosen when the task starts has no path yet, and
     says where to look (`chosen_at_start`: {mission_dir})."""
     source = {"mission": mission, "experiment": name, "into": into.as_json() if into is not None else None,
               "variant": [dict(item) for item in variant], "iteration": checkpoint.iteration}
+    if getattr(checkpoint, "total_iterations", None) is not None:
+        source["total_iterations"] = checkpoint.total_iterations     # what a share of training is of
     if isinstance(checkpoint, CheckpointChosenAtStart):
         return {**source, "checkpoint": None, CHOSEN_AT_START: {"mission_dir": checkpoint.mission_dir}}
     return {**source, "checkpoint": checkpoint.path}

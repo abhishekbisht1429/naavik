@@ -17,6 +17,7 @@ whole buckets would show values from outside it.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -129,24 +130,46 @@ class Series:
         high = self._size if last is None else int(np.searchsorted(self.iterations, last, "right"))
         return low, max(low, high)
 
-    def buckets(self, width: int, first: int | None = None, last: int | None = None) -> tuple[np.ndarray, Any]:
-        """The bucket starts and summaries of the values from iteration
-        `first` to `last` (None: from the start, to the end), in buckets of
-        `width` iterations; only buckets holding a value."""
+    def pieces(self, width: int, first: int | None = None, last: int | None = None
+               ) -> tuple[_Level | None, int, int, list[tuple[int, int]]]:
+        """Where the buckets of `width` iterations from `first` to `last` come
+        from, nothing summarised: the level of `width` (brought up to date) and
+        the range of its buckets wholly inside (`inside_from`, `inside_to`), or
+        None when no level serves; and the positions (of the iteration order)
+        of the values to summarise: those in the buckets the range cuts, or
+        every value in it."""
         low, high = self._slice(first, last)
         if width == 1 or low == high:
-            return self._summarised(low, high, width)
+            return None, 0, 0, [(low, high)]
         level = self._level(width)
         # The buckets wholly inside the range come from the level. What the range holds before the
         # first of them and after the last (the buckets it cuts) is summarised from the values.
         inside_from = 0 if first is None else int(np.searchsorted(level.starts, first, "left"))
         inside_to = len(level.starts) if last is None else int(np.searchsorted(level.starts, last - width + 1, "right"))
         if inside_to <= inside_from:
-            return self._summarised(low, high, width)
+            return None, 0, 0, [(low, high)]
         before = int(np.searchsorted(self.iterations, level.starts[inside_from], "left"))
         after = int(np.searchsorted(self.iterations, level.starts[inside_to - 1] + width, "left"))
-        head_starts, head = self._summarised(low, max(low, before), width)
-        tail_starts, tail = self._summarised(min(after, high), high, width)
+        return level, inside_from, inside_to, [(low, max(low, before)), (min(after, high), high)]
+
+    @property
+    def reference(self) -> float:
+        """What the moments of the series' values are taken about: its first finite value (0 without one)."""
+        return 0.0 if self._reference is None else self._reference
+
+    def columns(self, low: int, high: int) -> dict[str, np.ndarray]:
+        """The values at positions `low` to `high` (of the iteration order) and their stamps, a column each."""
+        return {name: self._column(name)[low:high] for name, _ in _COLUMNS}
+
+    def buckets(self, width: int, first: int | None = None, last: int | None = None) -> tuple[np.ndarray, Any]:
+        """The bucket starts and summaries of the values from iteration
+        `first` to `last` (None: from the start, to the end), in buckets of
+        `width` iterations; only buckets holding a value."""
+        level, inside_from, inside_to, around = self.pieces(width, first, last)
+        made = [self._summarised(low, high, width) for low, high in around]
+        if level is None:
+            return made[0]
+        (head_starts, head), (tail_starts, tail) = made
         inside = operators().taken(level.summaries, np.arange(inside_from, inside_to))
         return (np.concatenate([head_starts, level.starts[inside_from:inside_to], tail_starts]),
                 operators().joined([head, inside, tail]))
@@ -160,19 +183,19 @@ class Series:
         low = 0 if last_points is None else max(0, self._size - last_points)
         if self._size == low:
             return operators().joined([])
-        iteration = self.iterations[low:]
-        weight = None
-        if weights is not None:
-            at = np.searchsorted(weights.iterations, iteration)
-            held = at < len(weights)
-            held[held] = weights.iterations[at[held]] == iteration[held]
-            weight = np.full(len(iteration), math.nan)        # nothing held there: a missing weight
-            weight[held] = weights.values[at[held]]
-        return operators().of_runs(
-            iteration, self._column("value")[low:self._size], np.array([0], np.int64),
-            attempt=self._column("attempt")[low:], position=self._column("position")[low:],
-            wall_time=self._column("wall_time")[low:], weight=weight,
-            reference=0.0 if self._reference is None else self._reference)
+        return operators().of_runs(**self.stamped(weights, last_points), starts=np.array([0], np.int64),
+                                   reference=0.0 if self._reference is None else self._reference)
+
+    def stamped(self, weights: Series | None = None, last_points: int | None = None) -> dict[str, np.ndarray]:
+        """Its values (or its last `last_points`) and their stamps, a column each, as the summary operators
+        take them (`iteration`, `attempt`, `position`, `value`, `wall_time`), and `weight`: with `weights`,
+        what that series holds at each value's iteration, NaN (a missing weight) where it holds nothing; 1
+        each without. The columns of many series, joined, are one field's values (`field_of_values`)."""
+        low = 0 if last_points is None else max(0, self._size - last_points)
+        columns = {name: self._column(name)[low:] for name, _ in _COLUMNS}
+        columns["weight"] = (np.ones(len(columns["iteration"]), np.float64) if weights is None
+                             else _weights_at(weights, columns["iteration"]))
+        return columns
 
     def _level(self, width: int) -> _Level:
         level = self._levels.get(width)
@@ -205,4 +228,37 @@ class Series:
                                                reference=0.0 if self._reference is None else self._reference)
 
 
-__all__ = ["Series", "bucket_start"]
+def gathered(series: Sequence[Series], weights: Sequence[Series | None]) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+    """Every value of every one of `series`, laid end to end, as `stamped`
+    gives each (`weights[n]`: what series n's values weigh, None for 1 each):
+    (how many values each has, the columns). One join per column, however
+    many series there are."""
+    lengths = np.array([len(each) for each in series], np.int64)
+    columns = {name: np.concatenate([np.empty(0, dtype)] + [each._column(name) for each in series])
+               for name, dtype in _COLUMNS}
+    weight = np.ones(len(columns["iteration"]), np.float64)
+    # Consecutive series weighed by the same series (a session's family) are looked up together.
+    start, low, by = 0, 0, None
+    for length, of_series in zip(lengths.tolist(), weights):
+        if of_series is not by:
+            if by is not None:
+                weight[low:start] = _weights_at(by, columns["iteration"][low:start])
+            low, by = start, of_series
+        start += length
+    if by is not None:
+        weight[low:start] = _weights_at(by, columns["iteration"][low:start])
+    columns["weight"] = weight
+    return lengths, columns
+
+
+def _weights_at(weights: Series, iteration: np.ndarray) -> np.ndarray:
+    """What `weights` holds at each of `iteration`; NaN (a missing weight) where it holds nothing."""
+    at = np.searchsorted(weights.iterations, iteration)
+    held = at < len(weights)
+    held[held] = weights.iterations[at[held]] == iteration[held]
+    weight = np.full(len(iteration), math.nan)
+    weight[held] = weights.values[at[held]]
+    return weight
+
+
+__all__ = ["Series", "bucket_start", "gathered"]

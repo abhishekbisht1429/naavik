@@ -20,7 +20,7 @@ ARRANGING = {
     "ndarray", "asarray", "array", "empty", "zeros", "ones", "full", "arange", "r_",
     "int64", "float64", "uint8",
     "concatenate", "unique", "flatnonzero", "isin", "searchsorted", "argsort", "array_equal",
-    "moveaxis", "tile", "ndindex",
+    "moveaxis", "tile", "ndindex", "repeat",
 }
 #: Methods of an array that are statistics of its values.
 STATISTICS = {"sum", "mean", "std", "var", "min", "max", "prod", "cumsum", "cumprod", "ptp", "argmin", "argmax",

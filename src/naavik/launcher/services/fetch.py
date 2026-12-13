@@ -118,7 +118,7 @@ def plan_files(executor, batch_dir: str, tasks: list[FetchTask], checkpoints: st
         raise HpcError(f"--checkpoints must be one of {', '.join(CHECKPOINTS)}")
     names = [task.task for task in tasks]
     if checkpoints != "none" and tasks:
-        found, _ = find_checkpoints(executor, batch_dir, names)
+        found = find_checkpoints(executor, batch_dir, names, configs=False).checkpoints
         prefix = batch_dir.rstrip("/") + "/"
         for task in tasks:
             complete = [(checkpoint.path.removeprefix(prefix), checkpoint.iteration)

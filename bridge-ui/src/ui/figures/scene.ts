@@ -41,6 +41,8 @@ export interface SceneLine extends Part {
   joined: boolean;
   /** Read out under the pointer (a band's edge is not). */
   readOut: boolean;
+  /** What the read-out of a point alone adds of it, per point (none, or null: nothing). */
+  about?: (string | null)[];
 }
 
 /** The area between `lower` and `upper`, at the same x. */
@@ -90,6 +92,29 @@ export interface SceneDots extends Part {
   /** With `colours`: the number each colour stands for. */
   shades?: number[];
   joined: boolean;
+  /** Each point's path: joined, a point is joined to the next of its own path only (none: all one path). */
+  paths?: string[];
+}
+
+/** Whether `scene` has a value to draw: a finite y of a line, a band, a finite grid cell, a bar, or a dot. */
+export function hasValues(scene: Scene): boolean {
+  return scene.parts.some((part) => {
+    switch (part.kind) {
+      case "line": return part.points.some(([, y]) => y !== null && Number.isFinite(y));
+      case "band": return part.x.length > 0;
+      case "grid": return part.values.some((value) => value !== null);
+      case "bars": return part.counts.length > 0;
+      case "dots": return part.points.length > 0;
+    }
+  });
+}
+
+/** The points of `dots` joined to each other: each path's indices, in the order given (one path without `paths`). */
+export function pathsOf(dots: SceneDots): number[][] {
+  if (!dots.paths) return [dots.points.map((_, index) => index)];
+  const byPath = new Map<string, number[]>();
+  dots.paths.forEach((path, index) => byPath.set(path, [...(byPath.get(path) ?? []), index]));
+  return [...byPath.values()];
 }
 
 export type ScenePart = SceneLine | SceneBand | SceneGrid | SceneBars | SceneDots;

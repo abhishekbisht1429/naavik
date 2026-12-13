@@ -160,10 +160,12 @@ batch recorded inside one value, or one value per iteration, is the same
 analysis.
 
 ```python
+from naavik.presentation import PLACE_ALONG_TRAINING as PLACE, ChartMeasure
+
 cells = presentation.analysis_values(selection, "acc")              # a cell per analysis and checkpoint
-lines = presentation.across_checkpoints(selection, "acc")           # against the checkpoint's training iteration
-grid = presentation.value_over_training(selection, "norm")          # a family or a vector: entries x checkpoints
-moved = presentation.change_between_checkpoints(selection, "norm", against="previous")
+lines = presentation.analysis_chart(selection, [ChartMeasure("acc")], [PLACE])            # through training
+grid = presentation.analysis_chart(selection, [ChartMeasure("norm")], [PLACE, "layer"])   # entries x checkpoints
+moved = presentation.analysis_chart(selection, [ChartMeasure("norm", change="previous")], [PLACE])
 ```
 
 - `analysis_values` gives an `AnalysisValues`: a cell (`AnalysisCell`) per
@@ -171,18 +173,24 @@ moved = presentation.change_between_checkpoints(selection, "norm", against="prev
   analysis says over its samples: how many it counts (`samples`) and left
   out (`nonfinite`, `missing_weight`), their `mean`, `deviation`, `low` and
   `high`, the analysis session shown and how many `repeats` there are.
-- `across_checkpoints` gives an `Across` with x `source iteration`: an
-  analysis's value is one value of its line at its checkpoint. A line is
-  the analyses that differ only in a seed, the analysis's own or the
-  training's, each counting once: its spread is across those analyses, not
-  over any one's samples. A quantity with an axis has a line per entry.
-- `value_over_training` gives a `ValueOverTraining`: for a quantity with an
-  axis, a grid per line, its `entries` down and the `checkpoints` across,
-  each cell the mean over the line's analyses of each one's value.
-- `change_between_checkpoints` gives an `Across` of distances: how far an
-  analysis of one training session stands from the checkpoint before
-  (`against="previous"`) or from its last (`"final"`), every entry of the
-  quantity together.
+- `analysis_chart` gives an `AnalysisChart`, every chart of these values as
+  one expression: 1 to 3 measures at each value of the coordinates it
+  keeps (the place along training, a setting, an axis of a quantity's
+  entries). A point is the analyses that differ only in a seed, the
+  analysis's own or the training's, each counting once: its spread is
+  across those analyses, not over any one's samples. A coordinate not kept
+  is a series (a setting, or an entry axis), held at one value, or averaged
+  over; each says which. Through training, a quantity with an axis has a
+  series per entry, or keeps the axis too (entries x checkpoints). A
+  measure with `change="previous"` or `"final"` is how far an analysis of
+  one training session stands from the checkpoint before or from its last,
+  every entry of the quantity together (`distance`: `l2` or `relative`).
+  Two or three measures with nothing kept are values against each other, a
+  run's points one path in order; `bins` counts one measure in a histogram
+  per series.
+- `chart_fields` and `check_chart` say what can be charted and what a
+  placement of fields in the slots `x`, `y`, `z` and `colour` makes, in
+  any order, or which rule it breaks.
 
 **What a value is.** `field` is `mean`, `min` or `max`; over samples, whose
 order means nothing, only those are values, so `last` is refused. A

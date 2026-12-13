@@ -135,7 +135,8 @@ def prepare_resume(mission: str, *, receipts_dir: Path | None, selection: HostSe
     if unknown := sorted(set(explicit) - {c.task for c in candidates}):
         raise HpcError(f"--checkpoint names {', '.join(unknown)}, which this command does not "
                        "resume; name it with --experiment too, or fix the experiment name")
-    found, configs = resuming.find_checkpoints(executor, batch_dir, [c.task for c in candidates])
+    listed = resuming.find_checkpoints(executor, batch_dir, [c.task for c in candidates], configs=True)
+    found, configs = listed.checkpoints, listed.configs
     resuming.choose_checkpoints(candidates, found, configs, explicit, extending=bool(overrides))
     if overrides:
         resuming.check_extensions(candidates, overrides)
@@ -525,14 +526,62 @@ def _experiment_session(mission: str, experiment: str, receipts_dir: Path | None
     if experiment not in jobs:
         raise NotFound(f"'{experiment}' is not an experiment of this launch "
                        f"(have: {', '.join(sorted(jobs))})")
-    sessions = f"{data['batch_dir']}/tasks/{experiment}/sessions"
-    listing = found.ports.executor.run(["ls", "-1", "--", sessions])
-    started = sorted(name for name in listing.stdout.split()
-                     if name.startswith("session_")) if listing.status == 0 else []
-    if not started:          # not yet: its job is still waiting
+    started = latest_sessions(found.ports.executor, data["batch_dir"], [experiment])
+    if experiment not in started:          # not yet: its job is still waiting
         raise NotFound(f"{experiment} has not started a session on {found.target} yet "
-                       f"({sessions})")
-    return found, f"{sessions}/{started[-1]}"
+                       f"({data['batch_dir']}/tasks/{experiment}/sessions)")
+    return found, started[experiment]
+
+
+#: Per experiment (after the launch's directory): its latest session directory's name, if it has one.
+_LATEST_SESSIONS = r'''
+d=$1; shift
+for t in "$@"; do
+  last=""
+  for s in "$d/tasks/$t/sessions"/session_*; do [ -d "$s" ] && last=${s##*/}; done
+  [ -n "$last" ] && printf '%s\t%s\n' "$t" "$last"
+done
+true
+'''
+
+
+def latest_sessions(executor, batch_dir: str, experiments: Sequence[str]) -> dict[str, str]:
+    """Each of `experiments`' latest session directory in the launch's
+    directory `batch_dir`, read in one command (`executor`'s); an experiment
+    without a session yet (its job still waiting) is left out. Latest: the
+    last by name (`session_*` names sort as they were made; a resumed attempt
+    continues the same one)."""
+    if not experiments:
+        return {}
+    result = executor.run(["env", "LC_ALL=C", "sh", "-c", _LATEST_SESSIONS, "sh", batch_dir, *experiments])
+    if result.status != 0:
+        raise HpcError(f"listing the sessions of {batch_dir} failed: {result.stderr.strip()}")
+    found = dict(line.split("\t", 1) for line in result.stdout.splitlines() if "\t" in line)
+    return {name: f"{batch_dir}/tasks/{name}/sessions/{session}" for name, session in found.items()}
+
+
+def launch_progress(mission: str, *, receipts_dir: Path | None, selection: HostSelection,
+                    report: Reporter):
+    """How far each run of the launch is, as a stream
+    (`services.launch_progress.LaunchProgressObserver`): every run's session
+    events read where they run, all of them in one read a round, while the
+    stream is read."""
+    from naavik.launcher.services import control
+    from naavik.launcher.services.launch_progress import LaunchProgressObserver
+    from naavik.session.session_events import SESSION_EVENTS_FILE
+
+    _, data = load_receipt(mission, receipts_dir)
+    found = mission_on_host(data, selection, report)
+    names = sorted(control.task_jobs(data, found.files.tables))
+    executor, batch_dir = found.ports.executor, data["batch_dir"]
+
+    def runs() -> dict[str, str]:
+        return {name: f"{session}/{SESSION_EVENTS_FILE}"
+                for name, session in latest_sessions(executor, batch_dir, names).items()}
+
+    observer = LaunchProgressObserver(found.ports.filesystem.byte_source_batch(), runs, len(names))
+    observer.observe()          # its first round now: a reader starts with every run's state
+    return observer
 
 
 # -- an experiment's session files -------------------------------------------------------
@@ -695,7 +744,8 @@ def experiment_detail(mission: str, experiment: str, *, receipts_dir: Path | Non
     # An experiment is named <job>/<recipe>/<NNN>.
     before = steps_before(data["nodes"], f"group-{experiment.split('/', 1)[0]}")
     steps = [ExperimentStep(rows[name], control.step_log(data, name)) for name in before]
-    checkpoints, configs = find_checkpoints(found.ports.executor, data["batch_dir"], [experiment])
+    listed = find_checkpoints(found.ports.executor, data["batch_dir"], [experiment], configs=True)
+    checkpoints, configs = listed.checkpoints, listed.configs
     return ExperimentDetail(found.target, rows[experiment], configs.get(experiment),
                             configs.texts.get(experiment), jobs[experiment],
                             checkpoints[experiment], steps)

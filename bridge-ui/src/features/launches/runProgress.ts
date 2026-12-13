@@ -1,0 +1,164 @@
+/** How far a launch's runs are, as the launch tree draws it: each run's state from its own session events
+ * (the launch's progress stream, `launch.run_progress`) and, where those say nothing, its scheduler state;
+ * and the marks of its row — a line grown to its iteration, a dim tick at its last one, a marker where it
+ * ended. */
+
+import type { StreamBatch } from "../../api/stream";
+import type { TreeCheckpoint, TreeRuns } from "./experimentTree";
+
+/** One run's progress, as the launch's progress stream says it (`launch.run_progress`). */
+export interface RunProgress {
+  experiment: string;
+  iteration: number | null;
+  per_second: number | null;
+  max_iterations: number | null;
+  /** The iterations of the checkpoints it saved since the stream first read it. */
+  checkpoints: number[];
+  stopping: string | null;
+  /** How its run ended: ok, failed, interrupted (null: not ended). */
+  finished: string | null;
+}
+
+/** The progress stream's event of one run's progress. */
+export const RUN_PROGRESS = "launch.run_progress";
+
+export type RunState = "queued" | "running" | "stopping" | "completed" | "failed" | "cancelled";
+
+/** What the tree draws of a run's progress. */
+export interface TreeRunProgress {
+  state: RunState;
+  /** The iteration it is at (null: not said). */
+  iteration: number | null;
+  /** The iteration it trains to (null: not known). */
+  total: number | null;
+  /** Iterations a second lately (null: not known). */
+  perSecond: number | null;
+}
+
+/** Scheduler states in which a run has not started. */
+const NOT_STARTED = new Set(["pending", "waiting", "held", "queued", "submitted", "staged", "not started", "not submitted yet"]);
+
+/** A scheduler's state, as one of the tree's ended states (null: not ended). */
+function endedState(state: string): RunState | null {
+  if (state === "done" || state === "completed" || state === "succeeded") return "completed";
+  if (state === "cancelled" || state === "interrupted") return "cancelled";
+  if (state.startsWith("failed") || state === "ended without a record" || state === "timeout" || state === "out_of_memory") return "failed";
+  return null;
+}
+
+/** A run's state: how its run ended, by its own events first, then by its scheduler; running once it has
+ * said anything, or its scheduler says it runs; queued before. `progress`: its progress on the stream
+ * (undefined: not said yet); `scheduled`: its scheduler state (undefined: not known). */
+export function runState(progress: RunProgress | undefined, scheduled?: string): RunState {
+  if (progress?.finished) {
+    return progress.finished === "ok" ? "completed" : progress.finished === "failed" ? "failed" : "cancelled";
+  }
+  const ended = scheduled === undefined ? null : endedState(scheduled);
+  if (ended) return ended;
+  if (progress && (progress.iteration !== null || scheduled === undefined || !NOT_STARTED.has(scheduled))) {
+    return progress.stopping ? "stopping" : "running";
+  }
+  if (scheduled === "running") return "running";
+  return "queued";
+}
+
+/** What the tree draws of a run, from its progress and its scheduler state. */
+export function treeProgressOf(progress: RunProgress | undefined, scheduled?: string): TreeRunProgress {
+  return {
+    state: runState(progress, scheduled),
+    iteration: progress?.iteration ?? null,
+    total: progress?.max_iterations ?? null,
+    perSecond: progress?.per_second ?? null,
+  };
+}
+
+/** Each run's latest progress, after a batch of the stream's events. */
+export function foldProgress(before: ReadonlyMap<string, RunProgress>, batch: StreamBatch): ReadonlyMap<string, RunProgress> {
+  const after = new Map(before);
+  for (const event of batch.events) {
+    if (event.type !== RUN_PROGRESS) continue;
+    const progress = event.data as unknown as RunProgress;   // the stream's `launch.run_progress`, as the bridge sends it
+    after.set(progress.experiment, progress);
+  }
+  return after;
+}
+
+/** How a run's line ends where it stopped short: failed or cancelled (a completed one's line just reaches its end;
+ * how every run stands is its status icon's, `RunStatusIcon`). */
+export type EndMarker = "failed" | "cancelled";
+
+/** The marks of a run's row, in pixels. */
+export interface ProgressMarks {
+  /** The line from its start to where it is (null: none, it has not started). */
+  line: [number, number] | null;
+  /** Whether the line's head pulses: it runs and its total is not known. */
+  pulse: boolean;
+  /** The dim tick at its last iteration, while it has not ended (null: total not known, or ended). */
+  tick: number | null;
+  /** Where it stopped short and how (null: not ended, completed, or it never said how far it got: nowhere to place it). */
+  end: { marker: EndMarker; x: number } | null;
+}
+
+/** The marks of a run's row: `xOf` places an iteration; `extent` is the axis's shown part, outside of
+ * which nothing is drawn (a line is cut at its edges). */
+export function progressMarks(progress: TreeRunProgress, xOf: (iteration: number) => number, extent: [number, number]): ProgressMarks {
+  const [left, right] = extent;
+  const shown = (x: number) => x >= left - 0.5 && x <= right + 0.5;
+  const reached = progress.state === "completed" ? (progress.total ?? progress.iteration) : progress.iteration;
+  const start = xOf(0);
+  const head = xOf(reached ?? 0);
+  const started = progress.state !== "queued" && (reached !== null || progress.state !== "running");
+  const cut: [number, number] = [Math.max(left, Math.min(start, head)), Math.min(right, Math.max(start, head))];
+  const line = started && cut[0] < cut[1] ? cut : null;
+  const ended = progress.state === "completed" || progress.state === "failed" || progress.state === "cancelled";
+  const tick = !ended && progress.total !== null ? xOf(progress.total) : null;
+  return {
+    line,
+    pulse: (progress.state === "running" || progress.state === "stopping") && progress.total === null && shown(head),
+    tick: tick !== null && shown(tick) ? tick : null,
+    end: (progress.state === "failed" || progress.state === "cancelled") && progress.iteration !== null && shown(head)
+      ? { marker: progress.state, x: head } : null,
+  };
+}
+
+/** What a run's row says of its progress, read aloud and on hover. */
+export function progressText(run: string, progress: TreeRunProgress): string {
+  const at = progress.iteration === null ? "" : progress.total === null ? ` at iteration ${progress.iteration}`
+    : ` at iteration ${progress.iteration} of ${progress.total}`;
+  switch (progress.state) {
+    case "queued": return `${run}: queued`;
+    case "running": return `${run}: running${at}`;
+    case "stopping": return `${run}: stopping${at}`;
+    case "completed": return `${run}: completed${progress.total === null ? at : ` (${progress.total} iterations)`}`;
+    case "failed": return `${run}: failed${at}`;
+    case "cancelled": return `${run}: cancelled${at}`;
+  }
+}
+
+/** `runs` with each run's progress (`progress`: the stream's, by run; `scheduled`: each run's scheduler state)
+ * and a ring at each checkpoint the stream says it saved that `runs` do not list yet (no path: it is selected
+ * once listed). A run the stream says nothing of (its session wrote no progress) has its scheduler's state
+ * only: its status, no line (`progressMarks`). A run neither knows has none. */
+export function withProgress(runs: TreeRuns, progress: ReadonlyMap<string, RunProgress>,
+  scheduled: ReadonlyMap<string, string>): TreeRuns {
+  return {
+    ...runs,
+    runs: runs.runs.map((run) => {
+      const said = progress.get(run.run);
+      const shown = treeProgressOf(said, scheduled.get(run.run));
+      if (!said && !scheduled.has(run.run)) return run;
+      const listed = new Set(run.checkpoints.map((checkpoint) => checkpoint.iteration));
+      const rings: TreeCheckpoint[] = (said?.checkpoints ?? []).filter((iteration) => !listed.has(iteration))
+        .map((iteration) => ({ iteration, total_iterations: said?.max_iterations ?? null }));
+      const checkpoints = rings.length
+        ? [...run.checkpoints, ...rings].sort((a, b) => (a.iteration ?? 0) - (b.iteration ?? 0)) : run.checkpoints;
+      return { ...run, checkpoints, progress: shown };
+    }),
+  };
+}
+
+/** How many checkpoints the stream says were saved that `runs` do not list yet (the listing is read again
+ * as this grows). */
+export function unlistedSaved(runs: TreeRuns): number {
+  return runs.runs.reduce((count, run) => count + run.checkpoints.filter((checkpoint) => checkpoint.path === undefined).length, 0);
+}

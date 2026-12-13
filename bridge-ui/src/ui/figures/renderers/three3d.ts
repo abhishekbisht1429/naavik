@@ -15,7 +15,7 @@ import {
 
 import { webglDrawn } from "../../canvas";
 import { valueText } from "../../format";
-import type { Scene, SceneDots, SceneGrid } from "../scene";
+import { pathsOf, type Scene, type SceneDots, type SceneGrid } from "../scene";
 import type { Camera3D, Drawing3D, PointerAt, Renderer3D } from "./renderer";
 
 /** Where the camera starts. */
@@ -252,9 +252,12 @@ function mount(element: HTMLElement): Drawing3D {
         points.userData = { part: part.id };
         world.add(points);
         dotted.push(points);
-        if (part.joined && part.points.length > 1) {
-          world.add(new Line(new BufferGeometry().setAttribute("position", new BufferAttribute(positions.slice(), 3)),
-            new LineBasicMaterial({ color: new Color(part.colour), transparent: true, opacity: 0.5 })));
+        if (part.joined) {
+          for (const indices of pathsOf(part).filter((each) => each.length > 1)) {
+            const along = new Float32Array(indices.flatMap((index) => [...positions.slice(3 * index, 3 * index + 3)]));
+            world.add(new Line(new BufferGeometry().setAttribute("position", new BufferAttribute(along, 3)),
+              new LineBasicMaterial({ color: new Color(part.colour), transparent: true, opacity: 0.5 })));
+          }
         }
       }
       const floor = [[-half, 0, -half, half, 0, -half], [half, 0, -half, half, 0, half], [half, 0, half, -half, 0, half], [-half, 0, half, -half, 0, -half]].flat();

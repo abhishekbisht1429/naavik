@@ -374,7 +374,7 @@ test("a generated mission file's page says its session file, edits that and laun
   const summary = within(screen.getByRole("region", { name: "Mission summary" }));
   expect(summary.getByRole("link", { name: "Edit session file" }).getAttribute("href")).toBe(`/configs/${SESSION_FILE}`);
   expect(summary.getByRole("link", { name: "Save as a mission file" }).getAttribute("href"))
-    .toBe(`/missions/new?from=${encodeURIComponent(SESSION_FILE)}`);
+    .toBe(`/missions/new?from=${encodeURIComponent(SESSION_FILE)}&openedFrom=mission`);
   expect(summary.queryByRole("link", { name: "Edit mission" })).toBeNull();
   expect(summary.getByText("Generated mission YAML")).toBeTruthy();
   // New launch: the session file launched by itself, asked its choices.

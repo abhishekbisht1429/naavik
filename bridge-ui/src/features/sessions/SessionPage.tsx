@@ -1033,7 +1033,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
             <ActionGlyph action="newMission" size={16} />
           </ActionIcon>
         ) : (
-          <ActionIconLink to="/missions/new" search={{ from: view.path }} variant="subtle" size="sm" aria-label="New mission from it">
+          <ActionIconLink to="/missions/new" search={{ from: view.path, openedFrom: "session" }} variant="subtle" size="sm" aria-label="New mission from it">
             <ActionGlyph action="newMission" size={16} />
           </ActionIconLink>
         )}

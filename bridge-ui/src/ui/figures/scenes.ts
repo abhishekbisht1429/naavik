@@ -2,6 +2,7 @@
  * theme. Nothing here draws or knows a drawing library. */
 
 import type { Across, Curves, RecordedValue, ValueLine } from "../../api/presentation";
+import { settingText, valueText } from "../format";
 import { inOrder, linePoints } from "./data";
 import type { LegendEntry, Scene, SceneAxis, SceneDots, ScenePart } from "./scene";
 import type { FigureTheme } from "./theme";
@@ -79,28 +80,120 @@ export function curvesScene(curves: Curves, look: Look): Scene {
   };
 }
 
+/** An axis whose values are all one value is centred on it, with room either side (a chart library puts a
+ * lone value at an edge); else nothing is set. */
+export function centredOn(values: (number | null)[]): Partial<SceneAxis> {
+  const finite = values.filter((value): value is number => value !== null && Number.isFinite(value));
+  if (finite.length === 0 || finite.some((value) => value !== finite[0])) return {};
+  const value = finite[0]!;
+  const room = Math.abs(value) / 2 || 1;
+  return { min: value - room, max: value + room };
+}
+
+/** Lines drawn with more than this many are thin. */
+export const THIN_PAST = 12;
+
+/** The colour and legend entry of each line coloured by its value of `setting`: a hue per value (in
+ * ascending order where they are numbers), or past the eighth value of a number, one hue from the least
+ * to the greatest. */
+export function colouredBy(lines: { settings: Record<string, unknown> }[], setting: string, theme: FigureTheme):
+  { colours: string[]; legend: LegendEntry[]; keys: string[] } {
+  const values = [...new Map(lines.map((each) => [settingText(each.settings[setting]), each.settings[setting]])).entries()];
+  const numbers = values.every(([, value]) => typeof value === "number");
+  if (numbers) values.sort((a, b) => (a[1] as number) - (b[1] as number));
+  const scaled = numbers && values.length > 8;
+  const colourOf = new Map(values.map(([text], slot) => [text, scaled
+    ? theme.sequential[Math.round((slot / (values.length - 1)) * (theme.sequential.length - 1))]!
+    : theme.series(slot)]));
+  const keys = lines.map((each) => `value:${settingText(each.settings[setting])}`);
+  return {
+    colours: lines.map((each) => colourOf.get(settingText(each.settings[setting]))!),
+    legend: values.map(([text]) => ({ key: `value:${text}`, name: `${setting} = ${text}`, colour: colourOf.get(text)! })),
+    keys,
+  };
+}
+
 /** One value per session against a setting: a marked line per combination
- * of the other settings, with a band of ± one deviation where seeds merge. */
-export function acrossScene(across: Across, look: Look): Scene {
+ * of the other settings, with a band of ± one deviation where seeds merge.
+ * `colourBy`: each line coloured by its value of that setting, the legend
+ * one entry per value (the read-out still names each line). */
+export function acrossScene(across: Across, look: Look, colourBy: string | null = null, valueName = "", xLabels: string[] | null = null): Scene {
   const { theme } = look;
   const parts: ScenePart[] = [];
-  const legend: LegendEntry[] = [];
+  const by = colourBy === null ? null : colouredBy(across.lines, colourBy, theme);
+  const width = across.lines.length > THIN_PAST ? 1 : 2;
+  const legend: LegendEntry[] = by ? by.legend : [];
   across.lines.forEach((each, slot) => {
-    const colour = theme.series(slot);
-    const key = `line:${each.name}`;
+    const colour = by ? by.colours[slot]! : theme.series(slot);
+    const key = by ? by.keys[slot]! : `line:${each.name}`;
     const spread = each.points.filter((point) => point.deviation !== null && point.deviation !== undefined);
     if (spread.length > 1) {
-      parts.push({ kind: "band", id: `${key}:deviation`, name: `${each.name} ± deviation`, legend: key, colour, opacity: 0.18,
+      parts.push({ kind: "band", id: `line:${each.name}:deviation`, name: `${each.name} ± deviation`, legend: key, colour, opacity: 0.18,
         x: spread.map((point) => point.x), lower: spread.map((point) => point.mean - (point.deviation as number)),
         upper: spread.map((point) => point.mean + (point.deviation as number)) });
     }
-    parts.push(line(key, each.name, colour, each.points.map((point) => [point.x, point.mean]), { marked: true }));
-    legend.push({ key, name: each.name, colour });
+    parts.push(line(`line:${each.name}`, each.name, colour, each.points.map((point) => [point.x, point.mean]), {
+      marked: true, legend: key, width,
+      about: each.points.map((point) => (point.sessions > 1
+        ? `the mean of ${point.sessions} runs${point.deviation != null ? `, ± ${valueText(point.deviation)}` : ""}` : null)),
+    }));
+    if (!by) legend.push({ key, name: each.name, colour });
   });
+  // Values only told apart are drawn at their places, named; numbers at their values, a lone one centred.
+  const x: SceneAxis = xLabels ? { name: across.x, scale: "category", labels: xLabels }
+    : { name: across.x, scale: "linear", ...centredOn(acrossColumns(across)) };
   return {
-    dimensions: 2, axes: { x: { name: across.x, scale: "linear" }, y: valueAxis("", look) }, parts, legend,
+    dimensions: 2, axes: { x, y: valueAxis(valueName, look) }, parts, legend,
     readOut: "along x", zoom: "x", overview: false, colourScale: null, look: frame(look),
   };
+}
+
+/** The x values of `across`, least first. */
+export function acrossColumns(across: Across): number[] {
+  return [...new Set(across.lines.flatMap((each) => each.points.map((point) => point.x)))].sort((a, b) => a - b);
+}
+
+/** The least and greatest of `values` (null where none is a number); `diverging`: either side of zero alike. */
+function valueRange(values: (number | null)[], diverging: boolean): { low: number; high: number } | null {
+  const finite = values.filter((value): value is number => value !== null && Number.isFinite(value));
+  if (finite.length === 0) return null;
+  const low = Math.min(...finite);
+  const high = Math.max(...finite);
+  if (!diverging) return { low, high };
+  const far = Math.max(Math.abs(low), Math.abs(high)) || 1;
+  return { low: -far, high: far };
+}
+
+/** A grid of values, `rows` named down and `columns` across, on `low`..`high` (null: none had a value). */
+function cellsScene(rows: GridAxes["rows"], columns: GridAxes["columns"], values: (number | null)[],
+  range: { low: number; high: number } | null, look: Look, diverging: boolean): Scene {
+  const { theme } = look;
+  const colours = diverging ? theme.diverging : theme.sequential;
+  const { low, high } = range ?? { low: 0, high: 1 };
+  const count = rows.labels.length * columns.labels.length;
+  return {
+    dimensions: 2,
+    axes: {
+      x: { name: columns.name, scale: "category", labels: columns.labels },
+      y: { name: rows.name, scale: "category", labels: rows.labels, reversed: true },
+    },
+    parts: [{ kind: "grid", id: "cells", name: "value", rows: rows.labels.length, columns: columns.labels.length, values,
+      low, high, colours, gaps: count <= 2500 }],
+    legend: [], readOut: "under", zoom: "both", overview: false,
+    colourScale: { low, high, colours }, look: frame(look),
+  };
+}
+
+/** `across` as a grid: its lines down (in the order given), its x values across, each cell a line's
+ * value there (a seed group's mean; no band). `diverging`: coloured either side of zero. */
+export function acrossGridScene(across: Across, look: Look, diverging = false): Scene {
+  const xs = acrossColumns(across);
+  const values = across.lines.flatMap((each) => {
+    const at = new Map(each.points.map((point) => [point.x, point.mean]));
+    return xs.map((x) => at.get(x) ?? null);
+  });
+  return cellsScene({ name: "run", labels: across.lines.map((each) => each.name) },
+    { name: across.x, labels: xs.map((x) => valueText(x)) }, values, valueRange(values, diverging), look, diverging);
 }
 
 /** Values against an x. Where x does not only rise, the values are drawn
@@ -177,7 +270,8 @@ export function scatterScene(scatter: NonNullable<RecordedValue["scatter"]>, loo
   });
   const point = (index: number) => third ? [scatter.x[index]!, scatter.y[index]!, scatter.z![index]!] : [scatter.x[index]!, scatter.y[index]!];
   const dots = (id: string, name: string, colour: string, indices: number[], extra: Partial<SceneDots> = {}): SceneDots =>
-    ({ kind: "dots", id, name, colour, points: indices.map(point), index: indices, joined, ...extra });
+    ({ kind: "dots", id, name, colour, points: indices.map(point), index: indices, joined,
+      ...(scatter.paths ? { paths: indices.map((index) => scatter.paths![index]!) } : {}), ...extra });
   let parts: SceneDots[];
   let colourScale: Scene["colourScale"] = null;
   if (scatter.labels) {
@@ -201,8 +295,9 @@ export function scatterScene(scatter: NonNullable<RecordedValue["scatter"]>, loo
   return {
     dimensions: 2,
     axes: {
-      x: { name: scatter.x_axis, scale: "linear" }, y: { name: scatter.y_axis, scale: "linear" },
-      ...(third ? { z: { name: scatter.z_axis ?? "z", scale: "linear" as const } } : {}),
+      x: { name: scatter.x_axis, scale: "linear", ...centredOn(kept.map((index) => scatter.x[index]!)) },
+      y: { name: scatter.y_axis, scale: "linear", ...centredOn(kept.map((index) => scatter.y[index]!)) },
+      ...(third ? { z: { name: scatter.z_axis ?? "z", scale: "linear" as const, ...centredOn(kept.map((index) => scatter.z![index]!)) } } : {}),
     },
     parts, legend, readOut: "under", zoom: "both", overview: false, colourScale, look: frame(look),
   };
@@ -222,12 +317,43 @@ export function scattersComparedScene(a: NonNullable<RecordedValue["scatter"]>, 
 
 /** Counts in bins as bars on a value axis, each from its bin's lower edge
  * to its upper one. */
-export function histogramScene(histogram: NonNullable<RecordedValue["histogram"]>, look: Look): Scene {
+export function histogramScene(histogram: NonNullable<RecordedValue["histogram"]>, look: Look, valueName = "value"): Scene {
   const { edges, counts } = histogram;
   return {
     dimensions: 2,
-    axes: { x: { name: "value", scale: "linear", min: edges[0], max: edges[edges.length - 1] }, y: { name: "count", scale: "linear", min: 0, whole: true } },
+    axes: { x: { name: valueName, scale: "linear", min: edges[0], max: edges[edges.length - 1] }, y: { name: "count", scale: "linear", min: 0, whole: true } },
     parts: [{ kind: "bars", id: "bins", name: "count", edges, counts, colour: look.theme.series(0) }],
+    legend: [], readOut: "under", zoom: "x", overview: false, colourScale: null, look: frame(look),
+  };
+}
+
+/** Several counts in the same bins, each its own colour and legend entry (one alone: as `histogramScene`). */
+export function histogramsScene(histograms: { name: string; histogram: NonNullable<RecordedValue["histogram"]> }[], look: Look, valueName = "value"): Scene {
+  const first = histograms.find((each) => each.histogram.edges.length > 0)?.histogram;
+  if (histograms.length <= 1 || !first) return histogramScene(histograms[0]?.histogram ?? { edges: [], counts: [], nonfinite: 0 }, look, valueName);
+  const parts: ScenePart[] = histograms.map((each, slot) => ({ kind: "bars", id: `bins:${each.name}`, name: each.name, legend: `bins:${each.name}`,
+    edges: each.histogram.edges, counts: each.histogram.counts, colour: withAlpha(look.theme.series(slot), 0.7) }));
+  return {
+    dimensions: 2,
+    axes: { x: { name: valueName, scale: "linear", min: first.edges[0], max: first.edges[first.edges.length - 1] }, y: { name: "count", scale: "linear", min: 0, whole: true } },
+    parts, legend: histograms.map((each, slot) => ({ key: `bins:${each.name}`, name: each.name, colour: look.theme.series(slot) })),
+    readOut: "under", zoom: "x", overview: false, colourScale: null, look: frame(look),
+  };
+}
+
+/** Values in rows: each a dot, across at its value, in its row (`rows` named down, the first at the top). */
+export interface Strip {
+  rows: string[];
+  dots: { row: number; value: number }[];
+}
+
+/** A strip: a dot per value in its row, the value across (`valueName`). */
+export function stripScene(strip: Strip, look: Look, valueName: string): Scene {
+  return {
+    dimensions: 2,
+    axes: { x: { name: valueName, scale: "linear" }, y: { name: "", scale: "category", labels: strip.rows, reversed: true } },
+    parts: [{ kind: "dots", id: "values", name: valueName || "value", colour: look.theme.series(0), joined: false,
+      points: strip.dots.map((each) => [each.value, each.row]), index: strip.dots.map((_, index) => index) }],
     legend: [], readOut: "under", zoom: "x", overview: false, colourScale: null, look: frame(look),
   };
 }

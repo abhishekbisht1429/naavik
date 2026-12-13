@@ -10,20 +10,19 @@ import type { Tone } from "../../ui/theme";
 import { GeneratedBadge } from "../missions/launchedFiles";
 import { useDomain } from "../../api/hooks";
 import type { Model } from "../../api/models";
-import { DataTable, columnsOf } from "../../ui/DataTable";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { Loading } from "../../ui/Loading";
 import { ago } from "../../ui/format";
 import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { comparisonSearch } from "../comparisons/search";
-import { AnnotationBar, StarToggle, TagBadges } from "../annotations/Annotations";
+import { AnnotationBar } from "../annotations/Annotations";
 import { LaunchChain } from "./Chain";
-import { LaunchCheckpoints } from "./Checkpoints";
 import { ExtendForm } from "./Extend";
 import { Output } from "../experiments/stages";
 import { LaunchProgress } from "./Launch";
 import { LaunchFailures } from "./Failures";
 import { LaunchRunEvents } from "./RunEvents";
+import { LaunchRunTree } from "./LaunchRunTree";
 import { LaunchTimeline } from "./LaunchTimeline";
 import { SetupPipeline } from "./SetupPipeline";
 import { NotifyToggle } from "./notifications";
@@ -32,57 +31,9 @@ import { OperationAction } from "../operations/OperationAction";
 import { OperationsTable } from "../operations/OperationsPage";
 import { StateBadge } from "../../ui/StateBadge";
 import { hasExperimentError, launchPhases, phaseTitles, type Phase, type PhaseStatus } from "./phases";
-import { isActive, isRunning, launching, useMissionStatus } from "./status";
+import { isActive, launching, useMissionStatus } from "./status";
 
 type Experiment = Model<"ExperimentState">;
-
-function experimentColumns(mission: string) {
-  const column = columnsOf<Experiment>();
-  return [
-    column.display({
-      id: "star",
-      header: "",
-      cell: (cell) => <StarToggle target={{ mission, experiment: cell.row.original.name }} />,
-    }),
-    column.accessor("name", {
-      header: "Experiment",
-      cell: (cell) => (
-        <AnchorLink
-          to="/launches/$launch/experiments/$"
-          params={{ launch: mission, _splat: cell.getValue() }}
-          ff="monospace"
-          size="sm"
-        >
-          {cell.getValue()}
-        </AnchorLink>
-      ),
-    }),
-    column.accessor("values", { header: "Values", enableSorting: false }),
-    column.display({
-      id: "tags",
-      header: "Tags",
-      cell: (cell) => <TagBadges target={{ mission, experiment: cell.row.original.name }} />,
-    }),
-    column.accessor("state", { header: "State", cell: (cell) => <StateBadge state={cell.getValue()} /> }),
-    column.accessor("attempt", { header: "Attempt" }),
-    column.accessor((row) => row.waiting ?? row.detail, {
-      id: "detail", header: "Detail", enableSorting: false,
-      cell: ({ getValue }) => <ExperimentDetail detail={getValue()} />,
-    }),
-  ];
-}
-
-function ExperimentDetail({ detail }: { detail: string }) {
-  if (detail.length <= 120) return <Text size="sm" style={{ overflowWrap: "anywhere" }}>{detail}</Text>;
-  return (
-    <Box component="details" maw={520}>
-      <Box component="summary" style={{ cursor: "pointer", overflowWrap: "anywhere" }}>
-        {detail.slice(0, 117)}…
-      </Box>
-      <Text size="sm" mt={4} style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{detail}</Text>
-    </Box>
-  );
-}
 
 /** The mission a launch is of: its mission file, linked; a session file launched by itself, or a file no
  * longer in the repository, named only. */
@@ -220,8 +171,10 @@ function MissionPhase({ phase, status, children }: { phase: Phase; status: Phase
   );
 }
 
-function MissionDetail({ mission, data, openSetup }: {
+function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
   mission: string; data: Model<"MissionStatus">; openSetup?: string;
+  /** An experiment whose newest checkpoint is selected on the run tree, opened at the run phase. */
+  analyseExperiment?: string;
 }) {
   const content = useRef<HTMLDivElement>(null);
   const [annotations, setAnnotations] = useState(false);
@@ -235,8 +188,8 @@ function MissionDetail({ mission, data, openSetup }: {
   };
   useEffect(() => {
     if (openSetup) goTo("setup");
-  }, [openSetup]);
-  const running = data.experiments.filter(isRunning).length;
+    else if (analyseExperiment) goTo("run");
+  }, [openSetup, analyseExperiment]);
   // Resume's own choice (interrupted, ended without a record), and cancelled: its job may still be
   // ending, after which resume reads it as interrupted. This page stops refreshing once nothing is
   // queued, so it may never see that; the preparation ("What it would do") reads the status again.
@@ -245,7 +198,6 @@ function MissionDetail({ mission, data, openSetup }: {
   const canResume = !active && (data.experiments.length === 0 || resumable);
   const canCancel = active || (data.experiments.length === 0 && data.steps.length === 0);
   const resumeReason = active ? "Wait for the active jobs to end or cancel them first" : "No interrupted or cancelled experiments to resume";
-  const counts = [`${data.experiments.length} total`, running ? `${running} running` : null].filter(Boolean).join(" · ");
   return (
     <Stack ref={content}>
       <Stack gap="xs">
@@ -308,23 +260,12 @@ function MissionDetail({ mission, data, openSetup }: {
           : <Text size="sm" c="dimmed">No setup steps reported</Text>}
       </MissionPhase>
       <MissionPhase phase="run" status={phases.run}>
-        <Text size="sm" c="dimmed">{counts}</Text>
-        <DataTable rows={data.experiments} columns={experimentColumns(mission)} rowKey={(row) => row.name} label="Experiments" />
+        <LaunchRunTree data={data} experiment={analyseExperiment} />
         <LaunchRunEvents mission={mission} />
         {data.experiments.some(hasExperimentError) && <LaunchFailures mission={mission} />}
       </MissionPhase>
-      <Group gap="sm">
-        <ButtonLink to="/launches/$launch/analysis" params={{ launch: mission }} size="xs" variant="light"
-          leftSection={<ActionGlyph action="analyse" />}>
-          Analyse this launch
-        </ButtonLink>
-        <Text size="xs" c="dimmed">Pick its checkpoints, see what analysed them, and start an analysis.</Text>
-      </Group>
       <Accordion multiple variant="separated" transitionDuration={0} value={sections} onChange={setSections}>
         <MissionSection title="Usage"><LaunchUsage mission={mission} /></MissionSection>
-        <MissionSection title="Checkpoints">
-          <LaunchCheckpoints mission={mission} shown={sections.includes("Checkpoints")} />
-        </MissionSection>
         <MissionSection title="Action history"><OperationsTable mission={mission} /></MissionSection>
         <LaunchChain mission={mission} />
       </Accordion>
@@ -355,10 +296,12 @@ function useSlow(pending: boolean, ms: number): boolean {
 
 /** A mission's page. When its host is slow to answer (a transfer keeps it
  * busy) or cannot, its launch shows as this machine knows it. */
-export function LaunchPage({ mission, openSetup }: { mission: string; openSetup?: string }) {
+export function LaunchPage({ mission, openSetup, analyseExperiment }: { mission: string; openSetup?: string; analyseExperiment?: string }) {
   const status = useMissionStatus(mission, true);
   const slow = useSlow(status.data === undefined && !status.error, HOST_SLOW_MS);
-  if (status.data !== undefined) return <MissionDetail mission={mission} data={status.data} openSetup={openSetup} />;
+  if (status.data !== undefined) {
+    return <MissionDetail mission={mission} data={status.data} openSetup={openSetup} analyseExperiment={analyseExperiment} />;
+  }
   if (status.error?.code === "not_found" || (!status.error && !slow)) {
     return <Loading query={status}>{() => null}</Loading>;
   }

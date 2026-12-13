@@ -16,6 +16,7 @@ import yaml
 from naavik import presentation
 from naavik.cli import main as naavik_cli
 from tests.hpc.batch_repo import make_repo
+from tests.presentation.test_analyses import lines_of, through
 from tests.hpc.test_end_to_end import COMPONENTS, environment, session  # noqa: F401 (fixture)
 from tests.launcher.test_from_mission import analysis_mission, commit
 from tests.launcher.test_host_end_to_end import here, launch, record  # noqa: F401 (fixture)
@@ -121,17 +122,20 @@ def test_real_analyses_are_presented_as_their_sessions_declare_and_the_second_la
     assert {quantity.name: quantity.kind for quantity in presentation.quantities(once)}["reduced"] == "summary"
 
     # A family as the model trained: a norm per layer, fc2 twice fc1, the training seeds merged.
-    over = presentation.value_over_training(once, "norm")
-    assert (over.axis, over.entries, [line.name for line in over.lines]) == ("layer", ("fc1", "fc2"), [f"{LR}=0.05", f"{LR}=0.2"])
-    for line in over.lines:
-        assert (line.checkpoints, line.analyses) == ((2, 4), (2, 2))
-        assert line.values[1] == pytest.approx([2 * value for value in line.values[0]])
-    lines = presentation.across_checkpoints(once, "acc").lines
-    assert [(line.name, [(point.x, point.sessions) for point in line.points]) for line in lines] == [
+    over = through(once, "norm", "layer")
+    assert ({each.name: each.values for each in over.coordinates}["layer"], [each.name for each in over.series]) == (
+        ("fc1", "fc2"), [f"{LR}=0.05", f"{LR}=0.2"])
+    for line in over.series:
+        assert [(point.at, point.measures[0].analyses) for point in line.points] == [
+            ((2.0, "fc1"), 2), ((2.0, "fc2"), 2), ((4.0, "fc1"), 2), ((4.0, "fc2"), 2)]
+        fc1, fc2 = ([point.measures[0].mean for point in line.points if point.at[1] == layer] for layer in ("fc1", "fc2"))
+        assert fc2 == pytest.approx([2 * value for value in fc1])
+    lines = lines_of(through(once, "acc"))
+    assert [(name, [(place, analyses) for place, analyses, _ in points]) for name, points in lines] == [
         (f"{LR}=0.05", [(2.0, 2), (4.0, 2)]), (f"{LR}=0.2", [(2.0, 2), (4.0, 2)])]
-    moved = presentation.change_between_checkpoints(once, "norm")
-    assert [[point.x for point in line.points] for line in moved.lines] == [[4.0], [4.0]]
-    assert all(point.mean > 0 for line in moved.lines for point in line.points)              # the weights moved as they trained
+    moved = lines_of(through(once, "norm", change="previous"))
+    assert [[place for place, _, _ in points] for _, points in moved] == [[4.0], [4.0]]
+    assert all(mean > 0 for _, points in moved for _, _, mean in points)                   # the weights moved as they trained
 
     # Launched again: every analysis has a repeat, and the newer launch's stands for it.
     second = analysed_by(root, here, capsys)
@@ -144,6 +148,7 @@ def test_real_analyses_are_presented_as_their_sessions_declare_and_the_second_la
     assert [cell.value for cell in again.cells] == pytest.approx([cell.value for cell in shown.cells])   # the same analysis, the same numbers
     pooled = presentation.analysis_values(both, "acc", repeats="pooled")
     assert {cell.samples for cell in pooled.cells} == {6}
-    # Across checkpoints an analysis still counts once, also as `across` against the source iteration gives it.
-    for across in (presentation.across_checkpoints(both, "acc"), presentation.across(both, "plain", "source iteration", field="mean")):
-        assert [[point.sessions for point in line.points] for line in across.lines] == [[2, 2], [2, 2]]
+    # Through training an analysis still counts once, also as `across` against the source iteration gives it.
+    assert [[analyses for _, analyses, _ in points] for _, points in lines_of(through(both, "acc"))] == [[2, 2], [2, 2]]
+    across = presentation.across(both, "plain", "source iteration", field="mean")
+    assert [[point.sessions for point in line.points] for line in across.lines] == [[2, 2], [2, 2]]

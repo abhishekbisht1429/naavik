@@ -42,7 +42,7 @@ function spiral(scheme: Scheme): Scene {
   const at = Array.from({ length: 120 }, (_, index) => index / 8);
   const labels = at.map((_, index) => ["cat", "dog", "bird"][index % 3]!);
   return scatterScene({ x_axis: "pc1", y_axis: "pc2", z_axis: null, x: at.map((t) => t * Math.cos(t)), y: at.map((t) => t * Math.sin(t)), z: null,
-    colour_by: "class", labels, label_order: ["cat", "dog", "bird"], shades: null, recorded: at.length }, { theme: figureTheme(scheme) }, true);
+    colour_by: "class", labels, label_order: ["cat", "dog", "bird"], shades: null, recorded: at.length, paths: null }, { theme: figureTheme(scheme) }, true);
 }
 
 /** A sheet of 41 × 41 points rising and falling, coloured by height: one sits at the middle of its floor. */
@@ -51,7 +51,7 @@ function sheet(scheme: Scheme): Scene {
   const x = Array.from({ length: SIDE * SIDE }, (_, index) => index % SIDE);
   const y = x.map((_, index) => Math.floor(index / SIDE));
   const z = x.map((each, index) => Math.sin(each / 6) * Math.cos(y[index]! / 6));
-  return scatterScene({ x_axis: "a", y_axis: "b", z_axis: "height", x, y, z, colour_by: "height", labels: null, label_order: [], shades: z, recorded: x.length },
+  return scatterScene({ x_axis: "a", y_axis: "b", z_axis: "height", x, y, z, colour_by: "height", labels: null, label_order: [], shades: z, recorded: x.length, paths: null },
     { theme: figureTheme(scheme) });
 }
 

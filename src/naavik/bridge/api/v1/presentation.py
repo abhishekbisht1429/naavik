@@ -6,11 +6,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Body, Depends, Query
 
 from naavik.bridge.api.v1.comparisons import Compared
 from naavik.bridge.api.v1.routing import FromDomain, Reading, domain_route
-from naavik.presentation import DEFAULT_POINTS
+from naavik.presentation import DEFAULT_POINTS, AnalysedCheckpoint, ChartFields, ChartMeasure, ChartPick
 
 router = APIRouter(tags=["presentation"])
 
@@ -258,6 +258,15 @@ class AnalysisCellView(FromDomain):
     deviation: float | None
     low: float | None
     high: float | None
+    #: The analysis session file it ran (None: its launch ran one file, not recorded per task).
+    file: str | None
+    #: The analysis's own launch and experiment (None: not found under a launch).
+    analysis_launch: str | None
+    analysis_experiment: str | None
+    #: The session ids of its older repeats.
+    others: list[str]
+    #: Where it stands along training as asked: its checkpoint's iteration, or its share of training (0 to 1).
+    at: float | None
 
 
 class AnalysisValuesView(FromDomain):
@@ -272,33 +281,80 @@ class AnalysisValuesView(FromDomain):
     axis: str | None
     cells: list[AnalysisCellView]
     notes: list[str]
+    #: What a place along training is: `iteration` or `share` (of its run's training).
+    along: str
 
 
-class OverTrainingLineView(FromDomain):
-    """A seed group's analyses of a quantity with an axis, by checkpoint (`presentation.OverTrainingLine`)."""
+class EntryAxisView(FromDomain):
+    """One named axis of a quantity's entries (`presentation.EntryAxis`)."""
 
     name: str
+    labels: list[str]
+
+
+class AnalysisQuantityView(FromDomain):
+    """A quantity the analyses recorded, once (`presentation.AnalysisQuantity`)."""
+
+    name: str
+    #: `scalar`, `family`, `tensor` or `summary`.
+    kind: str
+    #: The axis its entries are along, and their labels; None and [] for a scalar.
+    axis: str | None
+    entries: list[str]
+    #: `sample` or `progress`, and the values it may be asked for (the first is given unasked).
+    role: str
+    fields: list[str]
+    #: The quantity weighing its values (None: 1 each); the quantities it is the weight of.
+    weight: str | None
+    weighs: list[str]
+    #: How many of the analyses shown recorded it.
+    analyses: int
+    #: Its entries' axes each apart, with their labels (`axis` and `entries` flatten them); [] for a scalar.
+    axes: list[EntryAxisView]
+
+
+class AnalysedWithView(FromDomain):
+    """A combination of the analysis's own settings a run was analysed with (`presentation.AnalysedWith`)."""
+
+    #: The analysis's own settings by name, its own seed among them.
     settings: dict[str, Any]
     checkpoints: list[int]
-    #: How many analyses the line has at each checkpoint.
-    analyses: list[int]
-    #: `values[entry][checkpoint]`; None: no analysis has it there.
-    values: list[list[float | None]]
 
 
-class ValueOverTrainingView(FromDomain):
-    """A quantity with an axis against the checkpoint analysed (`presentation.ValueOverTraining`)."""
+class AnalysedRunView(FromDomain):
+    """A training run whose checkpoints were analysed (`presentation.AnalysedRun`)."""
 
-    quantity: str
-    field: str
-    role: str
-    repeats: str
-    axis: str
-    entries: list[str]
-    lines: list[OverTrainingLineView]
-    low: float | None
-    high: float | None
+    launch: str
+    experiment: str
+    #: Its settings by name, seeds among them.
+    settings: dict[str, Any]
+    checkpoints: list[int]
+    #: Each combination of the analysis's own settings it was analysed with, in the order first met.
+    analysed_with: list[AnalysedWithView]
+    #: The iterations its training was resolved to; None: not recorded where it was analysed.
+    total_iterations: int | None
+
+
+class AnalysisSettingView(FromDomain):
+    """A setting the analyses differ in (`presentation.AnalysisSetting`)."""
+
+    name: str
+    #: `analysis` (the analysis's own) or `training` (its training run's).
+    of: str
+    values: list[Any]
+    seed: bool
+
+
+class AnalysisQuantitiesView(FromDomain):
+    """What the analyses measured, and over what (`presentation.AnalysisQuantities`)."""
+
+    analysis: str | None
+    quantities: list[AnalysisQuantityView]
+    runs: list[AnalysedRunView]
+    settings: list[AnalysisSettingView]
     notes: list[str]
+    #: The analysis launches whose analyses these are, in the order first met.
+    launches: list[str]
 
 
 _ANALYSIS_FIELD = Query(None, description="The value of each analysis over its samples: `mean`, `min` or `max` "
@@ -306,52 +362,39 @@ _ANALYSIS_FIELD = Query(None, description="The value of each analysis over its s
                                           "role has.")
 _REPEATS = Query("newest", description="An analysis run again on a checkpoint: `newest` (its newest repeat stands "
                                        "for it) or `pooled` (every repeat's samples as one analysis's).")
+_ANALYSIS = Query(None, description="Only the analyses that ran this analysis session file; left out: every one.")
+_CHECKPOINTS = Body(None, embed=True, description="Only the analyses of these checkpoints, each a training run's "
+                                                 "checkpoint as one analysis analysed it: its launch, experiment, "
+                                                 "iteration and the analysis's own settings (as `analysed_with` "
+                                                 "gives them); left out: every one. Sent by POST.")
+_ALONG = Query("iteration", description="Where an analysis is placed along training: `iteration` (its checkpoint's "
+                                        "training iteration) or `share` (that iteration's share of its run's "
+                                        "training, 0 to 1).")
+
+
+@domain_route(router, "/presentation/analysis/quantities", AnalysisQuantitiesView)
+def presented_analysis_quantities(analysis: str | None = _ANALYSIS, compared: Compared = Depends()):
+    """What the analyses compared measured, each quantity once; the training
+    runs they analysed and the settings they differ in."""
+    from naavik.presentation import analysis_quantities
+
+    return analysis_quantities(compared.selection(), analysis=analysis)
 
 
 @domain_route(router, "/presentation/analysis/values", AnalysisValuesView)
 def presented_analysis_values(
         quantity: str = Query(..., description="The quantity: a scalar's tag, a family's name, or a tensor's."),
-        field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, compared: Compared = Depends()):
+        field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
+        entry: str | None = Query(None, description="Only this entry of a quantity with an axis (a family's key, "
+                                                    "a tensor's label)."),
+        along: str = _ALONG, checkpoints: list[AnalysedCheckpoint] | None = _CHECKPOINTS,
+        compared: Compared = Depends()):
     """`quantity` of the analyses compared: a cell per analysis, checkpoint
     and entry, with its value and what it says over its samples."""
     from naavik.presentation import analysis_values
 
-    return analysis_values(compared.selection(), quantity, field=field, repeats=repeats)
-
-
-@domain_route(router, "/presentation/analysis/across-checkpoints", AcrossView)
-def presented_across_checkpoints(
-        quantity: str = Query(..., description="The quantity: a scalar's tag, a family's name, or a tensor's."),
-        field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, compared: Compared = Depends()):
-    """`quantity` of the analyses compared against the training iteration of
-    the checkpoint each analysed: a line per seed group (and per entry), each
-    analysis counting once."""
-    from naavik.presentation import across_checkpoints
-
-    return across_checkpoints(compared.selection(), quantity, field=field, repeats=repeats)
-
-
-@domain_route(router, "/presentation/analysis/over-training", ValueOverTrainingView)
-def presented_value_over_training(
-        quantity: str = Query(..., description="A quantity with an axis: a family's name, or a tensor's."),
-        field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, compared: Compared = Depends()):
-    """A quantity with an axis as a grid per seed group: its entries against the checkpoints."""
-    from naavik.presentation import value_over_training
-
-    return value_over_training(compared.selection(), quantity, field=field, repeats=repeats)
-
-
-@domain_route(router, "/presentation/analysis/change", AcrossView)
-def presented_change_between_checkpoints(
-        quantity: str = Query(..., description="The quantity: a scalar's tag, a family's name, or a tensor's."),
-        against: str = Query("previous", description="What each checkpoint is measured against: `previous` (the "
-                                                     "checkpoint before it) or `final` (the last one)."),
-        field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, compared: Compared = Depends()):
-    """How far `quantity` moved between checkpoints: a distance per analysed
-    training session and checkpoint, placed as across checkpoints."""
-    from naavik.presentation import change_between_checkpoints
-
-    return change_between_checkpoints(compared.selection(), quantity, against=against, field=field, repeats=repeats)
+    return analysis_values(compared.selection(), quantity, field=field, repeats=repeats, analysis=analysis, entry=entry,
+                           along=along, checkpoints=checkpoints)
 
 
 def _experiment_session(mission: str, experiment: str, reading: Reading):
@@ -460,6 +503,8 @@ class ValueScatterView(FromDomain):
     shades: list[float | None] | None
     #: How many points were recorded (more than shown, when thinned).
     recorded: int
+    #: Each point's path (an analysed run's places along training, in order); null: no paths.
+    paths: list[str] | None
 
 
 class ValueTableView(FromDomain):
@@ -576,3 +621,169 @@ def presented_experiment_values_compared(
     return compared_values(_experiment_session(mission, experiment, reading),
                            _experiment_session(other_mission, other_experiment, reading), quantity,
                            iteration=iteration, view=view, at=at, bins=bins)
+
+
+# -- charts of the analyses' values (`naavik.presentation.charts`, `chart_rules`; spec §12) ------------
+
+
+class ChartMeasureView(FromDomain):
+    """What a chart measures (`presentation.ChartMeasure`)."""
+
+    quantity: str
+    #: The value of each analysis (`mean`, `min`, `max`, `last`); null: the first its role has.
+    field: str | None
+    #: One entry of a quantity with entries; null: every entry (its axes then coordinates of the chart).
+    entry: str | None
+    #: `previous` or `final`: how far it moved within each analysed run, every entry together; null: itself.
+    change: str | None
+    #: `l2` or `relative`.
+    distance: str
+    #: The measure said: `acc`, `norm/fc1`, `norm: change from the previous checkpoint`.
+    name: str
+
+
+class ChartCoordinateView(FromDomain):
+    """A coordinate of a chart's analyses and what the chart does with it (`presentation.ChartCoordinate`)."""
+
+    name: str
+    #: `place`, `setting` or `entries`.
+    of: str
+    ordered: bool
+    values: list[Any]
+    #: `kept`, `series`, `point`, `held`, `averaged` or `pooled`.
+    treatment: str
+    held: Any
+
+
+class ChartStatisticView(FromDomain):
+    """One measure at one point, each analysis there counting once (`presentation.ChartStatistic`)."""
+
+    analyses: int
+    mean: float | None
+    deviation: float | None
+    low: float | None
+    high: float | None
+
+
+class ChartPointView(FromDomain):
+    """A point of a series (`presentation.ChartPoint`)."""
+
+    #: Its value of each kept coordinate, in the chart's `keep` order.
+    at: list[Any]
+    #: Its place along training when the place is a point of the series (a path's order); else null.
+    place: float | None
+    measures: list[ChartStatisticView]
+
+
+class ChartSeriesView(FromDomain):
+    """The analyses that share every series coordinate's value (`presentation.ChartSeries`)."""
+
+    name: str
+    settings: dict[str, Any]
+    points: list[ChartPointView]
+    histogram: ValueHistogramView | None
+
+
+class AnalysisChartView(FromDomain):
+    """A chart of the analyses' values (`presentation.AnalysisChart`)."""
+
+    measures: list[ChartMeasureView]
+    keep: list[str]
+    coordinates: list[ChartCoordinateView]
+    series: list[ChartSeriesView]
+    #: Each measure's least and greatest value shown (null: none).
+    ranges: list[tuple[float, float] | None]
+    bins: int | None
+    along: str
+    repeats: str
+    notes: list[str]
+
+
+class ChartFieldView(FromDomain):
+    """A coordinate or a measure a chart can place in a slot (`presentation.ChartField`)."""
+
+    name: str
+    #: `coordinate` or `measure`.
+    kind: str
+    #: A coordinate: `place`, `setting` or `entries`; a measure: `value` or `entries`.
+    of: str
+    ordered: bool
+    values: list[Any]
+    axes: list[str]
+    fields: list[str]
+
+
+class ChartFieldsView(FromDomain):
+    """Every coordinate and measure on offer for charts of the analyses (`presentation.ChartFields`)."""
+
+    fields: list[ChartFieldView]
+
+
+class ChartOfferView(FromDomain):
+    """Whether a field placed in a slot can still make a chart, and if not why (`presentation.ChartOffer`)."""
+
+    field: str
+    one_value: bool
+    slot: str
+    fits: bool
+    reason: str | None
+
+
+class ChartCheckView(FromDomain):
+    """What the picks placed in slots make (`presentation.ChartCheck`)."""
+
+    complete: bool
+    #: `spread`, `against`, `lines`, `categories`, `path`, `grid` or `surface`; null while incomplete.
+    form: str | None
+    #: What to ask `/presentation/analysis/chart` for.
+    measures: list[ChartMeasureView]
+    keep: list[str]
+    reason: str | None
+    offers: list[ChartOfferView]
+
+
+_MEASURES = Body(None, embed=True, description="What the chart measures: 1 to 3, each a quantity with its value, one "
+                                              "entry or every entry, or its change along training.")
+
+
+@domain_route(router, "/presentation/analysis/chart", AnalysisChartView)
+def presented_analysis_chart(
+        measures: list[ChartMeasure] | None = _MEASURES,
+        keep: list[str] | None = Body(None, embed=True, description="The coordinates on the chart's axes (at most "
+                                                                    "two): `place along training`, a setting, an "
+                                                                    "axis of a measure's entries."),
+        held: dict[str, Any] | None = Body(None, embed=True, description="Coordinates held at one value each."),
+        averaged: list[str] | None = Body(None, embed=True, description="Settings averaged over, each analysis "
+                                                                        "counting once."),
+        bins: int | None = Body(None, embed=True, description="One measure counted in this many equal bins per "
+                                                              "series; null: points."),
+        repeats: str = _REPEATS, analysis: str | None = _ANALYSIS, along: str = _ALONG,
+        checkpoints: list[AnalysedCheckpoint] | None = _CHECKPOINTS, compared: Compared = Depends()):
+    """A chart of the analyses compared: its measures at each value of the
+    coordinates kept, every other coordinate held, averaged or a series."""
+    from naavik.presentation import analysis_chart
+
+    return analysis_chart(compared.selection(), measures or (), keep or (), held=held, averaged=averaged or (),
+                          bins=bins, along=along, repeats=repeats, analysis=analysis, checkpoints=checkpoints)
+
+
+@domain_route(router, "/presentation/analysis/chart-fields", ChartFieldsView)
+def presented_chart_fields(analysis: str | None = _ANALYSIS, compared: Compared = Depends()):
+    """Every coordinate and measure on offer for charts of the analyses compared."""
+    from naavik.presentation import analysis_quantities, chart_fields
+
+    return chart_fields(analysis_quantities(compared.selection(), analysis=analysis))
+
+
+@domain_route(router, "/presentation/chart-check", ChartCheckView)
+def presented_chart_check(
+        fields: ChartFields | None = Body(None, embed=True, description="The fields on offer, as "
+                                                                        "`/presentation/analysis/chart-fields` gave them."),
+        placed: dict[str, ChartPick] | None = Body(None, embed=True, description="What is placed in each slot "
+                                                                                  "(`x`, `y`, `z`, `colour`)."),
+):
+    """What the picks placed in slots make, and for every field and slot
+    whether it can still make a chart (reads nothing)."""
+    from naavik.presentation import check_chart
+
+    return check_chart(fields or ChartFields(()), placed or {})

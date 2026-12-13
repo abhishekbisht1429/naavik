@@ -222,7 +222,7 @@ def summarize_sessions(
                 "turn grouping off with --no-seed-groups"
             )
 
-    summaries = []
+    summaries, asked = [], []           # asked: (a session's metrics, the metric, its points, rewritten)
     for session in sessions:
         for message in session.problems:
             problems.append(f"{session.session_id}: {message}")
@@ -235,8 +235,11 @@ def summarize_sessions(
             if not points:
                 problems.append(f"{session.session_id}: {metric.tag} is not written by this session")
                 continue
-            metric_summaries[metric.tag] = _metric_summary(metric, points, last_n, session.rewritten.get(metric.tag, 0))
+            asked.append((metric_summaries, metric, points, session.rewritten.get(metric.tag, 0)))
         summaries.append(SessionSummary(session, values, metric_summaries))
+    for (metric_summaries, metric, _, _), made in zip(asked, _metric_summaries(
+            [(metric, points, rewritten) for _, metric, points, rewritten in asked], last_n)):
+        metric_summaries[metric.tag] = made
 
     groups = None
     if group_by_seed:
@@ -530,35 +533,56 @@ def operators() -> SummaryOperators:
     return summary_operators(OPERATORS)
 
 
-def _metric_summary(metric, points, last_n, rewritten) -> MetricSummary:
-    """A session's `points` of a tag (in step order), read off the one summary
-    of them; the mean of its last `last_n`, off the summary of those."""
+def _metric_summaries(asked, last_n) -> list[MetricSummary]:
+    """Each of `asked` ((the metric, a session's points of its tag in step
+    order, how many were rewritten)) read off the one summary of its points;
+    the mean of its last `last_n`, off the summary of those. Every one is
+    summarised at once: a run of points each."""
+    if not asked:
+        return []
     compute = operators()
-    steps, values = [point.step for point in points], [point.value for point in points]
-    whole = compute.parts(compute.of_runs(steps, values, [0], position=list(range(len(points))),
-                                          wall_time=[point.wall_time for point in points]))
-    best = best_step = None
-    if metric.direction is not None and whole["count"][0]:
-        # The lowest (or highest) finite value, at the earliest step it was reached.
-        end = "low" if metric.direction == "min" else "high"
-        best, best_step = float(whole[end][0]), int(whole[f"{end}_iteration"][0])
-    mean_last_n = None
+    every = [points for _, points, _ in asked]
+    whole = compute.parts(compute.of_runs(
+        [point.step for points in every for point in points], [point.value for points in every for point in points],
+        _starts(every), position=[index for points in every for index in range(len(points))],
+        wall_time=[point.wall_time for points in every for point in points]))
+    mean_last_n = [None] * len(asked)
     if last_n is not None:
         # Of the finite values among them (NaN when there is none): one that is not finite is
         # left out, as it is of every other statistic, and counted in `nonfinite`.
-        mean_last_n = float(compute.mean(compute.of_runs(steps[-last_n:], values[-last_n:], [0]))[0])
-    return MetricSummary(
-        tag=metric.tag,
-        last=float(whole["last_value"][0]),
-        last_step=int(whole["last_iteration"][0]),
-        best=best,
-        best_step=best_step,
-        mean_last_n=mean_last_n,
-        points=len(points),
-        rewritten=rewritten,
-        nonfinite=int(whole["nonfinite"][0]),
-        duration_s=float(whole["last_wall_time"][0]) - float(whole["first_wall_time"][0]),
-    )
+        last = [points[-last_n:] for points in every]
+        mean_last_n = [float(mean) for mean in compute.mean(compute.of_runs(
+            [point.step for points in last for point in points], [point.value for points in last for point in points],
+            _starts(last)))]
+    made = []
+    for entry, (metric, points, rewritten) in enumerate(asked):
+        best = best_step = None
+        if metric.direction is not None and whole["count"][entry]:
+            # The lowest (or highest) finite value, at the earliest step it was reached.
+            end = "low" if metric.direction == "min" else "high"
+            best, best_step = float(whole[end][entry]), int(whole[f"{end}_iteration"][entry])
+        made.append(MetricSummary(
+            tag=metric.tag,
+            last=float(whole["last_value"][entry]),
+            last_step=int(whole["last_iteration"][entry]),
+            best=best,
+            best_step=best_step,
+            mean_last_n=mean_last_n[entry],
+            points=len(points),
+            rewritten=rewritten,
+            nonfinite=int(whole["nonfinite"][entry]),
+            duration_s=float(whole["last_wall_time"][entry]) - float(whole["first_wall_time"][entry]),
+        ))
+    return made
+
+
+def _starts(runs) -> list[int]:
+    """Where each of `runs` begins when they are laid end to end."""
+    starts, at = [], 0
+    for run in runs:
+        starts.append(at)
+        at += len(run)
+    return starts
 
 
 def _order(value, direction):
@@ -593,7 +617,7 @@ def _groups(summaries, flat, columns, seeds, session_seeds, chosen, last_n, prob
         keyed.setdefault(key, []).append(summary)
 
     plain_columns = [column for column in columns if not column.seed]
-    groups = []
+    groups, wanted = [], []         # wanted: each group's stats, as (values, missing) until computed at once
     for index, members in enumerate(keyed.values(), 1):
         name = f"#{index}"
         seed_parts = []
@@ -614,6 +638,7 @@ def _groups(summaries, flat, columns, seeds, session_seeds, chosen, last_n, prob
                 "a repeated session is counted twice in the group's statistics"
             )
         stats = {}
+        wanted.append(stats)
         for metric in chosen:
             ends = {m.session_id: m.metrics[metric.tag].last_step for m in members if metric.tag in m.metrics}
             if len(set(ends.values())) > 1:
@@ -627,7 +652,7 @@ def _groups(summaries, flat, columns, seeds, session_seeds, chosen, last_n, prob
                     continue
                 if name_field == "mean_last_n" and last_n is None:
                     continue
-                stats[(metric.tag, name_field)] = _stats(members, metric.tag, name_field)
+                stats[(metric.tag, name_field)] = _member_values(members, metric.tag, name_field)
         groups.append(GroupSummary(
             name=name,
             hyperparameters={column.name: members[0].hyperparameters[column.name] for column in plain_columns},
@@ -635,6 +660,9 @@ def _groups(summaries, flat, columns, seeds, session_seeds, chosen, last_n, prob
             seeds=seed_texts,
             stats=stats,
         ))
+    keys = [(stats, key) for stats in wanted for key in stats]
+    for (stats, key), computed in zip(keys, stats_of_many([stats[key] for stats, key in keys])):
+        stats[key] = computed
     return groups
 
 
@@ -673,7 +701,8 @@ def _distinguishing_seed_texts(seed_parts: list[dict[str, Any]]) -> list[str]:
     return texts
 
 
-def _stats(members, tag, name_field) -> Stats:
+def _member_values(members, tag, name_field) -> tuple[list[float], int]:
+    """(the members' values of a metric's field, how many members have none)."""
     values = []
     missing = 0
     for member in members:
@@ -683,31 +712,44 @@ def _stats(members, tag, name_field) -> Stats:
             missing += 1
         else:
             values.append(value)
-    return stats_of(values, missing)
+    return values, missing
 
 
 def stats_of(values: Sequence[float], missing: int = 0) -> Stats:
     """`values` (of members; `missing`: members without one) as `Stats`:
     non-finite values left out and counted."""
-    if not len(values):
-        return Stats(mean=None, std=None, min=None, max=None, n=0, nonfinite=0, missing=missing)
+    return stats_of_many([(values, missing)])[0]
+
+
+def stats_of_many(each: Sequence[tuple[Sequence[float], int]]) -> list[Stats]:
+    """The `Stats` of each (values, missing), as `stats_of` gives it: all of them computed at once."""
+    if not each:
+        return []
     compute = operators()
-    merged = compute.merged(compute.of_values([1] * len(values), list(values)), [0] * len(values), 1)
-    return _stats_at(compute, merged, compute.parts(merged), 0, missing)
+    values = [value for of_one, _ in each for value in of_one]
+    entry = [index for index, (of_one, _) in enumerate(each) for _ in of_one]
+    merged = compute.merged(compute.of_values([1] * len(values), values), entry, len(each))
+    return _stats_of_entries(merged, [missing for _, missing in each])
 
 
-def _stats_at(compute: SummaryOperators, summaries, parts, entry: int, missing: int) -> Stats:
-    """The summary `entry` as `Stats`: each of its values one member's."""
-    count = int(parts["count"][entry])
-    return Stats(
-        mean=float(compute.mean(summaries)[entry]) if count else None,
-        std=float(compute.sample_deviation(summaries)[entry]) if count > 1 else None,
-        min=float(parts["low"][entry]) if count else None,
-        max=float(parts["high"][entry]) if count else None,
-        n=count,
-        nonfinite=int(parts["nonfinite"][entry]),
-        missing=missing,
-    )
+def _stats_of_entries(summaries, missing: Sequence[int]) -> list[Stats]:
+    """Each entry of `summaries` as `Stats` (each of its values one member's;
+    `missing[entry]`: the members without one), its statistics read once."""
+    compute = operators()
+    parts, mean, deviation = compute.parts(summaries), compute.mean(summaries), compute.sample_deviation(summaries)
+    made = []
+    for index, of_entry in enumerate(missing):
+        count = int(parts["count"][index])
+        made.append(Stats(
+            mean=float(mean[index]) if count else None,
+            std=float(deviation[index]) if count > 1 else None,
+            min=float(parts["low"][index]) if count else None,
+            max=float(parts["high"][index]) if count else None,
+            n=count,
+            nonfinite=int(parts["nonfinite"][index]),
+            missing=of_entry,
+        ))
+    return made
 
 
 def _rename_groups(message: str, renamed: dict[str, str]) -> str:

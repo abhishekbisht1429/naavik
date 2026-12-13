@@ -15,13 +15,12 @@ import { comparisonSearch } from "../features/comparisons/search";
 import { ConfigsPage, EditorPage } from "../features/configs/EditorPage";
 import { ExperimentPage } from "../features/experiments/ExperimentPage";
 import { HostPage, HostsPage } from "../features/hosts/HostsPage";
-import { MissionFilePage, MissionFilesPage, NewMissionFilePage } from "../features/missions/MissionFilesPage";
+import { MissionFilePage, MissionFilesPage, NewMissionFilePage, type OpenedFrom } from "../features/missions/MissionFilesPage";
 import { MissionPage } from "../features/missions/MissionPage";
 import { annotationFilters, AnnotationsPage } from "../features/annotations/AnnotationsPage";
 import { type CheckpointRule, type Picks, picksOrNull, ruleOrNull } from "../features/missions/draft";
 import { launchFilters } from "../features/launches/filters";
 import { LaunchPage } from "../features/launches/LaunchPage";
-import { LaunchAnalysisPage } from "../features/launches/LaunchAnalysisPage";
 import { AnalysisResultsPage } from "../features/launches/AnalysisResultsPage";
 import { LaunchesPage } from "../features/launches/LaunchesPage";
 import { OperationPage, OperationsPage } from "../features/operations/OperationsPage";
@@ -29,12 +28,13 @@ import { MissionRunDiffPage, RunDiffPage } from "../features/runs/RunDiffPage";
 import { MissionRunPage, RunPage } from "../features/runs/RunPage";
 import { HostSettingsPage } from "../features/settings/SettingsForm";
 import { SessionPage } from "../features/sessions/SessionPage";
+import { KeptStore } from "../ui/kept";
 import { InPageTab } from "./PageTabs";
 import { NotFound, Shell } from "./Shell";
 
 /** The control room's frame; in a page tab, the page alone. */
 function Root() {
-  return useContext(InPageTab) ? <Outlet /> : <Shell />;
+  return <KeptStore>{useContext(InPageTab) ? <Outlet /> : <Shell />}</KeptStore>;
 }
 
 const root = createRootRoute({ component: Root, notFoundComponent: NotFound, staticData: { title: () => "No such page" } });
@@ -97,23 +97,21 @@ const launch = createRoute({
   component: function Launch() {
     const { launch: name } = launch.useParams();
     const { setup, analyseExperiment } = launch.useSearch();
-    // An address from before the analysis page: that experiment's analysis is there now.
-    if (analyseExperiment) {
-      return <Navigate to="/launches/$launch/analysis" params={{ launch: name }} search={{ experiment: analyseExperiment }} replace />;
-    }
-    return <LaunchPage key={name} mission={name} openSetup={setup} />;
+    return <LaunchPage key={name} mission={name} openSetup={setup} analyseExperiment={analyseExperiment} />;
   },
 });
 
 const launchAnalysis = createRoute({
   getParentRoute: () => root,
-  path: "/launches/$launch/analysis", staticData: { title: ({ params }) => `Analyse · ${params.launch}`, kind: "launch" },
+  path: "/launches/$launch/analysis", staticData: { title: ({ params }) => `Launch · ${params.launch}`, kind: "launch" },
   validateSearch: (search: Record<string, unknown>): { experiment?: string } => ({
     experiment: typeof search.experiment === "string" && search.experiment ? search.experiment : undefined,
   }),
+  // An address from before the run tree: the launch page's run phase selects and analyses its checkpoints now.
   component: function LaunchAnalysis() {
     const { launch: name } = launchAnalysis.useParams();
-    return <LaunchAnalysisPage key={name} launch={name} experiment={launchAnalysis.useSearch().experiment} />;
+    const { experiment } = launchAnalysis.useSearch();
+    return <Navigate to="/launches/$launch" params={{ launch: name }} search={experiment ? { analyseExperiment: experiment } : {}} replace />;
   },
 });
 
@@ -127,11 +125,7 @@ const launchAnalysisResults = createRoute({
   component: function LaunchAnalysisResults() {
     const { launch: name } = launchAnalysisResults.useParams();
     const { file, launches: shown } = launchAnalysisResults.useSearch();
-    const navigate = launchAnalysisResults.useNavigate();
-    return (
-      <AnalysisResultsPage key={`${name} ${file}`} launch={name} file={file} launches={shown}
-        onLaunches={(next) => void navigate({ search: { file, ...(next.length ? { launches: next } : {}) }, replace: true })} />
-    );
+    return <AnalysisResultsPage key={`${name} ${file}`} launch={name} file={file} launches={shown} />;
   },
 });
 
@@ -364,9 +358,10 @@ const newMission = createRoute({
   // that launch when it ends (run after it), no checkpoint picked. `analyse`
   // with `rule` (and `experiments`, none: every one): the checkpoints a rule
   // chooses, the rule kept in the mission file (null when it is not one).
+  // `openedFrom`: where it was opened from, but a launch's run tree (`OpenedFrom`; none: the session).
   validateSearch: (search: Record<string, unknown>): {
     from: string; analyse?: string; picks?: Picks | null; rule?: CheckpointRule | null; experiments?: string[];
-    afterIt?: boolean; host?: string;
+    afterIt?: boolean; host?: string; openedFrom?: OpenedFrom;
   } => ({
     from: typeof search.from === "string" ? search.from : "",
     ...(typeof search.analyse === "string"
@@ -379,6 +374,8 @@ const newMission = createRoute({
         : { analyse: search.analyse, picks: picksOrNull(search.picks) }
       : {}),
     ...(typeof search.host === "string" ? { host: search.host } : {}),
+    ...(search.openedFrom === "campaign" || search.openedFrom === "mission" || search.openedFrom === "session"
+      ? { openedFrom: search.openedFrom } : {}),
   }),
   component: function NewMission() {
     const search = newMission.useSearch();

@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import type { Model } from "../../api/models";
 import type { Summary } from "../comparisons/tables";
-import { analysisFiles, notRecorded, placeResults, resultCells, settingChoices } from "./analysisResults";
+import { notRecorded, placeResults } from "./analysisResults";
 
 const TRAIN = "train-1";
 
@@ -39,8 +39,8 @@ test("each analysis of the mission is placed at the checkpoint it analysed, with
     session("a", "eval-old", "eval/test/000", at("lr1", 100), { acc: 0.5 }),
     session("b", "other", "eval/test/000", at("lr1", 100, "another-training"), { acc: 0.9 }),
   ]), TRAIN);
-  expect(results.map((result) => [result.mission, result.experiment, result.sourceExperiment, result.iteration, result.file, result.settings]))
-    .toEqual([["eval-old", "eval/test/000", "lr1", 100, "configs/probe.yaml", ""]]);
+  expect(results.map((result) => [result.mission, result.experiment, result.sourceExperiment, result.iteration, result.file]))
+    .toEqual([["eval-old", "eval/test/000", "lr1", 100, "configs/probe.yaml"]]);
   expect(notes).toEqual([]);
 });
 
@@ -58,17 +58,6 @@ test("a session that cannot be placed is said, not guessed", () => {
   ]);
 });
 
-test("an analysis is its session file, and its own differing settings are its choices", () => {
-  const { results } = placeResults(summary([
-    session("a", "eval-old", "e/0", at("lr1", 100), { hyperparameters: { "data.split": "val", "source iteration": 100 } }),
-    session("b", "eval-old", "e/1", at("lr1", 100), { hyperparameters: { "data.split": "test", "source iteration": 100 } }),
-    session("c", "eval-old", "e/2", at("lr1", 200), { file: null, hyperparameters: { "data.split": "test", "source iteration": 200 } }),
-  ], ["data.split", "source iteration"]), TRAIN);
-  expect(analysisFiles(results)).toEqual(["configs/probe.yaml", notRecorded("eval-old")]);
-  expect(settingChoices(results, "configs/probe.yaml")).toEqual(["data.split=test", "data.split=val"]);
-  expect(settingChoices(results, notRecorded("eval-old"))).toEqual([""]);                     // its one session differs in nothing
-});
-
 test("a session that names no session file takes the one its launch ran; unknown, its launch's own entry", () => {
   const { results } = placeResults(summary([
     session("a", "eval-old", "e/0", at("lr1", 100), { file: null }),
@@ -82,23 +71,4 @@ test("a session that names no session file takes the one its launch ran; unknown
     ["eval-oldest", notRecorded("eval-oldest")],
     ["eval-new", "configs/probe.yaml"],
   ]);
-  expect(analysisFiles(results)).toEqual(["configs/probe.yaml", notRecorded("eval-older"), notRecorded("eval-oldest")]);
-});
-
-test("a checkpoint analysed again shows the newest mission's value and how many there are; the best is marked when asked", () => {
-  const { results } = placeResults(summary([
-    session("old", "eval-old", "e/0", at("lr1", 100), { acc: 0.5 }),
-    session("new", "eval-new", "e/0", at("lr1", 100), { acc: 0.6 }),
-    session("other", "eval-new", "e/1", at("lr2", 100), { acc: 0.7 }),
-  ]), TRAIN);
-  const choice = { file: "configs/probe.yaml", settings: "", tag: "acc", field: "last" };
-  const cells = resultCells(results, { ...choice, direction: "max" }, ["eval-new", "eval-old"]);
-  expect([...cells].map(([key, cell]) => [key, cell.value, cell.count, cell.best, cell.result.mission])).toEqual([
-    ["100@lr1", 0.6, 2, false, "eval-new"],
-    ["100@lr2", 0.7, 1, true, "eval-new"],
-  ]);
-  const unmarked = resultCells(results, { ...choice, direction: null }, ["eval-new", "eval-old"]);
-  expect([...unmarked.values()].some((cell) => cell.best)).toBe(false);
-  expect(resultCells(results, { ...choice, field: "best", tag: "loss", direction: "min" }, [])
-    .get("100@lr2")!.value).toBeNull();                                      // a tag it did not record
 });

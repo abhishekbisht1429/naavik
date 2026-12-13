@@ -74,7 +74,9 @@ const LINES = [event("mission.launch_progress", 1, { text: "staging commit abc" 
 test("while it is launching it says so, and its experiments are not pending", async () => {
   open("launching", null);
   expect(await screen.findByText("launching")).toBeTruthy();
-  expect(screen.getByText("not submitted yet")).toBeTruthy();
+  // Its run says so on hover over its link (how it stands, as the launch's status has it).
+  fireEvent.mouseEnter(await screen.findByRole("link", { name: "Open experiment run/seeds/000" }));
+  expect(await screen.findByText("not submitted yet, attempt 1")).toBeTruthy();
   expect(screen.queryByText(/interrupted/)).toBeNull();
   const timeline = within(screen.getByRole("list", { name: "Mission lifecycle" }));
   expect(timeline.getByRole("button", { name: "Go to Launch, Running" })).toBeTruthy();
@@ -132,7 +134,7 @@ test("the phase rings navigate independently of the recorded milestones", async 
   const run = screen.getByRole("region", { name: "Experiment Run" });
   expect(document.activeElement).toBe(run);
   expect(within(run).getByText("Running")).toBeTruthy();
-  expect(within(run).getByText("1 total · 1 running")).toBeTruthy();
+  expect(await within(run).findByRole("img", { name: "run/seeds/000: running" })).toBeTruthy();      // its status on the run tree
   fireEvent.click(await within(run).findByText("Run events"));
   expect(within(run).getByText("Attempt 2: resubmitted 1 experiment")).toBeTruthy();
   const overview = within(screen.getByRole("region", { name: "Events" }));

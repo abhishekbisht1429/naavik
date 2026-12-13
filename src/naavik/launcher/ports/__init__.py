@@ -60,6 +60,11 @@ class RemoteFilesystem(Protocol):
         """`path`'s bytes as a `naavik.events.ByteSource`, so the event and
         output stores read it where it is."""
 
+    def byte_source_batch(self):
+        """A `naavik.events.ByteSourceBatch` of files here: several files
+        read together (one round trip on another machine), so a reader
+        following many files polls once, not once per file."""
+
 
 @dataclass(frozen=True)
 class FetchSummary:

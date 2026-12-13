@@ -39,54 +39,114 @@ class FoundConfigs(dict):
         self.texts: dict[str, str] = {}
 
 
-# For each task: every complete checkpoint directory (one with manifest.json;
-# directories still being written end in `.tmp`) with its iteration and the
-# run's total iterations and when it was written, and the task's config. Lines:
-# `K <task> <relative dir> <iteration> <total iterations> <created_at>`,
-# `C <task> <base64 config.yaml>`.
-_FIND = r'''
+# For each task, after a line naming it (`T <task>`): every manifest.json of a
+# checkpoint directory (`M <path>`; written last; a directory still being
+# written ends in `.tmp`), then the iteration, the run's total iterations and
+# when it was written, as grep finds them (`<path>:"<key>": <value>`), one
+# grep per task (the shell names the manifests: no argument-length limit);
+# with configs asked (`$2` = 1), the task's config (`C <task> <base64>`); with
+# the plan asked (`$3` = 1), the mission's plan.json first (`P <base64>`), or
+# why it cannot be read (`E <cat's message>`).
+_FIND = r"""
 cd "$1" || exit 3
-shift
+if [ "$3" = 1 ]; then
+  if [ -f plan.json ] && [ -r plan.json ]; then printf 'P\t%s\n' "$(base64 < plan.json | tr -d '\n')"
+  else printf 'E\t%s\n' "$(cat "$1/plan.json" 2>&1 >/dev/null | tr '\n' ' ')"; fi
+fi
+configs=$2
+shift 3
 for t in "$@"; do
-  for d in tasks/$t/sessions/session_*/checkpoints*/*/; do
-    d=${d%/}
-    case "$d" in *.tmp) continue;; esac
-    [ -f "$d/manifest.json" ] || continue
-    it=$(grep -o '"iteration": *[0-9]*' "$d/manifest.json" | head -1 | grep -o '[0-9]*$')
-    total=$(grep -o '"total_iterations": *[0-9]*' "$d/manifest.json" | head -1 | grep -o '[0-9]*$')
-    at=$(grep -o '"created_at": *"[^"]*"' "$d/manifest.json" | head -1 | sed 's/.*: *"//; s/"$//')
-    printf 'K\t%s\t%s\t%s\t%s\t%s\n' "$t" "$d" "$it" "$total" "$at"
+  printf 'T\t%s\n' "$t"
+  for m in tasks/$t/sessions/session_*/checkpoints*/*/manifest.json; do
+    [ -f "$m" ] && printf 'M\t%s\n' "$m"
   done
-  [ -f "tasks/$t/config.yaml" ] && printf 'C\t%s\t%s\n' "$t" "$(base64 < "tasks/$t/config.yaml" | tr -d '\n')"
+  for m in tasks/$t/sessions/session_*/checkpoints*/*/manifest.json; do
+    [ -f "$m" ] && printf '%s\n' "$m"
+  done | xargs grep -H -o -E '"(iteration|total_iterations|created_at)": *("[^"]*"|[0-9]*)' 2>/dev/null
+  if [ "$configs" = 1 ] && [ -f "tasks/$t/config.yaml" ]; then
+    printf 'C\t%s\t%s\n' "$t" "$(base64 < "tasks/$t/config.yaml" | tr -d '\n')"
+  fi
 done
 true
-'''
+"""
+
+#: PyYAML's libyaml loader where it has one (a config is parsed many times faster).
+_SAFE_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
-def find_checkpoints(executor, batch_dir: str, tasks: list[str]):
-    """{task: [FoundCheckpoint]} and the tasks' configs (`FoundConfigs`:
-    parsed, and their texts), in one command."""
+class Listed(NamedTuple):
+    """What `find_checkpoints` found: {task: [FoundCheckpoint]}, the tasks'
+    configs (empty unless asked), and the mission's plan.json parsed (None
+    unless asked, or when it has none)."""
+    checkpoints: dict[str, list[FoundCheckpoint]]
+    configs: FoundConfigs
+    plan: dict | None
+    #: Why the plan asked for could not be read ("" when it was, or was not asked).
+    plan_problem: str = ""
+
+
+def find_checkpoints(executor, batch_dir: str, tasks: list[str], *, configs: bool, plan: bool = False) -> Listed:
+    """Every complete checkpoint of `tasks` in the mission folder `batch_dir`
+    (no tensor is read), and, when asked, the tasks' configs (`FoundConfigs`:
+    parsed, and their texts) and the mission's plan, in one command."""
+    import json
+
     checkpoints: dict[str, list[FoundCheckpoint]] = {task: [] for task in tasks}
-    configs = FoundConfigs()
-    if not tasks:
-        return checkpoints, configs
-    result = executor.run(["sh", "-c", _FIND, "sh", batch_dir, *tasks])
+    found_configs = FoundConfigs()
+    if not tasks and not plan:
+        return Listed(checkpoints, found_configs, None)
+    result = executor.run(["sh", "-c", _FIND, "sh", batch_dir, str(int(configs)), str(int(plan)), *tasks])
     if result.status != 0:
         raise HpcError(f"cannot list checkpoints in {batch_dir}: {result.stderr.strip()}")
+    task = None
+    read: dict[str, dict[str, str]] = {}            # checkpoint directory -> {key: first value}
+    found_plan = None
+    plan_problem = ""
     for line in result.stdout.splitlines():
-        parts = line.split("\t")
-        if parts[0] == "K" and len(parts) == 6 and parts[1] in checkpoints:
-            checkpoints[parts[1]].append(FoundCheckpoint(
-                f"{batch_dir}/{parts[2]}", _count(parts[3]), _count(parts[4]), parts[5] or None,
-            ))
-        elif parts[0] == "C" and len(parts) == 3:
+        if line.startswith("T\t"):
+            _gathered(checkpoints, task, read, batch_dir)
+            task, read = line[2:], {}
+        elif line.startswith("C\t"):
+            parts = line.split("\t")
+            if len(parts) != 3:
+                continue
             try:
                 text = base64.b64decode(parts[2]).decode("utf-8")
-                configs[parts[1]] = yaml.safe_load(text)
+                found_configs[parts[1]] = yaml.load(text, Loader=_SAFE_LOADER)
             except (ValueError, yaml.YAMLError):   # UnicodeDecodeError is a ValueError
                 continue
-            configs.texts[parts[1]] = text
-    return checkpoints, configs
+            found_configs.texts[parts[1]] = text
+        elif line.startswith("M\t") and task is not None:
+            read.setdefault(line[2:].rsplit("/", 1)[0], {})
+        elif line.startswith("P\t"):
+            try:
+                found_plan = json.loads(base64.b64decode(line[2:]).decode("utf-8"))
+            except ValueError as error:
+                plan_problem = f"it is not JSON ({error})"
+        elif line.startswith("E\t"):
+            plan_problem = line[2:].strip()
+        elif task is not None and ':"' in line:
+            manifest, _, match = line.partition(':"')
+            key, _, value = match.partition('":')
+            directory = manifest.rsplit("/", 1)[0]
+            read.setdefault(directory, {}).setdefault(key, value.strip().strip('"'))   # the first, as `head -1`
+    _gathered(checkpoints, task, read, batch_dir)
+    if plan and not plan_problem and not isinstance(found_plan, dict):
+        plan_problem = "it is not a plan"
+    return Listed(checkpoints, found_configs, found_plan if isinstance(found_plan, dict) else None, plan_problem)
+
+
+def _gathered(checkpoints: dict[str, list[FoundCheckpoint]], task: str | None, read: dict[str, dict[str, str]],
+              batch_dir: str) -> None:
+    """Each checkpoint directory read for `task` added to its checkpoints (one still being written left out)."""
+    if task not in checkpoints:
+        return
+    for directory, values in read.items():
+        if directory.endswith(".tmp"):
+            continue
+        checkpoints[task].append(FoundCheckpoint(
+            f"{batch_dir}/{directory}", _count(values.get("iteration", "")), _count(values.get("total_iterations", "")),
+            values.get("created_at") or None))
 
 
 def _count(text: str) -> int | None:

@@ -1,0 +1,47 @@
+/* A strip of tabs (TabStrip.tsx): scrolls sideways when the tabs do not fit; the tab shown is underlined in
+   the highlight colour. */
+.tab-strip {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding-bottom: 10px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+.tab-strip-tab {
+  flex-shrink: 0;
+  border-right: 1px solid var(--mantine-color-default-border);
+  border-bottom: 2px solid transparent;
+}
+.tab-strip-tab[data-selected] {
+  border-bottom-color: var(--ui-highlight);
+  background: var(--mantine-color-body);
+}
+.tab-strip-actions {
+  flex-shrink: 0;
+}
+
+/* A tab's content sliding in from the side of the tab chosen. */
+.tab-slide-in[data-from] {
+  animation: tab-slide-in 180ms ease-out;
+}
+.tab-slide-in[data-from="left"] {
+  --tab-slide-from: -24px;
+}
+.tab-slide-in[data-from="right"] {
+  --tab-slide-from: 24px;
+}
+@keyframes tab-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--tab-slide-from));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-slide-in[data-from] {
+    animation: none;
+  }
+}

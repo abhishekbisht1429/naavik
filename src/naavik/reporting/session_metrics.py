@@ -65,10 +65,17 @@ class _Folded:
     rewritten: dict[str, int] = field(default_factory=dict)
     launches: dict[int, tuple[float, int]] = field(default_factory=dict)
     problems: list[str] = field(default_factory=list)
+    #: How many points `by_step` holds, counted as they are added.
+    points: int = 0
+    #: `by_step` with each tag's points sorted by step, made when first asked after an event was added.
+    _sorted: dict[str, list[Point]] | None = None
 
-    @property
-    def points(self) -> int:
-        return sum(len(points) for points in self.by_step.values())
+    def scalars(self) -> dict[str, list[Point]]:
+        """Every tag's points, sorted by step (each caller its own lists)."""
+        if self._sorted is None:
+            self._sorted = {tag: [points[step] for step in sorted(points)]
+                            for tag, points in sorted(self.by_step.items())}
+        return {tag: list(points) for tag, points in self._sorted.items()}
 
     def add(self, event) -> None:
         try:
@@ -90,7 +97,10 @@ class _Folded:
             elif previous is not None:
                 self.rewritten[tag] = self.rewritten.get(tag, 0) + 1
             writers[step] = event.epoch
-            self.by_step.setdefault(tag, {})[step] = Point(step=step, value=value, wall_time=wall_time)
+            points = self.by_step.setdefault(tag, {})
+            self.points += step not in points
+            points[step] = Point(step=step, value=value, wall_time=wall_time)
+            self._sorted = None
 
 
 #: Sessions read before, by directory, newest read last; together they
@@ -157,8 +167,7 @@ def event_store_metrics(session_dir: str) -> EventStoreMetrics | None:
     _remember(key, folded)
     if not folded.by_step:
         return None
-    scalars = {tag: [points[step] for step in sorted(points)] for tag, points in sorted(folded.by_step.items())}
-    return EventStoreMetrics(scalars=scalars, rewritten=dict(folded.rewritten), launches=dict(folded.launches),
+    return EventStoreMetrics(scalars=folded.scalars(), rewritten=dict(folded.rewritten), launches=dict(folded.launches),
                              problems=list(folded.problems))
 
 

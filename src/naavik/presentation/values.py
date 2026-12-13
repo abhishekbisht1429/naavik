@@ -24,8 +24,7 @@ from dataclasses import replace
 import numpy as np
 
 from naavik.presentation.computing import operators
-from naavik.presentation.decoding import counted as counted_of
-from naavik.presentation.decoding import numbers
+from naavik.presentation.decoding import counted as counted_of, numbers
 from naavik.presentation.presentations import (VIEWS, Budget, ComparedTable, Difference, PresentationError,
                                                RecordedSession, RecordedValue, ValueCells, ValueHistogram,
                                                ValueImage, ValueLine, ValueScatter, ValuesCompared, ValueTable)
@@ -215,7 +214,7 @@ def _tensor(shown: RecordedValue, array: np.ndarray, at, bins: int, over, budget
         cells, notes = _cells(np.asarray(array[at], np.float64), over, budget, _grid_axes(declared, array.shape))
         return replace(shown, cells=cells, notes=notes)
     if shown.view == "histogram":
-        return replace(shown, histogram=_histogram(np.asarray(array, np.float64).ravel(), bins, over))
+        return replace(shown, histogram=histogram_of(np.asarray(array, np.float64).ravel(), bins, over))
     if shown.view == "image":
         return replace(shown, image=_image(array, over))
     if shown.view == "scatter":
@@ -277,7 +276,7 @@ def _cells(grid: np.ndarray, over, budget: Budget, axes: dict | None = None) -> 
     return ValueCells(grid.shape[0], grid.shape[1], numbers(grid), float(low), float(high), **axes), notes
 
 
-def _histogram(values: np.ndarray, bins: int, over) -> ValueHistogram:
+def histogram_of(values: np.ndarray, bins: int, over=None) -> ValueHistogram:
     """`values` counted in `bins` equal bins over `over` (by default from
     their least to their greatest finite value); a value not finite, or
     outside, is left out and counted."""
@@ -340,7 +339,7 @@ def _table(shown: RecordedValue, table, bins: int, across: str | None, columns, 
         raise PresentationError(f"{shown.quantity}: no column of numbers to draw"
                                 + (f" among {', '.join(wanted)}" if wanted else ""))
     if shown.view == "histogram":
-        return replace(shown, histogram=_histogram(np.array(_column(table, wanted[0]), np.float64), bins, None))
+        return replace(shown, histogram=histogram_of(np.array(_column(table, wanted[0]), np.float64), bins, None))
     if shown.view == "scatter":
         named = list(columns) if columns else numeric[:2]
         if len(named) not in (2, 3) or any(name not in numeric for name in named):

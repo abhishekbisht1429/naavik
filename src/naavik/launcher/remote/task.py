@@ -147,8 +147,8 @@ def _previous_attempts(record_path: str) -> list[dict]:
 CHOSEN_SOURCE_FILE = "source.json"
 
 
-def _complete_checkpoints(mission_dir: str, experiment: str) -> list[tuple[str, int]]:
-    """(path, iteration) of each complete checkpoint of `experiment` of the
+def _complete_checkpoints(mission_dir: str, experiment: str) -> list[tuple[str, int, int | None]]:
+    """(path, iteration, the iterations its run was resolved to or None) of each complete checkpoint of `experiment` of the
     mission in `mission_dir`: a directory with its manifest (written last;
     one still being written ends in `.tmp`), as `naavik checkpoints` finds them."""
     found = []
@@ -160,11 +160,12 @@ def _complete_checkpoints(mission_dir: str, experiment: str) -> list[tuple[str, 
             continue
         try:
             with open(manifest) as handle:
-                iteration = json.load(handle).get("iteration")
+                described = json.load(handle)
         except (OSError, ValueError):
             continue
+        iteration, total = described.get("iteration"), described.get("total_iterations")
         if isinstance(iteration, int) and not isinstance(iteration, bool):
-            found.append((directory, iteration))
+            found.append((directory, iteration, total if isinstance(total, int) and not isinstance(total, bool) else None))
     return found
 
 
@@ -187,7 +188,7 @@ def choose_source(source: dict | None, config_path: str) -> dict | None:
     if iteration is None:
         chosen = max(found, key=lambda item: (item[1], item[0]), default=None)
     else:
-        chosen = max((item for item in found if item[1] == iteration), default=None)
+        chosen = max((item for item in found if item[1] == iteration), key=lambda item: item[0], default=None)
     if chosen is None:
         has = ", ".join(str(found_iteration) for found_iteration in sorted({item[1] for item in found})) or "none"
         which = "complete checkpoint" if iteration is None else f"complete checkpoint at iteration {iteration}"
@@ -206,7 +207,8 @@ def choose_source(source: dict | None, config_path: str) -> dict | None:
     with os.fdopen(descriptor, "w") as handle:
         yaml.safe_dump(config, handle, sort_keys=False)
     os.replace(temporary, config_path)
-    choice = {"checkpoint": chosen[0], "iteration": chosen[1]}
+    choice = {"checkpoint": chosen[0], "iteration": chosen[1],
+              **({"total_iterations": chosen[2]} if chosen[2] is not None else {})}
     _write_atomic(kept, choice)
     log(f"chose {experiment} of {source['mission']} at iteration {chosen[1]}: {chosen[0]}")
     return {**planned, **choice}

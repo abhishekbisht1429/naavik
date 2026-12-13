@@ -88,6 +88,30 @@ class IterationRange:
 
 
 @dataclass(frozen=True)
+class AnalysedCheckpoint:
+    """A checkpoint as one analysis analysed it: the training run
+    `experiment` of the launch `launch`, at its training iteration
+    `iteration`, analysed with the analysis's own `settings` (each by name,
+    its own seed among them: as `AnalysedWith` gives them). An analysis
+    presentation given some presents only the analyses they name."""
+
+    launch: str
+    experiment: str
+    iteration: int
+    settings: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        for name in ("launch", "experiment"):
+            given = getattr(self, name)
+            if not isinstance(given, str) or not given:
+                raise PresentationError(f"an analysed checkpoint's {name} is named; got {given!r}")
+        if isinstance(self.iteration, bool) or not isinstance(self.iteration, int) or self.iteration < 0:
+            raise PresentationError(f"an analysed checkpoint's iteration is an integer of at least 0; got {self.iteration!r}")
+        if not isinstance(self.settings, Mapping) or not all(isinstance(name, str) for name in self.settings):
+            raise PresentationError(f"an analysed checkpoint's settings are values by name; got {self.settings!r}")
+
+
+@dataclass(frozen=True)
 class Budget:
     """How much a presentation may hold. `points`: the most points one line
     is drawn with; a bucket of several iterations draws up to four (its
@@ -351,6 +375,16 @@ class AnalysisCell:
     deviation: float | None
     low: float | None
     high: float | None
+    #: The analysis session file it ran (None: its launch ran one file, not recorded per task).
+    file: str | None = None
+    #: The analysis's own launch and experiment (None: not found under a launch).
+    analysis_launch: str | None = None
+    analysis_experiment: str | None = None
+    #: The session ids of its older repeats (pooled in with `repeats="pooled"`).
+    others: tuple[str, ...] = ()
+    #: Where it stands along training as asked (`AnalysisValues.along`): its checkpoint's iteration, or
+    #: that iteration's share of its run's training (0 to 1); None: not said (read from before it was).
+    at: float | None = None
 
 
 @dataclass(frozen=True)
@@ -369,6 +403,8 @@ class AnalysisValues:
     axis: str | None
     cells: tuple[AnalysisCell, ...]
     notes: tuple[str, ...]
+    #: What a place along training is: `iteration` (a checkpoint's) or `share` (of its run's training).
+    along: str = "iteration"
 
     def as_json(self) -> dict[str, Any]:
         return dataclasses.asdict(self)
@@ -377,61 +413,321 @@ class AnalysisValues:
     def from_json(cls, raw: dict[str, Any]) -> AnalysisValues:
         try:
             return cls(quantity=raw["quantity"], field=raw["field"], role=raw["role"], repeats=raw["repeats"],
-                       axis=raw["axis"], notes=tuple(raw["notes"]),
-                       cells=tuple(AnalysisCell(**{**cell, "settings": dict(cell["settings"])}) for cell in raw["cells"]))
+                       axis=raw["axis"], notes=tuple(raw["notes"]), along=raw.get("along", "iteration"),
+                       cells=tuple(AnalysisCell(**{**cell, "settings": dict(cell["settings"]),
+                                                   "others": tuple(cell.get("others", ()))}) for cell in raw["cells"]))
         except (KeyError, TypeError) as error:
             raise ValueError(f"not an analysis values presentation: {error!r}") from None
 
 
 @dataclass(frozen=True)
-class OverTrainingLine:
-    """One seed group's analyses of a quantity with an axis, as the model
-    trained: a value per entry and checkpoint."""
+class EntryAxis:
+    """One named axis of a quantity's entries (a tensor's declared axis, a family's key axis) and its
+    labels, in order."""
 
-    #: The settings that tell the line from the others, said: `depth=2, lr=0.1`.
     name: str
-    settings: Mapping[str, Any]
-    #: The checkpoints (training iterations), in order: the columns.
-    checkpoints: tuple[int, ...]
-    #: How many analyses the line has at each checkpoint (each counts once).
-    analyses: tuple[int, ...]
-    #: `values[entry][checkpoint]`: the mean over those analyses of each one's
-    #: value of the entry; None: no analysis has it there.
-    values: tuple[tuple[float | None, ...], ...]
+    labels: tuple[str, ...]
 
 
 @dataclass(frozen=True)
-class ValueOverTraining:
-    """A quantity with an axis (a family, a tensor with one axis beside its
-    samples) against the training iteration of the checkpoint analysed."""
+class AnalysisQuantity:
+    """A quantity the analyses recorded, as it is presented: once, whatever
+    its members or files."""
+
+    name: str
+    #: `scalar`, `family` (scalars by key, read as one), `tensor` or `summary` (a tensor reduced where recorded).
+    kind: str
+    #: The axis its entries are along, and their labels; None and () for a scalar.
+    axis: str | None
+    entries: tuple[str, ...]
+    #: What the analyses' iterations are to it (`sample` or `progress`), and the values it may be asked for.
+    role: str
+    fields: tuple[str, ...]
+    #: The quantity that weighs its values (None: 1 each); the quantities it is itself the weight of.
+    weight: str | None
+    weighs: tuple[str, ...]
+    #: How many of the analyses shown recorded it.
+    analyses: int
+    #: Its entries' axes, each apart (`axis` and `entries` flatten them: `head × layer`, `cls, 0`); () for a scalar.
+    axes: tuple[EntryAxis, ...] = ()
+
+
+@dataclass(frozen=True)
+class AnalysedWith:
+    """One combination of the analysis's own settings a training run was
+    analysed with (its own seed among them), and at which of the run's
+    checkpoints, in order."""
+
+    settings: Mapping[str, Any]
+    checkpoints: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class AnalysedRun:
+    """A training run whose checkpoints were analysed: its settings (seeds
+    among them), the checkpoints analysed, in order, and each combination of
+    the analysis's own settings it was analysed with, in the order first met."""
+
+    launch: str
+    experiment: str
+    settings: Mapping[str, Any]
+    checkpoints: tuple[int, ...]
+    analysed_with: tuple[AnalysedWith, ...] = ()
+    #: The iterations its training was resolved to (the largest its analysed checkpoints say: an extended
+    #: run's earlier ones say less); None: not recorded where it was analysed.
+    total_iterations: int | None = None
+
+
+@dataclass(frozen=True)
+class AnalysisSetting:
+    """A setting the analyses shown differ in: the analysis's own (`of`:
+    `analysis`) or its training run's (`training`), each value it has, and
+    whether it is a seed."""
+
+    name: str
+    of: str
+    values: tuple
+    seed: bool
+
+
+@dataclass(frozen=True)
+class AnalysisQuantities:
+    """What the analyses of a training's checkpoints measured, and over what:
+    each quantity once, the training runs analysed, the settings they differ in."""
+
+    #: The analysis session file asked for (None: every one).
+    analysis: str | None
+    quantities: tuple[AnalysisQuantity, ...]
+    runs: tuple[AnalysedRun, ...]
+    settings: tuple[AnalysisSetting, ...]
+    notes: tuple[str, ...]
+    #: The analysis launches whose analyses these are, in the order first met (one found outside a
+    #: launch is not among them).
+    launches: tuple[str, ...] = ()
+
+    def as_json(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+    @classmethod
+    def from_json(cls, raw: dict[str, Any]) -> AnalysisQuantities:
+        try:
+            return cls(
+                analysis=raw["analysis"], notes=tuple(raw["notes"]), launches=tuple(raw.get("launches", ())),
+                quantities=tuple(AnalysisQuantity(**{**each, "entries": tuple(each["entries"]),
+                                                     "fields": tuple(each["fields"]), "weighs": tuple(each["weighs"]),
+                                                     "axes": tuple(EntryAxis(axis["name"], tuple(axis["labels"]))
+                                                                   for axis in each.get("axes", ()))})
+                                 for each in raw["quantities"]),
+                runs=tuple(AnalysedRun(each["launch"], each["experiment"], dict(each["settings"]),
+                                       tuple(each["checkpoints"]),
+                                       tuple(AnalysedWith(dict(made["settings"]), tuple(made["checkpoints"]))
+                                             for made in each.get("analysed_with", ())),
+                                       each.get("total_iterations"))
+                           for each in raw["runs"]),
+                settings=tuple(AnalysisSetting(each["name"], each["of"], tuple(each["values"]), each["seed"])
+                               for each in raw["settings"]))
+        except (KeyError, TypeError) as error:
+            raise ValueError(f"not an analysis quantities presentation: {error!r}") from None
+
+
+@dataclass(frozen=True)
+class ChartMeasure:
+    """What a chart measures (spec §12.3): one quantity of the analyses, as the value `field` of each analysis
+    (None: the first its role has); `entry`: one entry of a quantity with entries (None: every entry, its
+    axes then coordinates of the chart); `change`: how far it moved along training within each analysed run,
+    from the checkpoint before (`previous`) or to the run's last (`final`), every entry together, as the L2
+    `distance` or the `relative` one (that over the size of the value compared with)."""
 
     quantity: str
-    field: str
-    role: str
-    repeats: str
-    #: The axis and its entries, in order: the rows.
-    axis: str
-    entries: tuple[str, ...]
-    lines: tuple[OverTrainingLine, ...]
-    #: The least and the greatest value over every line (None: no value).
+    field: str | None = None
+    entry: str | None = None
+    change: str | None = None
+    distance: str = "l2"
+
+    @property
+    def name(self) -> str:
+        """The measure said: `acc`, `norm/fc1`, `norm: change from the previous checkpoint (relative)`."""
+        said = self.quantity if self.entry is None else f"{self.quantity}/{self.entry}"
+        if self.change is not None:
+            said += f": change from the {self.change} checkpoint" + (" (relative)" if self.distance == "relative" else "")
+        return said
+
+
+@dataclass(frozen=True)
+class ChartCoordinate:
+    """A coordinate of a chart's analyses (spec §12.2) and what the chart does with it (§12.4)."""
+
+    name: str
+    #: `place` (along training), `setting` (the training's, or the analysis's own) or `entries` (an axis of a
+    #: measure's entries).
+    of: str
+    #: Whether its values are in an order that means something (numbers), or only told apart.
+    ordered: bool
+    #: Every value it has among the chart's analyses, in order.
+    values: tuple
+    #: `kept` (on an axis), `series` (tells marks apart), `point` (a path's points, on no axis), `held` (at
+    #: one value), `averaged` (pushed forward away, each analysis counting once) or `pooled` (counted
+    #: together, in a histogram).
+    treatment: str
+    #: The value it is held at, when held.
+    held: Any = None
+
+
+@dataclass(frozen=True)
+class ChartStatistic:
+    """One measure at one point of a chart: over the analyses there, each counting once."""
+
+    analyses: int
+    mean: float | None
+    #: Their sample standard deviation; None with fewer than two.
+    deviation: float | None
     low: float | None
     high: float | None
+
+
+@dataclass(frozen=True)
+class ChartPoint:
+    """A point of a series: its value of each kept coordinate (in `AnalysisChart.keep`'s order), its place
+    along training when the place is a point of the series (a path's order; else None), and each measure
+    there (in `AnalysisChart.measures`' order)."""
+
+    at: tuple
+    place: float | None
+    measures: tuple[ChartStatistic, ...]
+
+
+@dataclass(frozen=True)
+class ChartSeries:
+    """The analyses that share every series coordinate's value (`settings`): their points in order, or in a
+    histogram the counts of their values."""
+
+    name: str
+    settings: Mapping[str, Any]
+    points: tuple[ChartPoint, ...]
+    histogram: ValueHistogram | None = None
+
+
+@dataclass(frozen=True)
+class AnalysisChart:
+    """A chart of the analyses' values (spec §12): its measures joined on what they share, pushed forward
+    onto (series, the coordinates kept), every other coordinate held, averaged or a series as asked. How it
+    is drawn (which slot holds what) is not part of it."""
+
+    measures: tuple[ChartMeasure, ...]
+    #: The coordinates on its axes, in the order asked.
+    keep: tuple[str, ...]
+    #: Every coordinate of its analyses, with its treatment.
+    coordinates: tuple[ChartCoordinate, ...]
+    series: tuple[ChartSeries, ...]
+    #: Each measure's least and greatest value shown (None: none), in `measures`' order.
+    ranges: tuple[tuple[float, float] | None, ...]
+    #: The bins of a histogram (None: points).
+    bins: int | None
+    along: str
+    repeats: str
     notes: tuple[str, ...]
 
     def as_json(self) -> dict[str, Any]:
         return dataclasses.asdict(self)
 
     @classmethod
-    def from_json(cls, raw: dict[str, Any]) -> ValueOverTraining:
+    def from_json(cls, raw: dict[str, Any]) -> AnalysisChart:
         try:
-            lines = tuple(OverTrainingLine(line["name"], dict(line["settings"]), tuple(line["checkpoints"]),
-                                           tuple(line["analyses"]), tuple(tuple(row) for row in line["values"]))
-                          for line in raw["lines"])
-            return cls(quantity=raw["quantity"], field=raw["field"], role=raw["role"], repeats=raw["repeats"],
-                       axis=raw["axis"], entries=tuple(raw["entries"]), lines=lines, low=raw["low"], high=raw["high"],
-                       notes=tuple(raw["notes"]))
+            return cls(
+                measures=tuple(ChartMeasure(each["quantity"], each["field"], each["entry"], each["change"], each["distance"])
+                              for each in raw["measures"]), keep=tuple(raw["keep"]),
+                coordinates=tuple(ChartCoordinate(**{**each, "values": tuple(each["values"])}) for each in raw["coordinates"]),
+                series=tuple(ChartSeries(
+                    each["name"], dict(each["settings"]),
+                    tuple(ChartPoint(tuple(point["at"]), point["place"],
+                                     tuple(ChartStatistic(**measure) for measure in point["measures"]))
+                          for point in each["points"]),
+                    None if each["histogram"] is None else ValueHistogram(
+                        tuple(each["histogram"]["edges"]), tuple(each["histogram"]["counts"]), each["histogram"]["nonfinite"]))
+                    for each in raw["series"]),
+                ranges=tuple(None if span is None else (span[0], span[1]) for span in raw["ranges"]),
+                bins=raw["bins"], along=raw["along"], repeats=raw["repeats"], notes=tuple(raw["notes"]))
         except (KeyError, TypeError) as error:
-            raise ValueError(f"not a value over training presentation: {error!r}") from None
+            raise ValueError(f"not an analysis chart: {error!r}") from None
+
+
+@dataclass(frozen=True)
+class ChartField:
+    """A coordinate or a measure a chart of the analyses can place in a slot (spec §12.2-12.3)."""
+
+    name: str
+    #: `coordinate` or `measure`.
+    kind: str
+    #: A coordinate: `place`, `setting` or `entries` (an axis of some measures' entries). A measure: `value`
+    #: (one value per analysis) or `entries` (a value per entry: kept, each entry a coordinate, unless one
+    #: entry is named or its change is measured).
+    of: str
+    #: A coordinate's values are numbers in an order that means something.
+    ordered: bool = False
+    #: A coordinate's values, or a measure's entries (by their flattened labels), in order.
+    values: tuple = ()
+    #: The entry axes: of a measure that keeps its entries, or (one) of an entry coordinate.
+    axes: tuple[str, ...] = ()
+    #: The values an analysis's measure may be (`mean`, `min`, `max`, `last`), the first given unasked.
+    fields: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ChartFields:
+    """Every coordinate and measure on offer for charts of the analyses (`chart_fields`)."""
+
+    fields: tuple[ChartField, ...]
+
+    def as_json(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+    @classmethod
+    def from_json(cls, raw: dict[str, Any]) -> ChartFields:
+        try:
+            return cls(tuple(ChartField(**{**each, "values": tuple(each["values"]), "axes": tuple(each["axes"]),
+                                           "fields": tuple(each["fields"])}) for each in raw["fields"]))
+        except (KeyError, TypeError) as error:
+            raise ValueError(f"not chart fields: {error!r}") from None
+
+
+@dataclass(frozen=True)
+class ChartPick:
+    """What is placed in a slot of a chart: a coordinate by its name, or a measure."""
+
+    coordinate: str | None = None
+    measure: ChartMeasure | None = None
+
+
+@dataclass(frozen=True)
+class ChartOffer:
+    """Whether a field placed in a slot (in place of what is there) can still make a chart, and if not why.
+    A measure with entries is offered twice: keeping its entries, and as one value (an entry, or its change)."""
+
+    field: str
+    one_value: bool
+    slot: str
+    fits: bool
+    #: Why it does not fit, with the rule (spec §12.5); None when it fits.
+    reason: str | None
+
+
+@dataclass(frozen=True)
+class ChartCheck:
+    """What the picks placed in slots make (`check_chart`): a chart or not yet, its form, what to ask
+    `analysis_chart` for, and for every field and slot whether it fits."""
+
+    complete: bool
+    #: `spread`, `against`, `lines`, `categories`, `path`, `grid` or `surface`; None while incomplete.
+    form: str | None
+    #: The measures (in slot order) and the coordinates kept on axes, for `analysis_chart`.
+    measures: tuple[ChartMeasure, ...]
+    keep: tuple[str, ...]
+    #: Why what is placed makes no chart, or what it still needs; None when complete.
+    reason: str | None
+    offers: tuple[ChartOffer, ...]
+
+    def as_json(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
 
 
 #: What a recorded tensor or table can be drawn as, in the order offered.
@@ -489,6 +785,9 @@ class ValueScatter:
     shades: tuple[float | None, ...] | None = None
     #: How many points were recorded (more than are shown, when thinned).
     recorded: int = 0
+    #: Each point's path, where points are on paths (an analysed run's places along training, in order):
+    #: what is joined is a path's points, whatever their colour. None: no paths.
+    paths: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)

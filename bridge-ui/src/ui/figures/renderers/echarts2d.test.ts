@@ -5,7 +5,7 @@
 import { expect, test } from "vitest";
 
 import { figureTheme } from "../theme";
-import { curvesScene, gridScene, histogramScene, linesScene } from "../scenes";
+import { curvesScene, gridScene, histogramScene, linesScene, scatterScene } from "../scenes";
 import { optionOf } from "./echarts2d";
 
 const look = { theme: figureTheme("light") };
@@ -52,4 +52,15 @@ test("a histogram's bars run from each edge to the next", () => {
   const option = of(histogramScene({ edges: [0, 0.5, 1], counts: [3, 1], nonfinite: 0 }, look));
   expect(option.series[0]!.data).toEqual([[0, 0.5, 3], [0.5, 1, 1]]);
   expect([option.series[0]!.type, typeof option.series[0]!.renderItem, option.yAxis.min]).toEqual(["custom", "function", 0]);
+});
+
+test("points on paths, joined, are a line per path through its own points only, whatever their colour", () => {
+  const scatter = {
+    x_axis: "loss", y_axis: "acc", z_axis: null, x: [1, 2, 3, 4, 5], y: [5, 4, 3, 2, 1], z: null, colour_by: "lr",
+    labels: ["0.1", "0.5", "0.1", "0.5", "0.1"], label_order: ["0.1", "0.5"], shades: null, recorded: 5, paths: ["a", "b", "a", "b", "c"],
+  };
+  const option = of(scatterScene(scatter, look, true));
+  const lines = option.series.filter((each) => each.type === "line");
+  expect(lines.map((each) => each.data)).toEqual([[[1, 5], [3, 3]], [[2, 4], [4, 2]]]);        // "c" has one point: nothing to join
+  expect(of(scatterScene(scatter, look, false)).series.every((each) => each.type === "scatter")).toBe(true);
 });

@@ -1,5 +1,5 @@
 /** Starting a new analysis mission over a training launch's checkpoints
- * with an analysis session file: **Analyse picked** (the checkpoints `picks`
+ * with an analysis session file: **Analyse selected checkpoints** (the checkpoints `picks`
  * names), where offered **Analyse matching** (the checkpoints a rule
  * chooses, the rule kept in the mission file, so a later launch of it takes
  * those that match then) and **Analyse when it ends** (each experiment's
@@ -46,11 +46,11 @@ export function AnalyseLinks({ mission, picks, host, matching, offerWhenItEnds =
     <>
       {count > 0 && sessionFile ? (
         <ButtonLink to="/missions/new" search={{ from: sessionFile, analyse: mission, picks, ...onHost }} size="xs">
-          Analyse picked ({count})
+          Analyse selected checkpoints ({count})
         </ButtonLink>
       ) : (
         <Button size="xs" disabled>
-          Analyse picked ({count})
+          Analyse selected checkpoints ({count})
         </Button>
       )}
       {matching && (matching.count > 0 && sessionFile ? (

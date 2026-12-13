@@ -20,11 +20,12 @@ session is found (`selecting`) and computes nothing of what one recorded.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import json
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from naavik.presentation.presentations import PresentationError, RecordedSession
+from naavik.presentation.presentations import AnalysedCheckpoint, PresentationError, RecordedSession
 
 #: How the repeats of a placement are taken: the newest alone, or all of them as one analysis's samples.
 REPEATS = ("newest", "pooled")
@@ -48,6 +49,12 @@ class Analysed:
     training_seed: tuple
     #: When the session started, then its id: what makes one repeat newer than another.
     started: tuple
+    #: The analysis's own launch and experiment, when it was found under a launch.
+    launch: str | None = None
+    experiment: str | None = None
+    #: The iterations the training session was resolved to, as the checkpoint's manifest said when the
+    #: analysis was planned; None for an analysis planned before that was recorded.
+    total_iterations: int | None = None
 
     @property
     def placement(self) -> tuple:
@@ -92,11 +99,26 @@ class Placed:
     placement: tuple
     sessions: tuple[Analysed, ...]
     repeats: int
+    #: Its repeats older than the newest, oldest first (pooled in `sessions` too with `repeats="pooled"`).
+    older: tuple[Analysed, ...] = ()
 
     @property
     def shown(self) -> Analysed:
         """The session a presentation names for this placement: the newest."""
         return self.sessions[-1]
+
+
+def of_checkpoints(analysed: Sequence[Analysed], checkpoints: Iterable[AnalysedCheckpoint]) -> list[Analysed]:
+    """The analyses `checkpoints` name: of one's training run and checkpoint, with its analysis's own settings."""
+    named = {_checkpoint_key(each.launch, each.experiment, each.iteration, each.settings.items()) for each in checkpoints}
+    return [each for each in analysed if _checkpoint_key(*each.trained, each.checkpoint, each.analysis[1]) in named]
+
+
+def _checkpoint_key(launch: str, experiment: str, iteration: int, settings: Iterable[tuple[str, Any]]) -> tuple:
+    """A checkpoint as analysed with some settings, as something two of which are equal or not: each setting as
+    JSON writes it (how a client gives back the settings it was shown: a list and a tuple alike)."""
+    return (launch, experiment, iteration,
+            frozenset((name, json.dumps(value, sort_keys=True, default=repr)) for name, value in settings))
 
 
 def placed(analysed: Sequence[Analysed], repeats: str = "newest") -> list[Placed]:
@@ -111,7 +133,8 @@ def placed(analysed: Sequence[Analysed], repeats: str = "newest") -> list[Placed
     found = []
     for placement, members in by_placement.items():
         members.sort(key=lambda each: each.started)
-        found.append(Placed(placement, tuple(members) if repeats == "pooled" else (members[-1],), len(members)))
+        found.append(Placed(placement, tuple(members) if repeats == "pooled" else (members[-1],), len(members),
+                            tuple(members[:-1])))
     return found
 
 

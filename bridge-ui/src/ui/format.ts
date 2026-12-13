@@ -49,3 +49,10 @@ export function size(bytes: number): string {
   }
   return unit === 0 ? `${value} B` : `${value.toFixed(value < 10 ? 1 : 0)} ${units[unit]}`;
 }
+
+/** How a setting's value is said, and compared. */
+export function settingText(value: unknown): string {
+  if (value === undefined) return "not set";
+  if (typeof value === "object" && value !== null) return JSON.stringify(value);
+  return valueText(value) || String(value);
+}

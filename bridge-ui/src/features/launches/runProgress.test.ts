@@ -1,0 +1,88 @@
+import { expect, test } from "vitest";
+
+import type { StreamBatch } from "../../api/stream";
+import type { TreeRuns } from "./experimentTree";
+import { foldProgress, progressMarks, progressText, type RunProgress, runState, treeProgressOf, unlistedSaved, withProgress } from "./runProgress";
+
+const said = (over: Partial<RunProgress> = {}): RunProgress => ({
+  experiment: "r/000", iteration: 40, per_second: 2, max_iterations: 100, checkpoints: [], stopping: null, finished: null, ...over,
+});
+
+test("a run's state: how it ended by its own events, else by its scheduler; running once it says anything; queued before", () => {
+  expect(runState(undefined, "pending")).toBe("queued");
+  expect(runState(undefined, "not submitted yet")).toBe("queued");
+  expect(runState(undefined)).toBe("queued");
+  expect(runState(undefined, "running")).toBe("running");                         // its scheduler runs it, nothing said yet
+  expect(runState(said(), "running")).toBe("running");
+  expect(runState(said())).toBe("running");
+  expect(runState(said({ iteration: null }), "pending")).toBe("queued");          // a session folder, nothing run yet
+  expect(runState(said({ stopping: "requested" }), "running")).toBe("stopping");
+  expect(runState(said({ finished: "ok" }), "running")).toBe("completed");        // its own word first
+  expect(runState(said({ finished: "failed" }))).toBe("failed");
+  expect(runState(said({ finished: "interrupted" }))).toBe("cancelled");
+  expect(runState(undefined, "done")).toBe("completed");
+  expect(runState(said(), "failed (exit 1)")).toBe("failed");                     // died without saying so
+  expect(runState(undefined, "ended without a record")).toBe("failed");
+  expect(runState(said(), "cancelled")).toBe("cancelled");
+});
+
+test("the stream's events fold into each run's latest progress", () => {
+  const batch = (...events: { type: string; data: unknown }[]) => ({ events, reset: false }) as unknown as StreamBatch;
+  const first = foldProgress(new Map(), batch(
+    { type: "writer.opened", data: {} },
+    { type: "launch.run_progress", data: said() },
+    { type: "launch.run_progress", data: said({ experiment: "r/001", iteration: 5 }) },
+  ));
+  const next = foldProgress(first, batch({ type: "launch.run_progress", data: said({ iteration: 60, checkpoints: [50] }) }));
+  expect([...next.keys()].sort()).toEqual(["r/000", "r/001"]);
+  expect(next.get("r/000")).toMatchObject({ iteration: 60, checkpoints: [50] });
+  expect(first.get("r/000")?.iteration).toBe(40);                                   // not changed in place
+});
+
+const x = (iteration: number) => 10 + iteration;                                    // 0..100 -> 10..110
+const marks = (over: Partial<RunProgress>, scheduled?: string, extent: [number, number] = [10, 110]) =>
+  progressMarks(treeProgressOf(said(over), scheduled), x, extent);
+
+test("a running run's line grows to its iteration toward a dim tick at its last one", () => {
+  expect(marks({})).toEqual({ line: [10, 50], pulse: false, tick: 110, end: null });
+  expect(marks({ max_iterations: null })).toEqual({ line: [10, 50], pulse: true, tick: null, end: null });   // no total: it pulses
+  expect(marks({ iteration: 80 }, undefined, [40, 70])).toMatchObject({ line: [40, 70], tick: null, pulse: false });  // cut where shown
+});
+
+test("a queued run shows only its tick; one that stopped short its marker where it stopped; a completed one none", () => {
+  expect(progressMarks(treeProgressOf(undefined, "pending"), x, [10, 110])).toEqual({ line: null, pulse: false, tick: null, end: null });
+  expect(marks({ iteration: null }, "pending")).toEqual({ line: null, pulse: false, tick: 110, end: null });
+  expect(marks({ iteration: 100, finished: "ok" })).toEqual({ line: [10, 110], pulse: false, tick: null, end: null });
+  expect(marks({ iteration: 97, finished: "ok" }).line).toEqual([10, 110]);                                  // its total reached
+  expect(marks({ finished: "failed" })).toEqual({ line: [10, 50], pulse: false, tick: null, end: { marker: "failed", x: 50 } });
+  expect(marks({ finished: "interrupted" }).end).toEqual({ marker: "cancelled", x: 50 });
+  expect(progressMarks(treeProgressOf(undefined, "cancelled"), x, [10, 110]).end).toBeNull();               // never said how far: nowhere to mark
+  expect(marks({ finished: "failed" }, undefined, [60, 110]).end).toBeNull();                               // not where shown
+});
+
+test("a row says its run's progress in words", () => {
+  expect(progressText("r/000", treeProgressOf(said()))).toBe("r/000: running at iteration 40 of 100");
+  expect(progressText("r/000", treeProgressOf(said({ max_iterations: null })))).toBe("r/000: running at iteration 40");
+  expect(progressText("r/000", treeProgressOf(said({ finished: "ok", iteration: 100 })))).toBe("r/000: completed (100 iterations)");
+  expect(progressText("r/000", treeProgressOf(undefined, "pending"))).toBe("r/000: queued");
+  expect(progressText("r/000", treeProgressOf(said({ stopping: "requested" })))).toBe("r/000: stopping at iteration 40 of 100");
+});
+
+test("the tree's runs get their progress, and a ring at a checkpoint said saved but not listed yet", () => {
+  const listed = (iteration: number) => ({ iteration, total_iterations: 8, path: `/p/${iteration}` });
+  const runs: TreeRuns = {
+    name: "launch", names: new Map(), seeds: new Set(), keptAs: "launch",
+    runs: ["r/000", "r/001", "r/002", "r/003"].map((run) => ({ run, values: new Map(), checkpoints: [listed(2)] })),
+  };
+  const progress = new Map([["r/000", said({ experiment: "r/000", iteration: 5, max_iterations: 8, checkpoints: [2, 4] })]]);
+  const scheduled = new Map([["r/000", "running"], ["r/001", "pending"], ["r/002", "done"]]);
+  const made = withProgress(runs, progress, scheduled);
+  const [running, queued, ended, unknown] = made.runs;
+  expect(running!.progress).toEqual({ state: "running", iteration: 5, total: 8, perSecond: 2 });
+  expect(running!.checkpoints.map((checkpoint) => [checkpoint.iteration, checkpoint.path])).toEqual([[2, "/p/2"], [4, undefined]]);
+  expect(queued!.progress?.state).toBe("queued");
+  expect(ended!.progress).toEqual({ state: "completed", iteration: null, total: null, perSecond: null });   // its scheduler's word
+  expect(unknown!.progress).toBeUndefined();              // not known to its scheduler either
+  expect(unlistedSaved(made)).toBe(1);
+  expect(unlistedSaved(runs)).toBe(0);
+});

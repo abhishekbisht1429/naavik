@@ -90,6 +90,8 @@ class _Session:
     saved: dict[str, SavedData] = field(default_factory=dict)
     declared: dict[str, QuantityDeclaration] = field(default_factory=dict)
     problems: list[str] = field(default_factory=list)
+    #: The values it counted for in the remembered total when it was last read.
+    held: int = 0
 
     @property
     def values(self) -> int:
@@ -101,6 +103,9 @@ class _Session:
 
 
 _remembered: OrderedDict[str, _Session] = OrderedDict()
+#: The values the remembered sessions hold, together: kept as each is read or forgotten, so a read
+#: costs as much with thousands of sessions remembered as with one.
+_held = 0
 _remembering = threading.Lock()
 
 
@@ -122,11 +127,16 @@ def recorded_scalars(session_dir: str | os.PathLike, *, store=None, host: str | 
         yield RecordedScalars(identity=session.cursor.identity, position=session.cursor.seq,
                               series=session.series, saved=session.saved, declared=session.declared,
                               problems=tuple(session.problems))
+    global _held
     with _remembering:
-        held = sum(each.values for each in _remembered.values())
-        while held > REMEMBERED_VALUES and len(_remembered) > 1:
+        if _remembered.get(key) is session:          # not forgotten meanwhile by another reader
+            now = session.values
+            _held += now - session.held
+            session.held = now
+        while _held > REMEMBERED_VALUES and len(_remembered) > 1:
             _, forgotten = _remembered.popitem(last=False)
-            held -= forgotten.values
+            _held -= forgotten.held
+            forgotten.held = 0
 
 
 def session_key(session_dir: str | os.PathLike, host: str | None) -> str:

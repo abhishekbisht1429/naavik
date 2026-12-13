@@ -1,0 +1,132 @@
+/** A results page's tree of runs: the training launch's runs as its checkpoint listing has them (the
+ * launch's Analyse page's tree: the same levels, kept state and run keys), each split by the analysis's own
+ * settings it was analysed with (levels under the training's), its analysed checkpoints the ones that can be
+ * selected; or, where the listing cannot be read, the runs analysed alone. A row is a run analysis (its key) or
+ * a run not analysed (its experiment). Selections are by checkpoint key (`iteration@row`), as on the Analyse page. */
+
+import type { AnalysedCheckpoint, AnalysisSetting } from "../../api/analysis";
+import { checkpointKey } from "./checkpointSelection";
+import type { TreeCheckpoint, TreeRun, TreeRuns } from "./experimentTree";
+import { type RunAnalysis, settingLabels } from "./resultsTable";
+
+/** A tree of the runs analysed, and which of its checkpoints were. */
+export interface AnalysedTree {
+  runs: TreeRuns;
+  /** The checkpoint keys of the analysed checkpoints: the only ones that can be selected. */
+  selectable: Set<string>;
+  /** Each row's run analysis (by row key; a row not analysed has none). */
+  analysisOf: Map<string, RunAnalysis>;
+  /** Run analyses of runs the listing does not have (another launch's, or since removed): rows of their own. */
+  unlisted: RunAnalysis[];
+}
+
+/** An analysis setting's level on the tree: apart from a training setting of the same name. */
+const analysisLevel = (name: string) => `analysis\u0000${name}`;
+
+/** The analysis's own settings it was run with more than one value of (one value tells no run apart) as
+ * levels: their names ("analysis: depth"), seeds, all split by last. */
+function ownLevels(settings: AnalysisSetting[]) {
+  const labels = settingLabels(settings);
+  const own = settings.filter((each) => each.of === "analysis" && each.values.length > 1);
+  return {
+    own,
+    names: own.map((each): [string, string] => [analysisLevel(each.name), `analysis: ${labels.get(each.name) ?? each.name}`]),
+    seeds: own.filter((each) => each.seed).map((each) => analysisLevel(each.name)),
+    last: new Set(own.map((each) => analysisLevel(each.name))),
+  };
+}
+
+const ownValues = (own: AnalysisSetting[], analysis: RunAnalysis): [string, unknown][] =>
+  own.filter((setting) => setting.name in analysis.analysis).map((setting) => [analysisLevel(setting.name), analysis.analysis[setting.name]]);
+
+const analysedCheckpoints = (analysis: RunAnalysis): TreeCheckpoint[] =>
+  analysis.checkpoints.map((iteration) => ({ iteration, total_iterations: analysis.length }));
+
+function made(runs: TreeRuns, rows: TreeRun[], analyses: Map<string, RunAnalysis>, unlisted: RunAnalysis[]): AnalysedTree {
+  const selectable = new Set([...analyses].flatMap(([row, analysis]) => analysis.checkpoints.map((iteration) => checkpointKey(row, iteration))));
+  return { runs: { ...runs, runs: rows }, selectable, analysisOf: analyses, unlisted };
+}
+
+/** The launch's tree (`listed`: its runs as its listing has them) with its analyses: a run analysed with
+ * several combinations of the analysis's own settings is a row for each, under levels of those settings;
+ * its checkpoints the listing's, and any it was analysed at that the listing no longer has. */
+export function listedTree(listed: TreeRuns, analyses: RunAnalysis[], settings: AnalysisSetting[]): AnalysedTree {
+  const { own, names, seeds, last } = ownLevels(settings);
+  const listedExperiments = new Set(listed.runs.map((run) => run.run));
+  // A run of this launch the listing has (`listed.name`: the launch); another launch's run is never one of its.
+  const isListed = (analysis: RunAnalysis) => analysis.run.launch === listed.name && listedExperiments.has(analysis.run.experiment);
+  const byExperiment = new Map<string, RunAnalysis[]>();
+  for (const analysis of analyses.filter(isListed)) {
+    const of = byExperiment.get(analysis.run.experiment) ?? [];
+    of.push(analysis);
+    byExperiment.set(analysis.run.experiment, of);
+  }
+  const analysisOf = new Map<string, RunAnalysis>();
+  const rows = listed.runs.flatMap((run): TreeRun[] => {
+    const made = byExperiment.get(run.run) ?? [];
+    if (made.length === 0) return [run];
+    return made.map((analysis) => {
+      analysisOf.set(analysis.key, analysis);
+      const listedAt = new Set(run.checkpoints.map((checkpoint) => checkpoint.iteration));
+      const gone = analysedCheckpoints(analysis).filter((checkpoint) => !listedAt.has(checkpoint.iteration));
+      return { run: analysis.key, values: new Map([...run.values, ...ownValues(own, analysis)]), checkpoints: [...run.checkpoints, ...gone] };
+    });
+  });
+  const unlisted = analyses.filter((analysis) => !isListed(analysis));
+  for (const analysis of unlisted) {
+    analysisOf.set(analysis.key, analysis);
+    rows.push({ run: analysis.key, values: new Map(ownValues(own, analysis)), checkpoints: analysedCheckpoints(analysis) });
+  }
+  const tree = { ...listed, names: new Map([...listed.names, ...names]), seeds: new Set([...listed.seeds, ...seeds]), lastLevels: last };
+  return made(tree, rows, analysisOf, unlisted);
+}
+
+/** The runs analysed alone (the launch's listing unread): the training's settings, then the analysis's own. */
+export function analysesTree(analyses: RunAnalysis[], settings: AnalysisSetting[], name: string, keptAs: string): AnalysedTree {
+  const labels = settingLabels(settings);
+  const { own, names, seeds, last } = ownLevels(settings);
+  const training = settings.filter((each) => each.of === "training");
+  const rows = analyses.map((analysis): TreeRun => ({
+    run: analysis.key,
+    values: new Map<string, unknown>([
+      ...training.filter((setting) => setting.name in analysis.run.settings).map((setting): [string, unknown] => [setting.name, analysis.run.settings[setting.name]]),
+      ...ownValues(own, analysis),
+    ]),
+    checkpoints: analysedCheckpoints(analysis),
+  }));
+  const tree: TreeRuns = {
+    name, runs: rows, keptAs, lastLevels: last,
+    names: new Map([...training.map((each): [string, string] => [each.name, labels.get(each.name) ?? each.name]), ...names]),
+    seeds: new Set([...training.filter((each) => each.seed).map((each) => each.name), ...seeds]),
+  };
+  return made(tree, rows, new Map(analyses.map((analysis) => [analysis.key, analysis])), []);
+}
+
+/** The run analyses with a checkpoint selected (by their keys). */
+export function shownOf(selected: ReadonlySet<string>, tree: AnalysedTree): Set<string> {
+  const shown = new Set<string>();
+  for (const key of selected) {
+    const analysis = tree.analysisOf.get(key.slice(key.indexOf("@") + 1));
+    if (analysis && tree.selectable.has(key)) shown.add(analysis.key);
+  }
+  return shown;
+}
+
+/** The analysed checkpoints `selected` (those that can be), as the analysis routes name them. */
+export function checkpointsOf(selected: ReadonlySet<string>, tree: AnalysedTree): AnalysedCheckpoint[] {
+  const named: AnalysedCheckpoint[] = [];
+  for (const key of selected) {
+    const at = key.indexOf("@");
+    const analysis = tree.analysisOf.get(key.slice(at + 1));
+    if (!analysis || !tree.selectable.has(key)) continue;
+    named.push({ launch: analysis.run.launch, experiment: analysis.run.experiment, iteration: Number(key.slice(0, at)), settings: analysis.analysis });
+  }
+  return named;
+}
+
+/** The checkpoints a chart keeps as its own: each checkpoint key it has, and every analysed checkpoint of a row key it has
+ * (as charts kept them before checkpoints were selected). */
+export function keptSelection(kept: readonly string[], tree: AnalysedTree): Set<string> {
+  const rows = new Set(kept);
+  return new Set([...tree.selectable].filter((key) => rows.has(key) || rows.has(key.slice(key.indexOf("@") + 1))));
+}

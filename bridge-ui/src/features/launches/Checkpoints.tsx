@@ -1,192 +1,16 @@
 /** A launch's checkpoints, read where it ran once they are first shown
- * (`naavik checkpoints`), as a grid (`CheckpointGrid`): a row per training
- * iteration, a column per experiment (with what it varied), grouped by one
- * varied setting when the sweep varies several; picked one by one, or a
- * whole row, column or group at once, where the caller picks. The launch
- * page shows them (`LaunchCheckpoints`); its analysis page picks them. */
+ * (`naavik checkpoints`), for what draws them (the launch page's run tree,
+ * `LaunchRunTree`); and the bar of results marked to compare. */
 
-import { LONG_LIST_HEIGHT } from "../../ui/DataTable";
-import { Box, Button, Checkbox, Code, Group, Select, Stack, Switch, Table, Text } from "@mantine/core";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { Button, Group, Loader, Stack, Switch, Text } from "@mantine/core";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { useDomain } from "../../api/hooks";
-import { ago } from "../../ui/format";
 import type { ExperimentRef } from "../sessionData/compare";
 import { ButtonLink } from "../../ui/links";
+import { plural } from "../missions/describe";
 import { Loading } from "../../ui/Loading";
-import {
-  checkpointGrid,
-  type GridColumn,
-  groupableSettings,
-  keysIn,
-  type Listed,
-  pickedState,
-  pickKey,
-  toggled,
-} from "./checkpointGrid";
-
-/** A checkbox picking every checkpoint in `keys` (none: disabled). */
-function PickAll({ label, keys, picked, onPicked }: { label: string; keys: string[]; picked: Set<string>; onPicked: (next: Set<string>) => void }) {
-  const state = pickedState(picked, keys);
-  return (
-    <Checkbox
-      size="xs"
-      aria-label={label}
-      disabled={keys.length === 0}
-      checked={state === "all"}
-      indeterminate={state === "some"}
-      onChange={() => onPicked(toggled(picked, keys))}
-    />
-  );
-}
-
-const STICKY = { position: "sticky", left: 0, zIndex: 1, background: "var(--mantine-color-body)" } as const;
-
-/** The grid's height at most: taller, it scrolls inside, its header row and
- * iteration column staying in view. */
-
-function cellTitle(column: GridColumn, iteration: number): string {
-  const checkpoint = column.at.get(iteration)!;
-  const total = checkpoint.total_iterations !== null ? ` of ${checkpoint.total_iterations}` : "";
-  const written = checkpoint.created_at ? `, written ${ago(checkpoint.created_at)}` : "";
-  return `${column.experiment} at ${iteration}${total}${written}\n${checkpoint.path}`;
-}
-
-/** Picking checkpoints: those picked (by pick key) and how to change them. */
-export interface Picking {
-  picked: Set<string>;
-  onPicked: (next: Set<string>) => void;
-}
-
-/** A launch's checkpoints as a grid (a row per iteration, a column per
- * experiment, grouped by a varied setting when chosen). `pick`: checkboxes
- * picking checkpoints (none: shown only); `rows`: iterations given a row
- * though no checkpoint is listed there (analysed ones since removed);
- * `cell`: more in a checkpoint's cell, by its pick key; `highlighted`:
- * checkpoints whose cells stand out. */
-export function CheckpointGrid({ listed, pick, rows, cell, highlighted }: {
-  listed: Listed;
-  pick?: Picking;
-  rows?: number[];
-  cell?: (key: string) => ReactNode;
-  highlighted?: Set<string>;
-}) {
-  const settings = useMemo(() => groupableSettings(listed), [listed]);
-  const [groupBy, setGroupBy] = useState<string | null>(null);
-  const grouping = groupBy !== null && settings.includes(groupBy) ? groupBy : null;
-  const grid = useMemo(() => checkpointGrid(listed, grouping, rows), [listed, grouping, rows]);
-  let start = 0;
-  return (
-    <Stack gap="xs">
-      {settings.length > 1 && (
-        <Select
-          size="xs"
-          label="Group columns by"
-          placeholder="no grouping"
-          data={settings}
-          value={grouping}
-          onChange={setGroupBy}
-          clearable
-          w={320}
-        />
-      )}
-      <Box mah={LONG_LIST_HEIGHT} style={{ overflow: "auto" }}>
-        <Table withTableBorder withColumnBorders stickyHeader miw={160 + 150 * grid.columns.length} aria-label="Checkpoints">
-          <Table.Thead>
-            {grid.groups.length > 0 && (
-              <Table.Tr>
-                <Table.Th style={STICKY} />
-                {grid.groups.map((group) => {
-                  const members = grid.columns.slice(start, (start += group.span));
-                  return (
-                    <Table.Th key={group.group} colSpan={group.span}>
-                      <Group gap={6} wrap="nowrap">
-                        {pick && <PickAll label={`Pick every checkpoint of ${group.group}`} keys={keysIn(members, grid.iterations)} {...pick} />}
-                        <Text size="xs" fw={600}>{group.group}</Text>
-                      </Group>
-                    </Table.Th>
-                  );
-                })}
-              </Table.Tr>
-            )}
-            <Table.Tr>
-              <Table.Th style={STICKY}>Iteration</Table.Th>
-              {grid.columns.map((column) => (
-                <Table.Th key={column.experiment}>
-                  <Group gap={6} wrap="nowrap" align="flex-start">
-                    {pick && <PickAll label={`Pick every checkpoint of ${column.experiment}`} keys={keysIn([column], grid.iterations)} {...pick} />}
-                    <Stack gap={0}>
-                      <Code>{column.experiment}</Code>
-                      {column.settings && <Text size="xs">{column.settings}</Text>}
-                      {column.at.size === 0 && column.unknown === 0 && (
-                        <Text size="xs" c="dimmed">no complete checkpoint yet</Text>
-                      )}
-                    </Stack>
-                  </Group>
-                </Table.Th>
-              ))}
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {grid.iterations.map((iteration) => (
-              <Table.Tr key={iteration}>
-                <Table.Th scope="row" style={STICKY}>
-                  <Group gap={6} wrap="nowrap">
-                    {pick && <PickAll label={`Pick every checkpoint at ${iteration}`} keys={keysIn(grid.columns, [iteration])} {...pick} />}
-                    <Text size="sm">{iteration}</Text>
-                  </Group>
-                </Table.Th>
-                {grid.columns.map((column) => {
-                  const key = pickKey(column.experiment, iteration);
-                  const more = cell?.(key);
-                  const listedHere = column.at.has(iteration);
-                  const lit = highlighted?.has(key) ?? false;
-                  return (
-                    <Table.Td key={column.experiment} data-highlighted={lit || undefined}
-                      bg={lit ? "var(--mantine-primary-color-light)" : undefined}>
-                      <Group gap={6} wrap="nowrap">
-                        {listedHere && pick && (
-                          <Checkbox
-                            size="xs"
-                            aria-label={`Pick ${column.experiment} at ${iteration}`}
-                            title={cellTitle(column, iteration)}
-                            checked={pick.picked.has(key)}
-                            onChange={() => pick.onPicked(toggled(pick.picked, [key]))}
-                          />
-                        )}
-                        {listedHere && !pick && !more && (
-                          <Text size="xs" title={cellTitle(column, iteration)} aria-label={`${column.experiment} at ${iteration}`}>✓</Text>
-                        )}
-                        {more}
-                        {!listedHere && !more && <Text size="xs" c="dimmed">-</Text>}
-                      </Group>
-                    </Table.Td>
-                  );
-                })}
-              </Table.Tr>
-            ))}
-            {grid.columns.some((column) => column.unknown > 0) && (
-              <Table.Tr>
-                <Table.Th scope="row" style={STICKY}>
-                  <Text size="sm" c="dimmed">unknown</Text>
-                </Table.Th>
-                {grid.columns.map((column) => (
-                  <Table.Td key={column.experiment}>
-                    {column.unknown > 0 && (
-                      <Text size="xs" c="dimmed">
-                        {column.unknown} without an iteration{pick ? ", not pickable" : ""}
-                      </Text>
-                    )}
-                  </Table.Td>
-                ))}
-              </Table.Tr>
-            )}
-          </Table.Tbody>
-        </Table>
-      </Box>
-    </Stack>
-  );
-}
+import type { Listed } from "./checkpointSelection";
 
 /** The results marked for comparison, and the way to compare them. */
 export function MarkedBar({ marked, onMarked }: { marked: ExperimentRef[]; onMarked: (next: ExperimentRef[]) => void }) {
@@ -210,31 +34,21 @@ export function MarkedBar({ marked, onMarked }: { marked: ExperimentRef[]; onMar
   );
 }
 
-/** The checkpoints, shown; picked and analysed on the launch's analysis page. */
-function Listing({ listed }: { listed: Listed }) {
-  const total = listed.experiments.reduce((count, item) => count + item.checkpoints.length, 0);
-  return (
-    <Stack gap="xs">
-      <Text size="xs" c="dimmed">
-        {total} checkpoint{total === 1 ? "" : "s"}, read {listed.where}
-      </Text>
-      <CheckpointGrid listed={listed} />
-      <Group gap="sm">
-        <ButtonLink to="/launches/$launch/analysis" params={{ launch: listed.mission }} size="xs" variant="light">
-          Analyse these checkpoints
-        </ButtonLink>
-        <Text size="xs" c="dimmed">Pick them, see what analysed them and their results on the launch's analysis page.</Text>
-      </Group>
-    </Stack>
-  );
-}
-
 /** A launch's checkpoints, read where it ran (or from its fetched copy
  * here), then `children` given them. `shown`: whether they are in view.
  * Listing them reads the host, so it waits until they first are, and keeps
  * what it read after they are hidden; read again only on Refresh. */
-export function CheckpointsRead({ mission, shown = true, children }: {
-  mission: string; shown?: boolean; children: (listed: Listed) => ReactNode;
+export function CheckpointsRead({ mission, shown = true, experiments = null, host = null, readAgain = 0, unread, whileListing, children }: {
+  mission: string; shown?: boolean;
+  /** Read again each time this grows (as the launch's runs say they saved checkpoints not listed yet). */
+  readAgain?: number;
+  /** What is shown when they cannot be listed, given why (none: why, alone). */
+  unread?: (error: Error) => ReactNode;
+  /** What is shown while they are listed, under the word that they are (none: nothing more). */
+  whileListing?: ReactNode;
+  /** How many experiments it has and the host it ran on, when known: said while they are listed. */
+  experiments?: number | null; host?: string | null;
+  children: (listed: Listed) => ReactNode;
 }) {
   const [asked, setAsked] = useState(shown);
   useEffect(() => {
@@ -247,6 +61,12 @@ export function CheckpointsRead({ mission, shown = true, children }: {
     // Read again only on Refresh: not as the section is opened again, nor as the window is focused.
     { enabled: asked, refetchOnMount: false, refetchOnWindowFocus: false },
   );
+  const readFor = useRef(readAgain);
+  useEffect(() => {
+    if (readAgain <= readFor.current) return;
+    readFor.current = readAgain;
+    if (asked) void listed.refetch();
+  }, [readAgain, asked]);
   return (
     <Stack gap="xs">
       <Group>
@@ -260,16 +80,18 @@ export function CheckpointsRead({ mission, shown = true, children }: {
           onChange={(event) => setFetchedCopy(event.currentTarget.checked)}
         />
       </Group>
-      {asked && <Loading query={listed}>{(data) => children(data)}</Loading>}
+      {asked && listed.data === undefined && !listed.error && (
+        <Group gap="xs" role="status">
+          <Loader size="xs" />
+          <Text size="sm" c="dimmed">
+            Listing the checkpoints{experiments !== null ? ` of ${plural(experiments, "experiment")}` : ""}
+            {fetchedCopy ? " from its fetched copy here" : host ? ` on ${host}` : " where it ran"}…
+          </Text>
+        </Group>
+      )}
+      {asked && listed.data === undefined && !listed.error && whileListing}
+      {asked && listed.error && unread ? unread(listed.error)
+        : asked && (listed.data !== undefined || listed.error) && <Loading query={listed}>{(data) => children(data)}</Loading>}
     </Stack>
-  );
-}
-
-/** `shown`: whether they are in view (`CheckpointsRead`). */
-export function LaunchCheckpoints({ mission, shown }: { mission: string; shown: boolean }) {
-  return (
-    <CheckpointsRead mission={mission} shown={shown}>
-      {(data) => <Listing listed={data} />}
-    </CheckpointsRead>
   );
 }

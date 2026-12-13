@@ -13,11 +13,15 @@ a task name and matrix values.
 
 from __future__ import annotations
 
+import copy
+import dataclasses
 import fnmatch
 import glob
 import json
 import math
 import os
+import threading
+from collections import OrderedDict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -25,9 +29,10 @@ from typing import Any
 import yaml
 
 from naavik.components.config import COMPONENT_GROUPS
+from naavik.file_stamps import changed, parsed, stamp
 from naavik.reporting.config_paths import format_path
 from naavik.components.optional import TENSORBOARD_MISSING, tensorboard_installed
-from naavik.reporting.events import Point, read_event_file
+from naavik.reporting.events import REMEMBERED_POINTS, Point, read_event_file
 from naavik.reporting.session_metrics import event_store_metrics
 from naavik.session.session_events import SESSION_EVENTS_FILE
 
@@ -113,6 +118,7 @@ def discover_sessions(
         *roots: str | os.PathLike,
         include: Sequence[str] = (),
         exclude: Sequence[str] = (),
+        metrics_from_events: bool = True,
 ) -> Discovery:
     """Every session under `roots`, loaded.
 
@@ -121,6 +127,9 @@ def discover_sessions(
     session directory. Session ids are paths relative to the root (an HPC
     task's id is its task name); with more than one root they start with
     the root's directory name. `include`/`exclude` are globs on session ids.
+    `metrics_from_events=False` leaves out the metrics each session's event
+    store recorded: its `scalars` are its TensorBoard files' only (for a caller
+    that reads the stores itself, as `naavik.presentation` does).
     """
     if not roots:
         raise ReportError("give at least one directory to look for sessions in")
@@ -161,11 +170,10 @@ def discover_sessions(
             continue
         if any(fnmatch.fnmatchcase(session_id, p) for p in exclude):
             continue
-        session = _load(session_id, located[session_dir])
+        session = _load(session_id, located[session_dir], metrics_from_events)
         session.problems[:0] = session_problems.get(session_dir, [])
-        session.code, session.config_file, session.note, session.source = _task_facts(
-            located[session_dir].task_dir, session.problems)
-        recorded = recorded_code.get(os.path.realpath(session_dir)) or {}
+        # By the run records' (real) session directories: resolved only when there are any.
+        recorded = (recorded_code.get(os.path.realpath(session_dir)) or {}) if recorded_code else {}
         if session.code is None:
             session.code = code_text(recorded.get("code"))
         if session.note is None:
@@ -306,8 +314,7 @@ def _task_facts(task_dir: str | None, problems: list[str]) -> tuple:
     if not os.path.exists(path):
         return None, None, None, None      # still running, or not fetched
     try:
-        with open(path, encoding="utf-8") as handle:
-            record = json.load(handle)
+        record = parsed(path, json.loads)
     except (OSError, ValueError) as error:
         problems.append(f"{TASK_RECORD_FILE} cannot be read ({error!r}); its code is unknown")
         return None, None, None, None
@@ -344,7 +351,69 @@ def _recorded_code(missions: Iterable[str] = ()) -> dict[str, dict]:
     return found
 
 
-def _load(session_id: str, entry: _Located) -> SessionRecord:
+#: What discovery made of each session directory (newest asked last), with the stamps of the files it
+#: was made from: a process that discovers the same sessions for every request (the bridge) makes a
+#: record again only when one of them changed. Together they hold at most `REMEMBERED_POINTS` points
+#: (a record with none counts as one), the longest unasked forgotten first.
+_kept_records: OrderedDict[tuple[str, bool], tuple[tuple, dict[str, list[int] | None], SessionRecord]] = OrderedDict()
+_kept_points = 0
+_keeping = threading.Lock()
+
+
+def _load(session_id: str, entry: _Located, metrics_from_events: bool) -> SessionRecord:
+    """The record of a session directory: the one made before while none of
+    the files it was made from changed, else made now. Each caller gets its
+    own copy."""
+    global _kept_points
+    key = (entry.session_dir, metrics_from_events)
+    made_as = (session_id, entry.root, entry.task_dir, tuple(entry.event_files))
+    with _keeping:
+        kept = _kept_records.get(key)
+    if kept is not None and kept[0] == made_as and not changed(kept[1]):
+        with _keeping:
+            if key in _kept_records:
+                _kept_records.move_to_end(key)
+        return _copied(kept[2])
+    # Stamped before reading: a file changed while the record is made is made again next time.
+    files = {path: stamp(path) for path in _made_from(entry, metrics_from_events)}
+    record = _made(session_id, entry, metrics_from_events)
+    weight = max(1, sum(len(points) for points in record.scalars.values()))
+    with _keeping:
+        if (old := _kept_records.pop(key, None)) is not None:
+            _kept_points -= max(1, sum(len(points) for points in old[2].scalars.values()))
+        if weight <= REMEMBERED_POINTS:
+            _kept_records[key] = (made_as, files, record)
+            _kept_points += weight
+        while _kept_points > REMEMBERED_POINTS:
+            _, (_, _, forgotten) = _kept_records.popitem(last=False)
+            _kept_points -= max(1, sum(len(points) for points in forgotten.scalars.values()))
+    return _copied(record)
+
+
+def _made_from(entry: _Located, metrics_from_events: bool) -> list[str]:
+    """Every file a session's record is made from: its config, its events and
+    TensorBoard files, its task's matrix values and record, and its directory
+    (a file added or removed there: an extension, the store's summary)."""
+    session_dir = entry.session_dir
+    files = [session_dir, os.path.join(session_dir, CONFIG_FILE), *entry.event_files]
+    if metrics_from_events:
+        files.append(os.path.join(session_dir, SESSION_EVENTS_FILE))
+    if entry.task_dir is not None:
+        files += [os.path.join(entry.task_dir, VARIANT_FILE), os.path.join(entry.task_dir, TASK_RECORD_FILE)]
+    return files
+
+
+def _copied(record: SessionRecord) -> SessionRecord:
+    """A record of its own: changing it changes nothing kept (points are frozen, so shared)."""
+    return dataclasses.replace(
+        record, config=copy.deepcopy(record.config), variant=copy.deepcopy(record.variant),
+        variant_paths=dict(record.variant_paths), writers=list(record.writers),
+        attempts=[dataclasses.replace(attempt) for attempt in record.attempts],
+        scalars={tag: list(points) for tag, points in record.scalars.items()}, rewritten=dict(record.rewritten),
+        problems=list(record.problems), source=copy.deepcopy(record.source))
+
+
+def _made(session_id: str, entry: _Located, metrics_from_events: bool) -> SessionRecord:
     session_dir = entry.session_dir
     problems: list[str] = []
     config = _load_config(session_dir, problems)
@@ -359,8 +428,8 @@ def _load(session_id: str, entry: _Located) -> SessionRecord:
     for path in entry.event_files:
         writer = os.path.relpath(os.path.dirname(path), session_dir).replace(os.sep, "/")
         by_writer.setdefault(writer, []).append(path)
-    from_events = event_store_metrics(session_dir)
-    if not by_writer and from_events is None:
+    from_events = event_store_metrics(session_dir) if metrics_from_events else None
+    if not by_writer and from_events is None and metrics_from_events:
         problems.append("no TensorBoard event files")
     if by_writer and not tensorboard_installed():
         problems.append(f"its TensorBoard files are not read: {TENSORBOARD_MISSING}")
@@ -383,7 +452,7 @@ def _load(session_id: str, entry: _Located) -> SessionRecord:
         bad = sum(1 for point in points if not math.isfinite(point.value))
         if bad:
             problems.append(f"{tag}: {bad} non-finite value(s) (nan/inf)")
-    return SessionRecord(
+    record = SessionRecord(
         session_id=session_id,
         session_dir=session_dir,
         task=task,
@@ -397,6 +466,8 @@ def _load(session_id: str, entry: _Located) -> SessionRecord:
         rewritten=rewritten,
         problems=problems,
     )
+    record.code, record.config_file, record.note, record.source = _task_facts(entry.task_dir, record.problems)
+    return record
 
 
 def _add_event_metrics(from_events, scalars: dict[str, list[Point]], rewritten: dict[str, int],
@@ -475,15 +546,22 @@ def _merge_writer(
     )
 
 
+#: libyaml's safe loader where PyYAML was built with it (the same documents, several times faster); else PyYAML's own.
+_SAFE_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
+
+def _parse_yaml(text: str) -> Any:
+    return yaml.load(text, Loader=_SAFE_LOADER)
+
+
 def _load_config(session_dir: str, problems: list[str]) -> dict | None:
     path = os.path.join(session_dir, CONFIG_FILE)
     if not os.path.isfile(path):
         problems.append(f"no {CONFIG_FILE}; its hyperparameters are unknown")
         return None
     try:
-        with open(path, encoding="utf-8") as handle:
-            config = yaml.safe_load(handle)
-    except (OSError, yaml.YAMLError) as error:
+        config = parsed(path, _parse_yaml)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
         problems.append(f"{CONFIG_FILE} cannot be read ({error}); its hyperparameters are unknown")
         return None
     if not isinstance(config, dict):
@@ -523,8 +601,7 @@ def _load_variant(
 ) -> tuple[dict[str, Any], dict[str, str | None]]:
     path = os.path.join(task_dir, VARIANT_FILE)
     try:
-        with open(path, encoding="utf-8") as handle:
-            items = json.load(handle)
+        items = parsed(path, json.loads)
         values: dict[str, Any] = {}
         paths: dict[str, str | None] = {}
         for item in items:

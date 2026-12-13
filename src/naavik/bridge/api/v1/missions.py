@@ -376,6 +376,17 @@ def mission_events(mission: str):
     return events(mission, receipts_dir=None)
 
 
+@domain_stream(router, "/missions/{mission}/progress/events", snapshot=False)
+def launch_progress_events(mission: str, reading: Reading = Depends()):
+    """How far each run of the launch is (`launch.run_progress`: its whole
+    state, each time it changes), read from the runs' own session events on
+    their host -- every run in one read, every two seconds, while this
+    stream is read. It starts with every started run's state."""
+    from naavik.launcher.actions.experiments import launch_progress
+
+    return StreamFrom(launch_progress(mission, **reading.arguments).store)
+
+
 @domain_stream(router, "/missions/{mission}/steps/{step}/events")
 def setup_step_events(mission: str, step: str, reading: Reading = Depends()):
     """A setup or data preparation step's structured events, read on its host."""

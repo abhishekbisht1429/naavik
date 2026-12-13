@@ -9,6 +9,8 @@ operators are made, not when a statistic comes out wrong.
 
 from __future__ import annotations
 
+import math
+
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -96,7 +98,7 @@ class TorchOperators(SummaryOperators):
         return made
 
     def of_runs(self, iteration, value, starts, *, attempt=None, position=None, wall_time=None, weight=None,
-                reference: float = 0.0):
+                reference=0.0):
         single = self.of_values(iteration, value, attempt=attempt, position=position, wall_time=wall_time, weight=weight)
         cut = self._whole(starts)
         if len(cut) == 0:
@@ -193,13 +195,14 @@ class TorchOperators(SummaryOperators):
                 merged[f"{end}_{part}"][which] = summaries[f"{end}_{part}"][pick]
         return merged
 
-    def about(self, summaries, reference: float):
+    def about(self, summaries, reference):
+        reference = torch.broadcast_to(self._real(reference), summaries["reference"].shape)
         moved = torch.where(summaries["count"] > 0, summaries["reference"] - reference,
                             torch.zeros_like(summaries["reference"]))
         rebased = dict(summaries)
         rebased["squares"] = summaries["squares"] + 2 * moved * summaries["total"] + summaries["weight"] * moved * moved
         rebased["total"] = summaries["total"] + summaries["weight"] * moved
-        rebased["reference"] = torch.full_like(summaries["reference"], reference)
+        rebased["reference"] = reference.clone()
         return rebased
 
     # -- reading -----------------------------------------------------------------------------
@@ -261,6 +264,25 @@ class TorchOperators(SummaryOperators):
         apart = self._real(a) - self._real(b)
         finite = apart[torch.isfinite(apart)]
         return float(torch.sqrt(torch.sum(finite * finite))) if finite.numel() else float("nan")
+
+    def distances(self, a, b) -> np.ndarray:
+        apart = self._real(a) - self._real(b)
+        apart = apart.reshape(apart.shape[0], math.prod(apart.shape[1:]))
+        finite = torch.isfinite(apart)
+        squares = torch.where(finite, apart, torch.zeros_like(apart)) ** 2
+        found = torch.sqrt(squares.sum(dim=1))
+        return torch.where(finite.any(dim=1), found, torch.full_like(found, float("nan"))).cpu().numpy()
+
+    def relative_distances(self, a, b) -> np.ndarray:
+        b = self._real(b)
+        apart = self._real(a) - b
+        apart, b = (each.reshape(each.shape[0], math.prod(each.shape[1:])) for each in (apart, b))
+        finite = torch.isfinite(apart)
+        zero = torch.zeros_like(apart)
+        distance = torch.sqrt((torch.where(finite, apart, zero) ** 2).sum(dim=1))
+        size = torch.sqrt((torch.where(finite, b, zero) ** 2).sum(dim=1))
+        found = distance / torch.where(size > 0, size, torch.ones_like(size))
+        return torch.where(finite.any(dim=1) & (size > 0), found, torch.full_like(found, float("nan"))).cpu().numpy()
 
     def difference_size(self, apart) -> Mapping[str, float]:
         apart = self._real(apart)
