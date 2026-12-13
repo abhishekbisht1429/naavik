@@ -4,7 +4,6 @@ what changed since a cursor; what they recorded; and where they come from."""
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, Query
@@ -358,36 +357,6 @@ class AnalysisQuantitiesView(FromDomain):
     launches: list[str]
 
 
-class OverTrainingLineView(FromDomain):
-    """A seed group's analyses of a quantity with an axis, by checkpoint (`presentation.OverTrainingLine`)."""
-
-    name: str
-    settings: dict[str, Any]
-    #: The points along training, the columns: iterations, or shares of training (`along`).
-    checkpoints: list[int | float]
-    #: How many analyses the line has at each checkpoint.
-    analyses: list[int]
-    #: `values[entry][checkpoint]`; None: no analysis has it there.
-    values: list[list[float | None]]
-
-
-class ValueOverTrainingView(FromDomain):
-    """A quantity with an axis against the checkpoint analysed (`presentation.ValueOverTraining`)."""
-
-    quantity: str
-    field: str
-    role: str
-    repeats: str
-    axis: str
-    entries: list[str]
-    lines: list[OverTrainingLineView]
-    low: float | None
-    high: float | None
-    notes: list[str]
-    #: What a place along training is: `iteration` or `share` (of its run's training).
-    along: str
-
-
 _ANALYSIS_FIELD = Query(None, description="The value of each analysis over its samples: `mean`, `min` or `max` "
                                           "(and `last` for a quantity declared `progress`); left out: the first its "
                                           "role has.")
@@ -426,50 +395,6 @@ def presented_analysis_values(
 
     return analysis_values(compared.selection(), quantity, field=field, repeats=repeats, analysis=analysis, entry=entry,
                            along=along, checkpoints=checkpoints)
-
-
-@domain_route(router, "/presentation/analysis/across-checkpoints", AcrossView)
-def presented_across_checkpoints(
-        quantity: str = Query(..., description="The quantity: a scalar's tag, a family's name, or a tensor's."),
-        field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
-        along: str = _ALONG, checkpoints: list[AnalysedCheckpoint] | None = _CHECKPOINTS,
-        compared: Compared = Depends()):
-    """`quantity` of the analyses compared against the training iteration of
-    the checkpoint each analysed: a line per seed group (and per entry), each
-    analysis counting once."""
-    from naavik.presentation import across_checkpoints
-
-    return across_checkpoints(compared.selection(), quantity, field=field, repeats=repeats, analysis=analysis,
-                              along=along, checkpoints=checkpoints)
-
-
-@domain_route(router, "/presentation/analysis/over-training", ValueOverTrainingView)
-def presented_value_over_training(
-        quantity: str = Query(..., description="A quantity with an axis: a family's name, or a tensor's."),
-        field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
-        along: str = _ALONG, checkpoints: list[AnalysedCheckpoint] | None = _CHECKPOINTS,
-        compared: Compared = Depends()):
-    """A quantity with an axis as a grid per seed group: its entries against the checkpoints."""
-    from naavik.presentation import value_over_training
-
-    return value_over_training(compared.selection(), quantity, field=field, repeats=repeats, analysis=analysis,
-                               along=along, checkpoints=checkpoints)
-
-
-@domain_route(router, "/presentation/analysis/change", AcrossView)
-def presented_change_between_checkpoints(
-        quantity: str = Query(..., description="The quantity: a scalar's tag, a family's name, or a tensor's."),
-        against: str = Query("previous", description="What each checkpoint is measured against: `previous` (the "
-                                                     "checkpoint before it) or `final` (the last one)."),
-        field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
-        along: str = _ALONG, checkpoints: list[AnalysedCheckpoint] | None = _CHECKPOINTS,
-        compared: Compared = Depends()):
-    """How far `quantity` moved between checkpoints: a distance per analysed
-    training session and checkpoint, placed as across checkpoints."""
-    from naavik.presentation import change_between_checkpoints
-
-    return change_between_checkpoints(compared.selection(), quantity, against=against, field=field, repeats=repeats,
-                                      analysis=analysis, along=along, checkpoints=checkpoints)
 
 
 def _experiment_session(mission: str, experiment: str, reading: Reading):
@@ -542,52 +467,12 @@ class ValueCellsView(FromDomain):
     column_labels: list[str] | None
 
 
-class ValueOverSettingsView(FromDomain):
-    """One value of the analyses at one place along training over two settings (`presentation.ValueOverSettings`)."""
-
-    quantity: str
-    #: The entry of a quantity with an axis laid out (None: a single value).
-    entry: str | None
-    field: str
-    role: str
-    repeats: str
-    #: `iteration` or `share`; the place shown; every place an analysis is at.
-    along: str
-    at: float
-    points: list[float]
-    #: The setting down the rows and the one across the columns (None: over the rows' alone).
-    rows: str
-    columns: str | None
-    cells: ValueCellsView
-    #: How many analyses each cell is the mean of, row by row.
-    analyses: list[int]
-    #: The settings held at one value, and those averaged over.
-    fixed: dict[str, Any]
-    averaged: list[str]
-    notes: list[str]
-
-
 class ValueHistogramView(FromDomain):
     """Counts in equal bins (`presentation.ValueHistogram`)."""
 
     edges: list[float]
     counts: list[int]
     nonfinite: int
-
-
-class AnalysisHistogramView(FromDomain):
-    """One value of the analyses counted in equal bins, each analysis once (`presentation.AnalysisHistogram`)."""
-
-    quantity: str
-    #: The entry of a quantity with an axis counted (None: a single value).
-    entry: str | None
-    field: str
-    role: str
-    repeats: str
-    histogram: ValueHistogramView
-    #: How many analyses' values are counted.
-    analyses: int
-    notes: list[str]
 
 
 class ValueImageView(FromDomain):
@@ -620,21 +505,6 @@ class ValueScatterView(FromDomain):
     recorded: int
     #: Each point's path (an analysed run's places along training, in order); null: no paths.
     paths: list[str] | None
-
-
-class ValuesAgainstView(FromDomain):
-    """One value of the analyses against another (and a third) (`presentation.ValuesAgainst`)."""
-
-    #: What is on each axis: a single value, or one entry of a quantity with an axis (`norm/fc1`).
-    x: str
-    y: str
-    z: str | None
-    #: The value of each analysis on each axis, in that order.
-    fields: list[str]
-    repeats: str
-    along: str
-    scatter: ValueScatterView
-    notes: list[str]
 
 
 class ValueTableView(FromDomain):
@@ -751,70 +621,6 @@ def presented_experiment_values_compared(
     return compared_values(_experiment_session(mission, experiment, reading),
                            _experiment_session(other_mission, other_experiment, reading), quantity,
                            iteration=iteration, view=view, at=at, bins=bins)
-
-
-@domain_route(router, "/presentation/analysis/over-settings", ValueOverSettingsView)
-def presented_value_over_settings(
-        quantity: str = Query(..., description="The quantity: a scalar's tag, a family's name, or a tensor's."),
-        rows: str = Query(..., description="The setting down the rows, by the name the lines give it."),
-        columns: str | None = Query(None, description="The setting across the columns; left out: over `rows` alone, "
-                                                       "one column."),
-        at: float | None = Query(None, description="The place along training (as `along` places it); left out: the "
-                                                   "last any analysis is at."),
-        fixed: str | None = Query(None, description="Settings held at one value, as a JSON object (`{\"lr\": 0.1}`); "
-                                                    "any other one is averaged over."),
-        entry: str | None = Query(None, description="The one entry of a quantity with an axis to lay out."),
-        field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
-        along: str = _ALONG, checkpoints: list[AnalysedCheckpoint] | None = _CHECKPOINTS,
-        compared: Compared = Depends()):
-    """`quantity` of the analyses compared at one place along training, as a
-    grid over two settings (or one): each cell the mean of the analyses there."""
-    from naavik.presentation import PresentationError, value_over_settings
-
-    held = None
-    if fixed is not None:
-        try:
-            held = json.loads(fixed)
-        except ValueError:
-            held = None
-        if not isinstance(held, dict):
-            raise PresentationError(f"the settings held are a JSON object of name and value; got {fixed!r}")
-    return value_over_settings(compared.selection(), quantity, rows=rows, columns=columns, at=at, fixed=held,
-                               along=along, field=field, repeats=repeats, analysis=analysis, entry=entry, checkpoints=checkpoints)
-
-
-@domain_route(router, "/presentation/analysis/histogram", AnalysisHistogramView)
-def presented_analysis_histogram(
-        quantity: str = Query(..., description="The quantity: a scalar's tag, a family's name, or a tensor's."),
-        bins: int = Query(20, description="How many equal bins, from the least value to the greatest."),
-        entry: str | None = Query(None, description="The one entry of a quantity with an axis to count."),
-        field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
-        along: str = _ALONG, checkpoints: list[AnalysedCheckpoint] | None = _CHECKPOINTS,
-        compared: Compared = Depends()):
-    """`quantity` of the analyses compared counted in equal bins: each
-    analysis's value once, wherever along training it is."""
-    from naavik.presentation import analysis_histogram
-
-    return analysis_histogram(compared.selection(), quantity, bins=bins, entry=entry, field=field, repeats=repeats,
-                              analysis=analysis, along=along, checkpoints=checkpoints)
-
-
-@domain_route(router, "/presentation/analysis/against", ValuesAgainstView)
-def presented_analysis_against(
-        x: str = Query(..., description="Across: a single value, or one entry of a quantity with an axis (`norm/fc1`)."),
-        y: str = Query(..., description="Up: as `x`."),
-        z: str | None = Query(None, description="A third, as `x` (the points then 3-D)."),
-        colour_by: str | None = Query(None, description="A setting the analyses differ in, or `place along training`; "
-                                                        "left out: one colour."),
-        field: str | None = _ANALYSIS_FIELD, repeats: str = _REPEATS, analysis: str | None = _ANALYSIS,
-        along: str = _ALONG, checkpoints: list[AnalysedCheckpoint] | None = _CHECKPOINTS,
-        compared: Compared = Depends()):
-    """One value of the analyses compared against another: a point per
-    analysed run and place along training, a run's points on one path."""
-    from naavik.presentation import analysis_against
-
-    return analysis_against(compared.selection(), x, y, z, colour_by=colour_by, field=field, repeats=repeats,
-                            analysis=analysis, along=along, checkpoints=checkpoints)
 
 
 # -- charts of the analyses' values (`naavik.presentation.charts`, `chart_rules`; spec §12) ------------

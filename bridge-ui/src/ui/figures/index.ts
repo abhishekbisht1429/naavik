@@ -6,8 +6,7 @@
  * series. How it is drawn (the chart engine, the colours, the marks) is
  * this module's own: nothing outside it imports a chart library. */
 
-export { AcrossFigure, CellsFigure, ChartFigure, GRIDS_UP_TO, CurvesFigure, HistogramFigure, opensAsGrid, OverSettingFigure, OverTrainingFigure, ScatterFigure, StripFigure,
-  ValueFigure } from "./figures";
+export { AcrossFigure, ChartFigure, CurvesFigure, GRIDS_UP_TO, opensAsGrid, ScatterFigure, StripFigure, ValueFigure } from "./figures";
 export type { Strip } from "./scenes";
 export { type ChartSlot, type ChartSlotName, type ChartSlots, PLACE_ALONG_TRAINING, slotName } from "./chart";
 export { drawnHeightIn, FigureHeight } from "./height";

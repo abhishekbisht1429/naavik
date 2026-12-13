@@ -1,7 +1,7 @@
 /** What each figure is, as a scene: pure, from a presentation and a
  * theme. Nothing here draws or knows a drawing library. */
 
-import type { Across, Curves, RecordedValue, ValueLine, ValueOverTraining } from "../../api/presentation";
+import type { Across, Curves, RecordedValue, ValueLine } from "../../api/presentation";
 import { settingText, valueText } from "../format";
 import { inOrder, linePoints } from "./data";
 import type { LegendEntry, Scene, SceneAxis, SceneDots, ScenePart } from "./scene";
@@ -196,30 +196,6 @@ export function acrossGridScene(across: Across, look: Look, diverging = false): 
     { name: across.x, labels: xs.map((x) => valueText(x)) }, values, valueRange(values, diverging), look, diverging);
 }
 
-/** Line `line` of `overTraining` as a grid: its entries down (named by the axis), the checkpoints across,
- * coloured on the presentation's own range so every line compares. */
-export function overTrainingLineScene(overTraining: ValueOverTraining, line: number, look: Look): Scene {
-  const shown = overTraining.lines[line]!;
-  return cellsScene({ name: overTraining.axis, labels: overTraining.entries },
-    { name: "training iteration", labels: shown.checkpoints.map((checkpoint) => valueText(checkpoint)) },
-    shown.values.flat(), overTrainingRange(overTraining), look, false);
-}
-
-/** Every line of `overTraining` at checkpoint `at`: lines down, entries across (null where a line has
- * no analysis there), on the presentation's own range. */
-export function overTrainingAtScene(overTraining: ValueOverTraining, at: number, look: Look): Scene {
-  const values = overTraining.lines.flatMap((each) => {
-    const column = each.checkpoints.indexOf(at);
-    return overTraining.entries.map((_, entry) => (column < 0 ? null : each.values[entry]?.[column] ?? null));
-  });
-  return cellsScene({ name: "run", labels: overTraining.lines.map((each) => each.name) },
-    { name: overTraining.axis, labels: overTraining.entries }, values, overTrainingRange(overTraining), look, false);
-}
-
-function overTrainingRange(overTraining: ValueOverTraining): { low: number; high: number } | null {
-  return overTraining.low === null || overTraining.high === null ? null : { low: overTraining.low, high: overTraining.high };
-}
-
 /** Values against an x. Where x does not only rise, the values are drawn
  * as points: a line through them would claim an order they do not have. */
 export function linesScene(lines: ValueLine[], xName: string, look: Look): Scene {
@@ -379,15 +355,5 @@ export function stripScene(strip: Strip, look: Look, valueName: string): Scene {
     parts: [{ kind: "dots", id: "values", name: valueName || "value", colour: look.theme.series(0), joined: false,
       points: strip.dots.map((each) => [each.value, each.row]), index: strip.dots.map((_, index) => index) }],
     legend: [], readOut: "under", zoom: "x", overview: false, colourScale: null, look: frame(look),
-  };
-}
-
-/** One value over the values of a setting (`names`, in order, across): joined in that order. */
-export function overSettingScene(names: string[], values: (number | null)[], settingName: string, valueName: string, look: Look): Scene {
-  return {
-    dimensions: 2,
-    axes: { x: { name: settingName, scale: "category", labels: names }, y: valueAxis(valueName, look) },
-    parts: [line("values", valueName || "value", look.theme.series(0), values.map((value, index): [number, number | null] => [index, value]), { marked: true })],
-    legend: [], readOut: "along x", zoom: "x", overview: false, colourScale: null, look: frame(look),
   };
 }

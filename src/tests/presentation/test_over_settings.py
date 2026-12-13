@@ -1,14 +1,16 @@
-"""One value of the analyses over two of the settings they differ in
-(`presentation.value_over_settings`): a cell per pair of their values at one
-place along training, the mean of the analyses there each counting once;
-another setting held at a value or averaged over, seeds always averaged."""
+"""One value of the analyses over two of the settings they differ in (`presentation.analysis_chart` with both
+kept): a point per pair of their values at one place along training, the mean of the analyses there each
+counting once; another setting held at a value or averaged over, seeds always averaged."""
 
 from __future__ import annotations
+
+import json
 
 import pytest
 
 from naavik import presentation
-from naavik.presentation import PresentationError, Selection, ValueOverSettings
+from naavik.presentation import PLACE_ALONG_TRAINING as PLACE
+from naavik.presentation import AnalysisChart, ChartMeasure, PresentationError, Selection
 from tests.presentation.test_analyses import LR_SETTING, SWEEP, analysis
 
 #: The training's depth, which the analysis has a setting of its own of (`probe.depth`).
@@ -37,60 +39,61 @@ def swept(tmp_path):
     return Selection(directories=(str(tmp_path),))
 
 
+def over(selection, quantity="acc", keep=(LR_SETTING, "probe.depth"), **asked):
+    measure = {name: asked.pop(name) for name in ("entry",) if name in asked}
+    return presentation.analysis_chart(selection, [ChartMeasure(quantity, **measure)], list(keep), **asked)
+
+
 def grid(shown):
-    cells = shown.cells
-    return [list(cells.values[row * cells.columns:(row + 1) * cells.columns]) for row in range(cells.rows)]
+    """{(the first kept setting's value, the second's): (the mean there, how many analyses it averages)}."""
+    (series,) = shown.series
+    return {point.at: (point.measures[0].mean, point.measures[0].analyses) for point in series.points}
 
 
 def test_two_settings_laid_out_at_the_last_place_along_training_the_others_averaged(swept):
-    shown = presentation.value_over_settings(swept, "acc", rows=LR_SETTING, columns="probe.depth")
-    assert (shown.at, shown.points, shown.along) == (20, (10, 20), "iteration")
-    assert (shown.cells.row_axis, shown.cells.column_axis) == (LR_SETTING, "probe.depth")
-    assert (shown.cells.row_labels, shown.cells.column_labels) == (("0.1", "0.5"), ("1", "2"))
+    shown = over(swept, averaged=[TRAINED_DEPTH])
+    treated = {each.name: (each.treatment, each.held, each.values) for each in shown.coordinates}
+    assert treated[PLACE] == ("held", 20, (10, 20)) and shown.along == "iteration"
+    assert (treated[LR_SETTING][2], treated["probe.depth"][2], treated[TRAINED_DEPTH][0]) == ((0.1, 0.5), (1, 2), "averaged")
     mean = lambda lr, depth, trained=(1, 2): sum(acc(20, t, depth, lr, s) for t in trained for s in (1, 2)) / (2 * len(trained))  # noqa: E731
-    assert grid(shown) == [[pytest.approx(mean(0.1, 1)), pytest.approx(mean(0.1, 2))],
-                           [pytest.approx(mean(0.5, 1)), pytest.approx(mean(0.5, 2, trained=(1,)))]]
-    assert shown.analyses == (4, 4, 4, 2) and shown.averaged == (TRAINED_DEPTH,)
-    assert shown.notes == ("each cell averages over training probe.depth and any seed, each analysis counting once",)
+    assert grid(shown) == {(0.1, 1): (pytest.approx(mean(0.1, 1)), 4), (0.1, 2): (pytest.approx(mean(0.1, 2)), 4),
+                           (0.5, 1): (pytest.approx(mean(0.5, 1)), 4), (0.5, 2): (pytest.approx(mean(0.5, 2, trained=(1,))), 2)}
+    assert "each point averages over training probe.depth and any seed, each analysis counting once" in shown.notes
     # The cell analysed only where the training's depth is 1 is the lowest.
-    assert (shown.cells.low, shown.cells.high) == (pytest.approx(mean(0.5, 2, trained=(1,))), pytest.approx(mean(0.1, 2)))
-    assert ValueOverSettings.from_json(shown.as_json()) == shown
+    assert shown.ranges == ((pytest.approx(mean(0.5, 2, trained=(1,))), pytest.approx(mean(0.1, 2))),)
+    assert AnalysisChart.from_json(json.loads(json.dumps(shown.as_json()))) == shown
 
 
 def test_a_setting_held_at_a_value_however_its_number_is_written(swept):
-    shown = presentation.value_over_settings(swept, "acc", rows=LR_SETTING, columns="probe.depth",
-                                             fixed={TRAINED_DEPTH: 2.0}, at=20)
-    assert grid(shown)[0] == [pytest.approx(acc(20, 2, 1, 0.1, 1.5)), pytest.approx(acc(20, 2, 2, 0.1, 1.5))]
-    assert grid(shown)[1][1] is None and shown.analyses == (2, 2, 2, 0)
-    assert shown.averaged == () and shown.fixed == {TRAINED_DEPTH: 2.0}
-    assert shown.notes == ("each cell is the mean over the analyses that differ only in a seed, each counting once",
-                           "1 of 4 cells have no analysis at 20")
+    shown = over(swept, held={TRAINED_DEPTH: 2.0, PLACE: 20})
+    cells = grid(shown)
+    assert [cells[(0.1, 1)][0], cells[(0.1, 2)][0]] == [pytest.approx(acc(20, 2, 1, 0.1, 1.5)), pytest.approx(acc(20, 2, 2, 0.1, 1.5))]
+    assert (0.5, 2) not in cells and [count for _, count in cells.values()] == [2, 2, 2]      # no analysis there
+    assert {each.name: (each.treatment, each.held) for each in shown.coordinates}[TRAINED_DEPTH] == ("held", 2.0)
+    assert "each point is the mean over the analyses that differ only in a seed, each counting once" in shown.notes
 
 
 def test_another_place_along_training_and_one_entry_of_a_quantity_with_an_axis(swept):
-    earlier = presentation.value_over_settings(swept, "norm", entry="fc1", rows=TRAINED_DEPTH, columns=LR_SETTING,
-                                               at=10, fixed={"probe.depth": 1})
-    assert earlier.entry == "fc1" and earlier.cells.row_labels == ("1", "2")
-    assert grid(earlier)[0][0] == pytest.approx(2 * acc(10, 1, 1, 0.1, 1.5))
+    earlier = over(swept, "norm", (TRAINED_DEPTH, LR_SETTING), entry="fc1", held={PLACE: 10, "probe.depth": 1})
+    assert earlier.measures[0].name == "norm/fc1"
+    assert grid(earlier)[(1, 0.1)][0] == pytest.approx(2 * acc(10, 1, 1, 0.1, 1.5))
 
 
 @pytest.mark.parametrize("asked, why", [
-    ({"rows": "width", "columns": "probe.depth"}, "the analyses do not differ in 'width'; they differ in: "),
-    ({"rows": LR_SETTING, "columns": LR_SETTING}, "lay another setting across the columns"),
-    ({"rows": LR_SETTING, "columns": "probe.depth", "fixed": {LR_SETTING: 0.1}}, "is not also held at one value"),
-    ({"rows": LR_SETTING, "columns": "probe.depth", "at": 15}, "no analysis of acc is at 15 along training (iteration); "
-                                                               "they are at: 10, 20"),
-    ({"rows": LR_SETTING, "columns": "probe.depth", "fixed": {TRAINED_DEPTH: 3}},
-     "no analysis has a value of acc at 20 along training (iteration) with training probe.depth=3"),
+    ({"keep": ("width", "probe.depth")}, "the analyses have no coordinate 'width'; they have: "),
+    ({"keep": (LR_SETTING, LR_SETTING)}, "a chart keeps at most 2 different coordinates on its axes"),
+    ({"held": {LR_SETTING: 0.1}}, "is kept on an axis: it is not also held or averaged over"),
+    ({"held": {PLACE: 15}}, "place along training has no value 15; it has: 10, 20"),
+    ({"held": {TRAINED_DEPTH: 3}}, "training probe.depth has no value 3; it has: 1, 2"),
+    ({"averaged": [PLACE]}, "place along training is never averaged over"),
 ])
 def test_what_cannot_be_laid_out_over_two_settings_is_refused_saying_why(swept, asked, why):
     with pytest.raises(PresentationError) as refused:
-        presentation.value_over_settings(swept, "acc", **asked)
+        over(swept, **asked)
     assert why in str(refused.value)
 
 
-def test_a_quantity_with_an_axis_is_laid_out_one_entry_at_a_time(swept):
-    with pytest.raises(PresentationError, match="norm has a value per layer: name the one entry"):
-        presentation.value_over_settings(swept, "norm", rows=LR_SETTING, columns="probe.depth")
-    with pytest.raises(PresentationError, match="no entries to choose from"):
-        presentation.value_over_settings(swept, "acc", rows=LR_SETTING, columns="probe.depth", entry="fc1")
+def test_a_quantity_with_an_axis_over_two_settings_is_a_series_per_entry_or_one_entry(swept):
+    whole = over(swept, "norm", averaged=[TRAINED_DEPTH])
+    assert [each.name for each in whole.series] == ["layer=fc1"]
+    assert grid(over(swept, "norm", averaged=[TRAINED_DEPTH], entry="fc1")) == grid(whole)

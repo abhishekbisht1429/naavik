@@ -23,7 +23,8 @@ import yaml
 
 from naavik import events, presentation
 from naavik.components.builtin.observability import SessionMetrics
-from naavik.presentation import Selection
+from naavik.presentation import PLACE_ALONG_TRAINING as PLACE
+from naavik.presentation import ChartMeasure, Selection
 from naavik.quantities import SessionQuantitiesDeclared
 from naavik.reporting.sessions import discover_sessions
 from naavik.session.session_events import SESSION_EVENTS_FILE
@@ -99,22 +100,23 @@ def main() -> None:
         make(arguments.store, arguments.runs)
         print(f"made {arguments.runs * 20} analysis sessions in {time.perf_counter() - start:.1f} s", flush=True)
     selection = Selection(directories=(str(arguments.store),))
+
+    def chart(measures, keep=(), **asked):
+        return presentation.analysis_chart(selection, measures, keep, **asked)
+
     timed("discovery", lambda: discover_sessions(str(arguments.store)))
     timed("analysis_values acc", lambda: presentation.analysis_values(selection, "acc"))
-    timed("across_checkpoints acc", lambda: presentation.across_checkpoints(selection, "acc"))
-    timed("change_between_checkpoints acc", lambda: presentation.change_between_checkpoints(selection, "acc"))
-    timed("value_over_training norm (24)", lambda: presentation.value_over_training(selection, "norm"))
+    timed("chart acc through training", lambda: chart([ChartMeasure("acc")], [PLACE]))
+    timed("chart acc's change through training", lambda: chart([ChartMeasure("acc", change="previous")], [PLACE]))
+    timed("chart norm (24) through training", lambda: chart([ChartMeasure("norm")], [PLACE, "layer"]))
     timed("analysis_values norm (24, every cell)", lambda: presentation.analysis_values(selection, "norm"))
     timed("analysis_values acc, share", lambda: presentation.analysis_values(selection, "acc", along="share"))
-    timed("across_checkpoints acc, share", lambda: presentation.across_checkpoints(selection, "acc", along="share"))
-    timed("value_over_settings acc (lr x wd)",
-          lambda: presentation.value_over_settings(selection, "acc", rows=LR_SETTING, columns=WD_SETTING))
-    timed("value_over_settings norm/l00 (lr x wd)",
-          lambda: presentation.value_over_settings(selection, "norm", entry="l00", rows=LR_SETTING, columns=WD_SETTING))
-    timed("analysis_against acc, m0 by lr", lambda: presentation.analysis_against(selection, "acc", "m0", colour_by=LR_SETTING))
-    timed("analysis_against acc, norm/l00, m0 by place",
-          lambda: presentation.analysis_against(selection, "acc", "norm/l00", "m0", colour_by=presentation.PLACE_ALONG_TRAINING))
-
+    timed("chart acc through training, share", lambda: chart([ChartMeasure("acc")], [PLACE], along="share"))
+    timed("chart acc over lr x wd", lambda: chart([ChartMeasure("acc")], [LR_SETTING, WD_SETTING]))
+    timed("chart norm/l00 over lr x wd", lambda: chart([ChartMeasure("norm", entry="l00")], [LR_SETTING, WD_SETTING]))
+    timed("chart acc against m0", lambda: chart([ChartMeasure("acc"), ChartMeasure("m0")]))
+    timed("chart acc against norm/l00 and m0",
+          lambda: chart([ChartMeasure("acc"), ChartMeasure("norm", entry="l00"), ChartMeasure("m0")]))
 
 if __name__ == "__main__":
     main()

@@ -9,7 +9,7 @@ import pytest
 
 from naavik import presentation
 from naavik.presentation import AnalysisQuantities, PresentationError, Selection
-from tests.presentation.test_analyses import SWEEP, WEIGHED, analysis, batches
+from tests.presentation.test_analyses import SWEEP, WEIGHED, analysis, batches, through
 
 DECLARED = {**WEIGHED, "norm": {"family": "layer"},
             "acts": {"axes": ["sample", "unit"], "sample_axis": "sample", "labels": {"unit": ["a", "b", "c"]}}}
@@ -56,16 +56,16 @@ def test_the_runs_analysed_and_the_settings_they_differ_in_are_said(measured):
 
 
 def test_one_analysis_file_is_presented_on_its_own(measured):
-    both = presentation.across_checkpoints(measured, "acc")
-    one = presentation.across_checkpoints(measured, "acc", analysis="configs/probe.yaml")
-    assert sum(point.sessions for line in one.lines for point in line.points) == 8
-    assert sum(point.sessions for line in both.lines for point in line.points) == 8   # other.yaml has no acc
+    both = through(measured, "acc")
+    one = through(measured, "acc", analysis="configs/probe.yaml")
+    assert sum(point.measures[0].analyses for line in one.series for point in line.points) == 8
+    assert sum(point.measures[0].analyses for line in both.series for point in line.points) == 8   # other.yaml has no acc
     assert presentation.analysis_values(measured, "loss", analysis="configs/other.yaml").cells
     with pytest.raises(PresentationError, match="no analysis writes 'loss'"):
         presentation.analysis_values(measured, "loss", analysis="configs/probe.yaml")
     with pytest.raises(PresentationError, match="they ran: configs/other.yaml, configs/probe.yaml"):
-        presentation.value_over_training(measured, "norm", analysis="configs/missing.yaml")
-    assert presentation.change_between_checkpoints(measured, "acc", analysis="configs/probe.yaml").lines
+        through(measured, "norm", "layer", analysis="configs/missing.yaml")
+    assert through(measured, "acc", change="previous", analysis="configs/probe.yaml").series
 
 
 def test_one_entry_of_a_quantity_with_an_axis_is_asked_for_alone(measured):

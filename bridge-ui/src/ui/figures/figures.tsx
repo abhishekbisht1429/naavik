@@ -7,16 +7,16 @@ import { Button } from "@mantine/core";
 import { useCallback, useMemo, useState } from "react";
 
 import { valueText } from "../format";
-import type { Across, AnalysisChart, Curves, RecordedValue, ValueCells, ValueOverTraining } from "../../api/presentation";
+import type { Across, AnalysisChart, Curves, RecordedValue, ValueCells } from "../../api/presentation";
 import { withDetail } from "./data";
 import { Figure3D, GridFigure, ImageFigure, SceneFigure, useFigureTheme } from "./Figure";
 import { FigureSettings } from "./FigureSettings";
 import { useFigurePreferences } from "./preferences";
 import type { ShownRange } from "./range";
 import {
-  acrossColumns, acrossGridScene, acrossScene, curvesScene, overTrainingAtScene, overTrainingLineScene, THIN_PAST,
+  acrossColumns, acrossGridScene, acrossScene, curvesScene, THIN_PAST,
 } from "./scenes";
-import { drawnAsPoints, gridScene, histogramScene, histogramsScene, linesScene, overSettingScene, scatterScene, scattersComparedScene, type Strip,
+import { drawnAsPoints, gridScene, histogramScene, histogramsScene, linesScene, scatterScene, scattersComparedScene, type Strip,
   stripScene } from "./scenes";
 import { acrossOfChart, cellsOfChart, type ChartSlot, type ChartSlots, scatterOfChart, slotLabels, slotName, stripOfChart } from "./chart";
 
@@ -86,32 +86,6 @@ export function AcrossFigure({ across, label, colourBy = null, diverging = false
         })} />;
 }
 
-/** A quantity with an axis (`ValueOverTraining`) as a grid on the presentation's one colour range, so
- * grids compare: `line` (its index), its entries down and the checkpoints across; or `at` a checkpoint,
- * every line down and the entries across. Flat or as a surface. */
-export function OverTrainingFigure({ overTraining, label, line, at }: {
-  overTraining: ValueOverTraining; label: string; line?: number; at?: number;
-}) {
-  const theme = useFigureTheme();
-  const scene = useCallback(() => (at !== undefined ? overTrainingAtScene(overTraining, at, { theme })
-    : overTrainingLineScene(overTraining, line ?? 0, { theme })), [overTraining, line, at, theme]);
-  if (overTraining.low === null || overTraining.high === null) {
-    return <Text size="sm" c="dimmed" role="figure" aria-label={label}>no analysis has a value of it</Text>;
-  }
-  return <GridFigure label={label} scene={scene} notes={overTraining.notes} height={Math.min(560, 160 + 18 * rowsOf(overTraining, at))} />;
-}
-
-/** A grid of values (`ValueCells`: a presentation over two settings), its rows and columns named by its axes. */
-export function CellsFigure({ cells, label, notes = [] }: { cells: ValueCells; label: string; notes?: string[] }) {
-  const theme = useFigureTheme();
-  const scene = useCallback(() => gridScene(cells, { theme }), [cells, theme]);
-  return <GridFigure label={label} scene={scene} notes={notes} height={Math.min(560, 160 + 18 * cells.rows)} />;
-}
-
-function rowsOf(overTraining: ValueOverTraining, at: number | undefined): number {
-  return at !== undefined ? overTraining.lines.length : overTraining.entries.length;
-}
-
 function Rows({ label, columns, rows, total }: { label: string; columns: string[]; rows: unknown[][]; total: number }) {
   return (
     <Stack gap={4}>
@@ -137,24 +111,6 @@ export function StripFigure({ strip, label, valueName, notes = [] }: { strip: St
   const theme = useFigureTheme();
   const scene = useCallback(() => stripScene(strip, { theme }, valueName), [strip, theme, valueName]);
   return <SceneFigure label={label} scene={scene} notes={notes} height={Math.min(560, 120 + 22 * strip.rows.length)} />;
-}
-
-/** Counts in equal bins of values named `valueName`. */
-export function HistogramFigure({ histogram, label, valueName, notes = [] }: {
-  histogram: NonNullable<RecordedValue["histogram"]>; label: string; valueName: string; notes?: string[];
-}) {
-  const theme = useFigureTheme();
-  const scene = useCallback(() => histogramScene(histogram, { theme }, valueName), [histogram, theme, valueName]);
-  return <SceneFigure label={label} scene={scene} notes={notes} height={300} />;
-}
-
-/** One value over a setting: a grid of one column, a row per value of the setting (`cells`), drawn across. */
-export function OverSettingFigure({ cells, label, valueName, notes = [] }: { cells: ValueCells; label: string; valueName: string; notes?: string[] }) {
-  const theme = useFigureTheme();
-  const names = useMemo(() => cells.row_labels ?? cells.values.map((_, index) => String(index)), [cells]);
-  const scene = useCallback((logY: boolean) => overSettingScene(names, cells.values, cells.row_axis, valueName, { theme, logY }),
-    [names, cells, theme, valueName]);
-  return <SceneFigure label={label} scene={scene} notes={notes} height={300} />;
 }
 
 type Scatter = NonNullable<RecordedValue["scatter"]>;

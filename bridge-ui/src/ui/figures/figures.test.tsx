@@ -2,16 +2,16 @@ import { MantineProvider } from "@mantine/core";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 
-import type { Across, AnalysisChart, Curves, LineBucket, RecordedValue, ValueLine, ValueOverTraining } from "../../api/presentation";
+import type { Across, AnalysisChart, Curves, LineBucket, RecordedValue, ValueLine } from "../../api/presentation";
 import { inOrder, linePoints, withDetail } from "./data";
-import { AcrossFigure, CellsFigure, ChartFigure, CurvesFigure, drawnHeightIn, FigureHeight, OverTrainingFigure, ScatterFigure, type ShownRange, SharedRange, StripFigure, ValueFigure } from "./index";
+import { AcrossFigure, ChartFigure, CurvesFigure, drawnHeightIn, FigureHeight, ScatterFigure, type ShownRange, SharedRange, StripFigure, ValueFigure } from "./index";
 import { FIGURE_PREFERENCES_KEY, preferencesOf } from "./preferences";
 import { readOutAt, readOutOfPart } from "./readout";
 import { fakeRenderers } from "./renderers/fake";
 import { RenderersContext } from "./renderers/registry";
 import type { Scene, SceneBand, SceneDots, SceneGrid, SceneLine } from "./scene";
 import { pathsOf, withoutHidden } from "./scene";
-import { acrossGridScene, acrossScene, curveSlots, overTrainingAtScene, overTrainingLineScene, curvesScene, drawnAsPoints, gridScene, histogramScene, linesScene, MOST_CLASSES, overSettingScene, scatterScene, stripScene } from "./scenes";
+import { acrossGridScene, acrossScene, curveSlots, curvesScene, drawnAsPoints, gridScene, histogramScene, linesScene, MOST_CLASSES, scatterScene, stripScene } from "./scenes";
 import { figureTheme, seriesColor, withAlpha } from "./theme";
 
 afterEach(cleanup);
@@ -529,26 +529,6 @@ test("across offers lines or a grid from 3 lines and 3 points, opening on the gr
   expect(fake.drawings.at(-1)!.scenes.at(-1)!.parts[0]!.kind).toBe("grid");
 });
 
-const OVER_TRAINING: ValueOverTraining = {
-  quantity: "norm", field: "mean", role: "sample", repeats: "newest", axis: "layer", entries: ["fc1", "fc2"], low: 0, high: 9, notes: [], along: "iteration",
-  lines: [
-    { name: "lr=0.1", settings: { lr: 0.1 }, checkpoints: [10, 20], analyses: [1, 1], values: [[1, 2], [3, 4]] },
-    { name: "lr=0.5", settings: { lr: 0.5 }, checkpoints: [20], analyses: [1], values: [[5], [null]] },
-  ],
-};
-
-test("a quantity with an axis: one line as entries against checkpoints, or every line at a checkpoint, on one range", async () => {
-  const one = overTrainingLineScene(OVER_TRAINING, 0, look);
-  expect([one.axes.y.name, one.axes.y.labels, one.axes.x.labels, (one.parts[0] as SceneGrid).values]).toEqual(["layer", ["fc1", "fc2"], ["10", "20"], [1, 2, 3, 4]]);
-  const at = overTrainingAtScene(OVER_TRAINING, 10, look);
-  expect([at.axes.y.labels, at.axes.x.name, (at.parts[0] as SceneGrid).values]).toEqual([["lr=0.1", "lr=0.5"], "layer", [1, 3, null, null]]);
-  expect([(at.parts[0] as SceneGrid).low, (at.parts[0] as SceneGrid).high]).toEqual([0, 9]);   // the presentation's, not these cells'
-  shown(<><OverTrainingFigure overTraining={OVER_TRAINING} line={1} label="norm of lr=0.5" />
-    <OverTrainingFigure overTraining={{ ...OVER_TRAINING, low: null, high: null }} at={20} label="nothing" /></>);
-  expect(await within(screen.getByRole("figure", { name: "norm of lr=0.5" })).findByRole("img", { name: "norm of lr=0.5: colours" })).toBeTruthy();
-  expect(screen.getByRole("figure", { name: "nothing" }).textContent).toBe("no analysis has a value of it");
-});
-
 test("points on paths open joined, a path's points joined in order; without paths, all of them, when asked", async () => {
   const scatter = { x_axis: "loss", y_axis: "acc", z_axis: null, x: [1, 2, 3], y: [3, 2, 1], z: null, colour_by: null, labels: null,
     label_order: [], shades: null, recorded: 3, paths: ["lr=0.1", "lr=0.5", "lr=0.1"] };
@@ -565,7 +545,14 @@ test("a grid over two settings: its rows and columns named by them, flat or as a
   const cells = { rows: 2, columns: 2, values: [1, 2, null, 4], low: 1, high: 4, row_axis: "lr", column_axis: "depth", row_labels: ["0.1", "0.5"], column_labels: ["1", "2"] };
   const scene = gridScene(cells, look);
   expect([scene.axes.y.name, scene.axes.y.labels, scene.axes.x.name, scene.axes.x.labels]).toEqual(["lr", ["0.1", "0.5"], "depth", ["1", "2"]]);
-  shown(<CellsFigure cells={cells} label="acc over lr and depth" notes={["each cell averages over wd"]} />);
+  const lr = { name: "lr", of: "setting", ordered: true, values: [0.1, 0.5], treatment: "kept", held: null };
+  const depth = { name: "depth", of: "setting", ordered: true, values: [1, 2], treatment: "kept", held: null };
+  const point = (at: [number, number], value: number) => ({ at, place: null, measures: [statistic(value)] });
+  const overTwo: AnalysisChart = { ...CHART, measures: [measure("acc")], keep: ["lr", "depth"], coordinates: [lr, depth],
+    notes: ["each cell averages over wd"], ranges: [[1, 4]],
+    series: [{ name: "acc", settings: {}, histogram: null, points: [point([0.1, 1], 1), point([0.1, 2], 2), point([0.5, 2], 4)] }] };
+  shown(<ChartFigure chart={overTwo} form="grid" slots={{ x: { coordinate: "depth" }, y: { coordinate: "lr" }, colour: { measure: 0 } }}
+    label="acc over lr and depth" />);
   const figure = screen.getByRole("figure", { name: "acc over lr and depth" });
   expect(await within(figure).findByRole("img", { name: "acc over lr and depth: colours" })).toBeTruthy();
   expect(within(figure).getByText("each cell averages over wd")).toBeTruthy();
@@ -591,13 +578,10 @@ test("a grid in a shared range does not follow it: its x is a list of names, not
   expect(lines!.commands).toEqual([]);
 });
 
-test("a strip: a dot per value in its row, the rows named down; one value over a setting's values, joined across them", () => {
+test("a strip: a dot per value in its row, the rows named down", () => {
   const strip = stripScene({ rows: ["lr=0.1", "lr=0.5"], dots: [{ row: 0, value: 2 }, { row: 1, value: 3 }, { row: 1, value: 4 }] }, look, "acc (mean)");
   expect([strip.axes.x.name, strip.axes.y.scale, strip.axes.y.labels, strip.axes.y.reversed]).toEqual(["acc (mean)", "category", ["lr=0.1", "lr=0.5"], true]);
   expect((strip.parts[0] as SceneDots).points).toEqual([[2, 0], [3, 1], [4, 1]]);
-  const over = overSettingScene(["0.1", "0.5"], [0.7, null], "lr", "acc (mean)", look);
-  expect([over.axes.x.name, over.axes.x.labels, over.axes.y.name]).toEqual(["lr", ["0.1", "0.5"], "acc (mean)"]);
-  expect((over.parts[0] as SceneLine).points).toEqual([[0, 0.7], [1, null]]);
   expect(histogramScene({ edges: [0, 1], counts: [2], nonfinite: 0 }, look, "acc (mean)").axes.x.name).toBe("acc (mean)");
 });
 

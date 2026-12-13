@@ -12,6 +12,7 @@ from naavik.session.session_events import SESSION_EVENTS_FILE  # noqa: E402
 from tests.reporting.test_summarize_batch import batch, receipt, receipts  # noqa: F401,E402 (fixture)
 
 URL = "/api/v1/presentation/curves"
+PLACE = presentation.PLACE_ALONG_TRAINING
 
 
 def record(session_dir, values):
@@ -221,6 +222,7 @@ def probed(tmp_path, receipts):  # noqa: F811
 
 
 def test_the_analyses_of_a_trainings_checkpoints_are_presented_by_checkpoint(api, probed):
+    api.headers["Origin"] = str(api.base_url).rstrip("/")                                     # a chart is asked by POST
     asked = {"mission": "probe-1", "quantity": "acc"}
     values = api.get("/api/v1/presentation/analysis/values", params=asked)
     assert values.status_code == 200, values.text
@@ -236,29 +238,40 @@ def test_the_analyses_of_a_trainings_checkpoints_are_presented_by_checkpoint(api
     pooled = api.get("/api/v1/presentation/analysis/values", params={**asked, "repeats": "pooled", "field": "max"}).json()
     assert next(cell["value"] for cell in pooled["cells"] if cell["repeats"] == 2) == 100.0 and pooled["field"] == "max"
 
-    across = api.get("/api/v1/presentation/analysis/across-checkpoints", params=asked).json()
-    (line,) = across["lines"]
-    assert (across["x"], [(point["x"], point["sessions"]) for point in line["points"]]) == ("source iteration", [(10.0, 2), (20.0, 2)])
-    assert line["points"][1]["mean"] == 4.5                                                     # seeds 1 and 2 at 20: 4 and 5
+    def chart(body):
+        return api.post("/api/v1/presentation/analysis/chart", params={"mission": "probe-1"}, json=body).json()
 
-    grid = api.get("/api/v1/presentation/analysis/over-training", params={**asked, "quantity": "norm"}).json()
-    assert (grid["axis"], grid["entries"], grid["lines"][0]["checkpoints"], grid["lines"][0]["analyses"]) == ("layer", ["fc1", "fc2"], [10, 20], [2, 2])
-    assert grid["lines"][0]["values"] == [[1.5, 3.5], [3.0, 7.0]]                               # at 10: the repeat's 0 and seed 2's 3
-    assert presentation.ValueOverTraining.from_json(grid).axis == "layer"
+    across = chart({"measures": [{"quantity": "acc"}], "keep": [PLACE]})
+    (line,) = across["series"]
+    assert (across["along"], [(point["at"], point["measures"][0]["analyses"]) for point in line["points"]]) == (
+        "iteration", [([10.0], 2), ([20.0], 2)])
+    assert line["points"][1]["measures"][0]["mean"] == 4.5                                     # seeds 1 and 2 at 20: 4 and 5
 
-    change = api.get("/api/v1/presentation/analysis/change", params={**asked, "quantity": "norm", "against": "final"}).json()
-    assert change["field"] == "change from the last checkpoint (mean)" and [point["x"] for point in change["lines"][0]["points"]] == [10.0, 20.0]
-    assert change["lines"][0]["points"][1]["mean"] == 0.0
+    grid = chart({"measures": [{"quantity": "norm"}], "keep": [PLACE, "layer"]})
+    assert next(each["values"] for each in grid["coordinates"] if each["name"] == "layer") == ["fc1", "fc2"]
+    # At 10: the repeat's 0 and seed 2's 3.
+    assert [(point["at"], point["measures"][0]["analyses"], point["measures"][0]["mean"]) for point in grid["series"][0]["points"]] == [
+        ([10.0, "fc1"], 2, 1.5), ([10.0, "fc2"], 2, 3.0), ([20.0, "fc1"], 2, 3.5), ([20.0, "fc2"], 2, 7.0)]
+    assert presentation.AnalysisChart.from_json(grid).keep == (PLACE, "layer")
+
+    change = chart({"measures": [{"quantity": "norm", "change": "final"}], "keep": [PLACE]})
+    assert change["measures"][0]["change"] == "final"
+    assert [(point["at"], point["measures"][0]["mean"]) for point in change["series"][0]["points"]][1] == ([20.0], 0.0)
+    assert [point["at"] for point in change["series"][0]["points"]] == [[10.0], [20.0]]
 
 
 def test_what_the_analyses_cannot_be_asked_is_refused_saying_why(api, probed, seeds):
+    api.headers["Origin"] = str(api.base_url).rstrip("/")
     for path, params, why in (
             ("values", {"quantity": "acc", "field": "last"}, "acc of an analysis is one of mean, min, max; got 'last'"),
             ("values", {"quantity": "acc", "repeats": "oldest"}, "repeats are taken as one of newest, pooled"),
             ("values", {"quantity": "loss"}, "no analysis writes 'loss'"),
-            ("over-training", {"quantity": "acc"}, "acc is one value per analysis"),
-            ("change", {"quantity": "acc", "against": "first"}, "a change is measured against one of previous, final")):
-        refused = api.get(f"/api/v1/presentation/analysis/{path}", params={"mission": "probe-1", **params})
+            ("chart", {"measures": [{"quantity": "acc"}], "keep": [PLACE, "head"]}, "the analyses have no coordinate 'head'"),
+            ("chart", {"measures": [{"quantity": "acc", "change": "first"}]}, "a change is measured from one of previous, final")):
+        if path == "chart":
+            refused = api.post(f"/api/v1/presentation/analysis/{path}", params={"mission": "probe-1"}, json=params)
+        else:
+            refused = api.get(f"/api/v1/presentation/analysis/{path}", params={"mission": "probe-1", **params})
         assert (refused.status_code, refused.json()["code"]) == (422, "invalid"), refused.text
         assert why in refused.json()["message"]
     none = api.get("/api/v1/presentation/analysis/values", params={"mission": "sweep-1", "quantity": "acc"})   # a training launch
@@ -267,6 +280,7 @@ def test_what_the_analyses_cannot_be_asked_is_refused_saying_why(api, probed, se
 
 
 def test_what_the_analyses_measured_one_file_and_one_entry_at_a_time(api, probed):
+    api.headers["Origin"] = str(api.base_url).rstrip("/")
     measured = api.get("/api/v1/presentation/analysis/quantities", params={"mission": "probe-1"})
     assert measured.status_code == 200, measured.text
     said = measured.json()
@@ -281,6 +295,6 @@ def test_what_the_analyses_measured_one_file_and_one_entry_at_a_time(api, probed
     assert {cell["entry"] for cell in one["cells"]} == {"fc2"} and len(one["cells"]) == 4
     again = next(cell for cell in one["cells"] if cell["repeats"] == 2)
     assert (again["file"], again["analysis_launch"], again["others"]) == ("configs/probe.yaml", "probe-1", ["eval/probe/000"])
-    other = api.get("/api/v1/presentation/analysis/across-checkpoints", params={
-        "mission": "probe-1", "quantity": "acc", "analysis": "configs/elsewhere.yaml"})
+    other = api.post("/api/v1/presentation/analysis/chart", params={"mission": "probe-1", "analysis": "configs/elsewhere.yaml"},
+                     json={"measures": [{"quantity": "acc"}], "keep": [PLACE]})
     assert other.status_code == 422 and "they ran: configs/probe.yaml" in other.json()["message"]

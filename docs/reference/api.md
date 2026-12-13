@@ -155,14 +155,19 @@ bins=30, over=None, across=None, columns=None, budget=Budget())` returns a
 For analyses of a training's checkpoints:
 `analysis_values(selection, quantity, *, field=None, repeats="newest")` (an
 `AnalysisValues`: `field`, `role`, `axis`, `cells`: `AnalysisCell`s),
-`across_checkpoints(selection, quantity, *, field=None, repeats="newest")`
-(an `Across` against `source iteration`), `value_over_training(selection,
-quantity, *, field=None, repeats="newest")` (a `ValueOverTraining`:
-`axis`, `entries`, `lines`: `OverTrainingLine`s) and
-`change_between_checkpoints(selection, quantity, *, against="previous",
-field=None, repeats="newest")` (an `Across` of distances). `field`: `mean`,
-`min`, `max`, and `last` for a quantity of role `progress`; `repeats`:
-`newest` or `pooled`.
+`analysis_quantities(selection, *, analysis=None)` (an `AnalysisQuantities`:
+what they measured, the runs analysed, the settings they differ in) and
+`analysis_chart(selection, measures, keep=(), *, held=None, averaged=(),
+bins=None, along="iteration", repeats="newest", analysis=None,
+checkpoints=None)`, every chart of them (an `AnalysisChart`: `measures`,
+`keep`, `coordinates`: `ChartCoordinate`s saying each one's treatment,
+`series`: `ChartSeries` of `ChartPoint`s or a histogram each, `ranges`,
+`notes`); a measure is a `ChartMeasure(quantity, field=None, entry=None,
+change=None, distance="l2")`. `chart_fields(quantities)` gives what is on
+offer (`ChartFields`), and `check_chart(fields, placed)` what a placement in
+`SLOTS` makes (`ChartCheck`: its `form`, one of `FORMS`, or the rule it
+breaks). `field`: `mean`, `min`, `max`, and `last` for a quantity of role
+`progress`; `repeats`: `newest` or `pooled`.
 `compared_values(a, b, quantity, ...)` a `ValuesCompared` (`a`, `b`,
 `difference`, `summary`: a `Difference`; or `table`: a `ComparedTable`).
 A `RecordedSession(session_id, session_dir, group=None, scalars=None,

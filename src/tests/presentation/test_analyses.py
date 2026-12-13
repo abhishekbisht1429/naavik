@@ -1,5 +1,5 @@
-"""Analyses of a training's checkpoints (`presentation.analysis_values`, `across_checkpoints`,
-`value_over_training`, `change_between_checkpoints`): each analysis's quantity reduced over the
+"""Analyses of a training's checkpoints (`presentation.analysis_values`, and charts of them through
+training, `analysis_chart`): each analysis's quantity reduced over the
 samples it went through, placed at the checkpoint it analysed; the newest repeat standing for an
 analysis run again; seeds (the analysis's own, the training's) merged with each analysis counting
 once; weights, families and a tensor's sample axis read as the session declares them."""
@@ -19,7 +19,8 @@ import yaml
 from naavik import events, presentation
 from naavik.components.builtin.observability import SessionMetrics
 from naavik.data_files import SessionDataSaved, SummaryFormat
-from naavik.presentation import PresentationError, Selection
+from naavik.presentation import PLACE_ALONG_TRAINING as PLACE
+from naavik.presentation import ChartMeasure, PresentationError, Selection
 from naavik.quantities import SessionQuantitiesDeclared
 from naavik.session.session_events import SESSION_EVENTS_FILE
 from naavik.summaries import summary_operators
@@ -29,6 +30,20 @@ LR = {"component": "optimizer", "path": ["optimizer", "kwargs", "lr"]}
 SEED = {"path": ["session_config", "rng_seed"]}
 INTO = {"component": "trained_model", "path": ["model_checkpoint_path"]}
 LR_SETTING = "optimizer:optimizer.kwargs.lr"
+
+
+def through(selection, quantity, *keep, **asked):
+    """The chart of `quantity` (a `ChartMeasure`'s keywords among `asked`) along training and `keep`."""
+    measure = {name: asked.pop(name) for name in ("field", "entry", "change", "distance") if name in asked}
+    return presentation.analysis_chart(selection, [ChartMeasure(quantity, **measure)], [PLACE, *keep], **asked)
+
+
+def lines_of(chart, measure: int = 0) -> list:
+    """Each series of `chart` as (its name, [(place, analyses, mean) of each of its points])."""
+    def place(point):
+        return point.at[chart.keep.index(PLACE)] if PLACE in chart.keep else point.place
+    return [(each.name, [(place(point), point.measures[measure].analyses, point.measures[measure].mean) for point in each.points])
+            for each in chart.series]
 
 
 def analysis(root, index, *, lr, seed, checkpoint, values=(), declared=None, tensors=None, depth=1, own_seed=0,
@@ -138,24 +153,26 @@ def test_over_samples_a_last_value_is_refused_and_a_quantity_of_progress_has_one
         presentation.analysis_values(selection, "fit", field="median")
     fitted = presentation.analysis_values(selection, "fit")
     assert (fitted.role, fitted.field, [each.value for each in fitted.cells]) == ("progress", "last", [0.4, 0.4])
-    assert presentation.across_checkpoints(selection, "fit").field == "last"
+    assert through(selection, "fit").measures[0].field == "last"
 
 
-def test_across_checkpoints_each_analysis_counts_once_on_the_line_of_its_seed_group(analysed):
+def test_through_training_each_analysis_counts_once_on_the_line_of_its_seed_group(analysed):
     selection = Selection(directories=(str(analysed),))
-    shown = presentation.across_checkpoints(selection, "acc")
-    assert (shown.quantity, shown.field, shown.x, shown.notes) == ("acc", "mean", "source iteration", ())
-    low, high = shown.lines
+    shown = through(selection, "acc")
+    assert (shown.measures[0].quantity, shown.measures[0].field, shown.along) == ("acc", "mean", "iteration")
+    low, high = shown.series
     assert (low.name, low.settings) == (f"{LR_SETTING}=0.1", {LR_SETTING: 0.1})
-    first, second = low.points
+    first, second = (point.measures[0] for point in low.points)
     means = [0.52 + 0.0, 0.52 + 0.1]                                 # seeds 1 and 2 at checkpoint 10: levels 0.3 and 0.4
-    assert (first.x, first.sessions, first.mean) == (10.0, 2, pytest.approx(statistics.mean(means)))
+    assert lines_of(shown)[0][1] == [(10.0, 2, pytest.approx(statistics.mean(means))), (20.0, 2, pytest.approx(statistics.mean(means) + 0.1))]
     assert first.deviation == pytest.approx(statistics.stdev(means)) and (first.low, first.high) == (pytest.approx(0.52), pytest.approx(0.62))
-    assert (second.x, second.sessions, second.mean) == (20.0, 2, pytest.approx(statistics.mean(means) + 0.1))
-    assert [point.mean for point in high.points] == [pytest.approx(0.97), pytest.approx(1.07)]
+    assert [point.measures[0].mean for point in high.points] == [pytest.approx(0.97), pytest.approx(1.07)]
     # Without a repeat, the unweighed quantity is what `across` against the source iteration has always given.
     same = presentation.across(selection, "plain", "source iteration", field="mean")
-    assert [line.points for line in presentation.across_checkpoints(selection, "plain").lines] == [line.points for line in same.lines]
+    assert [[(point.at[0], point.measures[0].analyses, point.measures[0].mean, point.measures[0].deviation, point.measures[0].low,
+              point.measures[0].high) for point in each.points] for each in through(selection, "plain").series] == [
+        [(point.x, point.sessions, pytest.approx(point.mean), pytest.approx(point.deviation), pytest.approx(point.low), pytest.approx(point.high))
+         for point in line.points] for line in same.lines]
     # There a training setting is named as the analysis's record has it; here by its own name.
     assert [line.name for line in same.lines] == [f"source {LR_SETTING}=0.1", f"source {LR_SETTING}=0.5"]
 
@@ -182,8 +199,10 @@ def test_an_analysis_run_again_is_shown_by_its_newest_repeat_whole_or_pooled_by_
     with pytest.raises(PresentationError, match="repeats are taken as one of newest, pooled; got 'oldest'"):
         presentation.analysis_values(selection, "acc", repeats="oldest")
     # A line counts the analysis once, as its newest repeat: and so does `across` against the source iteration now.
-    for shown in (presentation.across_checkpoints(selection, "acc"), presentation.across(selection, "acc", "source iteration", field="mean")):
-        assert shown.lines[0].points[0].sessions == 2 and note in shown.notes
+    chart = through(selection, "acc")
+    assert chart.series[0].points[0].measures[0].analyses == 2 and note in chart.notes
+    across = presentation.across(selection, "acc", "source iteration", field="mean")
+    assert across.lines[0].points[0].sessions == 2 and note in across.notes
 
 
 def test_analyses_that_differ_in_their_own_seed_are_separate_analyses_on_one_line(tmp_path):
@@ -195,10 +214,10 @@ def test_analyses_that_differ_in_their_own_seed_are_separate_analyses_on_one_lin
     selection = Selection(directories=(str(tmp_path),))
     shown = presentation.analysis_values(selection, "acc")
     assert len(shown.cells) == 8 and {each.repeats for each in shown.cells} == {1} and shown.notes == ()
-    low, high = presentation.across_checkpoints(selection, "acc").lines
+    low, high = lines_of(through(selection, "acc"))
     # Four analyses per learning rate: the training's two seeds, each analysed with the analysis's two.
-    assert (low.name, low.points[0].sessions, low.points[0].mean) == (f"{LR_SETTING}=0.1", 4, pytest.approx(2.1))
-    assert high.points[0].sessions == 4
+    assert (low[0], low[1][0][1:]) == (f"{LR_SETTING}=0.1", (4, pytest.approx(2.1)))
+    assert high[1][0][1] == 4
 
 
 def test_different_analyses_are_never_one_line(tmp_path):
@@ -208,9 +227,9 @@ def test_different_analyses_are_never_one_line(tmp_path):
             analysis(tmp_path, index, lr=lr, seed=seed, checkpoint=10, depth=depth, values=[{"acc": depth * 10 + seed}])
             index += 1
     selection = Selection(directories=(str(tmp_path),))
-    shallow, deep = presentation.across_checkpoints(selection, "acc").lines
-    assert (shallow.name, shallow.points[0].sessions, shallow.points[0].mean) == ("probe.depth=1", 2, 11.5)
-    assert (deep.name, deep.settings, deep.points[0].mean) == ("probe.depth=2", {"probe.depth": 2}, 21.5)
+    shallow, deep = through(selection, "acc").series
+    assert (shallow.name, shallow.points[0].measures[0].analyses, shallow.points[0].measures[0].mean) == ("probe.depth=1", 2, 11.5)
+    assert (deep.name, deep.settings, deep.points[0].measures[0].mean) == ("probe.depth=2", {"probe.depth": 2}, 21.5)
     assert {each.analysis for each in presentation.analysis_values(selection, "acc").cells} == {"probe.depth=1", "probe.depth=2"}
 
 
@@ -237,16 +256,18 @@ def test_a_family_is_one_quantity_with_its_keys_as_an_axis(per_layer):
     assert (shown.axis, len(shown.cells)) == ("layer", 12)
     assert cell(shown, lr=0.1, seed=1, checkpoint=10, entry="fc1").value == 3.0          # (2 + 4) / 2
     assert cell(shown, lr=0.1, seed=1, checkpoint=10, entry="fc2").value == 4.0
-    over = presentation.value_over_training(selection, "norm")
-    assert (over.axis, over.entries, over.field, over.role) == ("layer", ("fc1", "fc2"), "mean", "sample")
-    (line,) = over.lines
-    assert (line.checkpoints, line.analyses, line.name) == ((10, 20, 30), (2, 2, 2), "norm")
+    over = through(selection, "norm", "layer")
+    layer = {each.name: each for each in over.coordinates}["layer"]
+    assert (layer.of, layer.values, over.measures[0].field) == ("entries", ("fc1", "fc2"), "mean")
+    (line,) = over.series
+    assert {point.at: point.measures[0].analyses for point in line.points} == dict.fromkeys(
+        [(place, entry) for place in (10.0, 20.0, 30.0) for entry in ("fc1", "fc2")], 2)
     # Each cell: the mean over the two seeds' analyses of each one's mean. fc1: 3 and 4, 4 and 5, 5 and 6.
-    assert line.values == ((3.5, 4.5, 5.5), (5.0, 7.0, 9.0))
-    assert (over.low, over.high) == (3.5, 9.0)
-    assert presentation.ValueOverTraining.from_json(json.loads(json.dumps(over.as_json()))) == over
-    first, second = presentation.across_checkpoints(selection, "norm").lines              # a line per layer
-    assert (first.name, first.settings, [point.mean for point in first.points]) == ("layer=fc1", {"layer": "fc1"}, [3.5, 4.5, 5.5])
+    assert [[point.measures[0].mean for point in line.points if point.at[1] == entry] for entry in ("fc1", "fc2")] == [[3.5, 4.5, 5.5], [5.0, 7.0, 9.0]]
+    assert over.ranges == ((3.5, 9.0),)
+    assert presentation.AnalysisChart.from_json(json.loads(json.dumps(over.as_json()))) == over
+    first, second = through(selection, "norm").series                                      # a line per layer
+    assert (first.name, first.settings, [point.measures[0].mean for point in first.points]) == ("layer=fc1", {"layer": "fc1"}, [3.5, 4.5, 5.5])
     assert second.name == "layer=fc2"
 
 
@@ -258,8 +279,10 @@ def test_a_tensors_sample_axis_and_its_iterations_are_its_samples_together(per_l
     assert (first.samples, first.value, first.low, first.high) == (4, 3.25, 2.0, 7.0)
     assert first.deviation == pytest.approx(statistics.stdev([2.0, 2.0, 2.0, 7.0]))
     assert cell(shown, lr=0.1, seed=1, checkpoint=10, entry="sep").value == 4.0           # 0, 2, 4, 10: every sample once
-    over = presentation.value_over_training(selection, "attention", field="max")
-    assert (over.entries, over.lines[0].values) == (("cls", "sep"), ((7.5, 8.5, 9.5), (10.0, 10.0, 10.0)))
+    over = through(selection, "attention", "head", field="max")
+    assert {each.name: each.values for each in over.coordinates}["head"] == ("cls", "sep")
+    assert [[point.measures[0].mean for point in over.series[0].points if point.at[1] == head] for head in ("cls", "sep")] == [
+        [7.5, 8.5, 9.5], [10.0, 10.0, 10.0]]
 
 
 def test_a_summary_recorded_where_it_was_computed_says_what_its_samples_do(tmp_path):
@@ -279,11 +302,10 @@ def test_a_summary_recorded_where_it_was_computed_says_what_its_samples_do(tmp_p
             assert (a.entry, a.checkpoint, a.samples, a.nonfinite, a.low, a.high) == (b.entry, b.checkpoint, b.samples, b.nonfinite, b.low, b.high)
             assert (a.value, a.mean, a.deviation) == (pytest.approx(b.value), pytest.approx(b.mean), pytest.approx(b.deviation))
     assert {cell.samples for cell in reduced.cells if cell.entry == "pad"} == {11}          # the NaN left out and counted
-    flat = lambda shown: [value for row in shown.lines[0].values for value in row]          # noqa: E731
-    assert flat(presentation.value_over_training(selection, "reduced")) == pytest.approx(
-        flat(presentation.value_over_training(selection, "raw")))
-    lines = presentation.across_checkpoints(selection, "reduced").lines
-    assert [line.name for line in lines] == ["head=cls", "head=sep", "head=pad"] and lines[0].points[0].sessions == 2
+    flat = lambda shown: [point.measures[0].mean for point in shown.series[0].points]       # noqa: E731
+    assert flat(through(selection, "reduced", "head")) == pytest.approx(flat(through(selection, "raw", "head")))
+    lines = through(selection, "reduced").series
+    assert [line.name for line in lines] == ["head=cls", "head=sep", "head=pad"] and lines[0].points[0].measures[0].analyses == 2
 
 
 def test_analyses_that_record_no_scalar_at_all_are_presented_by_their_tensors(tmp_path):
@@ -295,23 +317,22 @@ def test_analyses_that_record_no_scalar_at_all_are_presented_by_their_tensors(tm
     shown = presentation.analysis_values(selection, "scores")
     assert (shown.axis, len(shown.cells), shown.notes) == ("head", 8, ())
     assert cell(shown, lr=0.1, seed=1, checkpoint=10, entry="0").value == 12.0            # three samples of 11, one of 15
-    assert [point.sessions for point in presentation.across_checkpoints(selection, "scores").lines[0].points] == [2, 2]
+    assert [point.measures[0].analyses for point in through(selection, "scores").series[0].points] == [2, 2]
     assert [quantity.kind for quantity in presentation.quantities(selection)] == ["tensor"]
 
 
 def test_how_far_a_quantity_moved_between_checkpoints(per_layer):
     selection = Selection(directories=(str(per_layer),))
     # norm of seed 1: (fc1, fc2) = (3, 4), (4, 6), (5, 8): each step sqrt(1 + 4); seed 2 the same.
-    since = presentation.change_between_checkpoints(selection, "norm")
-    assert (since.field, since.x) == ("change since the checkpoint before (mean)", "source iteration")
-    (line,) = since.lines
-    assert [(point.x, point.sessions, point.mean) for point in line.points] == [
-        (20.0, 2, pytest.approx(math.sqrt(5))), (30.0, 2, pytest.approx(math.sqrt(5)))]
-    final = presentation.change_between_checkpoints(selection, "norm", against="final")
-    assert final.field == "change from the last checkpoint (mean)"
-    assert [point.mean for point in final.lines[0].points] == [pytest.approx(math.sqrt(20)), pytest.approx(math.sqrt(5)), 0.0]
-    with pytest.raises(PresentationError, match="a change is measured against one of previous, final; got 'first'"):
-        presentation.change_between_checkpoints(selection, "norm", against="first")
+    since = through(selection, "norm", change="previous")
+    assert (since.measures[0].name, since.measures[0].field) == ("norm: change from the previous checkpoint", "mean")
+    # One line (one learning rate): named by what it measures.
+    assert lines_of(since) == [("norm: change from the previous checkpoint", [(20.0, 2, pytest.approx(math.sqrt(5))), (30.0, 2, pytest.approx(math.sqrt(5)))])]
+    final = through(selection, "norm", change="final")
+    assert final.measures[0].name == "norm: change from the final checkpoint"
+    assert [point.measures[0].mean for point in final.series[0].points] == [pytest.approx(math.sqrt(20)), pytest.approx(math.sqrt(5)), 0.0]
+    with pytest.raises(PresentationError, match="a change is measured from one of previous, final; got 'first'"):
+        through(selection, "norm", change="first")
 
 
 def test_a_value_without_its_weight_is_left_out_of_the_mean_and_said(tmp_path):
@@ -323,8 +344,8 @@ def test_a_value_without_its_weight_is_left_out_of_the_mean_and_said(tmp_path):
     assert (weighed.samples, weighed.missing_weight, weighed.value, weighed.high) == (2, 2, 2.0, 100.0)
     assert (unweighed.samples, unweighed.missing_weight, unweighed.value, unweighed.low) == (0, 1, None, 1.0)
     assert shown.notes == ("3 values of acc have no weight where one is declared: left out of the means",)
-    across = presentation.across_checkpoints(Selection(directories=(str(tmp_path),)), "acc")
-    assert across.lines[0].points[0].sessions == 1 and across.notes == ("no mean of acc, left out: eval/probe/001",)
+    chart = through(Selection(directories=(str(tmp_path),)), "acc")
+    assert chart.series[0].points[0].measures[0].analyses == 1 and "1 values of acc are not defined (mean): left out" in chart.notes
 
 
 def test_what_cannot_be_placed_at_a_checkpoint_is_refused_with_why(analysed, tmp_path_factory):
@@ -332,13 +353,13 @@ def test_what_cannot_be_placed_at_a_checkpoint_is_refused_with_why(analysed, tmp
     with pytest.raises(PresentationError, match="no analysis writes 'loss'; they write: acc, n, plain"):
         presentation.analysis_values(selection, "loss")
     with pytest.raises(PresentationError, match="name the quantity"):
-        presentation.across_checkpoints(selection, "")
-    with pytest.raises(PresentationError, match="acc is one value per analysis: it has no axis"):
-        presentation.value_over_training(selection, "acc")
+        through(selection, "")
+    with pytest.raises(PresentationError, match="the analyses have no coordinate 'layer'"):
+        through(selection, "acc", "layer")                                                 # acc is one value per analysis
     with pytest.raises(ValueError, match="not an analysis values presentation"):
         presentation.AnalysisValues.from_json({"quantity": "acc"})
-    with pytest.raises(ValueError, match="not a value over training presentation"):
-        presentation.ValueOverTraining.from_json({"quantity": "acc"})
+    with pytest.raises(ValueError, match="not an analysis chart"):
+        presentation.AnalysisChart.from_json({"measures": []})
     # Sessions that analysed no checkpoint are placed at none.
     training = tmp_path_factory.mktemp("training")
     directory = training / "a" / "session_20261031_120000"
@@ -357,7 +378,7 @@ def test_a_training_setting_the_analysis_has_under_the_same_name_is_said_to_be_t
         for trained_depth in (3, 4):
             analysis(tmp_path, index, lr=0.1, seed=1, checkpoint=10, depth=depth, trained_depth=trained_depth, values=[{"acc": 1.0}])
             index += 1
-    lines = presentation.across_checkpoints(Selection(directories=(str(tmp_path),)), "acc").lines
+    lines = through(Selection(directories=(str(tmp_path),)), "acc").series
     assert [line.settings for line in lines] == [
         {"probe.depth": 1, "training probe.depth": 3}, {"probe.depth": 1, "training probe.depth": 4},
         {"probe.depth": 2, "training probe.depth": 3}, {"probe.depth": 2, "training probe.depth": 4}]
@@ -409,15 +430,16 @@ def _picked_sweep(root, kept=lambda depth, lr, seed, checkpoint: True):
 
 PRESENTED = {
     "values": lambda selection, **asked: presentation.analysis_values(selection, "acc", **asked),
-    "across checkpoints": lambda selection, **asked: presentation.across_checkpoints(selection, "acc", **asked),
-    "over training": lambda selection, **asked: presentation.value_over_training(selection, "norm", **asked),
-    "change": lambda selection, **asked: presentation.change_between_checkpoints(selection, "norm", **asked),
-    "over settings": lambda selection, **asked: presentation.value_over_settings(
-        selection, "acc", rows=LR_SETTING, columns="probe.depth", at=20, **asked),
-    "against": lambda selection, **asked: presentation.analysis_against(selection, "acc", "norm/fc2", "plain", **asked),
-    "over one setting": lambda selection, **asked: presentation.value_over_settings(
-        selection, "acc", rows=LR_SETTING, columns=None, at=20, **asked),
-    "histogram": lambda selection, **asked: presentation.analysis_histogram(selection, "norm", entry="fc1", bins=5, **asked),
+    "through training": lambda selection, **asked: through(selection, "acc", **asked),
+    "entries through training": lambda selection, **asked: through(selection, "norm", "layer", **asked),
+    "change": lambda selection, **asked: through(selection, "norm", change="previous", **asked),
+    "over settings": lambda selection, **asked: presentation.analysis_chart(
+        selection, [ChartMeasure("acc")], [LR_SETTING, "probe.depth"], held={PLACE: 20}, **asked),
+    "against": lambda selection, **asked: presentation.analysis_chart(
+        selection, [ChartMeasure("acc"), ChartMeasure("norm", entry="fc2"), ChartMeasure("plain")], **asked),
+    "over one setting": lambda selection, **asked: presentation.analysis_chart(
+        selection, [ChartMeasure("acc")], [LR_SETTING], held={PLACE: 20}, **asked),
+    "histogram": lambda selection, **asked: presentation.analysis_chart(selection, [ChartMeasure("norm", entry="fc1")], bins=5, **asked),
 }
 
 
@@ -451,7 +473,7 @@ def test_checkpoints_named_that_no_analysis_selected_analysed_are_refused(analys
                     presentation.AnalysedCheckpoint(run.launch, "cpu/sweep/999", 10, made.settings),
                     presentation.AnalysedCheckpoint("train-other", run.experiment, 10, made.settings)):
         with pytest.raises(PresentationError, match="none of the 1 analysed checkpoints named is among the analyses selected"):
-            presentation.across_checkpoints(selection, "acc", checkpoints=[unknown])
+            through(selection, "acc", checkpoints=[unknown])
     shown = presentation.analysis_values(selection, "acc", checkpoints=[presentation.AnalysedCheckpoint(
         run.launch, run.experiment, 10, dict(reversed(list(made.settings.items()))))])        # in any order
     assert {(cell.experiment, cell.checkpoint) for cell in shown.cells} == {(run.experiment, 10)}
@@ -471,35 +493,37 @@ def test_an_analysed_checkpoint_that_names_nothing_is_refused(given, said):
         presentation.AnalysedCheckpoint(**{"launch": "train-1", "experiment": "cpu/000", "iteration": 10, **given})
 
 
-def test_one_value_over_one_setting_is_each_of_its_values_mean_over_the_others(tmp_path):
+def test_one_value_over_one_setting_averaged_over_another_is_each_of_its_values_mean_over_the_others(tmp_path):
     _picked_sweep(tmp_path)
     selection = Selection(directories=(str(tmp_path),))
-    one = presentation.value_over_settings(selection, "acc", rows=LR_SETTING, columns=None, at=20)
-    two = presentation.value_over_settings(selection, "acc", rows=LR_SETTING, columns="probe.depth", at=20)
-    assert (one.rows, one.columns, one.cells.rows, one.cells.columns) == (LR_SETTING, None, 2, 1)
-    assert (one.cells.row_labels, one.cells.column_labels, one.cells.column_axis) == (("0.1", "0.5"), None, "")
+    one = presentation.analysis_chart(selection, [ChartMeasure("acc")], [LR_SETTING], held={PLACE: 20}, averaged=["probe.depth"])
+    two = presentation.analysis_chart(selection, [ChartMeasure("acc")], [LR_SETTING, "probe.depth"], held={PLACE: 20})
+    (line,) = one.series
+    assert [point.at for point in line.points] == [(0.1,), (0.5,)]
     # Each the mean over depth and seed: of a row of the grid over both.
-    assert one.cells.values == tuple(pytest.approx(statistics.fmean(two.cells.values[row * 2:row * 2 + 2])) for row in (0, 1))
-    assert one.analyses == (4, 4) and one.averaged == ("probe.depth",)
-    assert presentation.ValueOverSettings.from_json(json.loads(json.dumps(one.as_json()))) == one
+    over_both = {point.at: point.measures[0].mean for point in two.series[0].points}
+    assert [point.measures[0].mean for point in line.points] == [
+        pytest.approx(statistics.fmean([over_both[(lr, 1)], over_both[(lr, 2)]])) for lr in (0.1, 0.5)]
+    assert [point.measures[0].analyses for point in line.points] == [4, 4]
+    assert {each.name: each.treatment for each in one.coordinates}["probe.depth"] == "averaged"
 
 
 def test_one_value_of_the_analyses_is_counted_in_bins_each_analysis_once(tmp_path):
     _picked_sweep(tmp_path)
     selection = Selection(directories=(str(tmp_path),))
     values = [cell.value for cell in presentation.analysis_values(selection, "acc").cells]
-    counted = presentation.analysis_histogram(selection, "acc", bins=4)
-    assert (counted.quantity, counted.entry, counted.field, counted.analyses, counted.notes) == ("acc", None, "mean", 24, ())
-    histogram = counted.histogram
+    every = [LR_SETTING, "probe.depth"]
+    counted = presentation.analysis_chart(selection, [ChartMeasure("acc")], averaged=every, bins=4)
+    (series,) = counted.series
+    histogram = series.histogram
     assert (len(histogram.counts), sum(histogram.counts), histogram.nonfinite) == (4, 24, 0)
     assert (histogram.edges[0], histogram.edges[-1]) == (pytest.approx(min(values)), pytest.approx(max(values)))
-    layer = presentation.analysis_histogram(selection, "norm", entry="fc2", bins=3)
-    assert (layer.entry, sum(layer.histogram.counts), layer.histogram.edges[-1]) == ("fc2", 24, pytest.approx(3 * max(values)))
-    assert presentation.AnalysisHistogram.from_json(json.loads(json.dumps(counted.as_json()))) == counted
-    with pytest.raises(PresentationError, match="norm has a value per layer: name the one entry of it to count"):
-        presentation.analysis_histogram(selection, "norm")
+    assert {each.name: each.treatment for each in counted.coordinates} == {PLACE: "pooled", LR_SETTING: "pooled", "probe.depth": "pooled"}
+    layer = presentation.analysis_chart(selection, [ChartMeasure("norm", entry="fc2")], averaged=every, bins=3)
+    assert (sum(layer.series[0].histogram.counts), layer.series[0].histogram.edges[-1]) == (24, pytest.approx(3 * max(values)))
+    assert presentation.AnalysisChart.from_json(json.loads(json.dumps(counted.as_json()))) == counted
+    # A histogram per series: each depth its own.
+    assert [sum(each.histogram.counts) for each in presentation.analysis_chart(selection, [ChartMeasure("acc")], averaged=[LR_SETTING], bins=4).series] == [12, 12]
     for bins in (0, 201, True, 2.5):
         with pytest.raises(PresentationError, match="a histogram has from 1 to 200 bins"):
-            presentation.analysis_histogram(selection, "acc", bins=bins)
-    with pytest.raises(ValueError, match="not an analysis histogram presentation"):
-        presentation.AnalysisHistogram.from_json({"quantity": "acc"})
+            presentation.analysis_chart(selection, [ChartMeasure("acc")], bins=bins)

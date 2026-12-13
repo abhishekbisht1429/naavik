@@ -9,14 +9,17 @@ from naavik.launcher.ports.targets import this_machine  # noqa: E402
 from tests.presentation.test_analyses import LR_SETTING, analysis  # noqa: E402
 from tests.reporting.test_summarize_batch import receipt, receipts  # noqa: F401,E402 (fixture)
 
+PLACE = "place along training"
+#: Each presentation of the analyses: its route, what it asks in the query and in the body.
 ROUTES = {
-    "values": {"quantity": "acc"},
-    "across-checkpoints": {"quantity": "acc"},
-    "over-training": {"quantity": "norm"},
-    "change": {"quantity": "norm"},
-    "over-settings": {"quantity": "acc", "rows": LR_SETTING, "columns": "probe.depth", "at": 20},
-    "against": {"x": "acc", "y": "norm/fc2"},
-    "histogram": {"quantity": "norm", "entry": "fc1", "bins": 4},
+    "values": ("values", {"quantity": "acc"}, {}),
+    "a chart through training": ("chart", {}, {"measures": [{"quantity": "acc"}], "keep": [PLACE]}),
+    "a chart of entries through training": ("chart", {}, {"measures": [{"quantity": "norm"}], "keep": [PLACE, "layer"]}),
+    "a chart of a change": ("chart", {}, {"measures": [{"quantity": "norm", "change": "previous"}], "keep": [PLACE]}),
+    "a chart over settings": ("chart", {}, {"measures": [{"quantity": "acc"}], "keep": [LR_SETTING, "probe.depth"], "held": {PLACE: 20}}),
+    "a chart against": ("chart", {}, {"measures": [{"quantity": "acc"}, {"quantity": "norm", "entry": "fc2"}]}),
+    "a histogram": ("chart", {}, {"measures": [{"quantity": "norm", "entry": "fc1"}], "bins": 4,
+                                  "averaged": [LR_SETTING, "probe.depth"]}),
 }
 
 
@@ -63,22 +66,24 @@ def test_the_analyses_of_the_checkpoints_named_alone_are_given(api, probed):
     # Posted without naming any: every one, as by GET.
     assert api.post("/api/v1/presentation/analysis/values", params=asked, json={}).json() == every
     one = named(api, lambda lr, depth, checkpoint: (lr, depth, checkpoint) == (0.5, 1, 20))
-    lines = api.post("/api/v1/presentation/analysis/across-checkpoints", params=asked, json={"checkpoints": one}).json()["lines"]
-    assert [[(point["x"], point["mean"]) for point in line["points"]] for line in lines] == [[(20.0, 121.0)]]
+    lines = api.post("/api/v1/presentation/analysis/chart", params={"mission": "probe-1"}, json={
+        "measures": [{"quantity": "acc"}], "keep": [PLACE], "checkpoints": one}).json()["series"]
+    assert [[(point["at"], point["measures"][0]["mean"]) for point in line["points"]] for line in lines] == [[([20.0], 121.0)]]
 
 
 @pytest.mark.parametrize("route", ROUTES)
 def test_each_analysis_presentation_is_narrowed_by_post_and_refuses_naming_nothing_analysed(api, probed, route):
-    path, asked = f"/api/v1/presentation/analysis/{route}", {"mission": "probe-1", **ROUTES[route]}
+    name, query, body = ROUTES[route]
+    path, asked = f"/api/v1/presentation/analysis/{name}", {"mission": "probe-1", **query}
     some = named(api, lambda lr, depth, checkpoint: lr == 0.5)
-    got = api.get(path, params=asked)
-    posted = api.post(path, params=asked, json={"checkpoints": some})
-    assert (got.status_code, posted.status_code) == (200, 200), (got.text, posted.text)
-    assert posted.json() != got.json()
-    nothing = api.post(path, params=asked, json={"checkpoints": [{**some[0], "iteration": 15}]})
+    every = api.post(path, params=asked, json=body)                                # naming none: every one
+    posted = api.post(path, params=asked, json={**body, "checkpoints": some})
+    assert (every.status_code, posted.status_code) == (200, 200), (every.text, posted.text)
+    assert posted.json() != every.json()
+    nothing = api.post(path, params=asked, json={**body, "checkpoints": [{**some[0], "iteration": 15}]})
     assert nothing.status_code == 422, nothing.text
     assert "none of the 1 analysed checkpoints named is among the analyses selected" in nothing.json()["message"]
-    refused = api.post(path, params=asked, json={"checkpoints": [{**some[0], "iteration": -1}]})
+    refused = api.post(path, params=asked, json={**body, "checkpoints": [{**some[0], "iteration": -1}]})
     assert refused.status_code == 422 and "iteration is an integer of at least 0" in refused.text
 
 
@@ -94,9 +99,12 @@ def test_a_route_reading_a_body_without_a_default_cannot_be_served_by_get_and_sa
 
 
 def test_one_value_over_one_setting_and_counted_in_bins(api, probed):
-    over = api.get("/api/v1/presentation/analysis/over-settings", params={"mission": "probe-1", "quantity": "acc", "rows": LR_SETTING, "at": 20})
+    over = api.post("/api/v1/presentation/analysis/chart", params={"mission": "probe-1"}, json={
+        "measures": [{"quantity": "acc"}], "keep": [LR_SETTING], "held": {PLACE: 20}, "averaged": ["probe.depth"]})
     assert over.status_code == 200, over.text
-    said = over.json()
-    assert (said["columns"], said["cells"]["row_labels"], said["cells"]["values"]) == (None, ["0.1", "0.5"], [21.5, 121.5])
-    counted = api.get("/api/v1/presentation/analysis/histogram", params={"mission": "probe-1", "quantity": "acc", "bins": 2}).json()
-    assert (counted["analyses"], counted["histogram"]["counts"], counted["histogram"]["edges"]) == (8, [4, 4], [11.0, 66.5, 122.0])
+    (series,) = over.json()["series"]
+    assert [(point["at"], point["measures"][0]["mean"]) for point in series["points"]] == [([0.1], 21.5), ([0.5], 121.5)]
+    counted = api.post("/api/v1/presentation/analysis/chart", params={"mission": "probe-1"}, json={
+        "measures": [{"quantity": "acc"}], "bins": 2, "averaged": [LR_SETTING, "probe.depth"]}).json()
+    (series,) = counted["series"]
+    assert (series["histogram"]["counts"], series["histogram"]["edges"]) == ([4, 4], [11.0, 66.5, 122.0])

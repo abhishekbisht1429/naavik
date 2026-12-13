@@ -18,6 +18,7 @@ from naavik.quantities import SessionQuantitiesDeclared
 from naavik.reporting import discover_sessions, summarize_sessions
 from naavik.session.session_events import SESSION_EVENTS_FILE
 from naavik.summaries import SummaryOperators
+from tests.presentation.test_analyses import through
 from naavik.summaries.numpy_operators import NumpyOperators
 
 TRAINED = "train-20261118T090000Z-9e04101571a2"
@@ -139,10 +140,9 @@ PRESENTATIONS = {
     "a report": report_calls,
     "analysis values": analysis_calls(lambda selection: presentation.analysis_values(selection, "acc")),
     "analysis values of a family": analysis_calls(lambda selection: presentation.analysis_values(selection, "norm")),
-    "across checkpoints": analysis_calls(lambda selection: presentation.across_checkpoints(selection, "acc")),
-    "value over training": analysis_calls(lambda selection: presentation.value_over_training(selection, "norm")),
-    "change between checkpoints": analysis_calls(
-        lambda selection: presentation.change_between_checkpoints(selection, "norm")),
+    "a chart through training": analysis_calls(lambda selection: through(selection, "acc")),
+    "a chart of entries through training": analysis_calls(lambda selection: through(selection, "norm", "layer")),
+    "a chart of a change": analysis_calls(lambda selection: through(selection, "norm", change="previous")),
 }
 
 

@@ -10,19 +10,11 @@ summaries, composed with the link (`linking`: which session stands for
 which analysis of which checkpoint) and the field operators:
 
 - `analysis_values`: a cell per analysis, checkpoint and entry;
-- `across_checkpoints`: each analysis's value as one value of its line at
-  its checkpoint, the analyses that differ only in a seed (the analysis's
-  own, the training's) on one line, each counting once;
-- `value_over_training`: a quantity with an axis, as a grid of its entries
-  against the checkpoints;
-- `change_between_checkpoints`: how far an analysis of one training session
-  moved from the checkpoint before, or stands from the last;
-- `value_over_settings`: one value at one place along training, as a grid
-  over two of the settings the analyses differ in;
-- `analysis_against`: one value against another (and a third), a point per
-  analysed run and place along training, a run's points on one path.
+- `analysis_quantities`: what the analyses measured, the runs they analysed
+  and the settings they differ in.
 
-Each places an analysis *along training* (`along`): at its checkpoint's
+Every chart of these values is one expression over the same summaries
+(`charts.analysis_chart`, spec §12). Each places an analysis *along training* (`along`): at its checkpoint's
 training iteration, or at that iteration's share of its run's training (0
 to 1; the run's length as its checkpoints' manifests said when the analysis
 was planned), so runs of different lengths line up.
@@ -37,8 +29,7 @@ the steps of one process.
 from __future__ import annotations
 
 import math
-import statistics
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Sequence
 from contextlib import ExitStack
 import dataclasses
 from dataclasses import dataclass
@@ -51,32 +42,21 @@ from naavik.presentation import decoding, linking, selecting
 from naavik.presentation import field as fields
 from naavik.presentation.computing import operators
 from naavik.presentation.expressions import SOURCE_ITERATION
-from naavik.presentation.presentations import (Across, AcrossLine, AnalysedCheckpoint, AnalysedRun, AnalysedWith, AnalysisCell,
-                                               AnalysisHistogram,
-                                               AnalysisQuantities, AnalysisQuantity, AnalysisSetting, AnalysisValues,
-                                               EntryAxis,
-                                               OverTrainingLine, PresentationError, RecordedSession, Selection,
-                                               ValueCells, ValueOverSettings, ValueOverTraining, ValueScatter,
-                                               ValuesAgainst)
+from naavik.presentation.presentations import (AnalysedCheckpoint, AnalysedRun, AnalysedWith, AnalysisCell, AnalysisQuantities,
+                                               AnalysisQuantity, AnalysisSetting, AnalysisValues, EntryAxis, PresentationError,
+                                               RecordedSession, Selection)
 from naavik.presentation.reading import RecordedScalars, SavedData, read_data_file, recorded_scalars
 from naavik.presentation.series import Series, gathered
-from naavik.presentation.values import histogram_of
 from naavik.quantities import QuantityDeclaration
 
 #: The values an analysis has of a quantity, by the quantity's role; the first is the one given unasked.
 ANALYSIS_FIELDS = {"sample": ("mean", "min", "max"), "progress": ("last", "mean", "min", "max")}
-#: What a change between checkpoints is measured against.
-AGAINST = ("previous", "final")
 #: What a place along training is: a checkpoint's training iteration, or its share of its run's training.
 ALONG = ("iteration", "share")
-#: The x of a presentation placed by share of training (`SOURCE_ITERATION` by iteration).
-SHARE_OF_TRAINING = "share of training"
 #: Past so many distinct shares of training, analyses are placed in this many equal parts of it.
 MOST_SHARES, SHARE_PARTS = 40, 20
-#: What colours the points of `analysis_against` by their place along training (else a setting's name).
+#: The coordinate of a chart that is where an analysis is along training (`charts`, `chart_rules`).
 PLACE_ALONG_TRAINING = "place along training"
-#: Past so many values, a setting of numbers colours points by a scale rather than a colour each.
-MOST_COLOURS = 8
 #: The most bins a histogram of analyses' values has.
 MOST_BINS = 200
 #: The most values of one file reduced here; a larger tensor is summarised where it is recorded.
@@ -179,352 +159,12 @@ def analysis_values(selection: Selection, quantity: str, *, field: str | None = 
                           cells=tuple(cells), notes=tuple(notes), along=along)
 
 
-def across_checkpoints(selection: Selection, quantity: str, *, field: str | None = None,
-                       repeats: str = "newest", analysis: str | None = None, along: str = "iteration",
-                       checkpoints: Sequence[AnalysedCheckpoint] | None = None) -> Across:
-    """`quantity` of the selected analyses against the training iteration of
-    the checkpoint each analysed: an analysis's value (`field`, as
-    `analysis_values`) is one value of its line at its checkpoint. A line is
-    the analyses that differ only in a seed -- the analysis's own, or the
-    training's -- each counting once: its spread is across those analyses,
-    not over any one's samples. A quantity with an axis has a line per entry.
-    `along`: the x is the iteration, or the share of training (`ALONG`);
-    `checkpoints` as `analysis_values`."""
-    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along, checkpoints)
-    lines = _Lines(quantity)
-    line, at, values, undefined = [], [], [], []
-    for placement, (each, entry), value in zip(analysed.reduced.coordinates["placement"], analysed.entries(),
-                                               analysed.values(field)):
-        shown = each.shown
-        if value is None:
-            undefined.append(shown.session.session_id)
-            continue
-        line.append(lines.number((analysed.groups[placement], entry), lambda: {
-            **shown.group_settings, **({} if entry is None else {analysed.axis: entry})}))
-        at.append(analysed.at[int(placement)]); values.append(value)
-    if undefined:
-        notes.append(f"no {field} of {quantity}, left out: {', '.join(dict.fromkeys(undefined))}")
-    return Across(quantity=quantity, field=field, x=_x(along), lines=_lines(lines.named, line, at, values),
-                  notes=tuple(notes))
-
-
-def value_over_training(selection: Selection, quantity: str, *, field: str | None = None,
-                        repeats: str = "newest", analysis: str | None = None,
-                        along: str = "iteration", checkpoints: Sequence[AnalysedCheckpoint] | None = None) -> ValueOverTraining:
-    """A quantity with an axis (a family, a tensor with an axis beside its
-    samples) of the selected analyses, as a grid per line: its entries down,
-    the checkpoints across, each cell the mean over the line's analyses
-    (those that differ only in a seed, each counting once) of each one's
-    value of that entry (`field`, as `analysis_values`). `along`: the
-    columns are iterations, or shares of training (`ALONG`); `checkpoints`
-    as `analysis_values`."""
-    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along, checkpoints)
-    if analysed.axis is None:
-        raise PresentationError(f"{quantity} is one value per analysis: it has no axis to lay against the checkpoints "
-                                "(it is drawn across checkpoints)")
-    groups: dict[tuple, list[int]] = {}
-    for placement in dict.fromkeys(int(placement) for placement in analysed.reduced.coordinates["placement"]):
-        groups.setdefault(analysed.groups[placement], []).append(placement)
-    number = {group: index for index, group in enumerate(groups)}
-    group_of = np.array([number.get(of_placement, -1) for of_placement in analysed.groups], np.int64)
-    # Each placement's column: its place along training, numbered in order.
-    points = sorted(set(analysed.at))
-    column_of = {point: index for index, point in enumerate(points)}
-    checkpoint_of = np.array([column_of[point] for point in analysed.at], np.int64)
-    # Each placement's group and checkpoint, at every entry of it that has a value.
-    read = analysed.values(field)
-    defined = np.array([value is not None for value in read], bool)
-    placement = analysed.reduced.coordinates["placement"][defined]
-    group, entry, checkpoint = group_of[placement], analysed.reduced.coordinates["entry"][defined], checkpoint_of[placement]
-    values = [value for value in read if value is not None]
-    # Each analysis's value is one value of its line's cell: lifted already, pushed forward onto the cells.
-    cells = fields.field_of_values({"group": group, "entry": entry, "checkpoint": checkpoint},
-                                   np.ones(len(values), np.int64), values)
-    mean = decoding.numbers(fields.mean(cells.summaries))
-    at = {(int(of_group), int(of_entry), int(of_checkpoint)): mean[index] for index, (of_group, of_entry, of_checkpoint)
-          in enumerate(zip(cells.coordinates["group"], cells.coordinates["entry"], cells.coordinates["checkpoint"]))}
-    made = []
-    for index, members in enumerate(groups.values()):
-        settings = analysed.found[members[0]].shown.group_settings
-        columns = sorted({int(checkpoint_of[member]) for member in members})
-        made.append(OverTrainingLine(
-            name=", ".join(f"{name}={setting}" for name, setting in settings.items()) or quantity, settings=settings,
-            checkpoints=tuple(points[column] for column in columns),
-            values=tuple(tuple(at.get((index, row, column)) for column in columns) for row in range(len(analysed.labels))),
-            analyses=tuple(sum(int(checkpoint_of[member]) == column for member in members) for column in columns)))
-    shown_values = [value for value in mean if value is not None]
-    span = operators().finite_range(shown_values) if shown_values else None
-    return ValueOverTraining(quantity=quantity, field=field, role=analysed.role, repeats=repeats, axis=analysed.axis,
-                             entries=tuple(str(label) for label in analysed.labels), lines=tuple(made),
-                             low=None if span is None else span[0], high=None if span is None else span[1],
-                             notes=tuple(notes), along=along)
-
-
-def change_between_checkpoints(selection: Selection, quantity: str, *, against: str = "previous",
-                               field: str | None = None, repeats: str = "newest",
-                               analysis: str | None = None, along: str = "iteration",
-                               checkpoints: Sequence[AnalysedCheckpoint] | None = None) -> Across:
-    """How far `quantity` moved as the model trained: for each analysis of
-    one training session, the distance between its values (`field`, every
-    entry of the quantity together) at a checkpoint and at the checkpoint
-    before it (`against="previous"`), or at its last one (`"final"`). Those
-    distances are placed as `across_checkpoints` places values: a line per
-    seed group, each analysed training session counting once; `along` as
-    there (the checkpoints compared are those placed); `checkpoints` as
-    `analysis_values` (the checkpoints compared are among them)."""
-    if against not in AGAINST:
-        raise PresentationError(f"a change is measured against one of {', '.join(AGAINST)}; got {against!r}")
-    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along, checkpoints)
-    placements = list(dict.fromkeys(int(placement) for placement in analysed.reduced.coordinates["placement"]))
-    row = {placement: index for index, placement in enumerate(placements)}
-    # Each placement's values as one row over every entry; nothing there: NaN, not compared.
-    vectors = np.full((len(placements), len(analysed.labels)), math.nan)
-    for placement, entry, value in zip(analysed.reduced.coordinates["placement"], analysed.reduced.coordinates["entry"],
-                                       analysed.values(field)):
-        if value is not None:
-            vectors[row[int(placement)], int(entry)] = value
-    runs: dict[tuple, list[int]] = {}
-    for placement in placements:
-        runs.setdefault(analysed.found[placement].shown.run, []).append(placement)
-    compared, now, other = [], [], []
-    for of_run in runs.values():
-        of_run.sort(key=lambda placement: analysed.found[placement].shown.checkpoint)
-        for index, placement in enumerate(of_run):
-            if against == "previous" and index == 0:
-                continue                                   # nothing before the first
-            compared.append(placement)
-            now.append(row[placement])
-            other.append(row[of_run[index - 1] if against == "previous" else of_run[-1]])
-    distances = operators().distances(vectors[np.array(now, np.int64)], vectors[np.array(other, np.int64)])
-    lines = _Lines(quantity)
-    line, at, values, apart = [], [], [], []
-    for placement, distance in zip(compared, decoding.numbers(distances)):
-        shown = analysed.found[placement].shown
-        if distance is None:
-            apart.append(f"{shown.trained[1]} at {shown.checkpoint}")
-            continue
-        line.append(lines.number(shown.group, lambda: shown.group_settings))
-        at.append(analysed.at[placement]); values.append(distance)
-    if apart:
-        notes.append(f"no value of {quantity} in common to compare, left out: {', '.join(apart)}")
-    said = "change since the checkpoint before" if against == "previous" else "change from the last checkpoint"
-    return Across(quantity=quantity, field=f"{said} ({field})", x=_x(along),
-                  lines=_lines(lines.named, line, at, values), notes=tuple(notes))
-
-
-def value_over_settings(selection: Selection, quantity: str, *, rows: str, columns: str | None, at: float | None = None,
-                        fixed: Mapping[str, Any] | None = None, along: str = "iteration", field: str | None = None,
-                        repeats: str = "newest", analysis: str | None = None,
-                        entry: str | None = None, checkpoints: Sequence[AnalysedCheckpoint] | None = None) -> ValueOverSettings:
-    """`quantity` of the selected analyses at one place along training (`at`,
-    as `along` places them; None: the last any is at), over two of the
-    settings they differ in (`rows`, `columns`: names as their lines name
-    them; `columns` None: over `rows` alone, one column): a cell per pair
-    of their values, each the mean of the values
-    (`field`, as `analysis_values`) of the analyses there, each counting
-    once. A setting in `fixed` is held at its value; any other one, and
-    every seed, is averaged over (said). A quantity with an axis is laid out
-    one `entry` at a time; `checkpoints` as `analysis_values`."""
-    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along, checkpoints)
-    if entry is not None or analysed.axis is not None:
-        if entry is None:
-            raise PresentationError(f"{quantity} has a value per {analysed.axis}: name the one entry of it to lay "
-                                    "over two settings")
-        analysed = analysed.only(entry, quantity)
-    points = sorted(set(analysed.at[int(placement)] for placement in analysed.reduced.coordinates["placement"]))
-    at = points[-1] if at is None else at
-    if at not in points:
-        raise PresentationError(f"no analysis of {quantity} is at {at:g} along training ({along}); they are at: "
-                                + ", ".join(f"{point:g}" for point in points))
-    named = {name for each in analysed.found for name in each.shown.group_settings}
-    fixed = dict(fixed or {})
-    laid = (rows,) if columns is None else (rows, columns)
-    for name in (*laid, *fixed):
-        if name not in named:
-            raise PresentationError(f"the analyses do not differ in {name!r}; they differ in: "
-                                    + (", ".join(sorted(named)) or "nothing"))
-    if rows == columns:
-        raise PresentationError(f"{rows!r} is down the rows: lay another setting across the columns")
-    if set(laid) & set(fixed):
-        raise PresentationError("a setting laid out over the rows or columns is not also held at one value")
-    # Every value of the settings laid out among all the analyses, so a grid keeps its shape whatever is held.
-    labels = {name: _ordered({_same(each.shown.group_settings.get(name)): each.shown.group_settings.get(name)
-                              for each in analysed.found}.values()) for name in laid}
-    index = {name: {_same(value): number for number, value in enumerate(labels[name])} for name in laid}
-    held = {name: _same(value) for name, value in fixed.items()}
-    sums: dict[tuple[int, int], list[float]] = {}
-    seen: dict[str, set] = {}
-    for (each, _), placement, value in zip(analysed.entries(), analysed.reduced.coordinates["placement"],
-                                          analysed.values(field)):
-        settings = each.shown.group_settings
-        if value is None or analysed.at[int(placement)] != at or any(
-                _same(settings.get(name)) != wanted for name, wanted in held.items()):
-            continue
-        cell = (index[rows][_same(settings.get(rows))], 0 if columns is None else index[columns][_same(settings.get(columns))])
-        sums.setdefault(cell, []).append(value)
-        for name, setting in settings.items():
-            seen.setdefault(name, set()).add(_same(setting))
-    if not sums:
-        raise PresentationError(f"no analysis has a value of {quantity} at {at:g} along training ({along})"
-                                + (" with " + ", ".join(f"{name}={value}" for name, value in fixed.items()) if fixed else ""))
-    shape = (len(labels[rows]), 1 if columns is None else len(labels[columns]))
-    values = [statistics.fmean(sums[(row, column)]) if (row, column) in sums else None
-              for row in range(shape[0]) for column in range(shape[1])]
-    counts = tuple(len(sums.get((row, column), ())) for row in range(shape[0]) for column in range(shape[1]))
-    averaged = tuple(name for name in seen if name not in laid and name not in fixed and len(seen[name]) > 1)
-    if averaged:
-        notes.append(f"each cell averages over {', '.join(averaged)} and any seed, each analysis counting once")
-    elif max(counts) > 1:
-        notes.append("each cell is the mean over the analyses that differ only in a seed, each counting once")
-    empty = counts.count(0)
-    if empty:
-        notes.append(f"{empty} of {len(counts)} cells have no analysis at {at:g}")
-    finite = [value for value in values if value is not None]
-    span = operators().finite_range(finite)
-    return ValueOverSettings(
-        quantity=quantity, entry=entry, field=field, role=analysed.role, repeats=repeats, along=along, at=at,
-        points=tuple(points), rows=rows, columns=columns,
-        cells=ValueCells(shape[0], shape[1], tuple(values), float(span[0]), float(span[1]), row_axis=rows,
-                         column_axis=columns or "", row_labels=tuple(str(value) for value in labels[rows]),
-                         column_labels=None if columns is None else tuple(str(value) for value in labels[columns])),
-        analyses=counts, fixed=fixed, averaged=averaged, notes=tuple(notes))
-
-
-def analysis_histogram(selection: Selection, quantity: str, *, bins: int = 20, field: str | None = None,
-                       repeats: str = "newest", analysis: str | None = None, entry: str | None = None,
-                       along: str = "iteration", checkpoints: Sequence[AnalysedCheckpoint] | None = None) -> AnalysisHistogram:
-    """`quantity` of the selected analyses counted in `bins` equal bins, from
-    the least value to the greatest: each analysis's value (`field`, as
-    `analysis_values`) counted once, wherever along training it is (those
-    `along` can place). A quantity with an axis is counted one `entry` at a
-    time; `checkpoints` as `analysis_values`."""
-    if isinstance(bins, bool) or not isinstance(bins, int) or not 1 <= bins <= MOST_BINS:
-        raise PresentationError(f"a histogram has from 1 to {MOST_BINS} bins; got {bins!r}")
-    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along, checkpoints)
-    if entry is not None or analysed.axis is not None:
-        if entry is None:
-            raise PresentationError(f"{quantity} has a value per {analysed.axis}: name the one entry of it to count")
-        analysed = analysed.only(entry, quantity)
-    every = analysed.values(field)
-    values = [value for value in every if value is not None]
-    if len(values) < len(every):
-        notes.append(f"{len(every) - len(values)} of {len(every)} analyses have no finite value of {quantity}: not counted")
-    return AnalysisHistogram(quantity=quantity, entry=entry, field=field, role=analysed.role, repeats=repeats,
-                             histogram=histogram_of(np.asarray(values, np.float64), bins), analyses=len(values),
-                             notes=tuple(notes))
-
-
-def analysis_against(selection: Selection, x: str, y: str, z: str | None = None, *, colour_by: str | None = None,
-                     field: str | None = None, repeats: str = "newest", analysis: str | None = None,
-                     along: str = "iteration", checkpoints: Sequence[AnalysedCheckpoint] | None = None) -> ValuesAgainst:
-    """One value of the selected analyses against another (`x`, `y`, and a
-    third `z`): each a single value, or one entry of a quantity with an
-    axis (`norm/fc1`). An analysis is paired with itself: a point per
-    analysed run (a seed group, when the selection groups seeds: the mean
-    of its analyses there, each counting once) and place along training
-    where every one of them has a value (`field`, as `analysis_values`);
-    what has only some is left out and said. A run's points are one path,
-    in order along training. `colour_by`: a setting (a colour per value,
-    or a scale for a number of many values), or `PLACE_ALONG_TRAINING`;
-    `checkpoints` as `analysis_values`."""
-    named = [name for name in (x, y, z) if name is not None]
-    if len(set(named)) != len(named):
-        raise PresentationError(f"each axis shows another value; got {', '.join(named)}")
-    read = [_single(selection, name, field, repeats, analysis, along, checkpoints) for name in named]
-    notes = list(dict.fromkeys(note for _, _, said in read for note in said))
-    every = set.intersection(*(set(values) for values, _, _ in read))
-    alone = len(set.union(*(set(values) for values, _, _ in read)) - every)
-    if alone:
-        notes.append(f"{alone} analyses have a value of only some of {', '.join(named)}: left out")
-    if not every:
-        raise PresentationError(f"no analysis has a value of each of {', '.join(named)}")
-    # Each seed group's analyses at one place as one point: each coordinate their mean, each counting once.
-    points: dict[tuple, dict] = {}
-    for key in (key for key in read[0][0] if key in every):
-        _, shown, at = read[0][0][key]
-        made = points.setdefault((shown.group, at), {"shown": shown, "at": at, "values": []})
-        made["values"].append(tuple(values[key][0] for values, _, _ in read))
-    path_of = {group: index for index, group in enumerate(dict.fromkeys(group for group, _ in points))}
-    ordered = sorted(points.values(), key=lambda point: (path_of[point["shown"].group], point["at"]))
-    coordinates = [tuple(statistics.fmean(axis) for axis in zip(*point["values"])) for point in ordered]
-    labels, label_order, shades = None, (), None
-    if colour_by == PLACE_ALONG_TRAINING:
-        shades = tuple(point["at"] for point in ordered)
-    elif colour_by is not None:
-        named_settings = {name for point in ordered for name in point["shown"].group_settings}
-        if colour_by not in named_settings:
-            raise PresentationError(f"points are coloured by {PLACE_ALONG_TRAINING} or a setting the analyses differ in "
-                                    f"({', '.join(sorted(named_settings)) or 'none'}); got {colour_by!r}")
-        values = [point["shown"].group_settings.get(colour_by) for point in ordered]
-        if all(isinstance(value, (int, float)) and not isinstance(value, bool) for value in values) \
-                and len({_same(value) for value in values}) > MOST_COLOURS:
-            shades = tuple(float(value) for value in values)
-        else:
-            labels = tuple(str(value) for value in values)
-            label_order = tuple(str(value) for value in _ordered({_same(value): value for value in values}.values()))
-    scatter = ValueScatter(
-        x_axis=x, y_axis=y, z_axis=z, x=tuple(point[0] for point in coordinates), y=tuple(point[1] for point in coordinates),
-        z=None if z is None else tuple(point[2] for point in coordinates), colour_by=colour_by, labels=labels,
-        label_order=label_order, shades=shades, recorded=len(coordinates),
-        paths=tuple(", ".join(f"{name}={value}" for name, value in point["shown"].group_settings.items()) or x
-                    for point in ordered))
-    return ValuesAgainst(x=x, y=y, z=z, fields=tuple(used for _, used, _ in read), repeats=repeats, along=along,
-                         scatter=scatter, notes=tuple(notes))
-
-
-def _single(selection: Selection, name: str, field: str | None, repeats: str, analysis: str | None,
-            along: str, checkpoints: Sequence[AnalysedCheckpoint] | None) -> tuple[dict[tuple, tuple[float, linking.Analysed, float]], str, list[str]]:
-    """({each placement with a value: (its value of `name`, the analysis shown, its place along training)}, the
-    field given, the notes): `name` a single value, or `quantity/entry` of a quantity with an axis (read as that
-    quantity, with its declared role and weight); a single value whose own name has a slash is read as itself."""
-    quantity, slash, entry = name.rpartition("/")
-    analysed = None
-    if slash:
-        try:
-            analysed, used, notes = _analysed(selection, quantity, field, repeats, analysis, along, checkpoints)
-        except PresentationError:
-            analysed = None                                   # not a quantity of its own: `name` is the value's name
-        if analysed is not None and analysed.axis is None:
-            analysed = None
-        if analysed is not None:
-            analysed = analysed.only(entry, quantity)
-    if analysed is None:
-        analysed, used, notes = _analysed(selection, name, field, repeats, analysis, along, checkpoints)
-        if analysed.axis is not None:
-            raise PresentationError(f"{name} has a value per {analysed.axis}: name one entry of it ({name}/<entry>)")
-    values = {}
-    for (each, _), placement, value in zip(analysed.entries(), analysed.reduced.coordinates["placement"],
-                                          analysed.values(used)):
-        if value is not None:
-            values[each.placement] = (value, each.shown, analysed.at[int(placement)])
-    return values, used, notes
-
-
 def _same(value: Any) -> Any:
     """A setting's value as something two equal ones share: a number as a float (1 and 1.0 are one value,
     however a client wrote it), anything else as it is written."""
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return float(value)
     return repr(value)
-
-
-class _Lines:
-    """The lines of a presentation, numbered in the order they are first met,
-    each with its name and settings (`named`, in that order)."""
-
-    def __init__(self, quantity: str) -> None:
-        self._quantity = quantity
-        self._numbers: dict[Any, int] = {}
-        self.named: list[tuple[str, dict]] = []
-
-    def number(self, key, settings: Callable[[], dict]) -> int:
-        """The number of the line `key` names; met first, it is named by `settings()`."""
-        found = self._numbers.get(key)
-        if found is None:
-            made = settings()
-            found = self._numbers[key] = len(self.named)
-            self.named.append((", ".join(f"{name}={setting}" for name, setting in made.items()) or self._quantity, made))
-        return found
 
 
 def analysis_quantities(selection: Selection, *, analysis: str | None = None) -> AnalysisQuantities:
@@ -790,11 +430,6 @@ def _listed(names: list[str], most: int = 5) -> str:
     return ", ".join(names[:most]) + (f" and {len(names) - most} more" if len(names) > most else "")
 
 
-def _x(along: str) -> str:
-    """The x of a presentation placed `along` training."""
-    return SOURCE_ITERATION if along == "iteration" else SHARE_OF_TRAINING
-
-
 def _reduced(found: Sequence[linking.Placed], quantity: str, at: Sequence[float]) -> tuple[_Analysed, list[str]]:
     gatherer, labels, parts_of = _Gathered(), {}, {}
     without, written, unread = [], set(), []
@@ -958,15 +593,4 @@ def _weight_at(weights: Series, iteration: int) -> float:
     return float(weights.values[at]) if at < len(weights) and int(weights.iterations[at]) == iteration else math.nan
 
 
-def _lines(named: list[tuple[str, dict]], line: list[int], at: list[float], values: list[float]) -> tuple[AcrossLine, ...]:
-    """Single values, each of line `line[n]` at x `at[n]`, pushed forward onto (line, x)."""
-    merged = fields.field_of_values({"line": np.array(line, np.int64), "x": np.array(at, np.float64)},
-                                    np.ones(len(values), np.int64), values)
-    return tuple(AcrossLine(name, settings, points)
-                 for (name, settings), points in zip(named, decoding.points_of_lines(merged, len(named))))
-
-
-__all__ = ["AGAINST", "ALONG", "ANALYSIS_FIELDS", "MOST_COLOURS", "PLACE_ALONG_TRAINING", "SHARE_OF_TRAINING", "SOURCE_ITERATION",
-           "across_checkpoints", "analysis_against", "analysis_quantities",
-           "analysis_values",
-           "change_between_checkpoints", "value_over_settings", "value_over_training"]
+__all__ = ["ALONG", "ANALYSIS_FIELDS", "PLACE_ALONG_TRAINING", "SOURCE_ITERATION", "analysis_quantities", "analysis_values"]

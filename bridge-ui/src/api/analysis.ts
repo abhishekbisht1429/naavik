@@ -40,12 +40,6 @@ export const SLOW_AFTER_MS = 1_000;
 export type AnalysisPath =
   | "/api/v1/presentation/analysis/quantities"
   | "/api/v1/presentation/analysis/values"
-  | "/api/v1/presentation/analysis/across-checkpoints"
-  | "/api/v1/presentation/analysis/over-training"
-  | "/api/v1/presentation/analysis/change"
-  | "/api/v1/presentation/analysis/over-settings"
-  | "/api/v1/presentation/analysis/against"
-  | "/api/v1/presentation/analysis/histogram"
   | "/api/v1/presentation/analysis/chart"
   | "/api/v1/presentation/analysis/chart-fields";
 
