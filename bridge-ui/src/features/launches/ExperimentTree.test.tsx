@@ -6,6 +6,7 @@ import { afterEach, expect, test } from "vitest";
 import type { Listed } from "./checkpointSelection";
 import { ExperimentTree } from "./ExperimentTree";
 import { runsOfListing, type TreeNode } from "./experimentTree";
+import { type RunProgress, treeProgressOf } from "./runProgress";
 
 afterEach(cleanup);
 
@@ -264,4 +265,32 @@ test("the checkpoints zoom in to a part of training dragged across on the scale,
   expect(shown()).toContain(100);
   fireEvent.doubleClick(scale);
   expect(shown()).toHaveLength(8);
+});
+
+test("while a launch runs, each run's row shows how far it is and how it ended", () => {
+  const listed = sweep([0.1], 4, 2);
+  const made = runsOfListing(listed);
+  const at = (iteration: number | null, over: Partial<RunProgress> = {}): RunProgress => ({
+    experiment: "", iteration, per_second: 1, max_iterations: 400, checkpoints: [], stopping: null, finished: null, ...over,
+  });
+  const progress = [treeProgressOf(at(250)), treeProgressOf(at(400, { finished: "ok" })), treeProgressOf(at(150, { finished: "failed" })),
+    treeProgressOf(undefined, "pending")];
+  const runs = { ...made, runs: made.runs.map((run, index) => ({ ...run, progress: progress[index] })) };
+  const { container } = show(<ExperimentTree runs={runs} />);
+  expect(screen.getByRole("img", { name: "cpu/sweep/000: running at iteration 250 of 400" })).toBeTruthy();
+  expect(screen.getByRole("img", { name: "cpu/sweep/001: completed (400 iterations)" })).toBeTruthy();
+  expect(screen.getByRole("img", { name: "cpu/sweep/002: failed at iteration 150 of 400" })).toBeTruthy();
+  expect(screen.getByRole("img", { name: "cpu/sweep/003: queued" })).toBeTruthy();
+  const marksOf = (state: string) => [...container.querySelectorAll(`.tree-progress[data-state="${state}"] [data-mark]`)]
+    .map((mark) => mark.getAttribute("data-mark"));
+  expect(marksOf("running")).toEqual(["last iteration"]);
+  expect(marksOf("completed")).toEqual(["completed"]);
+  expect(marksOf("failed")).toEqual(["failed"]);
+  expect(marksOf("queued")).toEqual([]);                                             // not started: its total not said yet
+  expect(container.querySelectorAll(".tree-progress-line")).toHaveLength(3);         // not the queued one
+});
+
+test("without progress (a launch's results) a row shows its checkpoints only", () => {
+  const { container } = show(<ExperimentTree runs={runsOfListing(sweep([0.1], 2, 2))} />);
+  expect(container.querySelector(".tree-progress")).toBeNull();
 });

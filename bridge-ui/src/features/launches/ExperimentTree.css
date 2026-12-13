@@ -77,3 +77,31 @@
 [data-neon][data-mantine-color-scheme="dark"] .experiment-tree .tree-dot-selected {
   filter: drop-shadow(0 0 2px var(--tree-lit));
 }
+
+/* A run's progress on its row: a green line grown to where it is, a dim tick at its last iteration, and how it
+   ended (a flag where it completed, a red cross where it failed, a grey square where it was cancelled). While
+   its total is not known, the line's head pulses (not where reduced motion is asked). */
+.experiment-tree .tree-progress-line {
+  stroke: var(--mantine-color-green-6);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-opacity: 0.85;
+}
+.experiment-tree .tree-progress-tick {
+  stroke: var(--mantine-color-dimmed);
+  stroke-width: 1.5;
+  stroke-opacity: 0.6;
+}
+.experiment-tree .tree-progress-head {
+  fill: var(--mantine-color-green-6);
+  animation: tree-progress-pulse 1.4s ease-in-out infinite;
+}
+@keyframes tree-progress-pulse {
+  50% { fill-opacity: 0.25; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .experiment-tree .tree-progress-head { animation: none; }
+}
+.experiment-tree .tree-end-completed { fill: var(--mantine-color-green-6); stroke: var(--mantine-color-green-6); }
+.experiment-tree .tree-end-failed { stroke: var(--mantine-color-red-6); stroke-width: 2.2; stroke-linecap: round; }
+.experiment-tree .tree-end-cancelled { fill: var(--mantine-color-gray-6); }

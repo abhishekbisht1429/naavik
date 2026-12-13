@@ -21,6 +21,7 @@ import { useScrolled } from "../../ui/windowed";
 import { plural } from "../missions/describe";
 import { foldedAxis, foldText, isFolded, spacedMarks } from "./axisFolds";
 import { checkpointKey } from "./checkpointSelection";
+import { RunProgressLine } from "./RunProgressLine";
 import {
   allExpanded, type Axis, type AxisKind, axisText, checkpointAxis, collapsed, defaultAxis, experimentTree, firstExpanded, labelRow, movedLevel,
   niceTicks, nodeName, parents, type Placed, reopened, strip, type TreeCheckpoint, type TreeNode, type TreeRun, type TreeRuns, treeLayout,
@@ -619,13 +620,20 @@ export function ExperimentTree({ runs, selecting, lit, analysed, branch = null, 
                 </g>
               );
             }
+            const progress = byRun.get(node.run)?.progress;
             return (
-              <LeafDots key={node.id} run={node.run} index={index} y={y} dots={visibleDots(node.run)}
+              <g key={node.id}>
+              {progress && (
+                <RunProgressLine run={node.run} y={y} progress={progress}
+                  xOf={(iteration) => xOf(axis.x(node.run!, iteration) ?? 0)} extent={[axisStart, axisStart + axisWidth]} />
+              )}
+              <LeafDots run={node.run} index={index} y={y} dots={visibleDots(node.run)}
                 removed={removedOf(node.run, analysed, byRun, axis, range)}
                 xOf={(checkpoint) => xOf(axis.x(node.run!, checkpoint)!)} selecting={selecting} lit={lit} analysed={analysed}
                 focused={focus.node === node.id ? focus.dot : null}
                 onFocusDot={(dot) => setFocus({ node: node.id, dot })} onDotKey={(event, dot, key) => onDotKey(event, node, dot, key)}
                 onFlip={flip} />
+              </g>
             );
           })}
           {band && Math.abs(band.x1 - band.x0) >= 3 && (

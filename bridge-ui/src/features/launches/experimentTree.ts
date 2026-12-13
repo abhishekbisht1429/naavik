@@ -9,6 +9,7 @@
  * (`runsOfListing`) or from any runs (`TreeRuns`). Pure: drawn by
  * `ExperimentTree`. */
 
+import type { TreeRunProgress } from "./runProgress";
 import { settingLabels } from "./resultsTable";
 import type { Listed } from "./checkpointSelection";
 import { addressLabel, type MissionAddress, valueText } from "../missions/draft";
@@ -37,6 +38,8 @@ export interface TreeRun {
   run: string;
   values: ReadonlyMap<string, unknown>;
   checkpoints: readonly TreeCheckpoint[];
+  /** How far it is while its launch runs (undefined: not shown, as on a launch's results). */
+  progress?: TreeRunProgress;
 }
 
 /** What a tree is made of. */
@@ -298,12 +301,18 @@ export interface Axis {
   unknownLength: string[];
 }
 
-/** Each run's length: the total iterations its checkpoints record (null: none does). */
+/** Each run's length: the total iterations its checkpoints or its progress record (null: none does). */
 function lengths(made: TreeRuns): Map<string, number | null> {
   return new Map(made.runs.map((item) => {
-    const totals = item.checkpoints.map((checkpoint) => checkpoint.total_iterations).filter((total): total is number => total !== null && total > 0);
+    const totals = [...item.checkpoints.map((checkpoint) => checkpoint.total_iterations), item.progress?.total ?? null]
+      .filter((total): total is number => total !== null && total > 0);
     return [item.run, totals.length ? Math.max(...totals) : null];
   }));
+}
+
+/** The furthest iteration a run reached: its last checkpoint's, or where its progress is. */
+function reached(item: TreeRun): number {
+  return Math.max(0, item.progress?.iteration ?? 0, ...item.checkpoints.map((checkpoint) => checkpoint.iteration ?? 0));
 }
 
 /** The axis opened on: share of training when the runs' recorded lengths differ, training iteration when
@@ -314,7 +323,7 @@ export function defaultAxis(made: TreeRuns): AxisKind {
 
 export function checkpointAxis(made: TreeRuns, kind: AxisKind): Axis {
   const length = lengths(made);
-  const last = new Map(made.runs.map((item) => [item.run, Math.max(0, ...item.checkpoints.map((checkpoint) => checkpoint.iteration ?? 0))]));
+  const last = new Map(made.runs.map((item) => [item.run, reached(item)]));
   const unknownLength = made.runs.filter((item) => length.get(item.run) === null).map((item) => item.run);
   if (kind === "share") {
     return {
