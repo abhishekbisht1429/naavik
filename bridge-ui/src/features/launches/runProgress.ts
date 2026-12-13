@@ -82,8 +82,9 @@ export function foldProgress(before: ReadonlyMap<string, RunProgress>, batch: St
   return after;
 }
 
-/** How a run's row ends. */
-export type EndMarker = "completed" | "failed" | "cancelled";
+/** How a run's line ends where it stopped short: failed or cancelled (a completed one's line just reaches its end;
+ * how every run stands is its status icon's, `RunStatusIcon`). */
+export type EndMarker = "failed" | "cancelled";
 
 /** The marks of a run's row, in pixels. */
 export interface ProgressMarks {
@@ -93,7 +94,7 @@ export interface ProgressMarks {
   pulse: boolean;
   /** The dim tick at its last iteration, while it has not ended (null: total not known, or ended). */
   tick: number | null;
-  /** Where it ended and how (null: not ended). */
+  /** Where it stopped short and how (null: not ended, or completed). */
   end: { marker: EndMarker; x: number } | null;
 }
 
@@ -114,7 +115,7 @@ export function progressMarks(progress: TreeRunProgress, xOf: (iteration: number
     line,
     pulse: (progress.state === "running" || progress.state === "stopping") && progress.total === null && shown(head),
     tick: tick !== null && shown(tick) ? tick : null,
-    end: ended && shown(head) ? { marker: progress.state as EndMarker, x: head } : null,
+    end: (progress.state === "failed" || progress.state === "cancelled") && shown(head) ? { marker: progress.state, x: head } : null,
   };
 }
 

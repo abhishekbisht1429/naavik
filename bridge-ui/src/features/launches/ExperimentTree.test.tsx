@@ -267,7 +267,7 @@ test("the checkpoints zoom in to a part of training dragged across on the scale,
   expect(shown()).toHaveLength(8);
 });
 
-test("while a launch runs, each run's row shows how far it is and how it ended", () => {
+test("while a launch runs, each run's row shows how far it is, and its status column how it stands", () => {
   const listed = sweep([0.1], 4, 2);
   const made = runsOfListing(listed);
   const at = (iteration: number | null, over: Partial<RunProgress> = {}): RunProgress => ({
@@ -284,13 +284,19 @@ test("while a launch runs, each run's row shows how far it is and how it ended",
   const marksOf = (state: string) => [...container.querySelectorAll(`.tree-progress[data-state="${state}"] [data-mark]`)]
     .map((mark) => mark.getAttribute("data-mark"));
   expect(marksOf("running")).toEqual(["last iteration"]);
-  expect(marksOf("completed")).toEqual(["completed"]);
-  expect(marksOf("failed")).toEqual(["failed"]);
+  expect(marksOf("completed")).toEqual([]);                                          // its line reaches its end
+  expect(marksOf("failed")).toEqual(["failed"]);                                     // where it stopped
   expect(marksOf("queued")).toEqual([]);                                             // not started: its total not said yet
   expect(container.querySelectorAll(".tree-progress-line")).toHaveLength(3);         // not the queued one
+  // Every run's status, in its own column (the icons the names above are of).
+  expect([...container.querySelectorAll(".tree-status")].map((icon) => icon.getAttribute("data-state")))
+    .toEqual(["running", "completed", "failed", "queued"]);
+  expect(screen.getByText("status")).toBeTruthy();
 });
 
 test("without progress (a launch's results) a row shows its checkpoints only", () => {
   const { container } = show(<ExperimentTree runs={runsOfListing(sweep([0.1], 2, 2))} />);
   expect(container.querySelector(".tree-progress")).toBeNull();
+  expect(container.querySelector(".tree-status")).toBeNull();
+  expect(screen.queryByText("status")).toBeNull();
 });

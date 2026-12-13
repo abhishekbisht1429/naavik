@@ -411,10 +411,13 @@ between readings (it jumps where reduced motion is asked), toward a dim
 tick at its last iteration; when its total is not known yet there is no
 tick, and the line's head pulses. A checkpoint it saves appears as a ring
 at once, and can be selected once the listing has read it (it is read
-again by itself). How a run ended is marked where its line stopped: a
-flag where it completed, a red cross where it failed, a grey square where
-it was cancelled. A run still queued has no line. Hover a row for its
-state and iteration in words. A launch that has ended shows how each run
+again by itself). The **status** column, after the lines, shows how each
+run stands: a hollow ring while queued, a green triangle while it runs, two
+amber bars while it stops, a green flag once completed, a red cross if it
+failed, a grey square if it was cancelled; hover the icon for its state
+and iteration in words. A run that stopped short is also marked where its
+line stopped (the red cross or grey square). A run still queued has no
+line. A launch that has ended shows how each run
 ended; runs written before naavik recorded their progress show their
 checkpoints only.
 

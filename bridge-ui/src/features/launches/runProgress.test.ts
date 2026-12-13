@@ -48,11 +48,11 @@ test("a running run's line grows to its iteration toward a dim tick at its last 
   expect(marks({ iteration: 80 }, undefined, [40, 70])).toMatchObject({ line: [40, 70], tick: null, pulse: false });  // cut where shown
 });
 
-test("a queued run shows only its tick; an ended one its marker where it ended", () => {
+test("a queued run shows only its tick; one that stopped short its marker where it stopped; a completed one none", () => {
   expect(progressMarks(treeProgressOf(undefined, "pending"), x, [10, 110])).toEqual({ line: null, pulse: false, tick: null, end: null });
   expect(marks({ iteration: null }, "pending")).toEqual({ line: null, pulse: false, tick: 110, end: null });
-  expect(marks({ iteration: 100, finished: "ok" })).toEqual({ line: [10, 110], pulse: false, tick: null, end: { marker: "completed", x: 110 } });
-  expect(marks({ iteration: 97, finished: "ok" }).end).toEqual({ marker: "completed", x: 110 });            // its total reached
+  expect(marks({ iteration: 100, finished: "ok" })).toEqual({ line: [10, 110], pulse: false, tick: null, end: null });
+  expect(marks({ iteration: 97, finished: "ok" }).line).toEqual([10, 110]);                                  // its total reached
   expect(marks({ finished: "failed" })).toEqual({ line: [10, 50], pulse: false, tick: null, end: { marker: "failed", x: 50 } });
   expect(marks({ finished: "interrupted" }).end).toEqual({ marker: "cancelled", x: 50 });
   expect(progressMarks(treeProgressOf(undefined, "cancelled"), x, [10, 110]).end).toEqual({ marker: "cancelled", x: 10 });

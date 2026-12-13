@@ -21,7 +21,7 @@ import { useScrolled } from "../../ui/windowed";
 import { plural } from "../missions/describe";
 import { foldedAxis, foldText, isFolded, spacedMarks } from "./axisFolds";
 import { checkpointKey } from "./checkpointSelection";
-import { RunProgressLine } from "./RunProgressLine";
+import { RunProgressLine, RunStatusIcon } from "./RunProgressLine";
 import {
   allExpanded, type Axis, type AxisKind, axisText, checkpointAxis, collapsed, defaultAxis, experimentTree, firstExpanded, labelRow, movedLevel,
   niceTicks, nodeName, parents, type Placed, reopened, strip, type TreeCheckpoint, type TreeNode, type TreeRun, type TreeRuns, treeLayout,
@@ -61,6 +61,9 @@ const LABEL_MAX = 220;
 const HEADING_CHAR = 7.4;
 const AXIS_MIN = 360;
 const SELECTED_COLUMN = 84;
+/** The status column's width, between the checkpoints and "selected": where a run's status icon is (only while
+ * the runs have progress: a launch's page). */
+const STATUS_COLUMN = 48;
 const DOT = 4;
 const BINS = 64;
 /** Dots further apart than this (px) are drawn as rings; closer, as smaller filled dots. */
@@ -171,7 +174,11 @@ export function ExperimentTree({ runs, selecting, lit, analysed, branch = null, 
 
   const box = useRef<HTMLDivElement>(null);
   const at = useScrolled(box);
-  const axisWidth = Math.max(AXIS_MIN, at.width - axisStart - SELECTED_COLUMN - 12);
+  const statusColumn = runs.runs.some((item) => item.progress) ? STATUS_COLUMN : 0;
+  const axisWidth = Math.max(AXIS_MIN, at.width - axisStart - statusColumn - SELECTED_COLUMN - 12);
+  /** Where the status column's icons are, and where the selected column starts. */
+  const statusX = axisStart + axisWidth + 4 + statusColumn / 2;
+  const selectedX = axisStart + axisWidth + statusColumn + 16;
   const zoomed = shown[0] > 0 || shown[1] < 1;
   /** The fraction of the axis at `x` (px, in the drawing). */
   const fractionAt = (x: number) => shown[0] + ((x - axisStart) / axisWidth) * (shown[1] - shown[0]);
@@ -226,7 +233,7 @@ export function ExperimentTree({ runs, selecting, lit, analysed, branch = null, 
     const [from, to] = [Math.min(zoomBand.x0, zoomBand.x1), Math.max(zoomBand.x0, zoomBand.x1)];
     if (to - from >= 4) setShown(fitShown(fractionAt(from), fractionAt(to) - fractionAt(from)));
   };
-  const width = axisStart + axisWidth + SELECTED_COLUMN;
+  const width = axisStart + axisWidth + statusColumn + SELECTED_COLUMN;
   const xOf = (value: number) => axisStart + ((value - range[0]) / (range[1] - range[0] || 1)) * axisWidth;
   const valueOf = (x: number) => range[0] + ((x - axisStart) / axisWidth) * (range[1] - range[0]);
 
@@ -502,7 +509,8 @@ export function ExperimentTree({ runs, selecting, lit, analysed, branch = null, 
                 </g>
               );
             })}
-            {selecting && <text x={axisStart + axisWidth + 16} y={HEADER - 10} fontSize={11} fontWeight={600} fill="var(--mantine-color-dimmed)">selected</text>}
+            {statusColumn > 0 && <text x={statusX} y={HEADER - 10} textAnchor="middle" fontSize={11} fontWeight={600} fill="var(--mantine-color-dimmed)">status</text>}
+            {selecting && <text x={selectedX} y={HEADER - 10} fontSize={11} fontWeight={600} fill="var(--mantine-color-dimmed)">selected</text>}
           </svg>
         </Box>
         <svg width={width} height={height} style={{ display: "block", touchAction: "none", userSelect: "none" }}
@@ -585,7 +593,7 @@ export function ExperimentTree({ runs, selecting, lit, analysed, branch = null, 
                     </text>
                   </g>
                   {isRow && selecting && selected > 0 && (
-                    <text x={axisStart + axisWidth + 16} y={y + 4} fontSize={11} fill="var(--mantine-primary-color-filled)" aria-hidden="true">
+                    <text x={selectedX} y={y + 4} fontSize={11} fill="var(--mantine-primary-color-filled)" aria-hidden="true">
                       {selected}
                     </text>
                   )}
@@ -617,9 +625,10 @@ export function ExperimentTree({ runs, selecting, lit, analysed, branch = null, 
             return (
               <g key={node.id}>
               {progress && (
-                <RunProgressLine run={node.run} y={y} progress={progress}
+                <RunProgressLine y={y} progress={progress}
                   xOf={(iteration) => xOf(axis.x(node.run!, iteration) ?? 0)} extent={[axisStart, axisStart + axisWidth]} />
               )}
+              {progress && <RunStatusIcon run={node.run} x={statusX} y={y} progress={progress} />}
               <LeafDots run={node.run} index={index} y={y} dots={visibleDots(node.run)}
                 removed={removedOf(node.run, analysed, byRun, axis, range)}
                 xOf={(checkpoint) => xOf(axis.x(node.run!, checkpoint)!)} selecting={selecting} lit={lit} analysed={analysed}

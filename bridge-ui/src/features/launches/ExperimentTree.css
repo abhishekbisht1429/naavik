@@ -102,7 +102,11 @@
 @media (prefers-reduced-motion: reduce) {
   .experiment-tree .tree-progress-head { animation: none; }
 }
-.experiment-tree .tree-end-completed { fill: var(--mantine-color-green-6); stroke: var(--mantine-color-green-6); }
+/* A run's status icon, in the status column. */
+.experiment-tree .tree-status-queued { fill: none; stroke: var(--mantine-color-gray-5); stroke-width: 1.5; }
+.experiment-tree .tree-status-running { fill: var(--mantine-color-green-6); }
+.experiment-tree .tree-status-stopping { fill: var(--mantine-color-yellow-6); }
+.experiment-tree .tree-status-completed { fill: var(--mantine-color-green-6); stroke: var(--mantine-color-green-6); }
 .experiment-tree .tree-end-failed { stroke: var(--mantine-color-red-6); stroke-width: 2.2; stroke-linecap: round; }
 .experiment-tree .tree-end-cancelled { fill: var(--mantine-color-gray-6); }
 
