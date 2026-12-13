@@ -220,6 +220,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/missions/{mission}/progress/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Launch Progress Events
+         * @description How far each run of the launch is (`launch.run_progress`: its whole
+         *     state, each time it changes), read from the runs' own session events on
+         *     their host -- every run in one read, every two seconds, while this
+         *     stream is read. It starts with every started run's state.
+         */
+        get: operations["launch_progress_events_api_v1_missions__mission__progress_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/missions/{mission}/steps/{step}/events": {
         parameters: {
             query?: never;
@@ -7471,6 +7494,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StreamSnapshot"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    launch_progress_events_api_v1_missions__mission__progress_events_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                types?: string | null;
+                follow?: boolean;
+            };
+            header?: {
+                "Last-Event-ID"?: string | null;
+            };
+            path: {
+                mission: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description server-sent events: `events` messages (`{events, reset}`); not following, `end` once caught up */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
                 };
             };
             /** @description an error, in the one shape */

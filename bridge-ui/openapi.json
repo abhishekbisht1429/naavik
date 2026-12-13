@@ -687,6 +687,103 @@
         }
       }
     },
+    "/api/v1/missions/{mission}/progress/events": {
+      "get": {
+        "tags": [
+          "missions"
+        ],
+        "summary": "Launch Progress Events",
+        "description": "How far each run of the launch is (`launch.run_progress`: its whole\nstate, each time it changes), read from the runs' own session events on\ntheir host -- every run in one read, every two seconds, while this\nstream is read. It starts with every started run's state.",
+        "operationId": "launch_progress_events_api_v1_missions__mission__progress_events_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mission"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "types",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Types"
+            }
+          },
+          {
+            "name": "follow",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": true,
+              "title": "Follow"
+            }
+          },
+          {
+            "name": "Last-Event-ID",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last-Event-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "server-sent events: `events` messages (`{events, reset}`); not following, `end` once caught up",
+            "content": {
+              "text/event-stream": {}
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/missions/{mission}/steps/{step}/events": {
       "get": {
         "tags": [
