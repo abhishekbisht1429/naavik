@@ -42,7 +42,7 @@ class LocalExecutor:
 
 class LocalFilesystem(StdlibFilesystem):
     """`RemoteFilesystem` on this machine (the stdlib implementation the
-    bootstrap also uses), plus `stat` and `byte_source`."""
+    bootstrap also uses), plus `stat`, `byte_source` and `byte_source_batch`."""
 
     def stat(self, path: str) -> Stat | None:
         try:
@@ -53,6 +53,9 @@ class LocalFilesystem(StdlibFilesystem):
 
     def byte_source(self, path: str) -> events.LocalByteSource:
         return events.LocalByteSource(path)
+
+    def byte_source_batch(self) -> events.LocalByteSourceBatch:
+        return events.LocalByteSourceBatch()
 
 
 class LocalFileTransfer:

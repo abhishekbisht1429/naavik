@@ -550,6 +550,21 @@ class SshFilesystem:
     def byte_source(self, path: str) -> "SshByteSource":
         return SshByteSource(self, path)
 
+    def byte_source_batch(self) -> "SshByteSourceBatch":
+        return SshByteSourceBatch(self)
+
+
+#: `stat`'s format for a file's identity and size, on one line (`_identity_of`).
+_STAT_FORMAT = "%d:%i %s"
+
+
+def _identity_of(line: bytes) -> tuple[str, int]:
+    """(identity, size) of a `_STAT_FORMAT` line: the file's own identity, as
+    its writer there records it in the summary (`LocalByteSource`'s format);
+    where it is read from is not part of it."""
+    identity, size = line.decode().split()
+    return f"file:{identity}", int(size)
+
 
 class SshByteSource(events.ByteSource):
     """A file on the host `filesystem` reaches, read over SSH, so a
@@ -572,7 +587,7 @@ class SshByteSource(events.ByteSource):
         return posixpath.basename(self.path)
 
     #: The file's identity and size, on one line.
-    _STAT = 'stat -c "%d:%i %s" -- "$2"'
+    _STAT = f'stat -c "{_STAT_FORMAT}" -- "$2"'
 
     def _run(self, what: str, command: str, start: int = 0, length: int | None = None) -> bytes | None:
         """Run `command` (a shell script: `$1` the 1-based start, `$2` the
@@ -593,17 +608,9 @@ class SshByteSource(events.ByteSource):
     def _tail(length: int | None) -> str:
         return 'tail -c +"$1" -- "$2"' + ('' if length is None else ' | head -c "$3"')
 
-    @staticmethod
-    def _identity(line: bytes) -> tuple[str, int]:
-        identity, size = line.decode().split()
-        # The file's own identity, as its writer there records it in the
-        # summary (`LocalByteSource`'s format): where it is read from is not
-        # part of it.
-        return f"file:{identity}", int(size)
-
     def stat(self) -> tuple[str, int] | None:
         found = self._run("stat", f"exec {self._STAT}")
-        return None if found is None else self._identity(found)
+        return None if found is None else _identity_of(found)
 
     def read(self, start: int, length: int | None = None) -> bytes:
         found = self._run("reading", self._tail(length), start, length)
@@ -617,13 +624,58 @@ class SshByteSource(events.ByteSource):
         if found is None:
             return None
         line, _, data = found.partition(b"\n")
-        return (*self._identity(line), data)
+        return (*_identity_of(line), data)
 
     def sibling(self, name: str) -> "SshByteSource":
         return SshByteSource(self.filesystem, posixpath.join(posixpath.dirname(self.path), name))
 
     def __str__(self) -> str:
         return f"{self.filesystem.executor.host}:{self.path}"
+
+
+class SshByteSourceBatch(events.RemoteByteSourceBatch):
+    """Files on the host `filesystem` reaches, read together: one SSH
+    command stats and reads every file asked for (`read_together`), so a
+    reader following many files polls with one command, not one per file;
+    what was not fetched, each file's `SshByteSource` reads."""
+
+    #: Per file (`$1` the 1-based start, `$2` the length or empty, `$3` the
+    #: file): a line `M` when it does not exist, else `F <identity> <size>
+    #: <its bytes in base64>` (any bytes, on one line).
+    _READ_TOGETHER = f'''
+while [ $# -ge 3 ]; do
+  s=$1; n=$2; f=$3; shift 3
+  if ! st=$(stat -c "{_STAT_FORMAT}" -- "$f" 2>/dev/null); then echo M; continue; fi
+  if [ -n "$n" ]; then d=$(tail -c +"$s" -- "$f" | head -c "$n" | base64 | tr -d '\\n')
+  else d=$(tail -c +"$s" -- "$f" | base64 | tr -d '\\n'); fi
+  printf 'F %s %s\\n' "$st" "$d"
+done
+'''
+
+    def __init__(self, filesystem: SshFilesystem):
+        super().__init__(filesystem.byte_source)
+        self.filesystem = filesystem
+
+    def read_together(self, reads: list[events.FileRead]) -> list[events.FetchedFile]:
+        import base64
+
+        argv = ["sh", "-c", self._READ_TOGETHER, "sh"]
+        for read in reads:
+            argv += [str(read.start + 1), "" if read.length is None else str(read.length), read.path]
+        status, stdout, stderr = self.filesystem.executor.run_bytes(argv)
+        lines = stdout.decode().splitlines()
+        if status != 0 or len(lines) != len(reads):
+            raise HpcError(f"reading {len(reads)} files on {self.filesystem.executor.host} failed: "
+                           f"{stderr.strip() or f'{len(lines)} answers'}")
+        found = []
+        for read, line in zip(reads, lines):
+            if line == "M":
+                found.append(events.FetchedFile(read, None))
+                continue
+            _, identity, size, *data = line.split(" ")
+            found.append(events.FetchedFile(read, *_identity_of(f"{identity} {size}".encode()),
+                                            base64.b64decode("".join(data))))
+        return found
 
 
 _TRANSFERRED = re.compile(r"Total transferred file size: ([\d,]+) bytes")
