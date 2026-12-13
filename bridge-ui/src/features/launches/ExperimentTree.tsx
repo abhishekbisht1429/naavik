@@ -37,9 +37,47 @@ export interface Selecting {
 
 /** Whether `key` can be selected as `selecting` allows. */
 const canSelect = (selecting: Selecting | undefined, key: string) => selecting !== undefined && (!selecting.selectable || selecting.selectable.has(key));
-/** Whether a checkpoint is analysed: one of those that alone can be selected, or one the page says was analysed. */
+/** Whether a checkpoint is analysed: one the page says was analysed (`analysed`), or, the page saying none, one of
+ * those that alone can be selected (a launch's results, where only analysed ones can be). */
 const isAnalysed = (selecting: Selecting | undefined, analysed: ReadonlyMap<string, string[]> | undefined, key: string) =>
-  selecting?.selectable ? selecting.selectable.has(key) : analysed?.has(key) ?? false;
+  analysed ? analysed.has(key) : selecting?.selectable?.has(key) ?? false;
+
+/** What a checkpoint's dot is: selected, analysed, or neither. */
+type DotKind = "checkpoint" | "analysed" | "selected";
+
+/** How a dot of `kind` is drawn (on the rows and in the legend alike). `lit`: every checkpoint in the tree's light
+ * (a launch's page: a ring each, an analysed one with a centre); otherwise one not analysed is a plain grey dot.
+ * `dense`: dots too close for rings, drawn as small filled dots. */
+function dotLook(kind: DotKind, lit: boolean, dense: boolean): {
+  className: string; fill: string; fillOpacity?: number; stroke: string; strokeWidth: number; centre: boolean;
+} {
+  if (kind === "selected") return { className: "dot tree-dot-selected", fill: "var(--ui-highlight)", stroke: "var(--tree-lit)", strokeWidth: 1.25, centre: false };
+  if (kind === "analysed") {
+    return dense && lit
+      ? { className: "dot tree-dot-analysed", fill: "var(--tree-lit)", stroke: "none", strokeWidth: 0, centre: false }
+      : { className: "dot tree-dot-analysed", fill: "var(--mantine-color-body)", stroke: "var(--tree-lit)", strokeWidth: 1.6, centre: lit };
+  }
+  if (lit) {
+    return dense
+      ? { className: "dot tree-dot-saved", fill: "var(--tree-lit)", fillOpacity: 0.45, stroke: "none", strokeWidth: 0, centre: false }
+      : { className: "dot tree-dot-saved", fill: "var(--mantine-color-body)", stroke: "var(--tree-lit)", strokeWidth: 1.25, centre: false };
+  }
+  return dense
+    ? { className: "dot", fill: "var(--mantine-color-gray-5)", stroke: "none", strokeWidth: 0, centre: false }
+    : { className: "dot", fill: "var(--mantine-color-body)", stroke: "var(--mantine-color-gray-6)", strokeWidth: 1.25, centre: false };
+}
+
+/** A dot drawn as `dotLook` says, centred at (`x`, `y`). */
+function Dot({ kind, lit, dense, x, y, radius }: { kind: DotKind; lit: boolean; dense: boolean; x: number; y: number; radius: number }) {
+  const look = dotLook(kind, lit, dense);
+  return (
+    <>
+      <circle className={look.className} cx={x} cy={y} r={radius} fill={look.fill} fillOpacity={look.fillOpacity}
+        stroke={look.stroke} strokeWidth={look.strokeWidth} />
+      {look.centre && <circle className="tree-dot-centre" cx={x} cy={y} r={Math.max(1.2, radius - 2.4)} />}
+    </>
+  );
+}
 
 const ROW = 24;
 const HEADER = 34;
@@ -99,7 +137,7 @@ export interface Folding {
   kept: (run: string, iteration: number) => boolean;
 }
 
-export function ExperimentTree({ runs, selecting, lit, analysed, branch = null, onBranch, along, locked, fold }: {
+export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit = false, branch = null, onBranch, along, locked, fold }: {
   runs: TreeRuns;
   /** Where the checkpoints are placed, as the page chooses (its charts placed alike), and why they cannot be placed
    * by share of training where they cannot (null: they can); left out, the tree keeps its own. */
@@ -107,6 +145,9 @@ export function ExperimentTree({ runs, selecting, lit, analysed, branch = null, 
   selecting?: Selecting;
   lit?: ReadonlySet<string>;
   analysed?: ReadonlyMap<string, string[]>;
+  /** Every checkpoint in the tree's light, a ring each (a launch's page: each one its training wrote; one that
+   * cannot be selected yet, dim); left out, a checkpoint not analysed is a plain grey dot (a launch's results). */
+  checkpointsLit?: boolean;
   branch?: string | null;
   onBranch?: (node: TreeNode | null) => void;
   /** Why a branch stays closed, said on it (null: it opens); left out, every branch opens. */
@@ -127,6 +168,10 @@ export function ExperimentTree({ runs, selecting, lit, analysed, branch = null, 
   const layout = useMemo(() => treeLayout(root, expanded), [root, expanded]);
   const { kind, setKind, axis, shown, setShown, range } = useAxis(runs, along, fold);
   const byRun = useMemo(() => new Map(runs.runs.map((item) => [item.run, item])), [runs]);
+  /** Whether a checkpoint cannot be selected (on a launch's page: saved, not listed yet). */
+  const unselectable = useMemo(() => selecting?.selectable !== undefined && runs.runs.some((item) => item.checkpoints
+    .some((checkpoint) => checkpoint.iteration !== null && !selecting.selectable!.has(checkpointKey(item.run, checkpoint.iteration)))),
+  [runs, selecting?.selectable]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Columns: each depth as wide as its longest label shown.
   const levelOf = (node: TreeNode) => (node.level === null ? null : names.get(node.level) ?? node.level);
@@ -425,7 +470,7 @@ export function ExperimentTree({ runs, selecting, lit, analysed, branch = null, 
         <Button size="compact-xs" variant="subtle" onClick={() => setExpanded(allExpanded(root))}>Expand all</Button>
         <Button size="compact-xs" variant="subtle" onClick={() => setExpanded(collapsed(root))}>Collapse all</Button>
         {order.length > 0 && <Button size="compact-xs" variant="subtle" onClick={() => reorder([])}>Default order</Button>}
-        {selecting && <DotLegend analysed={Boolean(selecting.selectable || analysed)} />}
+        {selecting && <DotLegend analysed={Boolean(selecting.selectable || analysed)} lit={checkpointsLit} unlisted={checkpointsLit && unselectable} />}
       </Group>
       <Text size="xs" c="dimmed">
         {plural(runs.runs.length, "run")}, split by the hyperparameters they differ in (drag a column's heading to reorder the split).
@@ -631,7 +676,7 @@ export function ExperimentTree({ runs, selecting, lit, analysed, branch = null, 
               {progress && <RunStatusIcon run={node.run} x={statusX} y={y} progress={progress} />}
               <LeafDots run={node.run} index={index} y={y} dots={visibleDots(node.run)}
                 removed={removedOf(node.run, analysed, byRun, axis, range)}
-                xOf={(checkpoint) => xOf(axis.x(node.run!, checkpoint)!)} selecting={selecting} lit={lit} analysed={analysed}
+                xOf={(checkpoint) => xOf(axis.x(node.run!, checkpoint)!)} selecting={selecting} lit={lit} analysed={analysed} checkpointsLit={checkpointsLit}
                 focused={focus.node === node.id ? focus.dot : null}
                 onFocusDot={(dot) => setFocus({ node: node.id, dot })} onDotKey={(event, dot, key) => onDotKey(event, node, dot, key)}
                 onFlip={flip} />
@@ -678,20 +723,21 @@ function dotTitle(run: string, checkpoint: Checkpoint, analyses: string[] | unde
   return `${run} at ${checkpoint.iteration}${total}${written}${by}${checkpoint.path ? `\n${checkpoint.path}` : ""}`;
 }
 
-/** What the dots are: a checkpoint, analysed (when the tree knows), selected; drawn as on the rows. */
-function DotLegend({ analysed }: { analysed: boolean }) {
-  const entries: [string, string, string][] = [
-    ["dot", "var(--mantine-color-body)", "checkpoint"],
-    ...(analysed ? [["dot tree-dot-analysed", "var(--mantine-color-body)", "analysed"] as [string, string, string]] : []),
-    ["dot tree-dot-selected", "var(--ui-highlight)", "selected"],
+/** What the dots are: a checkpoint, analysed (when the tree knows), selected, and (`unlisted`) one saved that cannot be
+ * selected until listed; drawn as on the rows (`lit`: as `checkpointsLit` draws them). */
+function DotLegend({ analysed, lit, unlisted }: { analysed: boolean; lit: boolean; unlisted: boolean }) {
+  const entries: [DotKind, string, number | undefined][] = [
+    ["checkpoint", "checkpoint", undefined],
+    ...(analysed ? [["analysed", "analysed", undefined] as [DotKind, string, undefined]] : []),
+    ["selected", "selected", undefined],
+    ...(unlisted ? [["checkpoint", "not listed yet", 0.35] as [DotKind, string, number]] : []),
   ];
   return (
     <Group gap={10} ml="auto" role="list" aria-label="What the dots are" wrap="nowrap">
-      {entries.map(([className, fill, name]) => (
+      {entries.map(([kind, name, opacity]) => (
         <Group key={name} gap={4} wrap="nowrap" role="listitem">
-          <svg width={12} height={12} aria-hidden="true">
-            <circle className={className} cx={6} cy={6} r={name === "selected" ? 4.5 : DOT} fill={fill}
-              stroke={name === "checkpoint" ? "var(--mantine-color-gray-6)" : "var(--tree-lit)"} strokeWidth={name === "analysed" ? 1.6 : 1.25} />
+          <svg width={12} height={12} aria-hidden="true" opacity={opacity}>
+            <Dot kind={kind} lit={lit} dense={false} x={6} y={6} radius={kind === "selected" ? 4.5 : DOT} />
           </svg>
           <Text size="xs" c="dimmed">{name}</Text>
         </Group>
@@ -701,7 +747,7 @@ function DotLegend({ analysed }: { analysed: boolean }) {
 }
 
 /** A run's checkpoints on its row: a line through them and a dot each. */
-function LeafDots({ run, index, y, dots, removed, xOf, selecting, lit, analysed, focused, onFocusDot, onDotKey, onFlip }: {
+function LeafDots({ run, index, y, dots, removed, xOf, selecting, lit, analysed, checkpointsLit, focused, onFocusDot, onDotKey, onFlip }: {
   run: string;
   index: number;
   y: number;
@@ -711,6 +757,7 @@ function LeafDots({ run, index, y, dots, removed, xOf, selecting, lit, analysed,
   selecting?: Selecting;
   lit?: ReadonlySet<string>;
   analysed?: ReadonlyMap<string, string[]>;
+  checkpointsLit: boolean;
   focused: number | null;
   onFocusDot: (dot: number) => void;
   onDotKey: (event: KeyboardEvent, dot: number, key: string) => void;
@@ -770,13 +817,8 @@ function LeafDots({ run, index, y, dots, removed, xOf, selecting, lit, analysed,
               <circle className="tree-ring" cx={item.x} cy={y} r={radius + 3} />
             </>
           )}
-          {/* selected: filled in the highlight within its lit ring; analysed: a hollow lit ring; else a plain dot */}
-          <circle className={item.selected ? "dot tree-dot-selected" : item.analysed ? "dot tree-dot-analysed" : "dot"}
-            cx={item.x} cy={y} r={item.selected ? radius + 1.5 : radius}
-            fill={item.selected ? "var(--ui-highlight)" : item.analysed ? "var(--mantine-color-body)"
-              : dense ? "var(--mantine-color-gray-5)" : "var(--mantine-color-body)"}
-            stroke={item.selected || item.analysed ? "var(--tree-lit)" : dense ? "none" : "var(--mantine-color-gray-6)"}
-            strokeWidth={item.analysed && !item.selected ? 1.6 : 1.25} />
+          <Dot kind={item.selected ? "selected" : item.analysed ? "analysed" : "checkpoint"} lit={checkpointsLit} dense={dense}
+            x={item.x} y={y} radius={item.selected ? radius + 1.5 : radius} />
         </g>
       ))}
     </g>

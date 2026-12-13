@@ -218,7 +218,7 @@ function Analysing({ listed, host, campaign, experiment, active, progress, sched
           <Text size="xs" c="yellow.8">{experiment} has no complete checkpoint listed here.</Text>
         )}
         <ExperimentTree runs={treeRuns} selecting={{ selected: selected, onSelected: setSelected, selectable: listedKeys }} lit={open?.covered}
-          analysed={at} branch={branch?.id ?? null} onBranch={onBranch} />
+          analysed={at} checkpointsLit branch={branch?.id ?? null} onBranch={onBranch} />
         {scope && (
           <Group gap={6} aria-label="Focused branch">
             <Text size="sm" c="dimmed">Selecting the latest of each and by rule in</Text>

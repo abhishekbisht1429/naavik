@@ -69,10 +69,16 @@
   stroke: var(--mantine-color-text);
 }
 
-/* An analysed checkpoint: a hollow ring in the tree's light; a selected one is filled within its lit ring. */
-.experiment-tree .tree-dot-analysed {
+/* An analysed checkpoint: a hollow ring in the tree's light (on a launch's page, with a centre); a selected one is
+   filled within its lit ring; on a launch's page every checkpoint saved is a ring in the light too. */
+.experiment-tree .tree-dot-analysed,
+.experiment-tree .tree-dot-saved {
   stroke-opacity: calc(0.6 + 0.4 * var(--tree-glow));
 }
+.experiment-tree .tree-dot-centre {
+  fill: var(--tree-lit);
+}
+[data-neon][data-mantine-color-scheme="dark"] .experiment-tree .tree-dot-saved,
 [data-neon][data-mantine-color-scheme="dark"] .experiment-tree .tree-dot-analysed,
 [data-neon][data-mantine-color-scheme="dark"] .experiment-tree .tree-dot-selected {
   filter: drop-shadow(0 0 2px var(--tree-lit));

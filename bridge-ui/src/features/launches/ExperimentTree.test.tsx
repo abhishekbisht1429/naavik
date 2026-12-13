@@ -294,6 +294,30 @@ test("while a launch runs, each run's row shows how far it is, and its status co
   expect(screen.getByText("status")).toBeTruthy();
 });
 
+test("on a launch's page every checkpoint saved is a lit ring, an analysed one (as the page says) with a centre, one not listed yet dim", () => {
+  const runs = runsOfListing(sweep([0.1], 2, 2));
+  const listed = new Set(["100@cpu/sweep/000", "200@cpu/sweep/000", "100@cpu/sweep/001"]);       // 200 of 001: saved, not listed yet
+  const analysed = new Map([["100@cpu/sweep/000", ["probe.yaml"]]]);
+  show(<ExperimentTree runs={runs} selecting={{ selected: new Set(), onSelected: () => undefined, selectable: listed }} analysed={analysed} checkpointsLit />);
+  const mark = (dot: Element) => [...dot.querySelectorAll("circle[class]")].map((circle) => circle.getAttribute("class"));
+  expect(mark(screen.getByRole("checkbox", { name: "Select cpu/sweep/000 at 100" }))).toEqual(["dot tree-dot-analysed", "tree-dot-centre"]);
+  expect(mark(screen.getByRole("checkbox", { name: "Select cpu/sweep/000 at 200" }))).toEqual(["dot tree-dot-saved"]);   // listed, not analysed
+  const unlisted = screen.getByRole("img", { name: "cpu/sweep/001 at 200" });
+  expect([mark(unlisted), unlisted.getAttribute("opacity")]).toEqual([["dot tree-dot-saved"], "0.35"]);
+  expect(within(screen.getByRole("list", { name: "What the dots are" })).getAllByRole("listitem").map((entry) => entry.textContent))
+    .toEqual(["checkpoint", "analysed", "selected", "not listed yet"]);
+});
+
+test("on a launch's results only analysed checkpoints are lit: the others are plain dots", () => {
+  const runs = runsOfListing(sweep([0.1], 1, 2));
+  show(<ExperimentTree runs={runs} selecting={{ selected: new Set(), onSelected: () => undefined, selectable: new Set(["100@cpu/sweep/000"]) }} />);
+  const mark = (dot: Element) => [...dot.querySelectorAll("circle[class]")].map((circle) => circle.getAttribute("class"));
+  expect(mark(screen.getByRole("checkbox", { name: "Select cpu/sweep/000 at 100" }))).toEqual(["dot tree-dot-analysed"]);
+  expect(mark(screen.getByRole("img", { name: "cpu/sweep/000 at 200" }))).toEqual(["dot"]);
+  expect(within(screen.getByRole("list", { name: "What the dots are" })).getAllByRole("listitem").map((entry) => entry.textContent))
+    .toEqual(["checkpoint", "analysed", "selected"]);
+});
+
 test("without progress (a launch's results) a row shows its checkpoints only", () => {
   const { container } = show(<ExperimentTree runs={runsOfListing(sweep([0.1], 2, 2))} />);
   expect(container.querySelector(".tree-progress")).toBeNull();

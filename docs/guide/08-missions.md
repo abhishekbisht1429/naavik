@@ -409,9 +409,10 @@ every two seconds, while the page is open). While a run trains, a green
 line grows along its row to its current iteration, moving on evenly
 between readings (it jumps where reduced motion is asked), toward a dim
 tick at its last iteration; when its total is not known yet there is no
-tick, and the line's head pulses. A checkpoint it saves appears as a ring
-at once, and can be selected once the listing has read it (it is read
-again by itself). The **status** column, after the lines, shows how each
+tick, and the line's head pulses. Each checkpoint a run saved is a ring in
+the tree's light (neon in the neon appearance); one analysed has a dot at
+its centre. A checkpoint it saves appears at once, a dim ring until the
+listing has read it (it is read again by itself), then it can be selected. The **status** column, after the lines, shows how each
 run stands: a hollow ring while queued, a green triangle while it runs, two
 amber bars while it stops, a green flag once completed, a red cross if it
 failed, a grey square if it was cancelled; hover the icon for its state
