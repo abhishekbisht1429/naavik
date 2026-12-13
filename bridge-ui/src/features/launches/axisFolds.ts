@@ -1,21 +1,25 @@
 /** An axis of training with its empty stretches folded: between two checkpoints that matter (`kept`: the
- * analysed ones, say), a stretch of at least `FOLD_LEAST` places with only other checkpoints is drawn as a
- * narrow break; the rest stays to scale. The folded axis is an `Axis` like any other (its places in folded
+ * analysed ones, say), every stretch with only other checkpoints (at least `FOLD_LEAST` places of them) is
+ * drawn as a narrow break; the rest stays to scale. The folded axis is an `Axis` like any other (its places in folded
  * units), so what draws an axis draws it alike; it also says where its breaks are and what each hides. Pure. */
 
-import type { Axis, TreeRuns } from "./experimentTree";
+import { plural } from "../missions/describe";
+import { type Axis, type AxisKind, axisText, type TreeRuns } from "./experimentTree";
 
-/** A stretch is folded when it has at least this many places along training, none kept. */
-export const FOLD_LEAST = 3;
+/** A stretch is folded when it has at least this many places along training, none kept: every one. */
+export const FOLD_LEAST = 1;
 
 /** Each break's width: this share of the axis (less where there are many breaks: at most half of it in all). */
 const FOLD_SHARE = 0.04;
 
-/** A break: where it is on the folded axis, and how many places along training it hides. */
+/** A break: where it is on the folded axis; the checkpoints it hides (of every run), and the first and last
+ * place along training they are at (as `Axis.kind` says). */
 export interface Fold {
   from: number;
   to: number;
-  hidden: number;
+  checkpoints: number;
+  first: number;
+  last: number;
 }
 
 export interface FoldedAxis extends Axis {
@@ -30,7 +34,9 @@ export interface FoldedAxis extends Axis {
 interface Piece {
   low: number;
   high: number;
-  hidden: number;
+  /** The places in it, none kept, least first; and how many checkpoints are at them. */
+  hidden: number[];
+  checkpoints: number;
   folded: boolean;
   /** Where it starts on the folded axis, and how wide it is there. */
   at: number;
@@ -42,6 +48,8 @@ interface Piece {
 export function foldedAxis(axis: Axis, made: TreeRuns, kept: (run: string, iteration: number) => boolean): FoldedAxis {
   const places = new Set<number>();
   const keptPlaces = new Set<number>();
+  /** Where each checkpoint not kept is. */
+  const others: number[] = [];
   for (const item of made.runs) {
     for (const checkpoint of item.checkpoints) {
       if (checkpoint.iteration === null) continue;
@@ -49,6 +57,7 @@ export function foldedAxis(axis: Axis, made: TreeRuns, kept: (run: string, itera
       if (x === null) continue;
       places.add(x);
       if (kept(item.run, checkpoint.iteration)) keptPlaces.add(x);
+      else others.push(x);
     }
   }
   const anchors = [...new Set([axis.low, ...keptPlaces, axis.high])].sort((a, b) => a - b);
@@ -56,8 +65,9 @@ export function foldedAxis(axis: Axis, made: TreeRuns, kept: (run: string, itera
   const pieces: Piece[] = [];
   for (let index = 1; index < anchors.length; index++) {
     const [low, high] = [anchors[index - 1]!, anchors[index]!];
-    const hidden = sorted.filter((place) => place > low && place < high && !keptPlaces.has(place)).length;
-    pieces.push({ low, high, hidden, folded: keptPlaces.size > 0 && hidden >= FOLD_LEAST, at: 0, width: high - low });
+    const hidden = sorted.filter((place) => place > low && place < high && !keptPlaces.has(place));
+    const checkpoints = others.filter((place) => place > low && place < high && !keptPlaces.has(place)).length;
+    pieces.push({ low, high, hidden, checkpoints, folded: keptPlaces.size > 0 && hidden.length >= FOLD_LEAST, at: 0, width: high - low });
   }
   const foldedCount = pieces.filter((piece) => piece.folded).length;
   const toScale = pieces.filter((piece) => !piece.folded).reduce((sum, piece) => sum + piece.width, 0);
@@ -83,13 +93,22 @@ export function foldedAxis(axis: Axis, made: TreeRuns, kept: (run: string, itera
       const value = axis.x(run, iteration);
       return value === null ? null : fold(value);
     },
-    folds: pieces.filter((piece) => piece.folded).map((piece) => ({ from: piece.at, to: piece.at + piece.width, hidden: piece.hidden })),
+    folds: pieces.filter((piece) => piece.folded).map((piece) => ({
+      from: piece.at, to: piece.at + piece.width, checkpoints: piece.checkpoints, first: piece.hidden[0]!, last: piece.hidden.at(-1)!,
+    })),
     marks: [...keptPlaces].sort((a, b) => a - b).map(fold),
     unfold: (place) => {
       const piece = pieces.find((each) => place <= each.at + each.width) ?? pieces.at(-1)!;
       return piece.low + (piece.width > 0 ? ((place - piece.at) / piece.width) * (piece.high - piece.low) : 0);
     },
   };
+}
+
+/** What a break hides, said: "3 checkpoints not analysed (iterations 200–400)", "(25%–50% of training)". */
+export function foldText(fold: Fold, kind: AxisKind): string {
+  const range = fold.first === fold.last ? axisText(kind, fold.first) : `${axisText(kind, fold.first)}–${axisText(kind, fold.last)}`;
+  const where = kind === "share" ? `${range} of training` : `${fold.first === fold.last ? "iteration" : "iterations"} ${range}`;
+  return `${plural(fold.checkpoints, "checkpoint")} not analysed (${where})`;
 }
 
 /** Of `marks` (least first), those at least `apart` from the last one kept: ticks that do not crowd. */

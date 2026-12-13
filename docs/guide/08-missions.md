@@ -499,8 +499,9 @@ or by **share of training** (the checkpoint over its run's length), which
 the page opens on when the runs trained for different lengths; past 40
 places, shares are put into twenty equal parts; by share only when the analyses record how long their
 runs trained (else by iteration, which the page says). A branch with nothing analysed stays closed and
-dimmed ("none analysed"), and along training three or more places with nothing analysed in a row are
-folded to a narrow band marked "⋯ n". Runs that differ only in their seed can be shown each or averaged.
+dimmed ("none analysed"), and along training every stretch with nothing analysed is folded to a narrow
+band marked by a break; hovering it says the checkpoints it hides ("3 checkpoints not analysed
+(iterations 6–10)"). Runs that differ only in their seed can be shown each or averaged.
 
 First is the **overview**: what its title picks, through training (each
 run's entries as a grid, for a quantity with entries such as a value per

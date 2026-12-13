@@ -19,7 +19,7 @@ import { LONG_LIST_HEIGHT } from "../../ui/DataTable";
 import { ago } from "../../ui/format";
 import { useScrolled } from "../../ui/windowed";
 import { plural } from "../missions/describe";
-import { foldedAxis, isFolded, spacedMarks } from "./axisFolds";
+import { foldedAxis, foldText, isFolded, spacedMarks } from "./axisFolds";
 import { pickKey } from "./checkpointPicks";
 import {
   allExpanded, type Axis, type AxisKind, axisText, checkpointAxis, collapsed, defaultAxis, experimentTree, firstExpanded, labelRow, movedLevel,
@@ -488,14 +488,21 @@ export function ExperimentTree({ runs, pick, lit, analysed, selected = null, onS
                 </text>
               </g>
             ))}
-            {folds.map((each) => (
-              <g key={each.from} role="note" aria-label={`${plural(each.hidden, "place")} along training with nothing analysed, folded`}>
-                <title>{`${plural(each.hidden, "place")} along training with nothing analysed, folded`}</title>
-                <text x={(xOf(each.from) + xOf(each.to)) / 2} y={HEADER - 10} fontSize={10} textAnchor="middle" fill="var(--mantine-color-dimmed)">
-                  {`⋯ ${each.hidden}`}
-                </text>
-              </g>
-            ))}
+            {folds.map((each) => {
+              // A break: two slanted strokes in the middle of the fold, what it hides said on hover.
+              const [left, right] = [xOf(each.from), xOf(each.to)];
+              const middle = (left + right) / 2;
+              const said = foldText(each, kind);
+              const y = HEADER - 14;
+              return (
+                <g key={each.from} className="tree-fold" role="img" aria-label={said}>
+                  <title>{said}</title>
+                  <rect x={Math.min(left, middle - 6)} y={y - 9} width={Math.max(12, right - left)} height={18} fill="transparent" />
+                  <path d={`M ${middle - 4.5} ${y + 5} L ${middle - 1.5} ${y - 5} M ${middle + 1.5} ${y + 5} L ${middle + 4.5} ${y - 5}`}
+                    fill="none" strokeWidth={1.5} strokeLinecap="round" />
+                </g>
+              );
+            })}
             {pick && <text x={axisStart + axisWidth + 16} y={HEADER - 10} fontSize={11} fontWeight={600} fill="var(--mantine-color-dimmed)">picked</text>}
           </svg>
         </Box>

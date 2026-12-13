@@ -746,14 +746,18 @@ test("a branch with no analysed checkpoint stays closed: said so, and neither a 
   expect(screen.getByRole("treeitem", { name: "lr 3 (lr3/s1)" })).toBeTruthy();                // a run alone: a row as before
 });
 
-test("along training, a stretch with nothing analysed is folded to a break that says how many places it hides", async () => {
+test("along training, a stretch with nothing analysed is folded to a break that says which checkpoints it hides", async () => {
   // lr1/s1 checkpointed on to 12; analysed at 2 and 4 only: 6, 8 and 10 lie between 4 and the end, none analysed.
   const listed = { ...SWEEP, experiments: SWEEP.experiments.map((each) => (each.experiment === "lr1/s1"
     ? { ...each, checkpoints: [2, 4, 6, 8, 10, 12].map(checkpoint) } : each)) };
   const answer = answerResults([]);
   await resultsPage((url, how) => (url.pathname === `/api/v1/missions/${SOURCE}/checkpoints` ? json(listed) : answer(url, how)));
-  expect(await screen.findByRole("note", { name: "3 places along training with nothing analysed, folded" })).toBeTruthy();
-  expect(screen.getAllByRole("note", { name: /with nothing analysed, folded$/ })).toHaveLength(1);
+  expect(await screen.findByRole("img", { name: "3 checkpoints not analysed (iterations 6–10)" })).toBeTruthy();
+  expect(screen.getAllByRole("img", { name: /^\d+ checkpoints? not analysed/ })).toHaveLength(1);
+  // Folded: 4 to 12 (three checkpoints between) is drawn narrower than 2 to 4, which stays to scale.
+  const x = (name: RegExp) => Number(screen.getByLabelText(name).querySelector("circle.dot")!.getAttribute("cx"));
+  const [two, four, twelve] = [x(/lr1\/s1 at 2$/), x(/lr1\/s1 at 4$/), x(/lr1\/s1 at 12$/)];
+  expect(twelve - four).toBeLessThan(four - two);
   expect(screen.getByLabelText("How many picked").textContent).toContain("3 of 3 analysed checkpoints picked");   // picking as before
 });
 

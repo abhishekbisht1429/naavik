@@ -60,3 +60,11 @@
 [data-neon][data-mantine-color-scheme="dark"] .experiment-tree .node-box[data-selected] {
   filter: drop-shadow(0 0 4px var(--tree-lit));
 }
+
+/* A folded stretch of training: a break on the scale, brighter on hover. */
+.experiment-tree .tree-fold path {
+  stroke: var(--mantine-color-dimmed);
+}
+.experiment-tree .tree-fold:hover path {
+  stroke: var(--mantine-color-text);
+}
