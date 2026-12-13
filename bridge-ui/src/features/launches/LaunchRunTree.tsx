@@ -240,6 +240,17 @@ function Analysing({ listed, host, campaign, experiment, active, progress, sched
           <Button size="xs" variant="subtle" onClick={() => setSelected(new Set())} disabled={selected.size === 0}>Clear selection</Button>
         </Group>
       </Stack>
+      <Stack gap="xs" aria-label="New analysis of the selected checkpoints">
+        <Title order={4}>New analysis</Title>
+        <Text size="xs" c="dimmed">
+          An analysis session file of the repository, checked against the selected checkpoints (or the rule's) as a launch
+          would be; its buttons open the mission builder on a new analysis mission.
+        </Text>
+        {sessions.isPending ? <Text size="xs" c="dimmed">Loading…</Text> : (
+          <NewAnalysis cards={runnable} card={open} onCard={setOpened} selected={selected} campaigns={campaignNames} training={mission}
+            mission={mission} picks={picks} matching={matching} host={host} offerWhenItEnds={active} />
+        )}
+      </Stack>
       <Stack gap="xs" aria-label="Analyses">
         <Title order={4}>Analyses run</Title>
         <Text size="xs" c="dimmed">Each analysis launched on these checkpoints, newest first.</Text>
@@ -261,17 +272,6 @@ function Analysing({ listed, host, campaign, experiment, active, progress, sched
         {running.error && <Text size="xs" c="dimmed">whether its analyses are still running could not be looked up: {running.error.message}</Text>}
         {newestFirst.length > 0 && (
           <AnalysesRun ran={ran} launches={analyses.data?.items ?? []} pending={pending} training={mission} />
-        )}
-      </Stack>
-      <Stack gap="xs" aria-label="New analysis of the selected checkpoints">
-        <Title order={4}>New analysis</Title>
-        <Text size="xs" c="dimmed">
-          An analysis session file of the repository, checked against the selected checkpoints (or the rule's) as a launch
-          would be; its buttons open the mission builder on a new analysis mission.
-        </Text>
-        {sessions.isPending ? <Text size="xs" c="dimmed">Loading…</Text> : (
-          <NewAnalysis cards={runnable} card={open} onCard={setOpened} selected={selected} campaigns={campaignNames} training={mission}
-            mission={mission} picks={picks} matching={matching} host={host} offerWhenItEnds={active} />
         )}
       </Stack>
     </Stack>

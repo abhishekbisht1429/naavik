@@ -434,14 +434,7 @@ down, into and out of branches and along a run's checkpoints; Enter opens
 or closes a branch, Space focuses it or selects a checkpoint. What is
 selected is kept with the launch while the control room is open.
 
-Below the tree, **Analyses run**: a card for each analysis launched on
-these checkpoints, the newest first. A card names its launch (linked), its
-state while it has not ended, when it was launched, the session files it
-analysed with and how many checkpoints of how many runs it analysed;
-**Mission YAML as it ran** shows the mission file as that launch ran it
-(not the file as it is now), and **View results** opens its own results.
-
-Then **New analysis**: pick its **Analysis session file** (the repository's
+Below the tree, **New analysis**: pick its **Analysis session file** (the repository's
 analysis session files, those analysed with first, then those of the
 launch's campaign); the page says how many checkpoints it analysed before,
 and how many of the selected ones, and its checkpoints are lit among the
@@ -483,6 +476,13 @@ keeps its card, to see its results, but cannot be picked for another.
 While the launch runs, **Analyse when it ends** opens the builder on an
 analysis that runs after it, on each experiment's newest checkpoint then.
 The builder's **Back to launch** returns to this page.
+
+Then **Analyses run**: a card for each analysis launched on
+these checkpoints, the newest first. A card names its launch (linked), its
+state while it has not ended, when it was launched, the session files it
+analysed with and how many checkpoints of how many runs it analysed;
+**Mission YAML as it ran** shows the mission file as that launch ran it
+(not the file as it is now), and **View results** opens its own results.
 
 An experiment's page links here: **Analyse**, under **Checkpoints and
 attempts**, opens its launch's page with that experiment's newest complete
