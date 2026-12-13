@@ -633,10 +633,10 @@ test("a line point read alone, nearest the pointer, with what it averages; click
 
 const statistic = (mean: number | null, analyses = 1) => ({ analyses, mean, deviation: analyses > 1 ? 0.1 : null, low: mean, high: mean });
 const measure = (quantity: string) => ({ quantity, field: "mean", entry: null, change: null, distance: "l2", name: quantity });
-const PLACE = { name: "place along training", of: "training", ordered: true, values: [2, 4], treatment: "kept", held: null };
+const PLACE = { name: "place along training", of: "place", ordered: true, values: [2, 4], treatment: "kept", held: null };
 /** Two runs (lr 1 and 2) analysed at iterations 2 and 4: acc and loss at each. */
 const CHART: AnalysisChart = {
-  measures: [measure("acc"), measure("loss")], keep: ["place along training"], coordinates: [PLACE, { name: "lr", of: "training", ordered: true, values: [1, 2], treatment: "series", held: null }],
+  measures: [measure("acc"), measure("loss")], keep: ["place along training"], coordinates: [PLACE, { name: "lr", of: "setting", ordered: true, values: [1, 2], treatment: "series", held: null }],
   series: [
     { name: "lr=1", settings: { lr: 1 }, histogram: null, points: [
       { at: [2], place: 2, measures: [statistic(0.5, 2), statistic(3)] }, { at: [4], place: 4, measures: [statistic(0.7, 2), statistic(2)] }] },
@@ -667,7 +667,7 @@ test("a chart's measure against a coordinate across is a line per series, its sp
 
 test("a coordinate only told apart is drawn at its places, named; a lone value across is centred, not at an edge", async () => {
   const fake = fakeRenderers();
-  const optimiser = { name: "optimiser", of: "training", ordered: false, values: ["adam", "sgd"], treatment: "kept", held: null };
+  const optimiser = { name: "optimiser", of: "setting", ordered: false, values: ["adam", "sgd"], treatment: "kept", held: null };
   const byName: AnalysisChart = { ...CHART, keep: ["optimiser"], coordinates: [optimiser], series: [{ name: "all", settings: {}, histogram: null,
     points: [{ at: ["sgd"], place: null, measures: [statistic(0.4), statistic(1)] }, { at: ["adam"], place: null, measures: [statistic(0.6), statistic(1)] }] }] };
   shown(<ChartFigure chart={byName} form="categories" slots={{ x: { coordinate: "optimiser" }, y: { measure: 0 } }} label="by optimiser" drawnAs="lines" />, fake);
@@ -696,7 +696,7 @@ test("measures against each other are points, a path per series along training; 
 
 test("a grid of a measure over two coordinates is one per series on the chart's one range; past twelve, one at a time", async () => {
   const fake = fakeRenderers();
-  const wd = { name: "wd", of: "training", ordered: true, values: [0, 1], treatment: "kept", held: null };
+  const wd = { name: "wd", of: "setting", ordered: true, values: [0, 1], treatment: "kept", held: null };
   const point = (place: number, decay: number, value: number) => ({ at: [place, decay], place, measures: [statistic(value)] });
   const series = (name: string) => ({ name, settings: {}, histogram: null, points: [point(2, 0, 1), point(4, 1, 4)] });
   const grid: AnalysisChart = { ...CHART, measures: [measure("acc")], keep: ["place along training", "wd"], coordinates: [PLACE, wd],

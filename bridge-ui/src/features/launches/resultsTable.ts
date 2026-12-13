@@ -3,13 +3,10 @@
  * combination of the analysis's own settings (`RunAnalysis`: a leaf of the
  * page's tree of runs), named by the settings they differ in, shown or not
  * as the tree is ticked, ordered by settings or by a column's values, and
- * their cells turned into a table (a row each, a column per checkpoint) or
- * into lines (one each). Nothing here computes a value: every number is a
- * cell's. */
+ * their cells turned into a table (a row each, a column per checkpoint).
+ * Nothing here computes a value: every number is a cell's. */
 
 import type { AnalysedRun, AnalysisCell, AnalysisSetting, AnalysisValues } from "../../api/analysis";
-import type { Across } from "../../api/presentation";
-import type { Strip } from "../../ui/figures";
 import { settingText, valueText } from "../../ui/format";
 import { axisText } from "./experimentTree";
 
@@ -50,13 +47,6 @@ export function runAnalyses(runs: AnalysedRun[], settings: AnalysisSetting[]): R
       };
     });
   });
-}
-
-/** Whether settings `values` (a line's) are those of a run analysis shown: every value it has is that
- * analysis's (a seed group has no seed: any of its seeds shown shows it). */
-export function shownBy(analyses: RunAnalysis[], shown: Shown): (values: Record<string, unknown>) => boolean {
-  const ticked = analyses.filter((each) => shown.has(each.key));
-  return (values) => ticked.some((each) => isOf(each, values));
 }
 
 /** The first run analysis shown whose settings are a line's `values` (as `shownBy` matches them: a seed
@@ -196,67 +186,7 @@ export function resultsTable(values: AnalysisValues, arranged: Arranged): Result
   return { columns, along: values.along, rows, best };
 }
 
-/** `values` as a strip: a row per run shown, named and ordered as `resultsTable`'s rows, a dot per analysis
- * with a value. */
-export function stripOf(values: AnalysisValues, arranged: Arranged): Strip {
-  const { rows } = resultsTable(values, arranged);
-  return {
-    rows: rows.map((row) => row.name),
-    dots: rows.flatMap((row, index) => row.cells.flatMap((cell) => (cell?.value != null ? [{ row: index, value: cell.value }] : []))),
-  };
-}
-
-/** A setting a grid can be laid out over: one the analyses differ in, not a seed. `name` is the core's
- * (a training setting the analysis has one of its own of is `training <name>` there). */
-export interface Layable {
-  name: string;
-  label: string;
-  values: unknown[];
-}
-
-/** The settings a grid of the analyses can be laid out over, the analysis's own first. */
-export function layableSettings(settings: AnalysisSetting[]): Layable[] {
-  const labels = settingLabels(settings);
-  const own = new Set(settings.filter((each) => each.of === "analysis").map((each) => each.name));
-  return settings.filter((each) => !each.seed && each.values.length > 1)
-    .sort((a, b) => Number(a.of !== "analysis") - Number(b.of !== "analysis"))
-    .map((each) => {
-      const clash = each.of === "training" && own.has(each.name);
-      const label = labels.get(each.name) ?? each.name;
-      return { name: clash ? `training ${each.name}` : each.name, label: clash ? `training ${label}` : label, values: each.values };
-    });
-}
-
 /** A place along training as said: a share as a percent of training, an iteration as itself. */
 export function placeText(along: string, at: number): string {
   return along === "share" ? axisText("share", at) : valueText(at);
-}
-
-/** The table's rows as lines over training (each run's values at its checkpoints), for `AcrossFigure`. */
-export function tableLines(table: ResultsTable, values: AnalysisValues): Across {
-  return {
-    quantity: values.quantity, field: values.field, x: table.along === "share" ? "share of training" : "training iteration", notes: [],
-    lines: table.rows.map((row) => ({
-      name: row.name, settings: row.analysis.settings,
-      points: row.cells.flatMap((cell, column) => (cell === null || cell.value === null ? [] : [{
-        x: table.columns[column]!, sessions: 1, mean: cell.value, deviation: null, low: cell.low ?? cell.value, high: cell.high ?? cell.value,
-      }])),
-    })),
-  };
-}
-
-/** Lines (a run analysis or a seed group each) of the analyses shown, ordered by `order` settings and
- * named as the page names runs. */
-export function arrangedRuns<Line extends { name: string; settings: Record<string, unknown> }>(
-  lines: Line[], settings: AnalysisSetting[], isShown: (values: Record<string, unknown>) => boolean, order: string[]): Line[] {
-  const kept = lines.filter((line) => isShown(line.settings));
-  const named = namedBy(settings, kept.map((line) => line.settings));
-  const labels = settingLabels(settings);
-  const compare = bySettings(order);
-  return kept.sort((a, b) => compare(a.settings, b.settings)).map((line) => ({ ...line, name: runName(line.settings, named, labels) }));
-}
-
-/** `across` with its lines arranged (`arrangedRuns`). */
-export function arrangedLines(across: Across, settings: AnalysisSetting[], isShown: (values: Record<string, unknown>) => boolean, order: string[]): Across {
-  return { ...across, lines: arrangedRuns(across.lines, settings, isShown, order) };
 }

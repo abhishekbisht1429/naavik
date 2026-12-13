@@ -253,7 +253,7 @@ export function markChanged(queries: QueryClient): Promise<void> {
 // -- operations ------------------------------------------------------------------------
 
 type PostPath = ClientPathsWithMethod<BridgeClient, "post">;
-type PostBody<P extends PostPath> = paths[P] extends { post: { requestBody: { content: { "application/json": infer B } } } }
+type PostBody<P extends PostPath> = paths[P] extends { post: { requestBody?: { content: { "application/json": infer B } } } }
   ? B
   : undefined;
 type PostData<P extends PostPath> = Answer<P, "post">;

@@ -1,73 +1,63 @@
-/** The results page's charts: the overview, then a list of charts below the tree of runs, each one
- * quantity's view (through training as lines, a grid or its numbers; per entry of an axis for each run;
- * every run at one point; how far it moved; over one or two settings; against others; its spread), of the
- * checkpoints picked on the tree or of picks it keeps as its own. Charts are added by their axes, removed,
- * moved and duplicated; laid out in a grid (`chartGrid`), each resized by its corner or sized by the
- * layout. Each zooms alone. A chart asks for its data only once it has come into view. Kept per page tab,
- * like the tree. */
+/** The results page's charts: the overview, then a list of charts below the tree of runs, each what its picks
+ * place across, up, deep and in colour (a coordinate or a measure each; which picks make a chart, and of what
+ * form, the core says), of the checkpoints picked on the tree or of picks it keeps as its own. Charts are added
+ * and changed by picking (`ChartPicker`), removed, moved and duplicated; laid out in a grid (`chartGrid`), each
+ * resized by its corner or sized by the layout. Each zooms alone. A chart asks for its data only once it has
+ * come into view. Kept per page tab, like the tree. */
 
-import { ActionIcon, Box, Button, Group, Menu, Modal, SegmentedControl, Select, Stack, Text, Title } from "@mantine/core";
+import { ActionIcon, Box, Button, Group, Menu, SegmentedControl, Select, Stack, Text, Title } from "@mantine/core";
 import { IconChevronDown, IconChevronUp, IconDots, IconPlus, IconX } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import type { AnalysisQuantity, AnalysisSetting } from "../../api/analysis";
+import { type AnalysisQuantity, useAnalysis } from "../../api/analysis";
+import { useDomainPost } from "../../api/hooks";
+import type { ChartField } from "../../api/presentation";
 import { drawnHeightIn, FigureHeight, opensAsGrid } from "../../ui/figures";
 import { ResizeHandle } from "../../ui/ResizeHandle";
 import { useKept } from "../../ui/kept";
 import { plural } from "../missions/describe";
-import {
-  Against, type AgainstAxes, type Asking, AtOnePoint, EachRun, fieldText, HowFarItMoved, type LaidOut, OverSettings, Spread, type SpreadView, ThroughTraining,
-  type ThroughView,
-} from "./ResultsSections";
-import { type AxisChoice, chartOf, needsY, needsZ, valueOf, xChoices, yChoices, zChoices } from "./chartAxes";
+import { ChartPicker } from "./ChartPicker";
+import { type ChartPicks, chartTitle, placedIn, SLOT_NAMES, throughTraining, valuesOf } from "./chartPicks";
+import { type Asking, type ChartChoices, fieldText, PickedChart, type ThroughView } from "./ResultsSections";
 import { type AnalysedTree, checkpointsOf, picksOf, shownOf } from "./analysedTree";
 import { type ChartSize, type ChartsLayout, GRID_COLUMNS, heightNear, heightStep, LAYOUTS, type OwnSize, sizeOf, spanNear, spanStep } from "./chartGrid";
-import { layableSettings, shownBy } from "./resultsTable";
-
-/** What a chart shows of its quantity. */
-export type ChartKind = "through" | "each-run" | "at-point" | "moved" | "over-settings" | "against" | "spread";
 
 export interface ChartSpec {
   /** Unique among the page's charts. */
   id: string;
-  quantity: string;
-  /** One entry of a quantity with an axis, as a single value ("through" only); null: the quantity. */
-  entry: string | null;
-  kind: ChartKind;
-  /** "through": how it is drawn (null: by how many runs are shown). */
+  /** What each slot holds. */
+  picks: ChartPicks;
+  /** What it holds at one value, averages over and counts in bins. */
+  choices: ChartChoices;
+  /** A quantity through training: as lines, a grid or its numbers (null: by how many runs are shown). */
   view: ThroughView | null;
-  /** The value of each analysis (null: the quantity's first). */
-  field: string | null;
+  /** Lines whose colour is not picked: coloured by this setting (null or one no longer offered: the first offered). */
+  colourBy?: string | null;
   /** The checkpoints it keeps as its own, by pick key (null: those picked on the tree). */
   kept: string[] | null;
   /** How many of the grid's columns it spans (null: as its layout says). */
   span: number | null;
   /** How tall its figures are, in pixels (null: as its layout says). */
   height: number | null;
-  /** "over-settings": the settings down and across, and those held (null: the first two the analyses differ in). */
-  laidOut?: LaidOut | null;
-  /** "against": its values across, up and third, and what colours its points (its quantity: the one across). */
-  against?: AgainstAxes | null;
-  /** "spread": a strip of dots or a histogram (null: a strip). */
-  spreadView?: SpreadView | null;
-  /** Its lines' colours: by this setting (null or one no longer offered: the first offered). */
-  colourBy?: string | null;
 }
 
-/** What every chart is asked with: the page's choices, without a quantity of its own; the tree of runs and
- * the checkpoints picked on it (a chart's own picks, when it keeps some, are of that tree too). */
-export type ChartsAsking = Omit<Asking, "quantity" | "entry" | "field" | "shown" | "isShown" | "checkpoints" | "colourBy"> & {
+/** What every chart is asked with: the page's choices; what the analyses measured; the tree of runs and the
+ * checkpoints picked on it (a chart's own picks, when it keeps some, are of that tree too). */
+export type ChartsAsking = Omit<Asking, "shown" | "checkpoints"> & {
+  quantities: AnalysisQuantity[];
   tree: AnalysedTree;
   picked: ReadonlySet<string>;
   /** What a chart's lines can be coloured by (each a setting), and what they are at first. */
   colouring: { options: { value: string; label: string }[]; first: string | null };
 };
 
+const NO_CHOICES: ChartChoices = { held: {}, averaged: [], bins: null };
+
 let made = 0;
 const newId = () => `chart-${Date.now().toString(36)}-${(made += 1)}`;
 
 /** The overview: the first chart, never removed, of one quantity (picked in its title) through training (with
- * an axis: each run's entries); open, or folded away. */
+ * entry axes: each run's entries); open, or folded away. */
 interface Overview {
   quantity: string;
   field: string | null;
@@ -76,6 +66,7 @@ interface Overview {
   /** How tall its figures are (null: as drawn). */
   height: number | null;
   colourBy: string | null;
+  choices?: ChartChoices;
 }
 
 /** The overview a page opens with: its first quantity that is not only a weight of others. */
@@ -86,24 +77,14 @@ function firstOverview(quantities: AnalysisQuantity[]): Overview {
 
 /** The overview as a chart. */
 function overviewChart(overview: Overview, quantities: AnalysisQuantity[]): ChartSpec {
-  const axis = quantities.find((each) => each.name === overview.quantity)?.axis ?? null;
-  return { id: "overview", quantity: overview.quantity, entry: null, kind: axis ? "each-run" : "through", view: overview.view,
-    field: overview.field, kept: null, span: GRID_COLUMNS, height: overview.height, colourBy: overview.colourBy };
+  const axes = quantities.find((each) => each.name === overview.quantity)?.axes.map((axis) => axis.name) ?? [];
+  return { id: "overview", picks: throughTraining({ name: overview.quantity, axes }, overview.field), choices: overview.choices ?? NO_CHOICES,
+    view: overview.view, kept: null, span: GRID_COLUMNS, height: overview.height, colourBy: overview.colourBy };
 }
 
-/** What a chart is called: its quantity (and entry) and what it shows of it. */
-export function chartTitle(spec: ChartSpec, quantity: AnalysisQuantity | undefined): string {
-  if (spec.kind === "against" && spec.against) {
-    const { x, y, z } = spec.against;
-    return `${y} against ${x}${z ? ` and ${z}` : ""}`;
-  }
-  const per = quantity?.axis ?? "entry";
-  const what = {
-    "through": "through training", "each-run": `per ${per}, each run`, "at-point": `per ${per}, every run at one point`,
-    "moved": "how far it moved", "over-settings": spec.laidOut?.columns === null ? "over one setting" : "over two settings",
-    "against": "against another", "spread": "spread over the analyses",
-  }[spec.kind];
-  return `${spec.quantity}${spec.entry !== null ? ` · ${spec.entry}` : ""} · ${what}`;
+/** Charts kept before charts were picks (each a kind of chart) are not charts any more. */
+function isChart(spec: Partial<ChartSpec>): spec is ChartSpec {
+  return typeof spec.picks === "object" && spec.picks !== null;
 }
 
 /** Whether `element` has come into view (at least once); where that cannot be told, it has. */
@@ -122,25 +103,32 @@ function useSeen(element: React.RefObject<HTMLElement | null>): boolean {
 
 export function ResultsCharts({ asking, keptAs }: { asking: ChartsAsking; keptAs: string }) {
   const [overview, setOverview] = useKept<Overview>(`results-overview:${keptAs}`, () => firstOverview(asking.quantities));
-  const [charts, setCharts] = useKept<ChartSpec[]>(`results-charts:${keptAs}`, () => []);
+  const [keptCharts, setCharts] = useKept<ChartSpec[]>(`results-charts:${keptAs}`, () => []);
+  const charts = useMemo(() => keptCharts.filter(isChart), [keptCharts]);
   const [layout, setLayout] = useKept<ChartsLayout>(`results-layout:${keptAs}`, "grid");
   const [adding, setAdding] = useState(false);
-  const change = (id: string, next: Partial<ChartSpec>) => setCharts((now) => now.map((each) => (each.id === id ? { ...each, ...next } : each)));
+  // What the analyses offer to chart: asked once for every chart.
+  const offered = useAnalysis("/api/v1/presentation/analysis/chart-fields",
+    { params: { query: { mission: asking.base.mission, seed_groups: asking.base.seed_groups, analysis: asking.base.analysis } } }, { running: asking.running });
+  const fields = offered.data?.fields;
+  const change = (id: string, next: Partial<ChartSpec>) => setCharts((now) => now.filter(isChart).map((each) => (each.id === id ? { ...each, ...next } : each)));
   const move = (index: number, by: number) => setCharts((now) => {
-    const next = [...now];
+    const next = now.filter(isChart);
     const [taken] = next.splice(index, 1);
     next.splice(Math.max(0, Math.min(next.length, index + by)), 0, taken!);
     return next;
   });
   return (
     <Stack gap="sm" aria-label="Charts" role="region">
-      <Chart spec={overviewChart(overview, asking.quantities)} asking={asking}
-        onChange={({ quantity, field, view, height, colourBy }) => setOverview((now) => ({
-          ...now, ...(quantity !== undefined && { quantity }), ...(field !== undefined && { field }), ...(view !== undefined && { view }),
-          ...(height !== undefined && { height }), ...(colourBy !== undefined && { colourBy }),
-        }))}
+      <Chart spec={overviewChart(overview, asking.quantities)} asking={asking} fields={fields}
+        onChange={({ picks, view, height, colourBy, choices }) => setOverview((now) => {
+          const measure = picks && SLOT_NAMES.map((slot) => picks[slot]?.measure).find(Boolean);
+          return { ...now, ...(measure && { field: measure.field ?? null }), ...(view !== undefined && { view }),
+            ...(height !== undefined && { height }), ...(colourBy !== undefined && { colourBy }), ...(choices && { choices }) };
+        })}
         size={{ span: GRID_COLUMNS, height: overview.height }} widens={false}
-        overview={{ open: overview.open, onOpen: (open) => setOverview((now) => ({ ...now, open })) }} />
+        overview={{ open: overview.open, onOpen: (open) => setOverview((now) => ({ ...now, open })),
+          onQuantity: (quantity) => setOverview((now) => ({ ...now, quantity, field: null, view: null, choices: NO_CHOICES })) }} />
       <Group justify="space-between">
         <Title order={4}>Charts</Title>
         <Group gap="sm">
@@ -148,25 +136,31 @@ export function ResultsCharts({ asking, keptAs }: { asking: ChartsAsking; keptAs
             <Text size="xs">Layout</Text>
             {/* A layout sizes every chart: those resized are put back to it. */}
             <SegmentedControl size="xs" aria-label="Charts laid out as" value={layout}
-              onChange={(next) => { setLayout(next as ChartsLayout); setCharts((now) => now.map((each) => ({ ...each, span: null, height: null }))); }}
+              onChange={(next) => { setLayout(next as ChartsLayout); setCharts((now) => now.filter(isChart).map((each) => ({ ...each, span: null, height: null }))); }}
               data={Object.entries(LAYOUTS).map(([value, { label }]) => ({ value, label }))} />
           </Group>
-          <Button size="xs" leftSection={<IconPlus size={14} />} onClick={() => setAdding(true)}>Add chart</Button>
+          <Button size="xs" leftSection={<IconPlus size={14} />} disabled={!fields} onClick={() => setAdding(true)}>Add chart</Button>
         </Group>
       </Group>
+      {offered.error && <Text size="sm" c="red">What the analyses measured could not be read: {offered.error.message}</Text>}
       {charts.length === 0 && <Text size="sm" c="dimmed">No other chart: add one to see more of what the analyses measured.</Text>}
       {/* Each chart zooms alone: charts of different quantities and places share no range. */}
       <Box style={{ display: "grid", gridTemplateColumns: `repeat(${GRID_COLUMNS}, minmax(0, 1fr))`, gap: "var(--mantine-spacing-md)" }}>
         {charts.map((spec, index) => (
-          <Chart key={spec.id} spec={spec} asking={asking} onChange={(next) => change(spec.id, next)} size={sizeOf(spec, layout)} widens inList={{
+          <Chart key={spec.id} spec={spec} asking={asking} fields={fields} onChange={(next) => change(spec.id, next)} size={sizeOf(spec, layout)} widens inList={{
             first: index === 0, last: index === charts.length - 1,
-            onRemove: () => setCharts((now) => now.filter((each) => each.id !== spec.id)), onMove: (by) => move(index, by),
-            onDuplicate: () => setCharts((now) => [...now.slice(0, index + 1), { ...spec, id: newId() }, ...now.slice(index + 1)]),
+            onRemove: () => setCharts((now) => now.filter((each) => isChart(each) && each.id !== spec.id)), onMove: (by) => move(index, by),
+            onDuplicate: () => setCharts((now) => { const kept = now.filter(isChart); return [...kept.slice(0, index + 1), { ...spec, id: newId() }, ...kept.slice(index + 1)]; }),
           }} />
         ))}
       </Box>
-      <AddChart opened={adding} quantities={asking.quantities} settings={asking.settings} onClose={() => setAdding(false)}
-        onAdd={(spec) => { setCharts((now) => [...now, spec]); setAdding(false); }} />
+      {adding && fields && (
+        <ChartPicker opened title="Add a chart" done="Add" fields={fields} quantities={asking.quantities} initial={{}} onClose={() => setAdding(false)}
+          onDone={(picks) => {
+            setCharts((now) => [...now.filter(isChart), { id: newId(), picks, choices: NO_CHOICES, view: null, kept: null, span: null, height: null }]);
+            setAdding(false);
+          }} />
+      )}
     </Stack>
   );
 }
@@ -180,32 +174,40 @@ interface InList {
   onDuplicate: () => void;
 }
 
-/** One chart: of the list (`inList`), or the overview (`overview`: its quantity picked in its title, folded away).
- * Drawn at `size`; resized by its corner, wider or narrower only where it `widens`. */
-function Chart({ spec, asking, onChange, size, widens, inList, overview }: {
-  spec: ChartSpec; asking: ChartsAsking; onChange: (next: Partial<ChartSpec>) => void; size: ChartSize; widens: boolean;
-  inList?: InList; overview?: { open: boolean; onOpen: (open: boolean) => void };
+/** One chart: of the list (`inList`: what it shows changed by picking again), or the overview (`overview`: its
+ * quantity picked in its title, folded away). Drawn at `size`; resized by its corner, wider or narrower only
+ * where it `widens`. */
+function Chart({ spec, asking, fields, onChange, size, widens, inList, overview }: {
+  spec: ChartSpec; asking: ChartsAsking; fields: ChartField[] | undefined; onChange: (next: Partial<ChartSpec>) => void; size: ChartSize; widens: boolean;
+  inList?: InList; overview?: { open: boolean; onOpen: (open: boolean) => void; onQuantity: (quantity: string) => void };
 }) {
   const box = useRef<HTMLDivElement>(null);
   const resize = useResize(box, size, widens, (next) => onChange(next));
   const seen = useSeen(box);
-  const quantity = asking.quantities.find((each) => each.name === spec.quantity);
+  const [picking, setPicking] = useState(false);
+  const check = useDomainPost("/api/v1/presentation/chart-check", fields ? { fields: { fields }, placed: spec.picks } : null);
+  const checked = check.data;
   const picks = useMemo(() => (spec.kept ? picksOf(spec.kept, asking.tree) : asking.picked), [spec.kept, asking.tree, asking.picked]);
   const shown = useMemo(() => shownOf(picks, asking.tree), [picks, asking.tree]);
   const checkpoints = useMemo(() => checkpointsOf(picks, asking.tree), [picks, asking.tree]);
-  const isShown = useMemo(() => shownBy(asking.analyses, shown), [asking.analyses, shown]);
-  const title = chartTitle(spec, quantity);
-  const field = quantity && spec.field !== null && quantity.fields.includes(spec.field) ? spec.field : quantity?.fields[0];
+  const title = chartTitle(spec.picks, checked);
   const count = asking.analyses.filter((each) => shown.has(each.key)).length;
-  const view: ThroughView = spec.view ?? (opensAsGrid(count) ? "grid" : "lines");
+  const through = checked?.complete ? valuesOf(checked) : null;
+  const view: ThroughView = through ? spec.view ?? (opensAsGrid(count) ? "grid" : "lines") : "lines";
+  const lines = checked?.form === "lines" || checked?.form === "categories";
   const { options: colours, first: firstColour } = asking.colouring;
   const colourBy = spec.colourBy && colours.some((each) => each.value === spec.colourBy) ? spec.colourBy : firstColour;
-  // Only lines are coloured by a setting: through training as lines, and how far it moved.
-  const coloured = colours.length > 1 && ((spec.kind === "through" && view === "lines") || spec.kind === "moved");
-  const chartAsking: Asking | null = quantity && field && checkpoints.length > 0
-    ? { ...asking, quantity, entry: spec.entry, field, shown, isShown, checkpoints, colourBy } : null;
-  const layable = useMemo(() => layableSettings(asking.settings), [asking.settings]);
-  const laidOut: LaidOut | null = spec.laidOut ?? (layable.length >= 2 ? { rows: layable[0]!.name, columns: layable[1]!.name, fixed: {} } : null);
+  // Lines are coloured by a setting where their colour is not picked.
+  const coloured = colours.length > 1 && lines && view === "lines" && !spec.picks.colour;
+  // One measure: its value of each analysis chosen on the chart.
+  const measured = SLOT_NAMES.filter((slot) => spec.picks[slot]?.measure);
+  const only = measured.length === 1 ? measured[0]! : null;
+  const measure = only ? spec.picks[only]!.measure! : null;
+  const quantity = measure ? asking.quantities.find((each) => each.name === measure.quantity) : undefined;
+  const field = quantity && (measure?.field && quantity.fields.includes(measure.field) ? measure.field : quantity.fields[0]);
+  const chartAsking: Asking | null = checkpoints.length > 0
+    ? { base: asking.base, analyses: asking.analyses, shown, checkpoints, settings: asking.settings, order: asking.order, running: asking.running } : null;
+  const overviewQuantity = overview && SLOT_NAMES.map((slot) => spec.picks[slot]?.measure?.quantity).find(Boolean);
   return (
     <Box ref={box} role="region" aria-label={overview ? `Overview: ${title}` : title} p="sm" data-span={size.span}
       style={{ border: "1px solid var(--mantine-color-default-border)", borderRadius: 8, gridColumn: `span ${size.span}`, minWidth: 0, position: "relative" }}>
@@ -213,10 +215,10 @@ function Chart({ spec, asking, onChange, size, widens, inList, overview }: {
         <Group justify="space-between" wrap="nowrap" align="center">
           {overview ? (
             <Group gap={6} wrap="nowrap">
-              <Select size="xs" aria-label="What the overview shows" w={240} searchable allowDeselect={false} value={spec.quantity}
+              <Select size="xs" aria-label="What the overview shows" w={240} searchable allowDeselect={false} value={overviewQuantity ?? null}
                 data={asking.quantities.map((each) => each.name)} styles={{ input: { fontWeight: 600 } }}
-                onChange={(value) => value !== null && onChange({ quantity: value, field: null, view: null })} />
-              <Text fw={600} size="sm">{title.slice(`${spec.quantity} · `.length)}</Text>
+                onChange={(value) => value !== null && overview.onQuantity(value)} />
+              <Text fw={600} size="sm">{title.includes(" · ") ? title.slice(title.indexOf(" · ") + 3) : ""}</Text>
             </Group>
           ) : <Text fw={600} size="sm" style={{ overflowWrap: "anywhere" }}>{title}</Text>}
           {overview && (
@@ -231,6 +233,7 @@ function Chart({ spec, asking, onChange, size, widens, inList, overview }: {
                 <ActionIcon variant="subtle" size="sm" aria-label={`More for ${title}`}><IconDots size={16} /></ActionIcon>
               </Menu.Target>
               <Menu.Dropdown>
+                <Menu.Item disabled={!fields} onClick={() => setPicking(true)}>Change what it shows</Menu.Item>
                 {spec.kept
                   ? <Menu.Item onClick={() => onChange({ kept: null })}>Follow the picks</Menu.Item>
                   : <Menu.Item onClick={() => onChange({ kept: [...asking.picked].filter((key) => asking.tree.pickable.has(key)) })}>Keep these picks</Menu.Item>}
@@ -244,9 +247,9 @@ function Chart({ spec, asking, onChange, size, widens, inList, overview }: {
           </Group>}
         </Group>
         {(!overview || overview.open) && <FigureHeight height={size.height}>
-        {quantity && (
+        {checked?.complete && (
           <Group gap="sm">
-            {spec.kind === "through" && (
+            {through && (
               <SegmentedControl size="xs" aria-label={`${title}: shown as`} value={view} onChange={(value) => onChange({ view: value as ThroughView })}
                 data={[{ value: "lines", label: "Lines" }, { value: "grid", label: "Grid" }, { value: "numbers", label: "Numbers" }]} />
             )}
@@ -255,9 +258,10 @@ function Chart({ spec, asking, onChange, size, widens, inList, overview }: {
                 leftSection={<Text size="xs" c="dimmed" pl={6}>colour</Text>} leftSectionWidth={52}
                 onChange={(value) => value !== null && onChange({ colourBy: value })} />
             )}
-            {quantity.fields.length > 1 && spec.kind !== "against" && (
+            {only && measure && quantity && field && quantity.fields.length > 1 && (
               <Select size="xs" aria-label={`${title}: value of each analysis`} w={190} allowDeselect={false} value={field}
-                data={quantity.fields.map((each) => ({ value: each, label: fieldText(each, quantity) }))} onChange={(value) => value !== null && onChange({ field: value })} />
+                data={quantity.fields.map((each) => ({ value: each, label: fieldText(each, quantity) }))}
+                onChange={(value) => value !== null && onChange({ picks: placedIn(spec.picks, only, { measure: { ...measure, field: value } }) })} />
             )}
           </Group>
         )}
@@ -268,20 +272,19 @@ function Chart({ spec, asking, onChange, size, widens, inList, overview }: {
           </Group>
         )}
         {quantity?.weight && <Text size="xs" c="dimmed">each value of {quantity.name} is weighed by {quantity.weight}</Text>}
-        {!quantity || !field ? <Text size="sm" c="dimmed">The analyses shown did not measure {spec.quantity}.</Text>
+        {check.error ? <Text size="sm" c="red">This chart cannot be drawn: {check.error.message}</Text>
+          : !checked ? <Text size="sm" c="dimmed">{fields ? " " : "Reading what the analyses measured…"}</Text>
+          : !checked.complete ? <Text size="sm" c="dimmed">Not a chart yet: {checked.reason}. Change what it shows.</Text>
           : !chartAsking ? <Text size="sm" c="dimmed">None of the checkpoints this chart keeps is analysed any more: follow the picks.</Text>
-          : spec.kind === "through" ? <ThroughTraining asking={chartAsking} view={view} enabled={seen} />
-            : spec.kind === "each-run" ? <EachRun asking={chartAsking} enabled={seen} />
-              : spec.kind === "at-point" ? <AtOnePoint asking={chartAsking} enabled={seen} />
-                : spec.kind === "moved" ? <HowFarItMoved asking={chartAsking} enabled={seen} />
-                  : spec.kind === "against" && spec.against ? <Against asking={chartAsking} enabled={seen} axes={spec.against}
-                    onAxes={(next) => onChange({ against: next, quantity: valueOf(next.x, asking.quantities).quantity })} />
-                  : spec.kind === "spread" ? <Spread asking={chartAsking} enabled={seen} view={spec.spreadView ?? "strip"} onView={(next) => onChange({ spreadView: next })} />
-                  : laidOut ? <OverSettings key={asking.base.along} asking={chartAsking} enabled={seen} laidOut={laidOut} onLaidOut={(next) => onChange({ laidOut: next })} />
-                    : <Text size="sm" c="dimmed">The analyses shown differ in fewer than two settings.</Text>}
+          : <PickedChart asking={chartAsking} check={checked} picks={spec.picks} choices={spec.choices} view={view} colourBy={colourBy}
+              label={title.replace(" · ", " ")} enabled={seen} onChoices={(next) => onChange({ choices: { ...spec.choices, ...next } })} />}
         </FigureHeight>}
       </Stack>
       {(!overview || overview.open) && <ResizeHandle label={`Resize ${overview ? "the overview" : title}`} {...resize} />}
+      {picking && fields && (
+        <ChartPicker opened title="Change what it shows" done="Show" fields={fields} quantities={asking.quantities} initial={spec.picks}
+          onClose={() => setPicking(false)} onDone={(next) => { onChange({ picks: next, choices: NO_CHOICES, view: null }); setPicking(false); }} />
+      )}
     </Box>
   );
 }
@@ -324,55 +327,4 @@ function useResize(box: React.RefObject<HTMLElement | null>, size: ChartSize, wi
     },
     onReset: () => onSize({ span: null, height: null }),
   };
-}
-
-/** Choosing a chart: what was measured (a quantity, or one entry of a quantity with an axis), then what to show of it. */
-/** What the dialog offers to show: a chart kind, or one entry of a quantity with an axis through training, over
- * two settings or against another value. */
-/** A chart added by its axes: across (x), then up (y) of those that go with it, then a third (z) where one can
- * be; only what makes a chart can be added (`chartAxes`). */
-function AddChart({ opened, quantities, settings, onClose, onAdd }: {
-  opened: boolean; quantities: AnalysisQuantity[]; settings: AnalysisSetting[]; onClose: () => void; onAdd: (spec: ChartSpec) => void;
-}) {
-  const axes = useMemo(() => ({ quantities, settings: layableSettings(settings) }), [quantities, settings]);
-  const [xKey, setX] = useState<string | null>(null);
-  const [yKey, setY] = useState<string | null>(null);
-  const [zKey, setZ] = useState<string | null>(null);
-  const xs = xChoices(axes);
-  const x = xs.find((each) => each.key === xKey) ?? null;
-  const ys = x ? yChoices(x.axis, axes) : [];
-  const y = ys.find((each) => each.key === yKey) ?? null;
-  const zs = x && y ? zChoices(x.axis, y.axis, axes) : [];
-  // A third that can be only one thing is that thing.
-  const z = zs.find((each) => each.key === zKey) ?? (x && y && needsZ(x.axis, y.axis) && zs.length === 1 ? zs[0]! : null);
-  const made = x ? chartOf(x.axis, y?.axis ?? null, z?.axis ?? null, axes) : null;
-  const spec: ChartSpec | null = made && { id: "", view: null, field: null, kept: null, span: null, height: null, laidOut: null, against: null, ...made };
-  const grouped = (choices: AxisChoice[]) => [...new Set(choices.map((each) => each.group))]
-    .map((group) => ({ group, items: choices.filter((each) => each.group === group).map((each) => ({ value: each.key, label: each.label })) }));
-  const close = () => { setX(null); setY(null); setZ(null); onClose(); };
-  return (
-    <Modal opened={opened} onClose={close} title="Add a chart" size="lg">
-      <Stack gap="sm">
-        <Select label="Across (x)" aria-label="Across (x)" placeholder="pick what goes across" searchable value={xKey} data={grouped(xs)}
-          onChange={(next) => { setX(next); setY(null); setZ(null); }} />
-        {x && ys.length > 0 && (
-          <Select label={needsY(x.axis) ? "Up (y)" : "Up (y), or nothing: its spread"} aria-label="Up (y)" searchable clearable={!needsY(x.axis)}
-            placeholder={needsY(x.axis) ? "pick what goes up" : "nothing: how its values spread"} value={yKey} data={grouped(ys)}
-            onChange={(next) => { setY(next); setZ(null); }} />
-        )}
-        {x && y && zs.length > 0 && (
-          <Select label={needsZ(x.axis, y.axis) ? "Third (z)" : "Third (z), or nothing"} aria-label="Third (z)" searchable
-            clearable={!needsZ(x.axis, y.axis)} placeholder={needsZ(x.axis, y.axis) ? "pick the third" : "nothing: two axes"}
-            value={z?.key ?? null} data={grouped(zs)} onChange={setZ} />
-        )}
-        <Text size="sm" c={spec ? undefined : "dimmed"} aria-label="The chart chosen">
-          {spec ? `Chart: ${chartTitle(spec, quantities.find((each) => each.name === spec.quantity))}` : x ? "Pick what goes with it to make a chart." : "Pick what goes across first."}
-        </Text>
-        <Group justify="flex-end">
-          <Button variant="default" onClick={close}>Cancel</Button>
-          <Button disabled={!spec} onClick={() => { if (spec) { onAdd({ ...spec, id: newId() }); close(); } }}>Add</Button>
-        </Group>
-      </Stack>
-    </Modal>
-  );
 }

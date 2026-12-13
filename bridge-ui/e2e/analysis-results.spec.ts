@@ -1,7 +1,7 @@
 // The results of a sweep's analyses (src/tests/bridge/test_bridge_analysis_results_e2e.py: two learning
 // rates x two seeds, each checkpoint analysed for real): the runs analysed, a quantity through training,
 // its numbers and a number's side panel, the analyses of one checkpoint picked, and one value against another.
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 const address = process.env.BRIDGE_URL ?? "";
 const launch = process.env.MISSION ?? "";
@@ -13,23 +13,19 @@ test.beforeAll(() => {
   expect(file, "SESSION_FILE: the analysis session file").not.toBe("");
 });
 
-/** Picks `option` in the select named `name` of `within`. */
-async function pick(page: Page, within: Locator, name: string, option: string) {
-  await within.getByRole("combobox", { name }).click();
-  await page.getByRole("option", { name: option, exact: true }).click();
-}
+const PLACE = "place along training";
+const SLOT = { x: "Across (x)", y: "Up (y)", z: "Deep (z)", colour: "Colour" } as const;
 
-/** What a chart across training is chosen by. */
-const TRAINING = "training (each checkpoint's place along it)";
-
-/** A chart added through the dialog by its axes: across, up (none: a value alone), a third. */
-async function addChart(page: Page, x: string, y?: string, z?: string) {
+/** A chart added by picking: each slot given the field put in it (as its row is named). */
+async function addChart(page: Page, slots: Partial<Record<keyof typeof SLOT, string>>) {
   await page.getByRole("button", { name: "Add chart" }).click();
   const dialog = page.getByRole("dialog", { name: "Add a chart" });
-  await pick(page, dialog, "Across (x)", x);
-  if (y) await pick(page, dialog, "Up (y)", y);
-  if (z) await pick(page, dialog, "Third (z)", z);
-  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  for (const [slot, field] of Object.entries(slots) as [keyof typeof SLOT, string][]) {
+    await dialog.getByRole("button", { name: `Put ${field} in ${SLOT[slot]}`, exact: true }).click();
+  }
+  const add = dialog.getByRole("button", { name: "Add", exact: true });
+  await expect(add).toBeEnabled({ timeout: 30_000 });                       // the core says the picks make a chart
+  await add.click();
   await expect(dialog).toBeHidden();
 }
 
@@ -43,7 +39,7 @@ test("a sweep's analyses: the runs analysed, a chart through training, a number'
   await page.getByRole("button", { name: "Pick every analysed checkpoint" }).click();
   await expect(page.getByLabel("How many picked")).toHaveText("8 of 8 analysed checkpoints picked");
 
-  await addChart(page, TRAINING, "acc");
+  await addChart(page, { x: PLACE, y: "acc" });
   const chart = page.getByRole("region", { name: "acc · through training" }).last();
   await chart.scrollIntoViewIfNeeded();                                     // a chart asks for its data once seen
   await expect(chart.locator("canvas").first()).toBeVisible({ timeout: 30_000 });
@@ -97,14 +93,15 @@ test("a sweep's analyses: the runs analysed, a chart through training, a number'
   await page.getByRole("button", { name: "Pick every analysed checkpoint" }).click();
 
   // A value alone: its spread over the analyses picked, as a strip and counted.
-  await addChart(page, "acc");
+  await addChart(page, { x: "acc" });
   const spread = page.getByRole("region", { name: "acc · spread over the analyses" });
   await spread.scrollIntoViewIfNeeded();
   await expect(spread.locator("canvas").first()).toBeVisible({ timeout: 30_000 });
   await spread.getByText("Histogram", { exact: true }).click();
-  await expect(spread.getByRole("figure", { name: /of the 8 analyses picked, counted$/ })).toBeVisible({ timeout: 30_000 });
+  // Counted: a histogram per run, each its own entry in the legend.
+  await expect(spread.getByRole("group", { name: "acc spread over the analyses: legend" }).getByRole("button")).toHaveCount(4, { timeout: 30_000 });
 
-  await addChart(page, "acc", "weight");
+  await addChart(page, { x: "acc", y: "weight" });
   const against = page.getByRole("region", { name: "weight against acc" });
   await against.scrollIntoViewIfNeeded();
   await expect(against.locator("canvas").first()).toBeVisible({ timeout: 30_000 });

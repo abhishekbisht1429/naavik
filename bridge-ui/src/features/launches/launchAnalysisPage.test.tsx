@@ -94,6 +94,11 @@ function renderAt(path: string, { analyses = [], preview = () => PREVIEWED, acti
   const bridge = fakeBridge((url: URL, sent: Sent) => {
     if (url.pathname === "/api/v1/meta") return json(META);
     if (url.pathname.startsWith("/api/v1/presentation/analysis/")) return presented(url);
+    // The overview, acc through training: lines (the core's check of its picks).
+    if (url.pathname === "/api/v1/presentation/chart-check") {
+      return json({ complete: true, form: "lines", keep: ["place along training"], reason: null, offers: [],
+        measures: [{ quantity: "acc", field: null, entry: null, change: null, distance: "l2", name: "acc" }] });
+    }
     if (url.pathname === "/api/v1/missions" && url.searchParams.get("active") === "true") return json(NONE);
     if (url.pathname === "/api/v1/missions") return json({ ...NONE, items: analyses });
     if (url.pathname === "/api/v1/comparisons/summary") return json(summary);
@@ -349,7 +354,7 @@ settings = [] as Model<"AnalysisSettingView">[] | ((missions: string[]) => Model
         .map((cell) => [JSON.stringify(cell.settings), { settings: cell.settings, checkpoints: [cell.checkpoint] }])).values()];
       return json({
         analysis: PROBE, launches: ["eval-1", "eval-2"].filter((each) => missions.includes(each)), notes: [],
-        quantities: [{ name: "acc", kind: "scalar", axis: null, entries: [], role: "sample", fields: ["mean"], weight: null, weighs: [], analyses: 3 }],
+        quantities: [{ name: "acc", kind: "scalar", axis: null, entries: [], role: "sample", fields: ["mean"], weight: null, weighs: [], analyses: 3, axes: [] }],
         runs: [{ launch: SOURCE, experiment: "lr1/s1", settings: { lr: 1 }, checkpoints: [4], analysed_with: analysedWith("lr1/s1"), total_iterations: 4 },
           { launch: SOURCE, experiment: "lr2/s1", settings: { lr: 2 }, checkpoints: [4], analysed_with: analysedWith("lr2/s1"), total_iterations: 4 }],
         settings: [{ name: "lr", of: "training", values: [1, 2], seed: false }, ...(typeof settings === "function" ? settings(missions) : settings)],
@@ -358,7 +363,11 @@ settings = [] as Model<"AnalysisSettingView">[] | ((missions: string[]) => Model
     if (url.pathname.endsWith("/values")) {
       return json({ quantity: "acc", field: "mean", role: "sample", repeats: "newest", axis: null, cells: cells(missions), notes: [], along: "iteration" });
     }
-    return json({ quantity: "acc", field: "mean", x: "source iteration", lines: [], notes: [] });
+    if (url.pathname.endsWith("/chart-fields")) {
+      return json({ fields: [{ name: "place along training", kind: "coordinate", of: "place", ordered: true, values: [], axes: [], fields: [] },
+        { name: "acc", kind: "measure", of: "value", ordered: false, values: [], axes: [], fields: ["mean"] }] });
+    }
+    return json({ measures: [], keep: [], coordinates: [], series: [], ranges: [], bins: null, along: "iteration", repeats: "newest", notes: [] });
   };
 }
 
@@ -369,7 +378,7 @@ async function numbers() {
   const chart = await screen.findByRole("region", { name: "Overview: acc · through training" });
   const table = within(chart).queryByRole("table", { name: "acc: the numbers" });
   if (table) return table;
-  fireEvent.click(within(within(chart).getByRole("radiogroup", { name: /: shown as$/ })).getByRole("radio", { name: "Numbers" }));
+  fireEvent.click(within(await within(chart).findByRole("radiogroup", { name: /: shown as$/ })).getByRole("radio", { name: "Numbers" }));
   return within(chart).findByRole("table", { name: "acc: the numbers" });
 }
 const valuesShown = (table: HTMLElement) => within(table).getAllByTitle("More of this number").map((each) => each.textContent);

@@ -374,48 +374,121 @@ const VALUES: Model<"AnalysisValuesView"> = {
   cells: [resultCell("lr1/s1", 2, 0.5), resultCell("lr1/s1", 4, 0.71), resultCell("lr2/s1", 4, 0.64, { repeats: 2, others: ["eval/test/009"] })],
 };
 
-const acrossLine = (lr: number, points: [number, number][]) => ({
-  name: `lr=${lr}, seed=1`, settings: { lr, seed: 1 }, points: points.map(([x, mean]) => ({ x, sessions: 1, mean, deviation: null, low: mean, high: mean })),
-});
+type Quantities = Model<"AnalysisQuantitiesView">;
+type Placed = Record<string, Model<"ChartPick">>;
+const PLACE = "place along training";
 
-/** The launch analysed by `eval-1`, which ran `ANALYSIS`: its quantities and their presentations. */
-/** The analysis routes' answers; each request asked is in `asked` (its address) and `sent` (its method and body). */
-function answerResults(asked: URL[], measured: Response | null = null, sent: Sent[] = []) {
+/** What the core offers to chart of what was `measured` (as `chart_fields` does, for these few). */
+function fieldsOf(measured: Quantities): Model<"ChartFieldsView"> {
+  const axes = new Map(measured.quantities.flatMap((each) => each.axes.map((axis) => [axis.name, axis.labels] as const)));
+  const field = (name: string, kind: string, of: string, more: Partial<Model<"ChartFieldView">> = {}) =>
+    ({ name, kind, of, ordered: false, values: [], axes: [], fields: [], ...more });
+  return { fields: [
+    field(PLACE, "coordinate", "place", { ordered: true }),
+    ...measured.settings.filter((each) => !each.seed).map((each) => field(each.name, "coordinate", "setting", { ordered: true, values: each.values })),
+    ...[...axes].map(([name, labels]) => field(name, "coordinate", "entries", { values: labels, axes: [name] })),
+    ...measured.quantities.map((each) => field(each.name, "measure", each.axes.length ? "entries" : "value",
+      { values: each.entries, axes: each.axes.map((axis) => axis.name), fields: each.fields })),
+  ] };
+}
+
+/** A stand-in for the core's check (`check_chart`, tested in the core): the form by the coordinates and measures
+ * placed; every field fits anywhere but deep with nothing up, which says why. */
+function checkedChart({ fields, placed }: { fields: Model<"ChartFieldsView">; placed: Placed }): Model<"ChartCheckView"> {
+  const slots = ["x", "y", "z", "colour"];
+  const measures = slots.flatMap((slot) => (placed[slot]?.measure ? [placed[slot]!.measure!] : [])).map((each) => ({
+    quantity: each.quantity, field: each.field ?? null, entry: each.entry ?? null, change: each.change ?? null, distance: each.distance ?? "l2",
+    name: `${each.quantity}${each.entry ? `/${each.entry}` : ""}${each.change ? `: change from the ${each.change} checkpoint` : ""}`,
+  }));
+  const keep = ["x", "y", "z"].flatMap((slot) => (placed[slot]?.coordinate ? [placed[slot]!.coordinate!] : []));
+  const up = ["x", "y", "z"].filter((slot) => placed[slot]?.measure).length;
+  const form = measures.length === 0 ? null : keep.length === 0 ? (measures.length === 1 ? "spread" : "against")
+    : keep.length === 1 ? (up === 2 ? "path" : "lines") : placed.colour?.measure ? "grid" : "surface";
+  const offers = fields.fields.flatMap((field) => [false, ...(field.kind === "measure" && field.of === "entries" ? [true] : [])].flatMap((one) => slots.map((slot) => {
+    const fits = slot !== "z" || placed.y !== undefined;
+    return { field: field.name, one_value: one, slot, fits, reason: fits ? null : "rule 14: a third goes with something up" };
+  })));
+  return { complete: form !== null, form, measures, keep, reason: form ? null : "place a measure", offers };
+}
+
+/** The runs analysed, each its values of acc at its checkpoints. */
+const RUN_VALUES: Record<string, { settings: Record<string, unknown>; at: Record<number, number> }> = {
+  "lr=1, seed=1": { settings: { lr: 1, seed: 1 }, at: { 2: 0.5, 4: 0.71 } },
+  "lr=2, seed=1": { settings: { lr: 2, seed: 1 }, at: { 4: 0.64 } },
+};
+
+/** A stand-in for the core's chart (`analysis_chart`) of what `body` asks: a series per run (one of every run when
+ * lr is kept), a point per value of each coordinate kept; a measure acc's value there, any other's ten times it. */
+function charted(body: { measures: Model<"ChartMeasureView">[]; keep: string[]; held?: Record<string, unknown>; bins?: number | null },
+  measured: Quantities): Model<"AnalysisChartView"> {
+  const { measures, keep, held = {}, bins = null } = body;
+  const valuesOf = (name: string): unknown[] => (name === PLACE ? [2, 4] : measured.settings.find((each) => each.name === name)?.values
+    ?? measured.quantities.flatMap((each) => each.axes).find((axis) => axis.name === name)?.labels ?? []);
+  const at = (place: number | null) => (place ?? Number(held[PLACE] ?? 4));
+  const point = (run: string, values: unknown[]) => {
+    const place = keep.includes(PLACE) ? Number(values[keep.indexOf(PLACE)]) : null;
+    const value = RUN_VALUES[run]!.at[at(place)];
+    return { at: values, place, measures: measures.map((each) => {
+      const mean = value === undefined ? null : each.quantity === "acc" ? value : value * 10;
+      return { analyses: 1, mean, deviation: null, low: mean, high: mean };
+    }) };
+  };
+  const combos = (names: string[]): unknown[][] => names.reduce<unknown[][]>((all, name) => all.flatMap((done) => valuesOf(name).map((value) => [...done, value])), [[]]);
+  const runs = Object.keys(RUN_VALUES);
+  const pointsOf = (run: string) => combos(keep).filter((values) => keep.every((name, index) => (name === PLACE ? RUN_VALUES[run]!.at[Number(values[index])] !== undefined
+    : name in RUN_VALUES[run]!.settings ? RUN_VALUES[run]!.settings[name] === values[index] : true))).map((values) => point(run, values));
+  const series = keep.includes("lr") ? [{ name: "every run", settings: {}, histogram: null, points: runs.flatMap(pointsOf) }]
+    : runs.map((run) => ({ name: run, settings: RUN_VALUES[run]!.settings, histogram: bins ? { edges: [0.5, 0.6, 0.71], counts: [1, 1], nonfinite: 0 } : null, points: pointsOf(run) }));
+  const others = measured.settings.filter((each) => !each.seed && !keep.includes(each.name) && each.name !== "lr");
+  return {
+    measures, keep, bins, along: "iteration", repeats: "newest", notes: ["a note of the chart"],
+    coordinates: [
+      ...keep.map((name) => ({ name, of: name === PLACE ? "place" : "setting", ordered: true, values: valuesOf(name), treatment: "kept", held: null })),
+      ...(keep.includes(PLACE) ? [] : [{ name: PLACE, of: "place", ordered: true, values: [2, 4], treatment: keep.length ? "held" : "point", held: keep.length ? at(null) : null }]),
+      ...others.map((each) => ({ name: each.name, of: "setting", ordered: true, values: each.values, treatment: each.name in held ? "held" : "series", held: held[each.name] ?? null })),
+    ],
+    series, ranges: measures.map(() => [0.5, 7.1]),
+  };
+}
+
+/** The analysis routes' answers; each request asked is in `asked` (its address) and `sent` (its method and body).
+ * `measured`: what the analyses measured (an answer: of the quantities route alone). */
+function answerResults(asked: URL[], measured: Quantities | Response = MEASURED, sent: Sent[] = []) {
+  const quantities = measured instanceof Response ? MEASURED : measured;
   return (url: URL, how?: Sent) => {
     if (url.pathname === "/api/v1/missions") {
       return json(url.searchParams.get("active") === "true" ? NO_ANALYSES : { ...NO_ANALYSES, items: [{ mission: "eval-1", created: null }] });
     }
+    if (url.pathname === "/api/v1/presentation/chart-check") return json(checkedChart(how!.body as Parameters<typeof checkedChart>[0]));
     if (!url.pathname.startsWith("/api/v1/presentation/analysis/")) return undefined;
     asked.push(url);
     sent.push(how ?? { method: "GET", body: undefined });
     const route = url.pathname.slice("/api/v1/presentation/analysis/".length);
-    if (route === "quantities") return measured ?? json(MEASURED);
+    if (route === "quantities") return measured instanceof Response ? measured : json(measured);
+    if (route === "chart-fields") return json(fieldsOf(quantities));
+    if (route === "chart") return json(charted(how!.body as Parameters<typeof charted>[0], quantities));
     if (route === "values") {
       const entry = url.searchParams.get("entry");
       return json(entry ? { ...VALUES, quantity: "norm", axis: "layer", cells: VALUES.cells.map((each) => ({ ...each, entry, value: each.value! * 10 })) } : VALUES);
-    }
-    const lines = [acrossLine(1, [[2, 0.5], [4, 0.71]]), acrossLine(2, [[4, 0.64]])];
-    if (route === "across-checkpoints") return json({ quantity: "acc", field: "mean", x: "source iteration", lines, notes: [] });
-    if (route === "change") return json({ quantity: "acc", field: "change from the previous checkpoint (mean)", x: "source iteration", lines, notes: [] });
-    if (route === "over-training") {
-      return json({
-        quantity: "norm", field: "mean", role: "sample", repeats: "newest", axis: "layer", entries: ["fc1", "fc2"], low: 0, high: 9, notes: [], along: "iteration",
-        lines: [{ name: "lr=1, seed=1", settings: { lr: 1, seed: 1 }, checkpoints: [2, 4], analyses: [1, 1], values: [[1, 2], [3, 4]] },
-          { name: "lr=2, seed=1", settings: { lr: 2, seed: 1 }, checkpoints: [4], analyses: [1], values: [[5], [6]] }],
-      });
     }
     return undefined;
   };
 }
 
+/** The body of the last request to `route` (one of the analysis routes). */
+function lastBody(asked: URL[], sent: Sent[], route: string) {
+  const at = asked.map((url) => url.pathname).lastIndexOf(`/api/v1/presentation/analysis/${route}`);
+  return sent[at]!.body as Record<string, unknown> & { measures: Model<"ChartMeasureView">[]; keep: string[]; checkpoints: unknown[] };
+}
+
 /** The chart of `quantity` through training, shown as its numbers. */
 async function numbers(quantity = "acc", entry?: string) {
-  const name = `${quantity}${entry ? ` · ${entry}` : ""} · through training`;
+  const name = `${quantity}${entry ? `/${entry}` : ""} · through training`;
   const [chart] = await screen.findAllByRole("region", { name: (label) => label === name || label === `Overview: ${name}` });
   if (!chart) throw new Error(`no chart of ${name}`);
   const table = within(chart).queryByRole("table", { name: `${quantity}: the numbers` });
   if (table) return table;
-  fireEvent.click(within(within(chart).getByRole("radiogroup", { name: /: shown as$/ })).getByRole("radio", { name: "Numbers" }));
+  fireEvent.click(within(await within(chart).findByRole("radiogroup", { name: /: shown as$/ })).getByRole("radio", { name: "Numbers" }));
   return within(chart).findByRole("table", { name: `${quantity}: the numbers` });
 }
 
@@ -426,32 +499,49 @@ async function optionOf(box: HTMLElement, name: string) {
   return within(document.getElementById(box.getAttribute("aria-controls")!)!).findByRole("option", { name, hidden: true });
 }
 
-/** What a chart across training is chosen by. */
-const TRAINING = "training (each checkpoint's place along it)";
-
-/** A chart added by its axes, each picked by what it is called: across, up (none: a value alone) and a third. */
-async function addChart(x: string, y?: string, z?: string) {
-  fireEvent.click(screen.getByRole("button", { name: "Add chart" }));
+/** A chart added by picking: each slot given the row it is put in from (`slot: row name`), and further chosen
+ * there (`choose`: a select of a slot and the option picked). */
+async function addChart(slots: Partial<Record<"x" | "y" | "z" | "colour", string>>, choose: [string, string][] = []) {
+  const button = await screen.findByRole("button", { name: "Add chart" });
+  await waitFor(() => expect(button).toHaveProperty("disabled", false));                       // once what can be charted is read
+  fireEvent.click(button);
   const dialog = await screen.findByRole("dialog", { name: "Add a chart" });
-  fireEvent.click(await optionOf(within(dialog).getByRole("combobox", { name: "Across (x)" }), x));
-  if (y) fireEvent.click(await optionOf(within(dialog).getByRole("combobox", { name: "Up (y)" }), y));
-  if (z) fireEvent.click(await optionOf(within(dialog).getByRole("combobox", { name: "Third (z)" }), z));
-  fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+  await pickIn(dialog, slots, choose);
+  const add = within(dialog).getByRole("button", { name: "Add" });
+  await waitFor(() => expect(add).toHaveProperty("disabled", false));
+  fireEvent.click(add);
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add a chart" })).toBeNull());
 }
+
+const SLOT_OF = { x: "Across (x)", y: "Up (y)", z: "Deep (z)", colour: "Colour" } as const;
+
+/** Rows put in slots of the picker `dialog`, then its slots' selects chosen. */
+async function pickIn(dialog: HTMLElement, slots: Partial<Record<keyof typeof SLOT_OF, string>>, choose: [string, string][] = []) {
+  for (const [slot, row] of Object.entries(slots) as [keyof typeof SLOT_OF, string][]) {
+    fireEvent.click(await within(dialog).findByRole("button", { name: `Put ${row} in ${SLOT_OF[slot]}` }));
+  }
+  for (const [box, option] of choose) fireEvent.click(await optionOf(await within(dialog).findByRole("combobox", { name: box }), option));
+}
+
+/** A chart of acc's change from the checkpoint before, through training, as it is called. */
+const MOVED = "acc: change from the previous checkpoint · through training";
 const rowsOf = (table: HTMLElement) => within(table).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent));
 
 test("an analysis's results: a quantity through training and its numbers, a row per run", async () => {
   const asked: URL[] = [];
-  await resultsPage(answerResults(asked));
+  const sent: Sent[] = [];
+  await resultsPage(answerResults(asked, MEASURED, sent));
   expect(await screen.findByRole("figure", { name: "acc through training" })).toBeTruthy();     // opens as lines
   const table = await numbers();
   expect(within(table).getAllByRole("columnheader").map((each) => each.textContent)).toEqual(["run", "2", "4"]);
   expect(rowsOf(table)).toEqual([["lr=1", "0.5", "0.71"], ["lr=2", "—", "0.64(2)"]]);
   const measured = asked.find((url) => url.pathname.endsWith("/quantities"))!;
   expect([measured.searchParams.getAll("mission"), measured.searchParams.get("analysis"), measured.searchParams.get("seed_groups")]).toEqual([["eval-1"], ANALYSIS, "false"]);
-  const through = asked.find((url) => url.pathname.endsWith("/across-checkpoints"))!;
-  expect([through.searchParams.get("quantity"), through.searchParams.get("field"), through.searchParams.get("analysis")]).toEqual(["acc", "mean", ANALYSIS]);
+  const chart = lastBody(asked, sent, "chart");                                                // the overview: acc up, training across
+  expect([chart.measures.map((each) => each.quantity), chart.keep, chart.checkpoints.length]).toEqual([["acc"], [PLACE], 3]);
+  expect(asked.find((url) => url.pathname.endsWith("/analysis/chart"))!.searchParams.get("analysis")).toBe(ANALYSIS);
+  const offered = asked.find((url) => url.pathname.endsWith("/chart-fields"))!;                 // what can be charted: asked once
+  expect([offered.searchParams.getAll("mission"), offered.searchParams.get("analysis")]).toEqual([["eval-1"], ANALYSIS]);
   expect(screen.getByText("each value of acc is weighed by n")).toBeTruthy();
   expect(screen.getByText("of the training", { exact: false }).textContent).toContain("2 runs analysed");
 
@@ -470,8 +560,8 @@ test("the overview: the first chart, its quantity picked in its title, folded aw
   expect(within(overview).queryByRole("button", { name: /^More for / })).toBeNull();
   expect(screen.getByText(/^No other chart: add one/)).toBeTruthy();                             // the list starts empty
   fireEvent.click(await optionOf(within(overview).getByRole("combobox", { name: "What the overview shows" }), "norm"));
-  const norm = await screen.findByRole("region", { name: "Overview: norm · per layer, each run" });  // with an axis: each run's
-  expect(await within(norm).findByRole("figure", { name: "norm of lr=1" })).toBeTruthy();
+  const norm = await screen.findByRole("region", { name: "Overview: norm · over training and layer" });  // with entries: each run's
+  expect(await within(norm).findByRole("figure", { name: "norm over training and layer: lr=1, seed=1" })).toBeTruthy();
   const fold = within(norm).getByRole("button", { name: "Fold the overview away" });
   expect(fold.getAttribute("aria-expanded")).toBe("true");
   fireEvent.click(fold);
@@ -481,14 +571,14 @@ test("the overview: the first chart, its quantity picked in its title, folded aw
   await shown.router.navigate({ to: "/launches/$launch/analysis", params: { launch: SOURCE } });
   await waitFor(() => expect(screen.queryByRole("region", { name: /^Overview: / })).toBeNull());
   shown.router.history.back();
-  const again = await screen.findByRole("region", { name: "Overview: norm · per layer, each run" });
+  const again = await screen.findByRole("region", { name: "Overview: norm · over training and layer" });
   expect(within(again).getByRole("button", { name: "Open the overview" })).toBeTruthy();
 });
 
 test("the launch's own tree, nothing picked at first; the runs with an analysed checkpoint picked are shown", async () => {
   const asked: URL[] = [];
   const sent: Sent[] = [];
-  await resultsPage(answerResults(asked, null, sent), { pick: false });
+  await resultsPage(answerResults(asked, MEASURED, sent), { pick: false });
   const count = () => screen.getByLabelText("How many picked").textContent;
   await waitFor(() => expect(count()).toBe("0 of 3 analysed checkpoints picked"));
   expect(screen.getByText(/^Pick checkpoints on the tree to see their results/).getAttribute("role")).toBe("status");
@@ -510,17 +600,22 @@ test("the launch's own tree, nothing picked at first; the runs with an analysed 
   await waitFor(() => expect(rowsOf(table)).toEqual([["lr=2", "0.64(2)"]]));
 });
 
-test("a quantity with an axis: each run's entries through training, every run at one point, and one entry as numbers", async () => {
+test("a quantity with entries: each run's entries through training, every run at one point, and one entry as numbers", async () => {
   const asked: URL[] = [];
-  await resultsPage(answerResults(asked));
+  const sent: Sent[] = [];
+  await resultsPage(answerResults(asked, MEASURED, sent));
   await screen.findByRole("figure", { name: "acc through training" });
-  await addChart(TRAINING, "layer (of norm)");                                                 // each run's: the third is norm's layers
-  expect(await screen.findByRole("figure", { name: "norm of lr=1" })).toBeTruthy();
-  expect(screen.getByRole("figure", { name: "norm of lr=2" })).toBeTruthy();
-  await addChart("layer (of norm)", "norm, each layer");
-  expect(await screen.findByRole("figure", { name: "norm at 4" })).toBeTruthy();
+  await addChart({ x: PLACE, y: "layer", colour: "norm · each layer" });                       // each run's entries: a grid each
+  expect(await screen.findByRole("figure", { name: "norm over training and layer: lr=1, seed=1" })).toBeTruthy();
+  expect(screen.getByRole("figure", { name: "norm over training and layer: lr=2, seed=1" })).toBeTruthy();
+  expect(lastBody(asked, sent, "chart").keep).toEqual([PLACE, "layer"]);
+  await addChart({ x: "layer", y: "lr", colour: "norm · each layer" });                         // every run at one point
+  const atOne = await screen.findByRole("region", { name: "norm · over layer and lr" });
+  expect(await within(atOne).findByRole("figure", { name: "norm over layer and lr" })).toBeTruthy();
+  fireEvent.click(await optionOf(within(atOne).getByRole("combobox", { name: `${PLACE} in this chart` }), "at 2"));   // at the last at first
+  await waitFor(() => expect(lastBody(asked, sent, "chart").held).toEqual({ [PLACE]: 2 }));
   expect(asked.some((url) => url.pathname.endsWith("/values") && url.searchParams.get("quantity") === "norm")).toBe(false);   // not every cell
-  await addChart(TRAINING, "norm · fc2");
+  await addChart({ x: PLACE, y: "norm · one layer" }, [["Up (y): entries", "fc2"]]);
   const table = await numbers("norm", "fc2");
   expect(rowsOf(table)).toEqual([["lr=1", "5", "7.1"], ["lr=2", "—", "6.4(2)"]]);
   expect(asked.find((url) => url.pathname.endsWith("/values") && url.searchParams.get("entry") === "fc2")).toBeTruthy();
@@ -528,7 +623,7 @@ test("a quantity with an axis: each run's entries through training, every run at
 
 test("charts: one keeps its own picks while the tree's change, duplicated, moved and removed", async () => {
   await resultsPage(answerResults([]));
-  await addChart(TRAINING, "acc");                                                             // a chart of the list's, beside the overview
+  await addChart({ x: PLACE, y: "acc" });                                                      // a chart of the list's, beside the overview
   const accChart = () => screen.getAllByRole("region", { name: "acc · through training" });
   fireEvent.click(within(within(accChart()[0]!).getByRole("radiogroup", { name: /: shown as$/ })).getByRole("radio", { name: "Numbers" }));
   const table = await within(accChart()[0]!).findByRole("table", { name: "acc: the numbers" });
@@ -547,20 +642,22 @@ test("charts: one keeps its own picks while the tree's change, duplicated, moved
   expect(charts()).toEqual(["acc · through training", "acc · through training"]);
   fireEvent.click(within(accChart()[1]!).getByRole("button", { name: "Follow the picks" }));
   await waitFor(() => expect(rowsOf(within(accChart()[1]!).getByRole("table"))).toEqual([["lr=2", "0.64(2)"]]));
-  await addChart(TRAINING, "layer (of norm)");
-  expect(charts()).toEqual(["acc · through training", "acc · through training", "norm · per layer, each run"]);
-  await menu(screen.getByRole("region", { name: "norm · per layer, each run" }), "Move up");
-  expect(charts()).toEqual(["acc · through training", "norm · per layer, each run", "acc · through training"]);
-  fireEvent.click(within(screen.getByRole("region", { name: "norm · per layer, each run" })).getByRole("button", { name: "Remove norm · per layer, each run" }));
+  await addChart({ x: PLACE, y: "layer", colour: "norm · each layer" });
+  const norm = "norm · over training and layer";
+  await waitFor(() => expect(charts()).toEqual(["acc · through training", "acc · through training", norm]));
+  await menu(screen.getByRole("region", { name: norm }), "Move up");
+  expect(charts()).toEqual(["acc · through training", norm, "acc · through training"]);
+  fireEvent.click(within(screen.getByRole("region", { name: norm })).getByRole("button", { name: `Remove ${norm}` }));
   expect(charts()).toEqual(["acc · through training", "acc · through training"]);
 });
 
 test("charts in a grid: each resized by its corner, a span and a height at a time; a layout sizes them all", async () => {
   await resultsPage(answerResults([]));
-  await addChart(TRAINING, "acc");
-  await addChart(TRAINING, "how far acc moved");
+  await addChart({ x: PLACE, y: "acc" });
+  await addChart({ x: PLACE, y: "acc" }, [["Up (y): measured as", "its change from the checkpoint before"]]);
   const acc = () => screen.getByRole("region", { name: "acc · through training" });
-  const moved = () => screen.getByRole("region", { name: "acc · how far it moved" });
+  const moved = () => screen.getByRole("region", { name: MOVED });
+  await waitFor(() => expect(moved()).toBeTruthy());
   const span = (chart: HTMLElement) => chart.style.gridColumn;
   const tall = (chart: HTMLElement) => drawnHeightIn(chart);
   expect([span(acc()), span(moved())]).toEqual(["span 6", "span 6"]);                         // the grid: two a row
@@ -593,23 +690,23 @@ test("charts in a grid: each resized by its corner, a span and a height at a tim
 test("runs trained for different lengths are placed by share of training, the tree's dots and the charts alike", async () => {
   const asked: URL[] = [];
   const lengths = { ...MEASURED, runs: MEASURED.runs.map((run, index) => ({ ...run, total_iterations: [4, 8][index]! })) };
-  const answer = answerResults(asked, json(lengths));
+  const answer = answerResults(asked, lengths);
   // The launch's listing says the same lengths (lr1 4 iterations, lr2 8).
   const listed = { ...SWEEP, experiments: SWEEP.experiments.map((each) => ({ ...each,
     checkpoints: each.checkpoints.map((one) => ({ ...one, total_iterations: each.experiment.startsWith("lr2") ? 8 : 4 })) })) };
-  await resultsPage((url) => {
+  await resultsPage((url, how) => {
     if (url.pathname === `/api/v1/missions/${SOURCE}/checkpoints`) return json(listed);
     if (url.pathname.endsWith("/analysis/values") && url.searchParams.get("along") === "share") {
       asked.push(url);
       return json({ ...VALUES, along: "share", cells: VALUES.cells.map((each) => ({ ...each, at: each.checkpoint / (each.experiment === "lr1/s1" ? 4 : 8) })) });
     }
-    return answer(url);
+    return answer(url, how);
   });
   const table = await numbers();
   const headers = () => within(table).getAllByRole("columnheader").map((each) => each.textContent);
   expect(headers()).toEqual(["run", "50%", "100%"]);
   expect(rowsOf(table)).toEqual([["lr=1", "0.5", "0.71"], ["lr=2", "0.64(2)", "—"]]);
-  expect(asked.find((url) => url.pathname.endsWith("/across-checkpoints"))!.searchParams.get("along")).toBe("share");
+  expect(asked.find((url) => url.pathname.endsWith("/analysis/chart"))!.searchParams.get("along")).toBe("share");
   fireEvent.click(within(screen.getByRole("radiogroup", { name: "Place the checkpoints by" })).getByRole("radio", { name: "training iteration" }));
   await waitFor(() => expect(headers()).toEqual(["run", "2", "4"]));
   expect(asked.at(-1)!.searchParams.get("along")).toBe("iteration");
@@ -620,7 +717,7 @@ test("runs of different lengths whose analyses do not record them are placed by 
   const answer = answerResults(asked);                                                         // the analyses: no length
   const listed = { ...SWEEP, experiments: SWEEP.experiments.map((each) => ({ ...each,
     checkpoints: each.checkpoints.map((one) => ({ ...one, total_iterations: each.experiment.startsWith("lr2") ? 8 : 4 })) })) };
-  await resultsPage((url) => (url.pathname === `/api/v1/missions/${SOURCE}/checkpoints` ? json(listed) : answer(url)));
+  await resultsPage((url, how) => (url.pathname === `/api/v1/missions/${SOURCE}/checkpoints` ? json(listed) : answer(url, how)));
   const table = await numbers();
   expect(within(table).getAllByRole("columnheader").map((each) => each.textContent)).toEqual(["run", "2", "4"]);
   const placing = asked.filter((url) => url.searchParams.has("along"));                         // the routes that place checkpoints
@@ -636,7 +733,7 @@ test("a branch with no analysed checkpoint stays closed: said so, and neither a 
     variant: [{ address: { path: ["lr"] }, value: lr }, { address: { path: ["seed"] }, value: seed }] });
   const listed = { ...SWEEP, experiments: [...SWEEP.experiments, unanalysed(3, 1), unanalysed(3, 2)] };
   const answer = answerResults([]);
-  await resultsPage((url) => (url.pathname === `/api/v1/missions/${SOURCE}/checkpoints` ? json(listed) : answer(url)));
+  await resultsPage((url, how) => (url.pathname === `/api/v1/missions/${SOURCE}/checkpoints` ? json(listed) : answer(url, how)));
   const seed2 = await screen.findByRole("treeitem", { name: "seed 2, 2 runs, none analysed" });
   expect(seed2.getAttribute("aria-expanded")).toBeNull();                                      // not a branch to open
   const runsShown = () => screen.queryAllByRole("treeitem").filter((item) => /\/s2\)/.test(item.getAttribute("aria-label")!));
@@ -654,7 +751,7 @@ test("along training, a stretch with nothing analysed is folded to a break that 
   const listed = { ...SWEEP, experiments: SWEEP.experiments.map((each) => (each.experiment === "lr1/s1"
     ? { ...each, checkpoints: [2, 4, 6, 8, 10, 12].map(checkpoint) } : each)) };
   const answer = answerResults([]);
-  await resultsPage((url) => (url.pathname === `/api/v1/missions/${SOURCE}/checkpoints` ? json(listed) : answer(url)));
+  await resultsPage((url, how) => (url.pathname === `/api/v1/missions/${SOURCE}/checkpoints` ? json(listed) : answer(url, how)));
   expect(await screen.findByRole("note", { name: "3 places along training with nothing analysed, folded" })).toBeTruthy();
   expect(screen.getAllByRole("note", { name: /with nothing analysed, folded$/ })).toHaveLength(1);
   expect(screen.getByLabelText("How many picked").textContent).toContain("3 of 3 analysed checkpoints picked");   // picking as before
@@ -663,15 +760,15 @@ test("along training, a stretch with nothing analysed is folded to a break that 
 test("each line chart colours its lines by a setting of its own: the overview's choice leaves the others as they were", async () => {
   const three = { ...MEASURED, settings: [...MEASURED.settings, { name: "wd", of: "training", values: [0, 1, 2], seed: false },
     { name: "bs", of: "training", values: [8, 16], seed: false }] };
-  await resultsPage(answerResults([], json(three)));
+  await resultsPage(answerResults([], three));
   await screen.findByRole("figure", { name: "acc through training" });
   expect(screen.queryByRole("combobox", { name: "Colour lines by" })).toBeNull();               // not the page's any more
   const colour = (chart: string) => screen.getByRole("combobox", { name: `${chart}: colour lines by` }) as HTMLInputElement;
   expect(colour("acc · through training").value).toBe("lr");                                  // the fewest values first
   fireEvent.click(await optionOf(colour("acc · through training"), "wd"));
   await waitFor(() => expect(colour("acc · through training").value).toBe("wd"));
-  await addChart(TRAINING, "how far acc moved");
-  expect(colour("acc · how far it moved").value).toBe("lr");                                  // a chart of its own
+  await addChart({ x: PLACE, y: "acc" }, [["Up (y): measured as", "its change from the checkpoint before"]]);
+  await waitFor(() => expect(colour(MOVED).value).toBe("lr"));                                 // a chart of its own
   expect(colour("acc · through training").value).toBe("wd");
   const overview = screen.getByRole("region", { name: /^Overview: / });
   fireEvent.click(within(within(overview).getByRole("radiogroup", { name: /: shown as$/ })).getByRole("radio", { name: "Grid" }));
@@ -680,7 +777,7 @@ test("each line chart colours its lines by a setting of its own: the overview's 
 
 test("selections: each its own picks and charts, in tabs; a new one picks nothing, a copy starts as its original; renamed and closed", async () => {
   await resultsPage(answerResults([]));
-  await addChart(TRAINING, "how far acc moved");
+  await addChart({ x: PLACE, y: "acc" }, [["Up (y): measured as", "its change from the checkpoint before"]]);
   const tab = (name: string) => within(screen.getByRole("tablist", { name: "Selections" })).getByRole("tab", { name });
   const picked = () => screen.getByLabelText("How many picked").textContent;
   expect(tab("Selection 1").getAttribute("aria-selected")).toBe("true");
@@ -694,13 +791,13 @@ test("selections: each its own picks and charts, in tabs; a new one picks nothin
 
   fireEvent.click(tab("Selection 1"));                                                          // as it was left
   expect(picked()).toBe("3 of 3 analysed checkpoints picked");
-  expect(screen.getByRole("region", { name: "acc · how far it moved" })).toBeTruthy();
+  expect(await screen.findByRole("region", { name: MOVED })).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "New selection" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "A copy of Selection 1", hidden: true }));
   expect(tab("Selection 1 (copy)").getAttribute("aria-selected")).toBe("true");
   expect(picked()).toBe("3 of 3 analysed checkpoints picked");                                   // its picks and charts, copied
-  expect(screen.getByRole("region", { name: "acc · how far it moved" })).toBeTruthy();
+  expect(await screen.findByRole("region", { name: MOVED })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Clear the picks" }));                     // its own: the original keeps its
   fireEvent.click(screen.getByRole("button", { name: "Rename this selection" }));
   const name = screen.getByRole("textbox", { name: "Name of this selection" });
@@ -717,113 +814,121 @@ test("selections: each its own picks and charts, in tabs; a new one picks nothin
 
 test("how far a quantity moved, and a single value over two settings, are charts of their own", async () => {
   const asked: URL[] = [];
+  const sent: Sent[] = [];
   const three = { ...MEASURED, settings: [...MEASURED.settings, { name: "wd", of: "training", values: [0, 1], seed: false },
     { name: "bs", of: "training", values: [8, 16], seed: false }] };
-  const answer = answerResults(asked, json(three));
-  await resultsPage((url) => {
-    if (!url.pathname.endsWith("/analysis/over-settings")) return answer(url);
-    asked.push(url);
-    const [rows, columns] = [url.searchParams.get("rows")!, url.searchParams.get("columns")!];
-    return json({
-      quantity: "acc", entry: null, field: "mean", role: "sample", repeats: "newest", along: "iteration", at: 4, points: [2, 4], rows, columns,
-      cells: { rows: 2, columns: 2, values: [0.5, 0.6, 0.7, null], low: 0.5, high: 0.7, row_axis: rows, column_axis: columns, row_labels: ["a", "b"], column_labels: ["c", "d"] },
-      analyses: [1, 1, 1, 0], fixed: {}, averaged: [], notes: [],
-    });
-  });
+  await resultsPage(answerResults(asked, three, sent));
   await screen.findByRole("figure", { name: "acc through training" });
-  const last = (route: string) => asked.filter((url) => url.pathname.endsWith(`/analysis/${route}`)).at(-1)!.searchParams;
+  const chartBody = () => lastBody(asked, sent, "chart");
 
-  await addChart(TRAINING, "how far acc moved");
-  expect(await screen.findByRole("figure", { name: "how far acc moved" })).toBeTruthy();
-  expect(last("change").get("against")).toBe("previous");
-  fireEvent.click(within(screen.getByRole("radiogroup", { name: "How far acc moved: measured" })).getByRole("radio", { name: "from the last checkpoint" }));
-  await waitFor(() => expect(last("change").get("against")).toBe("final"));
+  await addChart({ x: PLACE, y: "acc" }, [["Up (y): measured as", "its change from the checkpoint before"]]);
+  expect(await screen.findByRole("figure", { name: MOVED.replace(" · ", " ") })).toBeTruthy();
+  expect(chartBody().measures[0]).toMatchObject({ quantity: "acc", change: "previous", distance: "l2" });
+  const moved = screen.getByRole("region", { name: MOVED });
+  fireEvent.click(within(moved).getByRole("button", { name: /^More for / }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Change what it shows", hidden: true }));
+  const dialog = await screen.findByRole("dialog", { name: "Change what it shows" });
+  await pickIn(dialog, {}, [["Up (y): measured as", "its change from the last checkpoint"]]);
+  fireEvent.click(within(within(dialog).getByRole("radiogroup", { name: "Up (y): distance" })).getByRole("radio", { name: "relative to its size" }));
+  const show = within(dialog).getByRole("button", { name: "Show" });
+  await waitFor(() => expect(show).toHaveProperty("disabled", false));
+  fireEvent.click(show);
+  await waitFor(() => expect(chartBody().measures[0]).toMatchObject({ quantity: "acc", change: "final", distance: "relative" }));
 
-  await addChart("wd", "lr", "acc");                                                          // across, down, the value
-  expect(await screen.findByRole("figure", { name: "acc over lr and wd at 4" })).toBeTruthy();
-  expect([last("over-settings").get("rows"), last("over-settings").get("columns"), last("over-settings").get("fixed")]).toEqual(["lr", "wd", null]);
-  const chart = screen.getByRole("region", { name: "acc · over two settings" });
-  expect(within(chart).queryByRole("button", { name: /^More for / })).toBeTruthy();
+  await addChart({ x: "wd", y: "lr", colour: "acc" });                                         // across, up, the value
+  const chart = await screen.findByRole("region", { name: "acc · over wd and lr" });
+  expect(await within(chart).findByRole("figure", { name: "acc over wd and lr" })).toBeTruthy();
+  expect([chartBody().keep, chartBody().held, chartBody().averaged]).toEqual([["wd", "lr"], {}, []]);
   fireEvent.click(within(chart).getByRole("button", { name: /^More for / }));
   expect(await screen.findByRole("menuitem", { name: "Duplicate", hidden: true })).toBeTruthy();
   expect(screen.getByRole("menuitem", { name: "Keep these picks", hidden: true })).toBeTruthy();  // of the picks, as every chart
-  fireEvent.click(within(chart).getByRole("combobox", { name: "bs: held at" }));
-  fireEvent.click(await screen.findByRole("option", { name: "16", hidden: true }));
-  await waitFor(() => expect(last("over-settings").get("fixed")).toBe(JSON.stringify({ bs: 16 })));
-  const down = within(chart).getByRole("combobox", { name: "Down" });
-  fireEvent.click(down);
-  await waitFor(() => expect(document.getElementById(down.getAttribute("aria-controls")!)).toBeTruthy());
-  fireEvent.click(within(document.getElementById(down.getAttribute("aria-controls")!)!).getByRole("option", { name: "wd", hidden: true }));   // the one across: the two swap
-  await waitFor(() => expect([last("over-settings").get("rows"), last("over-settings").get("columns")]).toEqual(["wd", "lr"]));
+  fireEvent.click(await optionOf(within(chart).getByRole("combobox", { name: "bs in this chart" }), "at 16"));
+  await waitFor(() => expect(chartBody().held).toEqual({ bs: 16 }));
+  fireEvent.click(await optionOf(within(chart).getByRole("combobox", { name: "bs in this chart" }), "averaged over"));
+  await waitFor(() => expect([chartBody().held, chartBody().averaged]).toEqual([{}, ["bs"]]));
 });
 
 test("a value alone is its spread over the analyses picked, a strip of dots or a histogram; one value over one setting", async () => {
   const asked: URL[] = [];
   const sent: Sent[] = [];
-  const answer = answerResults(asked, null, sent);
-  await resultsPage((url, how) => {
-    const route = url.pathname.slice("/api/v1/presentation/analysis/".length);
-    if (route !== "histogram" && route !== "over-settings") return answer(url, how);
-    asked.push(url);
-    sent.push(how);
-    return json(route === "histogram"
-      ? { quantity: "acc", entry: null, field: "mean", role: "sample", repeats: "newest", analyses: 3, notes: [],
-        histogram: { edges: [0.5, 0.6, 0.71], counts: [1, 2], nonfinite: 0 } }
-      : { quantity: "acc", entry: null, field: "mean", role: "sample", repeats: "newest", along: "iteration", at: 4, points: [2, 4], rows: "lr", columns: null,
-        cells: { rows: 2, columns: 1, values: [0.71, 0.64], low: 0.64, high: 0.71, row_axis: "lr", column_axis: "", row_labels: ["1", "2"], column_labels: null },
-        analyses: [1, 1], fixed: {}, averaged: [], notes: [] });
-  });
+  await resultsPage(answerResults(asked, MEASURED, sent));
   await screen.findByRole("figure", { name: "acc through training" });
-  const last = (route: string) => asked.map((url) => url.pathname).lastIndexOf(`/api/v1/presentation/analysis/${route}`);
-  const picked = (route: string) => (sent[last(route)]!.body as { checkpoints: unknown[] }).checkpoints.length;
+  const chartBody = () => lastBody(asked, sent, "chart");
 
-  await addChart("acc");                                                                       // nothing up: its spread
+  await addChart({ x: "acc" });                                                                // nothing else: its spread
   const spread = await screen.findByRole("region", { name: "acc · spread over the analyses" });
-  expect(await within(spread).findByRole("figure", { name: "acc (mean over the data) of each analysis picked" })).toBeTruthy();
-  expect(picked("values")).toBe(3);
+  expect(await within(spread).findByRole("figure", { name: "acc spread over the analyses" })).toBeTruthy();
+  expect([chartBody().keep, chartBody().bins, chartBody().checkpoints.length]).toEqual([[], null, 3]);
   fireEvent.click(within(spread).getByRole("radio", { name: "Histogram" }));
-  expect(await within(spread).findByRole("figure", { name: "acc (mean over the data) of the 3 analyses picked, counted" })).toBeTruthy();
-  expect([asked[last("histogram")]!.searchParams.get("bins"), sent[last("histogram")]!.method, picked("histogram")]).toEqual(["20", "POST", 3]);
+  await waitFor(() => expect(chartBody().bins).toBe(20));
+  expect([sent[asked.map((url) => url.pathname).lastIndexOf("/api/v1/presentation/analysis/chart")]!.method, chartBody().checkpoints.length]).toEqual(["POST", 3]);
+  expect(await within(spread).findByRole("figure", { name: "acc spread over the analyses" })).toBeTruthy();
 
-  await addChart("lr", "acc");                                                                 // one setting across, the value up
-  const over = await screen.findByRole("region", { name: "acc · over one setting" });
-  expect(await within(over).findByRole("figure", { name: "acc over lr at 4" })).toBeTruthy();
-  expect([asked[last("over-settings")]!.searchParams.get("rows"), asked[last("over-settings")]!.searchParams.has("columns")]).toEqual(["lr", false]);
-  expect(within(over).getByRole("combobox", { name: "Over" })).toBeTruthy();
+  await addChart({ x: "lr", y: "acc" });                                                       // one setting across, the value up
+  const over = await screen.findByRole("region", { name: "acc · over lr" });
+  expect(await within(over).findByRole("figure", { name: "acc over lr" })).toBeTruthy();
+  expect(chartBody().keep).toEqual(["lr"]);
+  expect(within(over).getByRole("combobox", { name: `${PLACE} in this chart` })).toBeTruthy();  // held at one place, changed on it
 });
 
-test("one value against another: a chart of its own, its values and colour chosen on it", async () => {
+test("one value against another: a chart of its own, coloured by a setting; a third added by picking again", async () => {
   const asked: URL[] = [];
-  const answer = answerResults(asked);
-  await resultsPage((url) => {
-    if (!url.pathname.endsWith("/analysis/against")) return answer(url);
-    asked.push(url);
-    const [x, y, z] = ["x", "y", "z"].map((name) => url.searchParams.get(name));
-    return json({
-      x, y, z, fields: ["mean", "mean"], repeats: "newest", along: "iteration", notes: ["1 analyses have a value of only some of acc, n: left out"],
-      scatter: { x_axis: x, y_axis: y, z_axis: z, x: [0.5, 0.7], y: [4, 4], z: z ? [1, 2] : null, colour_by: url.searchParams.get("colour_by"),
-        labels: null, label_order: [], shades: null, recorded: 2, paths: ["lr=1", "lr=1"] },
-    });
-  });
+  const sent: Sent[] = [];
+  await resultsPage(answerResults(asked, MEASURED, sent));
   await screen.findByRole("figure", { name: "acc through training" });
-  const last = () => asked.filter((url) => url.pathname.endsWith("/analysis/against")).at(-1)!.searchParams;
-  await addChart("acc", "n");
-  expect(await screen.findByRole("figure", { name: "n against acc" })).toBeTruthy();
-  expect([last().get("x"), last().get("y"), last().get("z"), last().get("colour_by")]).toEqual(["acc", "n", null, null]);
-  expect(screen.getByText("1 analyses have a value of only some of acc, n: left out")).toBeTruthy();
+  await addChart({ x: "acc", y: "n", colour: "lr" });
+  const figure = await screen.findByRole("figure", { name: "n against acc" });
+  expect([lastBody(asked, sent, "chart").measures.map((each) => each.quantity), lastBody(asked, sent, "chart").keep]).toEqual([["acc", "n"], []]);
+  expect(within(figure).getByText("coloured by lr")).toBeTruthy();
+  expect(within(figure).getByText("a note of the chart")).toBeTruthy();
   const chart = screen.getByRole("region", { name: "n against acc" });
-  expect(within(chart).queryByRole("combobox", { name: /value of each analysis/ })).toBeNull();        // each value its own
-  const pick = async (box: string, option: string) => {
-    const select = within(chart).getByRole("combobox", { name: box });
-    fireEvent.click(select);
-    await waitFor(() => expect(document.getElementById(select.getAttribute("aria-controls")!)).toBeTruthy());
-    fireEvent.click(within(document.getElementById(select.getAttribute("aria-controls")!)!).getByRole("option", { name: option, hidden: true }));
-  };
-  await pick("Colour points by", "lr");
-  await waitFor(() => expect(last().get("colour_by")).toBe("lr"));
-  await pick("A third", "norm/fc2");
-  await waitFor(() => expect(last().get("z")).toBe("norm/fc2"));
+  expect(within(chart).queryByRole("combobox", { name: /value of each analysis/ })).toBeNull();        // each measure's chosen where picked
+  fireEvent.click(within(chart).getByRole("button", { name: /^More for / }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Change what it shows", hidden: true }));
+  const dialog = await screen.findByRole("dialog", { name: "Change what it shows" });
+  await pickIn(dialog, { z: "norm · one layer" }, [["Deep (z): entries", "fc2"]]);
+  const show = within(dialog).getByRole("button", { name: "Show" });
+  await waitFor(() => expect(show).toHaveProperty("disabled", false));
+  fireEvent.click(show);
   expect(await screen.findByRole("region", { name: "n against acc and norm/fc2" })).toBeTruthy();
+  await waitFor(() => expect(lastBody(asked, sent, "chart").measures.map((each) => each.entry ?? each.quantity)).toEqual(["acc", "n", "fc2"]));
+});
+
+test("picking a chart: what is offered, found by name in its groups; a slot it cannot go in says why; across and up swapped; the chart named as picked", async () => {
+  await resultsPage(answerResults([]));
+  const add = await screen.findByRole("button", { name: "Add chart" });
+  await waitFor(() => expect(add).toHaveProperty("disabled", false));
+  fireEvent.click(add);
+  const dialog = await screen.findByRole("dialog", { name: "Add a chart" });
+  const rows = (group: string) => within(within(dialog).getByRole("group", { name: group })).getAllByRole("button", { name: /^Pick / })
+    .map((each) => each.getAttribute("aria-label"));
+  expect([rows("Training"), rows("Settings"), rows("Axes of what was measured"), rows("Measured")]).toEqual([[`Pick ${PLACE}`], ["Pick lr"], ["Pick layer"],
+    ["Pick acc", "Pick n", "Pick norm · each layer", "Pick norm · one layer"]]);
+  const search = within(dialog).getByRole("textbox", { name: "Find what to chart" });
+  fireEvent.change(search, { target: { value: "NOR" } });
+  expect([within(dialog).queryByRole("group", { name: "Settings" }), rows("Measured")]).toEqual([null, ["Pick norm · each layer", "Pick norm · one layer"]]);
+  fireEvent.change(search, { target: { value: "" } });
+  const said = () => within(dialog).getByRole("status", { name: "The chart chosen" }).textContent;
+  await waitFor(() => expect(said()).toBe("To make a chart: place a measure"));
+  const deep = within(dialog).getByRole("button", { name: "Put acc in Deep (z)" });
+  expect(deep.getAttribute("aria-disabled")).toBe("true");                                    // the core says it cannot, and why
+  fireEvent.mouseEnter(deep);
+  expect(await screen.findByText("Not in Deep (z): rule 14: a third goes with something up")).toBeTruthy();
+  fireEvent.click(deep);                                                                       // so nothing is put there
+  expect(within(dialog).getByRole("group", { name: "Deep (z)" }).textContent).toContain("Drag a row here");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Pick acc" }));                   // by its name: the first slot it fits
+  await waitFor(() => expect(said()).toBe("Chart: acc · spread over the analyses, drawn as how each analysis's value spreads"));
+  await pickIn(dialog, { y: PLACE });
+  await waitFor(() => expect(said()).toBe("Chart: acc · through training, drawn as lines"));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Swap across and up" }));
+  expect([within(dialog).getByRole("group", { name: "Across (x)" }).textContent, within(dialog).getByRole("group", { name: "Up (y)" }).textContent])
+    .toEqual([expect.stringContaining(PLACE), expect.stringContaining("acc")]);
+  fireEvent.click(within(dialog).getByRole("button", { name: "Put acc in Across (x)" }));       // moved there, in place of what was
+  expect(within(dialog).getByRole("group", { name: "Up (y)" }).textContent).toContain("Drag a row here");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Clear Across (x)" }));
+  await waitFor(() => expect(within(dialog).getByRole("button", { name: "Add" })).toHaveProperty("disabled", true));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(screen.getByText(/^No other chart/)).toBeTruthy();
 });
 
 test("a number opens its side panel: what it says, the run at its other points, its analysis; two marked there are compared", async () => {
@@ -1064,11 +1169,11 @@ test("the numbers of 230 runs at 40 checkpoints draw those in view", async () =>
     checkpoints: at.map((iteration) => ({ ...checkpoint(iteration), total_iterations: 4000 })) })) };
   const many: Model<"AnalysisQuantitiesView"> = { ...MEASURED, runs, settings: [{ name: "lr", of: "training", values: runs.map((_, index) => index), seed: false }] };
   const cells = runs.flatMap((run, index) => Array.from({ length: 40 }, (_, k) => resultCell(run.experiment, (k + 1) * 100, index + k / 100)));
-  await resultsPage((url) => {
+  await resultsPage((url, how) => {
     if (url.pathname.endsWith("/analysis/quantities")) return json(many);
     if (url.pathname === `/api/v1/missions/${SOURCE}/checkpoints`) return json(listed);
     if (url.pathname.endsWith("/analysis/values")) return json({ ...VALUES, cells });
-    return answerResults([])(url);
+    return answerResults([])(url, how);
   });
   const table = await numbers();
   expect(within(table).getByRole("button", { name: "Sort by the values at 100" })).toBeTruthy();

@@ -502,23 +502,42 @@ dimmed ("none analysed"), and along training three or more places with nothing a
 folded to a narrow band marked "⋯ n". Runs that differ only in their seed can be shown each or averaged.
 
 First is the **overview**: what its title picks, through training (each
-run's entries, for a quantity with an axis), its value named on the axis
-up. It folds away but is never removed. Below it are the **Charts**, none
-at first. **Add chart** asks what goes across, then what goes up of what
-fits with it, then a third where one can be, and names the chart they make:
+run's entries as a grid, for a quantity with entries such as a value per
+layer), its value named on the axis up. It folds away but is never removed.
+Below it are the **Charts**, none at first.
 
-| Across | Up | Third | The chart |
-|---|---|---|---|
-| training | a value | | a line per run (or **Grid**, or its **Numbers**: each run against each place, ★ on the best of a column, sorted by a column when clicked) |
-| training | how far a quantity moved | | each run's distance at each checkpoint from the one before, or from its last |
-| training | a quantity's entries (its layers, say) | the quantity, each entry | each run's entries through training |
-| a quantity's entries | the quantity, each entry | | every run at one point |
-| a value | (nothing) | | its spread over the analyses picked: a **Strip** (a dot per analysis, a row per run) or a **Histogram** |
-| a value | another value | (a third value) | a point per run and place, a run's points joined in order of training, coloured by a setting or by the place; a third makes it 3-D |
-| a setting | a value | | the value at one place along training over that setting, the others held at a value or averaged over |
-| a setting | another setting | a value | the same as a grid, a setting down and the other across |
+**Add chart** opens a picker: on the left, everything the analyses offer to
+chart, found by typing its name and grouped as **Training** (where each
+checkpoint is along it), **Settings** (those the runs or the analyses
+differ in; seeds are averaged when grouped), **Axes of what was measured**
+(a quantity's layers, say) and **Measured** (each quantity; one with
+entries both as each entry and as one entry at a time). On the right are
+the slots **Across (x)**, **Up (y)**, **Deep (z)** and **Colour**: press a
+row's x, y, z or c, drag the row onto a slot, or click its name to put it in
+the first slot it fits; ⇅ swaps across and up. Any slot takes any row as
+long as the whole still makes a chart, whatever the order: a row that
+cannot go in a slot is greyed and says why, as the framework decides it
+(`naavik.presentation.check_chart`), and the picker names the chart the
+picks make. A measure in a slot is chosen further there: its value of each
+analysis (mean, lowest, highest), every entry or one, and its value or its
+change (from the checkpoint before, or from the last; as a distance, or
+relative to its size).
 
-Each chart zooms alone, and each chart of lines colours them by a setting of its own. On a chart of
+| What is placed | The chart |
+|---|---|
+| a measure alone | its spread over the analyses picked: **A dot each** (a row per run) or a **Histogram** per run |
+| two or three measures | values against each other, a run's points joined in order of training; three make it 3-D |
+| training (or a setting, an axis) and a measure | a line per run (for training, also a **Grid**, or its **Numbers**: each run against each place, ★ on the best of a column, sorted by a column when clicked) |
+| one coordinate and two measures | a path in 3-D |
+| two coordinates, a measure in colour | a grid per run (a setting down, another across; or training and a quantity's layers); deep instead of colour, a surface |
+
+Colour takes a setting (each run's colour by its value) or a measure (a
+scale). Whatever is on no axis is chosen on the chart: training is held at
+one place (the last at first), and each setting is a line each, **averaged
+over**, or held at one value. **Change what it shows** in a chart's ⋮ menu
+opens the picker on its picks.
+
+Each chart zooms alone, and each chart of lines whose colour is not picked colours them by a setting of its own. On a chart of
 lines, the pointer reads every line where it is; its toolbar's pointer button reads the nearest point
 alone (its run, place, value, and how many runs it averages), and clicking a point opens its numbers in
 the side panel, as **Numbers** does. Its ⋮ menu moves or duplicates it, and **Keep these
