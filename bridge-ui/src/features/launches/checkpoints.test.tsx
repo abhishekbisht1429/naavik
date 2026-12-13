@@ -350,9 +350,10 @@ function answerAnalyses(asked: URL[], summary = ANALYSED) {
 const MEASURED: Model<"AnalysisQuantitiesView"> = {
   analysis: ANALYSIS, launches: ["eval-1"], notes: [],
   quantities: [
-    { name: "acc", kind: "scalar", axis: null, entries: [], role: "sample", fields: ["mean", "min", "max"], weight: "n", weighs: [], analyses: 3 },
-    { name: "n", kind: "scalar", axis: null, entries: [], role: "sample", fields: ["mean", "min", "max"], weight: null, weighs: ["acc"], analyses: 3 },
-    { name: "norm", kind: "family", axis: "layer", entries: ["fc1", "fc2"], role: "sample", fields: ["mean", "min", "max"], weight: null, weighs: [], analyses: 3 },
+    { name: "acc", kind: "scalar", axis: null, entries: [], role: "sample", fields: ["mean", "min", "max"], weight: "n", weighs: [], analyses: 3, axes: [] },
+    { name: "n", kind: "scalar", axis: null, entries: [], role: "sample", fields: ["mean", "min", "max"], weight: null, weighs: ["acc"], analyses: 3, axes: [] },
+    { name: "norm", kind: "family", axis: "layer", entries: ["fc1", "fc2"], role: "sample", fields: ["mean", "min", "max"], weight: null, weighs: [], analyses: 3,
+      axes: [{ name: "layer", labels: ["fc1", "fc2"] }] },
   ],
   runs: [{ launch: SOURCE, experiment: "lr1/s1", settings: { lr: 1, seed: 1 }, checkpoints: [2, 4], analysed_with: [{ settings: {}, checkpoints: [2, 4] }], total_iterations: null },
     { launch: SOURCE, experiment: "lr2/s1", settings: { lr: 2, seed: 1 }, checkpoints: [4], analysed_with: [{ settings: {}, checkpoints: [4] }], total_iterations: null }],

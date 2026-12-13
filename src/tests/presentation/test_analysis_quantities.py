@@ -109,3 +109,18 @@ def test_each_run_says_which_of_the_analysis_s_own_settings_it_was_analysed_with
     assert [(made.settings[depth], made.checkpoints) for made in once.analysed_with] == [(1, (10, 20))]
     assert all(set(made.settings) >= {depth} for run in found.runs for made in run.analysed_with)
     assert AnalysisQuantities.from_json(found.as_json()) == found
+
+
+def test_a_tensors_axes_and_a_familys_key_axis_are_said_each_apart(tmp_path):
+    declared = {"norm": {"family": "layer"},
+                "attention": {"axes": ["sample", "head", "layer"], "sample_axis": "sample",
+                              "labels": {"head": ["cls", "sep"]}}}
+    analysis(tmp_path, 0, lr=0.1, seed=1, checkpoint=10, declared=declared, values=[{"norm/fc1": 1.0, "norm/fc2": 2.0}],
+             tensors={"attention": [np.zeros((4, 2, 3))]})
+    found = presentation.analysis_quantities(Selection(directories=(str(tmp_path),)))
+    by_name = {each.name: each for each in found.quantities}
+    attention = by_name["attention"]
+    assert (attention.axis, attention.entries[:2]) == ("head × layer", ("cls, 0", "cls, 1"))      # flattened, as before
+    assert attention.axes == (presentation.EntryAxis("head", ("cls", "sep")), presentation.EntryAxis("layer", ("0", "1", "2")))
+    assert by_name["norm"].axes == (presentation.EntryAxis("layer", ("fc1", "fc2")),)
+    assert AnalysisQuantities.from_json(found.as_json()) == found

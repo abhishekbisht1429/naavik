@@ -421,6 +421,15 @@ class AnalysisValues:
 
 
 @dataclass(frozen=True)
+class EntryAxis:
+    """One named axis of a quantity's entries (a tensor's declared axis, a family's key axis) and its
+    labels, in order."""
+
+    name: str
+    labels: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class AnalysisQuantity:
     """A quantity the analyses recorded, as it is presented: once, whatever
     its members or files."""
@@ -439,6 +448,8 @@ class AnalysisQuantity:
     weighs: tuple[str, ...]
     #: How many of the analyses shown recorded it.
     analyses: int
+    #: Its entries' axes, each apart (`axis` and `entries` flatten them: `head × layer`, `cls, 0`); () for a scalar.
+    axes: tuple[EntryAxis, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -503,7 +514,9 @@ class AnalysisQuantities:
             return cls(
                 analysis=raw["analysis"], notes=tuple(raw["notes"]), launches=tuple(raw.get("launches", ())),
                 quantities=tuple(AnalysisQuantity(**{**each, "entries": tuple(each["entries"]),
-                                                     "fields": tuple(each["fields"]), "weighs": tuple(each["weighs"])})
+                                                     "fields": tuple(each["fields"]), "weighs": tuple(each["weighs"]),
+                                                     "axes": tuple(EntryAxis(axis["name"], tuple(axis["labels"]))
+                                                                   for axis in each.get("axes", ()))})
                                  for each in raw["quantities"]),
                 runs=tuple(AnalysedRun(each["launch"], each["experiment"], dict(each["settings"]),
                                        tuple(each["checkpoints"]),

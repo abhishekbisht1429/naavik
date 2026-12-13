@@ -28,7 +28,7 @@ from naavik.presentation.analyses import (ALONG, PLACE_ALONG_TRAINING, SHARE_OF_
 from naavik.presentation.expressions import across, curves, curves_update
 from naavik.presentation.presentations import (DEFAULT_POINTS, VIEWS, Across, AcrossLine, AcrossPoint, AnalysedCheckpoint, AnalysedRun,
                                                AnalysedWith, AnalysisCell, AnalysisHistogram, AnalysisQuantities, AnalysisQuantity, AnalysisSetting,
-                                               AnalysisValues, Band, BandBucket, Budget, ComparedTable, Curves,
+                                               AnalysisValues, Band, BandBucket, Budget, ComparedTable, Curves, EntryAxis,
                                                CurvesUpdate, Difference, IterationRange, Line, LineBucket,
                                                MissingLaunch, NotFetched, OverTrainingLine, PresentationError,
                                                RecordedSession, RecordedValue, Selection, ValueCells, ValueHistogram,
@@ -42,7 +42,7 @@ from naavik.presentation.values import compared_values, recorded_value
 
 __all__ = ["ALONG", "Across", "AcrossLine", "AcrossPoint", "AnalysedCheckpoint", "AnalysedRun", "AnalysedWith", "AnalysisCell", "AnalysisHistogram", "AnalysisQuantities",
            "AnalysisQuantity", "AnalysisSetting", "AnalysisValues", "Band", "BandBucket", "Budget",
-           "ComparedTable", "Curves", "CurvesUpdate", "DEFAULT_POINTS", "Difference", "IterationRange", "Line",
+           "ComparedTable", "Curves", "CurvesUpdate", "DEFAULT_POINTS", "Difference", "EntryAxis", "IterationRange", "Line",
            "LineBucket", "MissingLaunch", "NotFetched", "OverTrainingLine", "PresentationError", "Provenance",
            "PLACE_ALONG_TRAINING", "ProvenanceNode", "Quantity", "RecordedSession", "RecordedValue", "SHARE_OF_TRAINING",
            "Selection",

@@ -4,7 +4,8 @@ import type { AnalysisQuantity } from "../../api/analysis";
 import { type AxesOf, type ChartAxis, chartOf, needsY, needsZ, xChoices, yChoices, zChoices } from "./chartAxes";
 
 const quantity = (name: string, axis: string | null = null, entries: string[] = []): AnalysisQuantity =>
-  ({ name, kind: axis ? "family" : "scalar", axis, entries, role: "sample", fields: ["mean"], weight: null, weighs: [], analyses: 4 });
+  ({ name, kind: axis ? "family" : "scalar", axis, entries, role: "sample", fields: ["mean"], weight: null, weighs: [], analyses: 4,
+    axes: axis ? [{ name: axis, labels: entries }] : [] });
 
 const AXES: AxesOf = {
   quantities: [quantity("acc"), quantity("loss"), quantity("norm", "layer", ["fc1", "fc2"])],

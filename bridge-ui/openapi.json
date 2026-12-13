@@ -12934,6 +12934,13 @@
           "analyses": {
             "type": "integer",
             "title": "Analyses"
+          },
+          "axes": {
+            "items": {
+              "$ref": "#/components/schemas/EntryAxisView"
+            },
+            "type": "array",
+            "title": "Axes"
           }
         },
         "type": "object",
@@ -12946,7 +12953,8 @@
           "fields",
           "weight",
           "weighs",
-          "analyses"
+          "analyses",
+          "axes"
         ],
         "title": "AnalysisQuantityView",
         "description": "A quantity the analyses recorded, once (`presentation.AnalysisQuantity`)."
@@ -15039,6 +15047,28 @@
         ],
         "title": "EditSource",
         "description": "A file the edit started from, as `GET /configs/{path}` gave it."
+      },
+      "EntryAxisView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Labels"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "labels"
+        ],
+        "title": "EntryAxisView",
+        "description": "One named axis of a quantity's entries (`presentation.EntryAxis`)."
       },
       "ErrorBody": {
         "properties": {

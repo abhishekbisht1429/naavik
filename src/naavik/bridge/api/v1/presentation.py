@@ -286,6 +286,13 @@ class AnalysisValuesView(FromDomain):
     along: str
 
 
+class EntryAxisView(FromDomain):
+    """One named axis of a quantity's entries (`presentation.EntryAxis`)."""
+
+    name: str
+    labels: list[str]
+
+
 class AnalysisQuantityView(FromDomain):
     """A quantity the analyses recorded, once (`presentation.AnalysisQuantity`)."""
 
@@ -303,6 +310,8 @@ class AnalysisQuantityView(FromDomain):
     weighs: list[str]
     #: How many of the analyses shown recorded it.
     analyses: int
+    #: Its entries' axes each apart, with their labels (`axis` and `entries` flatten them); [] for a scalar.
+    axes: list[EntryAxisView]
 
 
 class AnalysedWithView(FromDomain):

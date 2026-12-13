@@ -54,6 +54,7 @@ from naavik.presentation.expressions import SOURCE_ITERATION
 from naavik.presentation.presentations import (Across, AcrossLine, AnalysedCheckpoint, AnalysedRun, AnalysedWith, AnalysisCell,
                                                AnalysisHistogram,
                                                AnalysisQuantities, AnalysisQuantity, AnalysisSetting, AnalysisValues,
+                                               EntryAxis,
                                                OverTrainingLine, PresentationError, RecordedSession, Selection,
                                                ValueCells, ValueOverSettings, ValueOverTraining, ValueScatter,
                                                ValuesAgainst)
@@ -96,6 +97,9 @@ class _Analysed:
     role: str
     #: Each placement's place along training (as asked: its iteration, or its share of training).
     at: tuple[float, ...]
+    #: The entries' axes each apart, and each entry's label along each of them (in `labels`' order).
+    entry_axes: tuple[EntryAxis, ...] = ()
+    parts: tuple[tuple[str, ...], ...] = ()
 
     @cached_property
     def groups(self) -> tuple[tuple, ...]:
@@ -535,12 +539,14 @@ def analysis_quantities(selection: Selection, *, analysis: str | None = None) ->
     found: dict[str, dict] = {}
     unread: list[str] = []
 
-    def add(name: str, kind: str, declared: QuantityDeclaration, axis, labels: tuple) -> None:
+    def add(name: str, kind: str, declared: QuantityDeclaration, axis, labels: tuple, axes: tuple = ()) -> None:
         role = declared.role or "sample"
         made = found.setdefault(name, {"kind": kind, "axis": axis, "labels": {}, "role": role,
-                                       "weight": declared.weight, "analyses": 0})
+                                       "weight": declared.weight, "analyses": 0, "axes": {}})
         made["analyses"] += 1
         made["labels"].update(dict.fromkeys(labels))
+        for named in axes:
+            made["axes"].setdefault(named.name, {}).update(dict.fromkeys(named.labels))
 
     with ExitStack() as held:
         for session in {each.session.session_id: each.session for each in analysed}.values():
@@ -555,7 +561,9 @@ def analysis_quantities(selection: Selection, *, analysis: str | None = None) ->
                 else:
                     add(tag, "scalar", scalars.declared.get(tag, QuantityDeclaration()), None, ())
             for family, keys in members.items():
-                add(family, "family", families[family], families[family].family, tuple(sorted(keys)))
+                keys = tuple(sorted(keys))
+                add(family, "family", families[family], families[family].family, keys,
+                    (EntryAxis(families[family].family, keys),))
             for name, saved in scalars.saved.items():
                 if saved.kind not in ("tensor", "summary"):
                     continue                         # a table: not reduced over samples
@@ -564,8 +572,8 @@ def analysis_quantities(selection: Selection, *, analysis: str | None = None) ->
                 if saved.kind == "tensor" and declared.axes is not None and declared.sample_axis is not None \
                         and len(declared.axes) == len(shape):
                     shape = tuple(size for axis, size in zip(declared.axes, shape) if axis != declared.sample_axis)
-                axis, labels = _labelled(declared, shape)
-                add(name, saved.kind, declared, axis, () if axis is None else labels)
+                axis, labels, axes, _ = _labelled(declared, shape)
+                add(name, saved.kind, declared, axis, () if axis is None else labels, axes)
     weighs: dict[str, list[str]] = {}
     for name, made in found.items():
         if made["weight"] is not None:
@@ -573,7 +581,8 @@ def analysis_quantities(selection: Selection, *, analysis: str | None = None) ->
     quantities = tuple(AnalysisQuantity(
         name=name, kind=made["kind"], axis=made["axis"], entries=tuple(str(label) for label in made["labels"]),
         role=made["role"], fields=ANALYSIS_FIELDS[made["role"]], weight=made["weight"],
-        weighs=tuple(sorted(weighs.get(name, ()))), analyses=made["analyses"])
+        weighs=tuple(sorted(weighs.get(name, ()))), analyses=made["analyses"],
+        axes=tuple(EntryAxis(axis, tuple(str(label) for label in labels)) for axis, labels in made["axes"].items()))
         for name, made in sorted(found.items()))
 
     runs: dict[tuple, dict] = {}
@@ -787,12 +796,14 @@ def _x(along: str) -> str:
 
 
 def _reduced(found: Sequence[linking.Placed], quantity: str, at: Sequence[float]) -> tuple[_Analysed, list[str]]:
-    gatherer, labels = _Gathered(), {}
+    gatherer, labels, parts_of = _Gathered(), {}, {}
     without, written, unread = [], set(), []
     axes: dict[str | None, str] = {}
     roles: dict[str, str] = {}
+    named: dict[str, dict] = {}
 
-    def entry_of(label) -> int:
+    def entry_of(label, parts) -> int:
+        parts_of.setdefault(label, tuple(parts))
         return labels.setdefault(label, len(labels))
 
     with ExitStack() as held:                # every session read to its end, none changing meanwhile
@@ -803,12 +814,14 @@ def _reduced(found: Sequence[linking.Placed], quantity: str, at: Sequence[float]
                 scalars = held.enter_context(recorded_scalars(session.session_dir, store=session.store, host=session.host))
                 written.update(scalars.series, scalars.saved)
                 unread.extend(f"{session.session_id}: {problem}" for problem in scalars.problems)
-                got = _entries(session, quantity, scalars, lambda labels_of: np.array(
-                    [entry_of(label) for label in labels_of], np.int64), placement, gatherer)
+                got = _entries(session, quantity, scalars, lambda labels_of, parts: np.array(
+                    [entry_of(label, of) for label, of in zip(labels_of, parts)], np.int64), placement, gatherer)
                 if got is not None:
                     wrote = True
                     axes.setdefault(got[0], session.session_id)
                     roles.setdefault(got[1], session.session_id)
+                    for axis in got[2]:
+                        named.setdefault(axis.name, {}).update(dict.fromkeys(axis.labels))
             if not wrote:
                 without.append(each.shown.session.session_id)
         if not gatherer:
@@ -819,7 +832,9 @@ def _reduced(found: Sequence[linking.Placed], quantity: str, at: Sequence[float]
             said = "; ".join(f"{value!r} in {session_id}" for value, session_id in seen.items())
             raise PresentationError(f"the analyses do not agree on the {what} of {quantity}: {said}")
     notes = [f"{quantity} is not written by: {', '.join(without)}"] if without else []
-    return (_Analysed(tuple(found), tuple(labels), reduced, next(iter(axes)), next(iter(roles)), tuple(at)),
+    entry_axes = tuple(EntryAxis(name, tuple(str(label) for label in of)) for name, of in named.items())
+    return (_Analysed(tuple(found), tuple(labels), reduced, next(iter(axes)), next(iter(roles)), tuple(at),
+                      entry_axes, tuple(parts_of[label] for label in labels)),
             notes + list(dict.fromkeys(unread)))
 
 
@@ -827,7 +842,8 @@ def _entries(session: RecordedSession, quantity: str, scalars: RecordedScalars, 
              gatherer: _Gathered):
     """Gathers what the session recorded of the quantity, at `placement`:
     (the axis of its entries, its role), or None when it recorded none of it.
-    `entries_of(labels)`: the entry of each label."""
+    `entries_of(labels, parts)`: the entry of each label (`parts`: each one's label along each of the
+    entries' axes, `axes`)."""
     declared = scalars.declared.get(quantity, QuantityDeclaration())
     role = declared.role or "sample"
     # A weight declared and not recorded: every value's weight is missing, and said.
@@ -840,15 +856,16 @@ def _entries(session: RecordedSession, quantity: str, scalars: RecordedScalars, 
         made = [(tag[len(prefix):], scalars.series[tag]) for tag in members if len(scalars.series[tag])]
         if not made:
             return None
-        for entry, (_, series) in zip(entries_of([label for label, _ in made]), made):
+        keys = [label for label, _ in made]
+        for entry, (_, series) in zip(entries_of(keys, [(key,) for key in keys]), made):
             gatherer.run(placement, int(entry), series, weights)
-        return declared.family, role
+        return declared.family, role, (EntryAxis(declared.family, tuple(keys)),)
     if quantity in scalars.series:
         series = scalars.series[quantity]
         if not len(series):
             return None
-        gatherer.run(placement, int(entries_of([None])[0]), series, weights)
-        return None, role
+        gatherer.run(placement, int(entries_of([None], [()])[0]), series, weights)
+        return None, role, ()
     if quantity in scalars.saved:
         return _tensor_entries(session, quantity, scalars.saved[quantity], declared, weights, role, entries_of,
                                placement, gatherer)
@@ -883,8 +900,8 @@ def _tensor_entries(session: RecordedSession, quantity: str, saved: SavedData, d
         read.append((iteration, values))
     if shape is None:
         return None
-    axis, labels = _labelled(declared, shape)
-    entries = entries_of(labels)
+    axis, labels, axes, parts = _labelled(declared, shape)
+    entries = entries_of(labels, parts)
     for iteration, values in read:
         samples, size = values.shape[0], values.size
         weight = np.ones(size) if weights is None else np.full(size, _weight_at(weights, iteration))
@@ -892,7 +909,7 @@ def _tensor_entries(session: RecordedSession, quantity: str, saved: SavedData, d
             "iteration": np.full(size, iteration, np.int64), "attempt": np.ones(size, np.int64),
             "position": np.zeros(size, np.int64), "value": values.reshape(-1), "wall_time": np.full(size, math.nan),
             "weight": weight})
-    return axis, role
+    return axis, role, axes
 
 
 def _summary_entries(session: RecordedSession, quantity: str, saved: SavedData, declared: QuantityDeclaration,
@@ -911,26 +928,28 @@ def _summary_entries(session: RecordedSession, quantity: str, saved: SavedData, 
         read.append({name: np.asarray(part).reshape(-1) for name, part in parts.items()})
     if shape is None:
         return None
-    axis, labels = _labelled(declared, shape)
-    entries = entries_of(labels)
+    axis, labels, axes, of_entries = _labelled(declared, shape)
+    entries = entries_of(labels, of_entries)
     for parts in read:
         gatherer.summaries(placement, entries, parts)
-    return axis, role
+    return axis, role, axes
 
 
-def _labelled(declared: QuantityDeclaration, shape: tuple) -> tuple[str | None, tuple]:
-    """(the axis of a value's entries, their labels): a value of the shape
-    `shape` beside its samples, its axes named and labelled as declared
-    (`axis 0`, ... and each index's number without)."""
+def _labelled(declared: QuantityDeclaration, shape: tuple) -> tuple[str | None, tuple, tuple[EntryAxis, ...], tuple]:
+    """(the axis of a value's entries, their labels, the entries' axes each apart, each entry's label along each
+    of them): a value of the shape `shape` beside its samples, its axes named and labelled as declared
+    (`axis 0`, ... and each index's number without). Several axes are flattened into one (`head × layer`,
+    `cls, 0`) for `axis` and the labels, and kept apart in the axes."""
     axes, sample = declared.axes, declared.sample_axis
     own = [axis for axis in axes if axis != sample] if axes is not None else [f"axis {number}" for number in range(len(shape))]
     if not shape:
-        return None, (None,)
+        return None, (None,), (), ((),)
+    labelled = [tuple(declared.labels.get(axis, tuple(map(str, range(size))))) for axis, size in zip(own, shape)]
+    named = tuple(EntryAxis(axis, labels) for axis, labels in zip(own, labelled))
     if len(shape) == 1:
-        return own[0], tuple(declared.labels.get(own[0], map(str, range(shape[0]))))
-    labelled = [declared.labels.get(axis, tuple(map(str, range(size)))) for axis, size in zip(own, shape)]
-    return (" × ".join(own), tuple(", ".join(labelled[axis][index[axis]] for axis in range(len(shape)))
-                                   for index in np.ndindex(*shape)))
+        return own[0], labelled[0], named, tuple((label,) for label in labelled[0])
+    parts = tuple(tuple(labelled[axis][index[axis]] for axis in range(len(shape))) for index in np.ndindex(*shape))
+    return " × ".join(own), tuple(", ".join(each) for each in parts), named, parts
 
 
 def _weight_at(weights: Series, iteration: int) -> float:

@@ -2930,6 +2930,8 @@ export interface components {
             weighs: string[];
             /** Analyses */
             analyses: number;
+            /** Axes */
+            axes: components["schemas"]["EntryAxisView"][];
         };
         /**
          * AnalysisSettingView
@@ -3722,6 +3724,16 @@ export interface components {
             path: string;
             /** Sha256 */
             sha256: string;
+        };
+        /**
+         * EntryAxisView
+         * @description One named axis of a quantity's entries (`presentation.EntryAxis`).
+         */
+        EntryAxisView: {
+            /** Name */
+            name: string;
+            /** Labels */
+            labels: string[];
         };
         /**
          * ErrorBody
