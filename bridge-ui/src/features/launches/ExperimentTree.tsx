@@ -22,6 +22,7 @@ import { plural } from "../missions/describe";
 import { foldedAxis, foldText, isFolded, spacedMarks } from "./axisFolds";
 import { checkpointKey } from "./checkpointSelection";
 import { RunProgressLine, RunStatusIcon } from "./RunProgressLine";
+import { SvgResizeHandle } from "../../ui/SvgResizeHandle";
 import {
   allExpanded, type Axis, type AxisKind, axisText, checkpointAxis, collapsed, defaultAxis, experimentTree, firstExpanded, labelRow, movedLevel,
   niceTicks, nodeName, parents, type Placed, reopened, strip, type TreeCheckpoint, type TreeNode, type TreeRun, type TreeRuns, treeLayout,
@@ -98,6 +99,8 @@ const LABEL_MAX = 220;
 /** About a character's width in a column's heading (bold, a little larger than the labels; px). */
 const HEADING_CHAR = 7.4;
 const AXIS_MIN = 360;
+/** The narrowest a level's column is made (px). */
+const COLUMN_MIN = 24;
 const SELECTED_COLUMN = 84;
 /** The status column's width, between the checkpoints and "selected": where a run's status icon is (only while
  * the runs have progress: a launch's page). */
@@ -161,6 +164,8 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
   // The order of the levels (headings dragged), what is open, zoomed and the axis are kept: the tree is as it
   // was left, on this page or the launch's.
   const [order, setOrder] = useKept<string[]>(`tree-order:${runs.keptAs}`, []);
+  /** The widths given to levels' columns (by level; one not given is as wide as its labels). */
+  const [columnWidths, setColumnWidths] = useKept<Record<string, number>>(`tree-widths:${runs.keptAs}`, {});
   const root = useMemo(() => experimentTree(runs, order), [runs, order]);
   const names = runs.names;
   const parentOf = useMemo(() => parents(root), [root]);
@@ -201,6 +206,15 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
   layout.levels.forEach((level, depth) => {
     if (level !== null) widths[depth] = Math.max(widths[depth]!, Math.min(LABEL_MAX, headingOf(level).length * HEADING_CHAR));
   });
+  // A level's column as wide as it was made (its heading's handle), its labels cut to fit.
+  layout.levels.forEach((level, depth) => {
+    const chosen = level === null ? undefined : columnWidths[level];
+    if (chosen !== undefined) widths[depth] = Math.max(COLUMN_MIN, chosen);
+  });
+  /** A label's width as drawn: as it fits its column. */
+  const shownWidth = (node: TreeNode) => Math.min(widthOf(node), widths[node.depth]!);
+  /** A label as it fits its column: cut with "…" (a closed branch's count runs on to the right, as it does). */
+  const fitted = (node: TreeNode) => clip(labelText(node), (Math.min(maxOf(node), widths[node.depth]!) - (node.children.length ? 14 : 0) - 8) / CHAR);
   const xs = widths.reduce<number[]>((at, _, depth) => [...at, depth === 0 ? 8 : at[depth - 1]! + widths[depth - 1]! + LEVEL_GAP], []);
   /** Where the runs' actions start (`runActions`), and the checkpoints after them. */
   const actionsX = xs[layout.depth]! + widths[layout.depth]! + 12;
@@ -518,15 +532,22 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
                     moveHeading(level, place + (event.key === "ArrowLeft" ? -1 : 1));
                   }}>
                   <title>{`${name}: drag to split by it earlier or later`}</title>
-                  <rect className="heading-box" x={xs[depth]! - 4} y={4} width={Math.min(LABEL_MAX, name.length * HEADING_CHAR) + 8} height={HEADER - 8} rx={4}
-                    fill={dragging ? "var(--mantine-primary-color-light)" : "transparent"} />
+                  <rect className="heading-box" x={xs[depth]! - 4} y={4} width={Math.min(LABEL_MAX, name.length * HEADING_CHAR, widths[depth]!) + 8}
+                    height={HEADER - 8} rx={4} fill={dragging ? "var(--mantine-primary-color-light)" : "transparent"} />
                   <text x={xs[depth]} y={HEADER - 10} fontSize={11} fontWeight={600}
                     fill={dragging ? "var(--mantine-primary-color-filled)" : "var(--mantine-color-dimmed)"}>
-                    {clip(name, LABEL_MAX / HEADING_CHAR)}
+                    {clip(name, Math.min(LABEL_MAX, widths[depth]!) / HEADING_CHAR)}
                   </text>
                 </g>
               );
             })}
+            {!headingDrag && headings.map(({ level, depth }) => (
+              <SvgResizeHandle key={`width ${level}`} className="tree-column-handle" x={xs[depth]! + widths[depth]! + LEVEL_GAP / 2} y={4}
+                height={HEADER - 8} value={widths[depth]!} min={COLUMN_MIN} max={LABEL_MAX * 2}
+                onChange={(width) => setColumnWidths({ ...columnWidths, [level]: Math.round(width) })}
+                onReset={() => setColumnWidths(Object.fromEntries(Object.entries(columnWidths).filter(([key]) => key !== level)))}
+                label={`Width of the ${headingOf(level)} column`} />
+            ))}
             {headingDrag && Math.abs(headingDrag.x - headingDrag.x0) >= 4 && (() => {
               // Where it would go: a line at the start of the column it would take.
               const others = headings.filter((heading) => heading.level !== headingDrag.level);
@@ -620,7 +641,7 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
                     );
                   })()}
                   {isRow && (
-                    <line className={selected > 0 ? "tree-lit-line" : undefined} x1={x + widthOf(node) + countWidth(node) - 2}
+                    <line className={selected > 0 ? "tree-lit-line" : undefined} x1={x + shownWidth(node) + countWidth(node) - 2}
                       x2={runActions && node.run !== null ? actionsX - 4 : axisStart - 6} y1={y} y2={y}
                       stroke="var(--mantine-color-gray-4)" strokeDasharray="1 3" aria-hidden="true" />
                   )}
@@ -639,12 +660,12 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
                     style={{ cursor: "pointer", outline: "none", opacity: lockedWhy.has(node.id) ? 0.55 : undefined }}>
                     <title>{node.run ?? `${name}: ${plural(node.runs.length, "run")}`}</title>
                     <rect className="node-box" data-focused={inFocus || undefined} x={x - 4} y={y - ROW / 2 + 2}
-                      width={widthOf(node) + countWidth(node)} height={ROW - 4} rx={4}
+                      width={shownWidth(node) + countWidth(node)} height={ROW - 4} rx={4}
                       fill={inFocus ? "var(--mantine-primary-color-light)" : "transparent"} />
                     <text x={x} y={y + 4} fontSize={12} fill="var(--mantine-color-text)"
                       fontFamily={node.run !== null && node.level === null ? "var(--mantine-font-family-monospace)" : undefined}>
                       {node.children.length > 0 && <tspan fill="var(--mantine-color-dimmed)">{lockedWhy.has(node.id) ? "· " : open ? "▾ " : "▸ "}</tspan>}
-                      {clip(labelText(node), (maxOf(node) - 22) / CHAR)}
+                      {fitted(node)}
                       {countText(node) && <tspan fill="var(--mantine-color-dimmed)" fontSize={11}>{countText(node)}</tspan>}
                     </text>
                   </g>

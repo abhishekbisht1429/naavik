@@ -121,3 +121,9 @@
 .experiment-tree .tree-node:focus-visible > .node-box { stroke: var(--mantine-primary-color-filled); stroke-width: 1.5; }
 .experiment-tree .tree-heading:focus-visible > .heading-box { stroke: var(--mantine-primary-color-filled); stroke-width: 1.5; }
 .experiment-tree .tree-dot:focus-visible > .dot { stroke: var(--mantine-color-text); stroke-width: 2; }
+
+/* A level's column handle shows, faint, while its headings are hovered; whole while it is. */
+.experiment-tree svg:hover .tree-column-handle .svg-resize-handle-line { opacity: 0.4; }
+.experiment-tree svg .tree-column-handle:hover .svg-resize-handle-line,
+.experiment-tree svg .tree-column-handle:focus-visible .svg-resize-handle-line,
+.experiment-tree svg .tree-column-handle[data-dragging] .svg-resize-handle-line { opacity: 1; }

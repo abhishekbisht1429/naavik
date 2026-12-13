@@ -401,7 +401,10 @@ rings along training: by **fraction of training** when the runs differ in
 length, else by **iteration** (switch above it; the slider shows a part of
 training only). A launch of a few runs opens whole; a larger one with its
 branches closed, each a row with a strip of where its runs have
-checkpoints -- open the branches you need, or **Expand all**. After each
+checkpoints -- open the branches you need, or **Expand all**. Hover a
+column's heading for the handle at its right edge: drag it (or use the arrow
+keys) to make the column narrower, its values cut to fit, or wider;
+double-click it to fit the values again. After each
 run's name, its star and a link to its experiment's page; hover the link
 for how the run stands (its state and attempt, why it waits or how it
 failed, its tags). While the checkpoints are listed, or when they cannot

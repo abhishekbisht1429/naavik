@@ -156,6 +156,22 @@ test("each level's heading has room before the next one's, also for a long name 
   expect(at(lr) - at(layers)).toBeGreaterThan("num_layers".length * 6 + 8);
 });
 
+test("a level's column is made narrower or wider by its heading's handle, its values cut to fit; double-click: as wide as they are", () => {
+  show(<ExperimentTree runs={runsOfListing(sweep([0.000125, 0.0005], 1, 2))} />);
+  const handle = screen.getByRole("separator", { name: "Width of the lr column" });
+  const natural = Number(handle.getAttribute("aria-valuenow"));
+  const labels = () => screen.getAllByRole("treeitem").map((node) => node.textContent).filter((text) => text?.includes("0.000"));
+  expect(labels().some((text) => text?.includes("0.000125"))).toBe(true);
+  for (let step = 0; step < 4; step++) fireEvent.keyDown(handle, { key: "ArrowLeft", shiftKey: true });
+  expect(Number(handle.getAttribute("aria-valuenow"))).toBe(24);                                       // as narrow as it goes
+  expect(labels().every((text) => text?.includes("…"))).toBe(true);
+  fireEvent.keyDown(handle, { key: "ArrowRight" });
+  expect(Number(handle.getAttribute("aria-valuenow"))).toBe(40);
+  fireEvent.doubleClick(handle);
+  expect(Number(handle.getAttribute("aria-valuenow"))).toBe(natural);
+  expect(labels().some((text) => text?.includes("0.000125"))).toBe(true);
+});
+
 test("a level's heading moved (Alt and an arrow, or dragged) splits the runs by it earlier or later; Default order goes back", () => {
   show(<ExperimentTree runs={runsOfListing(sweep([0.1, 0.01], 2, 2))} />);
   const heading = (name: string) => screen.getByRole("button", { name: new RegExp(`^Level ${name}:`) });
