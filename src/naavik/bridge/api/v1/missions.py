@@ -13,6 +13,7 @@ from pydantic import Field
 
 from naavik.bridge.api.paging import page
 from naavik.bridge.api.v1.configs import _root
+from naavik.bridge.api.model import ApiModel
 from naavik.bridge.api.v1.routing import (
     FromDomain,
     Page,
@@ -117,6 +118,13 @@ class SessionPaths(Reported):
     paths: list[str]
 
 
+class SettingView(ApiModel):
+    """A setting's value, the setting as reports name it (`label`)."""
+
+    label: str
+    value: Any
+
+
 class ExperimentState(FromDomain):
     """How one experiment, or setup step, stands (`services.status.Row`)."""
 
@@ -125,6 +133,8 @@ class ExperimentState(FromDomain):
     #: value}` each; None for a step).
     values: str
     variant: list[dict[str, Any]] | None
+    #: Its overrides as reports name them (none for a step).
+    settings: list[SettingView]
     state: str
     detail: str
     #: The attempt the state is about (None for a step).
@@ -478,6 +488,9 @@ class ExperimentCheckpointsView(FromDomain):
     #: [{address, value}], as its plan has them.
     variant: list[dict[str, Any]]
     checkpoints: list[CheckpointView]
+    #: Its value of every setting the mission's experiments vary (what it varied, then what it fixed, as its
+    #: plan says: an earlier plan, what it varied), as reports name them.
+    settings: list[SettingView]
 
 
 class MissionCheckpointsView(Reported):
@@ -502,7 +515,8 @@ def mission_checkpoints(mission: str, request: Request, reading: Reading = Depen
     return MissionCheckpointsView(mission=found.mission, where=found.where, experiments=[
         ExperimentCheckpointsView(experiment=item.experiment, variant=[dict(entry) for entry in item.variant],
                                   checkpoints=[CheckpointView.model_validate(checkpoint._asdict())
-                                               for checkpoint in item.checkpoints])
+                                               for checkpoint in item.checkpoints],
+                                  settings=[SettingView(**entry) for entry in item.settings])
         for item in found.experiments])
 
 

@@ -311,7 +311,12 @@ def test_an_analysis_mission_runs_over_a_trained_missions_checkpoints(tmp_path, 
         wait_for(lambda: record(eval_dir, task["name"]), f"{task['name']}'s record")
         done = record(eval_dir, task["name"])
         assert done["exit_status"] == 0, done.get("error")
-        assert done["source"] == source           # the record names what it analysed
+        kept = {key: value for key, value in done["source"].items() if key != "training_config"}
+        assert kept == source                     # the record names what it analysed
+        # and keeps the config its checkpoint was trained with: its seed too, whether or not it was varied
+        trained = yaml.safe_load((train_dir / "tasks" / source["experiment"] / "config.yaml").read_text())
+        assert done["source"]["training_config"]["session_config"]["rng_seed"] == \
+            trained["sessions"][0]["session_config"]["rng_seed"]
         config = yaml.safe_load((eval_dir / "tasks" / task["name"] / "config.yaml").read_text())
         assert config["sessions"][0]["trained_model"]["model_checkpoint_path"] == source["checkpoint"]
         assert source["checkpoint"].startswith(str(train_dir))

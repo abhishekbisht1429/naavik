@@ -7,6 +7,7 @@ import type { Listed } from "./checkpointSelection";
 import { ExperimentTree } from "./ExperimentTree";
 import { runsOfListing, type TreeNode } from "./experimentTree";
 import { type RunProgress, treeProgressOf } from "./runProgress";
+import { withSettings } from "./listedForTests";
 
 afterEach(cleanup);
 
@@ -19,10 +20,10 @@ function sweep(lrs: number[], seeds: number, per: number): Listed {
     warnings: [], mission: "train-1", where: "here",
     experiments: lrs.flatMap((lr, l) => Array.from({ length: seeds }, (_, s) => {
       const name = `cpu/sweep/${String(l * seeds + s).padStart(3, "0")}`;
-      return {
+      return withSettings({
         experiment: name, variant: [{ address: LR, value: lr }, { address: SEED, value: s + 1 }],
         checkpoints: Array.from({ length: per }, (_, k) => ({ path: `/p/${name}/${k}`, iteration: (k + 1) * 100, total_iterations: per * 100, created_at: null })),
-      };
+      });
     })),
   };
 }
@@ -145,7 +146,7 @@ test("shown only: the checkpoints say where they are, analysed ones since remove
 test("each level's heading has room before the next one's, also for a long name over short values", () => {
   const LAYERS = { component: "model", path: ["model", "kwargs", "num_layers"] };
   const listed = sweep([0.1, 0.01], 1, 2);
-  listed.experiments = listed.experiments.flatMap((item, index) => [2, 3].map((layers) => ({
+  listed.experiments = listed.experiments.flatMap((item, index) => [2, 3].map((layers) => withSettings({
     ...item, experiment: `cpu/sweep/${index}${layers}`, variant: [{ address: LAYERS, value: layers }, ...item.variant.slice(0, 1)],
   })));
   show(<ExperimentTree runs={runsOfListing(listed)} />);

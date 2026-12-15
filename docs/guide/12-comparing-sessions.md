@@ -255,6 +255,16 @@ its place:
 - `source iteration`: the checkpoint's iteration, so checkpoints from
   different points of training (`checkpoint: all`) are never one group.
 
+Analyses of runs from launches that varied different settings (one launch
+varied the seed, another fixed it in its file) are compared by every one of
+them: each analysis task keeps the config its checkpoint was trained with
+(`source.training_config` in its `record.json`, from the checkpoint's
+manifest), and a `source <label>` its own launch did not vary, or a seed key,
+is read from there. Only where the sources differ in it: a value every
+source has alike is no column and not listed as shared, and a record written
+before tasks kept the config (it has none) is not parted from newer ones
+that agree with it.
+
 The source's training seed is a seed (`source session_config.rng_seed`, or
 whatever `--seed-key` names). Analyses of training sessions that differ only
 in their seed therefore form one group, with the mean ± std over the

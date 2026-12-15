@@ -638,6 +638,7 @@ def compile_plan(
     problems.raise_if_any()
 
     tasks: list[Task] = []
+    task_sessions: list[dict] = []
     seen_hashes: dict[str, str] = {}
     for index, (group, experiment, number, array_index, session, variant, source, config_file,
                 _) in enumerate(tasks_raw):
@@ -658,7 +659,9 @@ def compile_plan(
             config_file,
             source,
         ))
+        task_sessions.append(session)
     problems.raise_if_any()
+    tasks = with_fixed_settings(tasks, task_sessions)
 
     # Job graph and scripts -----------------------------------------------
     task_context = _context("task", environment, source_dir, manifest, profile)
@@ -1414,6 +1417,28 @@ def _choose_checkpoints(manifest, checkpoint_facts, problems, notes):
                          f"checkpoint{matching}, so it makes no experiment")
         chosen[(group.name, experiment.name)] = picked
     return chosen
+
+
+def with_fixed_settings(tasks: list[Task], sessions: list[Mapping]) -> list[Task]:
+    """`tasks` (each with the session config its variant was applied to, in
+    `sessions`), each with its value of every setting another of them varies
+    and it does not (`Task.fixed_settings`), as its session config has it; a
+    setting its config does not have is left out (it has none to say)."""
+    varied: dict[str, Any] = {}
+    for task in tasks:
+        for item in task.variant:
+            varied.setdefault(json.dumps(item["address"], sort_keys=True), item["address"])
+    made = []
+    for task, session in zip(tasks, sessions):
+        own = {json.dumps(item["address"], sort_keys=True) for item in task.variant}
+        fixed = []
+        for key, raw in varied.items():
+            address, _ = addresses.parse_address(raw, "variant") if key not in own else (None, [])
+            value = addresses.read(session, address) if address is not None else None
+            if address is not None and not addresses.is_missing(value):
+                fixed.append({"address": raw, "value": value})
+        made.append(dataclasses.replace(task, fixed_settings=tuple(fixed)) if fixed else task)
+    return made
 
 
 def _source_of(mission, name, checkpoint, into, variant) -> dict:

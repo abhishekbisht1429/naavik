@@ -5,7 +5,7 @@ import { launchPhases, lineTones } from "./phases";
 
 function step(state: string, more: Partial<Model<"ExperimentState">> = {}): Model<"ExperimentState"> {
   return {
-    name: "setup", values: "", variant: null, state, detail: "", attempt: null, live: false, in_queue: false,
+    name: "setup", values: "", variant: null, settings: [], state, detail: "", attempt: null, live: false, in_queue: false,
     waiting: null, config_file: null, blocked_by: null, log: null, waiting_for: null, location: "login", ...more,
   };
 }

@@ -6,6 +6,7 @@ import {
   nodeOf, parents, reopened, runsOfListing, strip, treeLayout,
   type TreeNode,
 } from "./experimentTree";
+import { withSettings } from "./listedForTests";
 
 const LR = { component: "optimizer", path: ["optimizer", "kwargs", "lr"] };
 const WD = { component: "optimizer", path: ["optimizer", "kwargs", "weight_decay"] };
@@ -14,10 +15,10 @@ const SEED = { path: ["session_config", "rng_seed"] };
 type Experiment = Listed["experiments"][number];
 
 function experiment(name: string, variant: [object, unknown][], iterations: (number | null)[] = [100, 200], total: number | null = 200): Experiment {
-  return {
+  return withSettings({
     experiment: name, variant: variant.map(([address, value]) => ({ address, value })),
     checkpoints: iterations.map((iteration, index) => ({ path: `/p/${name}/${index}`, iteration, total_iterations: total, created_at: null })),
-  };
+  });
 }
 
 /** lr (2) x weight decay (3) x seed (2), in the order a recipe expands them (seed fastest). */
@@ -32,15 +33,15 @@ const labels = (nodes: TreeNode[]) => nodes.map((node) => node.label);
 test("the tree splits by the setting with the fewest values first, seeds last, values in order", () => {
   const root = experimentTree(runsOfListing(SWEEP));
   expect([root.label, root.runs.length]).toEqual(["train-1", 12]);
-  expect([root.children[0]!.level, labels(root.children)]).toEqual(["optimizer: optimizer.kwargs.lr", ["0.01", "0.1"]]);
+  expect([root.children[0]!.level, labels(root.children)]).toEqual(["optimizer:optimizer.kwargs.lr", ["0.01", "0.1"]]);
   const wd = root.children[0]!.children;
-  expect([wd[0]!.level, labels(wd)]).toEqual(["optimizer: optimizer.kwargs.weight_decay", ["0", "0.0001", "0.001"]]);
+  expect([wd[0]!.level, labels(wd)]).toEqual(["optimizer:optimizer.kwargs.weight_decay", ["0", "0.0001", "0.001"]]);
   const seeds = wd[0]!.children;
   expect([seeds[0]!.level, labels(seeds), seeds.map((node) => node.run)]).toEqual(["session_config.rng_seed", ["1", "2"], ["cpu/sweep/006", "cpu/sweep/007"]]);
   expect(levelNames(SWEEP).get("session_config.rng_seed")).toBe("seed");
-  expect(levelNames(SWEEP).get("optimizer: optimizer.kwargs.weight_decay")).toBe("weight_decay");
+  expect(levelNames(SWEEP).get("optimizer:optimizer.kwargs.weight_decay")).toBe("weight_decay");
   // Asked to split by weight decay first:
-  expect(labels(experimentTree(runsOfListing(SWEEP), ["optimizer: optimizer.kwargs.weight_decay"]).children)).toEqual(["0", "0.0001", "0.001"]);
+  expect(labels(experimentTree(runsOfListing(SWEEP), ["optimizer:optimizer.kwargs.weight_decay"]).children)).toEqual(["0", "0.0001", "0.001"]);
 });
 
 test("recipes and jobs are levels where a launch has several; each branch has the levels its experiments differ in", () => {
@@ -51,7 +52,7 @@ test("recipes and jobs are levels where a launch has several; each branch has th
   const root = experimentTree(runsOfListing(listed));
   expect([root.children[0]!.level, labels(root.children)]).toEqual(["recipe", ["seeds", "sweep"]]);
   expect(labels(root.children[0]!.children)).toEqual(["1", "2", "not set"]);
-  expect([root.children[1]!.children[0]!.level, labels(root.children[1]!.children)]).toEqual(["optimizer: optimizer.kwargs.lr", ["0.1", "0.2"]]);
+  expect([root.children[1]!.children[0]!.level, labels(root.children[1]!.children)]).toEqual(["optimizer:optimizer.kwargs.lr", ["0.1", "0.2"]]);
   const same: Listed = { ...SWEEP, experiments: [experiment("a/b/000", [[LR, 1]]), experiment("a/b/001", [[LR, 1]])] };
   expect(experimentTree(runsOfListing(same)).children.map((node) => [node.label, node.run])).toEqual([["a/b/000", "a/b/000"], ["a/b/001", "a/b/001"]]);
 });
@@ -60,7 +61,7 @@ test("laid out: a row per leaf or collapsed node, each parent at the middle of i
   const root = experimentTree(runsOfListing(SWEEP));
   expect(firstExpanded(root)).toEqual(allExpanded(root));                                     // 12 runs: open whole
   const big: Listed = { ...SWEEP, experiments: Array.from({ length: 3 }, () => SWEEP.experiments).flat()
-    .map((item, index) => ({ ...item, experiment: `cpu/sweep/${String(index).padStart(3, "0")}`, variant: [...item.variant, { address: { path: ["x"] }, value: Math.floor(index / 12) }] })) };
+    .map((item, index) => withSettings({ ...item, experiment: `cpu/sweep/${String(index).padStart(3, "0")}`, variant: [...item.variant, { address: { path: ["x"] }, value: Math.floor(index / 12) }] })) };
   const bigRoot = experimentTree(runsOfListing(big));                                                          // 36: its first path open
   const firstPath = [bigRoot, bigRoot.children[0]!, bigRoot.children[0]!.children[0]!, bigRoot.children[0]!.children[0]!.children[0]!];
   expect(firstExpanded(bigRoot)).toEqual(new Set(firstPath.filter((node) => node.children.length > 0).map((node) => node.id)));
@@ -72,7 +73,7 @@ test("laid out: a row per leaf or collapsed node, each parent at the middle of i
   const some = treeLayout(root, open);
   expect(labels(some.rows)).toEqual(["0", "0.0001", "0.001", "0.1"]);
   expect(some.nodes.find((placed) => placed.node.label === "0.01")!.y).toBe(1);             // the middle of rows 0..2
-  expect(some.levels).toEqual([null, "optimizer: optimizer.kwargs.lr", "optimizer: optimizer.kwargs.weight_decay"]);
+  expect(some.levels).toEqual([null, "optimizer:optimizer.kwargs.lr", "optimizer:optimizer.kwargs.weight_decay"]);
   const all = treeLayout(root, allExpanded(root));
   expect([all.rows.length, all.depth, all.nodes[0]!.y, all.nodes[0]!.span]).toEqual([12, 3, 5.5, [0, 11]]);
   expect(nodeOf(root, root.children[1]!.children[2]!.id)!.runs).toEqual(["cpu/sweep/004", "cpu/sweep/005"]);
@@ -117,8 +118,8 @@ test("the axis has round ticks and says where they are briefly", () => {
   expect(parents(root).get(leaf.id)!.label).toBe("0");
 });
 
-const LR_LEVEL = "optimizer: optimizer.kwargs.lr";
-const WD_LEVEL = "optimizer: optimizer.kwargs.weight_decay";
+const LR_LEVEL = "optimizer:optimizer.kwargs.lr";
+const WD_LEVEL = "optimizer:optimizer.kwargs.weight_decay";
 const SEED_LEVEL = "session_config.rng_seed";
 
 test("a level moved to another place: the tree splits by the levels in their new order", () => {
@@ -159,8 +160,38 @@ test("any runs make a tree: the levels and which are seeds are the runs' own", (
   };
   const root = experimentTree(made);
   expect([root.label, root.children[0]!.level, labels(root.children)]).toEqual(["my analysis", "depth", ["1", "2"]]);
-  expect(root.children[0]!.children[0]!.level).toBe("seed of the analysis");                     // the only one left under depth 1
-  expect(root.children[1]!.children.map((node) => [node.level, node.label, node.run])).toEqual([["lr", "0.01", "d"], ["lr", "0.1", "c"]]);
+  // The same columns in every branch: under depth 1 the runs share lr 0.1, shown, the seeds under it.
+  const [shared] = root.children[0]!.children;
+  expect([shared!.level, shared!.label, shared!.children.map((node) => [node.level, node.label, node.run])])
+    .toEqual(["lr", "0.1", [["seed of the analysis", "1", "a"], ["seed of the analysis", "2", "b"]]]);
+  expect(root.children[1]!.children.map((node) => [node.label, labels(node.children)])).toEqual([["0.01", ["1"]], ["0.1", ["1"]]]);   // each run's seed
+  expect(root.children[1]!.children.map((node) => node.children[0]!.run)).toEqual(["d", "c"]);
   expect(experimentTree(made, ["seed of the analysis"]).children[0]!.level).toBe("seed of the analysis");
   expect(defaultAxis(made)).toBe("iteration");
+});
+
+test("a run is placed under its value of what other runs varied and it fixed, as the launch's plan says it", () => {
+  const DEPTH = { path: ["model", "depth"] };
+  const sweeps: Listed = {
+    warnings: [], mission: "train-2", where: "here", experiments: [
+      // job a sweeps lr (its depth fixed at 4), job b sweeps depth (its lr fixed at 0.1).
+      withSettings(experiment("a/lr/000", [[LR, 0.1]]), [{ address: DEPTH, value: 4 }]),
+      withSettings(experiment("a/lr/001", [[LR, 0.01]]), [{ address: DEPTH, value: 4 }]),
+      withSettings(experiment("b/depth/000", [[DEPTH, 2]]), [{ address: LR, value: 0.1 }]),
+      withSettings(experiment("b/depth/001", [[DEPTH, 8]]), [{ address: LR, value: 0.1 }]),
+    ],
+  };
+  const root = experimentTree(runsOfListing(sweeps));
+  const shape = (node: TreeNode): unknown => (node.children.length ? [`${node.level} ${node.label}`, node.children.map(shape)] : `${node.level} ${node.label}`);
+  // Every run has a value in every column (its recipe too): job a's runs under depth 4, job b's under lr 0.1.
+  expect(root.children.map(shape)).toEqual([
+    ["job a", [["recipe lr", [["optimizer:optimizer.kwargs.lr 0.01", ["model.depth 4"]], ["optimizer:optimizer.kwargs.lr 0.1", ["model.depth 4"]]]]]],
+    ["job b", [["recipe depth", [["optimizer:optimizer.kwargs.lr 0.1", ["model.depth 2", "model.depth 8"]]]]]],
+  ]);
+  // A plan compiled before plans said them: a run is placed by what it varied alone, as before.
+  const earlier = { ...sweeps, experiments: sweeps.experiments.map((each) => withSettings(each)) };
+  expect(experimentTree(runsOfListing(earlier)).children.map(shape)).toEqual([
+    ["job a", [["recipe lr", ["optimizer:optimizer.kwargs.lr 0.01", "optimizer:optimizer.kwargs.lr 0.1"]]]],
+    ["job b", [["recipe depth", ["model.depth 2", "model.depth 8"]]]],
+  ]);
 });

@@ -13371,13 +13371,21 @@
             },
             "type": "array",
             "title": "Checkpoints"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/SettingView"
+            },
+            "type": "array",
+            "title": "Settings"
           }
         },
         "type": "object",
         "required": [
           "experiment",
           "variant",
-          "checkpoints"
+          "checkpoints",
+          "settings"
         ],
         "title": "ExperimentCheckpointsView",
         "description": "An experiment, what it varied, and its complete checkpoints by iteration."
@@ -13534,6 +13542,13 @@
             ],
             "title": "Variant"
           },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/SettingView"
+            },
+            "type": "array",
+            "title": "Settings"
+          },
           "state": {
             "type": "string",
             "title": "State"
@@ -13633,6 +13648,7 @@
           "name",
           "values",
           "variant",
+          "settings",
           "state",
           "detail",
           "attempt",
@@ -20347,6 +20363,24 @@
         ],
         "title": "SettingEntryView",
         "description": "An entry (`settings.Entry`); one that is not `editable` says why, and\nhow it is changed by hand."
+      },
+      "SettingView": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "value": {
+            "title": "Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "value"
+        ],
+        "title": "SettingView",
+        "description": "A setting's value, the setting as reports name it (`label`)."
       },
       "SettingsPlanView": {
         "properties": {

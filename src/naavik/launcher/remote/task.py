@@ -169,6 +169,32 @@ def _complete_checkpoints(mission_dir: str, experiment: str) -> list[tuple[str, 
     return found
 
 
+#: Where a task's source keeps the config of the training session that saved its checkpoint.
+TRAINING_CONFIG = "training_config"
+
+
+def with_training_config(source: dict | None) -> dict | None:
+    """The task's source with the config of the training session that saved its
+    checkpoint (`training_config`, as the checkpoint's manifest has it): every
+    setting of that run, where `variant` says only what its launch varied, so
+    analyses of runs of launches that varied different settings (one its seed,
+    one not) can be compared by each. As it was when the checkpoint has no path
+    yet or its manifest no config (older checkpoints); one that cannot be read
+    is said, and the task runs."""
+    path = source.get("checkpoint") if source else None
+    from naavik.session.checkpoint_format import CheckpointFormatError, is_checkpoint, read_manifest
+
+    if not isinstance(path, str) or not path or not is_checkpoint(path) or os.path.isfile(path):
+        return source                    # none chosen yet, or one written before checkpoints had a manifest
+
+    try:
+        config = read_manifest(path).get("config")
+    except (CheckpointFormatError, OSError, ValueError) as error:
+        log(f"the training config of its checkpoint is not kept with its source: {error}")
+        return source
+    return {**source, TRAINING_CONFIG: config} if isinstance(config, dict) else source
+
+
 def choose_source(source: dict | None, config_path: str) -> dict | None:
     """The task's source with its checkpoint chosen: as planned, or -- for a
     checkpoint chosen when the task starts -- the one chosen by its first
@@ -239,6 +265,8 @@ def run_task(config_path: str, record_path: str, plan_path: str,
     except (RuntimeError, OSError) as caught:
         status, error = 1, f"its checkpoint cannot be chosen: {caught}"
         log(error)
+    else:
+        source = with_training_config(source)
     with open(config_path, "rb") as handle:
         config_bytes = handle.read()
     config = yaml.safe_load(config_bytes)

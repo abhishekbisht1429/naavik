@@ -760,6 +760,18 @@ class ExperimentCheckpoints:
     #: Its varied values, as its plan has them ([{address, value}]).
     variant: tuple
     checkpoints: tuple
+    #: Its values of the settings other experiments of the mission vary and
+    #: it does not ([{address, value}], `Task.fixed_settings`); empty in a plan
+    #: compiled before plans said them.
+    fixed_settings: tuple = ()
+
+    @property
+    def settings(self) -> list[dict]:
+        """Its value of every setting the mission's experiments vary (what it
+        varied, then what it fixed), as reports name them ([{label, value}])."""
+        from naavik.launcher.services.status import labelled_settings
+
+        return labelled_settings(self.variant, self.fixed_settings)
 
 
 @dataclass(frozen=True)
@@ -797,10 +809,11 @@ def mission_checkpoints(mission: str, *, receipts_dir: Path | None, selection: H
         where = f"on {found.target} (read-only)"
     if experiments:
         names = [name for name in names if any(fnmatch.fnmatchcase(name, glob) for glob in experiments)]
-    found_checkpoints, variants = read_checkpoints(executor, mission_dir, names, mission)
+    found_checkpoints, variants, fixed = read_checkpoints(executor, mission_dir, names, mission)
     return MissionCheckpoints(mission, where, tuple(
         ExperimentCheckpoints(name, tuple(variants.get(name, ())), tuple(sorted(
-            found_checkpoints.get(name, []), key=lambda item: (item.iteration is None, item.iteration or 0, item.path))))
+            found_checkpoints.get(name, []), key=lambda item: (item.iteration is None, item.iteration or 0, item.path))),
+            fixed.get(name, ()))
         for name in names))
 
 

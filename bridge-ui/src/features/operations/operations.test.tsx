@@ -293,7 +293,7 @@ function withExperimentsIn(...states: string[]) {
   return {
     ...STATUS,
     experiments: states.map((state, index) => ({
-      name: `run/${index}`, values: "", variant: null, state, detail: "", attempt: 1, live: false, in_queue: false,
+      name: `run/${index}`, values: "", variant: null, settings: [], state, detail: "", attempt: 1, live: false, in_queue: false,
       waiting: null, config_file: null, blocked_by: null, log: null, waiting_for: null, location: null,
     })),
   };

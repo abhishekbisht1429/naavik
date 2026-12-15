@@ -12,7 +12,7 @@
 import type { TreeRunProgress } from "./runProgress";
 import { settingLabels } from "./resultsTable";
 import type { Listed } from "./checkpointSelection";
-import { addressLabel, type MissionAddress, valueText } from "../missions/draft";
+import { valueText } from "../missions/draft";
 
 type Listing = Listed["experiments"][number];
 
@@ -75,24 +75,27 @@ export interface TreeNode {
   run: string | null;
 }
 
-/** The short name of each setting of a listing (`optimizer: optimizer.kwargs.lr` -> `lr`; a seed is "seed"). */
+/** The short name of each setting of a listing (`optimizer:optimizer.kwargs.lr` -> `lr`; a seed is "seed"). */
 export function levelNames(listed: Listed): Map<string, string> {
-  const names = [...new Set(listed.experiments.flatMap((item) => item.variant.map((entry) => addressLabel(entry.address as MissionAddress))))];
+  const names = [...new Set(listed.experiments.flatMap((item) => item.settings.map((entry) => entry.label)))];
   const labels = settingLabels(names.map((name) => ({ name, of: "training", values: [], seed: SEED_SETTINGS.includes(name) })));
   return new Map([[JOB, JOB], [RECIPE, RECIPE], ...labels]);
+}
+
+/** An experiment's job and recipe as levels, from its name (`job/recipe/number`; none for another form). */
+export function experimentLevels(experiment: string): [string, unknown][] {
+  const parts = experiment.split("/");
+  return parts.length >= 3 ? [[JOB, parts[0]], [RECIPE, parts[1]]] : [];
 }
 
 /** A launch's checkpoint listing as runs: each experiment, its job and recipe (from its name) and the
  * settings it varies as levels. Kept as the launch's (its page and its analyses' results share the tree's state). */
 export function runsOfListing(listed: Listed): TreeRuns {
   const runs = listed.experiments.map((item: Listing): TreeRun => {
-    const values = new Map<string, unknown>();
-    const parts = item.experiment.split("/");
-    if (parts.length >= 3) {
-      values.set(JOB, parts[0]);
-      values.set(RECIPE, parts[1]);
-    }
-    for (const entry of item.variant) values.set(addressLabel(entry.address as MissionAddress), entry.value);
+    const values = new Map<string, unknown>(experimentLevels(item.experiment));
+    // Its value of every setting the launch's experiments vary, as the core names the setting (what it fixed too,
+    // as its plan says: none in an earlier plan).
+    for (const entry of item.settings) values.set(entry.label, entry.value);
     return { run: item.experiment, values, checkpoints: item.checkpoints };
   });
   return { name: listed.mission, runs, names: levelNames(listed), seeds: new Set(SEED_SETTINGS), keptAs: listed.mission };
@@ -116,32 +119,37 @@ function ordered(values: unknown[]): unknown[] {
   });
 }
 
-/** The level `runs` are split by next: the first of `order` they differ in; else a job, a recipe, then the
- * setting with the fewest values (seeds, then `last`, last). Null: they differ in nothing more. */
+/** How many values each level has over every run of the tree. */
+function valueCounts(runs: readonly TreeRun[]): Map<string, number> {
+  const levels = new Set(runs.flatMap((run) => [...run.values.keys()]));
+  return new Map([...levels].map((level) => [level, new Set(runs.map((run) => said(run.values.get(level)))).size]));
+}
+
+/** The level `runs` are split by next: of the levels the tree's runs differ in (`counts`), one some of them have
+ * a value of (a branch whose runs share one value is split into that one: every run has a place in every column
+ * it has a value of); the first of `order`, else a job, a recipe, then the level with the fewest values over the
+ * tree (seeds, then `last`, last): the same order in every branch. Null: none left. */
 function nextLevel(runs: readonly TreeRun[], used: Set<string>, order: string[], seeds: ReadonlySet<string>,
-  last: ReadonlySet<string>): string | null {
-  const differing = new Map<string, number>();
-  for (const run of runs) {
-    for (const level of run.values.keys()) if (!used.has(level)) differing.set(level, 0);
-  }
-  for (const level of differing.keys()) differing.set(level, new Set(runs.map((run) => said(run.values.get(level)))).size);
-  const candidates = [...differing].filter(([, count]) => count > 1).map(([level]) => level);
+  last: ReadonlySet<string>, counts: ReadonlyMap<string, number>): string | null {
+  const candidates = [...counts].filter(([level, count]) => count > 1 && !used.has(level)
+    && runs.some((run) => run.values.has(level))).map(([level]) => level);
   if (candidates.length === 0) return null;
   const preferred = order.find((level) => candidates.includes(level));
   if (preferred) return preferred;
   for (const level of [JOB, RECIPE]) if (candidates.includes(level)) return level;
   const rank = (level: string) => (last.has(level) ? 2 : seeds.has(level) ? 1 : 0);
-  return [...candidates].sort((a, b) => rank(a) - rank(b) || differing.get(a)! - differing.get(b)!)[0]!;
+  return [...candidates].sort((a, b) => rank(a) - rank(b) || counts.get(a)! - counts.get(b)!)[0]!;
 }
 
 /** The tree of `made`'s runs; `asked`: levels to split by first, in this order, where the runs under a node
  * differ in them (none: its `firstLevels`). */
 export function experimentTree(made: TreeRuns, asked: string[] = []): TreeNode {
   const order = asked.length ? asked : [...(made.firstLevels ?? [])];
+  const counts = valueCounts(made.runs);
   const build = (runs: readonly TreeRun[], used: Set<string>, id: string, level: string | null, label: string, depth: number): TreeNode => {
-    const next = runs.length > 1 ? nextLevel(runs, used, order, made.seeds, made.lastLevels ?? new Set()) : null;
+    const next = runs.length > 1 || depth > 0 ? nextLevel(runs, used, order, made.seeds, made.lastLevels ?? new Set(), counts) : null;
     let children: TreeNode[];
-    if (runs.length === 1 && depth > 0) {
+    if (runs.length === 1 && depth > 0 && next === null) {
       return { id, level, label, depth, children: [], runs: [runs[0]!.run], run: runs[0]!.run };
     }
     if (next === null) {
