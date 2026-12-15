@@ -4090,6 +4090,8 @@ export interface components {
             }[];
             /** Checkpoints */
             checkpoints: components["schemas"]["CheckpointView"][];
+            /** Settings */
+            settings: components["schemas"]["SettingView"][];
         };
         /** ExperimentDetail */
         ExperimentDetail: {
@@ -4147,6 +4149,8 @@ export interface components {
             variant: {
                 [key: string]: unknown;
             }[] | null;
+            /** Settings */
+            settings: components["schemas"]["SettingView"][];
             /** State */
             state: string;
             /** Detail */
@@ -6626,6 +6630,16 @@ export interface components {
             default: unknown;
             /** Unset Means */
             unset_means: string | null;
+        };
+        /**
+         * SettingView
+         * @description A setting's value, the setting as reports name it (`label`).
+         */
+        SettingView: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: unknown;
         };
         /**
          * SettingsPlanView

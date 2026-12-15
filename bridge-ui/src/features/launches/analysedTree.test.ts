@@ -5,6 +5,7 @@ import { analysesTree, checkpointsOf, listedTree, keptSelection, shownOf } from 
 import type { Listed } from "./checkpointSelection";
 import { experimentTree, runsOfListing, type TreeNode } from "./experimentTree";
 import { runAnalyses } from "./resultsTable";
+import { withSettings } from "./listedForTests";
 
 const LR = "optimizer:optimizer.kwargs.lr";
 const SEED = "session_config.rng_seed";
@@ -17,7 +18,7 @@ const SETTINGS: AnalysisSetting[] = [
 /** The launch train-1 as its listing has it: lr 0.1 and 0.5, two seeds each, checkpoints at 100 and 200. */
 const LISTED: Listed = {
   warnings: [], mission: "train-1", where: "here",
-  experiments: [[0.1, 1], [0.1, 2], [0.5, 1], [0.5, 2]].map(([lr, seed], index) => ({
+  experiments: [[0.1, 1], [0.1, 2], [0.5, 1], [0.5, 2]].map(([lr, seed], index) => withSettings({
     experiment: `cpu/sweep/00${index}`,
     variant: [{ address: { component: "optimizer", path: ["optimizer", "kwargs", "lr"] }, value: lr }, { address: { path: ["session_config", "rng_seed"] }, value: seed }],
     checkpoints: [100, 200].map((iteration) => ({ path: `/p/${index}/${iteration}`, iteration, total_iterations: 200, created_at: null })),
@@ -35,9 +36,10 @@ const labels = (node: TreeNode): unknown => (node.children.length ? [node.label,
 
 test("the launch's own tree, each run analysed split by the analysis's settings under its own; only analysed checkpoints selectable", () => {
   const made = listedTree(runsOfListing(LISTED), runAnalyses(RUNS, SETTINGS), SETTINGS);
-  // The launch's levels (lr, then seed) as on its Analyse page; the analysis's setting last.
+  // The launch's levels (lr, then seed) as on its Analyse page; the analysis's setting last, for every run analysed
+  // (001, analysed with depth 1 alone, shows it in that column too).
   expect(labels(experimentTree(made.runs))).toEqual(["train-1", [
-    ["0.1", [["1", ["1", "2"]], "2"]],
+    ["0.1", [["1", ["1", "2"]], ["2", ["1"]]]],
     ["0.5", ["1", "2"]],
   ]]);
   expect(made.runs.names.get("analysis\u0000probe.depth")).toBe("analysis: depth");
@@ -69,7 +71,7 @@ test("a run analysed that the launch's listing does not have is a row of its own
 test("unlisted, the runs analysed alone: the training's settings, then the analysis's own", () => {
   const runs = RUNS.map((each, index) => ({ ...each, settings: { [LR]: 0.1, [SEED]: index + 1 } }));
   const made = analysesTree(runAnalyses(runs, SETTINGS), SETTINGS, "probe.yaml", "results:x");
-  expect(labels(experimentTree(made.runs))).toEqual(["probe.yaml", [["1", ["1", "2"]], "2"]]);
+  expect(labels(experimentTree(made.runs))).toEqual(["probe.yaml", [["1", ["1", "2"]], ["2", ["1"]]]]);
   expect([made.runs.keptAs, made.runs.names.get(LR)]).toEqual(["results:x", "lr"]);
   expect(made.selectable.size).toBe(5);
 });
@@ -95,4 +97,33 @@ test("a chart's own picks: its selecting keys, and every analysed checkpoint of 
   const made = listedTree(runsOfListing(LISTED), runAnalyses(RUNS, SETTINGS), SETTINGS);
   expect([...keptSelection(["200@cpu/sweep/000 · depth=1", "cpu/sweep/001 · depth=1", "100@cpu/sweep/002", "cpu/sweep/003"], made)].sort())
     .toEqual(["200@cpu/sweep/000 · depth=1", "200@cpu/sweep/001 · depth=1", "300@cpu/sweep/001 · depth=1"]);
+});
+
+test("runs of a launch that fixed its seed are placed in the seed column by the seed the core says they trained with", () => {
+  // Analyses of two launches: one varied the seed (1, 2), the other fixed it (7); the core gives every run's seed.
+  const settings: AnalysisSetting[] = [
+    { name: SEED, of: "training", values: [1, 2, 7], seed: true },
+    { name: LR, of: "training", values: [0.1], seed: false },
+    { name: "code", of: "analysis", values: ["aaa", "bbb"], seed: false },
+  ];
+  const analysed = (launch: string, experiment: string, seed: number, code: string): AnalysedRun => ({
+    launch, experiment, settings: { [SEED]: seed, [LR]: 0.1 }, checkpoints: [100], total_iterations: 200,
+    analysed_with: [{ settings: { code }, checkpoints: [100] }],
+  });
+  const runs = [analysed("train-1", "s/1", 1, "aaa"), analysed("train-1", "s/2", 2, "aaa"), analysed("train-2", "fixed", 7, "bbb")];
+  const made = analysesTree(runAnalyses(runs, settings), settings, "probe.yaml", "results:x");
+  const shape = (node: TreeNode): unknown => (node.children.length ? [node.label, node.children.map(shape)] : node.label);
+  expect(shape(experimentTree(made.runs))).toEqual(["probe.yaml", [["1", ["aaa"]], ["2", ["aaa"]], ["7", ["bbb"]]]]);
+  expect(experimentTree(made.runs, ["analysis\u0000code"]).children.map(shape)).toEqual([["aaa", ["1", "2"]], ["bbb", ["7"]]]);
+});
+
+test("with the launch's listing, runs of another launch are placed by the training values the core gives them too", () => {
+  // train-2 fixed its seed at 7 and its lr at 0.1: the core says so (`AnalysedRun.settings`), its listing is not read.
+  const settings: AnalysisSetting[] = [{ ...SETTINGS[0]!, values: [1, 2, 7] }, SETTINGS[1]!, { ...SETTINGS[2]!, values: [1] }];
+  const other: AnalysedRun = { ...run("cpu/fixed/000", [[1, [100]]], "train-2"), settings: { [LR]: 0.1, [SEED]: 7 } };
+  const made = listedTree(runsOfListing(LISTED), runAnalyses([other], settings), settings);
+  const shape = (node: TreeNode): unknown => (node.children.length ? [node.label, node.children.map(shape)] : node.label);
+  // Its recipe (fixed) apart from the listed one's (sweep); its lr and its seed 7 in the same columns as theirs.
+  expect(shape(experimentTree(made.runs))).toEqual(["train-1", [["fixed", [["0.1", ["7"]]]], ["sweep", [["0.1", ["1", "2"]], ["0.5", ["1", "2"]]]]]]);
+  expect(made.unlisted.map((each) => each.run.launch)).toEqual(["train-2"]);
 });

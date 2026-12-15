@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import type { Model } from "../../api/models";
 import { ruleProblem } from "../missions/draft";
 import { latestOf, latestOfEach, type Listed, matchingRule } from "./checkpointSelection";
+import { withSettings } from "./listedForTests";
 
 function checkpoint(iteration: number | null): Model<"CheckpointView"> {
   return { path: `/runs/iteration_${String(iteration)}`, iteration, total_iterations: 30, created_at: null };
@@ -16,10 +17,10 @@ const SWEEP: Listed = {
   mission: "train-1",
   where: "here",
   experiments: [
-    { experiment: "e0", variant: [{ address: at("lr"), value: 0.1 }, { address: at("batch"), value: 32 }], checkpoints: [checkpoint(10), checkpoint(20)] },
-    { experiment: "e1", variant: [{ address: at("lr"), value: 0.3 }, { address: at("batch"), value: 32 }], checkpoints: [checkpoint(10), checkpoint(null)] },
-    { experiment: "e2", variant: [{ address: at("lr"), value: 0.1 }, { address: at("batch"), value: 64 }], checkpoints: [checkpoint(30)] },
-    { experiment: "e3", variant: [{ address: at("lr"), value: 0.3 }, { address: at("batch"), value: 64 }], checkpoints: [] },
+    withSettings({ experiment: "e0", variant: [{ address: at("lr"), value: 0.1 }, { address: at("batch"), value: 32 }], checkpoints: [checkpoint(10), checkpoint(20)] }),
+    withSettings({ experiment: "e1", variant: [{ address: at("lr"), value: 0.3 }, { address: at("batch"), value: 32 }], checkpoints: [checkpoint(10), checkpoint(null)] }),
+    withSettings({ experiment: "e2", variant: [{ address: at("lr"), value: 0.1 }, { address: at("batch"), value: 64 }], checkpoints: [checkpoint(30)] }),
+    withSettings({ experiment: "e3", variant: [{ address: at("lr"), value: 0.3 }, { address: at("batch"), value: 64 }], checkpoints: [] }),
   ],
 };
 
@@ -33,8 +34,8 @@ test("the latest of each is each experiment's newest checkpoint with an iteratio
 const LONG: Listed = {
   ...SWEEP,
   experiments: [
-    { experiment: "a", variant: [], checkpoints: [1000, 2000, 3000, 4000, 4000, 5000, 6000].map(checkpoint).concat(checkpoint(null)) },
-    { experiment: "b", variant: [], checkpoints: [1500, 3000, 4500].map(checkpoint) },
+    withSettings({ experiment: "a", variant: [], checkpoints: [1000, 2000, 3000, 4000, 4000, 5000, 6000].map(checkpoint).concat(checkpoint(null)) }),
+    withSettings({ experiment: "b", variant: [], checkpoints: [1500, 3000, 4500].map(checkpoint) }),
   ],
 };
 

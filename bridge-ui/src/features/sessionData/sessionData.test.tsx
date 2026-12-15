@@ -20,7 +20,7 @@ const DETAIL = {
   warnings: [],
   host: { transport: "ssh", name: "cluster" },
   experiment: {
-    name: NAME, values: "", variant: null, state: "done", detail: "", attempt: 1, live: false, in_queue: false,
+    name: NAME, values: "", variant: null, settings: [], state: "done", detail: "", attempt: 1, live: false, in_queue: false,
     waiting: null, config_file: null, blocked_by: null, log: null, waiting_for: null, location: null,
   },
   record: null, config: {}, config_text: "", attempts: [], checkpoints: [], steps: [],

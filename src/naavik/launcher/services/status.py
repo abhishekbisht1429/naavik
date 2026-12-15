@@ -19,6 +19,15 @@ from naavik.launcher.ports import LiveStates
 from naavik.launcher.services.login_step import is_login_ref
 
 
+def labelled_settings(*items) -> list[dict]:
+    """Settings ([{address, value}] each) as reports name them:
+    [{label, value}], `label` as `reporting.sessions.variant_label` writes it
+    (`optimizer:optimizer.kwargs.lr`), the one name of a setting everywhere."""
+    from naavik.reporting.sessions import variant_label
+
+    return [{"label": variant_label(item["address"]), "value": item["value"]} for each in items for item in each or ()]
+
+
 @dataclass(frozen=True)
 class Row:
     name: str
@@ -60,6 +69,11 @@ class Row:
     def in_queue(self) -> bool:
         """Its job (element) is still in the scheduler's queue."""
         return self.queue_state is not None and self.queue_state not in TERMINAL_STATES
+
+    @property
+    def settings(self) -> list[dict]:
+        """Its overrides as reports name them ([{label, value}]); none for a step."""
+        return labelled_settings(self.variant)
 
 
 #: Slurm job states after which a job holds nothing and will not run again.

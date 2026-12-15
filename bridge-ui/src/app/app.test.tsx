@@ -54,6 +54,7 @@ function experiment(name: string, overrides: Partial<Model<"ExperimentState">> =
     name,
     values: "lr=0.1",
     variant: null,
+    settings: [],
     state: "running",
     detail: "",
     attempt: 1,

@@ -1195,7 +1195,9 @@ def checkpoints_json(listed) -> dict:
     """`actions.experiments.MissionCheckpoints` as `naavik checkpoints --json` prints it."""
     return {"mission": listed.mission, "where": listed.where, "experiments": [
         {"experiment": item.experiment, "variant": list(item.variant), "checkpoints": [
-            checkpoint._asdict() for checkpoint in item.checkpoints]} for item in listed.experiments]}
+            checkpoint._asdict() for checkpoint in item.checkpoints],
+         "settings": item.settings}
+        for item in listed.experiments]}
 
 
 def _checkpoints(args) -> int:

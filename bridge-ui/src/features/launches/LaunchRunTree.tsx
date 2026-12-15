@@ -302,7 +302,7 @@ export function LaunchRunTree({ data, experiment }: { data: Status; experiment?:
   }), [mission, states]);
   // Its runs as its status has them, no checkpoints: shown while they are listed, or when they cannot be.
   const statusRuns = useMemo(() => withProgress(runsOfListing({
-    warnings: [], mission, where: "", experiments: data.experiments.map((row) => ({ experiment: row.name, variant: row.variant ?? [], checkpoints: [] })),
+    warnings: [], mission, where: "", experiments: data.experiments.map((row) => ({ experiment: row.name, variant: row.variant ?? [], settings: row.settings, checkpoints: [] })),
   }), live.state, scheduled), [mission, data.experiments, live.state, scheduled]);
   const unlisted = data.experiments.length > 0 ? <ExperimentTree runs={statusRuns} checkpointsLit runActions={runActions} /> : null;
   return (

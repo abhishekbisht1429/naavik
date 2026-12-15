@@ -73,7 +73,7 @@ def _read(mission_id, profile, receipts_dir, fetched, require_tools):
             f"{mission_id} ran on {source}, but this mission runs on host '{profile.name}' "
             f"({host}): an analysis runs where its checkpoints are. Launch it on {source}, "
             f"or fetch {mission_id} and launch it on this machine")
-    found, variants = read_checkpoints(executor, mission_dir, names, mission_id)
+    found, variants, _ = read_checkpoints(executor, mission_dir, names, mission_id)
     return SourceMission(
         {name: tuple(SourceCheckpoint(checkpoint.path, checkpoint.iteration, checkpoint.total_iterations)
                      for checkpoint in found.get(name, []) if checkpoint.iteration is not None)
@@ -98,12 +98,15 @@ def fetched_copy(mission_id: str, fetched: str | os.PathLike = FETCHED, *, missi
 
 
 def read_checkpoints(executor, mission_dir: str, names: list[str], mission_id: str):
-    """({experiment: [FoundCheckpoint]}, {experiment: its varied values}) of a
+    """({experiment: [FoundCheckpoint]}, {experiment: its varied values},
+    {experiment: its values of settings others varied, `fixed_settings`}) of a
     mission's folder, read-only (one command; no tensor is read)."""
     from naavik.launcher.services.checkpoints import find_checkpoints
 
     listed = find_checkpoints(executor, mission_dir, names, configs=False, plan=True)
-    return listed.checkpoints, _variants(listed.plan, listed.plan_problem, mission_dir, mission_id)
+    variants = _variants(listed.plan, listed.plan_problem, mission_dir, mission_id)
+    fixed = {task["name"]: tuple(task.get("fixed_settings", ())) for task in listed.plan["tasks"]}
+    return listed.checkpoints, variants, fixed
 
 
 def _variants(plan: dict | None, problem: str, mission_dir, mission_id) -> dict[str, tuple[dict, ...]]:

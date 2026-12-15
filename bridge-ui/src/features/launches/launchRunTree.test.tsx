@@ -9,6 +9,7 @@ import { BridgeProvider } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { event, fakeBridge, json, liveEventStream, message, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
+import { withSettings } from "./listedForTests";
 
 afterEach(cleanup);
 
@@ -27,8 +28,8 @@ const SWEEP: Model<"MissionCheckpointsView"> = {
   mission: SOURCE,
   where: "on cluster (read-only)",
   experiments: [
-    { experiment: "lr1/s1", variant: [{ address: { path: ["lr"] }, value: 1 }], checkpoints: [checkpoint(2), checkpoint(4)] },
-    { experiment: "lr2/s1", variant: [{ address: { path: ["lr"] }, value: 2 }], checkpoints: [checkpoint(2), checkpoint(4)] },
+    withSettings({ experiment: "lr1/s1", variant: [{ address: { path: ["lr"] }, value: 1 }], checkpoints: [checkpoint(2), checkpoint(4)] }),
+    withSettings({ experiment: "lr2/s1", variant: [{ address: { path: ["lr"] }, value: 2 }], checkpoints: [checkpoint(2), checkpoint(4)] }),
   ],
 };
 
@@ -48,7 +49,8 @@ function status(active = false, experiments: Model<"ExperimentState">[] = []) {
 
 /** A run as the launch's status has it. */
 function row(name: string, state: string, detail = ""): Model<"ExperimentState"> {
-  return { name, values: "", variant: [{ address: { path: ["lr"] }, value: Number(name.slice(2, 3)) }], state, detail, attempt: 1,
+  const lr = Number(name.slice(2, 3));
+  return { name, values: "", variant: [{ address: { path: ["lr"] }, value: lr }], settings: [{ label: "lr", value: lr }], state, detail, attempt: 1,
     live: false, in_queue: false, waiting: null, config_file: null, blocked_by: null, log: null, waiting_for: null, location: null };
 }
 

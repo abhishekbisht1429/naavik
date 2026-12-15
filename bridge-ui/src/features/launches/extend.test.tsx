@@ -21,7 +21,7 @@ const FIRST = "train-20261128T090000Z-0123456789ab";
 const NEXT = "eval-20261129T100000Z-0123456789ab";
 
 function experiment(name: string, state: string) {
-  return { name, values: "", variant: null, state, detail: "", attempt: 1, live: false, in_queue: false, waiting: null,
+  return { name, values: "", variant: null, settings: [], state, detail: "", attempt: 1, live: false, in_queue: false, waiting: null,
            config_file: null, blocked_by: null };
 }
 

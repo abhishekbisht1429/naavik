@@ -208,10 +208,11 @@ def summarize_sessions(
     _add_session_fact(CONFIG_KEY, "config file",
                   {session.session_id: session.config_file for session in sessions}, sessions, flat, ignored, problems,
                   partly_known=False)
-    _add_source(sessions, flat, ignored, problems)
+    _add_source(sessions, flat, ignored, problems, [_seed_key(key) for key in seed_keys])
     # Each session's seeds as config paths: a `component:path` key resolves to
     # where that component's entry is in the session's own config.
-    session_seeds = {session.session_id: _config_seeds(session, seeds) + _source_seeds(session, seeds) for session in sessions}
+    session_seeds = {session.session_id: _config_seeds(session, seeds) + _source_seeds(flat[session.session_id], seeds)
+                     for session in sessions}
     columns, shared = _columns(sessions, flat, seeds, session_seeds)
     if group_by_seed:
         unmatched = [key for key in seeds if not _found_anywhere(key, sessions, flat)]
@@ -370,13 +371,16 @@ def _add_session_fact(key, what, values, sessions, flat, ignored, problems, part
 SOURCE_PREFIX = "source "
 
 
-def _add_source(sessions, flat, ignored, problems) -> None:
+def _add_source(sessions, flat, ignored, problems, seed_keys) -> None:
     """For a session of a recipe with `from_mission`: compare what trained the
     checkpoint it analysed, in place of the checkpoint's path (which differs
     between every two sessions): the source experiment's varied values
     (`source <label>`) and the checkpoint's iteration (`source iteration`).
     The source's seed is a seed (`_source_seeds`), so analyses of sessions that
-    differ only in their training seed are one group."""
+    differ only in their training seed are one group. A setting the sources
+    differ in that one's launch did not vary (another's did; or a seed key) is
+    read from that one's training config (`_add_trained_values`)."""
+    said: dict[str, dict[str, Any]] = {}
     for session in sessions:
         source, config = session.source, flat[session.session_id]
         if source is None or config is None:
@@ -391,9 +395,48 @@ def _add_source(sessions, flat, ignored, problems) -> None:
         facts = {f"{SOURCE_PREFIX}iteration": source.get("iteration")}
         for item in source.get("variant") or ():
             facts[SOURCE_PREFIX + variant_label(item["address"])] = item["value"]
+        said[session.session_id] = facts
         for key, value in facts.items():
             if not any(covers(name, key) for name in ignored):
                 config[key] = value
+    _add_trained_values(sessions, flat, ignored, said, seed_keys)
+
+
+def _add_trained_values(sessions, flat, ignored, said, seed_keys) -> None:
+    """Each analysed session's training value of every setting some source's
+    launch varied and of every seed key (`source <label>`), read from its
+    source's `training_config` where its variant does not say it: only where
+    the sources differ in it, so a setting every source has alike is never a
+    column, and records without a training config (older ones) are not parted
+    from newer ones that agree with them."""
+    from naavik.config_files.address import is_missing, parse_address, read
+
+    analysed = [session for session in sessions if session.session_id in said]
+    addresses: dict[str, Any] = {}
+    for session in analysed:
+        for item in session.source.get("variant") or ():
+            addresses.setdefault(variant_label(item["address"]), item["address"])
+    for key in seed_keys:
+        match = _LABEL_KEY.match(key)
+        addresses.setdefault(key, {"component": match.group("component"), "path": match.group("path")} if match
+                             else {"path": key})
+    for label, raw in addresses.items():
+        key = SOURCE_PREFIX + label
+        address, _ = parse_address(raw, key)
+        if address is None or any(covers(name, key) for name in ignored):
+            continue
+        known, read_off = {}, {}
+        for session in analysed:
+            if key in said[session.session_id]:
+                known[session.session_id] = said[session.session_id][key]
+                continue
+            trained = session.source.get("training_config")
+            value = read(trained, address) if isinstance(trained, dict) else None
+            if isinstance(trained, dict) and not is_missing(value):
+                known[session.session_id] = read_off[session.session_id] = value
+        if len({canonical(value) for value in known.values()}) > 1:
+            for session_id, value in read_off.items():
+                flat[session_id][key] = value
 
 
 def _into_path(config, into) -> str | None:
@@ -407,16 +450,15 @@ def _into_path(config, into) -> str | None:
     return None if entry is None else format_path(entry + segments)
 
 
-def _source_seeds(session: SessionRecord, seeds: list[str]) -> list[str]:
-    """The source's varied values that are seeds, as `source <label>`: a
-    seed key names its label (`data_manager:seed`) or covers its path."""
-    if session.source is None:
-        return []
+def _source_seeds(config: dict | None, seeds: list[str]) -> list[str]:
+    """The source's values compared (`source <label>`, as `_add_source` put them
+    in the session's flat config) that are seeds: a seed key names the label
+    (`data_manager:seed`) or covers its path."""
     found = []
-    for item in session.source.get("variant") or ():
-        label = variant_label(item["address"])
-        if any(key == label or covers(key, label) for key in seeds):
-            found.append(SOURCE_PREFIX + label)
+    for name in config or ():
+        label = name[len(SOURCE_PREFIX):]
+        if name.startswith(SOURCE_PREFIX) and any(key == label or covers(key, label) for key in seeds):
+            found.append(name)
     return found
 
 

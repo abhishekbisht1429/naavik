@@ -12,6 +12,7 @@ import { routeTree } from "../../app/router";
 import { drawnHeightIn } from "../../ui/figures";
 import type { Mission } from "../missions/draft";
 import { latestOfEach, picksOf } from "./checkpointSelection";
+import { withSettings } from "./listedForTests";
 
 afterEach(cleanup);
 
@@ -28,9 +29,9 @@ const LISTED: Model<"MissionCheckpointsView"> = {
   mission: SOURCE,
   where: "on cluster (read-only)",
   experiments: [
-    { experiment: "cpu/seeds/000", variant: [], checkpoints: [checkpoint(2), checkpoint(4)] },
-    { experiment: "cpu/seeds/001", variant: [], checkpoints: [checkpoint(null)] },
-    { experiment: "cpu/seeds/002", variant: [], checkpoints: [] },
+    withSettings({ experiment: "cpu/seeds/000", variant: [], checkpoints: [checkpoint(2), checkpoint(4)] }),
+    withSettings({ experiment: "cpu/seeds/001", variant: [], checkpoints: [checkpoint(null)] }),
+    withSettings({ experiment: "cpu/seeds/002", variant: [], checkpoints: [] }),
   ],
 };
 
@@ -166,9 +167,9 @@ const SWEEP: Model<"MissionCheckpointsView"> = {
   mission: SOURCE,
   where: "here",
   experiments: [
-    { experiment: "lr1/s1", variant: [{ address: { path: ["lr"] }, value: 1 }, { address: { path: ["seed"] }, value: 1 }], checkpoints: [checkpoint(2), checkpoint(4)] },
-    { experiment: "lr1/s2", variant: [{ address: { path: ["lr"] }, value: 1 }, { address: { path: ["seed"] }, value: 2 }], checkpoints: [checkpoint(2)] },
-    { experiment: "lr2/s1", variant: [{ address: { path: ["lr"] }, value: 2 }, { address: { path: ["seed"] }, value: 1 }], checkpoints: [checkpoint(4), checkpoint(null)] },
+    withSettings({ experiment: "lr1/s1", variant: [{ address: { path: ["lr"] }, value: 1 }, { address: { path: ["seed"] }, value: 1 }], checkpoints: [checkpoint(2), checkpoint(4)] }),
+    withSettings({ experiment: "lr1/s2", variant: [{ address: { path: ["lr"] }, value: 1 }, { address: { path: ["seed"] }, value: 2 }], checkpoints: [checkpoint(2)] }),
+    withSettings({ experiment: "lr2/s1", variant: [{ address: { path: ["lr"] }, value: 2 }, { address: { path: ["seed"] }, value: 1 }], checkpoints: [checkpoint(4), checkpoint(null)] }),
   ],
 };
 
@@ -237,7 +238,7 @@ const checked = (name: string) => box(name).getAttribute("aria-checked") === "tr
 test("a launch's checkpoints are the tree of its runs, a dot per checkpoint, selected one by one", async () => {
   const { tree } = await listedTree();
   expect(within(tree).getAllByRole("treeitem").map((node) => node.getAttribute("aria-label"))).toEqual([
-    `${SOURCE}, 3 runs`, "lr 1, 2 runs", "seed 1 (lr1/s1)", "seed 2 (lr1/s2)", "lr 2 (lr2/s1)",
+    `${SOURCE}, 3 runs`, "lr 1, 2 runs", "seed 1 (lr1/s1)", "seed 2 (lr1/s2)", "lr 2, 1 run", "seed 1 (lr2/s1)",   // every run in the seed column
   ]);
   expect(screen.getByText(/1 checkpoint without an iteration cannot be placed/)).toBeTruthy();
   expect(screen.queryByRole("checkbox", { name: "Select lr2/s1 at 2" })).toBeNull();          // it saved none at 2
@@ -733,7 +734,7 @@ test("runs of different lengths whose analyses do not record them are placed by 
 
 test("a branch with no analysed checkpoint stays closed: said so, and neither a click, the keys nor Expand all opens it", async () => {
   // Seed 2's runs (lr1/s2 listed, lr3/s2 added) are analysed by none: the tree splits by seed first here.
-  const unanalysed = (lr: number, seed: number) => ({ experiment: `lr${lr}/s${seed}`, checkpoints: [checkpoint(2), checkpoint(4)],
+  const unanalysed = (lr: number, seed: number) => withSettings({ experiment: `lr${lr}/s${seed}`, checkpoints: [checkpoint(2), checkpoint(4)],
     variant: [{ address: { path: ["lr"] }, value: lr }, { address: { path: ["seed"] }, value: seed }] });
   const listed = { ...SWEEP, experiments: [...SWEEP.experiments, unanalysed(3, 1), unanalysed(3, 2)] };
   const answer = answerResults([]);
@@ -1169,7 +1170,7 @@ test("the checkpoints a rule matches are analysed with the rule kept", async () 
 test("the numbers of 230 runs at 40 checkpoints draw those in view", async () => {
   const at = Array.from({ length: 40 }, (_, k) => (k + 1) * 100);
   const runs = Array.from({ length: 230 }, (_, index) => ({ launch: SOURCE, experiment: `cpu/${String(index).padStart(3, "0")}`, settings: { lr: index }, checkpoints: at, analysed_with: [], total_iterations: null }));
-  const listed = { ...SWEEP, experiments: runs.map((run) => ({ experiment: run.experiment, variant: [{ address: { path: ["lr"] }, value: run.settings.lr }],
+  const listed = { ...SWEEP, experiments: runs.map((run) => withSettings({ experiment: run.experiment, variant: [{ address: { path: ["lr"] }, value: run.settings.lr }],
     checkpoints: at.map((iteration) => ({ ...checkpoint(iteration), total_iterations: 4000 })) })) };
   const many: Model<"AnalysisQuantitiesView"> = { ...MEASURED, runs, settings: [{ name: "lr", of: "training", values: runs.map((_, index) => index), seed: false }] };
   const cells = runs.flatMap((run, index) => Array.from({ length: 40 }, (_, k) => resultCell(run.experiment, (k + 1) * 100, index + k / 100)));

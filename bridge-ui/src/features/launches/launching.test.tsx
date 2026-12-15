@@ -15,7 +15,7 @@ afterEach(cleanup);
 
 type Row = Model<"ExperimentState">;
 const experiment: Row = {
-  name: "run/seeds/000", values: "", variant: null, state: "not submitted yet", detail: "", attempt: 1,
+  name: "run/seeds/000", values: "", variant: null, settings: [], state: "not submitted yet", detail: "", attempt: 1,
   live: false, in_queue: false, waiting: null, config_file: null, blocked_by: null, log: null, waiting_for: null, location: null,
 };
 const setup: Row = { ...experiment, name: "setup", state: "running", location: "login", log: "logs/setup/login.out" };

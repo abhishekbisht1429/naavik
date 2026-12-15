@@ -61,6 +61,11 @@ class Task:
     #: For a recipe with `from_mission`: the checkpoint it analyses,
     #: {mission, experiment, checkpoint, iteration}. None otherwise.
     source: dict | None = None
+    #: Its value of each setting another task of the launch varies and it
+    #: does not ([{address, value}], from its config): what it ran with there,
+    #: which `variant` does not say (beside a job that sweeps lr, the lr of one
+    #: that sweeps depth). Empty when every task varies the same settings.
+    fixed_settings: tuple[dict, ...] = ()
 
     @property
     def name(self) -> str:
@@ -196,6 +201,7 @@ class ExecutionPlan:
                     "config_hash": task.config_hash,
                     **({"config_file": task.config_file} if task.config_file else {}),
                     **({"source": task.source} if task.source else {}),
+                    **({"fixed_settings": list(task.fixed_settings)} if task.fixed_settings else {}),
                 }
                 for task in self.tasks
             ],

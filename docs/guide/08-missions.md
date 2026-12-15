@@ -396,7 +396,12 @@ page shows, in its **Experiment Run** phase, its checkpoints, read as
 the tree of its runs: the launch at the left, a column per setting the
 launch varies (the one with the fewest values first, the seed last; a job
 and a recipe first where it has several), each branch a value of it, and
-the runs at the right ends. To the right of each run, its checkpoints are
+the runs at the right ends. The columns are the same in every branch: a run
+has its value in each, also of a setting its own experiment did not vary
+(its jobs sweep different settings: each run's value of the others', as the
+launch's plan records it; a launch compiled before plans recorded them, its
+varied values only). Settings are named as reports name them
+(`optimizer:optimizer.kwargs.lr`). To the right of each run, its checkpoints are
 rings along training: by **fraction of training** when the runs differ in
 length, else by **iteration** (switch above it; the slider shows a part of
 training only). A launch of a few runs opens whole; a larger one with its
@@ -538,6 +543,10 @@ dimmed ("none analysed"). Along training only the analysed checkpoints are drawn
 apart (not to scale): wherever a run has checkpoints not analysed, its row shows a break (//) there, and
 hovering it says what it hides ("lr1/s1: 3 checkpoints not analysed (iterations 6–10)"); the scale shows
 a break where any run has some. Zooming spreads the analysed places apart; it never shows the others.
+Each run is placed by its training values as the analyses' reports have them: of runs of launches that
+varied different settings (one the seed, one not), each in every column, its value read from the config its
+checkpoint was trained with (see [comparing analysis launches](12-comparing-sessions.md#analysis-launches-compared-by-their-training);
+analyses run before tasks kept that config: their varied values only).
 Runs that differ only in their seed can be shown each or averaged.
 
 First is the **overview**: the metric chosen in its title (**Overview metric**) against iteration (each
