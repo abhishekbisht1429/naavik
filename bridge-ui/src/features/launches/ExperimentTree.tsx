@@ -81,6 +81,8 @@ function Dot({ kind, lit, dense, x, y, radius }: { kind: DotKind; lit: boolean; 
 }
 
 const ROW = 24;
+/** The least height of the rows' drawing: a tree of few runs is not a strip; its rows are centred in it. */
+const ROWS_LEAST_HEIGHT = 120;
 const HEADER = 34;
 /** Rows drawn past each edge of the view. */
 const OVERSCAN = 8;
@@ -318,6 +320,10 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
 
   // The rows in view, and those drawn.
   const rows = layout.rows.length;
+  const height = rows * ROW;
+  const drawingHeight = Math.max(height, ROWS_LEAST_HEIGHT);
+  /** How far the rows are moved down to be centred in the drawing (none once they fill it). */
+  const rowsTop = (drawingHeight - height) / 2;
   const known = at.height > 0;
   const topRow = known ? Math.floor(at.top / ROW) : 0;
   const bottomRow = known ? Math.min(rows - 1, Math.ceil((at.top + at.height - HEADER) / ROW) - 1) : Math.min(rows, FIRST_ROWS) - 1;
@@ -418,7 +424,7 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
   const dragged = useRef(false);
   const local = (event: ReactPointerEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
-    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top - rowsTop };
   };
   const onPointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (!selecting || event.button !== 0) return;
@@ -486,7 +492,6 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
   /** What a place on the axis is, said: on a folded axis, the place along training it stands for. */
   const placeText = (at: number) => axisText(kind, folded ? folded.unfold(at) : at);
   const drawn = layout.nodes.filter((placed) => placed.span[1] >= firstDrawn && placed.span[0] <= lastDrawn);
-  const height = rows * ROW;
 
   return (
     <Stack gap="xs" className="experiment-tree">
@@ -518,7 +523,7 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
         {kind === "share" && axis.unknownLength.length > 0 && ` ${plural(axis.unknownLength.length, "run")} without a recorded length end at their last checkpoint.`}
         {withoutIteration > 0 && ` ${plural(withoutIteration, "checkpoint")} without an iteration cannot be placed.`}
       </Text>
-      <Box ref={box} mah={LONG_LIST_HEIGHT} h={`min(${LONG_LIST_HEIGHT}, ${HEADER + height + 12}px)`}
+      <Box ref={box} mah={LONG_LIST_HEIGHT} h={`min(${LONG_LIST_HEIGHT}, ${HEADER + drawingHeight + 12}px)`}
         style={{ overflow: "auto", position: "relative", userSelect: "none", WebkitUserSelect: "none" }}>
         <Box style={{ position: "sticky", top: 0, zIndex: 1, background: "var(--mantine-color-body)", width }}>
           <svg width={width} height={HEADER} role="group" aria-label="The scale of training: drag across it to zoom in"
@@ -591,8 +596,9 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
             {selecting && <text x={selectedX} y={HEADER - 10} fontSize={11} fontWeight={600} fill="var(--mantine-color-dimmed)">selected</text>}
           </svg>
         </Box>
-        <svg width={width} height={height} style={{ display: "block", touchAction: "none", userSelect: "none" }}
+        <svg width={width} height={drawingHeight} style={{ display: "block", touchAction: "none", userSelect: "none" }}
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={() => setBand(null)}>
+          <g transform={`translate(0 ${rowsTop})`}>
           {/* tick lines down the axis */}
           {ticks.map((tick) => (
             <line key={tick} x1={xOf(tick)} x2={xOf(tick)} y1={firstDrawn * ROW} y2={(lastDrawn + 1) * ROW}
@@ -730,8 +736,9 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
               fill={band.remove ? "var(--mantine-color-red-light)" : "var(--mantine-primary-color-light)"}
               stroke={band.remove ? "var(--mantine-color-red-filled)" : "var(--mantine-primary-color-filled)"} aria-hidden="true" />
           )}
-          {/* between the tree and the checkpoints: their share of the width */}
-          <SvgResizeHandle className="tree-span-handle" x={axisStart - 5} y={0} height={height} value={span}
+          </g>
+          {/* between the tree and the checkpoints: their share of the width (the whole drawing's height) */}
+          <SvgResizeHandle className="tree-span-handle" x={axisStart - 5} y={0} height={drawingHeight} value={span}
             min={spanMin} max={Math.max(span, spanMax)} onChange={(next) => setTreeSpan(Math.round(next))} onReset={() => setTreeSpan(null)}
             label="Width of the tree against the checkpoints" />
         </svg>

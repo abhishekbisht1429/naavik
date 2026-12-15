@@ -235,7 +235,12 @@ test("only the checkpoints a page allows are picked: by a click, a drag or a key
   fireEvent.click(screen.getByRole("checkbox", { name: "Select cpu/sweep/000 at 200" }));
   expect(picked()).toBe("200@cpu/sweep/000");
   const x = (name: string) => Number(screen.getByRole(name.startsWith("Pick") ? "checkbox" : "img", { name }).querySelector("circle:last-child")!.getAttribute("cx"));
-  const y = (name: string) => Number(screen.getByRole("checkbox", { name }).querySelector("circle:last-child")!.getAttribute("cy"));
+  // Where the dot is on the screen: the rows are moved down to be centred in a drawing taller than they are.
+  const y = (name: string) => {
+    const dot = screen.getByRole("checkbox", { name });
+    const rowsTop = Number(/translate\(0 ([\d.]+)\)/.exec(dot.closest("g[transform]")!.getAttribute("transform")!)![1]);
+    return Number(dot.querySelector("circle:last-child")!.getAttribute("cy")) + rowsTop;
+  };
   const surface = screen.getByRole("tree").closest("svg")!;
   fireEvent.pointerDown(surface, { button: 0, clientX: x("cpu/sweep/000 at 100") - 4, clientY: y("Select cpu/sweep/000 at 200"), pointerId: 1 });
   fireEvent.pointerMove(surface, { clientX: x("cpu/sweep/000 at 400") + 4, clientY: y("Select cpu/sweep/001 at 300"), pointerId: 1 });
