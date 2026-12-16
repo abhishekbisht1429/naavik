@@ -54,9 +54,15 @@ export function summaryLines(summary: Summary): string[] {
     case "launch":
       return [
         ...summary.would_do,
-        ...(summary.copies ?? []).map((copy) =>
-          `Copy ${copy.name}: ${copy.source} → ${copy.destination} (read when the launch runs)`
-        ),
+        ...(summary.copies ?? []).map((copy) => {
+          const from = copy.copied_from;
+          if (!from) return `Copy ${copy.name}: ${copy.source} → ${copy.destination} (read when the launch runs)`;
+          if (from.fetch_only) {
+            return `Fetch checkpoint ${copy.name} from host ${from.host} into ${copy.destination} (when the launch runs)`;
+          }
+          const route = from.on_this_machine ? copy.source : `host ${from.host}, through ${copy.source},`;
+          return `Copy checkpoint ${copy.name} from ${route} → ${copy.destination} (when the launch runs, unless the host has it)`;
+        }),
       ];
     default:
       return summary.would_do;
@@ -129,6 +135,13 @@ export interface Amount {
   text: string;
 }
 
+/** A copy's words, by its activity: an upload to the host, or a download
+ * from a host to this machine (a checkpoint fetched before it is copied on). */
+const TRANSFER_WORDS: Record<string, { doing: string; done: string }> = {
+  upload: { doing: "Uploading to", done: "Uploaded to" },
+  download: { doing: "Fetching into", done: "Fetched into" },
+};
+
 /** An amount in words. */
 export function describeAmount(data: Record<string, unknown>): string {
   const done = Number(data.done ?? 0);
@@ -141,16 +154,17 @@ export function describeAmount(data: Record<string, unknown>): string {
     const read = hashed === undefined ? "" : ` (${hashed.toLocaleString()} read, the rest unchanged since the last check)`;
     return `${data.finished ? "Checked" : "Checking"} ${target}: ${count} files${bytes}${read}`;
   }
-  if (data.activity === "upload") {
+  const words = TRANSFER_WORDS[String(data.activity)];
+  if (words) {
     const details = (data.details ?? {}) as { bytes_per_second?: number; seconds_left?: number; checking?: boolean };
     const of = total === null ? "" : ` of ${size(total)}`;
-    if (data.finished) return `Uploaded to ${target}: ${size(done)}${of} in place`;
+    if (data.finished) return `${words.done} ${target}: ${size(done)}${of} in place`;
     if (details.checking) {
-      return `Uploading to ${target}: checking which files are there already${total === null ? "" : ` (${size(total)})`}`;
+      return `${words.doing} ${target}: checking which files are there already${total === null ? "" : ` (${size(total)})`}`;
     }
     const rate = details.bytes_per_second ? `, ${size(details.bytes_per_second)}/s` : "";
     const left = details.seconds_left === undefined ? "" : `, about ${duration(details.seconds_left)} left`;
-    return `Uploading to ${target}: ${size(done)}${of} in place${rate}${left}`;
+    return `${words.doing} ${target}: ${size(done)}${of} in place${rate}${left}`;
   }
   return `${String(data.activity)} ${target}: ${count} ${String(data.unit ?? "")}`.trim();
 }

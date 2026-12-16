@@ -10,7 +10,7 @@ import posixpath
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from naavik.config_files import address as addresses
 from naavik.launcher import framework
@@ -31,6 +31,9 @@ from naavik.launcher.config.schema import (
     parse_resources,
 )
 from naavik.launcher.errors import HpcError, Problems
+
+if TYPE_CHECKING:
+    from naavik.launcher.compile.compiler import HeldOn
 
 KINDS = ("upload", "cluster", "prepare")
 #: A data source's kind as written -> its name inside.
@@ -339,6 +342,85 @@ def plan_dataset_copy(name: str, copy: DatasetCopy, profile: Profile, facts: Loc
             problems.add(f"{where}: the local source {source} overlaps the copy destination {destination}")
             return None
     return artifact
+
+
+#: The detail of an upload that is a checkpoint copy (`plan_checkpoint_copy`):
+#: {host: the host the checkpoint is held on (`Target.as_json()`),
+#: checkpoint: its path there}.
+COPIED_FROM = "copied_from"
+#: A checkpoint copy's detail: which checkpoint of which mission it is
+#: {mission, experiment, iteration, path: its folder relative to the
+#: mission's, the same on its host, in the fetched copy here and in the
+#: copy's place}.
+IN_MISSION = "in_mission"
+#: A checkpoint copy's detail once its content is worked out: the SHA-256 of
+#: each of `CHECKPOINT_KEY_FILES` (its content key is made of them).
+SHA256 = "sha256"
+#: The files of a checkpoint its content key is made of: its manifest, which
+#: records every component file's SHA-256, and the one file the manifest does
+#: not cover (`naavik.session.checkpoint_format` MANIFEST_FILE, SESSION_FILE;
+#: not imported, as it needs torch).
+CHECKPOINT_KEY_FILES = ("manifest.json", "session.pt")
+
+
+@dataclass(frozen=True)
+class CheckpointContent:
+    """What a checkpoint holds, as a checkpoint copy's content key sees it:
+    the SHA-256 of each of `CHECKPOINT_KEY_FILES`; and its file count and size."""
+
+    sha256: Mapping[str, str]
+    files: int
+    size: int
+
+    @property
+    def key(self) -> str:
+        """The content key: the same checkpoint has it wherever it is read."""
+        return hash_value({"checkpoint_files_sha256": {name: self.sha256[name] for name in CHECKPOINT_KEY_FILES}})
+
+
+#: The place of a checkpoint copy that is its mission's fetched copy on this
+#: machine (an analysis on this machine): made by fetching it, nothing sent.
+FETCHED_COPY = "fetched-copy"
+
+
+def plan_checkpoint_copy(mission: str, experiment: str, iteration: int, checkpoint: str, held_on: HeldOn,
+                         profile: Profile) -> Artifact:
+    """The checkpoint copy of `checkpoint`, a checkpoint of `mission`'s
+    `experiment` at `iteration` held on another host (`held_on`), to the host
+    `profile` names: an upload from this machine (the mission's fetched copy,
+    `held_on.fetched_copy`, which it is first fetched into; or the checkpoint
+    itself when it is on this machine) into the host's
+    `checkpoint_copies_directory`, at
+    `<directory>/<content key>/<mission>/<its path in the mission>`. Its
+    content key is worked out when the mission is launched (its place holds
+    `CONTENT_KEY_AT_LAUNCH` until then). For a host that is this machine the
+    fetched copy is the copy (`FETCHED_COPY`): its place is the folder it is
+    fetched into."""
+    inside = held_on.mission_dir.rstrip("/") + "/"
+    if not checkpoint.startswith(inside):
+        raise ValueError(f"checkpoint {checkpoint} is not in its mission's folder {held_on.mission_dir}")
+    relative = posixpath.normpath(checkpoint[len(inside):])
+    local = (checkpoint if held_on.fetched_copy is None
+             else os.path.join(held_on.fetched_copy, *relative.split("/")))
+    if profile.local:
+        if held_on.fetched_copy is None:
+            raise ValueError(f"checkpoint {checkpoint} is on this machine, where the mission runs: it is no copy")
+        location, location_kind = local, FETCHED_COPY
+    else:
+        location = f"{profile.roots['checkpoint_copies'].rstrip('/')}/{CONTENT_KEY_AT_LAUNCH}/{mission}/{relative}"
+        location_kind = CONTENT_KEYED
+    return Artifact(
+        "upload", f"{experiment} at iteration {iteration} of {mission}", None, location, location_kind,
+        {"local": local, "files": None, "size": None, "declared": False,
+         COPIED_FROM: {"host": dict(held_on.host), "checkpoint": checkpoint},
+         IN_MISSION: {"mission": mission, "experiment": experiment, "iteration": iteration, "path": relative}})
+
+
+def upload_name(artifact: Artifact) -> str:
+    """An upload as messages name it: a data source, or a checkpoint copy."""
+    if COPIED_FROM in artifact.details:
+        return f"checkpoint copy of {artifact.source}"
+    return f"data source '{artifact.source}'"
 
 
 def record_upload(result: DataResult, artifact: Artifact, problems: Problems) -> bool:
@@ -781,26 +863,41 @@ def compile_requirements(
             source, values, profile, facts, None, None, problems, result)
 
 
-def resolve_upload_contents(plan: ExecutionPlan, content_of: Callable[[str], ContentSummary]) -> ExecutionPlan:
-    """`plan` with the content of each copy from this machine worked out:
-    `content_of(local path)` (a walk of its files) once per local path, its
-    key, file count and size in its artifact, and a copy into a datasets
-    cache moved from `CONTENT_KEY_AT_LAUNCH` to its key wherever the
-    compiler placed it (experiment configs, whose hashes follow, and the
-    preflight's paths). Copies of different local paths into one
-    destination must have the same content (one upload), or HpcError.
-    HpcError too when the plan still names `CONTENT_KEY_AT_LAUNCH` after."""
+def resolve_upload_contents(plan: ExecutionPlan, content_of: Callable[[str], ContentSummary],
+                            checkpoint_contents: Callable[[list[Artifact]], Mapping[str, CheckpointContent]]
+                            | None = None) -> ExecutionPlan:
+    """`plan` with the content of each copy worked out: `content_of(local
+    path)` (a walk of its files) once per local path of a copy from this
+    machine; `checkpoint_contents(checkpoint copies)` once for all checkpoint
+    copies, read where each checkpoint is ({location: CheckpointContent};
+    HpcError when the plan has some and it is None). Each copy's key, file
+    count and size go in its artifact, and a copy whose place holds
+    `CONTENT_KEY_AT_LAUNCH` moves to its key wherever the compiler placed it
+    (experiment configs, whose hashes follow, their sources, and the
+    preflight's paths). Copies of different content into one destination are
+    refused (HpcError). HpcError too when the plan still names
+    `CONTENT_KEY_AT_LAUNCH` after."""
     unchecked = [artifact for artifact in plan.artifacts if artifact.kind == "upload" and artifact.key is None]
     if not unchecked:
         return plan
+    copies = [artifact for artifact in unchecked if COPIED_FROM in artifact.details]
+    if copies and checkpoint_contents is None:
+        raise HpcError(f"{upload_name(copies[0])}: its content is read where its checkpoint is, "
+                       "which this step was not given a way to do")
+    # A copy's content by its place (each checkpoint is read once, whichever
+    # recipes chose it); a copy from this machine's by its local path.
+    of_copies: dict[str, CheckpointContent] = dict(checkpoint_contents(copies)) if copies else {}
+    if missing := [artifact for artifact in copies if artifact.location not in of_copies]:
+        raise HpcError(f"{upload_name(missing[0])}: its content was not read")
     summaries: dict[str, ContentSummary] = {}
     for artifact in unchecked:
         local = artifact.details["local"]
-        if local not in summaries:
-            try:
-                summaries[local] = content_of(local)
-            except (OSError, ValueError) as error:
-                raise HpcError(f"data source '{artifact.source}': {error}") from error
+        if COPIED_FROM in artifact.details or local in summaries:
+            continue
+        try:
+            summaries[local] = content_of(local)
+        except (OSError, ValueError) as error:
+            raise HpcError(f"{upload_name(artifact)}: {error}") from error
     moved: dict[str, str] = {}
     artifacts: list[Artifact] = []
     checked: dict[str, Artifact] = {}
@@ -808,13 +905,19 @@ def resolve_upload_contents(plan: ExecutionPlan, content_of: Callable[[str], Con
         if artifact.kind != "upload" or artifact.key is not None:
             artifacts.append(artifact)
             continue
-        local = artifact.details["local"]
-        summary = summaries[local]
         details = {name: value for name, value in artifact.details.items() if name != "cache_directory"}
+        summary: ContentSummary | CheckpointContent
+        if COPIED_FROM in artifact.details:
+            summary = of_copies[artifact.location]
+            details[SHA256] = dict(summary.sha256)
+        else:
+            summary = summaries[artifact.details["local"]]
         details.update(files=summary.files, size=summary.size)
         location, location_kind = artifact.location, artifact.location_kind
         if location_kind == CONTENT_KEYED:
-            location = cache_location(artifact.details["cache_directory"], summary.key, local)
+            # The compiler put the placeholder where the key goes (a datasets
+            # cache: `cache_location`; checkpoint copies: `plan_checkpoint_copy`).
+            location = location.replace(CONTENT_KEY_AT_LAUNCH, summary.key, 1)
             location_kind = "key-derived"
             moved[artifact.location] = location
         resolved = Artifact("upload", artifact.source, summary.key, location, location_kind, details)
@@ -823,7 +926,7 @@ def resolve_upload_contents(plan: ExecutionPlan, content_of: Callable[[str], Con
             checked[location] = resolved
             artifacts.append(resolved)
         elif same_place.key != resolved.key:
-            raise HpcError(f"data sources '{same_place.source}' and '{resolved.source}' would upload "
+            raise HpcError(f"{upload_name(same_place)} and {upload_name(resolved)} would upload "
                            f"different content to the same location {location}")
 
     def moved_in(value):
@@ -840,7 +943,8 @@ def resolve_upload_contents(plan: ExecutionPlan, content_of: Callable[[str], Con
     tasks = []
     for task in plan.tasks:
         config = moved_in(task.config)
-        tasks.append(dataclasses.replace(task, config=config, config_hash=hash_value(config)))
+        tasks.append(dataclasses.replace(task, config=config, config_hash=hash_value(config),
+                                         source=moved_in(task.source)))
     resolved_plan = dataclasses.replace(plan, tasks=tuple(tasks), artifacts=tuple(artifacts),
                                         preflight=moved_in(plan.preflight))
     if left := unresolved_places(resolved_plan):
@@ -852,7 +956,7 @@ def resolve_upload_contents(plan: ExecutionPlan, content_of: Callable[[str], Con
 def unresolved_places(plan: ExecutionPlan) -> list[str]:
     """Where `plan` still names `CONTENT_KEY_AT_LAUNCH` (a key worked out only
     at launch), or a copy without its content key; empty when nowhere."""
-    places = [f"data source '{artifact.source}' (content key not worked out)"
+    places = [f"{upload_name(artifact)} (content key not worked out)"
               for artifact in plan.artifacts if artifact.kind == "upload" and artifact.key is None]
 
     def look(value, where: str) -> None:

@@ -14966,6 +14966,35 @@
         "title": "LaunchCheckRequest",
         "description": "An edit to launch, on `host` (None: the project's, else the default\none) with `gpus` (None: as the project or the host says)."
       },
+      "LaunchCopiedFrom": {
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "Host"
+          },
+          "on_this_machine": {
+            "type": "boolean",
+            "title": "On This Machine"
+          },
+          "fetch_only": {
+            "type": "boolean",
+            "title": "Fetch Only"
+          },
+          "checkpoint": {
+            "type": "string",
+            "title": "Checkpoint"
+          }
+        },
+        "type": "object",
+        "required": [
+          "host",
+          "on_this_machine",
+          "fetch_only",
+          "checkpoint"
+        ],
+        "title": "LaunchCopiedFrom",
+        "description": "Where a checkpoint copy's checkpoint is (`compile.data.COPIED_FROM`)."
+      },
       "LaunchDefaults": {
         "properties": {
           "warnings": {
@@ -15379,6 +15408,16 @@
               }
             ],
             "title": "Bytes"
+          },
+          "copied_from": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LaunchCopiedFrom"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -15386,10 +15425,11 @@
           "name",
           "source",
           "destination",
-          "bytes"
+          "bytes",
+          "copied_from"
         ],
         "title": "LaunchUpload",
-        "description": "A copy from this machine to the host."
+        "description": "A copy from this machine to the host: a data source, or a checkpoint\ncopy (`copied_from`)."
       },
       "LaunchedFileList": {
         "properties": {

@@ -422,10 +422,13 @@ def test_a_fetched_copy_is_read_for_a_mission_on_this_machine(tmp_path):
 
 
 @pytest.mark.parametrize("host, changes, message", [
-    ("here", {}, rf"{SOURCE} ran on cluster, and this mission runs on this machine: fetch it here "
-                 rf"first \(`naavik fetch {SOURCE}`; add --checkpoints all"),
-    ("gpubox", {}, rf"{SOURCE} ran on cluster, but this mission runs on host 'gpubox' \(gpubox\): "
-                   "an analysis runs where its checkpoints are"),
+    # Another host's checkpoints are copied, and listed on that host for this
+    # machine too when it has no fetched copy (test_checkpoint_copies.py:
+    # test_a_training_elsewhere_without_a_fetched_copy_is_listed_on_its_host);
+    # those of another machine's own missions cannot be reached from here.
+    ("gpubox", {"ssh_host": None, "target": {"transport": "local", "host": "labbox"}},
+     rf"{SOURCE} ran on the machine labbox itself \(connection: local there\), which this machine cannot "
+     "reach; launch the analysis from labbox"),
     ("cluster", {"staged": None, "status": "failed"}, rf"{SOURCE} never reached its host \(failed\)"),
     ("cluster", {"ssh_host": None}, "does not record its host"),
 ])

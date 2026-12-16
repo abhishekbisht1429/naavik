@@ -75,7 +75,8 @@ class FetchSummary:
 
 @dataclass(frozen=True)
 class TransferProgress:
-    """How far a copy to the host is, as the transfer counts it."""
+    """How far a copy to the host is (or, `download`, one from the host to
+    this machine), as the transfer counts it."""
     destination: str
     bytes_in_place: int           # of the source, at the destination (sent now or there already)
     size: int | None              # the source's size, when the caller knows it
@@ -85,6 +86,9 @@ class TransferProgress:
     #: Nothing counted yet: rsync is still listing the source and checking
     #: which files the host has already (a resumed upload of many files: minutes).
     checking: bool = False
+    #: A copy from the host to this machine (`FileTransfer.fetch`): its
+    #: `destination` is the folder here.
+    download: bool = False
 
 
 class FileTransfer(Protocol):
@@ -93,10 +97,13 @@ class FileTransfer(Protocol):
         transferred. `size` (of `local`, when known) lets a transfer that
         tells its progress say how far it is of the whole."""
 
-    def fetch(self, remote_root: str, paths: list[str], local_root: str) -> FetchSummary:
+    def fetch(self, remote_root: str, paths: list[str], local_root: str, *,
+              size: int | None = None) -> FetchSummary:
         """Resumable copy of `paths` (relative to `remote_root`) from the
         cluster into the same relative paths under `local_root`; files
-        already here with the same size and modification time are skipped."""
+        already here with the same size and modification time are skipped.
+        `size` (of all of `paths`, when known) lets a transfer that tells its
+        progress say how far it is of the whole."""
 
 
 class SubmissionFailed(HpcError):

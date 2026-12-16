@@ -327,8 +327,23 @@ class SyncDone(ApiModel):
 # -- launch ------------------------------------------------------------------------------
 
 
+class LaunchCopiedFrom(ApiModel):
+    """Where a checkpoint copy's checkpoint is (`compile.data.COPIED_FROM`)."""
+
+    #: The machine it is on (an SSH host's name, or this machine's).
+    host: str
+    #: It is on this machine: the copy is sent from it, with nothing to fetch.
+    on_this_machine: bool
+    #: The launch runs on this machine: the copy is the training's fetched
+    #: copy here (`destination`), made by fetching it; nothing is sent.
+    fetch_only: bool
+    #: Its folder there.
+    checkpoint: str
+
+
 class LaunchUpload(ApiModel):
-    """A copy from this machine to the host."""
+    """A copy from this machine to the host: a data source, or a checkpoint
+    copy (`copied_from`)."""
 
     name: str
     source: str
@@ -338,6 +353,9 @@ class LaunchUpload(ApiModel):
     #: None: not known (before the launch checks it, or a copy with a
     #: declared `content_version`).
     bytes: int | None
+    #: A checkpoint copy's original, fetched from its host into `source`
+    #: first unless it is on this machine; None for a data source.
+    copied_from: LaunchCopiedFrom | None = None
 
 
 class LaunchUploads(ApiModel):
@@ -363,10 +381,28 @@ class LaunchUploads(ApiModel):
 
 
 def _upload_view(artifact: Artifact) -> LaunchUpload:
-    from naavik.launcher.compile.data import shown_location
+    from naavik.launcher.compile.data import COPIED_FROM, FETCHED_COPY, shown_location
+    from naavik.launcher.ports.targets import Target, this_machine
 
+    original = artifact.details.get(COPIED_FROM)
+    copied_from = None
+    if original is not None:
+        host = Target(**original["host"])
+        copied_from = LaunchCopiedFrom(host=str(host), on_this_machine=host == this_machine(),
+                                       fetch_only=artifact.location_kind == FETCHED_COPY,
+                                       checkpoint=original["checkpoint"])
     return LaunchUpload(name=artifact.source, source=artifact.details["local"],
-                        destination=shown_location(artifact.location), bytes=artifact.details.get("size"))
+                        destination=shown_location(artifact.location), bytes=artifact.details.get("size"),
+                        copied_from=copied_from)
+
+
+def _uploads_named(items: list[LaunchUpload]) -> str:
+    """The uploads a question names: "2 data source(s)", "1 checkpoint copy",
+    or both."""
+    copies = sum(item.copied_from is not None for item in items)
+    data = len(items) - copies
+    return " and ".join([*([f"{data} data source(s)"] if data else []),
+                         *([f"{copies} checkpoint {'copy' if copies == 1 else 'copies'}"] if copies else [])])
 
 
 #: `confirm_uploads`' answers.
@@ -387,7 +423,7 @@ def _uploads_review(report):
             return True
         why = "over the host's confirm_uploads_over" if uploads.over_limit else "of a size not known"
         answer = report.ask(Question(
-            QuestionKind.CONFIRM_UPLOADS, f"Upload {len(uploads.items)} data source(s) to the host ({why})?",
+            QuestionKind.CONFIRM_UPLOADS, f"Upload {_uploads_named(uploads.items)} to the host ({why})?",
             (UPLOAD_AND_LAUNCH, DO_NOT_UPLOAD), DO_NOT_UPLOAD, uploads.model_dump(mode="json")))
         return answer == UPLOAD_AND_LAUNCH
 

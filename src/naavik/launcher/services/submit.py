@@ -21,6 +21,7 @@ from typing import Callable
 from packaging.specifiers import SpecifierSet
 
 from naavik.launcher import task_module
+from naavik.launcher.compile.data import COPIED_FROM, FETCHED_COPY, upload_name
 from naavik.launcher.compile.plan import Artifact, ExecutionPlan
 from naavik.launcher.compile.render import plan_files
 from naavik.launcher.errors import HpcError
@@ -33,6 +34,7 @@ from naavik.launcher.ports import (
     SubmissionFailed,
     SubmissionUncertain,
 )
+from naavik.launcher.ports.targets import Target, this_machine
 from naavik.launcher.remote import preflight
 from naavik.launcher.scheduler import get_scheduler, scheduler_of, script_path
 from naavik.launcher.actions.cancellation import Cancellation, OperationCancelled, check
@@ -74,6 +76,19 @@ class Summary:
             unknown = " plus unknown sizes" if any(size is None for _, _, size in self.uploads) else ""
             told.append(f"total upload: {_size(self.upload_bytes)}{unknown}{limit}")
         return told
+
+
+def _upload_label(artifact: Artifact) -> str:
+    """What the summary's line of a pending copy names: a data source by its
+    name (as before), a checkpoint copy as such, with the host it comes from."""
+    if COPIED_FROM not in artifact.details:
+        return artifact.source
+    host = Target(**artifact.details[COPIED_FROM]["host"])
+    if host == this_machine():
+        return upload_name(artifact)
+    if artifact.location_kind == FETCHED_COPY:
+        return f"{upload_name(artifact)} from host {host}, fetched here"
+    return f"{upload_name(artifact)} from host {host}, through this machine"
 
 
 def within_upload_limit(plan: ExecutionPlan, summary: Summary) -> bool:
@@ -153,6 +168,7 @@ def submit(
         after: tuple[str, ...] = (),
         holder: str = "cli",
         created: Callable[[Receipt], None] = lambda receipt: None,
+        fetch_first: Callable[[Artifact], None] | None = None,
 ) -> Receipt:
     """`review` sees the summary (uploads, sizes) and may decline; by default
     it declines an upload above `upload_limit`. `confirm` is a plain yes/no.
@@ -162,7 +178,8 @@ def submit(
     references (of missions this one runs after) every job waits for, on
     top of its own (`actions.missions.jobs_to_wait_for`). `holder`: who
     launches it (cli, bridge), as its mission lock says. `created` is called
-    once the receipt exists."""
+    once the receipt exists. `fetch_first(copy)` brings a pending checkpoint
+    copy to this machine before it is sent (`DataUploader`)."""
     environment = EnvironmentCache(plan, filesystem, executor)
     preparer = DataPreparer(plan, filesystem, executor)
     from naavik.launcher.compile.data import unresolved_places
@@ -171,7 +188,7 @@ def submit(
         # Nothing a launch records may hold a key it has not worked out.
         raise HpcError("the launch's upload sources were not checked before it was submitted: "
                        + ", ".join(left))
-    uploader = DataUploader(plan, filesystem, transfer, probe, owner or {})
+    uploader = DataUploader(plan, filesystem, transfer, probe, owner or {}, fetch_first)
     # Each node handed over where it runs: the login node, or the scheduler.
     submitter = NodeSubmitter(submitter, LoginSubmitter(
         plan.batch_dir, plan.scheduler, executor, filesystem, protocol_version=plan.protocol_version,
@@ -282,7 +299,7 @@ def _submit(plan, manifest_raw, receipt, environment, preparer, uploader, stager
     summary = Summary(
         tasks=len(plan.tasks),
         groups=sum(node.kind == "task_set" for node in plan.nodes),
-        uploads=[(a.source, a.details["local"], a.details.get("size")) for a in pending_uploads],
+        uploads=[(_upload_label(a), a.details["local"], a.details.get("size")) for a in pending_uploads],
         upload_bytes=DataUploader.total_size(pending_uploads),
         upload_limit=upload_limit,
         environment_ready=env_ready,
@@ -306,9 +323,9 @@ def _submit(plan, manifest_raw, receipt, environment, preparer, uploader, stager
 
     try:
         for artifact in pending_uploads:
-            check(cancellation, f"uploading data source '{artifact.source}'")
+            check(cancellation, f"uploading {upload_name(artifact)}")
             size = artifact.details.get("size")
-            progress(f"uploading data source '{artifact.source}' "
+            progress(f"uploading {upload_name(artifact)} "
                      f"({'' if size is None else f'{_size(size)}, '}to {artifact.location})")
             uploader.upload(artifact)
         # An environment built now is checked where it is built (the

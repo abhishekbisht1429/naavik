@@ -12,7 +12,7 @@ from typing import Any
 import yaml
 
 from naavik.launcher.actions.cancellation import Cancellation, check
-from naavik.launcher.actions.hosts import HostSelection, host_ports, load_host, require_tools
+from naavik.launcher.actions.hosts import HostSelection, host_ports, load_host, require_tools, target_ports
 from naavik.launcher.actions.reporting import Reporter
 from naavik.launcher.errors import HpcError
 from naavik.launcher.ports.repository import GitRepository
@@ -999,11 +999,14 @@ UploadContents = Callable[[str, Reporter], Any]
 
 def check_upload_sources(plan, content_of: UploadContents, report: Reporter,
                          cancellation: Cancellation | None = None):
-    """The launch step that works out the content of each copy from this
-    machine still without its key (`compile.data.resolve_upload_contents`),
-    saying what it found; `plan` with the keys filled in."""
+    """The launch step that works out the content of each copy still without
+    its key (`compile.data.resolve_upload_contents`): a copy from this
+    machine by `content_of`, a checkpoint copy where its checkpoint is
+    (`services.checkpoint_copies.read_checkpoint_contents`), saying what it
+    found; `plan` with the keys filled in."""
     from naavik.launcher.actions.reporting import format_size
-    from naavik.launcher.compile.data import resolve_upload_contents
+    from naavik.launcher.compile.data import resolve_upload_contents, upload_name
+    from naavik.launcher.services.checkpoint_copies import held_on, read_checkpoint_contents
 
     def checked(local: str):
         check(cancellation, f"checking the upload source {local}")
@@ -1013,7 +1016,20 @@ def check_upload_sources(plan, content_of: UploadContents, report: Reporter,
                     f"content key {summary.key[:12]}")
         return summary
 
-    return resolve_upload_contents(plan, checked)
+    def checkpoints(copies):
+        check(cancellation, "reading the checkpoints to copy")
+        hosts = sorted({str(held_on(copy)) for copy in copies})
+        report.progress(f"reading the {len(copies)} checkpoint(s) to copy (their content keys) on "
+                        f"{', '.join(hosts)}")
+        contents = read_checkpoint_contents(
+            copies, lambda host: target_ports(host, report, cancellation=cancellation).executor)
+        for copy in copies:
+            content = contents[copy.location]
+            report.info(f"{upload_name(copy)}: {content.files:,} file(s), {format_size(content.size)}, "
+                        f"content key {content.key[:12]}")
+        return contents
+
+    return resolve_upload_contents(plan, checked, checkpoints)
 
 
 def launch_mission(profile, mission: CompiledMission, *, review=None, report: Reporter,
@@ -1034,6 +1050,7 @@ def launch_mission(profile, mission: CompiledMission, *, review=None, report: Re
     from naavik.launcher.remote.runtime import current_process_owner
     from naavik.launcher.ports.targets import target_of_profile
     from naavik.launcher.scheduler import get_scheduler
+    from naavik.launcher.services.checkpoint_copies import fetch_checkpoint_here
     from naavik.launcher.services.evaluation import enabled as code_check_enabled
     from naavik.launcher.services.staging import SourceStager
     from naavik.launcher.services.submit import submit
@@ -1073,6 +1090,9 @@ def launch_mission(profile, mission: CompiledMission, *, review=None, report: Re
         transfer=ports["transfer"], probe=ports["probe"], owner=current_process_owner(),
         upload_limit=profile.upload_limit, review=_told(review, report), progress=report.progress,
         cancellation=cancellation, holder=report.client, created=lambda receipt: report.mission(receipt.data["batch_id"]), after=tuple(ref for item in after for ref in item.jobs),
+        fetch_first=lambda copy: fetch_checkpoint_here(
+            copy, lambda host: target_ports(host, report, cancellation=cancellation), progress=report.progress,
+            raise_if_cancelled=lambda: check(cancellation, f"fetching {copy.source}")),
         receipt_info={
             **target_of_profile(profile).receipt_fields(),
             **snapshot_info,

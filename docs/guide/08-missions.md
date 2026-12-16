@@ -677,10 +677,13 @@ ok: 6 experiment(s) in 1 job(s); commit ...
   ([below](#running-after-another-launch-after)).
 - **Where the source is read.** On the host the analysis runs on, if the
   training ran there. For a launch on this machine, a training launch
-  from another host is read from its fetched copy, `./hpc-results/<id>`
-  (`naavik fetch <id>`; add `--checkpoints all` for `checkpoint: all`).
-  A source on another host is refused, naming both: checkpoints are never
-  copied between hosts. The source's receipt must be on this machine.
+  from another host is read from its fetched copy, `./hpc-results/<id>`,
+  when there is one (`naavik fetch <id>`; add `--checkpoints all` for
+  `checkpoint: all`), without reaching the training's host. Otherwise it
+  is read on the training's host, and the checkpoints the analysis
+  chooses are copied when it is launched
+  ([below](#checkpoint-copies-an-analysis-on-another-host)). The source's
+  receipt must be on this machine.
 - **Refused:** a session that is not an analysis session, an `into` that
   `overrides` or `vary` also sets, a glob that matches no experiment, and
   a choice left with no complete checkpoint.
@@ -703,6 +706,53 @@ ok: 6 experiment(s) in 1 job(s); commit ...
   as `overrides` writes one, such as `session_config.max_iterations`),
   offering the places whose values differ between its launches. A launch
   whose receipt was written before receipts recorded this is "not recorded".
+
+#### Checkpoint copies: an analysis on another host
+
+A training launch on one host can be analysed on another. The launch
+copies each checkpoint the analysis chooses to the analysis's host,
+through this machine, which reaches both (the hosts never connect to each
+other):
+
+```text
+$ naavik validate missions/eval-arch.yaml --host gpubox
+note: listed the checkpoints of arch-20261118T090000Z-9e04101571a2 on host 'cluster' (read-only)
+note: the 6 chosen checkpoint(s) of arch-20261118T090000Z-9e04101571a2 are copied to host 'gpubox' from host 'cluster' through this machine when it is launched, unless the host has them already (in /data/me/naavik/missions/checkpoint-copies)
+```
+
+- **Only what the analysis chooses**: the checkpoints `checkpoint` names
+  (the newest by default), never the training's other checkpoints, its
+  runs or its logs.
+- **Only what the host lacks**: a copy is kept in the host's
+  `checkpoint_copies_directory` (by default
+  `<missions_directory>/checkpoint-copies`) under its content key, so a
+  later analysis of the same checkpoint there copies nothing. The launch
+  reads the key on the training's host: the SHA-256 of the checkpoint's
+  `manifest.json` (which records every component file's) and of its
+  `session.pt`.
+- **Through this machine**: a copy the host lacks is first fetched into
+  the training's fetched copy here, `./hpc-results/<id>` (that checkpoint
+  and the launch's own small files only, recorded in its `fetched.json`),
+  checked against its manifest and its key, then uploaded like any other
+  upload. The fetched copy is kept, so a later analysis of it elsewhere
+  fetches nothing. A checkpoint that does not match is not sent: the
+  launch stops, naming the file.
+- **Reviewed with the uploads**: copies count against the host's
+  `confirm_uploads_over` with the other uploads, and one answer covers
+  fetching and sending them.
+- **Recorded**: each experiment's source names the copy it read
+  (`checkpoint`) and the original (`copied_from: {host, checkpoint}`).
+- **Not with `after`**: an analysis that runs after its training chooses
+  its checkpoints when its tasks start, too late to copy them at launch;
+  launch it once the training has ended.
+- A training launch on this machine analysed on a host is copied from
+  its own folder, with nothing to fetch.
+- **An analysis on this machine** of a training launch on a host, with no
+  fetched copy of it here yet, fetches the checkpoints it chooses into
+  that fetched copy when it is launched, and reads them there: the
+  fetched copy is the copy, and nothing is sent. Later launches read the
+  fetched copy as it is, without reaching the training's host; to analyse
+  other checkpoints of it, `naavik fetch` them first.
 
 ### Sharing settings: the project file
 

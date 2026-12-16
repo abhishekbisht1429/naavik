@@ -919,7 +919,8 @@ class RsyncTransfer:
         sent = _FILES_SENT.search(result.stdout)
         return int(sent.group(1).replace(",", "")) if sent else 0
 
-    def fetch(self, remote_root: str, paths: list[str], local_root: str) -> FetchSummary:
+    def fetch(self, remote_root: str, paths: list[str], local_root: str, *,
+              size: int | None = None) -> FetchSummary:
         if not paths:
             return FetchSummary(0, 0, 0)
         import tempfile
@@ -937,7 +938,7 @@ class RsyncTransfer:
             where = f"download from {self.host}:{remote_root}"
             if self.show_progress or self.report is not None:
                 command.insert(1, "--info=progress2")
-                stdout = self._stream(command, where)
+                stdout = self._stream(command, where, local_root, size, download=True)
                 returncode, stderr = self._returncode, self._stderr
             else:
                 result = subprocess.run(command, capture_output=True, text=True, check=False)
@@ -955,9 +956,10 @@ class RsyncTransfer:
         )
 
     def _stream(self, command: list[str], destination: str, remote: str | None = None,
-                size: int | None = None) -> str:
+                size: int | None = None, download: bool = False) -> str:
         """Run rsync, passing its progress on (see the class; `amounts` only
-        for an upload to `remote`, of `size` when known); return the tail of
+        for a copy into `remote`: an upload's place on the host, or a
+        download's folder here; of `size` when known); return the tail of
         its output (the --stats summary is at the end)."""
         import sys
 
@@ -969,7 +971,8 @@ class RsyncTransfer:
             if finished and size is not None:
                 done = size                   # all of it is in place once rsync ends well
             return TransferProgress(remote, done, size, _bytes_per_second(match.group(3)) if match else None,
-                                    self.clock() - started, finished, checking=match is None and not finished)
+                                    self.clock() - started, finished, checking=match is None and not finished,
+                                    download=download)
 
         def passed_on(chunk: bytes) -> None:
             if self.show_progress:

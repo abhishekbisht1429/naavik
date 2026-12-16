@@ -52,6 +52,10 @@ const FIELDS: Record<string, Field> = {
   "python_environment.conda.build_on": { label: "Build environments on", kind: "place" },
   data_preparation_runs_on: { label: "Prepare data on", kind: "place" },
   dataset_delivery: { label: "Dataset delivery", kind: "delivery" },
+  checkpoint_copies_directory: {
+    label: "Checkpoint copies folder", kind: "text",
+    help: "Where this host keeps checkpoints copied from other machines for analyses (an absolute path). Unset: the checkpoint-copies folder in its missions directory.",
+  },
   confirm_uploads_over: { label: "Confirm uploads over", kind: "size", help: "Ask for approval when pending data uploads exceed this total." },
   upload_streams: { label: "Upload streams", kind: "integer", help: "How many rsyncs at once a data upload runs, each over its own SSH connection (1: one at a time)." },
   code_to_run: { label: "Code to run", kind: "code", help: "commit, or working_tree (a snapshot of it); options in JSON, such as {\"working_tree\": {\"untracked_limit\": \"50M\"}}" },

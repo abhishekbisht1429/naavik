@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -132,6 +133,24 @@ def plan_files(executor, batch_dir: str, tasks: list[FetchTask], checkpoints: st
     for task in tasks:
         items.append(f"T{task.task}")
         items += [f"D{path}" for path, _ in task.checkpoints]
+    return _listed(executor, batch_dir, items)
+
+
+def checkpoint_files(executor, batch_dir: str, checkpoints: list[str]) -> dict[str, int]:
+    """{relative path: size} of the files of `checkpoints` (folders relative
+    to the batch) and of the batch's own (`BATCH_FILES`), and nothing else:
+    no other checkpoint, and none of the runs' other files or logs. HpcError
+    naming a checkpoint that has no file there."""
+    files = _listed(executor, batch_dir, [*(f"G{pattern}" for pattern in BATCH_FILES),
+                                          *(f"D{checkpoint}" for checkpoint in checkpoints)])
+    if empty := [checkpoint for checkpoint in checkpoints
+                 if not any(path.startswith(checkpoint.rstrip("/") + "/") for path in files)]:
+        raise HpcError(f"no checkpoint at {', '.join(empty)} in {batch_dir}")
+    return files
+
+
+def _listed(executor, batch_dir: str, items: list[str]) -> dict[str, int]:
+    """{relative path: size} of the files `items` name (`_LIST`)."""
     result = executor.run(["sh", "-c", _LIST, "sh", batch_dir, *items])
     if result.status != 0:
         raise HpcError(f"cannot list files in {batch_dir}: {result.stderr.strip()}")
@@ -224,6 +243,40 @@ def write_index(local_root: str, receipt: dict, host: str, tasks: list[FetchTask
                 verified: dict[str, list[str]], transferred) -> str:
     """`fetched.json`: what was fetched, from where; earlier fetches of other
     tasks are kept."""
+    now = datetime.now(timezone.utc).isoformat()
+
+    def fetched(entries: dict) -> None:
+        for task in tasks:
+            checkpoints = [{"path": rel, "iteration": it,
+                            "verified": not verified.get(rel),
+                            "problems": verified.get(rel, [])} for rel, it in task.checkpoints]
+            entries[task.task] = {"state": task.state, "fetched": now, "checkpoints": checkpoints,
+                                  "logs": task.logs}
+
+    return _update_index(local_root, receipt, host, transferred, now, fetched)
+
+
+def record_fetched_checkpoint(local_root: str, receipt: dict, host: str, task: str,
+                              checkpoint: tuple[str, int | None], problems: list[str], transferred) -> str:
+    """`fetched.json` once one checkpoint of `task` (its folder relative to
+    the batch, and its iteration) was fetched alone, with the `problems` its
+    check found: the task's entry keeps what earlier fetches took (its state
+    unknown when none did) and records this checkpoint too."""
+    now = datetime.now(timezone.utc).isoformat()
+    relative, iteration = checkpoint
+
+    def fetched(entries: dict) -> None:
+        entry = entries.get(task) or {"state": None, "checkpoints": [], "logs": []}
+        kept = [item for item in entry.get("checkpoints", []) if item.get("path") != relative]
+        entries[task] = {**entry, "fetched": now, "checkpoints": [
+            *kept, {"path": relative, "iteration": iteration, "verified": not problems, "problems": problems}]}
+
+    return _update_index(local_root, receipt, host, transferred, now, fetched)
+
+
+def _update_index(local_root: str, receipt: dict, host: str, transferred, now: str,
+                  change: Callable[[dict], None]) -> str:
+    """Rewrite `fetched.json` with `change` made to its tasks' entries."""
     path = os.path.join(local_root, "fetched.json")
     try:
         with open(path) as handle:
@@ -231,13 +284,7 @@ def write_index(local_root: str, receipt: dict, host: str, tasks: list[FetchTask
     except (OSError, ValueError):
         index = {}
     entries = index.get("tasks", {})
-    now = datetime.now(timezone.utc).isoformat()
-    for task in tasks:
-        checkpoints = [{"path": rel, "iteration": it,
-                        "verified": not verified.get(rel),
-                        "problems": verified.get(rel, [])} for rel, it in task.checkpoints]
-        entries[task.task] = {"state": task.state, "fetched": now, "checkpoints": checkpoints,
-                              "logs": task.logs}
+    change(entries)
     index.update({
         "batch_id": receipt["batch_id"], "cluster": host, "cluster_batch_dir": receipt["batch_dir"],
         "local_batch_dir": os.path.abspath(local_root), "last_fetch": now,

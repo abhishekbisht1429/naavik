@@ -86,7 +86,8 @@ class LocalFileTransfer:
             transferred += source_stat.st_size
         return transferred
 
-    def fetch(self, remote_root: str, paths: list[str], local_root: str) -> FetchSummary:
+    def fetch(self, remote_root: str, paths: list[str], local_root: str, *,
+              size: int | None = None) -> FetchSummary:
         fetched = size = 0
         for path in paths:
             source = os.path.join(remote_root, path)

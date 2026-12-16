@@ -170,3 +170,75 @@ test("an upload still running has no end mark", async () => {
   const far = within(await screen.findByLabelText("How far it is"));
   expect(far.queryByLabelText(/^(done|failed|stopped)$/)).toBeNull();
 });
+
+const CHECKPOINT_COPY = {
+  name: "short/base/000 at iteration 2000 of arch-1", source: "/repo/hpc-results/arch-1/tasks/short/base/000/checkpoints/2000",
+  destination: "/remote/checkpoint-copies/<content key>/arch-1/tasks/short/base/000/checkpoints/2000", bytes: null,
+  copied_from: {
+    host: "bigred", on_this_machine: false, fetch_only: false,
+    checkpoint: "/scratch/arch-1/tasks/short/base/000/checkpoints/2000",
+  },
+};
+
+test("the launch dialog says which checkpoints it copies to the host, and from where", async () => {
+  const summary = { ...LAUNCH_SUMMARY, copies: [CHECKPOINT_COPY] };
+  const bridge = fakeBridge((url) => {
+    if (url.pathname.endsWith("/launch/prepare")) return json({
+      prepared: "p1", kind: "launch", mission: null, expires: "2026-12-06T12:10:00Z", summary, warnings: [],
+    });
+    return undefined;
+  });
+  render(withProviders(bridge.fetcher,
+    <OperationAction kind="launch" label="Launch" request={{ mission_file: "missions/eval.yaml" }} />));
+  fireEvent.click(screen.getByRole("button", { name: "Launch" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(dialog.getByText("Checkpoints copied to the host")).toBeTruthy();
+  expect(dialog.queryByText("Data copied from this machine")).toBeNull();
+  expect(dialog.getByText(
+    "Copy checkpoint short/base/000 at iteration 2000 of arch-1 from host bigred, through " +
+    "/repo/hpc-results/arch-1/tasks/short/base/000/checkpoints/2000, → " +
+    "/remote/checkpoint-copies/<content key>/arch-1/tasks/short/base/000/checkpoints/2000 " +
+    "(when the launch runs, unless the host has it)",
+  )).toBeTruthy();
+});
+
+test("a launch asking before copying checkpoints names them and the host they come from", async () => {
+  const question = {
+    ...QUESTION, text: "Upload 1 checkpoint copy to the host (over the host's confirm_uploads_over)?",
+    details: { ...QUESTION.details, items: [{ ...CHECKPOINT_COPY, destination: "/remote/abc/arch-1/2000", bytes: 2048 }] },
+  };
+  renderOperation(question);
+  const table = within(await screen.findByRole("table", { name: "Pending uploads" }));
+  expect(table.getByText("checkpoint short/base/000 at iteration 2000 of arch-1")).toBeTruthy();
+  expect(table.getByText(/host bigred →/)).toBeTruthy();
+});
+
+test("a checkpoint fetched before it is copied on shows how much of it is here", async () => {
+  const MIB = 1024 ** 2;
+  renderOperation(null, [event("operation.amount_done", 1, {
+    activity: "download", target: "/repo/hpc-results/arch-1", done: 30 * MIB, total: 120 * MIB, unit: "bytes",
+    bytes_done: 30 * MIB, elapsed_seconds: 3, finished: false, details: { bytes_per_second: 10 * MIB, seconds_left: 9 },
+  })]);
+  const far = within(await screen.findByLabelText("How far it is"));
+  expect(far.getByText("Fetching into /repo/hpc-results/arch-1: 30 MiB of 120 MiB in place, 10 MiB/s, about 0:00:09 left"))
+    .toBeTruthy();
+});
+
+test("a launch on this machine says it fetches the checkpoint into the training's fetched copy", async () => {
+  const fetched = "/repo/hpc-results/arch-1/tasks/short/base/000/checkpoints/2000";
+  const copy = { ...CHECKPOINT_COPY, destination: fetched, copied_from: { ...CHECKPOINT_COPY.copied_from, fetch_only: true } };
+  const bridge = fakeBridge((url) => {
+    if (url.pathname.endsWith("/launch/prepare")) return json({
+      prepared: "p1", kind: "launch", mission: null, expires: "2026-12-06T12:10:00Z",
+      summary: { ...LAUNCH_SUMMARY, host: "workstation", copies: [copy] }, warnings: [],
+    });
+    return undefined;
+  });
+  render(withProviders(bridge.fetcher,
+    <OperationAction kind="launch" label="Launch" request={{ mission_file: "missions/eval.yaml" }} />));
+  fireEvent.click(screen.getByRole("button", { name: "Launch" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(dialog.getByText(
+    `Fetch checkpoint short/base/000 at iteration 2000 of arch-1 from host bigred into ${fetched} (when the launch runs)`,
+  )).toBeTruthy();
+});

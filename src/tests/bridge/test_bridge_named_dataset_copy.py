@@ -42,7 +42,8 @@ def test_the_launch_confirms_an_over_limit_named_copy_and_asks_nothing_once_it_i
     operation = started(api, request)
     question = asked(api, operation)
     assert question["details"] == {
-        "items": [{"name": "examples", "source": str(source), "destination": str(destination), "bytes": 8}],
+        "items": [{"name": "examples", "source": str(source), "destination": str(destination), "bytes": 8,
+                   "copied_from": None}],
         "known_bytes": 8, "limit_bytes": 1, "unknown_size": False, "over_limit": True,
     }
     assert not destination.exists()

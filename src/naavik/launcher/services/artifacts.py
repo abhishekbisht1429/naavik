@@ -15,7 +15,9 @@ import dataclasses
 import inspect
 import json
 import socket
+from collections.abc import Callable
 
+from naavik.launcher.compile.data import COPIED_FROM, FETCHED_COPY, upload_name
 from naavik.launcher.compile.plan import Artifact, ExecutionContext, ExecutionPlan
 from naavik.launcher.errors import HpcError
 from naavik.launcher.ports import Owner
@@ -140,23 +142,30 @@ def pending_uploads(plan: ExecutionPlan, filesystem) -> list[Artifact]:
         if artifact.kind != "upload":
             continue
         if artifact.key is None:
-            raise HpcError(f"data source '{artifact.source}': its content key is worked out when the "
+            raise HpcError(f"{upload_name(artifact)}: its content key is worked out when the "
                            "mission is launched, not before")
         try:
             if not check_marker(filesystem, artifact.location, artifact.key):
                 pending.append(artifact)
         except KeyMismatch as error:
-            raise HpcError(f"data source '{artifact.source}': {error}") from error
+            raise HpcError(f"{upload_name(artifact)}: {error}") from error
     return pending
 
 
 class DataUploader:
-    def __init__(self, plan: ExecutionPlan, filesystem, transfer, probe, owner: dict):
+    """Sends each pending copy to the host under its lease there. A checkpoint
+    copy is first brought to this machine by `fetch_first(copy)`
+    (`services.checkpoint_copies.fetch_checkpoint_here`), once the host is
+    known to lack it."""
+
+    def __init__(self, plan: ExecutionPlan, filesystem, transfer, probe, owner: dict,
+                 fetch_first: Callable[[Artifact], None] | None = None):
         self.plan = plan
         self.filesystem = filesystem
         self.transfer = transfer
         self.probe = probe
         self.owner = owner
+        self.fetch_first = fetch_first
 
     def pending(self) -> list[Artifact]:
         return pending_uploads(self.plan, self.filesystem)
@@ -174,13 +183,22 @@ class DataUploader:
         try:
             if check_marker(self.filesystem, artifact.location, artifact.key):
                 return 0
+            if COPIED_FROM in artifact.details:
+                if self.fetch_first is None:
+                    raise HpcError(f"{upload_name(artifact)}: this launch cannot bring checkpoints to "
+                                   "this machine to send them")
+                self.fetch_first(artifact)
+                if artifact.location_kind == FETCHED_COPY:
+                    # Fetched into its place here (an analysis on this machine): nothing to send.
+                    write_marker(self.filesystem, artifact.location, artifact.key)
+                    return 0
             pending_path = artifact.location + PENDING_SUFFIX
             pending = self.filesystem.read(pending_path)
             if pending is not None:
                 started = json.loads(pending.decode())["key"]
                 if started != artifact.key:
                     raise HpcError(
-                        f"data source '{artifact.source}': {artifact.location} holds an "
+                        f"{upload_name(artifact)}: {artifact.location} holds an "
                         f"interrupted upload of different content (key {started[:12]}, "
                         f"now {artifact.key[:12]}); resuming would keep files the new "
                         f"content does not have. Delete {artifact.location} and "
