@@ -218,8 +218,7 @@ test("New mission starts the builder from a campaign's session picked by name", 
   const dialog = await screen.findByRole("dialog", { name: "New mission" });
   const build = within(dialog).getByRole("button", { name: "Build it" });
   expect(build.hasAttribute("disabled")).toBe(true);
-  fireEvent.click(within(dialog).getByLabelText(/^Session/));
-  fireEvent.click(await screen.findByRole("option", { name: "large · configs/large.yaml", hidden: true }));
+  fireEvent.click(await within(dialog).findByRole("button", { name: "configs/large.yaml" }));
   fireEvent.click(build);
   await waitFor(() => expect(router.state.location.pathname).toBe("/missions/new"));
   expect(router.state.location.search).toEqual({ from: "configs/large.yaml", openedFrom: "campaign" });

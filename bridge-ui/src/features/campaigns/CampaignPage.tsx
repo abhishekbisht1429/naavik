@@ -2,7 +2,7 @@
  * sessions), its sessions (`SessionList`), its shared components (with
  * what uses each), and its launches. */
 
-import { Badge, Button, Group, Modal, Select, Stack, Tabs, Text, TextInput, Title } from "@mantine/core";
+import { Badge, Button, Group, Modal, Stack, Tabs, Text, TextInput, Title } from "@mantine/core";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -18,42 +18,28 @@ import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { Launches } from "../launches/Launches";
 import { useGeneratedMissionFiles, useLaunchedFiles } from "../missions/launchedFiles";
 import { MissionCard } from "../missions/MissionCard";
-import { nameOf, typeLabel } from "../sessions/sessions";
+import { type ConfigFile, typeLabel } from "../sessions/sessions";
+import { SessionPicker } from "../sessions/SessionPicker";
 import { SessionList } from "../sessions/SessionList";
-import { type Campaign, MISSIONS_NOT_KNOWN, MIXED_MISSIONS, missionTabOf, missionTabs, usedBy } from "./campaigns";
+import { type Campaign, MISSIONS_NOT_KNOWN, MIXED_MISSIONS, missionTabOf, missionTabs, type Reference, usedBy } from "./campaigns";
 import { SharedComponents } from "./CampaignsPage";
 import { SideTabList } from "../../ui/SideTabList";
 
-function NewMission({ campaign, onClose }: { campaign: Campaign; onClose: () => void }) {
+/** New mission: the session it runs, chosen in a picker (`SessionPicker`). A session the config graph does
+ * not list yet is offered all the same, under every type. */
+function NewMission({ campaign, files, references, types, onClose }: {
+  campaign: Campaign; files: ConfigFile[]; references: Reference[]; types: string[]; onClose: () => void;
+}) {
   const navigate = useNavigate();
-  const [session, setSession] = useState<string | null>(null);
+  const known = new Map(files.map((file) => [file.path, file]));
+  const sessions = campaign.sessions.map((path): ConfigFile => known.get(path)
+    ?? { path, kind: "session", problem: null, session_type: null, modified: null, runs_session_types: null });
   return (
-    <Stack>
-      <Select
-        label="Session"
-        description={`what its experiments start from: one of ${campaign.name}'s sessions`}
-        searchable
-        data-autofocus
-        data={campaign.sessions.map((path) => ({ value: path, label: `${nameOf(path)} · ${path}` }))}
-        value={session}
-        onChange={setSession}
-        nothingFoundMessage="no sessions in this campaign"
-      />
-      <Group justify="flex-end">
-        <Button variant="default" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button
-          disabled={session === null}
-          onClick={() => {
-            onClose();
-            void navigate({ to: "/missions/new", search: { from: session!, openedFrom: "campaign" } });
-          }}
-        >
-          Build it
-        </Button>
-      </Group>
-    </Stack>
+    <SessionPicker campaign={campaign} files={sessions} references={references} types={types} onClose={onClose}
+      onTake={(path) => {
+        onClose();
+        void navigate({ to: "/missions/new", search: { from: path, openedFrom: "campaign" } });
+      }} />
   );
 }
 
@@ -121,8 +107,9 @@ function Missions({ campaign, generated }: { campaign: Campaign; generated: Set<
           <LoadOlder older={older} onClick={showOlder} />
         </Stack>
       </Tabs>
-      <Modal opened={creating} onClose={() => setCreating(false)} title="New mission" overlayProps={{ blur: 2 }}>
-        <NewMission campaign={campaign} onClose={() => setCreating(false)} />
+      <Modal opened={creating} onClose={() => setCreating(false)} title="New mission" size="90%" overlayProps={{ blur: 2 }}>
+        <NewMission campaign={campaign} files={graphFiles} references={graph.data?.references ?? []} types={types.data ?? ["training"]}
+          onClose={() => setCreating(false)} />
       </Modal>
     </Stack>
   );

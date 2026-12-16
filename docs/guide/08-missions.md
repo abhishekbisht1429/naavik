@@ -298,8 +298,12 @@ seen, with a spinner. The bridge stops asking 30 seconds after the last view
 closes. `GET /api/v1/launch-states/events` says each time a host was asked
 about which launches (`launch.states_observed`, `launch.observing_failed`);
 `GET /api/v1/missions` then gives each as last observed (`observed_at`,
-`state_is_final`), asking no host. **New mission** asks for the session to start from, by
-name; so does a session's **New mission from it**. A new mission file begins as
+`state_is_final`), asking no host. A campaign's **New mission** asks for the session to start
+from in a picker: the session types on the left (each with how many sessions match), that type's
+sessions as cards under their folders (from the campaign's folder), pinned ones first, and on the right
+the one chosen (its path, when it changed, its components, the missions that run it). The search
+looks through every type by name or folder; the arrow keys move the choice, Enter or a double-click
+takes it. A session's **New mission from it** starts from that session. A new mission file begins as
 one job that says no resources yet (0 GPUs, no limits), one recipe running the session as it is.
 Then, as forms:
 

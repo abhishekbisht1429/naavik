@@ -225,8 +225,7 @@ test("a campaign's page has its missions, shared components with what uses them,
   fireEvent.click(screen.getByRole("tab", { name: /^Missions/ }));
   fireEvent.click(await screen.findByRole("button", { name: "New mission" }));
   const dialog = await screen.findByRole("dialog", { name: "New mission" });
-  fireEvent.click(within(dialog).getByLabelText(/^Session/));
-  fireEvent.click(await screen.findByRole("option", { name: /small/, hidden: true }));
+  fireEvent.click(await within(dialog).findByRole("button", { name: "campaigns/vit/sessions/small.yaml" }));
   fireEvent.click(within(dialog).getByRole("button", { name: "Build it" }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/missions/new"));
   expect(router.state.location.search).toEqual({ from: "campaigns/vit/sessions/small.yaml", openedFrom: "campaign" });
