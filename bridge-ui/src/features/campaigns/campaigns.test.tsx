@@ -366,3 +366,25 @@ test("a mission's card lists the sessions it runs, each opening its canvas", asy
   expect(runs.getByRole("link", { name: "campaigns/vit/sessions/small.yaml" }).getAttribute("href"))
     .toBe("/sessions/campaigns/vit/sessions/small.yaml");
 });
+
+test("a campaign's missions are newest edit first, or by name when asked", async () => {
+  const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600 * 1000).toISOString();
+  const missions = ["campaigns/vit/missions/alpha.yaml", "campaigns/vit/missions/beta.yaml", "campaigns/vit/missions/gamma.yaml"];
+  const answer = repository();
+  renderAt("/campaigns/vit", (url, sent) => {
+    if (url.pathname === "/api/v1/campaigns/vit") return json({ ...VIT, missions });
+    if (url.pathname === "/api/v1/config-graph") {
+      return json({ ...GRAPH, files: [...GRAPH.files, { ...file(missions[0]!, "mission"), modified: hoursAgo(40) },
+        { ...file(missions[1]!, "mission"), modified: hoursAgo(2) }, file(missions[2]!, "mission")] });
+    }
+    if (url.pathname === "/api/v1/mission-files") return json({ items: missions, generated_mission_files: [] });
+    return answer(url, sent);
+  });
+  fireEvent.click(await screen.findByRole("tab", { name: /^Missions/ }));
+  const list = within(await screen.findByLabelText("Mission files"));
+  const order = () => list.getAllByLabelText(/^Mission campaigns/).map((card) => card.getAttribute("aria-label")!.slice("Mission ".length));
+  // Newest first; one whose edit time is not known last.
+  await waitFor(() => expect(order()).toEqual([missions[1], missions[0], missions[2]]));
+  fireEvent.click(screen.getByRole("radio", { name: "Name" }));
+  expect(order()).toEqual(missions);
+});

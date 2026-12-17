@@ -24,6 +24,8 @@ import { SessionList } from "../sessions/SessionList";
 import { type Campaign, MISSIONS_NOT_KNOWN, MIXED_MISSIONS, missionTabOf, missionTabs, type Reference, usedBy } from "./campaigns";
 import { SharedComponents } from "./CampaignsPage";
 import { SideTabList } from "../../ui/SideTabList";
+import { SortControl, sortedBy, useListOrder } from "../../ui/listOrder";
+import { fileName } from "../components/SharedFile";
 
 /** New mission: the session it runs, chosen in a picker (`SessionPicker`). A session the config graph does
  * not list yet is offered all the same, under every type. */
@@ -74,7 +76,9 @@ function Missions({ campaign, generated }: { campaign: Campaign; generated: Set<
   const tabs = missionTabs(types.data ?? ["training"], [...tabOf.values()]);
   // A tab that emptied (its last mission moved on) gives way to the first.
   const current = tabs.some((tab) => tab.value === open) ? open : tabs[0]!.value;
-  const { shown, pinned, older, showOlder } = useRecent(files.filter((path) => tabOf.get(path) === current), times, pins.isPinned);
+  const [order, setOrder] = useListOrder("campaign-missions", ["edited", "name"]);
+  const inTab = sortedBy(files.filter((path) => tabOf.get(path) === current), order, { nameOf: fileName, modifiedOf: times });
+  const { shown, pinned, older, showOlder } = useRecent(inTab, times, pins.isPinned);
   return (
     <Stack gap="sm">
       <Group>
@@ -86,6 +90,9 @@ function Missions({ campaign, generated }: { campaign: Campaign; generated: Set<
             a mission runs the campaign's sessions: make one first
           </Text>
         )}
+        <Group ml="auto">
+          <SortControl label="Sort missions" value={order} orders={["edited", "name"]} onChange={setOrder} />
+        </Group>
       </Group>
       <Tabs orientation="vertical" variant="pills" value={current} onChange={(value) => value && setOpen(value)}>
         <SideTabList label="Missions by session type"

@@ -20,7 +20,8 @@ import { type Campaign, lengthLabel, type Reference } from "../campaigns/campaig
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { SessionCard } from "./SessionCard";
 import { SideTabList } from "../../ui/SideTabList";
-import { type ConfigFile, countsByType, sessionFolders, typeLabel } from "./sessions";
+import { type ConfigFile, countsByType, folderOf, nameOf, sessionFolders, typeLabel } from "./sessions";
+import { SortControl, sortedBy, useListOrder } from "../../ui/listOrder";
 
 /** The queries a new or moved file changes. */
 export const FILE_QUERIES = ["/api/v1/config-graph", "/api/v1/campaigns", "/api/v1/campaigns/{name}", "/api/v1/outside-campaigns"];
@@ -165,18 +166,24 @@ export function SessionList({ files, references, campaign }: { files: ConfigFile
   // A week of sessions unless asked for older ones; a name typed searches them all.
   const { shown, older, showOlder } = useRecent(files, (file) => file.modified, (file) => pins.isPinned(file.path));
   const matching = filter ? files : shown;
-  const pinned = sessionFolders(matching.filter((file) => pins.isPinned(file.path)), sessionType, filter)
-    .flatMap(({ sessions }) => sessions);
+  const [order, setOrder] = useListOrder("campaign-sessions", ["edited", "name", "folder"]);
+  const sorted = (sessions: ConfigFile[]) => sortedBy(sessions, order, { nameOf: (file) => nameOf(file.path), modifiedOf: (file) => file.modified });
+  const pinned = sorted(sessionFolders(matching.filter((file) => pins.isPinned(file.path)), sessionType, filter)
+    .flatMap(({ sessions }) => sessions));
   const folders = sessionFolders(matching.filter((file) => !pins.isPinned(file.path)), sessionType, filter);
-  const card = (session: ConfigFile) => (
+  // Not by folder: one list, each card saying its folder.
+  const others = order === "folder" ? [] : sorted(folders.flatMap(({ sessions }) => sessions));
+  const folderText = (folder: string) => `${folder.startsWith(`${campaign.folder}/`) ? folder.slice(campaign.folder.length + 1) : folder}/`;
+  const card = (session: ConfigFile, headed = false) => (
     <SessionCard key={session.path} session={session} references={references} campaign={campaign}
-      pin={<PinFile path={session.path} pins={pins} />} />
+      pin={<PinFile path={session.path} pins={pins} />} folder={headed ? undefined : folderText(folderOf(session.path))} />
   );
   return (
     <Stack gap="sm">
       <Group gap="xs" wrap="nowrap">
         <TextInput size="xs" placeholder="Filter by name" aria-label="Filter sessions" value={filter} maw={420}
           onChange={(event) => setFilter(event.currentTarget.value)} style={{ flex: 1 }} />
+        <SortControl label="Sort sessions" value={order} orders={["edited", "name", "folder"]} onChange={setOrder} />
         <Button size="xs" variant="light" ml="auto" leftSection={<ActionGlyph action="insert" />} onClick={() => setCreating(true)}>
           New session
         </Button>
@@ -192,18 +199,16 @@ export function SessionList({ files, references, campaign }: { files: ConfigFile
           {pinned.length > 0 && (
             <Stack gap={6}>
               <Text size="xs" fw={700} c="dimmed" tt="uppercase">Pinned</Text>
-              <Stack gap="xs">{pinned.map(card)}</Stack>
+              <Stack gap="xs">{pinned.map((session) => card(session))}</Stack>
             </Stack>
           )}
           {pinned.length > 0 && folders.length > 0 && <PinnedLine />}
-          {folders.map(({ folder, sessions }) => (
+          {order === "folder" ? folders.map(({ folder, sessions }) => (
             <Stack key={folder} gap={6} aria-label={`Folder ${folder}`}>
-              <Text size="xs" fw={700} c="dimmed" ff="monospace">
-                {folder.startsWith(`${campaign.folder}/`) ? folder.slice(campaign.folder.length + 1) : folder}/
-              </Text>
-              <Stack gap="xs">{sessions.map(card)}</Stack>
+              <Text size="xs" fw={700} c="dimmed" ff="monospace">{folderText(folder)}</Text>
+              <Stack gap="xs">{sessions.map((session) => card(session, true))}</Stack>
             </Stack>
-          ))}
+          )) : <Stack gap="xs" aria-label="Sessions in order">{others.map((session) => card(session))}</Stack>}
           {pins.error && <Text size="xs" c="red">This browser could not save the pinned files.</Text>}
           {!filter && <LoadOlder older={older} onClick={showOlder} />}
         </Stack>

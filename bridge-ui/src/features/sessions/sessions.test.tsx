@@ -287,3 +287,35 @@ test("the side tabs collapse to a strip, still choosing, and open again, remembe
   fireEvent.click(within(window).getByRole("button", { name: "Expand the side tabs" }));
   expect(within(window).getByRole("button", { name: "Collapse the side tabs" })).toBeTruthy();
 });
+
+test("a campaign's sessions are newest edit first; Name and Folder order them otherwise, the choice kept; pinned stay first", async () => {
+  const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3600 * 1000).toISOString();
+  const files = [file("configs/vit/a.yaml", { modified: hoursAgo(30) }), file("configs/b.yaml", { modified: hoursAgo(3) }),
+    file("configs/vit/c.yaml")];
+  renderAt("/campaigns/vit", repository(files));
+  let window = await openSessions();
+  let list = await within(window).findByLabelText("Sessions");
+  const names = () => within(list).getAllByRole("link").map((link) => link.textContent);
+  // Newest first; a session whose edit time is not known last; each says its folder.
+  await waitFor(() => expect(names()).toEqual(["b", "a", "c"]));
+  expect(within(within(list).getByLabelText("Session configs/vit/a.yaml")).getByText("vit/")).toBeTruthy();
+
+  fireEvent.click(within(window).getByRole("radio", { name: "Name" }));
+  expect(names()).toEqual(["a", "b", "c"]);
+  fireEvent.click(within(window).getByRole("radio", { name: "Folder" }));
+  expect(within(list).getByLabelText("Folder configs/vit")).toBeTruthy();
+  expect(names()).toEqual(["b", "a", "c"]);   // configs/, then configs/vit/ (a, c)
+
+  // Kept in this browser: the page opened again sorts by folder.
+  cleanup();
+  renderAt("/campaigns/vit", repository(files));
+  window = await openSessions();
+  list = await within(window).findByLabelText("Sessions");
+  expect(await within(list).findByLabelText("Folder configs/vit")).toBeTruthy();
+
+  fireEvent.click(within(window).getByRole("radio", { name: "Last edited" }));
+  const pin = within(list).getByRole("button", { name: "Pin configs/vit/c.yaml" });
+  await waitFor(() => expect(pin.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(pin);
+  await waitFor(() => expect(names()).toEqual(["c", "b", "a"]));
+});

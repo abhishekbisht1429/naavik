@@ -34,12 +34,14 @@ const LEVEL_WORDS = { campaign: "this campaign", global: "global" } as const;
 /** How many included files show before "Show more". */
 const LISTED_INCLUDES = 3;
 
-export function SessionCard({ session, references, campaign, pin }: {
+export function SessionCard({ session, references, campaign, pin, folder }: {
   session: ConfigFile;
   references: Reference[];
   campaign: Campaign;
   /** Its pin, before its name. */
   pin?: ReactNode;
+  /** Its folder, said under its name (in a list not headed by folders). */
+  folder?: string;
 }) {
   const [missions, setMissions] = useState(false);
   const { includes, runBy } = sessionReferences(references, session.path);
@@ -53,6 +55,7 @@ export function SessionCard({ session, references, campaign, pin }: {
               style={{ overflowWrap: "anywhere" }}>
               {fileName(session.path)}
             </AnchorLink>
+            {folder !== undefined && <Text size="xs" c="dimmed" ff="monospace" style={{ overflowWrap: "anywhere" }}>{folder}</Text>}
             {session.problem && (
               <Tooltip label={session.problem} multiline w={320}>
                 <Badge size="xs" color="red" variant="light" w="fit-content" leftSection={<span aria-hidden>⚠</span>}>problem</Badge>
