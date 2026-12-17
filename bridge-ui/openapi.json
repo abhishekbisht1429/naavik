@@ -15072,6 +15072,10 @@
           "shared": {
             "type": "boolean",
             "title": "Shared"
+          },
+          "subfolder": {
+            "type": "string",
+            "title": "Subfolder"
           }
         },
         "type": "object",
@@ -15084,10 +15088,11 @@
           "runs_session_types",
           "type",
           "campaign",
-          "shared"
+          "shared",
+          "subfolder"
         ],
         "title": "FileNodeData",
-        "description": "A config file (`graph.ConfigFile`), with the campaign it is in\n(`campaigns.campaign_of`; null: in none) and whether it is one of the\nrepository's shared component files (`campaigns.in_shared_components`)."
+        "description": "A config file (`graph.ConfigFile`), with the campaign it is in\n(`campaigns.campaign_of`; null: in none), whether it is one of the\nrepository's shared component files (`campaigns.in_shared_components`),\nand its subfolder (`campaigns.subfolder_of`: its folder below the folder\nits kind of file goes in; \"\" when directly in it)."
       },
       "FileNow": {
         "properties": {

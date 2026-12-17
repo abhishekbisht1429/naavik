@@ -108,6 +108,29 @@ def in_shared_components(path: str, layout: Layout) -> bool:
     return len(parts) > 1 and parts[0] == layout.shared_components
 
 
+def subfolder_of(path: str, layout: Layout) -> str:
+    """The file at `path`'s subfolder: its folder below the folder its kind
+    of file goes in. In a campaign: below the campaign's `sessions/`,
+    `missions/` or shared component folder (else below the campaign's own
+    folder); outside campaigns: below `layout.sessions`, `layout.missions`
+    or the repository's shared component folder (else from the root). ''
+    when the file is directly in that folder. A session and the shared
+    components made for it, in folders mirroring each other
+    (`sessions/a/b/`, `shared-components/a/b/`), have one subfolder (`a/b`)."""
+    folders = PurePosixPath(path).parts[:-1]
+    campaign = campaign_of(path, layout)
+    if campaign is not None:
+        folders = folders[len(PurePosixPath(campaign_folder(layout, campaign)).parts):]
+        homes = (SESSIONS_FOLDER, MISSIONS_FOLDER, layout.shared_components)
+    else:
+        homes = (layout.sessions, layout.missions, layout.shared_components)
+    for home in homes:
+        parts = PurePosixPath(home).parts
+        if folders[:len(parts)] == parts:
+            return "/".join(folders[len(parts):])
+    return "/".join(folders)
+
+
 def place_in_words(path: str, layout: Layout) -> str:
     """Where a file is, in words, for a refusal."""
     campaign = campaign_of(path, layout)
