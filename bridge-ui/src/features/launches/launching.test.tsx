@@ -31,14 +31,14 @@ function followed(events: ReturnType<typeof event>[]): Response {
 }
 
 function open(state: string, launch_notice: string | null, events: ReturnType<typeof event>[] = [],
-  { run = experiment, steps = [setup], stages = {}, releases = {} }: {
+  { run = experiment, steps = [setup], stages = {}, releases = {}, attempts = [] }: {
     run?: Row; steps?: Row[]; stages?: Model<"MissionStatus">["setup_stages"];
-    releases?: Model<"MissionStatus">["setup_releases"];
+    releases?: Model<"MissionStatus">["setup_releases"]; attempts?: Model<"LaunchAttempt">[];
   } = {}) {
   const mission = { mission: "m1", created: null, host: null, launched_with_host: null, batch_dir: null, description: null,
                     experiment_count: 1, status: state === "succeeded" || state === "running" ? "submitted" : "submitting",
                     error: null, origin: "local", submitted_from: null, now: null,
-                    state, active: null, experiment_states: null, problem: null, launch_notice, attempts: [], campaign: null,
+                    state, active: null, experiment_states: null, problem: null, launch_notice, attempts, campaign: null,
                     source_missions: [] };
   const bridge = fakeBridge((url: URL) => {
     if (url.pathname === "/api/v1/meta") return json({ naavik_version: "0.9", api_version: 1, repository: "/r" });
@@ -152,6 +152,52 @@ test("the run's history comes first in its phase, apart from the run tree and it
   const headings = within(run).getAllByRole("heading").map((item) => item.textContent ?? "");
   expect(headings.filter((name) => order.includes(name))).toEqual(order);
   expect(within(screen.getByRole("region", { name: "Run history" })).getByText("Run events")).toBeTruthy();
+});
+
+const doneSetup: Row = { ...setup, state: "done" };
+const failedRun: Row = { ...experiment, state: "failed (exit 1)", detail: "CUDA error" };
+const RESUMED: Model<"LaunchAttempt"> = {
+  attempt: 2, kind: "resume", created: "2026-12-17T07:30:00Z", submitted_from: "workstation", status: "submitted", error: null,
+  tasks: { "run/seeds/000": { group: "seeds", index: 0, checkpoint: "/ckpt/500", iteration: 500 } },
+  resources: { seeds: { walltime: "01:00:00", cpus: null, memory: null, max_parallel: null } }, overrides: [],
+};
+const REFUSED: Model<"LaunchAttempt"> = {
+  attempt: 3, kind: "resume", created: null, submitted_from: null, status: "failed", error: "submitting it failed: refused",
+  tasks: { "run/seeds/000": { group: "seeds", index: 0, checkpoint: null, iteration: null } }, resources: {}, overrides: [],
+};
+
+test("failed experiments are retried, each from its latest checkpoint or else its config", async () => {
+  const bridge = open("failed", null, [], { run: failedRun, steps: [doneSetup] });
+  fireEvent.click(await screen.findByRole("button", { name: "Retry failed (1)" }));
+  await waitFor(() => expect(bridge.sent.some((item) => item.url.pathname === "/api/v1/operations/resume/prepare")).toBe(true));
+  const asked = bridge.sent.find((item) => item.url.pathname === "/api/v1/operations/resume/prepare");
+  expect(asked?.body).toEqual({ mission: "m1", experiments: ["run/seeds/000"], restart: true });
+});
+
+test("retrying waits for the launch's queued jobs, and nothing failed offers no retry", async () => {
+  open("failed", null, [], { run: failedRun });          // its setup still runs
+  expect((await screen.findByRole("button", { name: "Retry failed (1)" })).hasAttribute("disabled")).toBe(true);
+  cleanup();
+  open("succeeded", null, [], { run: { ...experiment, state: "done" }, steps: [doneSetup] });
+  await screen.findByRole("heading", { name: "Launch: m1" });
+  expect(screen.queryByRole("button", { name: /Retry failed/ })).toBeNull();
+});
+
+test("the run history lists each attempt: when, from where, how it went and what it ran", async () => {
+  open("running", null, [], { run: { ...experiment, state: "running", attempt: 2 }, steps: [doneSetup], attempts: [RESUMED, REFUSED] });
+  const history = await screen.findByRole("region", { name: "Run history" });
+  const attempts = within(history).getByRole("list", { name: "Attempts" });
+  const items = within(attempts).getAllByRole("listitem").filter((item) => item.parentElement === attempts);
+  expect(items.map((item) => item.textContent?.match(/^Attempt \d/)?.[0])).toEqual(["Attempt 1", "Attempt 2", "Attempt 3"]);
+  expect(items[1]!.textContent).toMatch(/resumed .* from workstation · 1 experiment · submitted/);
+  expect(within(items[1]!).getByText("from its checkpoint at iteration 500")).toBeTruthy();
+  expect(within(items[1]!).getByText("Asked for walltime 01:00:00")).toBeTruthy();
+  expect(items[2]!.textContent).toMatch(/not submitted/);
+  expect(within(items[2]!).getByText("submitting it failed: refused")).toBeTruthy();
+  expect(within(items[2]!).getByText("from its config")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "3 attempts" }));
+  expect(document.activeElement).toBe(history);
+  expect(await screen.findByRole("img", { name: "run/seeds/000: running (attempt 2)" })).toBeTruthy();
 });
 
 test("a stopped experiment has its own terminal status in the lifecycle", async () => {

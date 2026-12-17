@@ -33,6 +33,8 @@ export interface TreeRunProgress {
   total: number | null;
   /** Iterations a second lately (null: not known). */
   perSecond: number | null;
+  /** The later attempt (a resume or retry: 2 and on) its state is about; absent for the launch's own. */
+  attempt?: number;
 }
 
 /** Scheduler states in which a run has not started. */
@@ -63,12 +65,13 @@ export function runState(progress: RunProgress | undefined, scheduled?: string):
 }
 
 /** What the tree draws of a run, from its progress and its scheduler state. */
-export function treeProgressOf(progress: RunProgress | undefined, scheduled?: string): TreeRunProgress {
+export function treeProgressOf(progress: RunProgress | undefined, scheduled?: string, attempt?: number): TreeRunProgress {
   return {
     state: runState(progress, scheduled),
     iteration: progress?.iteration ?? null,
     total: progress?.max_iterations ?? null,
     perSecond: progress?.per_second ?? null,
+    ...(attempt !== undefined && attempt > 1 ? { attempt } : {}),
   };
 }
 
@@ -123,6 +126,11 @@ export function progressMarks(progress: TreeRunProgress, xOf: (iteration: number
 
 /** What a run's row says of its progress, read aloud and on hover. */
 export function progressText(run: string, progress: TreeRunProgress): string {
+  const said = stateText(run, progress);
+  return progress.attempt ? `${said} (attempt ${progress.attempt})` : said;
+}
+
+function stateText(run: string, progress: TreeRunProgress): string {
   const at = progress.iteration === null ? "" : progress.total === null ? ` at iteration ${progress.iteration}`
     : ` at iteration ${progress.iteration} of ${progress.total}`;
   switch (progress.state) {
@@ -140,12 +148,12 @@ export function progressText(run: string, progress: TreeRunProgress): string {
  * once listed). A run the stream says nothing of (its session wrote no progress) has its scheduler's state
  * only: its status, no line (`progressMarks`). A run neither knows has none. */
 export function withProgress(runs: TreeRuns, progress: ReadonlyMap<string, RunProgress>,
-  scheduled: ReadonlyMap<string, string>): TreeRuns {
+  scheduled: ReadonlyMap<string, string>, attempts: ReadonlyMap<string, number> = new Map()): TreeRuns {
   return {
     ...runs,
     runs: runs.runs.map((run) => {
       const said = progress.get(run.run);
-      const shown = treeProgressOf(said, scheduled.get(run.run));
+      const shown = treeProgressOf(said, scheduled.get(run.run), attempts.get(run.run));
       if (!said && !scheduled.has(run.run)) return run;
       const listed = new Set(run.checkpoints.map((checkpoint) => checkpoint.iteration));
       const rings: TreeCheckpoint[] = (said?.checkpoints ?? []).filter((iteration) => !listed.has(iteration))

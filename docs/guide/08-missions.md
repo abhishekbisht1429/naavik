@@ -1764,6 +1764,22 @@ keeps the earlier ones under `previous_attempts`; the receipt lists every
 attempt (`attempts`), with its jobs, experiments, checkpoints, and
 resources, under the same transactional rules as `launch`.
 
+In the control room, a launch's page has **Resume** (what `resume` picks by
+itself) and, when experiments failed, **Retry failed (N)**: it resumes
+exactly those, each from its newest complete checkpoint or, with none, from
+its config (`--experiment ... --restart`); fix what made them fail first. A
+failed experiment's own page has **Retry** for it alone. Each shows what it
+would do before you confirm, and waits while the launch still has jobs in
+the queue. **Run history**, first in the page's run phase, lists its
+attempts: the launch itself, then each resume, retry or extension, with when
+and where from it was made, how its submission went, the experiments it ran
+(each from its checkpoint or its config) and what its jobs asked for; the
+header's attempt count opens it. On the run tree, a run whose state is a
+later attempt's has a small `↻2` beside its status (*running (attempt 2)*
+on hover). A mission's **Launches** table has an **Attempts** column (and
+when it was last resumed), and lists a launch resumed lately first: by its
+last attempt, then by when it was launched.
+
 To lose less work when an experiment is stopped, checkpoint often enough
 (`checkpointer.checkpoint_every`): the stop keeps the latest periodic
 checkpoint.

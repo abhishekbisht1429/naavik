@@ -42,6 +42,9 @@ export function RunStatusIcon({ run, x, y, progress }: { run: string; x: number;
       <title>{text}</title>
       <rect x={x - ICON - 3} y={y - ICON - 3} width={(ICON + 3) * 2} height={(ICON + 3) * 2} fill="transparent" />
       <StatusShape state={progress.state} x={x} y={y} />
+      {progress.attempt && (
+        <text className="tree-status-attempt" x={x + ICON + 2} y={y + 3} fontSize={9} aria-hidden>↻{progress.attempt}</text>
+      )}
     </g>
   );
 }

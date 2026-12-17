@@ -68,6 +68,17 @@ test("a row says its run's progress in words", () => {
   expect(progressText("r/000", treeProgressOf(said({ stopping: "requested" })))).toBe("r/000: stopping at iteration 40 of 100");
 });
 
+test("a run whose state is a later attempt's says which; the launch's own attempt says none", () => {
+  expect(progressText("r/000", treeProgressOf(said(), undefined, 3))).toBe("r/000: running at iteration 40 of 100 (attempt 3)");
+  expect(progressText("r/000", treeProgressOf(undefined, "failed (exit 1)", 1))).toBe("r/000: failed");
+  const runs: TreeRuns = {
+    name: "launch", names: new Map(), seeds: new Set(), keptAs: "launch",
+    runs: ["r/000", "r/001"].map((run) => ({ run, values: new Map(), checkpoints: [] })),
+  };
+  const made = withProgress(runs, new Map(), new Map([["r/000", "running"], ["r/001", "failed"]]), new Map([["r/000", 2], ["r/001", 1]]));
+  expect(made.runs.map((run) => run.progress?.attempt)).toEqual([2, undefined]);
+});
+
 test("the tree's runs get their progress, and a ring at a checkpoint said saved but not listed yet", () => {
   const listed = (iteration: number) => ({ iteration, total_iterations: 8, path: `/p/${iteration}` });
   const runs: TreeRuns = {

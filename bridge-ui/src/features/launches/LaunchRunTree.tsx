@@ -152,9 +152,9 @@ function NewAnalysis({ cards, card, onCard, selected, campaigns, training, ...an
   );
 }
 
-function Analysing({ listed, host, campaign, experiment, active, progress, scheduled, runActions }: {
+function Analysing({ listed, host, campaign, experiment, active, progress, scheduled, attempts, runActions }: {
   listed: Listed; host: string | null; campaign: string | null; experiment?: string; active: boolean;
-  progress: ReadonlyMap<string, RunProgress>; scheduled: ReadonlyMap<string, string>;
+  progress: ReadonlyMap<string, RunProgress>; scheduled: ReadonlyMap<string, string>; attempts: ReadonlyMap<string, number>;
   /** What each run's row offers after its name (its links). */
   runActions: { width: number; render: (run: string) => ReactNode };
 }) {
@@ -174,7 +174,8 @@ function Analysing({ listed, host, campaign, experiment, active, progress, sched
   };
   const scope = branch && branch.depth > 0 ? branch : null;
   const names = useMemo(() => levelNames(listed), [listed]);
-  const treeRuns = useMemo(() => withProgress(runsOfListing(listed), progress, scheduled), [listed, progress, scheduled]);
+  const treeRuns = useMemo(() => withProgress(runsOfListing(listed), progress, scheduled, attempts),
+    [listed, progress, scheduled, attempts]);
   // A ring the stream drew before the listing has it is selected once listed.
   const listedKeys = useMemo(() => (unlistedSaved(treeRuns) === 0 ? undefined
     : new Set(listed.experiments.flatMap((item) => item.checkpoints.map((checkpoint) => checkpointKey(item.experiment, checkpoint.iteration!))))),
@@ -294,6 +295,9 @@ export function LaunchRunTree({ data, experiment }: { data: Status; experiment?:
     foldProgress, NO_PROGRESS, null,
   );
   const scheduled = useMemo(() => new Map(data.experiments.map((row) => [row.name, row.state])), [data.experiments]);
+  // The attempt each run's state is about (the tree marks a later one's).
+  const attempts = useMemo(() => new Map(data.experiments.flatMap((row) => (row.attempt != null ? [[row.name, row.attempt] as const] : []))),
+    [data.experiments]);
   const saved = [...live.state.values()].reduce((count, run) => count + run.checkpoints.length, 0);
   // Each run's links after its name, how it stands (as the launch's status has it) said on hover.
   const states = useMemo(() => new Map(data.experiments.map((row) => [row.name, row])), [data.experiments]);
@@ -303,7 +307,7 @@ export function LaunchRunTree({ data, experiment }: { data: Status; experiment?:
   // Its runs as its status has them, no checkpoints: shown while they are listed, or when they cannot be.
   const statusRuns = useMemo(() => withProgress(runsOfListing({
     warnings: [], mission, where: "", experiments: data.experiments.map((row) => ({ experiment: row.name, variant: row.variant ?? [], settings: row.settings, checkpoints: [] })),
-  }), live.state, scheduled), [mission, data.experiments, live.state, scheduled]);
+  }), live.state, scheduled, attempts), [mission, data.experiments, live.state, scheduled, attempts]);
   const unlisted = data.experiments.length > 0 ? <ExperimentTree runs={statusRuns} checkpointsLit runActions={runActions} /> : null;
   return (
     <Stack gap="xs">
@@ -319,7 +323,7 @@ export function LaunchRunTree({ data, experiment }: { data: Status; experiment?:
         )}>
         {(listed) => (
           <Analysing listed={listed} host={data.mission.launched_with_host ?? null} campaign={data.mission.campaign ?? null}
-            experiment={experiment} active={active || data.experiments.some(isActive)} progress={live.state} scheduled={scheduled}
+            experiment={experiment} active={active || data.experiments.some(isActive)} progress={live.state} scheduled={scheduled} attempts={attempts}
             runActions={runActions} />
         )}
       </CheckpointsRead>

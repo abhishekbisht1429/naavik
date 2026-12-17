@@ -3269,6 +3269,35 @@ export interface components {
             log: string;
         };
         /**
+         * AttemptExperiment
+         * @description An experiment a later attempt ran (the receipt's `attempts[].tasks`).
+         */
+        AttemptExperiment: {
+            /** Group */
+            group: string | null;
+            /** Index */
+            index: number | null;
+            /** Checkpoint */
+            checkpoint: string | null;
+            /** Iteration */
+            iteration: number | null;
+        };
+        /**
+         * AttemptResources
+         * @description What one group's job of a later attempt asked for (the receipt's
+         *     `attempts[].resources`).
+         */
+        AttemptResources: {
+            /** Walltime */
+            walltime: string | null;
+            /** Cpus */
+            cpus: number | null;
+            /** Memory */
+            memory: string | null;
+            /** Max Parallel */
+            max_parallel: number | null;
+        };
+        /**
          * AttemptView
          * @description One event file of a session: one launch of it (`reporting.Attempt`).
          */
@@ -5154,6 +5183,48 @@ export interface components {
             host: string | null;
         };
         /**
+         * LaunchAttempt
+         * @description A later attempt of a launch: one `resume` (or extension) of some of its
+         *     experiments, as its receipt records it (`attempts[]`). Attempt 1, the
+         *     launch itself, is not one.
+         */
+        LaunchAttempt: {
+            /** Attempt */
+            attempt: number;
+            /**
+             * Kind
+             * @default resume
+             */
+            kind: string;
+            /** Created */
+            created: string | null;
+            /** Submitted From */
+            submitted_from: string | null;
+            /** Status */
+            status: string;
+            /** Error */
+            error: string | null;
+            /**
+             * Tasks
+             * @default {}
+             */
+            tasks: {
+                [key: string]: components["schemas"]["AttemptExperiment"];
+            };
+            /**
+             * Resources
+             * @default {}
+             */
+            resources: {
+                [key: string]: components["schemas"]["AttemptResources"];
+            };
+            /**
+             * Overrides
+             * @default []
+             */
+            overrides: string[];
+        };
+        /**
          * LaunchCheck
          * @description What the session an edit makes asks of the GPUs launching it gives
          *     (`actions.missions.SessionLaunchCheck`): the fewest it runs with, and
@@ -5309,9 +5380,7 @@ export interface components {
             /** Launch Notice */
             launch_notice: string | null;
             /** Attempts */
-            attempts: {
-                [key: string]: unknown;
-            }[];
+            attempts: components["schemas"]["LaunchAttempt"][];
             /** Launched File */
             launched_file: string | null;
             /** File Now */
@@ -5611,9 +5680,7 @@ export interface components {
             /** Launch Notice */
             launch_notice: string | null;
             /** Attempts */
-            attempts: {
-                [key: string]: unknown;
-            }[];
+            attempts: components["schemas"]["LaunchAttempt"][];
             /** Launched File */
             launched_file: string | null;
             /** File Now */

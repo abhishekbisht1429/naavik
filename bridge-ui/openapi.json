@@ -11038,6 +11038,120 @@
         "title": "Attempt",
         "description": "One job that ran an experiment (`services.control.TaskJob`)."
       },
+      "AttemptExperiment": {
+        "properties": {
+          "group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group"
+          },
+          "index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index"
+          },
+          "checkpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoint"
+          },
+          "iteration": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iteration"
+          }
+        },
+        "type": "object",
+        "required": [
+          "group",
+          "index",
+          "checkpoint",
+          "iteration"
+        ],
+        "title": "AttemptExperiment",
+        "description": "An experiment a later attempt ran (the receipt's `attempts[].tasks`)."
+      },
+      "AttemptResources": {
+        "properties": {
+          "walltime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Walltime"
+          },
+          "cpus": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cpus"
+          },
+          "memory": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory"
+          },
+          "max_parallel": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Parallel"
+          }
+        },
+        "type": "object",
+        "required": [
+          "walltime",
+          "cpus",
+          "memory",
+          "max_parallel"
+        ],
+        "title": "AttemptResources",
+        "description": "What one group's job of a later attempt asked for (the receipt's\n`attempts[].resources`)."
+      },
       "AttemptView": {
         "properties": {
           "path": {
@@ -16084,6 +16198,95 @@
         "title": "KeptResultsView",
         "description": "A deleted launch's results, kept on `host` (None: not known)."
       },
+      "LaunchAttempt": {
+        "properties": {
+          "attempt": {
+            "type": "integer",
+            "title": "Attempt"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "default": "resume"
+          },
+          "created": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created"
+          },
+          "submitted_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted From"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "tasks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AttemptExperiment"
+            },
+            "type": "object",
+            "title": "Tasks",
+            "default": {}
+          },
+          "resources": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AttemptResources"
+            },
+            "type": "object",
+            "title": "Resources",
+            "default": {}
+          },
+          "overrides": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Overrides",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "attempt",
+          "kind",
+          "created",
+          "submitted_from",
+          "status",
+          "error",
+          "tasks",
+          "resources",
+          "overrides"
+        ],
+        "title": "LaunchAttempt",
+        "description": "A later attempt of a launch: one `resume` (or extension) of some of its\nexperiments, as its receipt records it (`attempts[]`). Attempt 1, the\nlaunch itself, is not one."
+      },
       "LaunchCheck": {
         "properties": {
           "warnings": {
@@ -16548,8 +16751,7 @@
           },
           "attempts": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/LaunchAttempt"
             },
             "type": "array",
             "title": "Attempts"
@@ -17548,8 +17750,7 @@
           },
           "attempts": {
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/LaunchAttempt"
             },
             "type": "array",
             "title": "Attempts"

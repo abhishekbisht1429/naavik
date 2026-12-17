@@ -77,7 +77,7 @@ function show(detail: Model<"ExperimentDetail">) {
     </MantineProvider>,
   );
   const outputs = () => bridge.asked.filter((url) => url.pathname.endsWith("/output"));
-  return { outputs };
+  return { outputs, sent: bridge.sent };
 }
 
 const selectedTab = (name: string | RegExp) => screen.getByRole("tab", { name, selected: true });
@@ -93,6 +93,18 @@ test("an experiment shows its run log and links to each setup prerequisite", asy
   const phase = await screen.findByRole("region", { name: "Setup" });
   expect(within(phase).getByRole("heading", { name: "Setup log · prepare-d" })).toBeTruthy();
   expect(within(phase).getByText("No log recorded for this step.")).toBeTruthy();
+});
+
+test("a failed experiment is retried by itself from its page; one that succeeded offers no retry", async () => {
+  const { sent } = show({ ...DETAIL, experiment: state(NAME, { state: "failed (exit 1)", attempt: 1 }), record: { exit_status: 1 } });
+  fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+  await waitFor(() => expect(sent.some((item) => item.url.pathname === "/api/v1/operations/resume/prepare")).toBe(true));
+  expect(sent.find((item) => item.url.pathname === "/api/v1/operations/resume/prepare")?.body)
+    .toEqual({ mission: "m", experiments: [NAME], restart: true });
+  cleanup();
+  show(DETAIL);
+  await screen.findByRole("button", { name: "View config" });
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
 });
 
 test("an experiment blocked by setup links directly to that step's log on the mission", async () => {

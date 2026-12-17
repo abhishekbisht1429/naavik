@@ -1,7 +1,7 @@
 /** One launch: where it went and how it stands, its experiments and setup
  * steps (refreshed while any is queued or running), and its own events. */
 
-import { Accordion, Alert, Box, Button, Code, Group, Loader, Modal, Paper, Stack, Text, Title } from "@mantine/core";
+import { Accordion, Alert, Anchor, Box, Button, Code, Group, Loader, Modal, Paper, Stack, Text, Title } from "@mantine/core";
 import { IconCheck, IconCircle, IconClock, IconMinus, IconX } from "@tabler/icons-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
@@ -26,7 +26,8 @@ import { LaunchChain } from "./Chain";
 import { ExtendForm } from "./Extend";
 import { Output } from "../experiments/stages";
 import { LaunchProgress } from "./Launch";
-import { LaunchRunHistory } from "./RunEvents";
+import { LaunchRunHistory, RUN_HISTORY } from "./RunEvents";
+import { attemptCount } from "./attempts";
 import { LaunchRunTree } from "./LaunchRunTree";
 import { LaunchTimeline } from "./LaunchTimeline";
 import { SetupPipeline } from "./SetupPipeline";
@@ -213,7 +214,15 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
   // An empty status response has not established that there is nothing to resume.
   const canResume = !active && (data.experiments.length === 0 || resumable);
   const canCancel = active || (data.experiments.length === 0 && data.steps.length === 0);
-  const resumeReason = active ? "Wait for the active jobs to end or cancel them first" : "No interrupted or cancelled experiments to resume";
+  const failed = data.experiments.filter(hasExperimentError).map((row) => row.name);
+  const showHistory = () => {
+    const section = content.current?.querySelector<HTMLElement>(`[data-section="${RUN_HISTORY}"]`);
+    section?.focus({ preventScroll: true });
+    section?.scrollIntoView?.({ block: "start" });
+  };
+  const waitReason = "Wait for the active jobs to end or cancel them first";
+  const resumeReason = active ? waitReason
+    : `No interrupted or cancelled experiments to resume${failed.length ? "; Retry failed runs the failed ones again" : ""}`;
   return (
     <Stack ref={content}>
       <Stack gap="xs">
@@ -227,12 +236,19 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
           version={data.mission.mission_file_version ?? null} launch={data.mission.mission} />
         <Text size="sm" c="dimmed">
           on <b>{data.host.name}</b> ({data.host.transport}) · launched {ago(data.mission.created)} ·{" "}
-          {data.mission.attempts.length} attempt{data.mission.attempts.length === 1 ? "" : "s"}
+          {data.mission.attempts.length > 0
+            ? <Anchor component="button" type="button" size="sm" onClick={showHistory}>{attemptCount(data.mission)} attempts</Anchor>
+            : "1 attempt"}
           {data.mission.description ? ` · ${data.mission.description}` : ""}
         </Text>
         <Group gap="xs">
           <OperationAction kind="resume" request={{ mission }} label="Resume" size="xs" variant="filled"
             disabled={!canResume} disabledReason={resumeReason} />
+          {failed.length > 0 && (
+            // Each from its latest checkpoint, or from its config when it has none (`resume --restart`).
+            <OperationAction kind="resume" request={{ mission, experiments: failed, restart: true }}
+              label={`Retry failed (${failed.length})`} size="xs" color="orange" disabled={active} disabledReason={waitReason} />
+          )}
           <OperationAction kind="fetch" request={{ mission }} label="Fetch" size="xs" variant={active ? "filled" : "light"} />
           <NotifyToggle mission={mission} />
           <DeleteButton targets={{ launches: [mission] }} label={`launch ${mission}`} withText
@@ -281,7 +297,7 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
           : <Text size="sm" c="dimmed">No setup steps reported</Text>}
       </MissionPhase>
       <MissionPhase phase="run" status={phases.run}>
-        <LaunchRunHistory mission={mission} failed={data.experiments.some(hasExperimentError)} />
+        <LaunchRunHistory launch={data.mission} failed={failed.length > 0} />
         <LaunchRunTree data={data} experiment={analyseExperiment} />
       </MissionPhase>
       <Accordion multiple variant="separated" transitionDuration={0} value={sections} onChange={setSections}>

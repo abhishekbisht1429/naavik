@@ -37,6 +37,51 @@ class Host(FromDomain):
     name: str = Field(validation_alias="host")
 
 
+class AttemptExperiment(ApiModel):
+    """An experiment a later attempt ran (the receipt's `attempts[].tasks`)."""
+
+    #: Its group and its index in the group's job array.
+    group: str | None = None
+    index: int | None = None
+    #: The checkpoint it resumed from (a path on the host); None: it started
+    #: again from its config.
+    checkpoint: str | None = None
+    #: That checkpoint's iteration, when known.
+    iteration: int | None = None
+
+
+class AttemptResources(ApiModel):
+    """What one group's job of a later attempt asked for (the receipt's
+    `attempts[].resources`)."""
+
+    walltime: str | None = None
+    cpus: int | None = None
+    memory: str | None = None
+    max_parallel: int | None = None
+
+
+class LaunchAttempt(ApiModel):
+    """A later attempt of a launch: one `resume` (or extension) of some of its
+    experiments, as its receipt records it (`attempts[]`). Attempt 1, the
+    launch itself, is not one."""
+
+    attempt: int
+    #: `resume`, or `extend` (its experiments run on with `overrides`).
+    kind: str = "resume"
+    created: datetime | None = None
+    #: Where it was submitted from.
+    submitted_from: str | None = None
+    #: `submitting`, `submitted`, `failed` or `needs reconciliation`.
+    status: str
+    #: Why it failed or needs reconciliation.
+    error: str | None = None
+    #: Experiment -> how it ran in this attempt.
+    tasks: dict[str, AttemptExperiment] = {}
+    #: Group -> what its job asked for.
+    resources: dict[str, AttemptResources] = {}
+    overrides: list[str] = []
+
+
 class Mission(FromDomain):
     """A launch (`services.batches.BatchView`)."""
 
@@ -76,8 +121,8 @@ class Mission(FromDomain):
     #: Where a launch that was (or may have been) interrupted was, and what
     #: to do (`status.launch_notice`).
     launch_notice: str | None
-    #: Every `resume` of it: attempt, status, and its experiments.
-    attempts: list[dict[str, Any]]
+    #: Every later attempt of it (`resume`, or an extension), in order.
+    attempts: list[LaunchAttempt]
     #: The file it was launched from, from the repository's root (a mission
     #: file, or a session file launched as one); None when its receipt does
     #: not record one.

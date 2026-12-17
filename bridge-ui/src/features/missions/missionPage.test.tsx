@@ -159,6 +159,24 @@ test("a mission's launches say the version of its file each ran, and whether tha
   expect(within(table).getByRole("link", { name: "sweep-new" }).getAttribute("href")).toBe("/launches/sweep-new");
 });
 
+test("a mission's launches come by their last attempt, and each says how many it has and when it was last resumed", async () => {
+  const resumed: Model<"LaunchAttempt"> = {
+    attempt: 2, kind: "resume", created: "2026-12-04T09:00:00Z", submitted_from: null, status: "submitted", error: null,
+    tasks: {}, resources: {}, overrides: [],
+  };
+  renderAt(`/missions/${PATH}`, missionAnswers([LAUNCHES[0]!, LAUNCHES[1]!, { ...LAUNCHES[2]!, attempts: [resumed] }]));
+
+  const table = await screen.findByRole("table", { name: "Launches" });
+  const links = within(table).getAllByRole("link").map((link) => link.textContent);
+  expect(links.filter((name) => name?.startsWith("sweep-"))).toEqual(["sweep-old", "sweep-new", "sweep-mid"]);
+  const row = (id: string) => within(within(table).getByRole("link", { name: id }).closest("tr")!);
+  const attempts = (id: string) => within(table).getByRole("link", { name: id }).closest("tr")!
+    .querySelectorAll("td")[[...table.querySelectorAll("th")].findIndex((th) => th.textContent === "Attempts")]!.textContent;
+  expect(attempts("sweep-old")).toMatch(/^2resumed .+ ago$/);
+  expect(attempts("sweep-new")).toBe("1");
+  expect(row("sweep-new").queryByText(/^resumed /)).toBeNull();
+});
+
 test("a mission page goes back to its campaign", async () => {
   renderAt(`/missions/${PATH}`, missionAnswers([]));
   expect((await screen.findByRole("link", { name: "Back to campaign vit" })).getAttribute("href")).toBe("/campaigns/vit");

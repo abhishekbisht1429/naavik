@@ -15,6 +15,7 @@ import { LaunchLink, LaunchState, ObservationProblem, statesText } from "./Launc
 import { useLaunchObservation } from "./launchStates";
 import { REFRESH_MS } from "./LaunchesPage";
 import { versionLabels, type VersionLabel } from "./versions";
+import { attemptCount, byLastAttempt, lastResumed } from "./attempts";
 
 type Launch = Model<"Mission">;
 
@@ -91,7 +92,8 @@ export function MissionLaunches({ file, currentVersion }: { file: string; curren
   const [picked, setPicked] = useState<string[]>([]);
   const [comparison, setComparison] = useState<Comparison | null>(null);
   if (launches.error) return <ErrorPanel error={launches.error} />;
-  const rows = [...new Map(launches.items.map((row) => [row.mission, row])).values()];
+  // A launch resumed (or retried, or extended) lately comes first: by its last attempt, then when it was launched.
+  const rows = [...new Map(launches.items.map((row) => [row.mission, row])).values()].sort(byLastAttempt);
   const labels = versionLabels(rows, currentVersion);
   const pick = (mission: string, chosen: boolean) => {
     setComparison(null);
@@ -125,6 +127,7 @@ export function MissionLaunches({ file, currentVersion }: { file: string; curren
     column.display({ id: "state", header: "State",
       cell: (cell) => <LaunchState launch={cell.row.original} waiting={observation.waiting(cell.row.original)} /> }),
     column.accessor((launch) => statesText(launch.experiment_states, launch.experiment_count), { id: "experiments", header: "Experiments" }),
+    column.display({ id: "attempts", header: "Attempts", cell: (cell) => <AttemptsCell launch={cell.row.original} /> }),
     column.accessor((launch) => launch.launched_with_host ?? launch.host?.name ?? "", { id: "host", header: "Host" }),
     column.accessor("mission", { header: "Launch", cell: (cell) => <LaunchLink mission={cell.getValue()} /> }),
   ];
@@ -159,6 +162,21 @@ export function MissionLaunches({ file, currentVersion }: { file: string; curren
         </Group>
       )}
       {comparison && <FileComparison key={JSON.stringify(comparison)} comparison={comparison} />}
+    </Stack>
+  );
+}
+
+/** How many attempts it has (the launch counted), and when it was last resumed. */
+function AttemptsCell({ launch }: { launch: Launch }) {
+  const resumed = lastResumed(launch);
+  return (
+    <Stack gap={0}>
+      <Text size="sm">{attemptCount(launch)}</Text>
+      {resumed && (
+        <Tooltip label={at(resumed)}>
+          <Text size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>resumed {ago(resumed)}</Text>
+        </Tooltip>
+      )}
     </Stack>
   );
 }

@@ -187,7 +187,8 @@ test("a mission shows its experiments, linked, and its own events", async () => 
   renderAt("/launches/sweep-1", (url) => {
     if (url.pathname === "/api/v1/missions/sweep-1") {
       return json({
-        mission: mission("sweep-1", { attempts: [{}] as never }),
+        mission: mission("sweep-1", { attempts: [{ attempt: 2, kind: "resume", created: null, submitted_from: null, status: "submitted",
+          error: null, tasks: {}, resources: {}, overrides: [] }] }),
         host: { transport: "ssh", name: "cluster" },
         problem: null,
         warnings: [],

@@ -15,7 +15,9 @@ import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { StateBadge, stateLabel } from "../../ui/StateBadge";
 import { TextBlock } from "../../ui/TextBlock";
+import { hasExperimentError } from "../launches/phases";
 import { isActive } from "../launches/status";
+import { OperationAction } from "../operations/OperationAction";
 import { REFRESH_MS } from "../launches/LaunchesPage";
 import { foldLive, LIVE_TYPES, type Metrics, metricsByIteration, NOT_LIVE, valueNames } from "./live";
 import { LivePanel } from "./LivePanel";
@@ -115,6 +117,11 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
                   {row.name}
                 </Title>
                 <StateBadge state={row.state} />
+                {hasExperimentError(row) && (
+                  // From its latest checkpoint, or from its config when it has none (`resume --restart`).
+                  <OperationAction kind="resume" request={{ mission, experiments: [row.name], restart: true }}
+                    label="Retry" size="compact-xs" color="orange" />
+                )}
                 <AnnotationBar target={{ mission, experiment }} compact />
               </Group>
               <Text size="sm" c="dimmed">
