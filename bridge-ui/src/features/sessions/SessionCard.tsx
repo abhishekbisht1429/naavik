@@ -10,6 +10,7 @@ import { LimitedList } from "../../ui/LimitedList";
 import { AnchorLink } from "../../ui/links";
 import { CardSection, ListCard } from "../../ui/ListCard";
 import type { Campaign, Reference } from "../campaigns/campaigns";
+import { RenameFile } from "../configs/RenameFile";
 import { FileRow, fileName, LIST_WIDTH, MissionMark } from "../components/SharedFile";
 import type { ConfigFile } from "./sessions";
 
@@ -51,10 +52,13 @@ export function SessionCard({ session, references, campaign, pin, folder }: {
         <Group gap={6} wrap="nowrap" align="flex-start">
           {pin}
           <Stack gap={2} style={{ minWidth: 0 }}>
-            <AnchorLink to="/sessions/$" params={{ _splat: session.path }} fw={600} title={session.path}
-              style={{ overflowWrap: "anywhere" }}>
-              {fileName(session.path)}
-            </AnchorLink>
+            <Group gap={6} wrap="nowrap">
+              <AnchorLink to="/sessions/$" params={{ _splat: session.path }} fw={600} title={session.path}
+                style={{ overflowWrap: "anywhere" }}>
+                {fileName(session.path)}
+              </AnchorLink>
+              <RenameFile path={session.path} />
+            </Group>
             {folder !== undefined && <Text size="xs" c="dimmed" ff="monospace" style={{ overflowWrap: "anywhere" }}>{folder}</Text>}
             {session.problem && (
               <Tooltip label={session.problem} multiline w={320}>

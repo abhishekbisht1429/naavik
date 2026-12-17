@@ -7,7 +7,7 @@
 import { ActionIcon, Alert, Badge, Box, Button, Center, Group, Loader, NativeSelect, NavLink, Paper, Stack, Text, Title, Tooltip } from "@mantine/core";
 import { IconLayoutSidebarRightCollapse, IconLayoutSidebarRightExpand } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Navigate } from "@tanstack/react-router";
+import { Navigate, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 
 import { useDomain, useDomainChange, useDomainPost } from "../../api/hooks";
@@ -19,6 +19,7 @@ import { Loading } from "../../ui/Loading";
 import { CATEGORY_COLOURS } from "../../ui/theme";
 import { ActionGlyph } from "../../ui/actionIcons";
 import { HistoryButton } from "../configs/ConfigHistory";
+import { RenameFile } from "../configs/RenameFile";
 import { useSavedUndo } from "../configs/savedUndo";
 import { AutoSaveSwitch, historyUnavailable, type LastSave, SaveStatus, useAutoSave, useAutoSavePreference } from "../../ui/autoSave";
 import { useUnsavedChanges } from "../../ui/unsaved";
@@ -58,6 +59,7 @@ interface CanvasProps {
 }
 
 function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessionType: initialType, onSaved }: CanvasProps) {
+  const navigate = useNavigate();
   const [sessionType, setSessionType] = useState(initialType);
   const [overrides, setOverrides] = useState<Override[]>([]);
   // A background refresh must not replace the version these edits started from.
@@ -197,7 +199,11 @@ function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessi
         : <BackLink to="/campaigns">Back to campaigns</BackLink>}
       <Group justify="space-between" align="end">
         <Stack gap={2}>
-          <Title order={3}>{fileName(view.path)}</Title>
+          <Group gap={6} wrap="nowrap">
+            <Title order={3}>{fileName(view.path)}</Title>
+            <RenameFile path={view.path} disabled={overrides.length > 0 ? "Save or discard the changes first" : editable ? null : "Waiting for the save to finish"}
+              onRenamed={(path) => void navigate({ to: "/component-files/$", params: { _splat: path } })} />
+          </Group>
           <Group gap="xs">
             <Text size="xs" c="dimmed" ff="monospace">{view.path}</Text>
             <AnchorLink to="/configs/$" params={{ _splat: view.path }} size="xs">Edit as YAML</AnchorLink>

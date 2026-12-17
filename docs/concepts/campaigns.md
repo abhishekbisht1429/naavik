@@ -85,6 +85,21 @@ and checked by the component's own code when it is saved. A component's dialog o
 the session canvas shares it in the campaign or across campaigns, or keeps
 a shared one in this session.
 
+## Renaming a file
+
+A session, mission or shared component file is renamed in its folder with
+the pencil beside its name (on its card or at the top of its page), or with
+`naavik campaigns rename PATH NAME`. The new name is planned as it is
+typed: every file naming it (a mission running the session, a session
+including the shared file) is shown rewritten, and the rename is refused
+when a session would load differently. A mission whose `name:` is its
+file's name gets the new name too (the name that starts its launches'
+IDs). The rename is recorded in the file's history, so **Undo** there takes
+it back. Its launches stay with it: they are listed under the file where it
+is now, through every rename and move recorded since they were launched,
+and a launch's page names the file it was launched as. A rename made by
+hand or with `git mv` is not followed. Nothing is committed.
+
 ## A repository made before campaigns
 
 Its files are in no campaign, and keep working as before: files outside
@@ -92,7 +107,8 @@ campaigns name each other as they always have. Move them into a campaign
 when you like: `naavik campaigns move PATH... --to NAME` (or **Not in a
 campaign** on the control room's Campaigns page) plans the move first,
 printing where each file goes and every reference rewritten, then writes
-every file or none. Nothing is committed.
+every file or none. The launches made from a moved file stay with it, as
+with a rename. Nothing is committed.
 
 ## The details
 

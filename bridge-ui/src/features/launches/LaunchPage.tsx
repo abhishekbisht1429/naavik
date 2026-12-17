@@ -46,16 +46,21 @@ function useLaunchedFile(file: string | null) {
   return { there, generated };
 }
 
-export function LaunchedFrom({ file, version }: { file: string | null; version: string | null }) {
-  const { there, generated } = useLaunchedFile(file);
-  if (file === null) return null;
+/** The file a launch was made from: where it is now (`now`, followed through renames and moves; null: gone),
+ * saying the name it had then when it has been renamed or moved since. */
+export function LaunchedFrom({ file, now = file, version }: { file: string | null; now?: string | null; version: string | null }) {
+  const shown = now ?? file;
+  const { there, generated } = useLaunchedFile(shown);
+  if (file === null || shown === null) return null;
   // The version of the file it ran: the ID Git gives its content, shortened as Git shortens it.
   const ran = version && <Text span size="sm" c="dimmed"> · mission file version <Code fz="sm" title={version}>{version.slice(0, 7)}</Code></Text>;
+  const renamed = now !== null && now !== file
+    && <Text span size="sm" c="dimmed"> · renamed since: launched as <Code fz="sm">{file}</Code></Text>;
   if (there) {
     return (
       <Group gap={6}>
         <Text size="sm">
-          of mission <AnchorLink to="/missions/$" params={{ _splat: file }} ff="monospace" size="sm">{file}</AnchorLink>{ran}
+          of mission <AnchorLink to="/missions/$" params={{ _splat: shown }} ff="monospace" size="sm">{shown}</AnchorLink>{renamed}{ran}
         </Text>
         {generated && <GeneratedBadge />}
       </Group>
@@ -201,12 +206,13 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
   return (
     <Stack ref={content}>
       <Stack gap="xs">
-        <LaunchBack file={data.mission.launched_file ?? null} />
+        <LaunchBack file={data.mission.file_now ?? data.mission.launched_file ?? null} />
         <Group gap="sm" align="baseline">
           <Title order={3} ff="monospace" style={{ overflowWrap: "anywhere" }}>Launch: {data.mission.mission}</Title>
           <StateBadge state={data.mission.state ?? data.mission.status} />
         </Group>
-        <LaunchedFrom file={data.mission.launched_file ?? null} version={data.mission.mission_file_version ?? null} />
+        <LaunchedFrom file={data.mission.launched_file ?? null} now={data.mission.file_now ?? null}
+          version={data.mission.mission_file_version ?? null} />
         <Text size="sm" c="dimmed">
           on <b>{data.host.name}</b> ({data.host.transport}) · launched {ago(data.mission.created)} ·{" "}
           {data.mission.attempts.length} attempt{data.mission.attempts.length === 1 ? "" : "s"}

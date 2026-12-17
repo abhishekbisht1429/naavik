@@ -2176,6 +2176,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/file-renames/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Plan File Rename
+         * @description What renaming the file would do; nothing is written.
+         */
+        post: operations["plan_file_rename_api_v1_file_renames_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/file-renames": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rename File
+         * @description Rename the file: every file naming it rewritten, all or none, then
+         *     the old file removed; recorded in the version history so that its
+         *     launches follow it (refused when the plan has problems, a file is one
+         *     the editor never writes, or the history cannot record it). Never commits.
+         */
+        post: operations["rename_file_api_v1_file_renames_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config-versions": {
         parameters: {
             query?: never;
@@ -4383,6 +4426,47 @@ export interface components {
             /** Destination */
             destination: string;
         };
+        /**
+         * FileRename
+         * @description A session, mission or shared component file (the repository's path)
+         *     and its new name in its folder (its `.yaml` ending kept unless given).
+         */
+        FileRename: {
+            /**
+             * Without History
+             * @default false
+             */
+            without_history?: boolean;
+            /** Path */
+            path: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * FileRenamePlanView
+         * @description What the rename does (`moves.plan_rename`): as a move says it, and a
+         *     mission's `name:` that follows its file's name.
+         */
+        FileRenamePlanView: {
+            /** Campaign */
+            campaign: string | null;
+            /** Moves */
+            moves: components["schemas"]["FileMoveView"][];
+            /** Rewritten */
+            rewritten: components["schemas"]["RewrittenName"][];
+            /** Would Write */
+            would_write: components["schemas"]["FileText"][];
+            /** Problems */
+            problems: components["schemas"]["ErrorProblem"][];
+            /** Movable */
+            movable: boolean;
+            /** Version */
+            version: string | null;
+            /** History Problem */
+            history_problem: string | null;
+            /** Mission Names */
+            mission_names: components["schemas"]["MissionNameChange"][];
+        };
         /** FileText */
         FileText: {
             /** Path */
@@ -5026,6 +5110,8 @@ export interface components {
             }[];
             /** Launched File */
             launched_file: string | null;
+            /** File Now */
+            file_now: string | null;
             /** Mission File Version */
             mission_file_version: string | null;
             /** One Session File */
@@ -5231,6 +5317,19 @@ export interface components {
             next_cursor: string | null;
             /** Unreachable Hosts */
             unreachable_hosts: components["schemas"]["UnreachableHost"][];
+        };
+        /**
+         * MissionNameChange
+         * @description A renamed mission file (`file`, its path after the rename) whose
+         *     `name:` follows its file's name: `old` becomes `new`.
+         */
+        MissionNameChange: {
+            /** File */
+            file: string;
+            /** Old */
+            old: string;
+            /** New */
+            new: string;
         };
         /**
          * MissionRunList
@@ -10759,6 +10858,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CampaignMovePlanView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plan_file_rename_api_v1_file_renames_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileRename"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileRenamePlanView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    rename_file_api_v1_file_renames_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileRename"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileRenamePlanView"];
                 };
             };
             /** @description an error, in the one shape */

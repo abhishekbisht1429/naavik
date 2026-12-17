@@ -34,11 +34,8 @@ export function usePinnedFiles() {
   }, [repository]);
   const pins = useMemo(() => readPins(repository), [repository, revision]);
   const isPinned = (path: string) => pins.has(path);
-  const toggle = (path: string) => {
+  const write = (next: Set<string>) => {
     if (!repository) return;
-    const next = new Set(pins);
-    if (next.has(path)) next.delete(path);
-    else next.add(path);
     try {
       localStorage.setItem(keyOf(repository), JSON.stringify([...next]));
       setError(false);
@@ -48,7 +45,21 @@ export function usePinnedFiles() {
       setError(true);
     }
   };
-  return { isPinned, toggle, ready: Boolean(repository), error };
+  const toggle = (path: string) => {
+    const next = new Set(pins);
+    if (next.has(path)) next.delete(path);
+    else next.add(path);
+    write(next);
+  };
+  /** A renamed file keeps its pin: `from`'s pin becomes `to`'s. */
+  const follow = (from: string, to: string) => {
+    if (!pins.has(from)) return;
+    const next = new Set(pins);
+    next.delete(from);
+    next.add(to);
+    write(next);
+  };
+  return { isPinned, toggle, follow, ready: Boolean(repository), error };
 }
 
 export type FilePins = ReturnType<typeof usePinnedFiles>;

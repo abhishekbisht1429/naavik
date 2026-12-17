@@ -5811,6 +5811,90 @@
         }
       }
     },
+    "/api/v1/file-renames/plan": {
+      "post": {
+        "tags": [
+          "campaigns"
+        ],
+        "summary": "Plan File Rename",
+        "description": "What renaming the file would do; nothing is written.",
+        "operationId": "plan_file_rename_api_v1_file_renames_plan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileRename"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileRenamePlanView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/file-renames": {
+      "post": {
+        "tags": [
+          "campaigns"
+        ],
+        "summary": "Rename File",
+        "description": "Rename the file: every file naming it rewritten, all or none, then\nthe old file removed; recorded in the version history so that its\nlaunches follow it (refused when the plan has problems, a file is one\nthe editor never writes, or the history cannot record it). Never commits.",
+        "operationId": "rename_file_api_v1_file_renames_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileRename"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileRenamePlanView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/config-versions": {
       "get": {
         "tags": [
@@ -14186,6 +14270,120 @@
         ],
         "title": "FileMoveView"
       },
+      "FileRename": {
+        "properties": {
+          "without_history": {
+            "type": "boolean",
+            "title": "Without History",
+            "default": false
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "name"
+        ],
+        "title": "FileRename",
+        "description": "A session, mission or shared component file (the repository's path)\nand its new name in its folder (its `.yaml` ending kept unless given)."
+      },
+      "FileRenamePlanView": {
+        "properties": {
+          "campaign": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign"
+          },
+          "moves": {
+            "items": {
+              "$ref": "#/components/schemas/FileMoveView"
+            },
+            "type": "array",
+            "title": "Moves"
+          },
+          "rewritten": {
+            "items": {
+              "$ref": "#/components/schemas/RewrittenName"
+            },
+            "type": "array",
+            "title": "Rewritten"
+          },
+          "would_write": {
+            "items": {
+              "$ref": "#/components/schemas/FileText"
+            },
+            "type": "array",
+            "title": "Would Write"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorProblem"
+            },
+            "type": "array",
+            "title": "Problems"
+          },
+          "movable": {
+            "type": "boolean",
+            "title": "Movable"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "history_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "History Problem"
+          },
+          "mission_names": {
+            "items": {
+              "$ref": "#/components/schemas/MissionNameChange"
+            },
+            "type": "array",
+            "title": "Mission Names"
+          }
+        },
+        "type": "object",
+        "required": [
+          "campaign",
+          "moves",
+          "rewritten",
+          "would_write",
+          "problems",
+          "movable",
+          "version",
+          "history_problem",
+          "mission_names"
+        ],
+        "title": "FileRenamePlanView",
+        "description": "What the rename does (`moves.plan_rename`): as a move says it, and a\nmission's `name:` that follows its file's name."
+      },
       "FileText": {
         "properties": {
           "path": {
@@ -16069,6 +16267,17 @@
             ],
             "title": "Launched File"
           },
+          "file_now": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Now"
+          },
           "mission_file_version": {
             "anyOf": [
               {
@@ -16145,6 +16354,7 @@
           "launch_notice",
           "attempts",
           "launched_file",
+          "file_now",
           "mission_file_version",
           "one_session_file",
           "campaign",
@@ -16678,6 +16888,30 @@
           "unreachable_hosts"
         ],
         "title": "MissionList"
+      },
+      "MissionNameChange": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "title": "File"
+          },
+          "old": {
+            "type": "string",
+            "title": "Old"
+          },
+          "new": {
+            "type": "string",
+            "title": "New"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file",
+          "old",
+          "new"
+        ],
+        "title": "MissionNameChange",
+        "description": "A renamed mission file (`file`, its path after the rename) whose\n`name:` follows its file's name: `old` becomes `new`."
       },
       "MissionRunList": {
         "properties": {

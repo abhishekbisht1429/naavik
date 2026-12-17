@@ -8,7 +8,7 @@
 import { ActionIcon, Alert, Badge, Button, Center, Code, Group, List, Loader, Modal, Paper, Radio, Stack, Switch, Text, Title, Tooltip } from "@mantine/core";
 import { IconForms } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Navigate } from "@tanstack/react-router";
+import { Navigate, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
@@ -26,6 +26,7 @@ import { type CatalogComponent, useCatalog } from "../configs/catalog";
 import { Form } from "../configs/Form";
 import { addressOf, changeText, hasSessionConfig, nodeAt, nodeOf, type Override, type Path, type Schema, type SessionComponent, withNodeAt, withOverride, withoutOverride } from "../configs/session";
 import { HistoryButton } from "../configs/ConfigHistory";
+import { RenameFile } from "../configs/RenameFile";
 import { useSavedUndo } from "../configs/savedUndo";
 import { AutoSaveSwitch, historyUnavailable, type LastSave, SaveStatus, useAutoSave, useAutoSavePreference } from "../../ui/autoSave";
 import { useUnsavedChanges } from "../../ui/unsaved";
@@ -520,6 +521,7 @@ interface SavedEdit {
 const NOTHING_SAVED: SavedEdit = { overrides: [], scopes: {}, moves: [], includes: [], settingsFrom: null };
 
 function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Promise<{ isError: boolean }>; focus?: string }) {
+  const navigate = useNavigate();
   // The Changes panel: opened or closed by hand (null: as auto-save has it: closed while edits save by
   // themselves, open when they wait for Save or a save failed).
   const [changesOpen, setChangesOpen] = useState<boolean | null>(null);
@@ -994,6 +996,9 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
           {view.path}
         </Text>
       </Tooltip>
+      <RenameFile path={view.path}
+        disabled={saving || reloading !== null ? "Waiting for the save to finish" : pending > 0 ? "Save or discard the changes first" : null}
+        onRenamed={(path) => void navigate({ to: "/sessions/$", params: { _splat: path } })} />
       {graph.data && (
         <Badge size="sm" variant="light" tt="none">
           {graph.data.session_type}

@@ -97,6 +97,7 @@ current folder); nothing is ever committed.
 | `naavik campaigns show NAME [--json]` | one campaign: its session and mission files, and its launches with their status |
 | `naavik campaigns new NAME [--description TEXT]` | make a campaign: `<layout.campaigns>/NAME/campaign.yaml` |
 | `naavik campaigns move PATH... --to NAME [--dry-run]` | move files that are in no campaign into one (sessions to its `sessions/`, missions to its `missions/`, fragments to its `shared-components/`), every reference to and from them rewritten; the moves and rewritten names are printed first (`--dry-run`: only printed) |
+| `naavik campaigns rename PATH NAME [--dry-run]` | give a session, mission or shared component file a new name in its folder (`.yaml` kept unless given), every file naming it rewritten and a mission's `name:` following its file's name when they were the same; the plan is printed first (`--dry-run`: only printed). Recorded in the version history, so the launches made from it follow it and undo takes it back |
 | `naavik campaigns new-session NAME --components-package P (--iterations N \| --epochs N) --seed S --sessions-dir D [--campaign C] [--type T] [--device D]` | a new session file in the campaign's `sessions/` |
 | `naavik campaigns new-mission NAME --session PATH... [--campaign C]` | a new mission file in the campaign's `missions/`, running those sessions of the campaign (as `naavik launch --session` would run the first; one recipe more per further session) |
 
@@ -104,7 +105,8 @@ current folder); nothing is ever committed.
 used; any other campaign must exist. Exit status `2` with every reason on
 standard error for what is refused: a name that is not one folder name, a
 campaign that does not exist, an existing file, a mission naming another
-campaign's session, a move breaking what a campaign's files may name.
+campaign's session, a move breaking what a campaign's files may name, a new
+name that is no file name or is taken.
 
 ## `naavik components`
 
@@ -161,7 +163,7 @@ So far the API reads (`GET`; the OpenAPI description is
 | Route | Gives |
 |---|---|
 | `/meta` | the naavik and API versions, the repository |
-| `/missions?since&name&live&active&all_hosts&campaign&launched_file&cursor&limit` | the launches, newest first, a page at a time, as `naavik launches` lists them; each with its `campaign` (of the file it was launched from; null outside campaigns or when unknown); `campaign=NAME`: only that campaign's; `launched_file=PATH`: only those launched from that file (a path from the repository's root); each with the `mission_file_version` it ran (null when it cannot be known) |
+| `/missions?since&name&live&active&all_hosts&campaign&launched_file&cursor&limit` | the launches, newest first, a page at a time, as `naavik launches` lists them; each with its `campaign` (of the file it was launched from; null outside campaigns or when unknown); `campaign=NAME`: only that campaign's; `launched_file=PATH`: only those launched from that file (a path from the repository's root), followed through the renames and moves recorded since; each with the `mission_file_version` it ran (null when it cannot be known) and `file_now`, where its file is now (null when it is gone) |
 | `/missions/LAUNCH` | its experiments and setup steps, read on its host and queue |
 | `/launched-files` | every file the launches made from here were launched from (a mission file, or a session file launched by itself), the one launched from last first: its `path`, `launch_count` and `newest` launch; from the receipts here |
 | `/missions/LAUNCH/mission-file` | the file it was launched from, as it ran it: `path`, `commit`, `version`, `text`, and `problem` when they cannot be known |
@@ -223,6 +225,7 @@ file of its working tree with `session_config` or `includes` at its top):
 | `POST /campaigns` | a new campaign (`{name, description}`, `201`); refused (`422 invalid`) for a name that is not one folder name, or an existing campaign |
 | `POST /campaign-moves/plan`, `POST /campaign-moves` | files that are in no campaign (`{paths, campaign}`) moved into one: the plan (`moves` each `{source, destination}`, `rewritten` names each `{file, old, new}`, `would_write`, `problems`, `movable`; nothing written), then the move (`201`: every file or none, the moved files removed, never committed; `422 invalid` when not movable) |
 | `POST /shared-file-moves/plan`, `POST /shared-file-moves` | shared component files moved between their campaign and the global components (`{paths, level: "repository"}`, or `{paths, level: "campaign", campaign}` for global files brought into it; `422` for a campaign without its level or a level without it): the plan and the move as for `campaign-moves` (`campaign` null: the global components). Refused when a file would name one it may not (a global file its campaign's; a file of another campaign one brought into this one), when a file is at that level already, or in another campaign |
+| `POST /file-renames/plan`, `POST /file-renames` | a session, mission or shared component file renamed in its folder (`{path, name}`; `.yaml` kept unless given): the plan as for `campaign-moves`, with `mission_names` (each `{file, old, new}`: a mission's `name:` following its file's name when they were the same), then the rename (`201`, recorded in the version history with origin `rename`, so the launches made from the file follow it and undo takes it back). Refused (`422 invalid`) for a name that is no file name or is taken, a file of another kind, or a repository whose history cannot be recorded |
 | `/session-config` | what a `session_config` holds: the fields it must give (`required`), those it may give with their defaults (`optional`), and those of which it gives exactly one (`run_length`) |
 | `/project-layout`, `/session-types` | where new session and mission files go (the project file's `layout`, else `configs` and `missions`); the session types a new session may have |
 | `POST /sessions/new/check` | whether `POST /sessions/new` would write the same body, writing nothing: `{path, field_problems, problems, saveable, components_package}` (the dotted name the file would hold: a folder or `.py` path typed is converted, `components_package_for`), each problem on the field it is about (`name`, `campaign`, `session_type`, `session_config.<field>`), the components package imported by the repository's own code (as the catalog reads it) once every other field is valid |
