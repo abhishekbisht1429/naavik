@@ -306,8 +306,10 @@ test("only a renderer's adapter knows its drawing library, and pages use the mod
   const library = (name: string) => /^(echarts|echarts-gl|three|plotly)(\/|$)/.test(name);
   const outside = Object.entries(sources).filter(([path]) => !path.startsWith("./") && !path.startsWith("../figures/"));
   expect(outside.length).toBeGreaterThan(100);
+  // (The graphs module's adapters wrap a library of their own, as these do: its own tests check them.)
   const offending = outside.flatMap(([path, text]) => imports(text)
-    .filter((name) => library(name) || /ui\/figures\/(?!theme$)./.test(name) || /^\.\/figures\/(?!theme$)./.test(name))
+    .filter((name) => (library(name) && !path.startsWith("../graphs/renderers/")) || /ui\/figures\/(?!theme$)./.test(name)
+      || /^\.\/figures\/(?!theme$)./.test(name))
     .map((name) => `${path} imports ${name}`));
   // (`figures/theme` is the one other file read: the appearance takes the name of its schemes from it.)
   expect(offending).toEqual([]);
