@@ -57,12 +57,16 @@ class VersionStore(ABC):
 
     @abstractmethod
     def log(self, *, limit: int | None = None, start: str | None = None,
-            paths: Sequence[str] | None = None, about: Sequence[str] | None = None) -> list[Version]:
+            paths: Sequence[str] | None = None, about: Sequence[str] | None = None,
+            with_moves: bool = False) -> list[Version]:
         """Versions, newest first, from `start` (that version and those
         before it; None: the newest) back to the first: at most `limit`
         (None: all), only those writing one of `paths` (or a path under one)
-        when given, and only those about one of `about` when given (none
-        for an empty `about`)."""
+        when given, only those about one of `about` when given (none for an
+        empty `about`), and only those that moved a path (`Version.moved`)
+        with `with_moves`. A version's moves are never forgotten: a store
+        keeps them as long as the version, and one replacing another takes
+        them over."""
 
     @abstractmethod
     def contents(self, version_id: str, paths: Sequence[str]) -> dict[str, bytes | None]:

@@ -60,7 +60,8 @@ class MemoryVersionStore(VersionStore):
             version = Version(id=f"memory-version-{next(self._numbers)}",
                               parent=None if newest is None else newest.id, time=datetime.now(timezone.utc),
                               origin=facts.origin, summary=facts.summary, files=tuple(sorted(changes)),
-                              about=facts.about, undoes=facts.undoes, redoes=facts.redoes, restores=facts.restores)
+                              about=facts.about, undoes=facts.undoes, redoes=facts.redoes, restores=facts.restores,
+                              moved=facts.moved)
             self._versions.append(version)
             self._snapshots[version.id] = snapshot
             return version
@@ -72,7 +73,8 @@ class MemoryVersionStore(VersionStore):
         raise UnknownVersion(f"no version {version_id!r} in this history")
 
     def log(self, *, limit: int | None = None, start: str | None = None,
-            paths: Sequence[str] | None = None, about: Sequence[str] | None = None) -> list[Version]:
+            paths: Sequence[str] | None = None, about: Sequence[str] | None = None,
+            with_moves: bool = False) -> list[Version]:
         versions = list(reversed(self._versions))
         if start is not None:
             versions = versions[versions.index(self.version(start)):]
@@ -80,6 +82,8 @@ class MemoryVersionStore(VersionStore):
             versions = [version for version in versions if any(_under(path, paths) for path in version.files)]
         if about is not None:
             versions = [version for version in versions if set(about).intersection(version.about)]
+        if with_moves:
+            versions = [version for version in versions if version.moved]
         return versions[:limit]
 
     def contents(self, version_id: str, paths: Sequence[str]) -> dict[str, bytes | None]:

@@ -17,15 +17,18 @@ import json
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from naavik.launcher.ports.targets import Target, target_of_receipt
 from naavik.launcher.scheduler import LEGACY_SCHEDULER
 from naavik.launcher.services import launch_states
 from naavik.launcher.services.mission_lock import last_launch_line, launch_state
 from naavik.launcher.services.receipt import SUBMITTING
+if TYPE_CHECKING:
+    from naavik.config_files.versions import FilesNow
 from naavik.launcher.services.status import (
     Row,
     experiment_states,
@@ -80,6 +83,9 @@ class BatchView:
     observed_at: str | None = None
     #: Its state is final (`launch_states.is_final`): its host is not asked again.
     state_is_final: bool = False
+    #: Where launched files are now, shared by the views of one listing
+    #: (`config_files.versions.FilesNow`); None: this view reads its own.
+    files_now: "FilesNow | None" = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.receipt.get("status") != SUBMITTING:
@@ -168,6 +174,29 @@ class BatchView:
         return launched_file(self.receipt)
 
     @property
+    def file_now(self) -> str | None:
+        """Where the file it was launched from is now, from its
+        repository's root: followed through the renames and moves its
+        repository's version history recorded since it was launched
+        (`config_files.versions.file_now`); None when that file is gone, or
+        the receipt records no file or repository."""
+        from naavik.config_files.versions import FilesNow
+
+        path, repository = self.launched_file, self.repository
+        if path is None or repository is None:
+            return None
+        if self.files_now is None:
+            self.files_now = FilesNow()
+        return self.files_now.file_now(repository, path, since=self.created)
+
+    @property
+    def listed_file(self) -> str | None:
+        """The file it is listed under: where the file it was launched from
+        is now (`file_now`), else, that file gone, the path it was launched
+        from (`launched_file`)."""
+        return self.file_now or self.launched_file
+
+    @property
     def repository(self) -> str | None:
         """The repository it was launched from, resolved; None when the
         receipt does not record one."""
@@ -193,12 +222,12 @@ class BatchView:
 
     @property
     def campaign(self) -> str | None:
-        """The campaign of the file it was launched from
-        (`config_files.campaigns.launch_campaign`; None outside campaigns,
+        """The campaign of the file it is listed under (`listed_file`;
+        `config_files.campaigns.launch_campaign`; None outside campaigns,
         or when that is not known)."""
         from naavik.config_files.campaigns import launch_campaign
 
-        return launch_campaign(self.receipt)
+        return launch_campaign(self.receipt, file=self.listed_file)
 
     @property
     def source_missions(self) -> list[str]:
@@ -308,9 +337,12 @@ def _places(node, path: tuple):
 def load_receipts(directory: str) -> list[BatchView]:
     """Every receipt in the local receipts directory, newest first. A file
     that cannot be read is listed as such rather than skipped."""
+    from naavik.config_files.versions import FilesNow
+
     views = []
     if not os.path.isdir(directory):
         return views
+    files_now = FilesNow()
     for name in sorted(os.listdir(directory)):
         if not name.endswith(".json") or name.startswith("."):
             continue
@@ -330,7 +362,7 @@ def load_receipts(directory: str) -> list[BatchView]:
         except (OSError, ValueError) as error:
             receipt = {"batch_id": name[:-len(".json")], "status": "unreadable receipt",
                        "error": f"{path}: {error}", "nodes": {}}
-        views.append(BatchView(receipt, "local", launch=launch, receipt_path=path))
+        views.append(BatchView(receipt, "local", launch=launch, receipt_path=path, files_now=files_now))
     return sort_views(views)
 
 
@@ -344,7 +376,8 @@ class LaunchedFileSummary:
     """A file launches were made from (a mission file, or a session file
     launched by itself), and its launches in short."""
 
-    #: From the repository's root (`BatchView.launched_file`).
+    #: From the repository's root (`BatchView.listed_file`: where the file
+    #: is now, or the path launched from when it is gone).
     path: str
     launch_count: int
     #: The newest launch made from it.
@@ -352,12 +385,13 @@ class LaunchedFileSummary:
 
 
 def launched_files(views: list[BatchView]) -> list[LaunchedFileSummary]:
-    """Every file `views` were launched from, the one launched from last
-    first; launches whose receipt records no file are left out."""
+    """Every file `views` were launched from, under where it is now
+    (`BatchView.listed_file`), the one launched from last first; launches
+    whose receipt records no file are left out."""
     by_file: dict[str, list[BatchView]] = {}
     for view in sort_views(views):
-        if view.launched_file is not None:
-            by_file.setdefault(view.launched_file, []).append(view)
+        if view.listed_file is not None:
+            by_file.setdefault(view.listed_file, []).append(view)
     return [LaunchedFileSummary(path, len(launches), launches[0]) for path, launches in by_file.items()]
 
 
@@ -385,9 +419,10 @@ def select(views: list[BatchView], *, since: timedelta | None = None, name: str 
     """Filter: submitted within `since`; batch name containing `name`;
     launched from the campaign `campaign` (`BatchView.campaign`); launched
     from the repository `repository` (`BatchView.repository`); launched
-    from the file `launched_file` (`BatchView.launched_file`, a path from
-    the repository's root: give `repository` too, as the same path names
-    another file in another repository); analysing
+    from the file now at `launched_file` (`BatchView.listed_file`: followed
+    through renames and moves; a path from the repository's root: give
+    `repository` too, as the same path names another file in another
+    repository); analysing
     the checkpoints of the mission `analysing` (`BatchView.source_missions`); only
     batches launching or with queued or running tasks (`active`, needs live state);
     the newest `limit`."""
@@ -405,7 +440,7 @@ def select(views: list[BatchView], *, since: timedelta | None = None, name: str 
             continue
         if analysing is not None and analysing not in view.source_missions:
             continue
-        if launched_file is not None and view.launched_file != launched_file:
+        if launched_file is not None and view.listed_file != launched_file:
             continue
         if active and not view.active:
             continue

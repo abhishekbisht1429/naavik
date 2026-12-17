@@ -10,12 +10,18 @@ command): `recording` records what the files hold first (an outside change,
 when something else changed them since), then lets the save write, then
 records what it wrote. Undoing, redoing and restoring write files back the
 same all-or-nothing way (`writing.replace_files`) and are versions too.
+
+A save that renames or moves files records each move on its version
+(`recording(moved=)`); undoing it records the moves reversed, redoing it
+the same moves. `file_now` follows a launch's file through them: the one
+place a launched file's path becomes the file it is now.
 """
 
 from __future__ import annotations
 
 import contextlib
 import hashlib
+import logging
 import os
 from dataclasses import dataclass
 from datetime import datetime
@@ -25,6 +31,7 @@ from typing import Callable, Iterable, Iterator, Sequence
 from naavik.launcher.errors import HpcError, Location, NotFound, PlanError, Problem, ProblemKind
 from naavik.version_tree import (
     FileChange,
+    Move,
     UnknownVersion,
     Version,
     VersionTree,
@@ -39,6 +46,8 @@ KINDS = (SESSION_CONFIGS, MISSION_FILES)
 
 #: The origins of versions this module records itself.
 UNDO, REDO, RESTORE = "undo", "redo", "restore"
+
+_log = logging.getLogger(__name__)
 
 
 class HistoryUnavailable(HpcError):
@@ -129,13 +138,15 @@ def _history_of(tree: VersionTree, what: str) -> Iterator[None]:
 @contextlib.contextmanager
 def recording(root: str | os.PathLike, kind: str, files: Iterable[str | os.PathLike],
               history: History | None, *, summary: str = "",
-              about: Iterable[str | os.PathLike] | None = None) -> Iterator[None]:
+              about: Iterable[str | os.PathLike] | None = None, moved: Sequence[Move] = ()) -> Iterator[None]:
     """Record a save of `files` (paths in the repository at `root`) that
     the body writes: what they hold first (an outside change, if they
     differ from the history), then -- once the body has written -- what they
     hold then, as `history` says (`summary` when it says none), about the
     files in `about` (None: the files written; undo of a file follows the
-    versions about it -- a canvas's save is about its session). Nothing is
+    versions about it -- a canvas's save is about its session), with the
+    paths it `moved` (a rename or move: `Move`s of paths in the repository;
+    launches made from a moved file follow it, `file_now`). Nothing is
     recorded for `history` None or not recording. The history is held for
     one writer throughout. Refused (`HistoryUnavailable`) before anything is
     written when the first recording fails."""
@@ -145,6 +156,7 @@ def recording(root: str | os.PathLike, kind: str, files: Iterable[str | os.PathL
     tree = tree_of(root, kind)
     paths = [_relative(root, file) for file in files]
     named = None if about is None else [_relative(root, file) for file in about]
+    moves = [Move(_relative(root, move.from_path), _relative(root, move.to_path)) for move in moved]
     with contextlib.ExitStack() as held:
         with _history_of(tree, "Nothing was saved"):
             held.enter_context(tree.writing())
@@ -152,7 +164,8 @@ def recording(root: str | os.PathLike, kind: str, files: Iterable[str | os.PathL
         yield
         try:
             history.version = tree.record(_on_disk(root, paths), origin=history.origin,
-                                          summary=history.summary or summary or history.origin, about=named)
+                                          summary=history.summary or summary or history.origin, about=named,
+                                          moved=moves)
         except VersionTreeError as error:
             history.problem = f"Saved, but the version history did not record it: {error}"
 
@@ -259,8 +272,11 @@ def _stepped(root, kind: str, file: str, which: str, may_write) -> Version:
                 raise NothingToUndoOrRedo(f"Nothing to {which} for {path}{reason}")
             _changed_since(tree, root, step.version, step.expected)
             _written_back(root, step.contents, may_write)
+            # Undone, a rename takes its file back; redone, it moves it again.
+            moved = ([Move(move.to_path, move.from_path) for move in reversed(step.version.moved)]
+                     if which == UNDO else list(step.version.moved))
             recorded = tree.record(step.contents, origin=which, summary=f"{which}: {step.version.summary}",
-                                   about=step.version.about,
+                                   about=step.version.about, moved=moved,
                                    **{"undoes" if which == UNDO else "redoes": step.version.id})
     if recorded is None:        # it brought back what was there: nothing to record
         raise NothingToUndoOrRedo(f"Nothing to {which} for {path}: the files already hold what it would write")
@@ -304,6 +320,63 @@ def restore(root: str | os.PathLike, kind: str, version: str, *, files: Sequence
                                restores=restored.id)
 
 
+def moves(root: str | os.PathLike) -> list[tuple[datetime, Move]]:
+    """Every rename and move recorded in the histories of the checkout at
+    `root` (every kind), with when, oldest first."""
+    found = []
+    for kind in KINDS:
+        tree = tree_of(root, kind)
+        with _history_of(tree, "The moves of files cannot be read"):
+            found.extend((version.time, move) for version, move in tree.moves())
+    return sorted(found, key=lambda item: item[0])
+
+
+def file_now(root: str | os.PathLike, path: str, *, since: datetime | None,
+             moves: Sequence[tuple[datetime, Move]] | None = None) -> str | None:
+    """Where the file at `path` (from the root of the checkout at `root`)
+    when something was made from it at `since` (None: not known) is now:
+    the moves recorded since (`moves`, as `moves(root)` gives them; None:
+    read here) are followed from `path` in order, through renames, undos and
+    redos. The end of that chain when it is a file; else `path` when it is
+    one (a branch where it was never moved); else None (gone)."""
+    found = _all_moves(root) if moves is None else moves
+    start = None if since is None else since.replace(microsecond=0)
+    current = path
+    for time, move in found:
+        if (start is None or time >= start) and move.from_path == current:
+            current = move.to_path
+    base = os.path.realpath(root)
+    for candidate in dict.fromkeys((current, path)):
+        if os.path.isfile(os.path.join(base, candidate)):
+            return candidate
+    return None
+
+
+_all_moves = moves
+
+
+class FilesNow:
+    """Where launched files are now (`file_now`), reading each checkout's
+    moves once: one for each listing of launches."""
+
+    def __init__(self) -> None:
+        self._moves: dict[str, list[tuple[datetime, Move]]] = {}
+
+    def file_now(self, root: str | os.PathLike, path: str, *, since: datetime | None) -> str | None:
+        """`file_now` of `path` in the checkout at `root`. When the moves
+        cannot be read (no history there), none are followed, and that is
+        logged as a warning: launches stay under the files they were made from."""
+        key = os.path.realpath(root)
+        if key not in self._moves:
+            try:
+                self._moves[key] = moves(key)
+            except (HistoryUnavailable, NotFound) as error:
+                _log.warning("%s: launches are listed under the files they were made from, as the renames "
+                             "and moves of files cannot be read: %s", key, error)
+                self._moves[key] = []
+        return file_now(key, path, since=since, moves=self._moves[key])
+
+
 def tidy(root: str | os.PathLike) -> None:
     """Tidy every history of the checkout at `root` (Git's packing, which
     never runs on its own while saving); run away from any save's path."""
@@ -313,6 +386,6 @@ def tidy(root: str | os.PathLike) -> None:
             tree.tidy()
 
 
-__all__ = ["ChangedSince", "History", "HistoryUnavailable", "KINDS", "MISSION_FILES", "NothingToUndoOrRedo",
-           "REDO", "RESTORE", "SESSION_CONFIGS", "UNDO", "UndoState", "content", "difference", "history", "recording",
-           "redo", "restore", "tidy", "tree_of", "undo", "undo_state"]
+__all__ = ["ChangedSince", "FilesNow", "History", "HistoryUnavailable", "KINDS", "MISSION_FILES", "Move",
+           "NothingToUndoOrRedo", "REDO", "RESTORE", "SESSION_CONFIGS", "UNDO", "UndoState", "content", "difference",
+           "file_now", "history", "moves", "recording", "redo", "restore", "tidy", "tree_of", "undo", "undo_state"]

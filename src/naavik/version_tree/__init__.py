@@ -33,6 +33,7 @@ from naavik.version_tree.values import (
     FIRST_RECORDED,
     OUTSIDE_CHANGE,
     FileChange,
+    Move,
     Step,
     Steps,
     UnknownVersion,
@@ -42,6 +43,6 @@ from naavik.version_tree.values import (
     VersionTreeUnavailable,
 )
 
-__all__ = ["FIRST_RECORDED", "FileChange", "GitVersionStore", "OUTSIDE_CHANGE", "Step", "Steps", "TIDY_EVERY",
+__all__ = ["FIRST_RECORDED", "FileChange", "GitVersionStore", "Move", "OUTSIDE_CHANGE", "Step", "Steps", "TIDY_EVERY",
            "UnknownVersion", "Version", "VersionFacts", "VersionStore", "VersionTree", "VersionTreeError",
            "VersionTreeUnavailable", "subject_key"]

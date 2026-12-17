@@ -10,9 +10,12 @@ import threading
 
 import pytest
 
+from datetime import timedelta
+
 from naavik.version_tree import (
     FIRST_RECORDED,
     OUTSIDE_CHANGE,
+    Move,
     UnknownVersion,
     VersionTree,
     VersionTreeError,
@@ -285,3 +288,38 @@ def test_any_relative_path_is_kept_and_a_folder_is_not_a_recorded_path(tree):
     assert [change.path for change in tree.difference(version.id, later.id)] == ["line\nbreak.yaml", "shared/c.yaml"]
     assert [change.path for change in tree.difference(version.id, later.id, paths=["shared"])] == ["shared/c.yaml"]
     assert [v.summary for v in tree.versions(paths=["shared"])] == ["later", "paths"]
+
+
+def test_a_version_keeps_the_paths_it_moved_and_moves_lists_them_oldest_first(tree):
+    plain = tree.record({"a.yaml": b"a\n", "c.yaml": b"c\n"}, origin="canvas", summary="made")
+    assert plain.moved == () and tree.moves() == []
+    renamed = tree.record({"a.yaml": None, "b.yaml": b"a\n"}, origin="rename", summary="renamed a -> b",
+                          moved=[Move("a.yaml", "b.yaml")])
+    assert renamed.moved == (Move("a.yaml", "b.yaml"),)
+    assert tree.version(renamed.id).moved == renamed.moved
+    both = tree.record({"b.yaml": None, "c.yaml": None, "d/b.yaml": b"a\n", "d/c.yaml": b"c\n"}, origin="move",
+                       summary="moved", moved=[Move("b.yaml", "d/b.yaml"), Move("c.yaml", "d/c.yaml")])
+    assert tree.moves() == [(renamed, Move("a.yaml", "b.yaml")), (both, Move("b.yaml", "d/b.yaml")),
+                            (both, Move("c.yaml", "d/c.yaml"))]
+    assert tree.moves(since=both.time + timedelta(seconds=1)) == []
+    assert [move for _, move in tree.moves(since=plain.time - timedelta(seconds=1))][0] == Move("a.yaml", "b.yaml")
+
+
+def test_a_version_may_record_only_moves_and_a_move_takes_a_path_to_another(tree):
+    tree.record({"new.yaml": b"x\n"}, origin="canvas", summary="made")
+    # A file moved outside naavik, said afterwards: the contents are there already.
+    said = tree.record({"new.yaml": b"x\n"}, origin="history", summary="it is now new.yaml",
+                       moved=[Move("old.yaml", "new.yaml")])
+    assert said is not None and said.files == () and said.moved == (Move("old.yaml", "new.yaml"),)
+    for bad in ([Move("a.yaml", "a.yaml")], [Move("../a.yaml", "b.yaml")], [Move("a.yaml", "/b.yaml")]):
+        with pytest.raises(VersionTreeError):
+            tree.record({"z.yaml": b"z\n"}, origin="canvas", summary="bad", moved=bad)
+
+
+def test_a_path_removed_and_its_contents_written_elsewhere_are_both_in_the_version(tree):
+    first = tree.record({"old.yaml": b"same: 1\n"}, origin="canvas", summary="made")
+    renamed = tree.record({"old.yaml": None, "new.yaml": b"same: 1\n"}, origin="rename", summary="renamed")
+    assert renamed.files == ("new.yaml", "old.yaml")
+    assert tree.versions(paths=["old.yaml"])[0] == renamed
+    assert [change.path for change in tree.difference(first.id, renamed.id)] == ["new.yaml", "old.yaml"]
+    assert tree.steps(["new.yaml"]).undo.contents == {"new.yaml": None, "old.yaml": b"same: 1\n"}

@@ -28,6 +28,15 @@ class UnknownVersion(VersionTreeError):
 
 
 @dataclass(frozen=True)
+class Move:
+    """A path moved by a version: what was at `from_path` is at `to_path`
+    from that version on (a rename, a move to another folder)."""
+
+    from_path: str
+    to_path: str
+
+
+@dataclass(frozen=True)
 class Version:
     """One recorded version."""
 
@@ -49,6 +58,9 @@ class Version:
     undoes: str | None = None
     redoes: str | None = None
     restores: str | None = None
+    #: The paths it moved, in order (none for a version recorded before
+    #: moves were, or one that moved nothing).
+    moved: tuple[Move, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -64,6 +76,7 @@ class VersionFacts:
     undoes: str | None = None
     redoes: str | None = None
     restores: str | None = None
+    moved: tuple[Move, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -128,5 +141,5 @@ def text_difference(path: str, before: bytes | None, after: bytes | None,
                       after_exists=after is not None)
 
 
-__all__ = ["FIRST_RECORDED", "FileChange", "OUTSIDE_CHANGE", "Step", "Steps", "UnknownVersion", "Version",
+__all__ = ["FIRST_RECORDED", "FileChange", "Move", "OUTSIDE_CHANGE", "Step", "Steps", "UnknownVersion", "Version",
            "VersionFacts", "VersionTreeError", "VersionTreeUnavailable", "checked_path", "text_difference"]

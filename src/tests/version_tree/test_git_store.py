@@ -7,7 +7,7 @@ import subprocess
 
 import pytest
 
-from naavik.version_tree import GitVersionStore, VersionTree, VersionTreeUnavailable
+from naavik.version_tree import GitVersionStore, Move, VersionTree, VersionTreeError, VersionTreeUnavailable
 
 
 @pytest.fixture
@@ -44,3 +44,20 @@ def test_without_git_history_is_unavailable(tree, monkeypatch):
     monkeypatch.setenv("PATH", "")
     with pytest.raises(VersionTreeUnavailable):
         tree.record({"s.yaml": b"x\n"}, origin="canvas", summary="no git")
+
+
+
+def _said_by_hand(tree, *trailers):
+    """A version whose facts were written by another naavik (newer, or broken)."""
+    message = "written elsewhere\n\nOrigin: elsewhere\n" + "".join(f"{line}\n" for line in trailers)
+    _git("-c", "user.name=n", "-c", "user.email=n@x", "commit", "-q", "--allow-empty", "-m", message,
+         cwd=tree.store.folder)
+
+
+def test_a_move_a_newer_naavik_wrote_with_more_fields_is_read_and_one_unreadable_is_reported(tree):
+    tree.record({"a.yaml": b"a\n"}, origin="canvas", summary="made")
+    _said_by_hand(tree, 'Moved: {"from": "a.yaml", "to": "b.yaml", "why": "later field"}', "Later-Fact: ignored")
+    assert [move for _, move in tree.moves()] == [Move("a.yaml", "b.yaml")]
+    _said_by_hand(tree, "Moved: a.yaml -> c.yaml")
+    with pytest.raises(VersionTreeError, match="records a move that cannot be read"):
+        tree.moves()

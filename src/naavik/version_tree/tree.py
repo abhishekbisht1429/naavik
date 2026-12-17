@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import re
 from contextlib import AbstractContextManager
+from datetime import datetime
 from typing import Mapping, Sequence
 
 from naavik.version_tree.git_store import GitVersionStore
@@ -14,6 +15,7 @@ from naavik.version_tree.values import (
     FIRST_RECORDED,
     OUTSIDE_CHANGE,
     FileChange,
+    Move,
     Step,
     Steps,
     UnknownVersion,
@@ -58,28 +60,34 @@ class VersionTree:
 
     def record(self, contents: Mapping[str, bytes | None], *, origin: str, summary: str,
                about: Sequence[str] | None = None, undoes: str | None = None, redoes: str | None = None,
-               restores: str | None = None) -> Version | None:
+               restores: str | None = None, moved: Sequence[Move] = ()) -> Version | None:
         """Record `contents` (None: the path is removed) as a new version,
-        about `about` (None: the paths it writes; each a line of text); None
-        when they are what the latest version already has."""
+        about `about` (None: the paths it writes; each a line of text), that
+        `moved` these paths (in order; e.g. a rename writing the new path and
+        removing the old); None when the contents are what the latest
+        version already has and nothing moved."""
         named = {checked_path(path): data for path, data in contents.items()}
+        moves = tuple(Move(checked_path(move.from_path), checked_path(move.to_path)) for move in moved)
+        if any(move.from_path == move.to_path for move in moves):
+            raise VersionTreeError("a move takes a path to another one")
         if not origin.strip() or "\n" in origin:
             raise VersionTreeError("a version's origin is one line of text")
         about = tuple(named) if about is None else tuple(about)
         if any(not name.strip() or any(ord(c) < 32 for c in name) for name in about):
             raise VersionTreeError("what a version is about is named by lines of text")
         with self.writing():
-            if not named:
+            if not named and not moves:
                 return None
             latest = self.latest()
-            before = self.store.contents(latest.id, list(named)) if latest is not None else {}
+            before = self.store.contents(latest.id, list(named)) if latest is not None and named else {}
             changes = {path: data for path, data in named.items() if before.get(path) != data}
-            if not changes:
+            if not changes and not moves:
                 return None
             facts = VersionFacts(
                 origin=origin.strip(), summary=" ".join(summary.split()) or origin.strip(),
                 about=tuple(dict.fromkeys(name.strip() for name in about)),
-                undoes=self._named(undoes), redoes=self._named(redoes), restores=self._named(restores))
+                undoes=self._named(undoes), redoes=self._named(redoes), restores=self._named(restores),
+                moved=moves)
             return self.store.add(changes, facts)
 
     def _named(self, version_id: str | None) -> str | None:
@@ -165,6 +173,14 @@ class VersionTree:
         then = self.contents(version, list(contents))
         return [text_difference(path, then[path], now, version[:8], "now")
                 for path, now in contents.items() if then[path] != now]
+
+    def moves(self, *, since: datetime | None = None) -> list[tuple[Version, Move]]:
+        """Every path moved, with the version that moved it, oldest first:
+        only those recorded at or after `since` when given (to the second:
+        a store may keep times no finer)."""
+        start = None if since is None else since.replace(microsecond=0)
+        return [(version, move) for version in reversed(self.store.log(with_moves=True))
+                if start is None or version.time >= start for move in version.moved]
 
     def about(self, names: Sequence[str]) -> list[Version]:
         """The versions about any of `names`, newest first."""

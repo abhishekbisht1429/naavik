@@ -7,13 +7,16 @@ repository.
 Git is how this store keeps versions, never part of what the version tree
 offers: each version is a commit whose message holds its summary and, as
 trailers, the facts it says about itself (`Origin`, `About`, `Undoes`,
-`Redoes`, `Restores`). No caller sees a commit, a trailer or a Git command.
+`Redoes`, `Restores`, and one `Moved` per path moved: a JSON object with
+`from` and `to`, whose fields an older reader does not know it ignores). No
+caller sees a commit, a trailer or a Git command.
 """
 
 from __future__ import annotations
 
 import contextlib
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -28,13 +31,21 @@ from typing import Iterator, Mapping, Sequence
 from naavik.launcher.services.file_lock import FileLock
 from naavik.paths import app_dir
 from naavik.version_tree.store import VersionStore
-from naavik.version_tree.values import UnknownVersion, Version, VersionFacts, VersionTreeUnavailable
+from naavik.version_tree.values import (
+    Move,
+    UnknownVersion,
+    Version,
+    VersionFacts,
+    VersionTreeError,
+    VersionTreeUnavailable,
+)
 
 #: How many versions a store gains between two tidies (`tidy`), each run
 #: away from the recording that reaches the count.
 TIDY_EVERY = 1000
 
-_TRAILERS = {"Origin": "origin", "Undoes": "undoes", "Redoes": "redoes", "Restores": "restores", "About": "about"}
+_TRAILERS = {"Origin": "origin", "Undoes": "undoes", "Redoes": "redoes", "Restores": "restores"}
+_ABOUT, _MOVED = "About", "Moved"
 _RECORD, _FIELD = "\x1e", "\x1f"
 _LOCK_FILE = "lock"
 _SUBJECT_KEY = "naavik.subject"
@@ -57,6 +68,25 @@ def _store_lock(folder: Path) -> _StoreLock:
         if folder not in _LOCKS:
             _LOCKS[folder] = _StoreLock(FileLock(folder / ".git" / _LOCK_FILE))
         return _LOCKS[folder]
+
+
+def _move_trailer(move: Move) -> str:
+    return f"{_MOVED}: " + json.dumps({"from": move.from_path, "to": move.to_path})
+
+
+def _read_move(commit: str, value: str) -> Move:
+    """A `Moved` trailer's move; refused, naming its version, when it does
+    not read as one (never skipped: a launch would lose its file unsaid)."""
+    try:
+        fields = json.loads(value)
+        move = Move(fields["from"], fields["to"])
+    except (ValueError, TypeError, KeyError) as error:
+        raise VersionTreeError(f"version {commit[:12]} of the version history records a move that cannot be read "
+                               f"({value!r}: {error})") from error
+    if not isinstance(move.from_path, str) or not isinstance(move.to_path, str):
+        raise VersionTreeError(f"version {commit[:12]} of the version history records a move that cannot be read "
+                               f"({value!r})")
+    return move
 
 
 def subject_key(subject: str) -> str:
@@ -179,7 +209,8 @@ class GitVersionStore(VersionStore):
             if changes:
                 self._git("add", "--all", "--pathspec-from-file=-", "--pathspec-file-nul",
                           data="\0".join(changes).encode())
-            trailers = [f"Origin: {facts.origin}", *(f"About: {name}" for name in facts.about)]
+            trailers = [f"Origin: {facts.origin}", *(f"{_ABOUT}: {name}" for name in facts.about),
+                        *map(_move_trailer, facts.moved)]
             for key, value in (("Undoes", facts.undoes), ("Redoes", facts.redoes), ("Restores", facts.restores)):
                 if value is not None:
                     trailers.append(f"{key}: {value}")
@@ -209,7 +240,8 @@ class GitVersionStore(VersionStore):
             return []
         selection = ["--", *paths] if paths else []
         output = self._git(
-            "log", "-z", "--full-diff", "--name-only",
+            # Every path a version wrote or removed: Git's guess at renames would name only the new one.
+            "log", "-z", "--full-diff", "--name-only", "--no-renames",
             f"--format={_RECORD}%H{_FIELD}%P{_FIELD}%ct{_FIELD}%s{_FIELD}%(trailers:only,unfold){_FIELD}",
             *args, *selection).decode()
         versions = []
@@ -217,10 +249,13 @@ class GitVersionStore(VersionStore):
             commit, parents, time, summary, trailer_text, names = record.split(_FIELD)
             trailers: dict[str, str] = {}
             about: list[str] = []
+            moved: list[Move] = []
             for line in trailer_text.splitlines():
                 key, _, value = line.partition(": ")
-                if key == "About":
+                if key == _ABOUT:
                     about.append(value.strip())
+                elif key == _MOVED:
+                    moved.append(_read_move(commit, value.strip()))
                 elif key in _TRAILERS:
                     trailers[_TRAILERS[key]] = value.strip()
             versions.append(Version(
@@ -228,29 +263,32 @@ class GitVersionStore(VersionStore):
                 time=datetime.fromtimestamp(int(time), tz=timezone.utc),
                 origin=trailers.pop("origin", ""), summary=summary,
                 files=tuple(name for name in names.lstrip("\0\n").split("\0") if name),
-                about=tuple(about), **trailers))
+                about=tuple(about), moved=tuple(moved), **trailers))
         return versions
 
     def version(self, version_id: str) -> Version:
         return self._log("--max-count=1", self._commit(version_id))[0]
 
     def log(self, *, limit: int | None = None, start: str | None = None,
-            paths: Sequence[str] | None = None, about: Sequence[str] | None = None) -> list[Version]:
-        args: list[str] = []
+            paths: Sequence[str] | None = None, about: Sequence[str] | None = None,
+            with_moves: bool = False) -> list[Version]:
         wanted = None if about is None else set(about)
-        if wanted is not None:
-            if not wanted:
-                return []
-            # Found by their message, then kept only when really about one of them.
-            args += ["--fixed-strings", *(f"--grep=About: {name}" for name in sorted(wanted))]
-        elif limit is not None:
+        if wanted is not None and not wanted:
+            return []
+        # Found by their message (any of these lines), then kept only when they really say it.
+        found_by = [*(f"--grep={_ABOUT}: {name}" for name in sorted(wanted or ())),
+                    *([f"--grep={_MOVED}: "] if with_moves else [])]
+        args = ["--fixed-strings", *found_by] if found_by else []
+        if not found_by and limit is not None:
             args.append(f"--max-count={limit}")
         if start is not None:
             args.append(self._commit(start))
         versions = self._log(*args, paths=paths)
         if wanted is not None:
-            versions = [version for version in versions if wanted.intersection(version.about)][:limit]
-        return versions
+            versions = [version for version in versions if wanted.intersection(version.about)]
+        if with_moves:
+            versions = [version for version in versions if version.moved]
+        return versions[:limit] if found_by else versions
 
     def contents(self, version_id: str, paths: Sequence[str]) -> dict[str, bytes | None]:
         commit = self._commit(version_id)
@@ -278,7 +316,8 @@ class GitVersionStore(VersionStore):
 
     def changed_paths(self, before: str, after: str, paths: Sequence[str] | None = None) -> list[str]:
         selection = ["--", *paths] if paths else []
-        output = self._git("diff", "--name-only", "-z", self._commit(before), self._commit(after), *selection)
+        output = self._git("diff", "--name-only", "--no-renames", "-z", self._commit(before), self._commit(after),
+                           *selection)
         return sorted(name for name in output.decode().split("\0") if name)
 
 
