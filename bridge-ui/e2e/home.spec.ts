@@ -1,5 +1,6 @@
 // Home against a real bridge (src/tests/bridge/test_bridge_home_e2e.py): the files drawn as a graph that the
-// search changes, launches shown on asking, a file selected into its side panel, and Open going to its page.
+// search changes, launches shown on asking, a file selected into its side panel, Open going to its page,
+// and that page's graph around it.
 import { expect, type Locator, test } from "@playwright/test";
 
 const address = process.env.BRIDGE_URL ?? "";
@@ -42,4 +43,12 @@ test("Home draws the files, searches them, shows launches on asking, and opens a
   await expect(panel.getByRole("button", { name: "campaigns/vit/missions/sweep.yaml" })).toBeVisible();
   await panel.getByRole("button", { name: "Open" }).click();
   await expect(page).toHaveURL(/\/sessions\/campaigns\/vit\/sessions\/small\.yaml$/);
+
+  await page.getByRole("button", { name: "Graph around it" }).click();
+  const around = page.getByRole("dialog", { name: "Around small" });
+  await expect(around.getByRole("img", { name: "Around small" }).locator("canvas")).toHaveCount(1);
+  await around.getByText("List", { exact: true }).click();
+  const near = around.getByRole("table", { name: "Shown" });
+  await expect(near.getByText("campaigns/vit/missions/sweep.yaml", { exact: true })).toBeVisible();
+  await expect(near.getByText("shared-components/optimizer.yaml", { exact: true })).toBeVisible();
 });

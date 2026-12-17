@@ -108,3 +108,12 @@ export function homeGraphStyle(graph: Graph): GraphStyle {
     wrong: (node) => Boolean(fileData(node)?.problem ?? launchData(node)?.error),
   };
 }
+
+/** Home's style around one file or launch (a local graph): its launches shown from the start. */
+export function localGraphStyle(graph: Graph): GraphStyle {
+  const style = homeGraphStyle(graph);
+  return {
+    ...style,
+    kinds: { ...style.kinds, launch: { ...KINDS.launch!, shown: true }, missing_launch: { ...KINDS.missing_launch!, shown: true } },
+  };
+}

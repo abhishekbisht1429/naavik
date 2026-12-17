@@ -11,6 +11,8 @@ import type { Tone } from "../../ui/theme";
 import { GeneratedBadge } from "../missions/launchedFiles";
 import { DeleteButton } from "../deletions/DeleteButton";
 import { GoneFile } from "../deletions/GoneFile";
+import { LocalGraphButton } from "../home/LocalGraph";
+import { launchNodeId } from "../home/pages";
 import type { ApiError } from "../../api/client";
 import { useDomain } from "../../api/hooks";
 import type { Model } from "../../api/models";
@@ -220,6 +222,7 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
         <Group gap="sm" align="baseline">
           <Title order={3} ff="monospace" style={{ overflowWrap: "anywhere" }}>Launch: {data.mission.mission}</Title>
           <StateBadge state={data.mission.state ?? data.mission.status} />
+          <LocalGraphButton around={launchNodeId(data.mission.mission)} name={data.mission.mission} />
         </Group>
         <LaunchedFrom file={data.mission.launched_file ?? null} now={data.mission.file_now ?? null}
           version={data.mission.mission_file_version ?? null} launch={data.mission.mission} />

@@ -29,6 +29,8 @@ import { HistoryButton } from "../configs/ConfigHistory";
 import { RenameFile } from "../configs/RenameFile";
 import { fileName } from "../components/SharedFile";
 import { DeleteButton } from "../deletions/DeleteButton";
+import { LocalGraphButton } from "../home/LocalGraph";
+import { fileNodeId } from "../home/pages";
 import { useSavedUndo } from "../configs/savedUndo";
 import { AutoSaveSwitch, historyUnavailable, type LastSave, SaveStatus, useAutoSave, useAutoSavePreference } from "../../ui/autoSave";
 import { useUnsavedChanges } from "../../ui/unsaved";
@@ -1004,6 +1006,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
       <DeleteButton targets={{ files: [view.path] }} label={fileName(view.path)}
         disabled={saving || reloading !== null ? "Waiting for the save to finish" : pending > 0 ? "Save or discard the changes first" : null}
         onDeleted={() => void navigate({ to: "/configs" })} />
+      <LocalGraphButton around={fileNodeId(view.path)} name={fileName(view.path)} />
       {graph.data && (
         <Badge size="sm" variant="light" tt="none">
           {graph.data.session_type}

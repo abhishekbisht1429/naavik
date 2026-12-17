@@ -21,6 +21,8 @@ import { HistoryButton } from "../configs/ConfigHistory";
 import { RenameFile } from "../configs/RenameFile";
 import { fileName } from "../components/SharedFile";
 import { DeleteButton } from "../deletions/DeleteButton";
+import { LocalGraphButton } from "../home/LocalGraph";
+import { fileNodeId } from "../home/pages";
 import { LaunchSession } from "../sessions/LaunchSession";
 import type { Tone } from "../../ui/theme";
 import { OperationAction } from "../operations/OperationAction";
@@ -287,6 +289,7 @@ function MissionDetails({ file }: { file: Model<"MissionFileView"> }) {
               <RenameFile path={file.path} onRenamed={(path) => void navigate({ to: "/missions/$", params: { _splat: path } })} />
               <DeleteButton targets={{ files: [file.path] }} label={fileName(file.path)}
                 onDeleted={() => void navigate({ to: "/missions" })} />
+              <LocalGraphButton around={fileNodeId(file.path)} name={fileName(file.path)} />
             </>
           )}
       </Group>

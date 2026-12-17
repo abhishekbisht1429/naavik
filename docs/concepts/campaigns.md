@@ -102,6 +102,12 @@ it runs after or analyses and those following it, with **Open** and delete.
 Anything the panel names selects its own dot. The graph is read again every
 half minute while Home is open; a dot already drawn stays where it is.
 
+A session's, a mission's and a launch's page has the same graph around it
+(**Graph around it** in its header): what is a step from it at first,
+further on asking, its launches shown. On a launch's page that graph draws
+what it runs after and what analyses it, as lines between launches; its
+**Launch dependencies** still say which of their jobs it waited for.
+
 - **Colours:** by campaign at first (shared components and files in no
   campaign are groups too), or by kind, or by the state of the newest
   launch made from each file. A colour in the legend hides or shows its dots.

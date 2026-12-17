@@ -14,6 +14,16 @@ const FILE_PAGES: Record<string, "/missions/$" | "/sessions/$" | "/component-fil
   requirements: "/configs/$",
 };
 
+/** The id the file at `path` has in the file-and-launch graph (as `/graphs/file-and-launch` gives it). */
+export function fileNodeId(path: string): string {
+  return `file:${path}`;
+}
+
+/** The id the launch `launch` has in the file-and-launch graph. */
+export function launchNodeId(launch: string): string {
+  return `launch:${launch}`;
+}
+
 export function pageOf(node: GraphNode): NodePage | null {
   if (node.data?.type === "file") {
     const to = FILE_PAGES[node.kind];
