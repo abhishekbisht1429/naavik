@@ -10,7 +10,13 @@
  * (its neighbours follow) or a ring by its outline (its group moves); a
  * hovered dot glows, says its name and lights its lines, and nothing dims.
  * Until the reader moves the view, it follows the dots as they first
- * settle. The only file that knows d3. A dot keeps its place across scenes. */
+ * settle. Every dot keeps room round itself (its radius and the forces'
+ * space). A ring holding both dots of its own and rings keeps its own dots
+ * in a lane round its inner rings; with tiers, a dot's band is measured
+ * from its own ring (or that lane), so tiers and rings do not fight. The
+ * pulls holding a dot to its ring and band keep holding as the layout
+ * cools, as the pushes do. The only file that knows d3. A dot keeps its
+ * place across scenes. */
 
 import { drag } from "d3-drag";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type SimulationLinkDatum,
@@ -20,7 +26,7 @@ import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomTransform } from "d3-zoom";
 
 import { canvasDrawn } from "../../canvas";
-import type { Forces, GraphScene, SceneDot, SceneLine, SceneLook, SceneRing } from "../scene";
+import { DEFAULT_FORCES, type Forces, type GraphScene, type SceneDot, type SceneLine, type SceneLook, type SceneRing } from "../scene";
 import type { GraphDrawing, GraphRenderer } from "./renderer";
 
 interface Dot extends SimulationNodeDatum {
@@ -40,9 +46,21 @@ interface Line extends SimulationLinkDatum<Dot> {
   scene: SceneLine;
 }
 
+/** The lane round a ring's inner rings that its own dots keep to: its middle, its edges' distances from it, and
+ * the room one of its dots takes across. */
+interface Lane {
+  x: number;
+  y: number;
+  inner: number;
+  outer: number;
+  slot: number;
+}
+
 interface Ring {
   scene: SceneRing;
   depth: number;
+  /** When it holds both dots of its own and rings: the lane its own dots keep to; else null. */
+  lane: Lane | null;
   /** Every dot inside it, its inner rings' too. */
   dots: Dot[];
   /** Its own dots (in no ring inside it) and the rings just inside it. */
@@ -54,10 +72,18 @@ interface Ring {
 }
 
 /** Room between a ring and what it holds, by depth (outermost first), and between two rings. */
-const RING_ROOM = [22, 20, 16] as const;
+const RING_MARGIN = [22, 20, 16] as const;
 const RINGS_APART = 14;
-/** The height of a tier's band. */
+/** Between a ring's inner rings and the lane round them. */
+const LANE_GAP = 10;
+/** The height of a tier's band among dots in no ring; inside a ring, as its dots need, between these. */
 const TIER_HEIGHT = 140;
+const TIER_HEIGHT_IN_A_RING = { least: 36, perSlot: 1.6 } as const;
+/** The least heat the pulls holding a dot to its ring and its band act with: they keep holding as the layout cools. */
+const HOLD = 0.05;
+/** How far from its ring's middle a dot may be before that hold acts on it, per square root of the ring's dots, in
+ * the room one takes across: a ring stays roomy, but its dots are not pulled out of it, leaving it large and empty. */
+const ROOMY = 1.3;
 /** How near (in screen pixels) the pointer must be to a dot's edge, a line or a ring's outline to touch it. */
 const TOUCH = 5;
 const NAME_FONT = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
@@ -65,8 +91,8 @@ const RING_FONT = "600 12px ui-sans-serif, system-ui, sans-serif";
 /** A ring's name too long for its arc is written just above it, in this. */
 const SMALL_RING_FONT = "600 10px ui-sans-serif, system-ui, sans-serif";
 
-function room(depth: number): number {
-  return RING_ROOM[Math.min(depth, RING_ROOM.length - 1)]!;
+function ringMargin(depth: number): number {
+  return RING_MARGIN[Math.min(depth, RING_MARGIN.length - 1)]!;
 }
 
 function alpha(colour: string, opacity: number): string {
@@ -91,6 +117,9 @@ function mount(element: HTMLElement): GraphDrawing {
 
   let look: SceneLook | null = null;
   let forces: Forces | null = null;
+  /** The room each dot keeps round itself, past its radius (the forces' space). */
+  let space = DEFAULT_FORCES.space;
+  const roomOf = (dot: Dot) => dot.r + space;
   let dots: Dot[] = [];
   let byId = new Map<string, Dot>();
   let lines: Line[] = [];
@@ -109,36 +138,64 @@ function mount(element: HTMLElement): GraphDrawing {
 
   // -- rings ---------------------------------------------------------------------------------
 
-  /** Each ring the smallest circle round its own dots and the rings inside it, plus room: innermost first. */
+  /** Each ring the smallest circle round its own dots, the rings inside it and its lane, plus its margin:
+   * innermost first. */
   function enclose(): void {
     for (const ring of [...rings].sort((a, b) => b.depth - a.depth)) {
-      const circles = [...ring.own.map((dot) => ({ x: dot.x ?? 0, y: dot.y ?? 0, r: dot.r + 4 })), ...ring.inner.map((each) => ({ ...each }))];
+      ring.lane = laneOf(ring);
+      const circles = [...ring.own.map((dot) => ({ x: dot.x ?? 0, y: dot.y ?? 0, r: roomOf(dot) })),
+        ...ring.inner.map((each) => ({ x: each.x, y: each.y, r: each.r })),
+        ...(ring.lane ? [{ x: ring.lane.x, y: ring.lane.y, r: ring.lane.outer }] : [])];
       const round = packEnclose(circles);
       ring.x = round?.x ?? 0;
       ring.y = round?.y ?? 0;
-      ring.r = (round?.r ?? 0) + room(ring.depth);
+      ring.r = (round?.r ?? 0) + ringMargin(ring.depth);
     }
   }
 
-  /** Pulls each dot to its rings' middles (its own ring the most), as the heat lets it; pushes rings of one
-   * parent apart and dots out of rings they are not in, as hard when cool as when hot (as dots collide), so
-   * a group ends in its ring and nothing else does. */
+  /** The lane round `ring`'s inner rings (already enclosed) that its own dots keep to, as many rows wide as they
+   * need to go round once; null when it has no inner rings or no dots of its own. */
+  function laneOf(ring: Ring): Lane | null {
+    if (ring.inner.length === 0 || ring.own.length === 0) return null;
+    const round = packEnclose(ring.inner.map((each) => ({ x: each.x, y: each.y, r: each.r })))!;
+    const slot = (2 * ring.own.reduce((sum, dot) => sum + roomOf(dot), 0)) / ring.own.length;
+    const inner = round.r + LANE_GAP;
+    const perRow = Math.max(1, Math.floor((2 * Math.PI * (inner + slot / 2)) / slot));
+    return { x: round.x, y: round.y, inner, outer: inner + Math.ceil(ring.own.length / perRow) * slot, slot };
+  }
+
+  /** Holds each dot to its rings: its own ring's middle (or lane) firmly, the rings round that one lightly; pushes
+   * rings of one parent apart and dots out of rings they are not in, as hard when cool as when hot (as dots
+   * collide), so a group ends in its ring and nothing else does. A tiered dot's height in its own ring is its
+   * band's (the tier force). */
   function ringForce(strength: number) {
     return (heat: number) => {
       if (rings.length === 0 || strength === 0) return;
       enclose();
+      const hold = Math.max(heat, HOLD);
       const middles = new Map(rings.map((ring) => {
         const x = ring.dots.reduce((sum, dot) => sum + (dot.x ?? 0), 0) / ring.dots.length;
         const y = ring.dots.reduce((sum, dot) => sum + (dot.y ?? 0), 0) / ring.dots.length;
-        return [ring, { x, y }];
+        const slot = (2 * ring.dots.reduce((sum, dot) => sum + roomOf(dot), 0)) / ring.dots.length;
+        return [ring, { x, y, roomy: ROOMY * slot * Math.sqrt(ring.dots.length) }];
       }));
       for (const dot of dots) {
         dot.scene.rings.forEach((id, at) => {
           const ring = ringById.get(id)!;
+          const own = at === dot.scene.rings.length - 1;
+          if (own && ring.lane) {
+            keepInLane(dot, ring.lane, strength, hold);
+            return;
+          }
           const middle = middles.get(ring)!;
-          const pull = strength * heat * (at === dot.scene.rings.length - 1 ? 0.25 : 0.08);
-          dot.vx! += (middle.x - dot.x!) * pull;
-          dot.vy! += (middle.y - dot.y!) * pull;
+          const dx = middle.x - dot.x!;
+          const dy = middle.y - dot.y!;
+          // Its own ring pulls it in as the heat lets it, and past the ring's roomy radius keeps pulling when cool.
+          const apart = Math.hypot(dx, dy) || 1;
+          const pull = own ? strength * 0.25 * (heat + (apart > middle.roomy ? HOLD * (apart - middle.roomy) / apart : 0))
+            : strength * heat * 0.08;
+          dot.vx! += dx * pull;
+          if (!(own && dot.scene.tier !== null)) dot.vy! += dy * pull;
         });
       }
       for (let one = 0; one < rings.length; one += 1) {
@@ -165,7 +222,7 @@ function mount(element: HTMLElement): GraphDrawing {
           const dx = dot.x! - ring.x || 0.01;
           const dy = dot.y! - ring.y;
           const apart = Math.hypot(dx, dy);
-          const inside = ring.r + dot.r + 4 - apart;
+          const inside = ring.r + roomOf(dot) - apart;
           if (inside <= 0) continue;
           const push = (inside / apart) * strength * 0.5;
           dot.vx! += dx * push;
@@ -175,32 +232,94 @@ function mount(element: HTMLElement): GraphDrawing {
     };
   }
 
+  /** Pushes a dot out of the inside of its lane (as it collides) and pulls it back from beyond the lane. */
+  function keepInLane(dot: Dot, lane: Lane, strength: number, hold: number): void {
+    const dx = dot.x! - lane.x || 0.01;
+    const dy = dot.y! - lane.y;
+    const apart = Math.hypot(dx, dy);
+    const near = lane.inner + roomOf(dot);
+    const far = Math.max(near, lane.outer - roomOf(dot));
+    const change = apart < near ? ((near - apart) / apart) * strength * 0.5
+      : apart > far ? -((apart - far) / apart) * strength * hold * 0.25 : 0;
+    dot.vx! += dx * change;
+    dot.vy! += dy * change;
+  }
+
+  /** The height each tiered dot is pulled to: in no ring, its tier's band across the graph; in a ring, its band
+   * about the middle of the ring's own tiered dots (bands as high as its dots need); in a ring's lane, above
+   * its inner rings when its tier comes before theirs, below when after (nearest tiers nearest them). */
+  function tierHeights(): Map<Dot, number> {
+    const heights = new Map<Dot, number>();
+    const mid = (tiers: number[]) => (Math.min(...tiers) + Math.max(...tiers)) / 2;
+    for (const ring of rings) {
+      const tiered = ring.own.filter((dot) => dot.scene.tier !== null);
+      if (tiered.length === 0) continue;
+      if (ring.lane) {
+        const lane = ring.lane;
+        const inside = ring.dots.filter((dot) => !ring.own.includes(dot) && dot.scene.tier !== null).map((dot) => dot.scene.tier!);
+        if (inside.length === 0) continue;
+        const middle = mid(inside);
+        const ownTiers = [...new Set(tiered.map((dot) => dot.scene.tier!))];
+        const above = ownTiers.filter((tier) => tier < middle).sort((a, b) => b - a);
+        const below = ownTiers.filter((tier) => tier > middle).sort((a, b) => a - b);
+        const out = lane.inner + lane.slot / 2;
+        for (const dot of tiered) {
+          const tier = dot.scene.tier!;
+          if (tier < middle) heights.set(dot, lane.y - out - above.indexOf(tier) * lane.slot);
+          else if (tier > middle) heights.set(dot, lane.y + out + below.indexOf(tier) * lane.slot);
+        }
+        continue;
+      }
+      const y = tiered.reduce((sum, dot) => sum + dot.y!, 0) / tiered.length;
+      const slot = (2 * tiered.reduce((sum, dot) => sum + roomOf(dot), 0)) / tiered.length;
+      const band = Math.min(TIER_HEIGHT, Math.max(TIER_HEIGHT_IN_A_RING.least, TIER_HEIGHT_IN_A_RING.perSlot * slot));
+      const middle = mid(tiered.map((dot) => dot.scene.tier!));
+      for (const dot of tiered) heights.set(dot, y + (dot.scene.tier! - middle) * band);
+    }
+    for (const dot of dots) {
+      if (dot.scene.tier !== null && dot.scene.rings.length === 0) heights.set(dot, (dot.scene.tier - middleTier) * TIER_HEIGHT);
+    }
+    return heights;
+  }
+
+  /** Pulls each tiered dot to its band's height (`tierHeights`), holding as the layout cools. */
+  function tierForce(strength: number) {
+    return (heat: number) => {
+      if (strength === 0 || !dots.some((dot) => dot.scene.tier !== null)) return;
+      const pull = strength * 0.4 * Math.max(heat, HOLD);
+      for (const [dot, height] of tierHeights()) dot.vy! += (height - dot.y!) * pull;
+    };
+  }
+
   // -- the simulation ------------------------------------------------------------------------
 
   const linkForce = forceLink<Dot, Line>([]).id((dot) => dot.id);
   const apartForce = forceManyBody<Dot>().distanceMax(600);
   const gravity = forceManyBody<Dot>().distanceMin(30).distanceMax(700);
-  const overlap = forceCollide<Dot>((dot) => dot.r + 3);
+  const overlap = forceCollide<Dot>((dot) => roomOf(dot));
   const middleX = forceX<Dot>(0);
   const middleY = forceY<Dot>(0);
-  /** The middle tier of those shown: the bands are centred on it. */
+  /** The middle tier of those shown: the bands of dots in no ring are centred on it. */
   let middleTier = 0;
-  const tiers = forceY<Dot>((dot) => ((dot.scene.tier ?? middleTier) - middleTier) * TIER_HEIGHT);
   const simulation = forceSimulation<Dot>([]).velocityDecay(0.35).alphaDecay(0.025)
     .force("lines", linkForce).force("apart", apartForce).force("gravity", gravity).force("overlap", overlap)
-    .force("middleX", middleX).force("middleY", middleY).force("tiers", tiers)
+    .force("middleX", middleX).force("middleY", middleY)
     .on("tick", () => { if (following) fit(); schedule(); })
     .on("end", () => { if (following) fit(); following = false; schedule(); });
 
   function applyForces(given: Forces): void {
     forces = given;
-    linkForce.distance((line) => given.lineLength + line.source.r + line.target.r);
+    space = given.space;
+    linkForce.distance((line) => given.lineLength + roomOf(line.source) + roomOf(line.target));
+    overlap.radius((dot) => roomOf(dot));
     apartForce.strength(-given.repel);
     gravity.strength((dot) => given.pullOfBigDots * dot.lines);
     middleX.strength(given.centre * 0.08);
-    middleY.strength((dot) => (dot.scene.tier === null ? given.centre * 0.08 : 0));
-    tiers.strength((dot) => (dot.scene.tier === null ? 0 : given.pullToTier * 0.4));
+    // A tiered dot in no ring has its band's height across the graph: not pulled to the middle's.
+    middleY.strength((dot) => (dot.scene.tier !== null && dot.scene.rings.length === 0 ? 0 : given.centre * 0.08));
+    // Rings before tiers: the tier force measures bands from the lanes the ring force has just placed.
     simulation.force("rings", ringForce(given.pullToRing));
+    simulation.force("tiers", tierForce(given.pullToTier));
   }
 
   // -- the view ------------------------------------------------------------------------------
@@ -455,9 +574,10 @@ function mount(element: HTMLElement): GraphDrawing {
     context.restore();
   }
 
-  /** A dot as a neon tube bent into a ring: a faint tint inside, its colour glowing round a thin white-hot core;
-   * filled when hovered; dashed when something is missing; its centre dot, if any, glowing at its middle. Glows
-   * are added, so where they overlap they brighten as light does. */
+  /** A dot as a neon tube bent into a ring: a faint tint inside, its colour round a thin white-hot core, glowing
+   * (wide faint strokes under it: a canvas blur on every dot is too slow); filled when hovered; dashed when
+   * something is missing; its centre dot, if any, glowing at its middle. Glows are added, so where they
+   * overlap they brighten as light does. */
   function paintDot(dot: Dot): void {
     const [x, y] = view.apply([dot.x ?? 0, dot.y ?? 0]);
     const radius = Math.max(1.5, dot.r * view.k);
@@ -471,26 +591,31 @@ function mount(element: HTMLElement): GraphDrawing {
     context.fillStyle = alpha(scene.colour, hot ? 0.85 : scene.lit ? 0.3 : 0.14);
     context.fill();
     if (scene.dashed) context.setLineDash([3, 3]);
-    context.shadowColor = scene.colour;
-    context.shadowBlur = hot ? 26 : scene.lit ? 16 : 10;
+    const glow = hot ? [[14, 0.12], [8, 0.2], [4.5, 0.35]] : scene.lit ? [[10, 0.12], [5, 0.25]] : [[7, 0.1], [4, 0.2]];
+    for (const [width, opacity] of glow) {
+      context.strokeStyle = alpha(scene.colour, opacity!);
+      context.lineWidth = width!;
+      context.stroke();
+    }
     context.strokeStyle = scene.colour;
     context.lineWidth = 2;
     context.stroke();
-    context.shadowBlur = 0;
     context.strokeStyle = "rgba(255, 255, 255, 0.5)";
     context.lineWidth = 0.7;
     context.stroke();
     context.setLineDash([]);
     if (scene.centreDot) {
+      const centre = Math.max(1.6, radius * 0.5);
       context.beginPath();
-      context.arc(x, y, Math.max(1.2, radius * 0.42), 0, 2 * Math.PI);
+      context.arc(x, y, centre * 1.9, 0, 2 * Math.PI);
+      context.fillStyle = alpha(scene.centreDot, 0.25);
+      context.fill();
+      context.beginPath();
+      context.arc(x, y, centre, 0, 2 * Math.PI);
       context.fillStyle = scene.centreDot;
-      context.shadowColor = scene.centreDot;
-      context.shadowBlur = 8;
       context.fill();
     }
     context.globalCompositeOperation = "source-over";
-    context.shadowBlur = 0;
     let outer = radius + 1;
     if (scene.wrong) {
       outer += 3;
@@ -562,7 +687,7 @@ function mount(element: HTMLElement): GraphDrawing {
     });
     const ringDots = new Map<string, Dot[]>();
     for (const dot of nextDots) for (const id of dot.scene.rings) ringDots.set(id, [...(ringDots.get(id) ?? []), dot]);
-    const nextRings = new Map(scene.rings.map((ring) => [ring.id, { scene: ring, depth: 0, dots: ringDots.get(ring.id) ?? [], own: [],
+    const nextRings = new Map(scene.rings.map((ring) => [ring.id, { scene: ring, depth: 0, lane: null, dots: ringDots.get(ring.id) ?? [], own: [],
       inner: [], x: 0, y: 0, r: 0 } as Ring]));
     for (const ring of nextRings.values()) {
       for (let parent = ring.scene.parent; parent !== null; parent = nextRings.get(parent)?.scene.parent ?? null) ring.depth += 1;

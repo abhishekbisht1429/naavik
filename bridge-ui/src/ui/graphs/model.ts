@@ -14,8 +14,9 @@ export type Graph = Model<"GraphView">;
 export type GraphNode = Model<"GraphNodeView">;
 export type GraphEdge = Model<"GraphEdgeView">;
 
-/** A dot's radius with no lines, how much its lines add (by their square root: its area grows with them), and the most. */
-const RADIUS = { alone: 3, perLine: 1.5, most: 11 } as const;
+/** A dot's radius with no lines, how much its lines add (by their square root: its area grows with them), and the most;
+ * a dot with a small dot at its middle at least `withCentreDot`, so that dot's colour can be seen. */
+const RADIUS = { alone: 3, perLine: 1.5, most: 11, withCentreDot: 5.5 } as const;
 
 export interface KindStyle {
   /** What the filters and the list call this kind of node, one and many: ["mission", "Missions"]. */
@@ -225,7 +226,8 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
     const tone = style.centreDot?.(node) ?? null;
     return {
       id: node.id, label: node.label, name: style.name(node),
-      size: 2 * Math.min(RADIUS.most, RADIUS.alone + RADIUS.perLine * Math.sqrt(lines.get(node.id) ?? 0)),
+      size: 2 * Math.max(tone === null ? 0 : RADIUS.withCentreDot,
+        Math.min(RADIUS.most, RADIUS.alone + RADIUS.perLine * Math.sqrt(lines.get(node.id) ?? 0))),
       colour: colourOf.get(groupOf.get(node.id)!)!, dashed: kind.dashed ?? false, wrong: style.wrong(node),
       centreDot: tone === null ? null : TONE_COLOURS[tone],
       lit: lit.has(node.id), dimmed: dimming && !lit.has(node.id), named: reading.allNames || lit.has(node.id),

@@ -220,6 +220,19 @@ test("a ring holds its dots, one inside another lies inside it, rings apart are 
   }
 });
 
+test("with tiers, a ring's dots lie in its tiers' order, and its own dots of earlier tiers above the rings inside it",
+  async ({ page }) => {
+    for (const adapter of await opened(page)) {
+      await lab(page, (it, name) => it.mount(name!), adapter);
+      await lab(page, (it) => it.draw("tiered"));
+      const places = await everyDot(page, "tiered");
+      const tuning = (await lab(page, (it) => it.whereIsRing("vit/tuning")))!;
+      expect(places.get("bert-run")!.top, `${adapter}: bert's mission above its session`).toBeLessThan(places.get("bert-base")!.top);
+      expect(places.get("vit-sweep")!.top, `${adapter}: vit's mission above the tuning ring`).toBeLessThan(tuning.top - tuning.radius);
+      expect(apart(places.get("vit-sweep")!, tuning), `${adapter}: vit's mission outside the tuning ring`).toBeGreaterThan(tuning.radius);
+    }
+  });
+
 test("a ring dragged by its outline moves its dots and no others", async ({ page }) => {
   for (const adapter of await opened(page)) {
     await lab(page, (it, name) => it.mount(name!), adapter);

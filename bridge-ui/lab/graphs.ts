@@ -59,7 +59,14 @@ function ringed(): GraphScene {
   };
 }
 
-const SCENES: Record<string, () => GraphScene> = { files, searched, ringed };
+/** The two campaigns with tiers on: a mission, then sessions, then the shared file. */
+function tiered(): GraphScene {
+  const scene = ringed();
+  const tierOf: Record<string, number> = { "vit-sweep": 1, "vit-small": 2, "vit-large": 2, "bert-run": 1, "bert-base": 2, shared: 3 };
+  return { ...scene, dots: scene.dots.map((dot) => ({ ...dot, tier: tierOf[dot.id]! })) };
+}
+
+const SCENES: Record<string, () => GraphScene> = { files, searched, ringed, tiered };
 const lab = document.getElementById("lab") as HTMLElement;
 
 /** What the spec drives. */

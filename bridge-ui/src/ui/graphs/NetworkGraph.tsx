@@ -163,6 +163,7 @@ const FORCE_CONTROLS: { key: keyof Forces; label: string; min: number; max: numb
   { key: "pullOfBigDots", label: "Pull of big dots", min: 0, max: 30, step: 1 },
   { key: "pullToRing", label: "Pull to its ring", min: 0, max: 1, step: 0.05 },
   { key: "pullToTier", label: "Pull to its tier", min: 0, max: 1, step: 0.05 },
+  { key: "space", label: "Space between dots", min: 0, max: 40, step: 1 },
 ];
 
 function ViewControls({ view, forces, onForces }: { view: React.RefObject<GraphDrawingView | null>; forces: Forces; onForces: (forces: Forces) => void }) {

@@ -78,9 +78,11 @@ export interface Forces {
   pullToRing: number;
   /** How hard a dot is pulled into its tier's band (0 to 1). */
   pullToTier: number;
+  /** The room each dot keeps round itself past its edge, in pixels: dots spread, and their rings grow, with it. */
+  space: number;
 }
 
-export const DEFAULT_FORCES: Forces = { repel: 120, lineLength: 40, centre: 0.3, pullOfBigDots: 8, pullToRing: 0.5, pullToTier: 0.5 };
+export const DEFAULT_FORCES: Forces = { repel: 120, lineLength: 40, centre: 0.3, pullOfBigDots: 8, pullToRing: 0.5, pullToTier: 0.5, space: 6 };
 
 export interface GraphScene {
   dots: SceneDot[];

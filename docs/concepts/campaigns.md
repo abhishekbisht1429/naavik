@@ -128,14 +128,18 @@ what it runs after and what analyses it, as lines between launches; its
   a ring inside it for each folder of sessions and shared components (a
   session and the shared components in the mirrored folder share one; a
   chain of folders holding the same files is one ring, and a folder holding
-  one file has none). Missions stay in their campaign's ring, outside its
-  folders; shared components every campaign uses are in none, and are kept
-  out of them. The rings are soft: a dot dragged out stretches its ring and
+  one file has none). Missions and launches stay in their campaign's ring,
+  in a lane of their own round its folder rings (as wide as they need);
+  shared components every campaign uses are in none, and are kept out of
+  them. The rings are soft: a dot dragged out stretches its ring and
   drifts back. **No rings** draws none. A ring too small for its name
   along its edge has it written just above.
 - **Tiers** (a pill, as **All names** and **Lone dots**: lit when on):
   pulls the dots into bands, launches at the top, then missions,
-  sessions, shared components, other files, and the project's own files.
+  sessions, shared components, other files, and the project's own files:
+  inside each ring (a campaign's launches and missions above its folder
+  rings, a folder's sessions above its shared components), and across the
+  graph for dots in no ring.
 - **What is shown:** the search lights the dots it matches and dims the
   rest; **Shown** chooses the kinds (the project and requirements files are
   hidden at first: every mission uses the project file, which would pull
@@ -145,8 +149,10 @@ what it runs after and what analyses it, as lines between launches; its
   analyses. **Lone dots** hides the files nothing names.
 - **Forces** sets how hard dots push apart, how long a line is, how hard
   they are pulled to the middle, how hard a dot with more lines pulls the
-  rest (like gravity: **Pull of big dots**), and how hard a dot is pulled to
-  its ring and to its tier; **Lay out again** replays the settling.
+  rest (like gravity: **Pull of big dots**), how hard a dot is pulled to
+  its ring and to its tier, and the room each dot keeps round itself
+  (**Space between dots**: more room spreads the dots, and their rings grow
+  with them); **Lay out again** replays the settling.
 - **List** shows the same dots as a table.
 
 Any graph in the control room is drawn by one module (`bridge-ui/src/ui/graphs`),
