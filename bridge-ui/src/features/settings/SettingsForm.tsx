@@ -111,8 +111,9 @@ function SettingsPanel({ label, title, tone, note, actions, children }: {
   );
 }
 
-/** A host's datasets: the named ones (how each reaches the host and where it lives, changed by hand),
- * then the legacy delivery rules, folded away until they are set or asked for. */
+/** A host's datasets: the named ones (where each already on the host is, changed here; any delivered
+ * another way makes them all changed by hand), then the legacy delivery rules, folded away until they are
+ * set or asked for. */
 function DatasetsPanels({ named, delivery, file, host, onCheck, renderField }: {
   named: Entry | undefined; delivery: Entry[]; file: string; host: string | null; onCheck: () => void;
   renderField: (entry: Entry) => React.ReactNode;
@@ -124,9 +125,11 @@ function DatasetsPanels({ named, delivery, file, host, onCheck, renderField }: {
         <SettingsPanel label="Named datasets" title="Named datasets" tone="primary"
           note={<>A session names one as <Code>{"${dataset:NAME}"}</Code>; each entry says how it reaches this host
             and where it lives there.</>}>
-          <Accordion variant="contained">
-            <ByHand entry={named} label="Its entries, changed by hand" file={file} host={host} onCheck={onCheck} />
-          </Accordion>
+          {named.editable ? renderField(named) : (
+            <Accordion variant="contained">
+              <ByHand entry={named} label="Its entries, changed by hand" file={file} host={host} onCheck={onCheck} />
+            </Accordion>
+          )}
         </SettingsPanel>
       )}
       {delivery.length > 0 && (
@@ -147,6 +150,8 @@ function DatasetsPanels({ named, delivery, file, host, onCheck, renderField }: {
 }
 
 function sectionOf(entry: Entry) {
+  if (entry.path === "python_environment") return "Python environment";
+  if (entry.path === "paths") return "Paths";
   if (fieldOf(entry.path).kind === "place") return "Execution";
   if (entry.path === "dataset_delivery") return "Datasets";
   if (entry.path === "confirm_uploads_over" || entry.path === "upload_streams") return "Uploads";
@@ -172,9 +177,11 @@ function SettingsFields({
   const [texts, setTexts] = useState<Record<string, string>>({});
   const [makeDefault, setMakeDefault] = useState(false);
   const editable = settings.entries.filter((entry) => entry.editable);
-  const bySection = new Map(["Execution", "Datasets", "Uploads", "Scheduler", "Other settings"].map((title) => [title, [] as Entry[]]));
-  for (const entry of editable) bySection.get(sectionOf(entry))!.push(entry);
-  const namedDatasets = host === null ? undefined : settings.entries.find((entry) => !entry.editable && entry.path === "datasets");
+  // A host's named datasets have a panel of their own, editable or not.
+  const namedDatasets = host === null ? undefined : settings.entries.find((entry) => entry.path === "datasets");
+  const bySection = new Map(["Python environment", "Execution", "Datasets", "Paths", "Uploads", "Scheduler", "Other settings"]
+    .map((title) => [title, [] as Entry[]]));
+  for (const entry of editable) if (entry !== namedDatasets) bySection.get(sectionOf(entry))!.push(entry);
   const byHand = settings.entries.filter((entry) => !entry.editable && entry !== namedDatasets);
   const problems: Record<string, string> = {};
   const changes: Change[] = [];

@@ -2,7 +2,77 @@
  * may be changed is the bridge's answer (`editable`); an entry it adds that
  * is not here is a field of JSON. */
 
-export type FieldKind = "text" | "integer" | "gpus" | "lines" | "place" | "delivery" | "size" | "code" | "json" | { choices: string[] };
+export type FieldKind = "text" | "integer" | "gpus" | "lines" | "place" | "delivery" | "size" | "code" | "json"
+  | "environment" | "paths" | "datasets" | { choices: string[] };
+
+/** The Python environments a host's settings choose from, as the core takes them here. */
+export const ENVIRONMENT_KINDS = [
+  { value: "existing", label: "An existing environment" },
+  { value: "venv", label: "Built by naavik with uv" },
+  { value: "conda", label: "Built by naavik with conda" },
+];
+
+/** A Python environment as its field edits it: which kind, and that kind's values (`build_on` kept). */
+export interface EnvironmentDraft {
+  kind: string;
+  path: string;
+  directory: string;
+  condaExecutable: string;
+  /** Where a built one is built, as the file says it (its own field changes it). */
+  buildOn?: unknown;
+}
+
+export function environmentDraftOf(text: string): EnvironmentDraft | null {
+  const blank = { path: "", directory: "", condaExecutable: "" };
+  if (!text) return { kind: "venv", ...blank };
+  try {
+    const value = mappingOf(JSON.parse(text));
+    const [kind, raw] = value && Object.keys(value).length === 1 ? Object.entries(value)[0]! : [null, null];
+    const options = mappingOf(raw);
+    if (!kind || !options || !ENVIRONMENT_KINDS.some((item) => item.value === kind)) return null;
+    const known = { existing: ["path"], venv: ["directory", "base_python", "build_on"], conda: ["directory", "conda_executable", "build_on"] }[kind]!;
+    if (Object.keys(options).some((key) => !known.includes(key))) return null;
+    if (kind === "venv" && options.base_python !== "uv") return null;
+    const textAt = (key: string) => typeof options[key] === "string" ? options[key] as string : "";
+    return { kind, path: textAt("path"), directory: textAt("directory"), condaExecutable: textAt("conda_executable"),
+      ...(options.build_on !== undefined ? { buildOn: options.build_on } : {}) };
+  } catch {
+    return null;
+  }
+}
+
+/** The value the core takes for `draft`. */
+export function environmentValueOf(draft: EnvironmentDraft): Record<string, unknown> {
+  if (draft.kind === "existing") return { existing: { path: draft.path.trim() } };
+  const built: Record<string, unknown> = { directory: draft.directory.trim() };
+  if (draft.kind === "venv") built.base_python = "uv";
+  if (draft.kind === "conda" && draft.condaExecutable.trim()) built.conda_executable = draft.condaExecutable.trim();
+  if (draft.buildOn !== undefined) built.build_on = draft.buildOn;
+  return { [draft.kind]: built };
+}
+
+/** Rows of a name and a path on the host: a host's named paths, or its datasets already there (the root). */
+export interface NamedRow { name: string; path: string }
+
+const NAME = /^[A-Za-z0-9_-]+$/;
+
+export function rowsOf(text: string): NamedRow[] | null {
+  if (!text) return [];
+  try {
+    const rows = JSON.parse(text);
+    return Array.isArray(rows) && rows.every((row) => typeof row?.name === "string" && typeof row?.path === "string") ? rows : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The rows checked as the core will (a name each, once; an absolute path): what is wrong, or null. */
+function rowsProblem(rows: NamedRow[], what: string): string | null {
+  if (rows.some(({ name }) => !NAME.test(name.trim()))) return `name each ${what} with letters, digits, _ or -, or remove the row`;
+  if (new Set(rows.map(({ name }) => name.trim())).size !== rows.length) return `each ${what} is named once`;
+  if (rows.some(({ path }) => !path.trim().startsWith("/"))) return "each path is absolute on the host (starts with /)";
+  return null;
+}
 
 export interface Field {
   label: string;
@@ -52,6 +122,9 @@ const FIELDS: Record<string, Field> = {
   "python_environment.conda.build_on": { label: "Build environments on", kind: "place" },
   data_preparation_runs_on: { label: "Prepare data on", kind: "place" },
   dataset_delivery: { label: "Dataset delivery", kind: "delivery" },
+  python_environment: { label: "Python environment", kind: "environment" },
+  paths: { label: "Named paths", kind: "paths", help: "Directories of this host a session names as ${path:NAME}." },
+  datasets: { label: "Named datasets", kind: "datasets" },
   checkpoint_copies_directory: {
     label: "Checkpoint copies folder", kind: "text",
     help: "Where this host keeps checkpoints copied from other machines for analyses (an absolute path). Unset: the checkpoint-copies folder in its missions directory.",
@@ -76,6 +149,14 @@ export function textOf(kind: FieldKind, value: unknown): string {
         default: fallback === undefined ? null : String(fallback),
         datasets: Object.entries(onlyNamed).map(([name, mode]) => ({ name, mode: String(mode) })),
       });
+    }
+  }
+  if (kind === "paths" || kind === "datasets") {
+    const mapping = mappingOf(value);
+    if (mapping) {
+      return JSON.stringify(Object.entries(mapping).map(([name, item]) => ({
+        name, path: kind === "paths" ? String(item) : String(mappingOf(mappingOf(item)?.already_on_host)?.root ?? ""),
+      })));
     }
   }
   if (kind === "lines" && typeof value === "object" && !Array.isArray(value)) {
@@ -130,6 +211,22 @@ export function valueOf(kind: FieldKind, text: string): unknown {
       ...(draft.default ? [["default", draft.default]] : []),
       ...draft.datasets.map(({ name, mode }) => [name, mode]),
     ]);
+  }
+  if (kind === "environment") {
+    const draft = environmentDraftOf(trimmed);
+    if (!draft) throw new Error("this environment is changed by hand");
+    if (draft.kind === "existing" && !draft.path.trim().startsWith("/")) throw new Error("enter the environment's absolute path");
+    if (draft.kind !== "existing" && !draft.directory.trim().startsWith("/")) throw new Error("enter an absolute directory to build environments in");
+    if (draft.condaExecutable.trim() && !draft.condaExecutable.trim().startsWith("/")) throw new Error("the conda executable is an absolute path");
+    return environmentValueOf(draft);
+  }
+  if (kind === "paths" || kind === "datasets") {
+    const rows = rowsOf(trimmed);
+    if (!rows) throw new Error("these rows cannot be read");
+    const problem = rowsProblem(rows, kind === "paths" ? "path" : "dataset");
+    if (problem) throw new Error(problem);
+    return Object.fromEntries(rows.map(({ name, path }) => [name.trim(),
+      kind === "paths" ? path.trim() : { already_on_host: { root: path.trim() } }]));
   }
   if (kind === "size" && !/^\d+[KMGT]?$/.test(trimmed)) {
     throw new Error("enter a whole amount in bytes, KiB, MiB, GiB or TiB");

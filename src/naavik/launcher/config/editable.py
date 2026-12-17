@@ -26,13 +26,18 @@ class Safe:
     choice it belongs to (shown only where the file makes it; None: always),
     and what holds where the file does not set it: the value `default`, as
     the file would write it, or (None: no value stands for it) what
-    `unset_means`. `by_hand`: values of it that are changed by hand only."""
+    `unset_means`. `by_hand`: values of it that are changed by hand only; `removable`: whether it may be
+    taken out of the file here."""
 
     path: tuple[str, ...]
     within: tuple[str, ...] | None = None
     default: Any = None
     unset_means: str | None = None
     by_hand: ByHandValues | None = None
+    #: A command that helps choose its value (`{host}`: the host's name).
+    command: str | None = None
+    #: Whether it may be taken out of the file here (False: only by hand, `by_hand`'s reason saying why).
+    removable: bool = True
 
 
 @dataclass(frozen=True)

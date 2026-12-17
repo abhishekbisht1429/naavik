@@ -51,6 +51,33 @@ from naavik.launcher.names import check_name
 _VENV, _CONDA = ("python_environment", "venv"), ("python_environment", "conda")
 _COMPUTE_NODE = {"compute_node": DEFAULT_SETUP_RESOURCES}
 
+#: The Python environments changed here, each kind with the keys it may have: a path that is one, or one
+#: naavik builds (a venv with uv's Python; conda) in a directory of its own (each build is a subdirectory it
+#: names). Other forms (interpreters named on the host, commands before a build, conda run) are by hand.
+_ENVIRONMENT_FORMS = {"existing": {"path"}, "venv": {"directory", "base_python", "build_on"},
+                      "conda": {"directory", "conda_executable", "build_on"}}
+
+
+def _environment_by_hand(value: Any) -> bool:
+    """Whether a `python_environment` is one changed by hand only (not one of `_ENVIRONMENT_FORMS`)."""
+    if not isinstance(value, dict) or len(value) != 1:
+        return True
+    (kind, options), = value.items()
+    if kind not in _ENVIRONMENT_FORMS or not isinstance(options, dict) or not set(options) <= _ENVIRONMENT_FORMS[kind]:
+        return True
+    return kind == "venv" and options.get("base_python") != "uv"
+
+
+def _datasets_by_hand(value: Any) -> bool:
+    """Whether a host's `datasets` say what is changed by hand only: a dataset that is delivered (copied,
+    downloaded, prepared) writes where its entry says; only those already on the host are changed here."""
+    if not isinstance(value, dict):
+        return True
+    return any(not (isinstance(entry, dict) and set(entry) == {"already_on_host"}
+                    and isinstance(entry["already_on_host"], dict) and set(entry["already_on_host"]) == {"root"})
+               for entry in value.values())
+
+
 #: The hosts file's own entries; each scheduler's come from its bundle
 #: (`host_safe`).
 HOST_SAFE = (
@@ -63,6 +90,18 @@ HOST_SAFE = (
     # Changing it only puts later copies elsewhere: one already made is made again there.
     Safe(("checkpoint_copies_directory",),
          unset_means=f"the folder {CHECKPOINT_COPIES_FOLDER} in missions_directory"),
+    # A launched mission keeps the environment its plan records; the next launch uses or builds this one.
+    Safe(("python_environment",), unset_means="none: the host launches nothing", by_hand=ByHandValues(
+        _environment_by_hand, "This form names programs on the host or commands that run there.",
+        "python_environment:\n  venv:\n    directory: /data/me/envs\n    base_python: {on_host: {interpreter: "
+        "/usr/bin/python3.12}}"), command="naavik show-site-interpreter --host {host}",
+        # Without one, the host launches nothing: never what a change here means.
+        removable=False),
+    # Experiments read them; a launched mission's plan has them filled in.
+    Safe(("paths",), unset_means="none"),
+    Safe(("datasets",), unset_means="none", by_hand=ByHandValues(
+        _datasets_by_hand, "A dataset copied, downloaded or prepared here decides where on the host data is "
+        "written.", "datasets:\n  imagenet:\n    download_on_host: {root: /data/me/datasets/imagenet}")),
 )
 
 #: The hosts file's own entries; each scheduler's come from its bundle
@@ -74,20 +113,12 @@ HOST_BY_HAND = (
            "It is set when the host is added.", "missions_directory: /data/me/missions"),
     ByHand(("datasets_directory",), "Datasets already prepared stay where they are. It is set when the host "
            "is added.", "datasets_directory: /data/me/datasets"),
-    ByHand(("datasets",), "Each entry says how a named dataset reaches this host and where it lives.",
-           "datasets:\n  imagenet:\n    already_on_host: {root: /data/shared/imagenet}"),
     ByHand(("scheduler",), "Which one it is decides how every job runs. It is set when the host is added.",
            "scheduler: {slurm: {max_array_size: 1001}}"),
-    ByHand(("python_environment",), "It names the programs that run your experiments.",
-           "python_environment:\n  existing: {path: /data/me/envs/training}\n"
-           "# or: conda: {directory: /data/me/envs, conda_executable: /opt/miniconda3/bin/conda}",
-           "naavik show-site-interpreter --host {host}"),
     ByHand(("shell_commands_before",), "These commands run on the host.",
            "shell_commands_before:\n  everything: [module load python]"),
     ByHand(("local_to_host_paths",), "It decides where on the host data is written.",
            "local_to_host_paths:\n  /home/me/datasets: /data/me/datasets"),
-    ByHand(("paths",), "It decides which directories of the host experiments read.",
-           "paths:\n  imagenet: /data/shared/imagenet"),
 )
 
 
@@ -261,6 +292,7 @@ def _entries(raw: Any, safe: Sequence[Safe], by_hand: Sequence[ByHand], keys: fr
         unsafe = item.by_hand if item.by_hand is not None and is_set and item.by_hand.is_one(value) else None
         entries.append(Entry(".".join(item.path), unsafe is None, is_set, _plain(value),
                              unsafe and unsafe.reason, unsafe and unsafe.example,
+                             item.command.format(host=host) if item.command and host else item.command,
                              default=_plain(item.default), unset_means=item.unset_means))
     for item in by_hand:
         is_set, value = _value_at(raw, item.path)
@@ -440,6 +472,9 @@ def _checked_changes(changes: Sequence[Change], safe: Sequence[Safe]) -> list[tu
         if change.path in seen:
             raise PlanError([Problem(f"{change.path} is changed twice", ProblemKind.INVALID_VALUE)])
         seen.add(change.path)
+        if change.remove and not allowed[change.path].removable:
+            raise PlanError([Problem(f"{change.path} is not taken out here; change it, or take it out by hand",
+                                     ProblemKind.INVALID_VALUE)])
         if not change.remove:
             if change.value is None:
                 raise PlanError([Problem(f"{change.path} needs a value", ProblemKind.INVALID_VALUE)])
@@ -449,6 +484,12 @@ def _checked_changes(changes: Sequence[Change], safe: Sequence[Safe]) -> list[tu
                 raise PlanError([Problem(f"{change.path}: {unsafe.reason} Change it in the file by hand",
                                          ProblemKind.INVALID_VALUE)])
         checked.append((allowed[change.path].path, change))
+    # One inside another (python_environment and its build_on): which value wins would depend on the order.
+    for place, change in checked:
+        for other, other_change in checked:
+            if len(other) > len(place) and other[:len(place)] == place:
+                raise PlanError([Problem(f"{other_change.path} is inside {change.path}; change it as part of "
+                                         f"{change.path}, not both at once", ProblemKind.INVALID_VALUE)])
     return checked
 
 

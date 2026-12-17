@@ -1,10 +1,11 @@
-import { ActionIcon, Button, Group, Input, Paper, Select, SimpleGrid, Stack, Textarea, TextInput } from "@mantine/core";
+import { ActionIcon, Button, Group, Input, Paper, Select, SimpleGrid, Stack, Text, Textarea, TextInput } from "@mantine/core";
 import { IconPlus, IconTrash } from "@tabler/icons-react";
 
 import type { Model } from "../../api/models";
 import { AmountInput, CountInput, MEMORY_UNITS, WalltimeInput } from "../../ui/DurationInputs";
 import { amountOf } from "../../ui/durations";
-import { DELIVERY_MODES, type DeliveryDraft, deliveryDraftOf, fieldOf, mappingOf, textOf, valueOf } from "./fields";
+import { DELIVERY_MODES, type DeliveryDraft, deliveryDraftOf, ENVIRONMENT_KINDS, type EnvironmentDraft, environmentDraftOf,
+  environmentValueOf, fieldOf, mappingOf, type NamedRow, rowsOf, textOf, valueOf } from "./fields";
 
 type Entry = Model<"SettingEntryView">;
 type Props = { entry: Entry; text: string; problem?: string; onText: (text: string) => void };
@@ -130,6 +131,76 @@ function DatasetDelivery({ entry, text, problem, onText }: Props) {
   );
 }
 
+/** A host's Python environment: which kind, then that kind's values. Its build location keeps its own field. */
+function PythonEnvironment({ entry, text, problem, onText }: Props) {
+  const { label } = fieldOf(entry.path);
+  const draft = environmentDraftOf(text);
+  if (!draft) return <Textarea size="sm" label={label} value={text} error={problem} readOnly />;
+  const update = (next: EnvironmentDraft) => onText(JSON.stringify(environmentValueOf(next)));
+  return (
+    <Paper withBorder p="sm">
+      <Stack gap="xs" role="group" aria-label={label}>
+        <Select size="sm" label={label} maw={320} allowDeselect={false} data={ENVIRONMENT_KINDS} value={draft.kind}
+          onChange={(kind) => { if (kind) update({ ...draft, kind }); }} />
+        {draft.kind === "existing" ? (
+          <TextInput size="sm" label="Its path on the host" placeholder="/data/me/envs/training" value={draft.path}
+            onChange={(event) => update({ ...draft, path: event.currentTarget.value })} />
+        ) : (
+          <TextInput size="sm" label="Directory to build environments in" placeholder="/data/me/envs"
+            description="Each build is a folder of its own in it." value={draft.directory}
+            onChange={(event) => update({ ...draft, directory: event.currentTarget.value })} />
+        )}
+        {draft.kind === "conda" && (
+          <TextInput size="sm" label="Conda executable" placeholder="conda on the host's PATH" value={draft.condaExecutable}
+            onChange={(event) => update({ ...draft, condaExecutable: event.currentTarget.value })} />
+        )}
+        {problem && <Input.Error>{problem}</Input.Error>}
+        <Text size="xs" c="dimmed">
+          Missions already launched keep the environment they were launched with; the next launch uses this one.
+        </Text>
+      </Stack>
+    </Paper>
+  );
+}
+
+/** Rows of a name and a path on the host: a host's named paths, or its datasets already there. */
+function NamedRows({ entry, text, problem, onText, what, pathLabel }: Props & { what: string; pathLabel: string }) {
+  const { label, help } = fieldOf(entry.path);
+  const rows = rowsOf(text);
+  if (!rows) return <Textarea size="sm" label={label} value={text} error={problem} readOnly />;
+  const update = (next: NamedRow[]) => onText(next.length ? JSON.stringify(next) : "");
+  return (
+    <Stack gap="xs" role="group" aria-label={label}>
+      {help && <Text size="xs" c="dimmed">{help}</Text>}
+      {rows.length === 0 && <Text size="sm" c="dimmed">None yet.</Text>}
+      {rows.map((row, index) => {
+        const edit = (next: NamedRow) => update(rows.map((item, i) => i === index ? next : item));
+        return (
+          <Group key={index} gap="xs" align="end" wrap="nowrap">
+            <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="xs" style={{ flex: 1, minWidth: 0 }}>
+              <TextInput size="xs" label="Name" aria-label={`${what} ${index + 1}: name`} value={row.name}
+                onChange={(event) => edit({ ...row, name: event.currentTarget.value })} />
+              <TextInput size="xs" label={pathLabel} aria-label={`${what} ${index + 1}: ${pathLabel.toLowerCase()}`} value={row.path}
+                placeholder="/data/shared/…" onChange={(event) => edit({ ...row, path: event.currentTarget.value })} />
+            </SimpleGrid>
+            <ActionIcon size="input-xs" color="gray" variant="subtle" aria-label={`Remove ${what.toLowerCase()} ${index + 1}`}
+              onClick={() => update(rows.filter((_, i) => i !== index))}>
+              <IconTrash size={15} />
+            </ActionIcon>
+          </Group>
+        );
+      })}
+      {problem && <Input.Error>{problem}</Input.Error>}
+      <Group gap="xs">
+        <Button size="compact-xs" variant="subtle" leftSection={<IconPlus size={14} />}
+          onClick={() => update([...rows, { name: "", path: "" }])}>
+          Add {what.toLowerCase()}
+        </Button>
+      </Group>
+    </Stack>
+  );
+}
+
 export function EntryField({ entry, text, problem, onText }: Props) {
   const field = fieldOf(entry.path);
   const common = { label: field.label, description: field.help, error: problem, "aria-label": field.label, size: "sm" } as const;
@@ -140,6 +211,9 @@ export function EntryField({ entry, text, problem, onText }: Props) {
   }
   if (field.kind === "place") return <Placement {...{ entry, text, problem, onText }} />;
   if (field.kind === "delivery") return <DatasetDelivery {...{ entry, text, problem, onText }} />;
+  if (field.kind === "environment") return <PythonEnvironment {...{ entry, text, problem, onText }} />;
+  if (field.kind === "paths") return <NamedRows {...{ entry, text, problem, onText }} what="Path" pathLabel="Path on the host" />;
+  if (field.kind === "datasets") return <NamedRows {...{ entry, text, problem, onText }} what="Dataset" pathLabel="Where it is on the host" />;
   if (field.kind === "size") return <SizeSetting label={field.label} help={field.help}
     defaultValue={entry.default} {...{ text, problem, onText }} />;
   if (field.kind === "integer") {

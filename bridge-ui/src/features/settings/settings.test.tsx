@@ -245,3 +245,70 @@ test("upload streams shows its default and is saved as a whole number", async ()
     changes: [{ path: "upload_streams", value: 8, remove: false }],
   }));
 });
+
+const EDITABLE_HOST: Model<"SettingsView"> = {
+  ...HOST,
+  entries: [
+    entry("python_environment", { is_set: true, value: { venv: { directory: "/d/e", base_python: "uv", build_on: "login_node" } },
+      command: "naavik show-site-interpreter --host box" }),
+    entry("paths", { is_set: true, value: { imagenet: "/data/shared/imagenet" } }),
+    entry("datasets", { is_set: true, value: { places: { already_on_host: { root: "/data/shared/places" } } } }),
+  ],
+};
+
+test("the Python environment is chosen by kind, its build location kept, and saved as the core takes it", async () => {
+  const posted = renderAt("/hosts/box/settings", {
+    [`GET ${HOST_PATH}`]: () => json(EDITABLE_HOST),
+    [`POST ${HOST_PATH}/plan`]: () => json({ file: HOST.file, sha256: "s1", diff: "x" }),
+  });
+  const environment = within(await screen.findByRole("group", { name: "Python environment" }));
+  expect(environment.getByLabelText<HTMLInputElement>("Directory to build environments in").value).toBe("/d/e");
+  expect(environment.getByText(/Missions already launched keep the environment/)).toBeTruthy();
+  fireEvent.click(environment.getByRole("combobox", { name: "Python environment" }));
+  fireEvent.click(await screen.findByRole("option", { name: "Built by naavik with conda", hidden: true }));
+  fireEvent.change(environment.getByLabelText("Conda executable"), { target: { value: "/opt/conda/bin/conda" } });
+  fireEvent.click(screen.getByRole("button", { name: "Review the change" }));
+  await waitFor(() => expect(posted[0]?.body).toEqual({ expected_sha256: "s1", make_default: false, changes: [{
+    path: "python_environment", remove: false,
+    value: { conda: { directory: "/d/e", conda_executable: "/opt/conda/bin/conda", build_on: "login_node" } } }] }));
+});
+
+test("an existing environment needs its absolute path", async () => {
+  renderAt("/hosts/box/settings", { [`GET ${HOST_PATH}`]: () => json(EDITABLE_HOST) });
+  const environment = within(await screen.findByRole("group", { name: "Python environment" }));
+  fireEvent.click(environment.getByRole("combobox", { name: "Python environment" }));
+  fireEvent.click(await screen.findByRole("option", { name: "An existing environment", hidden: true }));
+  fireEvent.change(environment.getByLabelText("Its path on the host"), { target: { value: "envs/training" } });
+  expect(environment.getByText("enter the environment's absolute path")).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Review the change" }).disabled).toBe(true);
+});
+
+test("named paths and datasets already on the host are rows of a name and a path", async () => {
+  const posted = renderAt("/hosts/box/settings", {
+    [`GET ${HOST_PATH}`]: () => json(EDITABLE_HOST),
+    [`POST ${HOST_PATH}/plan`]: () => json({ file: HOST.file, sha256: "s1", diff: "x" }),
+  });
+  const paths = within(await screen.findByRole("group", { name: "Named paths" }));
+  fireEvent.click(paths.getByRole("button", { name: "Add path" }));
+  fireEvent.change(paths.getByLabelText("Path 2: name"), { target: { value: "places" } });
+  fireEvent.change(paths.getByLabelText("Path 2: path on the host"), { target: { value: "scratch/places" } });
+  expect(paths.getByText("each path is absolute on the host (starts with /)")).toBeTruthy();
+  fireEvent.change(paths.getByLabelText("Path 2: path on the host"), { target: { value: "/scratch/places" } });
+  const datasets = within(screen.getByRole("group", { name: "Named datasets" }));
+  fireEvent.change(datasets.getByLabelText("Dataset 1: where it is on the host"), { target: { value: "/scratch/places" } });
+  fireEvent.click(screen.getByRole("button", { name: "Review the change" }));
+  await waitFor(() => expect(posted[0]?.body).toEqual({ expected_sha256: "s1", make_default: false, changes: [
+    { path: "paths", remove: false, value: { imagenet: "/data/shared/imagenet", places: "/scratch/places" } },
+    { path: "datasets", remove: false, value: { places: { already_on_host: { root: "/scratch/places" } } } },
+  ] }));
+});
+
+test("named datasets delivered another way stay changed by hand", async () => {
+  renderAt("/hosts/box/settings", { [`GET ${HOST_PATH}`]: () => json({ ...EDITABLE_HOST, entries: [
+    entry("datasets", { editable: false, is_set: true, value: { places: { download_on_host: { root: "/d/p" } } },
+      reason: "A dataset copied, downloaded or prepared here decides where on the host data is written.", example: "datasets: {}" }),
+  ] }) });
+  const panel = within(await screen.findByRole("region", { name: "Named datasets" }));
+  expect(panel.getByText("Its entries, changed by hand")).toBeTruthy();
+  expect(panel.queryByRole("group", { name: "Named datasets" })).toBeNull();
+});

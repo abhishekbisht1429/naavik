@@ -62,18 +62,29 @@ hosts:
 ## Changing it in the control room
 
 The Hosts window adds a host, and a host's **Settings** changes the entries
-that cannot name a command, a program, a machine or a place to write:
-the builtin scheduler's `gpus` and `when_gpus_busy`; Slurm's
+that cannot run a command, reach another machine, or decide where on the host
+data is written: the builtin scheduler's `gpus` and `when_gpus_busy`; Slurm's
 `partitions`, `max_array_size` and, of `sbatch_options`, `account` and `qos`;
-`build_on` of the Python environment, `data_preparation_runs_on`,
-`dataset_delivery` and `confirm_uploads_over`; and `default_host`. The
-difference in the file is shown before it is saved; the rest of the file,
-comments included, is kept, and a file changed meanwhile is not overwritten.
-A file in an [earlier form](earlier-names.md#the-hosts-file) is migrated first.
+`python_environment` in its usual forms (`existing: {path}`, `venv` built
+with uv in a `directory`, `conda` in a `directory` with an optional
+`conda_executable`) and its `build_on`; `paths`; `datasets` that are
+`already_on_host` (each a name and its `root`); `data_preparation_runs_on`,
+`dataset_delivery`, `confirm_uploads_over`, `upload_streams` and
+`checkpoint_copies_directory`; and `default_host`. A mission already launched
+keeps what its plan recorded (its environment, its filled paths, its
+datasets): a change here applies from the next launch. The difference in the
+file is shown before it is saved; the rest of the file, comments included,
+is kept, and a file changed meanwhile is not overwritten. A file in an
+[earlier form](earlier-names.md#the-hosts-file) is migrated first.
 
-`connection`, which `scheduler`, the directories and `python_environment` are set when a host is added, and later only by hand, as
-are `shell_commands_before`, `local_to_host_paths` and the other
-`sbatch_options`: the page shows each one's value, why, and how to change it.
+`connection`, which `scheduler` and the directories are set when a host is
+added, and later only by hand, as are `shell_commands_before`,
+`local_to_host_paths`, the other `sbatch_options`, a `python_environment`
+written another way (an interpreter named on the host, commands before a
+build, `activate_with_conda_run`), and `datasets` once one is copied,
+downloaded or prepared on the host (where it writes is decided by its entry):
+the page shows each one's value, why, and how to change it. The Python
+environment is never taken out here: a host without one launches nothing.
 
 The gear at the bottom left does the same for the project file's
 `code_to_run` (except `git_clone`); its other entries are changed by hand.
