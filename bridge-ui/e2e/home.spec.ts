@@ -1,0 +1,45 @@
+// Home against a real bridge (src/tests/bridge/test_bridge_home_e2e.py): the files drawn as a graph that the
+// search changes, launches shown on asking, a file selected into its side panel, and Open going to its page.
+import { expect, type Locator, test } from "@playwright/test";
+
+const address = process.env.BRIDGE_URL ?? "";
+const launch = process.env.LAUNCH ?? "";
+
+/** A screenshot of `drawing` once it has stopped moving: the same twice, a moment apart. */
+async function still(drawing: Locator): Promise<Buffer> {
+  let before = Buffer.alloc(0);
+  let now = Buffer.alloc(0);
+  await expect.poll(async () => {
+    before = now;
+    now = await drawing.screenshot();
+    return before.length > 0 && before.equals(now);
+  }, { intervals: [500], timeout: 30_000, message: "the dots settle" }).toBe(true);
+  return now;
+}
+
+test("Home draws the files, searches them, shows launches on asking, and opens a file from its panel", async ({ page }) => {
+  await page.goto(address);
+  await expect(page).toHaveURL(/:\d+\/$/);
+  await expect(page.getByLabel("Counts").getByRole("link", { name: "1 mission" })).toBeVisible();
+  const drawing = page.getByRole("img", { name: "Files and launches" });
+  await expect(drawing.locator("canvas")).toHaveCount(1);
+
+  const settled = await still(drawing);
+  await page.getByLabel("Search the graph").fill("small");
+  await expect.poll(async () => (await drawing.screenshot()).equals(settled), "the search dims the rest").toBe(false);
+  await page.getByLabel("Search the graph").fill("");
+
+  await page.getByRole("button", { name: /^Shown: \d+ of \d+ kinds$/ }).click();
+  await page.getByRole("checkbox", { name: "Launches (1)" }).check();
+  await page.keyboard.press("Escape");
+  await page.getByText("List", { exact: true }).click();
+  const list = page.getByRole("table", { name: "Shown" });
+  await expect(list.getByText(launch, { exact: true })).toBeVisible();
+
+  await list.getByText("campaigns/vit/sessions/small.yaml", { exact: true }).click();
+  const panel = page.getByLabel("Selected");
+  await expect(panel.getByText("campaigns/vit/sessions/small.yaml", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "campaigns/vit/missions/sweep.yaml" })).toBeVisible();
+  await panel.getByRole("button", { name: "Open" }).click();
+  await expect(page).toHaveURL(/\/sessions\/campaigns\/vit\/sessions\/small\.yaml$/);
+});

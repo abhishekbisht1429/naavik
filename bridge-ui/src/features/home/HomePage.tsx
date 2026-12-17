@@ -1,7 +1,8 @@
 /** Home: the repository at a glance. A line of counts (each a link to its
  * page), then the config files and the launches made from them as one
  * moving graph (`NetworkGraph`): files are dots, what one names is a line;
- * launches are shown on asking. Double-clicking a dot opens its page. */
+ * launches are shown on asking. Selecting a dot opens its side panel
+ * (`HomeSidePanel`); double-clicking it opens its page. */
 
 import { Group, Stack, Text, Title } from "@mantine/core";
 import { useNavigate } from "@tanstack/react-router";
@@ -12,10 +13,15 @@ import { Loading } from "../../ui/Loading";
 import { AnchorLink } from "../../ui/links";
 import { type Graph, type GraphNode, NetworkGraph } from "../../ui/graphs";
 import { homeGraphStyle, launchData } from "./homeGraphStyle";
+import { HomeSidePanel } from "./HomeSidePanel";
 import { pageOf } from "./pages";
 
+/** How often Home reads the graph again while it is open. */
+export const LIVE_EVERY_MS = 30_000;
+
 export function HomePage() {
-  const graph = useDomain("/api/v1/graphs/file-and-launch", {});
+  // Read again as launches go on (each as last observed: no host is asked); a dot already drawn keeps its place.
+  const graph = useDomain("/api/v1/graphs/file-and-launch", {}, { refetchInterval: LIVE_EVERY_MS });
   const navigate = useNavigate();
   const open = (node: GraphNode) => {
     const page = pageOf(node);
@@ -39,7 +45,10 @@ function HomeGraph({ graph, onOpen }: { graph: Graph; onOpen: (node: GraphNode) 
   if (graph.nodes.length === 0) {
     return <Text size="sm" c="dimmed">No config files yet: make a campaign, a session or a mission from <AnchorLink to="/campaigns" size="sm">Campaigns</AnchorLink>.</Text>;
   }
-  return <NetworkGraph graph={graph} style={style} label="Files and launches" height="calc(100vh - 230px)" onOpen={onOpen} />;
+  return (
+    <NetworkGraph graph={graph} style={style} label="Files and launches" height="calc(100vh - 230px)" onOpen={onOpen}
+      panel={(node, actions) => <HomeSidePanel graph={graph} node={node} actions={actions} />} />
+  );
 }
 
 /** How many of each there are, each a link to where they are listed. */

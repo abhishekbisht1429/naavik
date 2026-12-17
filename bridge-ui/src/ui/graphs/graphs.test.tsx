@@ -129,7 +129,12 @@ const latest = (fake: ReturnType<typeof fakeGraphRenderer>) => fake.drawings.at(
 describe("NetworkGraph", () => {
   test("a dot selected opens the side panel, and one double-clicked is opened", async () => {
     const onOpen = vi.fn();
-    const fake = renderGraph({ onOpen, panel: (selected, close) => <button onClick={close}>Panel of {selected.label}</button> });
+    const fake = renderGraph({ onOpen, panel: (selected, actions) => (
+      <>
+        <button onClick={actions.close}>Panel of {selected.label}</button>
+        <button onClick={() => actions.select("file:large.yaml")}>Select large</button>
+      </>
+    ) });
     await waitFor(() => expect(fake.drawings).toHaveLength(1));
     expect(latest(fake).dots.map((dot) => dot.id)).toContain("file:sweep.yaml");
 
@@ -137,7 +142,9 @@ describe("NetworkGraph", () => {
     const panel = await screen.findByLabelText("Selected");
     expect(within(panel).getByText("Panel of small.yaml")).toBeTruthy();
     expect(latest(fake).dots.find((dot) => dot.id === "file:small.yaml")!.lit).toBe(true);
-    fireEvent.click(within(panel).getByRole("button"));
+    fireEvent.click(within(panel).getByRole("button", { name: "Select large" }));
+    expect(await within(panel).findByText("Panel of large.yaml")).toBeTruthy();
+    fireEvent.click(within(panel).getByRole("button", { name: "Panel of large.yaml" }));
     expect(screen.queryByLabelText("Selected")).toBeNull();
 
     act(() => fake.drawings[0]!.open("file:sweep.yaml"));
@@ -187,6 +194,11 @@ describe("NetworkGraph", () => {
     expect(latest(fake).dots.map((dot) => dot.id)).toEqual(["file:sweep.yaml", "launch:sweep-1"]);
     fireEvent.click(screen.getByText("2 steps"));
     expect(latest(fake).dots.map((dot) => dot.id)).toEqual(["file:sweep.yaml", "file:small.yaml", "file:large.yaml", "launch:sweep-1"]);
+  });
+
+  test("a graph its style does not cover says why where it would be drawn", async () => {
+    renderGraph({ graph: { ...GRAPH, kinds: [...GRAPH.kinds, "campaign"] } });
+    expect((await screen.findByRole("alert")).textContent).toContain("the graph's style has no kind campaign");
   });
 
   test("a browser that cannot draw says so, and the List still shows the graph", async () => {

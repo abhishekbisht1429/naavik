@@ -5,7 +5,7 @@
  * dot opens the feature's side panel; double-clicking it opens it. A
  * feature gives the graph, its style and its panel: nothing else. */
 
-import { ActionIcon, Badge, Button, Checkbox, Group, Menu, Paper, Popover, SegmentedControl, Select, Slider, Stack, Switch, Table, Text,
+import { ActionIcon, Alert, Badge, Button, Checkbox, Group, Menu, Paper, Popover, SegmentedControl, Select, Slider, Stack, Switch, Table, Text,
   TextInput, Tooltip, UnstyledButton } from "@mantine/core";
 import { IconAdjustments, IconFocusCentered, IconSearch, IconZoomIn, IconZoomOut } from "@tabler/icons-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -19,14 +19,20 @@ import type { Forces, GraphScene } from "./scene";
 /** How far a local graph may reach, in lines. */
 export const DEPTHS = [1, 2, 3] as const;
 
+/** What a side panel may do: unselect its node, or select another (by its id). */
+export interface PanelActions {
+  close: () => void;
+  select: (id: string) => void;
+}
+
 export interface NetworkGraphProps {
   graph: Graph;
   style: GraphStyle;
   /** What the drawing is called (said to screen readers, and over the list). */
   label: string;
   height: number | string;
-  /** What the side panel shows for the selected node (`close` unselects it); none: no side panel. */
-  panel?: (node: GraphNode, close: () => void) => ReactNode;
+  /** What the side panel shows for the selected node; none: no side panel. */
+  panel?: (node: GraphNode, actions: PanelActions) => ReactNode;
   /** Called when a dot (or a row of the list) is opened. */
   onOpen?: (node: GraphNode) => void;
   /** A local graph: only the dots up to a depth (1 at first, the reader may change it) from these. */
@@ -38,11 +44,22 @@ export function NetworkGraph({ graph, style, label, height, panel, onOpen, aroun
   const [reading, setReading] = useState<GraphReading>(() => firstReading(style, around ? { ids: around, depth: 1 } : null));
   const [shownAs, setShownAs] = useState<"graph" | "list">("graph");
   const change = (next: Partial<GraphReading>) => setReading((now) => ({ ...now, ...next }));
-  const drawn = useMemo(() => drawnGraph(graph, style, reading, theme), [graph, style, reading, theme]);
+  const drawing = useMemo(() => {
+    try {
+      return { drawn: drawnGraph(graph, style, reading, theme), refused: null };
+    } catch (error) {
+      return { drawn: null, refused: error instanceof Error ? error.message : String(error) };
+    }
+  }, [graph, style, reading, theme]);
   const byId = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node])), [graph]);
   const selected = reading.selected === null ? undefined : byId.get(reading.selected);
   const view = useRef<GraphDrawingView | null>(null);
   const open = (id: string) => { const node = byId.get(id); if (node) onOpen?.(node); };
+  // A graph its style does not cover is a mistake in the control room, said where the graph would be.
+  if (drawing.refused !== null) {
+    return <Alert color="red" title="This graph cannot be drawn" role="alert">{drawing.refused}</Alert>;
+  }
+  const { drawn } = drawing;
 
   return (
     <Stack gap="xs" aria-label={label} role="group">
@@ -78,7 +95,7 @@ export function NetworkGraph({ graph, style, label, height, panel, onOpen, aroun
         </div>
         {panel && selected && (
           <Paper withBorder p="sm" w={320} style={{ flexShrink: 0, overflow: "auto", maxHeight: height }} aria-label="Selected">
-            {panel(selected, () => change({ selected: null }))}
+            {panel(selected, { close: () => change({ selected: null }), select: (id) => change({ selected: id }) })}
           </Paper>
         )}
       </Group>

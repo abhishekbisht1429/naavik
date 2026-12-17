@@ -94,6 +94,13 @@ session, a session includes a shared component), moving as they settle,
 like Obsidian's graph view. Drag a dot and its neighbours follow; scroll to
 zoom, drag the empty space to pan. Hovering over a dot lights it, its lines
 and its neighbours, and says what it is; double-clicking opens its page.
+Selecting one opens its side panel: a file's path, campaign and problem,
+what it uses and what uses it, and its launches, with **Open**, pin,
+rename, delete and (for a file in no campaign) **Move into a campaign**; a
+launch's state, host and time, the file it was launched from, the launches
+it runs after or analyses and those following it, with **Open** and delete.
+Anything the panel names selects its own dot. The graph is read again every
+half minute while Home is open; a dot already drawn stays where it is.
 
 - **Colours:** by campaign at first (shared components and files in no
   campaign are groups too), or by kind, or by the state of the newest

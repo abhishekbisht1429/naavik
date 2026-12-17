@@ -5,7 +5,7 @@
  * it is drawn (the library, the layout) is this module's own: nothing
  * outside it imports a graph library. */
 
-export { DEPTHS, NetworkGraph, type NetworkGraphProps } from "./NetworkGraph";
+export { DEPTHS, NetworkGraph, type NetworkGraphProps, type PanelActions } from "./NetworkGraph";
 export { around, firstReading, type Graph, type GraphEdge, type GraphNode, type GraphReading, type GraphStyle, type KindStyle,
   type RelationStyle, WRONG } from "./model";
 export { GraphRenderersContext } from "./renderers/registry";

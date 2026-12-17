@@ -4,7 +4,8 @@ import { firstReading, type Graph, type GraphNode } from "../../ui/graphs";
 import { homeGraphStyle, NO_CAMPAIGN, NOT_HERE, NOT_LAUNCHED, SHARED } from "./homeGraphStyle";
 import { pageOf } from "./pages";
 
-const KINDS = ["session", "fragment", "mission", "project", "requirements", "other", "missing", "launch", "missing_launch"];
+/** As the bridge serves them for a repository with campaigns (`/graphs/file-and-launch`). */
+const KINDS = ["session", "fragment", "mission", "project", "requirements", "other", "missing", "campaign", "launch", "missing_launch"];
 const RELATIONS = ["includes", "runs", "uses_project", "installs", "launched_from", "runs_after", "analyses"];
 
 function file(path: string, kind: string, more: { campaign?: string | null; shared?: boolean; problem?: string | null } = {}): GraphNode {

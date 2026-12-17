@@ -19,6 +19,8 @@ export const KINDS: Record<string, KindStyle> = {
   // Every mission uses the project file: shown, it would pull everything into one star.
   project: { name: ["project file", "Project file"], shape: "square", size: 9, shown: false },
   requirements: { name: ["requirements file", "Requirements files"], shape: "square", size: 9, shown: false },
+  // A campaign's own file (its description): nothing names it.
+  campaign: { name: ["campaign file", "Campaign files"], shape: "square", size: 9, shown: false },
   launch: { name: ["launch", "Launches"], shape: "circle", size: 6, shown: false },
   missing_launch: { name: ["launch not on this machine", "Launches not on this machine"], shape: "circle", size: 6, shown: false,
     hollow: true },
