@@ -32,7 +32,7 @@ function Around({ graph, around, label, height }: { graph: Graph; around: string
     return <Text size="sm" c="dimmed">It is not in this repository's graph of files and launches.</Text>;
   }
   return (
-    <NetworkGraph graph={graph} style={style} label={label} height={height} around={[around]} onOpen={open}
+    <NetworkGraph graph={graph} style={style} label={label} settingsName="around" height={height} around={[around]} onOpen={open}
       panel={(node, actions) => <HomeSidePanel graph={graph} node={node} actions={actions} />} />
   );
 }

@@ -1,12 +1,15 @@
 import { MantineProvider } from "@mantine/core";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { act } from "react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { fakeGraphRenderer, firstReading, type Graph, GraphRenderersContext, type GraphStyle, type GroupStep, NetworkGraph } from ".";
+import { fakeGraphRenderer, firstReading, type Graph, GRAPH_SETTINGS_KEY, GraphRenderersContext, type GraphStyle, type GroupStep,
+  NetworkGraph } from ".";
 import { dotColour, ringColour, TONE_COLOURS } from "./look";
 import { drawnGraph } from "./model";
+import { DEFAULT_FORCES } from "./scene";
 
+beforeEach(() => localStorage.clear());
 afterEach(cleanup);
 
 function node(id: string, kind: string, campaign: string | null = null, folders = "") {
@@ -200,7 +203,7 @@ function renderGraph(props: Partial<Parameters<typeof NetworkGraph>[0]> = {}, av
   render(
     <MantineProvider>
       <GraphRenderersContext.Provider value={fake.load}>
-        <NetworkGraph graph={GRAPH} style={STYLE} label="Files" height={400} {...props} />
+        <NetworkGraph graph={GRAPH} style={STYLE} label="Files" settingsName="files" height={400} {...props} />
       </GraphRenderersContext.Provider>
     </MantineProvider>,
   );
@@ -305,6 +308,88 @@ describe("NetworkGraph", () => {
     await waitFor(() => expect(fake.drawings).toHaveLength(1));
     expect(latest(fake).dots.map((dot) => dot.id)).toEqual(["file:sweep.yaml", "launch:sweep-1"]);
     fireEvent.click(screen.getByText("2 steps"));
+    expect(latest(fake).dots.map((dot) => dot.id)).toEqual(["file:sweep.yaml", "file:small.yaml", "file:large.yaml", "launch:sweep-1"]);
+  });
+
+  test("every choice is kept in this browser under the graph's settings name; the search and the selection are not", async () => {
+    let fake = renderGraph();
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    fireEvent.click(screen.getByRole("checkbox", { name: "All names" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Tiers" }));
+    fireEvent.click(screen.getByRole("combobox", { name: "Rings" }));
+    fireEvent.click(await screen.findByRole("option", { name: "No rings", hidden: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Shown: 4 of 5 kinds" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Launches (1)" }));
+    fireEvent.change(screen.getByLabelText("Search the graph"), { target: { value: "large" } });
+    act(() => fake.drawings[0]!.select("file:small.yaml"));
+    cleanup();
+
+    fake = renderGraph();
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    const kept = latest(fake);
+    expect(kept.dots.every((dot) => dot.named)).toBe(true);
+    expect(kept.dots.find((dot) => dot.id === "file:sweep.yaml")!.tier).toBe(1);
+    expect(kept.rings).toEqual([]);
+    expect(kept.dots.map((dot) => dot.id)).toContain("launch:sweep-1");
+    expect(kept.dots.some((dot) => dot.dimmed || dot.lit)).toBe(false);
+    expect((screen.getByLabelText("Search the graph") as HTMLInputElement).value).toBe("");
+    cleanup();
+
+    fake = renderGraph({ settingsName: "another" });
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    expect(latest(fake).dots.some((dot) => dot.named)).toBe(false);
+    expect(latest(fake).rings.map((ring) => ring.id)).toEqual(["vit", "bert"]);
+  });
+
+  test("Reset to defaults puts every kept choice back", async () => {
+    let fake = renderGraph();
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    fireEvent.click(screen.getByRole("checkbox", { name: "All names" }));
+    fireEvent.click(screen.getByRole("combobox", { name: "Rings" }));
+    fireEvent.click(await screen.findByRole("option", { name: "No rings", hidden: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Forces" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reset to defaults", hidden: true }));
+    expect(latest(fake).dots.some((dot) => dot.named)).toBe(false);
+    expect(latest(fake).rings.map((ring) => ring.id)).toEqual(["vit", "bert"]);
+    cleanup();
+
+    fake = renderGraph();
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    expect(latest(fake).dots.some((dot) => dot.named)).toBe(false);
+  });
+
+  test("kept settings are checked when read: a value not offered reads as its default, a kind not kept as its style says", async () => {
+    localStorage.setItem(`${GRAPH_SETTINGS_KEY}.files`, JSON.stringify({
+      kinds: { launch: true, mission: false, gone: true }, colouring: "no such colouring", grouping: "folder", lone: "yes", allNames: true,
+      forces: { repel: 9999, lineLength: 50 }, depth: 7,
+    }));
+    let fake = renderGraph();
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    const read = latest(fake);
+    const ids = read.dots.map((dot) => dot.id);
+    expect(ids).toContain("launch:sweep-1");
+    expect(ids).not.toContain("file:sweep.yaml");
+    expect(ids).toEqual(expect.arrayContaining(["file:optimizer.yaml", "file:lone.yaml"]));
+    expect(read.rings.map((ring) => ring.id)).toContain("tuning/deep");
+    expect(read.dots.every((dot) => dot.named)).toBe(true);
+    expect(read.forces).toEqual({ ...DEFAULT_FORCES, lineLength: 50 });
+    expect((screen.getByRole("combobox", { name: "Colour by" }) as HTMLInputElement).value).toBe("Colour by campaign");
+    cleanup();
+
+    localStorage.setItem(`${GRAPH_SETTINGS_KEY}.files`, "{ not json");
+    fake = renderGraph();
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    expect(latest(fake).rings.map((ring) => ring.id)).toEqual(["vit", "bert"]);
+    expect(latest(fake).forces).toEqual(DEFAULT_FORCES);
+  });
+
+  test("how far a local graph reaches is kept too", async () => {
+    let fake = renderGraph({ around: ["launch:sweep-1"] });
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    fireEvent.click(screen.getByText("2 steps"));
+    cleanup();
+    fake = renderGraph({ around: ["launch:sweep-1"] });
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
     expect(latest(fake).dots.map((dot) => dot.id)).toEqual(["file:sweep.yaml", "file:small.yaml", "file:large.yaml", "launch:sweep-1"]);
   });
 

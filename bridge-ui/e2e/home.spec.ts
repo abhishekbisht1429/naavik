@@ -1,6 +1,6 @@
 // Home against a real bridge (src/tests/bridge/test_bridge_home_e2e.py): the files drawn as a graph that the
 // search changes, launches shown on asking, a file selected into its side panel, Open going to its page,
-// and that page's graph around it.
+// that page's graph around it, and Home's choices kept when it is visited again.
 import { expect, type Locator, test } from "@playwright/test";
 
 const address = process.env.BRIDGE_URL ?? "";
@@ -18,7 +18,8 @@ async function still(drawing: Locator): Promise<Buffer> {
   return now;
 }
 
-test("Home draws the files, searches them, shows launches on asking, and opens a file from its panel", async ({ page }) => {
+test("Home draws the files, searches them, shows launches on asking, opens a file from its panel, and keeps its choices",
+  async ({ page }) => {
   await page.goto(address);
   await expect(page).toHaveURL(/:\d+\/$/);
   await expect(page.getByLabel("Counts").getByRole("link", { name: "1 mission" })).toBeVisible();
@@ -51,4 +52,10 @@ test("Home draws the files, searches them, shows launches on asking, and opens a
   const near = around.getByRole("table", { name: "Shown" });
   await expect(near.getByText("campaigns/vit/missions/sweep.yaml", { exact: true })).toBeVisible();
   await expect(near.getByText("shared-components/optimizer.yaml", { exact: true })).toBeVisible();
+
+  // Home visited again still shows the launches: its choices are kept in this browser.
+  await page.keyboard.press("Escape");
+  await page.goto(address);
+  await page.getByRole("button", { name: /^Shown: \d+ of \d+ kinds$/ }).click();
+  await expect(page.getByRole("checkbox", { name: "Launches (1)" })).toBeChecked();
 });

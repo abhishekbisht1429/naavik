@@ -46,7 +46,7 @@ function HomeGraph({ graph, onOpen }: { graph: Graph; onOpen: (node: GraphNode) 
     return <Text size="sm" c="dimmed">No config files yet: make a campaign, a session or a mission from <AnchorLink to="/campaigns" size="sm">Campaigns</AnchorLink>.</Text>;
   }
   return (
-    <NetworkGraph graph={graph} style={style} label="Files and launches" height="calc(100vh - 230px)" onOpen={onOpen}
+    <NetworkGraph graph={graph} style={style} label="Files and launches" settingsName="home" height="calc(100vh - 230px)" onOpen={onOpen}
       panel={(node, actions) => <HomeSidePanel graph={graph} node={node} actions={actions} />} />
   );
 }

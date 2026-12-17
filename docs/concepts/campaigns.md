@@ -153,6 +153,12 @@ what it runs after and what analyses it, as lines between launches; its
   its ring and to its tier, and the room each dot keeps round itself
   (**Space between dots**: more room spreads the dots, and their rings grow
   with them); **Lay out again** replays the settling.
+- **Kept in this browser:** the kinds shown, the colouring and the colours
+  hidden, the rings, **All names**, **Tiers**, **Lone dots**, the forces and
+  how far a graph around a page reaches are kept in this browser's local
+  storage, so Home opens as you left it (every graph around a page shares
+  one set). The search and the selection start empty on each visit.
+  **Reset to defaults**, under **Forces**, puts every kept choice back.
 - **List** shows the same dots as a table.
 
 Any graph in the control room is drawn by one module (`bridge-ui/src/ui/graphs`),

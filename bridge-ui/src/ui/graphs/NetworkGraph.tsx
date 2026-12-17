@@ -3,8 +3,11 @@
  * and a legend hiding colour groups, the rings round groups of dots, every
  * name or only the hovered one's, tiers, lone dots on or off, how far a
  * local graph reaches, the forces, zoom, and a List of the same dots.
- * Selecting a dot opens the feature's side panel; double-clicking it opens
- * it. A feature gives the graph, its style and its panel: nothing else. */
+ * The choices are kept in this browser under the graph's settings name
+ * (`settings.ts`); the search and the selection are not. Selecting a dot
+ * opens the feature's side panel; double-clicking it opens it. A feature
+ * gives the graph, its style, its settings name and its panel: nothing
+ * else. */
 
 import { ActionIcon, Alert, Badge, Button, Checkbox, Chip, Group, Menu, Paper, Popover, SegmentedControl, Select, Slider, Stack, Table, Text,
   TextInput, Tooltip, UnstyledButton } from "@mantine/core";
@@ -12,16 +15,14 @@ import { IconAdjustments, IconFocusCentered, IconSearch, IconZoomIn, IconZoomOut
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { NEON_LOOK } from "./look";
-import { drawnGraph, firstReading, type Graph, type GraphNode, type GraphReading, type GraphStyle } from "./model";
+import { drawnGraph, type Graph, type GraphNode, type GraphReading, type GraphStyle } from "./model";
 import { useGraphRenderer } from "./renderers/registry";
 import type { GraphDrawing, GraphDrawingView } from "./renderers/renderer";
 import type { Forces, GraphScene } from "./scene";
+import { DEPTHS, FORCE_CONTROLS, useGraphSettings } from "./settings";
 
 /** The rings choice that draws none. */
 const NO_RINGS = "none";
-
-/** How far a local graph may reach, in lines. */
-export const DEPTHS = [1, 2, 3] as const;
 
 /** What a side panel may do: unselect its node, or select another (by its id). */
 export interface PanelActions {
@@ -34,6 +35,8 @@ export interface NetworkGraphProps {
   style: GraphStyle;
   /** What the drawing is called (said to screen readers, and over the list). */
   label: string;
+  /** The name its settings are kept under in this browser (`naavik.graphs.<name>`): graphs given one name share them. */
+  settingsName: string;
   height: number | string;
   /** What the side panel shows for the selected node; none: no side panel. */
   panel?: (node: GraphNode, actions: PanelActions) => ReactNode;
@@ -43,10 +46,24 @@ export interface NetworkGraphProps {
   around?: string[];
 }
 
-export function NetworkGraph({ graph, style, label, height, panel, onOpen, around }: NetworkGraphProps) {
-  const [reading, setReading] = useState<GraphReading>(() => firstReading(style, around ? { ids: around, depth: 1 } : null));
+export function NetworkGraph({ graph, style, label, settingsName, height, panel, onOpen, around }: NetworkGraphProps) {
+  const [settings, changeSettings, resetSettings] = useGraphSettings(settingsName, style);
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [aroundIds] = useState(around ?? null);
+  const reading = useMemo<GraphReading>(() => {
+    const { depth, ...kept } = settings;
+    return { ...kept, search, selected, around: aroundIds && { ids: aroundIds, depth } };
+  }, [settings, search, selected, aroundIds]);
   const [shownAs, setShownAs] = useState<"graph" | "list">("graph");
-  const change = (next: Partial<GraphReading>) => setReading((now) => ({ ...now, ...next }));
+  /** The search and the selection are this visit's; every other choice is a setting, kept. */
+  const change = (next: Partial<GraphReading>) => {
+    const { search: nextSearch, selected: nextSelected, around: nextAround, ...kept } = next;
+    if (nextSearch !== undefined) setSearch(nextSearch);
+    if ("selected" in next) setSelected(nextSelected ?? null);
+    const depth = nextAround ? { depth: nextAround.depth } : {};
+    if (Object.keys(kept).length > 0 || nextAround) changeSettings({ ...kept, ...depth });
+  };
   const drawing = useMemo(() => {
     try {
       return { drawn: drawnGraph(graph, style, reading), refused: null };
@@ -55,7 +72,7 @@ export function NetworkGraph({ graph, style, label, height, panel, onOpen, aroun
     }
   }, [graph, style, reading]);
   const byId = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node])), [graph]);
-  const selected = reading.selected === null ? undefined : byId.get(reading.selected);
+  const selectedNode = selected === null ? undefined : byId.get(selected);
   const view = useRef<GraphDrawingView | null>(null);
   const open = (id: string) => { const node = byId.get(id); if (node) onOpen?.(node); };
   // A graph its style does not cover is a mistake in the control room, said where the graph would be.
@@ -92,7 +109,7 @@ export function NetworkGraph({ graph, style, label, height, panel, onOpen, aroun
             <Chip size="xs" variant="light" checked={reading.tiers} onChange={(checked) => change({ tiers: checked })}>Tiers</Chip>
           )}
           <Chip size="xs" variant="light" checked={reading.lone} onChange={(checked) => change({ lone: checked })}>Lone dots</Chip>
-          {shownAs === "graph" && <ViewControls view={view} forces={reading.forces} onForces={(forces) => change({ forces })} />}
+          {shownAs === "graph" && <ViewControls view={view} forces={reading.forces} onForces={(forces) => change({ forces })} onDefaults={resetSettings} />}
           <SegmentedControl size="xs" aria-label="Shown as" value={shownAs} onChange={(value) => setShownAs(value as "graph" | "list")}
             data={[{ value: "graph", label: "Graph" }, { value: "list", label: "List" }]} />
         </Group>
@@ -107,9 +124,9 @@ export function NetworkGraph({ graph, style, label, height, panel, onOpen, aroun
             : <NodeList nodes={drawn.nodes} style={style} height={height} selected={reading.selected}
               onSelect={(id) => change({ selected: id })} onOpen={open} />}
         </div>
-        {panel && selected && (
+        {panel && selectedNode && (
           <Paper withBorder p="sm" w={320} style={{ flexShrink: 0, overflow: "auto", maxHeight: height }} aria-label="Selected">
-            {panel(selected, { close: () => change({ selected: null }), select: (id) => change({ selected: id }) })}
+            {panel(selectedNode, { close: () => change({ selected: null }), select: (id) => change({ selected: id }) })}
           </Paper>
         )}
       </Group>
@@ -156,17 +173,9 @@ function Legend({ groups, onToggle }: { groups: { name: string; colour: string; 
   );
 }
 
-const FORCE_CONTROLS: { key: keyof Forces; label: string; min: number; max: number; step: number }[] = [
-  { key: "repel", label: "Push apart", min: 10, max: 600, step: 10 },
-  { key: "lineLength", label: "Line length", min: 10, max: 300, step: 5 },
-  { key: "centre", label: "Pull to the middle", min: 0, max: 1, step: 0.05 },
-  { key: "pullOfBigDots", label: "Pull of big dots", min: 0, max: 30, step: 1 },
-  { key: "pullToRing", label: "Pull to its ring", min: 0, max: 1, step: 0.05 },
-  { key: "pullToTier", label: "Pull to its tier", min: 0, max: 1, step: 0.05 },
-  { key: "space", label: "Space between dots", min: 0, max: 40, step: 1 },
-];
-
-function ViewControls({ view, forces, onForces }: { view: React.RefObject<GraphDrawingView | null>; forces: Forces; onForces: (forces: Forces) => void }) {
+function ViewControls({ view, forces, onForces, onDefaults }: {
+  view: React.RefObject<GraphDrawingView | null>; forces: Forces; onForces: (forces: Forces) => void; onDefaults: () => void;
+}) {
   return (
     <Group gap={2}>
       <Tooltip label="Zoom in"><ActionIcon size="sm" variant="subtle" aria-label="Zoom in" onClick={() => view.current?.zoomBy(1.4)}><IconZoomIn size={15} /></ActionIcon></Tooltip>
@@ -186,6 +195,9 @@ function ViewControls({ view, forces, onForces }: { view: React.RefObject<GraphD
               </Stack>
             ))}
             <Button size="xs" variant="light" onClick={() => view.current?.relayout()}>Lay out again</Button>
+            <Tooltip label="Puts back the kinds shown, colours, rings, names, tiers, lone dots and forces as they first were" multiline w={220}>
+              <Button size="xs" variant="subtle" onClick={onDefaults}>Reset to defaults</Button>
+            </Tooltip>
           </Stack>
         </Popover.Dropdown>
       </Popover>
@@ -229,7 +241,7 @@ function Drawing({ scene, height, label, view, onSelect, onOpen }: {
   useEffect(() => {
     if (!drawing.current) return;
     // New forces settle the dots from where they are; anything else is drawn as a new scene.
-    if (scene.forces !== forces.current) {
+    if (!sameForces(scene.forces, forces.current)) {
       forces.current = scene.forces;
       drawing.current.view.setForces(scene.forces);
     }
@@ -241,6 +253,11 @@ function Drawing({ scene, height, label, view, onSelect, onOpen }: {
     <div ref={element} role="img" aria-label={label}
       style={{ height, width: "100%", background: NEON_LOOK.background, borderRadius: "var(--mantine-radius-md)", overflow: "hidden" }} />
   );
+}
+
+/** Whether two forces are the same in every value (each read of the settings makes new ones). */
+function sameForces(one: Forces, other: Forces): boolean {
+  return (Object.keys(one) as (keyof Forces)[]).every((key) => one[key] === other[key]);
 }
 
 function NodeList({ nodes, style, height, selected, onSelect, onOpen }: {
