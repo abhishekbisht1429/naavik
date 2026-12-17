@@ -21,6 +21,7 @@ import { TOOL_WINDOWS } from "./windows";
 const PAGES = [
   { to: "/annotations", label: "Starred & tagged" },
   { to: "/comparisons", label: "Comparisons" },
+  { to: "/deleted", label: "Deleted" },
 ] as const;
 
 /** A project's name: the folder of the repository the bridge serves. */

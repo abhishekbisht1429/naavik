@@ -14,6 +14,7 @@ import { LoadOlder, PinnedFirst, useRecent } from "../../ui/recent";
 import { GLOBAL, NewComponent } from "../components/ComponentsPage";
 import { useComponentsPackage, useProjectCatalog } from "../components/projectCatalog";
 import { useFileTimes } from "../configs/fileTimes";
+import { DeleteButton } from "../deletions/DeleteButton";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { Launches } from "../launches/Launches";
 import { useGeneratedMissionFiles, useLaunchedFiles } from "../missions/launchedFiles";
@@ -192,6 +193,7 @@ export function campaignTab(search: Record<string, unknown>): { tab?: CampaignTa
 export function CampaignPage({ name, tab, onTab }: { name: string; tab: CampaignTab; onTab: (tab: CampaignTab) => void }) {
   const campaign = useDomain("/api/v1/campaigns/{name}", { params: { path: { name } } });
   const generated = useGeneratedMissionFiles();
+  const navigate = useNavigate();
   return (
     <Loading query={campaign}>
       {(data) => (
@@ -201,6 +203,8 @@ export function CampaignPage({ name, tab, onTab }: { name: string; tab: Campaign
             <Text size="sm" c="dimmed" ff="monospace">
               {data.folder}
             </Text>
+            <DeleteButton targets={{ campaigns: [data.name] }} label={`campaign ${data.name} and everything in it`}
+              onDeleted={() => void navigate({ to: "/campaigns" })} />
           </Group>
           {data.problem ? (
             <Text c="red" size="sm">

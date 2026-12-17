@@ -11,6 +11,7 @@ import { CampaignsPage } from "../features/campaigns/CampaignsPage";
 import { ComparisonsPage } from "../features/comparisons/ComparisonsPage";
 import type { ExperimentRef } from "../features/sessionData/compare";
 import { ComponentsPage } from "../features/components/ComponentsPage";
+import { DeletedPage, deletedSearch } from "../features/deletions/DeletedPage";
 import { comparisonSearch } from "../features/comparisons/search";
 import { ConfigsPage, EditorPage } from "../features/configs/EditorPage";
 import { ExperimentPage } from "../features/experiments/ExperimentPage";
@@ -292,6 +293,17 @@ const hostSettings = createRoute({
   },
 });
 
+const deleted = createRoute({
+  getParentRoute: () => root,
+  path: "/deleted", staticData: { title: () => "Deleted", kind: "deleted" },
+  validateSearch: deletedSearch,
+  component: function Deleted() {
+    const navigate = deleted.useNavigate();
+    return <DeletedPage opened={deleted.useSearch().deletion}
+      onOpen={(deletion) => void navigate({ search: { deletion }, replace: true })} />;
+  },
+});
+
 const operations = createRoute({ getParentRoute: () => root, path: "/operations", staticData: { title: () => "Action history", kind: "operations" }, component: OperationsPage });
 
 const operation = createRoute({
@@ -446,6 +458,7 @@ export const routeTree = root.addChildren([
   hostSettings,
   operations,
   operation,
+  deleted,
   configs.addChildren([configList, config]),
   session,
   missions.addChildren([missionList, newMission, mission]),

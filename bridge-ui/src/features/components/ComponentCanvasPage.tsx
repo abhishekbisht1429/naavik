@@ -20,6 +20,7 @@ import { CATEGORY_COLOURS } from "../../ui/theme";
 import { ActionGlyph } from "../../ui/actionIcons";
 import { HistoryButton } from "../configs/ConfigHistory";
 import { RenameFile } from "../configs/RenameFile";
+import { DeleteButton } from "../deletions/DeleteButton";
 import { useSavedUndo } from "../configs/savedUndo";
 import { AutoSaveSwitch, historyUnavailable, type LastSave, SaveStatus, useAutoSave, useAutoSavePreference } from "../../ui/autoSave";
 import { useUnsavedChanges } from "../../ui/unsaved";
@@ -203,6 +204,9 @@ function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessi
             <Title order={3}>{fileName(view.path)}</Title>
             <RenameFile path={view.path} disabled={overrides.length > 0 ? "Save or discard the changes first" : editable ? null : "Waiting for the save to finish"}
               onRenamed={(path) => void navigate({ to: "/component-files/$", params: { _splat: path } })} />
+            <DeleteButton targets={{ files: [view.path] }} label={fileName(view.path)}
+              disabled={overrides.length > 0 ? "Save or discard the changes first" : editable ? null : "Waiting for the save to finish"}
+              onDeleted={() => void navigate({ to: "/components" })} />
           </Group>
           <Group gap="xs">
             <Text size="xs" c="dimmed" ff="monospace">{view.path}</Text>

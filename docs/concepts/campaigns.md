@@ -100,6 +100,35 @@ is now, through every rename and move recorded since they were launched,
 and a launch's page names the file it was launched as. A rename made by
 hand or with `git mv` is not followed. Nothing is committed.
 
+## Deleting and restoring
+
+A session, mission or shared component file, a launch, or a whole campaign
+is deleted with the trash button beside it (on its card, at the top of its
+page, on a launch's page), or with `naavik delete TARGET...`. The plan comes
+first:
+
+- **What goes with it.** A file goes with the launches made from it (their
+  records on this machine: receipt, state, stars, tags and notes); a
+  campaign with every file in it and their launches.
+- **What is in the way.** A file is not deleted while something left
+  depends on it: a mission running the session, a session including the
+  shared file, a launch made from it or analysing its checkpoints. Delete
+  them together, or change them first. A launch still running is cancelled
+  first.
+- **What is kept.** Results on hosts are never touched: a launch's
+  experiments, checkpoints and logs stay on its host.
+
+Nothing is moved to a trash: a deletion is recorded in the version history,
+like any other change, so nothing is ever lost. **Deleted** (in the top
+bar) or `naavik deletions list` shows every deletion, newest first; one
+opened shows its files as they were and its launches, and **Restore**
+(`naavik deletions restore ID`) brings everything back as it was, unless a
+file is at one of its paths again. A launch whose file is gone says so on
+its page: deleted (with a link to restore it), or gone some other way (by
+hand, by Git), when it can be brought back as it was launched, or followed
+to the file it is now if it was renamed outside naavik. Nothing is
+committed.
+
 ## A repository made before campaigns
 
 Its files are in no campaign, and keep working as before: files outside

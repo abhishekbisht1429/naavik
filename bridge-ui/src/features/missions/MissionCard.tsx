@@ -11,6 +11,7 @@ import { AnchorLink } from "../../ui/links";
 import { CardSection, ListCard } from "../../ui/ListCard";
 import { StateBadge } from "../../ui/StateBadge";
 import { RenameFile } from "../configs/RenameFile";
+import { DeleteButton } from "../deletions/DeleteButton";
 import { Dot, FileRow, fileName, LIST_WIDTH } from "../components/SharedFile";
 import { GeneratedBadge, type LaunchedFile } from "./launchedFiles";
 
@@ -39,7 +40,12 @@ export function MissionCard({ path, generated, runs, modified, launched, pin }: 
               <AnchorLink to="/missions/$" params={{ _splat: path }} fw={600} title={path} style={{ overflowWrap: "anywhere" }}>
                 {fileName(path)}
               </AnchorLink>
-              {generated ? <GeneratedBadge /> : <RenameFile path={path} />}
+              {generated ? <GeneratedBadge /> : (
+                <>
+                  <RenameFile path={path} />
+                  <DeleteButton targets={{ files: [path] }} label={fileName(path)} />
+                </>
+              )}
             </Group>
             <Text size="xs" c="dimmed" ff="monospace" truncate title={path}>{path}</Text>
           </Stack>

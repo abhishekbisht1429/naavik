@@ -6270,6 +6270,416 @@
         }
       }
     },
+    "/api/v1/deletions/plan": {
+      "post": {
+        "tags": [
+          "deletions"
+        ],
+        "summary": "Plan Deletion",
+        "description": "What deleting would remove and what blocks it; nothing is changed\n(no host is asked).",
+        "operationId": "plan_deletion_api_v1_deletions_plan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeletionTargetsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionPlanView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/deletions": {
+      "post": {
+        "tags": [
+          "deletions"
+        ],
+        "summary": "Delete",
+        "description": "Delete as one deletion, kept in the version history (refused when\nsomething blocks it, the history cannot record it, or a launch is being\nchanged now). Never commits.",
+        "operationId": "delete_api_v1_deletions_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeletionTargetsBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "deletions"
+        ],
+        "summary": "List Deletions",
+        "description": "Every deletion, newest first; only those that removed the file `file`\nor the launch `launch`, when asked.",
+        "operationId": "list_deletions_api_v1_deletions_get",
+        "parameters": [
+          {
+            "name": "file",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "File"
+            }
+          },
+          {
+            "name": "launch",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Launch"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeletionView"
+                  },
+                  "title": "Response List Deletions Api V1 Deletions Get"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/deletions/{deletion}": {
+      "get": {
+        "tags": [
+          "deletions"
+        ],
+        "summary": "Deletion",
+        "description": "One deletion.",
+        "operationId": "deletion_api_v1_deletions__deletion__get",
+        "parameters": [
+          {
+            "name": "deletion",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Deletion"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/deletions/{deletion}/files/{path}": {
+      "get": {
+        "tags": [
+          "deletions"
+        ],
+        "summary": "Deleted File",
+        "description": "A file as the deletion removed it.",
+        "operationId": "deleted_file_api_v1_deletions__deletion__files__path__get",
+        "parameters": [
+          {
+            "name": "deletion",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Deletion"
+            }
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileText"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/deletions/{deletion}/restore/plan": {
+      "post": {
+        "tags": [
+          "deletions"
+        ],
+        "summary": "Plan Restore",
+        "description": "What restoring the deletion would write back; nothing is written.",
+        "operationId": "plan_restore_api_v1_deletions__deletion__restore_plan_post",
+        "parameters": [
+          {
+            "name": "deletion",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Deletion"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestorePlanView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/deletions/{deletion}/restore": {
+      "post": {
+        "tags": [
+          "deletions"
+        ],
+        "summary": "Restore",
+        "description": "Write back everything the deletion removed (refused, nothing\nwritten, for a path a file is at again or a launch here again).",
+        "operationId": "restore_api_v1_deletions__deletion__restore_post",
+        "parameters": [
+          {
+            "name": "deletion",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Deletion"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/launched-files/bring-back": {
+      "post": {
+        "tags": [
+          "deletions"
+        ],
+        "summary": "Bring Back",
+        "description": "Write the gone file a launch was launched from at its path, as the\nlaunch ran it (refused when a file is at that path); recorded in the\nversion history. Never commits.",
+        "operationId": "bring_back_api_v1_launched_files_bring_back_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BringBack"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BroughtBack"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/launched-files/file-now": {
+      "post": {
+        "tags": [
+          "deletions"
+        ],
+        "summary": "File Now",
+        "description": "Record that a gone file launched as `launched` is `now` (renamed\noutside naavik), so its launches follow it.",
+        "operationId": "file_now_api_v1_launched_files_file_now_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileNow"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/presentation/curves": {
       "get": {
         "tags": [
@@ -10685,6 +11095,35 @@
         ],
         "title": "BandPointView"
       },
+      "BlockerView": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "of": {
+            "type": "string",
+            "title": "Of"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "name",
+          "reason",
+          "of"
+        ],
+        "title": "BlockerView",
+        "description": "Something not deleted that depends on what would be: a file or a\nlaunch (`kind`), by path or ID (`name`); `reason`: the relation by which\nit names `of` (`includes`, `runs`, `uses_project`, `installs`,\n`runs_after`, `analyses`), or `running` (a launch still running)."
+      },
       "Body_presented_analysis_chart_api_v1_presentation_analysis_chart_post": {
         "properties": {
           "measures": {
@@ -10828,6 +11267,33 @@
         },
         "type": "object",
         "title": "Body_presented_chart_check_api_v1_presentation_chart_check_post"
+      },
+      "BringBack": {
+        "properties": {
+          "launch": {
+            "type": "string",
+            "title": "Launch"
+          }
+        },
+        "type": "object",
+        "required": [
+          "launch"
+        ],
+        "title": "BringBack",
+        "description": "A launch whose file is gone: its file is written back as it ran it."
+      },
+      "BroughtBack": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "title": "BroughtBack"
       },
       "CampaignMove": {
         "properties": {
@@ -12651,6 +13117,201 @@
         ],
         "title": "DatasetMigrationPreview"
       },
+      "DeletedFileView": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "history": {
+            "type": "string",
+            "title": "History"
+          },
+          "back": {
+            "type": "boolean",
+            "title": "Back"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "history",
+          "back"
+        ],
+        "title": "DeletedFileView",
+        "description": "A file a deletion removed (`back`: a file is at its path again)."
+      },
+      "DeletedLaunchView": {
+        "properties": {
+          "launch": {
+            "type": "string",
+            "title": "Launch"
+          },
+          "back": {
+            "type": "boolean",
+            "title": "Back"
+          }
+        },
+        "type": "object",
+        "required": [
+          "launch",
+          "back"
+        ],
+        "title": "DeletedLaunchView",
+        "description": "A launch a deletion removed (`back`: it is here again)."
+      },
+      "DeletionPlanView": {
+        "properties": {
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Files"
+          },
+          "launches": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Launches"
+          },
+          "blocked_by": {
+            "items": {
+              "$ref": "#/components/schemas/BlockerView"
+            },
+            "type": "array",
+            "title": "Blocked By"
+          },
+          "kept": {
+            "items": {
+              "$ref": "#/components/schemas/KeptResultsView"
+            },
+            "type": "array",
+            "title": "Kept"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorProblem"
+            },
+            "type": "array",
+            "title": "Problems"
+          },
+          "deletable": {
+            "type": "boolean",
+            "title": "Deletable"
+          }
+        },
+        "type": "object",
+        "required": [
+          "files",
+          "launches",
+          "blocked_by",
+          "kept",
+          "warnings",
+          "problems",
+          "deletable"
+        ],
+        "title": "DeletionPlanView",
+        "description": "What deleting would remove (files, and launches: those made from a\ndeleted file too), what blocks it, the results kept, what to know first\nand why it cannot be done; `deletable` when nothing blocks it."
+      },
+      "DeletionTargetsBody": {
+        "properties": {
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Files",
+            "default": []
+          },
+          "launches": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Launches",
+            "default": []
+          },
+          "campaigns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Campaigns",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "DeletionTargetsBody",
+        "description": "What to delete: files (the repository's paths: sessions, missions,\nshared components), launches (by ID) and campaigns (by name). A file\ngoes with the launches made from it."
+      },
+      "DeletionView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Time"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/DeletedFileView"
+            },
+            "type": "array",
+            "title": "Files"
+          },
+          "launches": {
+            "items": {
+              "$ref": "#/components/schemas/DeletedLaunchView"
+            },
+            "type": "array",
+            "title": "Launches"
+          },
+          "restored": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restored"
+          },
+          "gone": {
+            "type": "boolean",
+            "title": "Gone"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "time",
+          "summary",
+          "files",
+          "launches",
+          "restored",
+          "gone"
+        ],
+        "title": "DeletionView",
+        "description": "One deletion: when, what it said, what it removed, when it was last\nrestored (None: never), and whether anything it removed is still gone."
+      },
       "Dependency": {
         "properties": {
           "name": {
@@ -14270,6 +14931,25 @@
         ],
         "title": "FileMoveView"
       },
+      "FileNow": {
+        "properties": {
+          "launched": {
+            "type": "string",
+            "title": "Launched"
+          },
+          "now": {
+            "type": "string",
+            "title": "Now"
+          }
+        },
+        "type": "object",
+        "required": [
+          "launched",
+          "now"
+        ],
+        "title": "FileNow",
+        "description": "A file launched as `launched`, gone, renamed outside naavik to `now`."
+      },
       "FileRename": {
         "properties": {
           "without_history": {
@@ -15096,6 +15776,32 @@
         ],
         "title": "KeepInThisSessionView",
         "description": "Write a component's entry into the session's own file as the session\ngets it now (`session_edit.KeepInThisSession`)."
+      },
+      "KeptResultsView": {
+        "properties": {
+          "launch": {
+            "type": "string",
+            "title": "Launch"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host"
+          }
+        },
+        "type": "object",
+        "required": [
+          "launch",
+          "host"
+        ],
+        "title": "KeptResultsView",
+        "description": "A deleted launch's results, kept on `host` (None: not known)."
       },
       "LaunchCheck": {
         "properties": {
@@ -19045,6 +19751,49 @@
         ],
         "title": "ResolvedView",
         "description": "What an edit makes of its base now: the session as a tree (each\nvalue's origin), and its problems (a conflict when a file it started\nfrom changed since)."
+      },
+      "RestorePlanView": {
+        "properties": {
+          "deletion": {
+            "type": "string",
+            "title": "Deletion"
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Files"
+          },
+          "launches": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Launches"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorProblem"
+            },
+            "type": "array",
+            "title": "Problems"
+          },
+          "restorable": {
+            "type": "boolean",
+            "title": "Restorable"
+          }
+        },
+        "type": "object",
+        "required": [
+          "deletion",
+          "files",
+          "launches",
+          "problems",
+          "restorable"
+        ],
+        "title": "RestorePlanView",
+        "description": "What restoring a deletion would write back, and why it cannot."
       },
       "Restoring": {
         "properties": {

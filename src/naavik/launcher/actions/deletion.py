@@ -46,7 +46,7 @@ from naavik.launcher.actions.file_and_launch_graph import (
     launch_node,
 )
 from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
-from naavik.launcher.errors import Location, PlanError, Problem, ProblemKind
+from naavik.launcher.errors import Location, NotFound, PlanError, Problem, ProblemKind
 from naavik.launcher.services.batches import BatchView, fill_last_observations, load_receipts
 from naavik.launcher.services.launch_graph import LAUNCH
 from naavik.launcher.services.launch_records import launches_in, record_and_remove, records_tree, restore_records
@@ -297,10 +297,10 @@ def deletions(root: str | os.PathLike, *, receipts_dir: str | None = None) -> li
 
 
 def deletion_named(root: str | os.PathLike, deletion: str, *, receipts_dir: str | None = None) -> Deletion:
-    """The deletion `deletion` (`PlanError` when there is none)."""
+    """The deletion `deletion` (`NotFound` when there is none)."""
     found = next((item for item in deletions(root, receipts_dir=receipts_dir) if item.id == deletion), None)
     if found is None:
-        raise PlanError([Problem(f"there is no deletion {deletion}", ProblemKind.MISSING_REFERENCE)])
+        raise NotFound(f"there is no deletion {deletion}")
     return found
 
 
@@ -308,7 +308,7 @@ def deleted_file_text(root: str | os.PathLike, deletion: str, path: str) -> byte
     """The file `path` as the deletion `deletion` removed it."""
     item = next((file for file in deletion_named(root, deletion).files if file.path == path), None)
     if item is None:
-        raise PlanError([Problem(f"the deletion {deletion} removed no file {path}", ProblemKind.MISSING_REFERENCE)])
+        raise NotFound(f"the deletion {deletion} removed no file {path}")
     version = versions.tree_of(root, item.history).version(item.version)
     return versions.content(root, item.history, version.parent, path)
 

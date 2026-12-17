@@ -32,7 +32,7 @@ from naavik.launcher.actions.deletion import (
     restore,
 )
 from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
-from naavik.launcher.errors import PlanError
+from naavik.launcher.errors import NotFound, PlanError
 from naavik.launcher.services.batches import load_receipts
 from naavik.launcher.services.mission_lock import MissionLock, mission_files_dir
 
@@ -275,7 +275,7 @@ def test_deletions_are_listed_newest_first_and_an_unknown_one_is_refused(reposit
     assert [item.id for item in deletions(repository, receipts_dir=str(receipts))][:2] in (
         [second.id, first.id], [first.id, second.id])
     assert deletions(repository, receipts_dir=str(receipts))[0].time >= first.time
-    with pytest.raises(PlanError, match="there is no deletion nope"):
+    with pytest.raises(NotFound, match="there is no deletion nope"):
         deletion_named(repository, "nope", receipts_dir=str(receipts))
 
 

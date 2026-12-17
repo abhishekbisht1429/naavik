@@ -19,6 +19,8 @@ import { MissionLaunches } from "../launches/MissionLaunches";
 import { VersionTag } from "../launches/VersionHistory";
 import { HistoryButton } from "../configs/ConfigHistory";
 import { RenameFile } from "../configs/RenameFile";
+import { fileName } from "../components/SharedFile";
+import { DeleteButton } from "../deletions/DeleteButton";
 import { LaunchSession } from "../sessions/LaunchSession";
 import type { Tone } from "../../ui/theme";
 import { OperationAction } from "../operations/OperationAction";
@@ -280,7 +282,13 @@ function MissionDetails({ file }: { file: Model<"MissionFileView"> }) {
         <Title order={3}>Mission · <Code fz="inherit">{name}</Code></Title>
         {generatedFrom
           ? <GeneratedBadge />
-          : <RenameFile path={file.path} onRenamed={(path) => void navigate({ to: "/missions/$", params: { _splat: path } })} />}
+          : (
+            <>
+              <RenameFile path={file.path} onRenamed={(path) => void navigate({ to: "/missions/$", params: { _splat: path } })} />
+              <DeleteButton targets={{ files: [file.path] }} label={fileName(file.path)}
+                onDeleted={() => void navigate({ to: "/missions" })} />
+            </>
+          )}
       </Group>
       <Text size="sm" c="dimmed">
         <Code>{file.path}</Code>

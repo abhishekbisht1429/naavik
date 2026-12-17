@@ -11,6 +11,7 @@ import { AnchorLink } from "../../ui/links";
 import { CardSection, ListCard } from "../../ui/ListCard";
 import type { Campaign, Reference } from "../campaigns/campaigns";
 import { RenameFile } from "../configs/RenameFile";
+import { DeleteButton } from "../deletions/DeleteButton";
 import { FileRow, fileName, LIST_WIDTH, MissionMark } from "../components/SharedFile";
 import type { ConfigFile } from "./sessions";
 
@@ -58,6 +59,7 @@ export function SessionCard({ session, references, campaign, pin, folder }: {
                 {fileName(session.path)}
               </AnchorLink>
               <RenameFile path={session.path} />
+              <DeleteButton targets={{ files: [session.path] }} label={fileName(session.path)} />
             </Group>
             {folder !== undefined && <Text size="xs" c="dimmed" ff="monospace" style={{ overflowWrap: "anywhere" }}>{folder}</Text>}
             {session.problem && (

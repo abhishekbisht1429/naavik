@@ -2344,6 +2344,178 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/deletions/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Plan Deletion
+         * @description What deleting would remove and what blocks it; nothing is changed
+         *     (no host is asked).
+         */
+        post: operations["plan_deletion_api_v1_deletions_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deletions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Deletions
+         * @description Every deletion, newest first; only those that removed the file `file`
+         *     or the launch `launch`, when asked.
+         */
+        get: operations["list_deletions_api_v1_deletions_get"];
+        put?: never;
+        /**
+         * Delete
+         * @description Delete as one deletion, kept in the version history (refused when
+         *     something blocks it, the history cannot record it, or a launch is being
+         *     changed now). Never commits.
+         */
+        post: operations["delete_api_v1_deletions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deletions/{deletion}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Deletion
+         * @description One deletion.
+         */
+        get: operations["deletion_api_v1_deletions__deletion__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deletions/{deletion}/files/{path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Deleted File
+         * @description A file as the deletion removed it.
+         */
+        get: operations["deleted_file_api_v1_deletions__deletion__files__path__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deletions/{deletion}/restore/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Plan Restore
+         * @description What restoring the deletion would write back; nothing is written.
+         */
+        post: operations["plan_restore_api_v1_deletions__deletion__restore_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deletions/{deletion}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore
+         * @description Write back everything the deletion removed (refused, nothing
+         *     written, for a path a file is at again or a launch here again).
+         */
+        post: operations["restore_api_v1_deletions__deletion__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/launched-files/bring-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bring Back
+         * @description Write the gone file a launch was launched from at its path, as the
+         *     launch ran it (refused when a file is at that path); recorded in the
+         *     version history. Never commits.
+         */
+        post: operations["bring_back_api_v1_launched_files_bring_back_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/launched-files/file-now": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * File Now
+         * @description Record that a gone file launched as `launched` is `now` (renamed
+         *     outside naavik), so its launches follow it.
+         */
+        post: operations["file_now_api_v1_launched_files_file_now_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/presentation/curves": {
         parameters: {
             query?: never;
@@ -3094,6 +3266,23 @@ export interface components {
             step: number;
             stats: components["schemas"]["StatsView"];
         };
+        /**
+         * BlockerView
+         * @description Something not deleted that depends on what would be: a file or a
+         *     launch (`kind`), by path or ID (`name`); `reason`: the relation by which
+         *     it names `of` (`includes`, `runs`, `uses_project`, `installs`,
+         *     `runs_after`, `analyses`), or `running` (a launch still running).
+         */
+        BlockerView: {
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /** Reason */
+            reason: string;
+            /** Of */
+            of: string;
+        };
         /** Body_presented_analysis_chart_api_v1_presentation_analysis_chart_post */
         Body_presented_analysis_chart_api_v1_presentation_analysis_chart_post: {
             /**
@@ -3148,6 +3337,19 @@ export interface components {
             placed?: {
                 [key: string]: components["schemas"]["ChartPick"];
             } | null;
+        };
+        /**
+         * BringBack
+         * @description A launch whose file is gone: its file is written back as it ran it.
+         */
+        BringBack: {
+            /** Launch */
+            launch: string;
+        };
+        /** BroughtBack */
+        BroughtBack: {
+            /** Path */
+            path: string;
         };
         /**
          * CampaignMove
@@ -3821,6 +4023,97 @@ export interface components {
             warnings: string[];
         };
         /**
+         * DeletedFileView
+         * @description A file a deletion removed (`back`: a file is at its path again).
+         */
+        DeletedFileView: {
+            /** Path */
+            path: string;
+            /** History */
+            history: string;
+            /** Back */
+            back: boolean;
+        };
+        /**
+         * DeletedLaunchView
+         * @description A launch a deletion removed (`back`: it is here again).
+         */
+        DeletedLaunchView: {
+            /** Launch */
+            launch: string;
+            /** Back */
+            back: boolean;
+        };
+        /**
+         * DeletionPlanView
+         * @description What deleting would remove (files, and launches: those made from a
+         *     deleted file too), what blocks it, the results kept, what to know first
+         *     and why it cannot be done; `deletable` when nothing blocks it.
+         */
+        DeletionPlanView: {
+            /** Files */
+            files: string[];
+            /** Launches */
+            launches: string[];
+            /** Blocked By */
+            blocked_by: components["schemas"]["BlockerView"][];
+            /** Kept */
+            kept: components["schemas"]["KeptResultsView"][];
+            /** Warnings */
+            warnings: string[];
+            /** Problems */
+            problems: components["schemas"]["ErrorProblem"][];
+            /** Deletable */
+            deletable: boolean;
+        };
+        /**
+         * DeletionTargetsBody
+         * @description What to delete: files (the repository's paths: sessions, missions,
+         *     shared components), launches (by ID) and campaigns (by name). A file
+         *     goes with the launches made from it.
+         */
+        DeletionTargetsBody: {
+            /**
+             * Files
+             * @default []
+             */
+            files?: string[];
+            /**
+             * Launches
+             * @default []
+             */
+            launches?: string[];
+            /**
+             * Campaigns
+             * @default []
+             */
+            campaigns?: string[];
+        };
+        /**
+         * DeletionView
+         * @description One deletion: when, what it said, what it removed, when it was last
+         *     restored (None: never), and whether anything it removed is still gone.
+         */
+        DeletionView: {
+            /** Id */
+            id: string;
+            /**
+             * Time
+             * Format: date-time
+             */
+            time: string;
+            /** Summary */
+            summary: string;
+            /** Files */
+            files: components["schemas"]["DeletedFileView"][];
+            /** Launches */
+            launches: components["schemas"]["DeletedLaunchView"][];
+            /** Restored */
+            restored: string | null;
+            /** Gone */
+            gone: boolean;
+        };
+        /**
          * Dependency
          * @description A component another requires (`catalog.Dependency`).
          */
@@ -4427,6 +4720,16 @@ export interface components {
             destination: string;
         };
         /**
+         * FileNow
+         * @description A file launched as `launched`, gone, renamed outside naavik to `now`.
+         */
+        FileNow: {
+            /** Launched */
+            launched: string;
+            /** Now */
+            now: string;
+        };
+        /**
          * FileRename
          * @description A session, mission or shared component file (the repository's path)
          *     and its new name in its folder (its `.yaml` ending kept unless given).
@@ -4717,6 +5020,16 @@ export interface components {
             kind: "keep_in_this_session";
             /** Entry */
             entry: string;
+        };
+        /**
+         * KeptResultsView
+         * @description A deleted launch's results, kept on `host` (None: not known).
+         */
+        KeptResultsView: {
+            /** Launch */
+            launch: string;
+            /** Host */
+            host: string | null;
         };
         /**
          * LaunchCheck
@@ -6098,6 +6411,22 @@ export interface components {
             launch_problems: components["schemas"]["ErrorProblem"][];
             /** Conflict */
             conflict: boolean;
+        };
+        /**
+         * RestorePlanView
+         * @description What restoring a deletion would write back, and why it cannot.
+         */
+        RestorePlanView: {
+            /** Deletion */
+            deletion: string;
+            /** Files */
+            files: string[];
+            /** Launches */
+            launches: string[];
+            /** Problems */
+            problems: components["schemas"]["ErrorProblem"][];
+            /** Restorable */
+            restorable: boolean;
         };
         /**
          * Restoring
@@ -11125,6 +11454,293 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ConfigVersionView"] | null;
                 };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plan_deletion_api_v1_deletions_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeletionTargetsBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletionPlanView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_deletions_api_v1_deletions_get: {
+        parameters: {
+            query?: {
+                file?: string | null;
+                launch?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletionView"][];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_api_v1_deletions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeletionTargetsBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletionView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    deletion_api_v1_deletions__deletion__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deletion: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletionView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    deleted_file_api_v1_deletions__deletion__files__path__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deletion: string;
+                path: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileText"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plan_restore_api_v1_deletions__deletion__restore_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deletion: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestorePlanView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    restore_api_v1_deletions__deletion__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deletion: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletionView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    bring_back_api_v1_launched_files_bring_back_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BringBack"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BroughtBack"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    file_now_api_v1_launched_files_file_now_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FileNow"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description an error, in the one shape */
             default: {
