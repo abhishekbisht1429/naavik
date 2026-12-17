@@ -8,11 +8,12 @@ import { pageOf } from "./pages";
 const KINDS = ["session", "fragment", "mission", "project", "requirements", "other", "missing", "campaign", "launch", "missing_launch"];
 const RELATIONS = ["includes", "runs", "uses_project", "installs", "launched_from", "runs_after", "analyses"];
 
-function file(path: string, kind: string, more: { campaign?: string | null; shared?: boolean; problem?: string | null } = {}): GraphNode {
+function file(path: string, kind: string, more: { campaign?: string | null; shared?: boolean; problem?: string | null; subfolder?: string } = {}):
+  GraphNode {
   return {
     id: `file:${path}`, kind, label: path,
     data: { type: "file", path, kind, problem: more.problem ?? null, session_type: null, modified: null, runs_session_types: null,
-      campaign: more.campaign ?? null, shared: more.shared ?? false, subfolder: "" },
+      campaign: more.campaign ?? null, shared: more.shared ?? false, subfolder: more.subfolder ?? "" },
   };
 }
 
@@ -61,8 +62,10 @@ describe("Home's graph style", () => {
     expect(firstReading(style).kinds.sort()).toEqual(["fragment", "missing", "mission", "other", "session"]);
   });
 
-  test("dots are coloured by campaign at first, else by kind or by the state of the newest launch", () => {
-    expect(Object.keys(style.colourings)).toEqual(["campaign", "kind", "newest launch"]);
+  test("dots are coloured by kind at first, each kind its own colour in every repository; else by campaign or by the state of the newest launch",
+    () => {
+    expect(Object.keys(style.colourings)).toEqual(["kind", "campaign", "newest launch"]);
+    expect([...style.colourOrders!.kind!].sort()).toEqual(Object.values(style.kinds).map((kind) => kind.name[1]).sort());
     const { campaign, kind } = style.colourings;
     expect(["file:campaigns/vit/missions/sweep.yaml", "file:shared-components/optimizer.yaml", "file:sessions/old.yaml",
       "launch:sweep-1", "launch:train-0"].map((id) => campaign!(node(id)))).toEqual(["vit", SHARED, NO_CAMPAIGN, "vit", NOT_HERE]);
@@ -72,7 +75,40 @@ describe("Home's graph style", () => {
       .toEqual(["running", NOT_LAUNCHED, "completed"]);
   });
 
-  test("a dot says what it is, where it is and how it stands; one with a problem is ringed", () => {
+  test("dots are ringed by campaign at first, a shared component and a file in no campaign in none; else by folder too", () => {
+    expect(Object.keys(style.groupings!)).toEqual(["campaign", "folder"]);
+    const { campaign, folder } = style.groupings!;
+    expect(["file:campaigns/vit/missions/sweep.yaml", "file:shared-components/optimizer.yaml", "file:sessions/old.yaml", "launch:sweep-1",
+      "launch:train-0"].map((id) => campaign!(node(id)).map((step) => step.name))).toEqual([["vit"], [], [], ["vit"], []]);
+
+    const session = file("campaigns/vit/sessions/tuning/deep/small.yaml", "session", { campaign: "vit", subfolder: "tuning/deep" });
+    const component = file("campaigns/vit/shared-components/tuning/deep/adam.yaml", "fragment", { campaign: "vit", subfolder: "tuning/deep" });
+    const elsewhere = file("campaigns/bert/sessions/tuning/base.yaml", "session", { campaign: "bert", subfolder: "tuning" });
+    const outside = file("configs/tuning/demo.yaml", "session", { subfolder: "tuning" });
+    expect(folder!(session).map((step) => step.name)).toEqual(["vit", "tuning", "deep"]);
+    // A session and the component made for it, in mirrored folders, are in one ring; a folder of the same name elsewhere is another.
+    expect(folder!(component)).toEqual(folder!(session));
+    expect(folder!(elsewhere)[1]!.key).not.toBe(folder!(session)[1]!.key);
+    expect(folder!(outside).map((step) => step.name)).toEqual(["tuning"]);
+    expect(folder!(outside)[0]!.key).not.toBe(folder!(elsewhere)[1]!.key);
+    expect(folder!(node("launch:sweep-1")).map((step) => step.name)).toEqual(["vit"]);
+  });
+
+  test("tiers put launches at the top, then missions, sessions, shared components, other files, and the project's own files last", () => {
+    const tier = (kind: string) => style.kinds[kind]!.tier!;
+    expect(["launch", "mission", "session", "fragment", "other", "project"].map(tier)).toEqual(
+      ["launch", "mission", "session", "fragment", "other", "project"].map(tier).sort((a, b) => a - b));
+    expect(new Set(["launch", "mission", "session", "fragment", "other", "project"].map(tier)).size).toBe(6);
+    expect([tier("missing"), tier("missing_launch"), tier("requirements"), tier("campaign")]).toEqual([tier("other"), tier("launch"),
+      tier("project"), tier("project")]);
+  });
+
+  test("a file's dot is named by its file name, a launch's by its ID", () => {
+    expect(style.name(node("file:campaigns/vit/sessions/small.yaml"))).toBe("small.yaml");
+    expect(style.name(node("launch:sweep-1"))).toBe("sweep-1");
+  });
+
+  test("a dot says what it is, where it is and how it stands; one with a problem is circled in red", () => {
     expect(style.says(node("file:sessions/old.yaml"))).toEqual(["sessions/old.yaml", "session · in no campaign", "no such component: Adam"]);
     expect(style.says(node("file:shared-components/optimizer.yaml"))).toEqual(["shared-components/optimizer.yaml",
       "shared component · shared by every campaign"]);

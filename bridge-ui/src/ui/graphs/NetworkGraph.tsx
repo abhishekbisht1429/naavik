@@ -1,20 +1,24 @@
 /** A graph drawn as moving dots and lines, with its controls: the search
  * (matches lit, the rest dimmed), the kinds shown, how dots are coloured
- * and a legend hiding colour groups, lone dots on or off, how far a local
- * graph reaches, the forces, zoom, and a List of the same dots. Selecting a
- * dot opens the feature's side panel; double-clicking it opens it. A
- * feature gives the graph, its style and its panel: nothing else. */
+ * and a legend hiding colour groups, the rings round groups of dots, every
+ * name or only the hovered one's, tiers, lone dots on or off, how far a
+ * local graph reaches, the forces, zoom, and a List of the same dots.
+ * Selecting a dot opens the feature's side panel; double-clicking it opens
+ * it. A feature gives the graph, its style and its panel: nothing else. */
 
 import { ActionIcon, Alert, Badge, Button, Checkbox, Group, Menu, Paper, Popover, SegmentedControl, Select, Slider, Stack, Switch, Table, Text,
   TextInput, Tooltip, UnstyledButton } from "@mantine/core";
 import { IconAdjustments, IconFocusCentered, IconSearch, IconZoomIn, IconZoomOut } from "@tabler/icons-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
-import { useFigureTheme } from "../figures";
+import { NEON_LOOK } from "./look";
 import { drawnGraph, firstReading, type Graph, type GraphNode, type GraphReading, type GraphStyle } from "./model";
 import { useGraphRenderer } from "./renderers/registry";
 import type { GraphDrawing, GraphDrawingView } from "./renderers/renderer";
 import type { Forces, GraphScene } from "./scene";
+
+/** The rings choice that draws none. */
+const NO_RINGS = "none";
 
 /** How far a local graph may reach, in lines. */
 export const DEPTHS = [1, 2, 3] as const;
@@ -40,17 +44,16 @@ export interface NetworkGraphProps {
 }
 
 export function NetworkGraph({ graph, style, label, height, panel, onOpen, around }: NetworkGraphProps) {
-  const theme = useFigureTheme();
   const [reading, setReading] = useState<GraphReading>(() => firstReading(style, around ? { ids: around, depth: 1 } : null));
   const [shownAs, setShownAs] = useState<"graph" | "list">("graph");
   const change = (next: Partial<GraphReading>) => setReading((now) => ({ ...now, ...next }));
   const drawing = useMemo(() => {
     try {
-      return { drawn: drawnGraph(graph, style, reading, theme), refused: null };
+      return { drawn: drawnGraph(graph, style, reading), refused: null };
     } catch (error) {
       return { drawn: null, refused: error instanceof Error ? error.message : String(error) };
     }
-  }, [graph, style, reading, theme]);
+  }, [graph, style, reading]);
   const byId = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node])), [graph]);
   const selected = reading.selected === null ? undefined : byId.get(reading.selected);
   const view = useRef<GraphDrawingView | null>(null);
@@ -72,10 +75,20 @@ export function NetworkGraph({ graph, style, label, height, panel, onOpen, aroun
             <Select size="xs" w={170} aria-label="Colour by" data={Object.keys(style.colourings).map((name) => ({ value: name, label: `Colour by ${name}` }))}
               value={reading.colouring} allowDeselect={false} onChange={(value) => value && change({ colouring: value, hiddenGroups: [] })} />
           )}
+          {Object.keys(style.groupings ?? {}).length > 0 && (
+            <Select size="xs" w={160} aria-label="Rings" allowDeselect={false} value={reading.grouping ?? NO_RINGS}
+              data={[...Object.keys(style.groupings ?? {}).map((name) => ({ value: name, label: `Rings by ${name}` })),
+                { value: NO_RINGS, label: "No rings" }]}
+              onChange={(value) => value && change({ grouping: value === NO_RINGS ? null : value })} />
+          )}
           {reading.around && (
             <SegmentedControl size="xs" aria-label="How far" value={String(reading.around.depth)}
               data={DEPTHS.map((depth) => ({ value: String(depth), label: `${depth} step${depth > 1 ? "s" : ""}` }))}
               onChange={(value) => change({ around: { ids: reading.around!.ids, depth: Number(value) } })} />
+          )}
+          <Switch size="xs" label="Show all names" checked={reading.allNames} onChange={(event) => change({ allNames: event.currentTarget.checked })} />
+          {Object.values(style.kinds).some((kind) => kind.tier !== undefined) && (
+            <Switch size="xs" label="Tiers" checked={reading.tiers} onChange={(event) => change({ tiers: event.currentTarget.checked })} />
           )}
           <Switch size="xs" label="Lone dots" checked={reading.lone} onChange={(event) => change({ lone: event.currentTarget.checked })} />
           {shownAs === "graph" && <ViewControls view={view} forces={reading.forces} onForces={(forces) => change({ forces })} />}
@@ -146,6 +159,9 @@ const FORCE_CONTROLS: { key: keyof Forces; label: string; min: number; max: numb
   { key: "repel", label: "Push apart", min: 10, max: 600, step: 10 },
   { key: "lineLength", label: "Line length", min: 10, max: 300, step: 5 },
   { key: "centre", label: "Pull to the middle", min: 0, max: 1, step: 0.05 },
+  { key: "pullOfBigDots", label: "Pull of big dots", min: 0, max: 30, step: 1 },
+  { key: "pullToRing", label: "Pull to its ring", min: 0, max: 1, step: 0.05 },
+  { key: "pullToTier", label: "Pull to its tier", min: 0, max: 1, step: 0.05 },
 ];
 
 function ViewControls({ view, forces, onForces }: { view: React.RefObject<GraphDrawingView | null>; forces: Forces; onForces: (forces: Forces) => void }) {
@@ -219,7 +235,10 @@ function Drawing({ scene, height, label, view, onSelect, onOpen }: {
   }, [scene]);
 
   if (renderer !== null && !drawable) return <Text size="sm" c="dimmed">This browser cannot draw the graph: see it as a List.</Text>;
-  return <div ref={element} role="img" aria-label={label} style={{ height, width: "100%" }} />;
+  return (
+    <div ref={element} role="img" aria-label={label}
+      style={{ height, width: "100%", background: NEON_LOOK.background, borderRadius: "var(--mantine-radius-md)", overflow: "hidden" }} />
+  );
 }
 
 function NodeList({ nodes, style, height, selected, onSelect, onOpen }: {

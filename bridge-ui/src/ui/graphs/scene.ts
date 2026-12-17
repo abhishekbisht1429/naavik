@@ -1,27 +1,34 @@
 /** A graph as it is to be drawn, said without any drawing library: dots
- * (each a shape, size, colour, label and what it says on hover) and the
- * lines between them. `model.ts` makes one from a graph, its style and
- * what the reader chose; a renderer (`renderers/`) draws it. */
-
-export type DotShape = "circle" | "square" | "diamond" | "triangle";
+ * (each a size, colour, name and what it says on hover), the lines between
+ * them, the rings round groups of dots, how it looks and the forces the
+ * dots settle under. `model.ts` makes one from a graph, its style and what
+ * the reader chose; a renderer (`renderers/`) draws it. */
 
 export interface SceneDot {
   /** The node's id in the graph: what the renderer reports. */
   id: string;
+  /** What it is called in full: said first on hover. */
   label: string;
-  shape: DotShape;
-  /** Its diameter in pixels at the drawing's first zoom. */
+  /** What is written beside it (short): when `named`, and while it is hovered. */
+  name: string;
+  /** Its diameter in pixels at the first zoom: larger with more lines. */
   size: number;
   colour: string;
   /** Drawn as an outline only (something missing). */
   hollow: boolean;
-  /** A ring round it in this colour (something wrong with it); null: none. */
-  ring: string | null;
-  /** Lit: matched by the search, or the one selected. Dimmed: everything else while something is lit. */
+  /** Something is wrong with it: circled in the look's `wrong` colour. */
+  wrong: boolean;
+  /** Lit: matched by the search, or the one selected. Dimmed: everything else while the search lights some. */
   lit: boolean;
   dimmed: boolean;
+  /** Its name is written beside it (all names asked for, or lit). */
+  named: boolean;
   /** What hovering over it says, a line each. */
   says: string[];
+  /** The band it is pulled into, 0 the top (Tiers); null: none. */
+  tier: number | null;
+  /** The rings it is in (their ids), outermost first. */
+  rings: string[];
 }
 
 export interface SceneLine {
@@ -33,29 +40,50 @@ export interface SceneLine {
   dimmed: boolean;
 }
 
-/** The colours a drawing uses besides its dots'. */
-export interface SceneLook {
-  text: string;
-  line: string;
-  /** What a dot's label is written on. */
-  surface: string;
+/** A ring round a group of dots: those whose `rings` name it. */
+export interface SceneRing {
+  id: string;
+  /** Written along its top. */
+  name: string;
+  colour: string;
+  /** The ring it is inside; null: an outermost one. */
+  parent: string | null;
 }
 
-/** How the dots push and pull each other while they settle. */
+/** The colours a drawing uses besides its dots' and rings'. */
+export interface SceneLook {
+  /** What everything is drawn on. */
+  background: string;
+  text: string;
+  line: string;
+  /** What hover's words are written on. */
+  surface: string;
+  /** The circle round a dot something is wrong with. */
+  wrong: string;
+}
+
+/** How the dots push and pull each other while they settle: every pull is soft (0 turns it off). */
 export interface Forces {
   /** How hard dots push each other apart. */
   repel: number;
-  /** How long a line would be at rest, in pixels. */
+  /** How long a line would be at rest, in pixels, between the dots' edges. */
   lineLength: number;
   /** How hard every dot is pulled to the middle (0 to 1). */
   centre: number;
+  /** How hard each dot pulls every other, for each of its lines (gravity: big dots pull most). */
+  pullOfBigDots: number;
+  /** How hard a dot is pulled to the middle of its ring, and rings pushed apart (0 to 1). */
+  pullToRing: number;
+  /** How hard a dot is pulled into its tier's band (0 to 1). */
+  pullToTier: number;
 }
 
-export const DEFAULT_FORCES: Forces = { repel: 120, lineLength: 60, centre: 0.1 };
+export const DEFAULT_FORCES: Forces = { repel: 120, lineLength: 40, centre: 0.3, pullOfBigDots: 8, pullToRing: 0.5, pullToTier: 0.5 };
 
 export interface GraphScene {
   dots: SceneDot[];
   lines: SceneLine[];
+  rings: SceneRing[];
   look: SceneLook;
   forces: Forces;
 }

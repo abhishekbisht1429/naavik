@@ -9,7 +9,7 @@ import type { GraphRenderer } from "./renderer";
 /** Every adapter, by the library it wraps: the first is the one graphs are drawn with; the conformance suite
  * runs on all of them. */
 export const GRAPH_ADAPTERS: Record<string, () => Promise<GraphRenderer>> = {
-  echarts: () => import("./echartsForce").then((loaded) => loaded.echartsForce),
+  d3: () => import("./d3Force").then((loaded) => loaded.d3Force),
 };
 
 export const GraphRenderersContext = createContext<() => Promise<GraphRenderer>>(Object.values(GRAPH_ADAPTERS)[0]!);

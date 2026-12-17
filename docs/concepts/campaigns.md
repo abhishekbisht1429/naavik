@@ -91,9 +91,13 @@ The control room opens on **Home**: a line of counts (campaigns, missions,
 sessions, shared components, launches running, files with a problem), then
 every config file as a dot and every reference as a line (a mission runs a
 session, a session includes a shared component), moving as they settle,
-like Obsidian's graph view. Drag a dot and its neighbours follow; scroll to
-zoom, drag the empty space to pan. Hovering over a dot lights it, its lines
-and its neighbours, and says what it is; double-clicking opens its page.
+like Obsidian's graph view, in bright colours on a dark ground. Drag a dot
+and its neighbours follow; drag a ring by its outline and its group moves;
+drag anywhere else to pan, and scroll to zoom. The view follows the dots as
+they first settle (and again when they move to other rings or tiers);
+**Everything in sight** brings every dot back into view from where it is
+now. Hovering over a dot makes it glow, writes its name, lights its lines
+and says what it is, and nothing else dims; double-clicking opens its page.
 Selecting one opens its side panel: a file's path, campaign and problem,
 what it uses and what uses it, and its launches, with **Open**, pin,
 rename, delete and (for a file in no campaign) **Move into a campaign**; a
@@ -108,12 +112,26 @@ further on asking, its launches shown. On a launch's page that graph draws
 what it runs after and what analyses it, as lines between launches; its
 **Launch dependencies** still say which of their jobs it waited for.
 
-- **Colours:** by campaign at first (shared components and files in no
-  campaign are groups too), or by kind, or by the state of the newest
-  launch made from each file. A colour in the legend hides or shows its dots.
-- **Shapes:** a mission is a diamond, a session a circle, a shared
-  component a square; a missing file is hollow, and one with a problem is
-  ringed in red. A dot grows with its lines.
+- **Colours:** by kind at first (a mission, a session, a shared component
+  each its own colour, the same in every repository), or by campaign
+  (shared components and files in no campaign are groups too), or by the
+  state of the newest launch made from each file. A colour in the legend
+  hides or shows its dots.
+- **Dots:** every dot is a circle, larger the more lines it has; a missing
+  file is hollow, and one with a problem is circled in red. Only the
+  hovered and the selected dots' names are written: **Show all names**
+  writes every one.
+- **Rings:** a circle round each campaign's files and launches, its name
+  along the top (**Rings by campaign**, at first). **Rings by folder** adds
+  a ring inside it for each folder of sessions and shared components (a
+  session and the shared components in the mirrored folder share one; a
+  chain of folders holding the same files is one ring, and a folder holding
+  one file has none). Missions stay in their campaign's ring, outside its
+  folders; shared components every campaign uses are in none, and are kept
+  out of them. The rings are soft: a dot dragged out stretches its ring and
+  drifts back. **No rings** draws none.
+- **Tiers:** pulls the dots into bands, launches at the top, then missions,
+  sessions, shared components, other files, and the project's own files.
 - **What is shown:** the search lights the dots it matches and dims the
   rest; **Shown** chooses the kinds (the project and requirements files are
   hidden at first: every mission uses the project file, which would pull
@@ -121,16 +139,18 @@ what it runs after and what analyses it, as lines between launches; its
   from here, each joined to the file it was launched from (where it is
   now), to the launch it runs after and to those whose checkpoints it
   analyses. **Lone dots** hides the files nothing names.
-- **Forces** sets how hard dots push apart, how long a line is, and how hard
-  they are pulled to the middle; **Lay out again** replays the settling.
+- **Forces** sets how hard dots push apart, how long a line is, how hard
+  they are pulled to the middle, how hard a dot with more lines pulls the
+  rest (like gravity: **Pull of big dots**), and how hard a dot is pulled to
+  its ring and to its tier; **Lay out again** replays the settling.
 - **List** shows the same dots as a table.
 
 Any graph in the control room is drawn by one module (`bridge-ui/src/ui/graphs`),
 built as the figures are: a graph and its style become a *scene* (`model.ts`),
-which a *renderer* draws (`renderers/renderer.ts`). ECharts' force layout is
-the one adapter today (`echartsForce.ts`), kept honest by a conformance
-suite (`e2e/graphs-conformance.spec.ts`) that another library's adapter
-would pass too. The bridge serves the graphs as one view
+which a *renderer* draws (`renderers/renderer.ts`). d3's force layout, drawn
+on a canvas, is the one adapter today (`d3Force.ts`), kept honest by a
+conformance suite (`e2e/graphs-conformance.spec.ts`) that another library's
+adapter would pass too. The bridge serves the graphs as one view
 (`/api/v1/graphs/file-and-launch`, `/api/v1/graphs/launches`).
 
 ## Renaming a file
