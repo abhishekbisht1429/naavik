@@ -54,6 +54,10 @@ class RemoteFilesystem(Protocol):
 
     def exists(self, path: str) -> bool: ...
 
+    def file_count(self, path: str) -> int | None:
+        """How many files (links too, not folders) `path` holds: 1 for a
+        file; None when it does not exist."""
+
     def stat(self, path: str) -> Stat | None: ...
 
     def byte_source(self, path: str):

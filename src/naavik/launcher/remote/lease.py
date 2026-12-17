@@ -3,7 +3,7 @@
 A small primitive shared by the environment cache, the data uploader, and
 the data preparer; it knows nothing about what it guards. Standard library
 only, Python 3.8 syntax (the bootstrap bundles it). It depends on a
-filesystem (`mkdir_atomic`, `read`, `write`, `delete`) and an owner probe
+filesystem (`mkdir_atomic`, `read`, `write`, `delete`, `file_count`) and an owner probe
 (`is_alive(owner) -> True | False | None`).
 """
 
@@ -22,29 +22,63 @@ class KeyMismatch(Exception):
     """A ready artifact at this location has a different key."""
 
 
-def read_marker(filesystem, location):
+def _marker(filesystem, location):
     data = filesystem.read(location + MARKER_SUFFIX)
     if data is None:
         return None
-    return json.loads(data.decode())["key"]
+    return json.loads(data.decode())
 
 
-def check_marker(filesystem, location, key):
-    """True when `location` is ready with `key`; raises KeyMismatch when it
-    is ready with another key (a ready artifact is never modified)."""
-    found = read_marker(filesystem, location)
-    if found is None:
+def read_marker(filesystem, location):
+    marker = _marker(filesystem, location)
+    return None if marker is None else marker["key"]
+
+
+def check_marker(filesystem, location, key, notify=None, files=None):
+    """True when `location` is ready with `key` and still holds the files it
+    should; raises KeyMismatch when it is ready with another key (a ready
+    artifact is never modified).
+
+    The files it should hold: `files` when the caller knows them (an upload:
+    what is sent), else as many as the marker recorded (`write_marker`). One
+    whose `location` has fewer now (a scratch purge deleted some, or someone
+    by hand) is not ready, so it is made again; `notify(text)` says so. A
+    marker from before markers recorded it, with no `files` given, is ready
+    as it is (nothing to compare)."""
+    marker = _marker(filesystem, location)
+    if marker is None:
         return False
-    if found != key:
+    if marker["key"] != key:
         raise KeyMismatch(
             "{} is ready with key {} but this batch needs key {}; use a new "
-            "location (or remove the old artifact deliberately)".format(location, found, key)
+            "location (or remove the old artifact deliberately)".format(location, marker["key"], key)
         )
+    expected = marker.get("files") if files is None else files
+    if expected is None:
+        return True
+    left = filesystem.file_count(location)
+    if left is None or left < expected:
+        if notify is not None:
+            notify(gone_text(location, left, expected))
+        return False
     return True
 
 
+def gone_text(location, left, expected):
+    """What a ready location that lost files says."""
+    lost = "is gone" if left is None else "holds {:,} of its {:,} files".format(left, expected)
+    return ("{} was ready but {} (deleted since: by a scratch purge, or by hand); "
+            "it is made again".format(location, lost))
+
+
 def write_marker(filesystem, location, key):
-    filesystem.write(location + MARKER_SUFFIX, json.dumps({"key": key}).encode())
+    """Mark `location` ready with `key`, recording how many files it holds
+    now (what `check_marker` checks it still holds)."""
+    marker = {"key": key}
+    files = filesystem.file_count(location)
+    if files is not None:
+        marker["files"] = files
+    filesystem.write(location + MARKER_SUFFIX, json.dumps(marker).encode())
 
 
 class Lease:

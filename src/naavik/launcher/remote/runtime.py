@@ -80,6 +80,20 @@ class StdlibFilesystem:
     def exists(self, path):
         return os.path.lexists(path)
 
+    def file_count(self, path):
+        """How many files (symbolic links too, not folders) `path` holds:
+        1 for a file; None when it does not exist."""
+        if not os.path.lexists(path):
+            return None
+        if os.path.islink(path) or not os.path.isdir(path):
+            return 1
+        count = 0
+        for directory, subdirectories, files in os.walk(path):
+            count += len(files)
+            # A link to a folder is not followed: it counts as one file, as `find` sees it.
+            count += sum(1 for name in subdirectories if os.path.islink(os.path.join(directory, name)))
+        return count
+
 
 def process_start_time(pid):
     """The kernel's start time of `pid` (clock ticks since boot), or None."""

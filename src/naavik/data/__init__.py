@@ -190,7 +190,7 @@ def ensure(component_class: type, located: Located, *, notify: Callable[[str], N
             raise DataError(f"{label} cannot be fetched ({_by_hand(requirement)}) and is not "
                             "there: " + "; ".join(problems))
         return "present"
-    if check_marker(filesystem, location, key):
+    if check_marker(filesystem, location, key, notify):
         return "ready"
     if lease_held:
         return _fetch(component_class, located, label, key, filesystem, write_marker, notify)

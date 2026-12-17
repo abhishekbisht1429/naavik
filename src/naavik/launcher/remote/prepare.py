@@ -56,7 +56,7 @@ def run_prepare(plan_path: str, node_id: str) -> int:
     previous = signal.signal(signal.SIGTERM, _terminated)
     log(f"{node_id}: data source '{artifact['source']}' at {location}")
     try:
-        if check_marker(filesystem, location, key):
+        if check_marker(filesystem, location, key, log):
             record["status"] = "already ready"
             log("already ready; nothing to do")
         else:

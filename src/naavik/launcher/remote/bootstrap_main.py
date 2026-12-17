@@ -142,7 +142,7 @@ def main(argv=None):
             raise SetupFailed("this bootstrap speaks execution protocol {} but the plan "
                               "uses {}".format(PROTOCOL_VERSION, plan["protocol_version"]))  # noqa: F821
         log("batch {} | environment {}".format(plan["batch_id"], key[:12]))
-        if check_marker(filesystem, location, key):
+        if check_marker(filesystem, location, key, log):
             record["status"] = "already ready"
             log("the environment is already ready; nothing to do")
         else:

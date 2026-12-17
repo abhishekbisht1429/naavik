@@ -490,6 +490,12 @@ class SshExecutor:
         return ExecResult(status, stdout.decode(errors="replace"), stderr)
 
 
+#: `file_count` on the host: files and links (not folders) under $1, 1 for a
+#: file; exit 3 when $1 does not exist.
+_FILE_COUNT = ('test -e "$1" || test -L "$1" || exit 3; '
+               'if test -d "$1" && ! test -L "$1"; then find "$1" ! -type d | wc -l; else echo 1; fi')
+
+
 class SshFilesystem:
     def __init__(self, executor: SshExecutor):
         self.executor = executor
@@ -539,6 +545,14 @@ class SshFilesystem:
 
     def exists(self, path: str) -> bool:
         return self._ok(["sh", "-c", 'test -e "$1" || test -L "$1"', "sh", path])
+
+    def file_count(self, path: str) -> int | None:
+        status, stdout, stderr = self.executor.run_bytes(["sh", "-c", _FILE_COUNT, "sh", path])
+        if status == 3:
+            return None
+        if status != 0:
+            raise HpcError(f"counting the files of {path} failed on {self.executor.host}: {stderr.strip()}")
+        return int(stdout.decode().split()[0])
 
     def stat(self, path: str) -> Stat | None:
         status, stdout, _ = self.executor.run_bytes(["stat", "-c", "%s %F", path])

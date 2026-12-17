@@ -835,6 +835,21 @@ and a ready marker next to it (`<path>.tf-hpc-ready`) records what is
 there. A location that holds other content (an older version) is refused,
 never overwritten: remove it, or use a new path.
 
+**Scratch that deletes old files.** Many clusters purge scratch files not
+used for a while (Big Red 200's and Quartz's `/N/scratch`), which can take a
+copy's files and leave its folders and its ready marker. So a ready marker
+also records how many files its place held, and a launch trusts it only while
+the place still holds that many: an upload (`copy_from_here`) whose copy lost
+files is sent again (rsync sends only the missing ones), an environment built
+again, a prepared source prepared again, and the launch says so (*imagenet:
+/N/scratch/.../ILSVRC2012_img was ready but holds 12,034 of its 1,281,167
+files (deleted since: by a scratch purge, or by hand); it is made again*). An
+upload is checked against the files the launch sends whatever its marker
+says; an environment or prepared source marked before markers recorded it
+is trusted as it is until it is made again. Counting takes a moment for a
+large dataset (about a minute for ImageNet's 1.3 million files on a
+parallel filesystem), once per launch.
+
 A host without `dataset_delivery` manages nothing: experiments read what is
 at their configs' paths, as before, and `validate` notes which requirements
 it left alone. Managed data needs the code check (it is what finds the

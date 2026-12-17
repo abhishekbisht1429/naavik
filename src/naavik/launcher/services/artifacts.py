@@ -120,11 +120,13 @@ class EnvironmentCache:
                 + identity_block(found)
             )
 
-    def ready(self) -> bool:
+    def ready(self, notify=None) -> bool:
+        """Built and still whole (`check_marker`; `notify(text)` says when it
+        lost files since, so it is built again)."""
         if not self.managed:
             return True
         return check_marker(self.filesystem, self.plan.environment["location"],
-                            self.plan.environment["key"])
+                            self.plan.environment["key"], notify)
 
 
 #: Next to an upload in progress: the key being uploaded. rsync never deletes
@@ -133,9 +135,20 @@ class EnvironmentCache:
 PENDING_SUFFIX = ".tf-hpc-pending"
 
 
-def pending_uploads(plan: ExecutionPlan, filesystem) -> list[Artifact]:
-    """Copies whose destination does not have a matching ready marker
-    (HpcError for a copy whose content key the launch has not worked out:
+def copy_ready(filesystem, artifact: Artifact, notify=None) -> bool:
+    """An upload is at its place and still holds every file the launch sends
+    (`check_marker` with the source's file count, whatever its marker
+    recorded); `notify(text)` says when it lost some."""
+    return check_marker(filesystem, artifact.location, artifact.key,
+                        None if notify is None else lambda text: notify(f"{upload_name(artifact)}: {text}"),
+                        files=artifact.details.get("files"))
+
+
+def pending_uploads(plan: ExecutionPlan, filesystem, notify=None) -> list[Artifact]:
+    """Copies whose destination does not have a matching ready marker, or
+    lost files since it was marked (`check_marker`; `notify(text)` says so):
+    sent again, rsync sending only what is missing (HpcError for a copy whose
+    content key the launch has not worked out:
     `actions.missions.check_upload_sources`)."""
     pending = []
     for artifact in plan.artifacts:
@@ -145,7 +158,7 @@ def pending_uploads(plan: ExecutionPlan, filesystem) -> list[Artifact]:
             raise HpcError(f"{upload_name(artifact)}: its content key is worked out when the "
                            "mission is launched, not before")
         try:
-            if not check_marker(filesystem, artifact.location, artifact.key):
+            if not copy_ready(filesystem, artifact, notify):
                 pending.append(artifact)
         except KeyMismatch as error:
             raise HpcError(f"{upload_name(artifact)}: {error}") from error
@@ -167,8 +180,8 @@ class DataUploader:
         self.owner = owner
         self.fetch_first = fetch_first
 
-    def pending(self) -> list[Artifact]:
-        return pending_uploads(self.plan, self.filesystem)
+    def pending(self, notify=None) -> list[Artifact]:
+        return pending_uploads(self.plan, self.filesystem, notify)
 
     @staticmethod
     def total_size(artifacts: list[Artifact]) -> int:
@@ -181,7 +194,7 @@ class DataUploader:
         except LeaseError as error:
             raise HpcError(str(error)) from error
         try:
-            if check_marker(self.filesystem, artifact.location, artifact.key):
+            if copy_ready(self.filesystem, artifact):
                 return 0
             if COPIED_FROM in artifact.details:
                 if self.fetch_first is None:
@@ -221,13 +234,14 @@ class DataPreparer:
         self.filesystem = filesystem
         self.executor = executor
 
-    def ready(self, node) -> bool:
+    def ready(self, node, notify=None) -> bool:
         nodes = (item for item in self.plan.nodes if item.kind == "prepare")
         artifacts = (item for item in self.plan.artifacts if item.kind == "prepare")
         artifact = next(item for step, item in zip(nodes, artifacts, strict=True) if step.id == node.id)
         if artifact.key != node.artifact:
             raise HpcError(f"data preparation step {node.id} does not match its artifact")
         try:
-            return check_marker(self.filesystem, artifact.location, artifact.key)
+            return check_marker(self.filesystem, artifact.location, artifact.key,
+                                None if notify is None else lambda text: notify(f"data source '{artifact.source}': {text}"))
         except KeyMismatch as error:
             raise HpcError(f"data source '{artifact.source}': {error}") from error

@@ -265,16 +265,16 @@ def _submit(plan, manifest_raw, receipt, environment, preparer, uploader, stager
         if environment.managed and plan.preflight["interpreter"].get("identity"):
             progress("checking the host's own Python against python_environment.venv.base_python")
         environment.check_identity()
-        env_ready = environment.ready()
+        env_ready = environment.ready(progress)
         if environment.managed:
             progress(f"environment {plan.environment['key'][:12]}: "
                      f"{'ready' if env_ready else 'will be built'}")
-        pending_uploads = uploader.pending()
+        pending_uploads = uploader.pending(progress)
         if pending_uploads and (transfer is None or probe is None):
             raise HpcError("uploads need a file transfer and an owner probe")
         prepare_nodes = [node for node in plan.nodes if node.kind == "prepare"]
         for node in prepare_nodes:
-            if preparer.ready(node):
+            if preparer.ready(node, progress):
                 skipped.add(node.id)
         if env_ready and environment.managed:
             skipped.add("setup")

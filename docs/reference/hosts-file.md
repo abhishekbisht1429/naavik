@@ -320,7 +320,11 @@ the mission is launched, so previews show it as `<content key>`. Named
 copies use the placement in their own entry. Two copies may share a fixed
 `destination` only when their content is the same (one upload); the launch
 refuses them otherwise. The launch's upload review includes pending copies
-and applies the host's `confirm_uploads_over` threshold.
+and applies the host's `confirm_uploads_over` threshold. A copy already on
+the host is reused only while it holds every file the launch sends: one a
+scratch purge (or anyone) took files from is sent again, only the missing
+files travelling (see the guide's
+[Declared data](../guide/08-missions.md#declared-data-dataset_delivery-on-the-host)).
 
 Set `fetch_if_missing: true` under `copy_from_here` to let a component with
 a fetchable data requirement supply a missing workstation source. In the
