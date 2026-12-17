@@ -174,6 +174,50 @@ test("a new mission file from a session file: a vary row picked from its places,
   await waitFor(() => expect(bridge.router.state.location.pathname).toBe(`/sessions/${BASE}`));
 });
 
+test("a new mission's file follows its name until a path is typed", async () => {
+  renderAt(`/missions/new?from=${BASE}&openedFrom=campaign`, (url, sent) => {
+    if (url.pathname === `/api/v1/mission-draft/${BASE}`) return json(DRAFT);
+    if (url.pathname === "/api/v1/campaigns") return json([{ name: "vit", description: "", folder: "configs", problem: null, sessions: [BASE], missions: [] }]);
+    if (url.pathname === `/api/v1/session-addresses/${BASE}`) return json(ADDRESSES);
+    if (url.pathname === "/api/v1/hosts") return json({ warnings: [], items: [] });
+    if (url.pathname === "/api/v1/mission-files/preview") return json(previewOf((sent.body as { mission: Mission }).mission));
+    if (url.pathname === "/api/v1/mission-files" && sent.method === "POST")
+      return json({ path: (sent.body as { path: string }).path, sha256: "s1" }, 201);
+    return undefined;
+  });
+  expect(await screen.findByRole("heading", { name: "New mission" })).toBeTruthy();
+  const file = () => screen.getByLabelText("Mission file") as HTMLInputElement;
+  // Named after its session at first, in its campaign's missions folder.
+  expect(file().value).toBe("configs/missions/base.yaml");
+  fireEvent.change(screen.getByRole("textbox", { name: /^Name/ }), { target: { value: "lr-sweep" } });
+  expect(file().value).toBe("configs/missions/lr-sweep.yaml");
+  // A path typed is kept, whatever the name becomes.
+  fireEvent.change(file(), { target: { value: "configs/missions/sweeps/first.yaml" } });
+  fireEvent.change(screen.getByRole("textbox", { name: /^Name/ }), { target: { value: "lr-sweep-2" } });
+  expect(file().value).toBe("configs/missions/sweeps/first.yaml");
+});
+
+test("a new mission renamed is created as a file of its new name", async () => {
+  const bridge = renderAt(`/missions/new?from=${BASE}&openedFrom=campaign`, (url, sent) => {
+    if (url.pathname === `/api/v1/mission-draft/${BASE}`) return json(DRAFT);
+    if (url.pathname === "/api/v1/campaigns") return json([{ name: "vit", description: "", folder: "configs", problem: null, sessions: [BASE], missions: [] }]);
+    if (url.pathname === `/api/v1/session-addresses/${BASE}`) return json(ADDRESSES);
+    if (url.pathname === "/api/v1/hosts") return json({ warnings: [], items: [] });
+    if (url.pathname === "/api/v1/mission-files/preview") return json(previewOf((sent.body as { mission: Mission }).mission));
+    if (url.pathname === "/api/v1/mission-files" && sent.method === "POST")
+      return json({ path: (sent.body as { path: string }).path, sha256: "s1" }, 201);
+    return undefined;
+  });
+  expect(await screen.findByRole("heading", { name: "New mission" })).toBeTruthy();
+  fireEvent.change(screen.getByRole("textbox", { name: /^Name/ }), { target: { value: "lr-sweep" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create mission" }));
+  await waitFor(() => expect(bridge.router.state.location.pathname).toBe("/missions/configs/missions/lr-sweep.yaml"));
+  const saved = bridge.sent.find((item) => item.method === "POST" && item.url.pathname === "/api/v1/mission-files");
+  const body = saved?.body as { path: string; mission: Mission };
+  expect(body.path).toBe("configs/missions/lr-sweep.yaml");
+  expect(body.mission.name).toBe("lr-sweep");
+});
+
 test("a new mission goes back to where it was opened from: a launch's analysis, a campaign, a generated mission", async () => {
   const answer = (url: URL) => {
     if (url.pathname === `/api/v1/mission-draft/${BASE}` || url.pathname === "/api/v1/mission-draft/analysis") return json(DRAFT);

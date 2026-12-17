@@ -343,24 +343,28 @@ function DataMigration({ migration }: { migration: Model<"DatasetMigrationPrevie
   );
 }
 
-function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newPath, back = null }: {
+function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newPathFor, back = null }: {
   initial: Mission;
   /** A new file's way back to the page it was opened from (none: the missions). */
   back?: ReactNode;
   /** The file it was read from; null: a new one. */
   path: string | null;
-  /** Where a new one is saved unless changed (default `missions/<name>.yaml`). */
-  newPath?: string;
+  /** Where a new one named `name` is saved unless its path is typed (default `missions/<name>.yaml`): the path
+   * follows the mission's name until then. */
+  newPathFor?: (name: string) => string;
   sha256: string | null;
   /** The host to preview for until one is picked, when the hosts file
    * lists it (an analysis: the host its checkpoints are on). */
   suggestedHost?: string | null;
 }) {
   const [mission, setMission] = useState<Mission>(initial);
-  const [path, setPath] = useState(openedPath ?? newPath ?? `missions/${String(initial.name ?? "mission")}.yaml`);
+  // The path typed (an opened file's, its own); none typed: a new file's path follows its name until it is saved.
+  const [typedPath, setPath] = useState<string | null>(openedPath);
   const [saved, setSaved] = useState<{ path: string; sha256: string; mission: Mission } | null>(
     openedPath && sha256 ? { path: openedPath, sha256, mission: initial } : null,
   );
+  const named = String(mission.name ?? "").trim() || "mission";
+  const path = typedPath ?? saved?.path ?? (newPathFor ? newPathFor(named) : `missions/${named}.yaml`);
   const change: Change = (step) => setMission((current) => step(current));
   const choices = useLaunchChoices({ file: openedPath, path, canRemember: saved?.path === path, suggestedHost });
   const { host, hosts, suggestionListed } = choices;
@@ -550,13 +554,13 @@ function NewFileBuilder({ initial, from, suggestedHost = null, analysed = null, 
 }) {
   const campaigns = useDomain("/api/v1/campaigns", {}, { refetchOnWindowFocus: false });
   const [openedAt] = useState(() => new Date());
-  const name = String(initial.name ?? "mission");
   return (
     <Loading query={campaigns}>
       {(known) => (
         <Builder initial={initial} path={null} sha256={null} suggestedHost={suggestedHost}
           back={<OpenedFromLink analysed={analysed} from={from} openedFrom={openedFrom} campaigns={known} />}
-          newPath={analysed === null ? newMissionPath(known, from, name) : newAnalysisMissionPath(known, from, name, analysed, openedAt)} />
+          newPathFor={(name) => analysed === null ? newMissionPath(known, from, name)
+            : newAnalysisMissionPath(known, from, name, analysed, openedAt)} />
       )}
     </Loading>
   );
