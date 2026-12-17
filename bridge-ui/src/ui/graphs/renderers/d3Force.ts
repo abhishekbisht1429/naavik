@@ -76,9 +76,10 @@ const RING_MARGIN = [22, 20, 16] as const;
 const RINGS_APART = 14;
 /** Between a ring's inner rings and the lane round them. */
 const LANE_GAP = 10;
-/** The height of a tier's band among dots in no ring; inside a ring, as its dots need, between these. */
+/** The height of a tier's band among dots in no ring; inside a ring, between these, as tall as its widest tier is
+ * wide (its dots side by side, `rowSpread` slots apart) shared among its tiers, so the ring's dots fill it roundly. */
 const TIER_HEIGHT = 140;
-const TIER_HEIGHT_IN_A_RING = { least: 36, perSlot: 1.6 } as const;
+const TIER_HEIGHT_IN_A_RING = { least: 36, rowSpread: 1.4 } as const;
 /** The least heat the pulls holding a dot to its ring and its band act with: they keep holding as the layout cools. */
 const HOLD = 0.05;
 /** How far from its ring's middle a dot may be before that hold acts on it, per square root of the ring's dots, in
@@ -272,7 +273,10 @@ function mount(element: HTMLElement): GraphDrawing {
       }
       const y = tiered.reduce((sum, dot) => sum + dot.y!, 0) / tiered.length;
       const slot = (2 * tiered.reduce((sum, dot) => sum + roomOf(dot), 0)) / tiered.length;
-      const band = Math.min(TIER_HEIGHT, Math.max(TIER_HEIGHT_IN_A_RING.least, TIER_HEIGHT_IN_A_RING.perSlot * slot));
+      const perTier = new Map<number, number>();
+      for (const dot of tiered) perTier.set(dot.scene.tier!, (perTier.get(dot.scene.tier!) ?? 0) + 1);
+      const widest = Math.max(...perTier.values()) * slot * TIER_HEIGHT_IN_A_RING.rowSpread;
+      const band = Math.min(TIER_HEIGHT, Math.max(TIER_HEIGHT_IN_A_RING.least, widest / perTier.size));
       const middle = mid(tiered.map((dot) => dot.scene.tier!));
       for (const dot of tiered) heights.set(dot, y + (dot.scene.tier! - middle) * band);
     }
@@ -497,11 +501,8 @@ function mount(element: HTMLElement): GraphDrawing {
     const radius = ring.r * view.k;
     const colour = ring.scene.colour;
     const outermost = ring.depth === 0;
+    // No fill: the inside stays the ground's own dark, so the dots in it keep their full glow.
     context.save();
-    context.beginPath();
-    context.arc(x, y, radius, 0, 2 * Math.PI);
-    context.fillStyle = alpha(colour, outermost ? 0.05 : 0.035);
-    context.fill();
     context.font = RING_FONT;
     const name = ring.scene.name;
     const widths = [...name].map((letter) => context.measureText(letter).width);
@@ -574,33 +575,43 @@ function mount(element: HTMLElement): GraphDrawing {
     context.restore();
   }
 
-  /** A dot as a neon tube bent into a ring: a faint tint inside, its colour round a thin white-hot core, glowing
-   * (wide faint strokes under it: a canvas blur on every dot is too slow); filled when hovered; dashed when
-   * something is missing; its centre dot, if any, glowing at its middle. Glows are added, so where they
-   * overlap they brighten as light does. */
+  /** A dot as a neon tube bent into a ring: its colour round a thin white-hot core, a halo outside it fading to
+   * nothing, a glow just inside it, the inside dark; brighter, wider and filled when hovered; dashed when
+   * something is missing; its centre dot, if any, at its middle. Drawn as light is added, so overlapping halos
+   * brighten. The glows are gradient fills, not wide strokes: with light added, Safari on macOS drew strokes
+   * that follow one another with the first one's width and colour (dull 7 px bands), and drew these fills and
+   * this ring right (checked in the user's Safari). No canvas blur: too slow. */
   function paintDot(dot: Dot): void {
     const [x, y] = view.apply([dot.x ?? 0, dot.y ?? 0]);
     const radius = Math.max(1.5, dot.r * view.k);
     const scene = dot.scene;
     const hot = dot === hovered;
+    const colour = scene.colour;
     context.save();
     context.globalAlpha = scene.dimmed ? 0.18 : 1;
     context.globalCompositeOperation = "lighter";
+    const reach = hot ? 16 : scene.lit ? 12 : 9;
+    const halo = context.createRadialGradient(x, y, radius, x, y, radius + reach);
+    halo.addColorStop(0, alpha(colour, hot ? 0.7 : 0.55));
+    halo.addColorStop(0.3, alpha(colour, hot ? 0.3 : 0.2));
+    halo.addColorStop(1, alpha(colour, 0));
+    context.beginPath();
+    context.arc(x, y, radius + reach, 0, 2 * Math.PI);
+    context.arc(x, y, radius, 0, 2 * Math.PI, true);
+    context.fillStyle = halo;
+    context.fill();
+    const inside = context.createRadialGradient(x, y, Math.max(0, radius - 3), x, y, radius);
+    inside.addColorStop(0, alpha(colour, hot ? 0.6 : 0.05));
+    inside.addColorStop(1, alpha(colour, hot ? 0.85 : 0.4));
     context.beginPath();
     context.arc(x, y, radius, 0, 2 * Math.PI);
-    context.fillStyle = alpha(scene.colour, hot ? 0.85 : scene.lit ? 0.3 : 0.14);
+    context.fillStyle = inside;
     context.fill();
     if (scene.dashed) context.setLineDash([3, 3]);
-    const glow = hot ? [[14, 0.12], [8, 0.2], [4.5, 0.35]] : scene.lit ? [[10, 0.12], [5, 0.25]] : [[7, 0.1], [4, 0.2]];
-    for (const [width, opacity] of glow) {
-      context.strokeStyle = alpha(scene.colour, opacity!);
-      context.lineWidth = width!;
-      context.stroke();
-    }
-    context.strokeStyle = scene.colour;
+    context.strokeStyle = colour;
     context.lineWidth = 2;
     context.stroke();
-    context.strokeStyle = "rgba(255, 255, 255, 0.5)";
+    context.strokeStyle = "rgba(255, 255, 255, 0.6)";
     context.lineWidth = 0.7;
     context.stroke();
     context.setLineDash([]);
