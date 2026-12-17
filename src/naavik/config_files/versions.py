@@ -138,7 +138,8 @@ def _history_of(tree: VersionTree, what: str) -> Iterator[None]:
 @contextlib.contextmanager
 def recording(root: str | os.PathLike, kind: str, files: Iterable[str | os.PathLike],
               history: History | None, *, summary: str = "",
-              about: Iterable[str | os.PathLike] | None = None, moved: Sequence[Move] = ()) -> Iterator[None]:
+              about: Iterable[str | os.PathLike] | None = None, moved: Sequence[Move] = (),
+              also_about: Iterable[str] = ()) -> Iterator[None]:
     """Record a save of `files` (paths in the repository at `root`) that
     the body writes: what they hold first (an outside change, if they
     differ from the history), then -- once the body has written -- what they
@@ -146,7 +147,8 @@ def recording(root: str | os.PathLike, kind: str, files: Iterable[str | os.PathL
     files in `about` (None: the files written; undo of a file follows the
     versions about it -- a canvas's save is about its session), with the
     paths it `moved` (a rename or move: `Move`s of paths in the repository;
-    launches made from a moved file follow it, `file_now`). Nothing is
+    launches made from a moved file follow it, `file_now`), and also about
+    `also_about`: names that are no files (a deletion's). Nothing is
     recorded for `history` None or not recording. The history is held for
     one writer throughout. Refused (`HistoryUnavailable`) before anything is
     written when the first recording fails."""
@@ -156,6 +158,8 @@ def recording(root: str | os.PathLike, kind: str, files: Iterable[str | os.PathL
     tree = tree_of(root, kind)
     paths = [_relative(root, file) for file in files]
     named = None if about is None else [_relative(root, file) for file in about]
+    if also_about := list(also_about):
+        named = [*(paths if named is None else named), *also_about]
     moves = [Move(_relative(root, move.from_path), _relative(root, move.to_path)) for move in moved]
     with contextlib.ExitStack() as held:
         with _history_of(tree, "Nothing was saved"):
@@ -304,10 +308,13 @@ def redo(root: str | os.PathLike, kind: str, file: str, *,
 
 
 def restore(root: str | os.PathLike, kind: str, version: str, *, files: Sequence[str] | None = None,
-            may_write: Callable[[str], None] | None = None) -> Version | None:
+            may_write: Callable[[str], None] | None = None, summary: str | None = None,
+            also_about: Iterable[str] = ()) -> Version | None:
     """Write `files` (default: those `version` wrote) back as `version`
     has them, after recording what they hold now; returns the version
-    recording it (None: they already were)."""
+    recording it (None: they already were), with `summary` (None: "restore:
+    <the version's summary>"), about the files written and `also_about`
+    (names that are no files: a deletion's)."""
     tree = tree_of(root, kind)
     with _history_of(tree, "Nothing was restored"):
         with tree.writing():
@@ -316,7 +323,8 @@ def restore(root: str | os.PathLike, kind: str, version: str, *, files: Sequence
             tree.record_found(_on_disk(root, paths))
             contents = tree.contents(restored.id, paths)
             _written_back(root, contents, may_write)
-            return tree.record(contents, origin=RESTORE, summary=f"restore: {restored.summary}",
+            return tree.record(contents, origin=RESTORE, summary=summary or f"restore: {restored.summary}",
+                               about=[*contents, *extra] if (extra := list(also_about)) else None,
                                restores=restored.id)
 
 
