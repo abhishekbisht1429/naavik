@@ -213,10 +213,37 @@ def _select(manifest: MissionFile, selection: Selection | None, problems: Proble
 class SourceCheckpoint:
     """One complete checkpoint of another mission's experiment."""
 
+    #: Where the task reads it: on the host this mission runs on (its
+    #: checkpoint copy there when `copied_from` says where it is).
     path: str
     iteration: int
     #: The iterations its run was resolved to (its manifest's); None when the manifest does not say.
     total_iterations: int | None = None
+    #: Set on a checkpoint held on another host: {host: that host
+    #: (`Target.as_json()`), checkpoint: its path there}; `path` is then its
+    #: checkpoint copy, made when this mission is launched.
+    copied_from: Mapping[str, Any] | None = None
+
+
+@dataclass(frozen=True)
+class HeldOn:
+    """Where a source mission's checkpoints are when that is not the host
+    this mission runs on: each one chosen is copied to the host this
+    mission runs on when it is launched (a checkpoint copy,
+    `compile.data.plan_checkpoint_copy`)."""
+
+    #: That host (`Target.as_json()`): how it is reached.
+    host: Mapping[str, str]
+    #: That host as messages name it (its name in the hosts file, as the
+    #: mission's receipt has it).
+    name: str
+    #: The mission's folder on that host.
+    mission_dir: str
+    #: The mission's fetched copy on this machine (as `naavik fetch` makes
+    #: it), which each copy passes through (for a mission on this machine:
+    #: which is the copy); None when `host` is this machine: each is copied
+    #: from where it is.
+    fetched_copy: str | None
 
 
 @dataclass(frozen=True)
@@ -247,8 +274,12 @@ class SourceMission:
     #: ([{address, value}]), so summaries compare what trained each checkpoint.
     variants: dict[str, tuple[dict, ...]] = field(default_factory=dict)
     #: Its folder on the host this mission runs on; None when it is read
-    #: elsewhere (a fetched copy).
+    #: elsewhere (a fetched copy, or another host: `held_on`).
     mission_dir: str | None = None
+    #: Where its checkpoints are when that is another host than the one this
+    #: mission runs on (each chosen one is copied); None: they are read
+    #: where this mission runs.
+    held_on: HeldOn | None = None
 
 
 #: `checkpoint_facts(mission_id)`: another mission's complete checkpoints,
@@ -534,8 +565,28 @@ def compile_plan(
         problems.add(problem)
 
     # Tasks ------------------------------------------------------------------
-    chosen = _choose_checkpoints(manifest, checkpoint_facts, problems, notes)
+    # Source mission -> (where its checkpoints are, the copies of those chosen).
+    checkpoint_copies: dict[str, tuple[HeldOn, list[Artifact]]] = {}
+
+    def copied(mission, held_on, experiment, checkpoint):
+        artifact = data_module.plan_checkpoint_copy(mission, experiment, checkpoint.iteration, checkpoint.path,
+                                                    held_on, profile)
+        checkpoint_copies.setdefault(mission, (held_on, []))[1].append(artifact)
+        return dataclasses.replace(checkpoint, path=artifact.location,
+                                   copied_from=artifact.details[data_module.COPIED_FROM])
+
+    chosen = _choose_checkpoints(manifest, checkpoint_facts, problems, notes, copied)
     problems.raise_if_any()
+    for mission, (held_on, made) in checkpoint_copies.items():
+        count = len({artifact.location for artifact in made})
+        if profile.local:
+            notes.append(f"the {count} chosen checkpoint(s) of {mission} are fetched from host '{held_on.name}' "
+                         f"into its fetched copy {held_on.fetched_copy} when it is launched, which is then read")
+            continue
+        via = "from this machine" if held_on.fetched_copy is None else f"from host '{held_on.name}' through this machine"
+        notes.append(f"the {count} chosen checkpoint(s) of {mission} are copied to "
+                     f"host '{profile.name}' {via} when it is launched, unless the host has them already "
+                     f"(in {profile.roots['checkpoint_copies']})")
     named_uploads: dict[str, Artifact | None] = {}
     missing_copies = {}
     tasks_raw = _expand(manifest, lambda path: configs[path][0], dialect, problems,
@@ -600,6 +651,8 @@ def compile_plan(
     )
     copies = [artifact for artifact in named_uploads.values() if artifact is not None]
     for artifact in copies:
+        data_module.record_upload(data, artifact, problems)
+    for artifact in (artifact for _, made in checkpoint_copies.values() for artifact in made):
         data_module.record_upload(data, artifact, problems)
     downloads: dict[str, data_module.PlannedDownload] = {}
     legacy_facts, preparations = _compile_named_datasets(tasks_raw, profile, facts_found, data, copies,
@@ -1302,10 +1355,12 @@ def _parse_entries(entries, field, where, base, problems, at: Location | None = 
     return parsed
 
 
-def _choose_checkpoints(manifest, checkpoint_facts, problems, notes):
+def _choose_checkpoints(manifest, checkpoint_facts, problems, notes, copied):
     """(job, recipe) -> [(source experiment, SourceCheckpoint, its variant)] for every
     recipe with `from_mission`, in the source's order of experiments, then
-    by iteration. Each mission is asked for once."""
+    by iteration. Each mission is asked for once. A checkpoint held on
+    another host (`SourceMission.held_on`) is chosen as its checkpoint copy:
+    `copied(mission, held_on, experiment, checkpoint)`."""
     import fnmatch
 
     wanted = [(group, index, experiment) for group in manifest.groups
@@ -1366,6 +1421,12 @@ def _choose_checkpoints(manifest, checkpoint_facts, problems, notes):
         listed = origin.checkpoint if isinstance(origin.checkpoint, tuple) else None
         rule = origin.checkpoint if isinstance(origin.checkpoint, CheckpointRule) else None
         if at_start:
+            if source.held_on is not None:
+                problems.add(f"{where}.id: {origin.id} ran on host '{source.held_on.name}', so its "
+                             "checkpoints are copied to the host this mission runs on when it is launched, "
+                             "and one its task chooses when it starts (`after`) cannot be; launch this "
+                             f"analysis once {origin.id} has ended, without `after`")
+                continue
             if source.mission_dir is None:
                 problems.add(f"{where}.id: {origin.id} is not read on the host this mission runs on "
                              f"({source.where}), so its tasks could not find its checkpoints")
@@ -1407,6 +1468,8 @@ def _choose_checkpoints(manifest, checkpoint_facts, problems, notes):
             else:
                 chosen_here = checkpoints[-1:] if origin.checkpoint == "latest" else checkpoints
             for checkpoint in chosen_here:
+                if source.held_on is not None:
+                    checkpoint = copied(origin.id, source.held_on, name, checkpoint)
                 picked.append((name, checkpoint, tuple(source.variants.get(name, ()))))
         matching = " the rule matches" if rule is not None else ""
         if left_out:
@@ -1445,13 +1508,17 @@ def _source_of(mission, name, checkpoint, into, variant) -> dict:
     """A task's source: {mission, experiment, checkpoint, iteration, into,
     variant}, and `total_iterations` (its run's length) when its manifest
     says it; a checkpoint chosen when the task starts has no path yet, and
-    says where to look (`chosen_at_start`: {mission_dir})."""
+    says where to look (`chosen_at_start`: {mission_dir}); a checkpoint
+    copy's `checkpoint` is the copy, and `copied_from` says where it was
+    copied from ({host, checkpoint})."""
     source = {"mission": mission, "experiment": name, "into": into.as_json() if into is not None else None,
               "variant": [dict(item) for item in variant], "iteration": checkpoint.iteration}
     if getattr(checkpoint, "total_iterations", None) is not None:
         source["total_iterations"] = checkpoint.total_iterations     # what a share of training is of
     if isinstance(checkpoint, CheckpointChosenAtStart):
         return {**source, "checkpoint": None, CHOSEN_AT_START: {"mission_dir": checkpoint.mission_dir}}
+    if checkpoint.copied_from is not None:
+        source[data_module.COPIED_FROM] = dict(checkpoint.copied_from)
     return {**source, "checkpoint": checkpoint.path}
 
 

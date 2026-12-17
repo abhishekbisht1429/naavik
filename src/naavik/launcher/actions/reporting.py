@@ -96,6 +96,9 @@ class AmountActivity(str, Enum):
     CHECK_UPLOAD_SOURCE = "check_upload_source"
     #: Copying an upload source to the host (`ports.FileTransfer.sync`): bytes in place.
     UPLOAD = "upload"
+    #: Copying files from a host to this machine (`ports.FileTransfer.fetch`):
+    #: bytes in place here.
+    DOWNLOAD = "download"
 
 
 @events.event_type("operation.amount_done")
@@ -295,16 +298,18 @@ def _duration(seconds: float) -> str:
 
 def upload_amounts(report: Reporter) -> Callable[[TransferProgress], None]:
     """How far each copy to the host is (a transfer's `TransferProgress`),
-    told to `report` as `OperationAmountDone` (activity `upload`, in bytes):
-    the time left is the rest of the source's size at the current rate."""
+    told to `report` as `OperationAmountDone` (activity `upload`, in bytes;
+    `download` for a copy from the host to this machine): the time left is
+    the rest of the source's size at the current rate."""
     def tell(progress: TransferProgress) -> None:
         details: dict = {"checking": True} if progress.checking else {}
         if progress.bytes_per_second:
             details["bytes_per_second"] = progress.bytes_per_second
             if progress.size is not None:
                 details["seconds_left"] = max(progress.size - progress.bytes_in_place, 0) / progress.bytes_per_second
+        activity = AmountActivity.DOWNLOAD if progress.download else AmountActivity.UPLOAD
         report.amount_done(OperationAmountDone(
-            AmountActivity.UPLOAD.value, progress.destination, progress.bytes_in_place, progress.size, "bytes",
+            activity.value, progress.destination, progress.bytes_in_place, progress.size, "bytes",
             bytes_done=progress.bytes_in_place, elapsed_seconds=progress.elapsed_seconds,
             finished=progress.finished, details=details))
 

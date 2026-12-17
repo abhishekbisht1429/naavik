@@ -81,7 +81,8 @@ def test_preparing_lists_the_copies_without_reading_them(upload):
     shown = api.post("/api/v1/operations/launch/prepare", json=launch_request(api, ITERATIONS))
     assert shown.status_code == 200, shown.text
     assert shown.json()["summary"]["copies"] == [
-        {"name": "examples", "source": str(source), "destination": str(destination), "bytes": None}]
+        {"name": "examples", "source": str(source), "destination": str(destination), "bytes": None,
+         "copied_from": None}]
     assert not destination.exists()
 
 
@@ -93,7 +94,8 @@ def test_an_over_limit_upload_runs_after_confirmation_and_is_then_reused(upload)
     assert question["question"] == "confirm_uploads"
     assert question["choices"] == ["upload_and_launch", "do_not_upload"] and question["default"] == "do_not_upload"
     assert question["details"] == {
-        "items": [{"name": "examples", "source": str(source), "destination": str(destination), "bytes": 8}],
+        "items": [{"name": "examples", "source": str(source), "destination": str(destination), "bytes": 8,
+                   "copied_from": None}],
         "known_bytes": 8, "limit_bytes": 1, "unknown_size": False, "over_limit": True,
     }
     assert not destination.exists()

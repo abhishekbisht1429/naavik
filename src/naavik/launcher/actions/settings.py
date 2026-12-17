@@ -31,6 +31,7 @@ from naavik.launcher.actions.reporting import Reporter
 from naavik.launcher.config.hosts_file import read_hosts_file
 from naavik.launcher.config.names import hosts_file_from_earlier, project_file_from_earlier
 from naavik.launcher.config.schema import (
+    CHECKPOINT_COPIES_FOLDER,
     DEFAULT_SETUP_RESOURCES,
     DEFAULT_UPLOAD_STREAMS,
     HOST_KEYS,
@@ -59,6 +60,9 @@ HOST_SAFE = (
     Safe(("dataset_delivery",), unset_means="declared data is not managed"),
     Safe(("confirm_uploads_over",), default="20G"),
     Safe(("upload_streams",), default=DEFAULT_UPLOAD_STREAMS),
+    # Changing it only puts later copies elsewhere: one already made is made again there.
+    Safe(("checkpoint_copies_directory",),
+         unset_means=f"the folder {CHECKPOINT_COPIES_FOLDER} in missions_directory"),
 )
 
 #: The hosts file's own entries; each scheduler's come from its bundle

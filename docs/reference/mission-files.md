@@ -281,13 +281,21 @@ which checkpoints will match is not known when it is compiled.
 
 The source is read where the analysis runs: on the same host (read-only;
 `validate` connects for it and says so), or, for a launch on this
-machine, from the source's copy fetched into `./hpc-results/<id>`
-(`naavik fetch`, with `--checkpoints all` for `checkpoint: all`). A source
-on another host is refused.
+machine, from the source's copy fetched into `./hpc-results/<id>` when
+there is one (`naavik fetch`, with `--checkpoints all` for `checkpoint:
+all`). Any other source is read where it ran (read-only), and each
+checkpoint the analysis chooses is copied to the analysis's host when it
+is launched, unless that host has it already (its
+`checkpoint_copies_directory`; for a launch on this machine, the fetched
+copy, which the checkpoints are fetched into); see
+the guide's [Checkpoint copies](../guide/08-missions.md#checkpoint-copies-an-analysis-on-another-host).
+Such a source cannot be combined with `after`.
 
 Each experiment records its `source`: `{mission, experiment, checkpoint,
 iteration, into, variant}` (`variant`: the source experiment's varied
-values), in the plan and in its `record.json`.
+values), in the plan and in its `record.json`. An experiment that reads a
+checkpoint copy also records `copied_from: {host, checkpoint}`, the
+original; its `checkpoint` is the copy it read.
 
 ### Addresses
 

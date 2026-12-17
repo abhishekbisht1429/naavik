@@ -46,7 +46,9 @@ export function OperationAction<K extends OperationKind>({
   const activeRun = fetchingDatasets ? fetchDatasets.run : run;
   const needsDatasets = kind === "launch" && prepare.error?.code === "dataset_fetch_required";
   const lines = shown ? summaryLines(shown.summary) : [];
-  const copies = shown?.summary.kind === "launch" ? shown.summary.copies ?? [] : [];
+  const allCopies = shown?.summary.kind === "launch" ? shown.summary.copies ?? [] : [];
+  const copies = allCopies.filter((copy) => !copy.copied_from);
+  const checkpointCopies = allCopies.filter((copy) => copy.copied_from);
   const close = () => {
     prepare.reset();
     run.reset();
@@ -92,6 +94,16 @@ export function OperationAction<K extends OperationKind>({
                     The launch reads {copies.length === 1 ? "this copy" : `these ${copies.length} copies`} when it
                     runs (its progress shows how far), then uploads what the host lacks. Over this host’s
                     confirmation threshold, it asks first.
+                  </Text>
+                </Alert>
+              )}
+              {checkpointCopies.length > 0 && (
+                <Alert color="blue" title="Checkpoints copied to the host">
+                  <Text size="sm">
+                    The training ran elsewhere, so the launch copies{" "}
+                    {checkpointCopies.length === 1 ? "the checkpoint" : `the ${checkpointCopies.length} checkpoints`} it
+                    analyses to where it runs, through this machine. When it runs, it reads each where it is, then
+                    copies those that are not there yet. Over this host’s confirmation threshold, it asks first.
                   </Text>
                 </Alert>
               )}

@@ -146,7 +146,10 @@ const ANSWER_LABELS: Record<string, Record<string, string>> = {
 };
 
 interface UploadsAsked {
-  items: { name: string; source: string; destination: string; bytes: number | null }[];
+  items: {
+    name: string; source: string; destination: string; bytes: number | null;
+    copied_from?: { host: string; on_this_machine: boolean; fetch_only: boolean; checkpoint: string } | null;
+  }[];
   known_bytes: number;
   limit_bytes: number | null;
   unknown_size: boolean;
@@ -159,16 +162,23 @@ function UploadsAskedAbout({ uploads }: { uploads: UploadsAsked }) {
       <Table withTableBorder fz="sm" aria-label="Pending uploads">
         <Table.Thead>
           <Table.Tr>
-            <Table.Th>Data source</Table.Th>
-            <Table.Th>From this machine → on the host</Table.Th>
+            <Table.Th>Upload</Table.Th>
+            <Table.Th>From → on the host</Table.Th>
             <Table.Th>Size</Table.Th>
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
           {uploads.items.map((item) => (
             <Table.Tr key={`${item.name}:${item.destination}`}>
-              <Table.Td>{item.name}</Table.Td>
-              <Table.Td><Code>{item.source}</Code> → <Code>{item.destination}</Code></Table.Td>
+              <Table.Td>{item.copied_from ? `checkpoint ${item.name}` : item.name}</Table.Td>
+              <Table.Td>
+                {item.copied_from && !item.copied_from.on_this_machine && `host ${item.copied_from.host} → `}
+                {item.copied_from?.fetch_only ? (
+                  <Code>{item.destination}</Code>
+                ) : (
+                  <><Code>{item.source}</Code> → <Code>{item.destination}</Code></>
+                )}
+              </Table.Td>
               <Table.Td>{item.bytes === null ? "unknown" : size(item.bytes)}</Table.Td>
             </Table.Tr>
           ))}

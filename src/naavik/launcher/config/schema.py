@@ -34,7 +34,12 @@ HOST_KEYS = frozenset({
     "connection", "scheduler", "missions_directory", "datasets_directory",
     "python_environment", "data_preparation_runs_on", "shell_commands_before",
     "local_to_host_paths", "paths", "confirm_uploads_over", "upload_streams", "dataset_delivery", "datasets",
+    "checkpoint_copies_directory",
 })
+#: Where a host keeps checkpoint copies when its `checkpoint_copies_directory`
+#: says nowhere: this folder of its `missions_directory` (listing missions
+#: reads only `<missions_directory>/*/receipt.json`, so it is never taken for one).
+CHECKPOINT_COPIES_FOLDER = "checkpoint-copies"
 #: A host's earlier keys that are still read as they are: how the code is
 #: taken where neither the mission nor the project says it.
 EARLIER_HOST_KEYS = frozenset({"run_code_from", "working_tree_untracked_limit"})
@@ -323,8 +328,9 @@ class Profile:
     name: str
     #: The SSH alias of the target, or None for `local: true` (this machine).
     ssh_host: str | None
-    #: Where missions, managed environments (None: the host builds none) and
-    #: datasets are on the host.
+    #: Where missions (`batches`), managed environments (`envs`; None: the
+    #: host builds none), datasets (`data`) and checkpoint copies
+    #: (`checkpoint_copies`) are on the host.
     roots: dict[str, str | None]
     scheduler: str
     #: The selected scheduler's own settings, parsed by its bundle.
@@ -477,6 +483,8 @@ def _parse_profile(raw, where, name, problems) -> Profile:
 
     roots = {"batches": reader.absolute_path("missions_directory", required=True),
              "data": reader.absolute_path("datasets_directory", required="datasets" not in reader.raw)}
+    roots["checkpoint_copies"] = reader.absolute_path("checkpoint_copies_directory") or (
+        posixpath.join(roots["batches"], CHECKPOINT_COPIES_FOLDER) if roots["batches"] else None)
 
     # The scheduler as written -> its id (builtin -> host).
     kinds = {_kind_name(scheduler): scheduler for scheduler in SCHEDULERS}

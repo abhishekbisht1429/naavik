@@ -4665,6 +4665,20 @@ export interface components {
             gpus?: number | null;
         };
         /**
+         * LaunchCopiedFrom
+         * @description Where a checkpoint copy's checkpoint is (`compile.data.COPIED_FROM`).
+         */
+        LaunchCopiedFrom: {
+            /** Host */
+            host: string;
+            /** On This Machine */
+            on_this_machine: boolean;
+            /** Fetch Only */
+            fetch_only: boolean;
+            /** Checkpoint */
+            checkpoint: string;
+        };
+        /**
          * LaunchDefaults
          * @description What launching a session runs with where nothing is chosen
          *     (`actions.missions.SessionLaunchDefaults`).
@@ -4808,7 +4822,8 @@ export interface components {
         };
         /**
          * LaunchUpload
-         * @description A copy from this machine to the host.
+         * @description A copy from this machine to the host: a data source, or a checkpoint
+         *     copy (`copied_from`).
          */
         LaunchUpload: {
             /** Name */
@@ -4819,6 +4834,7 @@ export interface components {
             destination: string;
             /** Bytes */
             bytes: number | null;
+            copied_from: components["schemas"]["LaunchCopiedFrom"] | null;
         };
         /** LaunchedFileList */
         LaunchedFileList: {
