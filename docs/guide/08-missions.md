@@ -1643,6 +1643,21 @@ signal first, so the experiment stops cooperatively and records
 cancelled: `status` shows an experiment cancelled with `--experiment` as
 `cancelled`, even while its job runs on for the others.
 
+### Deleting a launch: `delete`
+
+```bash
+naavik delete <launch-id>                     # its records on this machine, kept in the version history
+naavik deletions list                         # every deletion, newest first
+naavik deletions restore <deletion-id>        # everything it removed, back as it was
+```
+
+`delete` removes a launch's records from this machine (its receipt, state,
+stars, tags and notes) after showing the plan, and asks as `cancel` does.
+Its results stay on its host. A launch still running, or one another
+launch runs after or analyses, is not deleted until that is dealt with.
+Deleting a mission file deletes the launches made from it with it. Nothing
+is lost: [Deleting and restoring](../concepts/campaigns.md#deleting-and-restoring).
+
 ## 8. Results
 
 ```

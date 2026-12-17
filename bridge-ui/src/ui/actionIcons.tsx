@@ -1,7 +1,7 @@
 import {
   IconArrowBackUp, IconArrowForwardUp, IconArrowLeft, IconBell, IconHistory, IconClockPlus, IconDeviceFloppy, IconDownload, IconFilePlus, IconFileText,
-  IconChartDots, IconGitCompare, IconPlayerPlay, IconPlayerStop, IconPlus, IconRefresh, IconRestore, IconRocket,
-  IconSettings, IconArrowUpRight, type IconProps,
+  IconChartDots, IconGitCompare, IconPlayerPlay, IconPlayerStop, IconPlus, IconPencil, IconRefresh, IconRestore, IconRocket,
+  IconSettings, IconArrowUpRight, IconTrash, IconTopologyStar3, type IconProps,
 } from "@tabler/icons-react";
 
 export const actionIcons = {
@@ -26,6 +26,9 @@ export const actionIcons = {
   history: IconHistory,
   open: IconArrowUpRight,
   notify: IconBell,
+  rename: IconPencil,
+  delete: IconTrash,
+  graph: IconTopologyStar3,
 };
 
 /** The surrounding control supplies the action's accessible name. */

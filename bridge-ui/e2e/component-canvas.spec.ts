@@ -4,7 +4,7 @@ const address = process.env.BRIDGE_URL ?? "";
 
 test("a missing import leaves the session editable, and a shared component saves from its canvas", async ({ page }) => {
   await page.goto(address);
-  await expect(page).toHaveURL(/\/campaigns$/);
+  await expect(page).toHaveURL(/:\d+\/$/);
   await page.goto(new URL("/sessions/settings.yaml?focus=timer", address).toString());
   const timer = page.getByRole("dialog", { name: "timer" });
   await expect(timer.getByLabel("timer.call_every", { exact: true })).toHaveValue("5");
@@ -34,7 +34,7 @@ test("a missing import leaves the session editable, and a shared component saves
 
 test("shared YAML opens in the component canvas from Open canvas and from existing links", async ({ page }) => {
   await page.goto(address);
-  await expect(page).toHaveURL(/\/campaigns$/);
+  await expect(page).toHaveURL(/:\d+\/$/);
 
   const file = "shared-components/periodic.yaml";
   await page.goto(new URL(`/configs/${file}`, address).toString());
@@ -50,7 +50,7 @@ test("shared YAML opens in the component canvas from Open canvas and from existi
 
 test("the session canvas groups mixed includes by file and keeps the groups after a component is removed and auto-saved", async ({ page }) => {
   await page.goto(address);
-  await expect(page).toHaveURL(/\/campaigns$/);
+  await expect(page).toHaveURL(/:\d+\/$/);
   await page.goto(new URL("/sessions/shared-mix.yaml", address).toString());
 
   const canvas = page.getByRole("figure", { name: "Session canvas" });

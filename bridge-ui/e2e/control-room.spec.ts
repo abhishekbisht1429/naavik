@@ -21,11 +21,13 @@ test.beforeAll(() => {
   expect(address, "BRIDGE_URL: the bridge's address with its #token=").toContain("#token=");
 });
 
-test("the bridge's address opens the campaigns, the token out of the address", async ({ page }) => {
+test("the bridge's address opens Home, the token out of the address; Campaigns is one click away", async ({ page }) => {
   const errors = errorsOf(page);
   await page.goto(address);
-  await expect(page).toHaveURL(/\/campaigns$/);
+  await expect(page).toHaveURL(/:\d+\/$/);
   expect(page.url()).not.toContain("token");
+  await expect(page.getByRole("heading", { name: "Home" })).toBeVisible();
+  await page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Campaigns" }).click();
   await expect(page.getByRole("heading", { name: "Campaigns" })).toBeVisible();
   // Mantine's styles applied (their style element has the page's nonce).
   const header = page.getByRole("banner");

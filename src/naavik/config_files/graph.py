@@ -28,6 +28,9 @@ Sessions and fragments are this package's own kinds; the others (the
 launcher's mission and project files, campaign files) are passed in
 explicitly (`naavik.launcher.config.config_file_kinds.REPOSITORY_KINDS`),
 so this module never imports the launcher's schema.
+
+The graph's questions are asked of it as a `naavik.graphs.Graph`
+(`ConfigFileGraph.as_graph`): one implementation of each.
 """
 
 from __future__ import annotations
@@ -38,6 +41,7 @@ import time
 from collections import deque
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
+from functools import cached_property
 from datetime import datetime, timezone
 from typing import Any, Protocol
 
@@ -57,6 +61,8 @@ from naavik.config_files.loading import (
     read_yaml,
 )
 from naavik.file_stamps import changed, stamp
+from naavik.graphs import Direction, Edge, Graph, Node, Schema, cycles, reachable
+from naavik.graphs import Relation as GraphRelation
 from naavik.launcher.errors import Item, Location, Problem, ProblemKind
 
 # -- the kinds of file ----------------------------------------------------------------------
@@ -70,6 +76,9 @@ REQUIREMENTS = "requirements"
 OTHER = "other"
 #: A file named by another, not there.
 MISSING = "missing"
+#: Every kind this package and the launcher give a file (a `ConfigFileKind`
+#: given to `read_config_file_graph` may give others).
+FILE_KINDS = (SESSION, FRAGMENT, MISSION, PROJECT, REQUIREMENTS, OTHER, MISSING)
 
 CONFIG_SUFFIXES = (".yaml", ".yml")
 
@@ -168,19 +177,40 @@ class ConfigFileGraph:
     references: tuple[Reference, ...]
     problems: tuple[Problem, ...]
 
+    def as_graph(self) -> Graph:
+        """The files and references as a `naavik.graphs.Graph`: a node per
+        file (its path, its kind, the `ConfigFile`), an edge per reference
+        (its relation's name, the `Reference`), in this graph's order. Each
+        relation joins files of any kind: a mission running a fragment is
+        an edge, and one of this graph's `problems`."""
+        return self._graph
+
+    @cached_property
+    def _graph(self) -> Graph:
+        kinds = dict.fromkeys((*FILE_KINDS, *(item.kind for item in self.files)))
+        relations = dict.fromkeys((*(relation.name for relation in RELATIONS),
+                                   *(reference.relation.name for reference in self.references)))
+        sources = tuple(kind for kind in kinds if kind != MISSING)
+        schema = Schema(tuple(kinds), tuple(GraphRelation(name, sources, tuple(kinds)) for name in relations))
+        return Graph(schema, tuple(Node(item.path, item.kind, item) for item in self.files),
+                     tuple(Edge(reference.source, reference.target, reference.relation.name, reference)
+                           for reference in self.references))
+
     def file(self, path: str) -> ConfigFile | None:
-        return next((item for item in self.files if item.path == path), None)
+        return self._graph.node(path).data if path in self._graph else None
 
     def of_kind(self, kind: str) -> list[ConfigFile]:
-        return [item for item in self.files if item.kind == kind]
+        if kind not in self._graph.schema.node_kinds:
+            return []
+        return [node.data for node in self._graph.of_kind(kind)]
 
     def uses(self, path: str) -> list[Reference]:
         """The references `path` makes, in the order it writes them."""
-        return [reference for reference in self.references if reference.source == path]
+        return [edge.data for edge in self._graph.out_edges(path)] if path in self._graph else []
 
     def used_by(self, path: str) -> list[Reference]:
         """The references made to `path`."""
-        return [reference for reference in self.references if reference.target == path]
+        return [edge.data for edge in self._graph.in_edges(path)] if path in self._graph else []
 
     def affected_by(self, path: str, *, component: str | None = None) -> list[ConfigFile]:
         """Every file a change of `path` changes: those naming it, those
@@ -188,16 +218,14 @@ class ConfigFileGraph:
         `component`: a change of that component's entry only, which an
         `includes` item taking other components of a file does not pass on
         (None: any change, passed on by every reference)."""
-        found: set[str] = set()
-        waiting = deque([path])
-        while waiting:
-            for reference in self.used_by(waiting.popleft()):
-                if (component is not None and reference.components is not None
-                        and component not in reference.components):
-                    continue
-                if reference.source not in found and reference.source != path:
-                    found.add(reference.source)
-                    waiting.append(reference.source)
+        if path not in self._graph:
+            return []
+
+        def passes_on(edge: Edge) -> bool:
+            taken = edge.data.components
+            return component is None or taken is None or component in taken
+
+        found = set(reachable(self._graph, path, direction=Direction.IN, follow=passes_on))
         return [item for item in self.files if item.path in found]
 
 
@@ -300,7 +328,7 @@ class _Reading:
         files = self._with_run_session_types(files)
         kinds = {item.path: item.kind for item in files}
         self._check_references(kinds)
-        self._check_cycles()
+        self._check_cycles(ConfigFileGraph(files, tuple(self.references), ()).as_graph())
         return ConfigFileGraph(files, tuple(self.references), tuple(self.problems))
 
     # -- one file ---------------------------------------------------------------------------
@@ -458,32 +486,11 @@ class _Reading:
                               f"which is a {kind}, not a {reference.relation.expects}",
                               ProblemKind.INVALID_VALUE, reference.source, reference.at)
 
-    def _check_cycles(self) -> None:
-        """Each cycle of includes once, from its smallest path (a search that
-        follows each include once meets each cycle once)."""
-        includes: dict[str, list[str]] = {}
-        for reference in self.references:
-            if reference.relation is INCLUDES:
-                includes.setdefault(reference.source, []).append(reference.target)
-        done: set[str] = set()
-
-        def walk(path: str, chain: list[str]) -> None:
-            chain.append(path)
-            for target in includes.get(path, ()):
-                if target in chain:
-                    cycle = chain[chain.index(target):]
-                    start = cycle.index(min(cycle))
-                    canonical = cycle[start:] + cycle[:start]
-                    self._problem("includes form a cycle: " + " -> ".join((*canonical, canonical[0])),
-                                  ProblemKind.CONFLICT, canonical[0], ())
-                elif target not in done:
-                    walk(target, chain)
-            chain.pop()
-            done.add(path)
-
-        for path in sorted(includes):
-            if path not in done:
-                walk(path, [])
+    def _check_cycles(self, graph: Graph) -> None:
+        """Each cycle of includes once, from its smallest path."""
+        for cycle in cycles(graph, [INCLUDES.name]):
+            self._problem("includes form a cycle: " + " -> ".join((*cycle, cycle[0])),
+                          ProblemKind.CONFLICT, cycle[0], ())
 
     def _problem(self, message, kind, file, at) -> None:
         path = () if at is None else tuple(Item(key) if isinstance(key, int) else key for key in at)

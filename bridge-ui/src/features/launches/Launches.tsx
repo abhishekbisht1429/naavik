@@ -69,11 +69,12 @@ function groupedBy(rows: Mission[], label: (row: Mission) => GroupLabel): Launch
   return [...groups.values()];
 }
 
-/** The file a launch was launched from (`launched_file`): its name, then its folder (from the repository's
- * root) and campaign. One whose receipt records no file goes by the name its ID starts with: a current ID is
- * that name, a UTC timestamp and a digest; an older or custom ID is its own group. */
+/** The file a launch was launched from, where it is now (`file_now`: followed through renames and moves; the
+ * path launched from when it is gone): its name, then its folder (from the repository's root) and campaign. One
+ * whose receipt records no file goes by the name its ID starts with: a current ID is that name, a UTC timestamp
+ * and a digest; an older or custom ID is its own group. */
 function launchedFrom(row: Mission): GroupLabel {
-  const file = row.launched_file ?? null;
+  const file = row.file_now ?? row.launched_file ?? null;
   if (file === null) {
     const name = missionNameOf(row.mission);
     return { key: ["named", row.campaign, name], name, detail: row.campaign };

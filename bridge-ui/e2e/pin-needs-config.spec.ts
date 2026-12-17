@@ -7,7 +7,7 @@ const address = process.env.BRIDGE_URL ?? "";
 
 test("a dependency that needs a config is a red pin offering it, not a node", async ({ page }) => {
   await page.goto(address);
-  await expect(page).toHaveURL(/\/campaigns$/);
+  await expect(page).toHaveURL(/:\d+\/$/);
   await page.goto(new URL("/sessions/loader.yaml", address).toString());
   const canvas = page.getByRole("figure", { name: "Session canvas" });
   const pin = canvas.getByLabel("Pin load_batch.data_manager", { exact: true });

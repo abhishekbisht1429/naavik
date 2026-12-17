@@ -269,11 +269,11 @@ export function post<P extends PostPath>(client: BridgeClient, path: P, init: ob
  * as a GET route's is (the window focused again): what it computes from
  * may have changed (the repository's code, for a check). A request a newer
  * body replaces is aborted, so stale ones never hold a connection. */
-export function useDomainPost<P extends PostPath>(path: P, body: PostBody<P> | null) {
+export function useDomainPost<P extends PostPath>(path: P, body: PostBody<P> | null, params: Record<string, string> = {}) {
   const { client } = useBridge();
   return useQuery<PostData<P>, ApiError>({
-    queryKey: [path, "post", body],
-    queryFn: ({ signal }) => post(client, path, { body, signal }),
+    queryKey: [path, "post", body, params],
+    queryFn: ({ signal }) => post(client, path, { body, signal, params: { path: params } }),
     enabled: body !== null,
     placeholderData: keepPreviousData,
   });

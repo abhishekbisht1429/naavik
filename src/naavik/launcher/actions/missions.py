@@ -958,13 +958,15 @@ def mission_chain(mission: str, *, receipts_dir: Path | None = None) -> MissionC
     the receipts here (nothing on its host)."""
     from naavik.launcher.actions.receipts import load_receipt
     from naavik.launcher.services.batches import load_receipts
+    from naavik.launcher.services.launch_graph import RUNS_AFTER, launch_graph
 
     path, receipt = load_receipt(mission, receipts_dir)
     mission_id = receipt["batch_id"]
     after = tuple(AfterMission(entry["mission"], tuple(entry["jobs"])) for entry in receipt.get("after", []))
-    followers = [view for view in load_receipts(str(path.parent))     # newest first
-                 if any(entry["mission"] == mission_id for entry in view.receipt.get("after", []))]
-    return MissionChain(mission_id, after, tuple(view.batch_id for view in followers))
+    graph = launch_graph(load_receipts(str(path.parent)))                 # newest first
+    named_by = graph.in_edges(mission_id, [RUNS_AFTER.name]) if mission_id in graph else ()
+    followers = [graph.node(source).data.batch_id for source in dict.fromkeys(edge.source for edge in named_by)]
+    return MissionChain(mission_id, after, tuple(followers))
 
 
 def _missing_programs(profile, plan, manifest, ports, bundle, report: Reporter) -> list[str]:

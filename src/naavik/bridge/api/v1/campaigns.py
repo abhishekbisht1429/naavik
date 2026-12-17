@@ -1,6 +1,6 @@
 """The repository's campaigns (`config_files.campaigns`), new ones
-(`config_files.new_files.new_campaign`), and files moved into one
-(`config_files.moves`). Every path is the repository's, checked inside it;
+(`config_files.new_files.new_campaign`), files moved into one, and files
+renamed (`config_files.moves`). Every path is the repository's, checked inside it;
 a move writes only files the editor may write (`configs.writable_path`).
 """
 
@@ -213,3 +213,56 @@ def move_shared_files(body: SharedFileMove, request: Request) -> Any:
     plan = move(root, _paths(body, root), body.level, body.campaign, may_write=lambda file: writable_path(file, root),
                 history=history)
     return _plan_view(plan, root, history)
+
+
+class FileRename(SavingHistory):
+    """A session, mission or shared component file (the repository's path)
+    and its new name in its folder (its `.yaml` ending kept unless given)."""
+
+    path: str
+    name: str
+
+
+class MissionNameChange(ApiModel):
+    """A renamed mission file (`file`, its path after the rename) whose
+    `name:` follows its file's name: `old` becomes `new`."""
+
+    file: str
+    old: str
+    new: str
+
+
+class FileRenamePlanView(CampaignMovePlanView):
+    """What the rename does (`moves.plan_rename`): as a move says it, and a
+    mission's `name:` that follows its file's name."""
+
+    mission_names: list[MissionNameChange]
+
+
+def _rename_view(plan, root, history=None) -> FileRenamePlanView:
+    return FileRenamePlanView(**_plan_view(plan, root, history).model_dump(), mission_names=[
+        MissionNameChange(file=file, old=old, new=new) for file, (old, new) in plan.mission_names.items()])
+
+
+@router.post("/file-renames/plan", response_model=FileRenamePlanView)
+def plan_file_rename(body: FileRename, request: Request) -> Any:
+    """What renaming the file would do; nothing is written."""
+    from naavik.config_files.moves import plan_rename
+
+    root = _root(request)
+    return _rename_view(plan_rename(root, _config_file(body.path, root).relative_to(root).as_posix(), body.name), root)
+
+
+@router.post("/file-renames", response_model=FileRenamePlanView, status_code=201)
+def rename_file(body: FileRename, request: Request) -> Any:
+    """Rename the file: every file naming it rewritten, all or none, then
+    the old file removed; recorded in the version history so that its
+    launches follow it (refused when the plan has problems, a file is one
+    the editor never writes, or the history cannot record it). Never commits."""
+    from naavik.config_files.moves import rename_file as rename
+
+    root = _root(request)
+    history = history_for("rename", body)
+    plan = rename(root, _config_file(body.path, root).relative_to(root).as_posix(), body.name,
+                  may_write=lambda file: writable_path(file, root), history=history)
+    return _rename_view(plan, root, history)

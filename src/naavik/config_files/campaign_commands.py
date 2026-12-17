@@ -64,6 +64,14 @@ def _parser(prog: str) -> argparse.ArgumentParser:
     move.add_argument("--dry-run", action="store_true", help="print what would be moved; write nothing")
     repository(move)
 
+    rename = commands.add_parser("rename", allow_abbrev=False,
+                                 help="rename a session, mission or shared component file in its folder, every file "
+                                      "naming it rewritten; its launches follow it")
+    rename.add_argument("path", metavar="PATH", help="the file")
+    rename.add_argument("name", metavar="NAME", help="its new name (in the same folder; `.yaml` kept unless given)")
+    rename.add_argument("--dry-run", action="store_true", help="print what would be renamed; write nothing")
+    repository(rename)
+
     session = commands.add_parser("new-session", allow_abbrev=False, help="write a new session file")
     session.add_argument("name", help="its file name in the campaign's sessions/ ('/' between folders)")
     campaign(session)
@@ -182,6 +190,30 @@ def _move(args) -> int:
     return _told(history)
 
 
+def _rename(args) -> int:
+    from naavik.config_files.moves import plan_rename, rename_file
+
+    root = _repository(args)
+    path = _from_root(root, args.path)
+    plan = plan_rename(root, path, args.name)
+    for move in plan.moves:
+        print(f"{move.source} -> {move.destination}")
+    for file, pairs in plan.rewritten.items():
+        for old, new in pairs:
+            print(f"  in {file}: {old} -> {new}")
+    for file, (old, new) in plan.mission_names.items():
+        print(f"  in {file}: name: {old} -> {new}")
+    if not plan.movable:
+        raise _Refused(*(problem.message for problem in plan.problems))
+    if args.dry_run:
+        print("dry run: nothing was written")
+        return 0
+    history = _history()
+    rename_file(root, path, args.name, history=history)
+    print(f"renamed {path} (nothing is committed; its launches follow it)")
+    return _told(history)
+
+
 def _new_session(args) -> int:
     from naavik.config_files.new_files import new_session_file
 
@@ -246,7 +278,7 @@ def main(argv: list[str] | None = None, prog: str = "naavik campaigns") -> int:
     from naavik.launcher.errors import HpcError, PlanError
 
     args = _parser(prog).parse_args(argv)
-    commands = {"list": _list, "show": _show, "new": _new, "move": _move,
+    commands = {"list": _list, "show": _show, "new": _new, "move": _move, "rename": _rename,
                 "new-session": _new_session, "new-mission": _new_mission}
     try:
         return commands[args.command](args)

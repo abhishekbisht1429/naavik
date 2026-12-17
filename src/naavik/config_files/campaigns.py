@@ -314,16 +314,17 @@ def generated_from(receipt: Mapping) -> str | None:
     return manifest.removeprefix(SESSION_LAUNCH_LABEL) or None
 
 
-def launch_campaign(receipt: Mapping) -> str | None:
-    """The campaign of the file a launch was made from (`launched_file`),
-    by its path and the layout its repository (the receipt's `repository`)
-    has now. None: a file outside campaigns, or a receipt that records no
-    file or repository, or a repository whose layout cannot be read (moved,
-    deleted, its project file broken) -- the launch's campaign is not known."""
+def launch_campaign(receipt: Mapping, *, file: str | None = None) -> str | None:
+    """The campaign of the file a launch was made from (`launched_file`;
+    `file` instead when given: where that file is now), by its path and the
+    layout its repository (the receipt's `repository`) has now. None: a file
+    outside campaigns, or a receipt that records no file or repository, or a
+    repository whose layout cannot be read (moved, deleted, its project file
+    broken) -- the launch's campaign is not known."""
     from naavik.config_files.new_files import project_layout
     from naavik.launcher.errors import HpcError, PlanError
 
-    path, repository = launched_file(receipt), receipt.get("repository")
+    path, repository = file if file is not None else launched_file(receipt), receipt.get("repository")
     if path is None or not isinstance(repository, str) or not os.path.isdir(repository):
         return None
     try:

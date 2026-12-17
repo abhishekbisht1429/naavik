@@ -4,10 +4,16 @@
 import { Accordion, Alert, Box, Button, Code, Group, Loader, Modal, Paper, Stack, Text, Title } from "@mantine/core";
 import { IconCheck, IconCircle, IconClock, IconMinus, IconX } from "@tabler/icons-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
 
 import { ActionGlyph, actionIcons } from "../../ui/actionIcons";
 import type { Tone } from "../../ui/theme";
 import { GeneratedBadge } from "../missions/launchedFiles";
+import { DeleteButton } from "../deletions/DeleteButton";
+import { GoneFile } from "../deletions/GoneFile";
+import { LocalGraphButton } from "../home/LocalGraph";
+import { launchNodeId } from "../home/pages";
+import type { ApiError } from "../../api/client";
 import { useDomain } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { ErrorPanel } from "../../ui/ErrorPanel";
@@ -46,21 +52,31 @@ function useLaunchedFile(file: string | null) {
   return { there, generated };
 }
 
-export function LaunchedFrom({ file, version }: { file: string | null; version: string | null }) {
-  const { there, generated } = useLaunchedFile(file);
-  if (file === null) return null;
+/** The file a launch was made from: where it is now (`now`, followed through renames and moves; null: gone),
+ * saying the name it had then when it has been renamed or moved since; given its `launch`, a file gone says how
+ * it went and what can be done about it (`GoneFile`). */
+export function LaunchedFrom({ file, now = file, version, launch }: {
+  file: string | null; now?: string | null; version: string | null; launch?: string;
+}) {
+  const shown = now ?? file;
+  const { there, generated } = useLaunchedFile(shown);
+  if (file === null || shown === null) return null;
   // The version of the file it ran: the ID Git gives its content, shortened as Git shortens it.
   const ran = version && <Text span size="sm" c="dimmed"> · mission file version <Code fz="sm" title={version}>{version.slice(0, 7)}</Code></Text>;
+  const renamed = now !== null && now !== file
+    && <Text span size="sm" c="dimmed"> · renamed since: launched as <Code fz="sm">{file}</Code></Text>;
   if (there) {
     return (
       <Group gap={6}>
         <Text size="sm">
-          of mission <AnchorLink to="/missions/$" params={{ _splat: file }} ff="monospace" size="sm">{file}</AnchorLink>{ran}
+          of mission <AnchorLink to="/missions/$" params={{ _splat: shown }} ff="monospace" size="sm">{shown}</AnchorLink>{renamed}{ran}
         </Text>
         {generated && <GeneratedBadge />}
       </Group>
     );
   }
+  // Gone (no file where it is now) is said, and what can be done about it, on its launch's page.
+  if (launch !== undefined && now === null) return <GoneFile file={file} launch={launch} suffix={ran} />;
   return <Text size="sm" c="dimmed">launched from <Code fz="sm">{file}</Code>{ran}</Text>;
 }
 
@@ -177,6 +193,7 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
   analyseExperiment?: string;
 }) {
   const content = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
   const [annotations, setAnnotations] = useState(false);
   const [sections, setSections] = useState<string[]>([]);
   const phases = launchPhases(data);
@@ -201,12 +218,14 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
   return (
     <Stack ref={content}>
       <Stack gap="xs">
-        <LaunchBack file={data.mission.launched_file ?? null} />
+        <LaunchBack file={data.mission.file_now ?? data.mission.launched_file ?? null} />
         <Group gap="sm" align="baseline">
           <Title order={3} ff="monospace" style={{ overflowWrap: "anywhere" }}>Launch: {data.mission.mission}</Title>
           <StateBadge state={data.mission.state ?? data.mission.status} />
+          <LocalGraphButton around={launchNodeId(data.mission.mission)} name={data.mission.mission} />
         </Group>
-        <LaunchedFrom file={data.mission.launched_file ?? null} version={data.mission.mission_file_version ?? null} />
+        <LaunchedFrom file={data.mission.launched_file ?? null} now={data.mission.file_now ?? null}
+          version={data.mission.mission_file_version ?? null} launch={data.mission.mission} />
         <Text size="sm" c="dimmed">
           on <b>{data.host.name}</b> ({data.host.transport}) · launched {ago(data.mission.created)} ·{" "}
           {data.mission.attempts.length} attempt{data.mission.attempts.length === 1 ? "" : "s"}
@@ -217,6 +236,9 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
             disabled={!canResume} disabledReason={resumeReason} />
           <OperationAction kind="fetch" request={{ mission }} label="Fetch" size="xs" variant={active ? "filled" : "light"} />
           <NotifyToggle mission={mission} />
+          <DeleteButton targets={{ launches: [mission] }} label={`launch ${mission}`} withText
+            disabled={active ? "It is still running: cancel it first" : null}
+            onDeleted={() => void navigate({ to: "/launches" })} />
         </Group>
         <Box component="details" w="fit-content">
           <Box component="summary" style={{ cursor: "pointer" }}>More actions</Box>
@@ -294,6 +316,24 @@ function useSlow(pending: boolean, ms: number): boolean {
   return slow;
 }
 
+/** A launch this machine has no record of: deleted here (a link to where it is restored), else the bridge's error. */
+function NoLaunch({ mission, error }: { mission: string; error: ApiError }) {
+  const deleted = useDomain("/api/v1/deletions", { params: { query: { launch: mission } } });
+  const deletion = deleted.data?.find((item) => item.launches.some((removed) => removed.launch === mission && !removed.back));
+  if (deleted.isLoading) return <Loading query={deleted}>{() => null}</Loading>;
+  if (!deletion) return <ErrorPanel error={error} />;
+  return (
+    <Stack>
+      <BackLink to="/launches">Back to launches</BackLink>
+      <Title order={3} ff="monospace" style={{ overflowWrap: "anywhere" }}>Launch: {mission}</Title>
+      <Text size="sm">
+        This launch was deleted:{" "}
+        <AnchorLink to="/deleted" search={{ deletion: deletion.id }} size="sm">restore it from Deleted</AnchorLink>.
+      </Text>
+    </Stack>
+  );
+}
+
 /** A mission's page. When its host is slow to answer (a transfer keeps it
  * busy) or cannot, its launch shows as this machine knows it. */
 export function LaunchPage({ mission, openSetup, analyseExperiment }: { mission: string; openSetup?: string; analyseExperiment?: string }) {
@@ -302,9 +342,8 @@ export function LaunchPage({ mission, openSetup, analyseExperiment }: { mission:
   if (status.data !== undefined) {
     return <MissionDetail mission={mission} data={status.data} openSetup={openSetup} analyseExperiment={analyseExperiment} />;
   }
-  if (status.error?.code === "not_found" || (!status.error && !slow)) {
-    return <Loading query={status}>{() => null}</Loading>;
-  }
+  if (status.error?.code === "not_found") return <NoLaunch mission={mission} error={status.error} />;
+  if (!status.error && !slow) return <Loading query={status}>{() => null}</Loading>;
   return (
     <Stack>
       <LaunchBack file={null} />

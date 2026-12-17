@@ -7,7 +7,7 @@ const address = process.env.BRIDGE_URL ?? "";
 
 test("the optimizer's schedule is filled in as fields and items, on the canvas and for a new shared component", async ({ page }) => {
   await page.goto(address);
-  await expect(page).toHaveURL(/\/campaigns$/);
+  await expect(page).toHaveURL(/:\d+\/$/);
   await page.goto(new URL("/sessions/optim.yaml", address).toString());
   const canvas = page.getByRole("figure", { name: "Session canvas" });
   await canvas.getByLabel("Open optimizer", { exact: true }).click();

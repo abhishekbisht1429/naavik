@@ -1,29 +1,26 @@
-"""`naavik.version_tree`: recorded versions, undo/redo steps read from the
-history, and a store kept apart from everything else."""
+"""`naavik.version_tree`, through `VersionTree`, against every store
+(`conftest.STORES`): recorded versions, undo/redo steps read from the
+history, kinds and subjects kept apart, one writer at a time."""
 
 from __future__ import annotations
 
 import multiprocessing
 import os
-import subprocess
 import threading
 
 import pytest
 
+from datetime import timedelta
+
 from naavik.version_tree import (
     FIRST_RECORDED,
     OUTSIDE_CHANGE,
+    Move,
     UnknownVersion,
     VersionTree,
     VersionTreeError,
-    VersionTreeUnavailable,
 )
-
-
-@pytest.fixture
-def tree(tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    return VersionTree.of("session-configs", str(tmp_path / "checkout"))
+from tests.version_tree.conftest import SHARED_BETWEEN_PROCESSES
 
 
 def written(tree: VersionTree, version, paths):
@@ -179,19 +176,18 @@ def test_a_restore_is_a_change_that_can_be_undone(tree):
     assert tree.steps(["s.yaml"]).undo.contents == {"s.yaml": b"v: 2\n"}
 
 
-def test_kinds_and_subjects_keep_separate_histories(tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    sessions = VersionTree.of("session-configs", "/work/a")
-    missions = VersionTree.of("mission-files", "/work/a")
-    elsewhere = VersionTree.of("session-configs", "/work/b")
+def test_kinds_and_subjects_keep_separate_histories(store_type):
+    sessions = VersionTree.of("session-configs", "/work/a", store_type=store_type)
+    missions = VersionTree.of("mission-files", "/work/a", store_type=store_type)
+    elsewhere = VersionTree.of("session-configs", "/work/b", store_type=store_type)
     sessions.record({"x.yaml": b"1\n"}, origin="canvas", summary="sessions")
     missions.record({"x.yaml": b"2\n"}, origin="editor", summary="missions")
     assert [v.summary for v in sessions.versions()] == ["sessions"]
     assert [v.summary for v in missions.versions()] == ["missions"]
     assert elsewhere.versions() == []
-    assert VersionTree.of("session-configs", "/work/a").versions() == sessions.versions()
+    assert VersionTree.of("session-configs", "/work/a", store_type=store_type).versions() == sessions.versions()
     with pytest.raises(VersionTreeError):
-        VersionTree.of("Not A Kind", "/work/a")
+        VersionTree.of("Not A Kind", "/work/a", store_type=store_type)
 
 
 def test_tidying_keeps_every_version(tree):
@@ -199,36 +195,6 @@ def test_tidying_keeps_every_version(tree):
     tree.tidy()
     assert [v.id for v in tree.versions()] == [v.id for v in reversed(made)]
     assert tree.content(made[2].id, "s.yaml") == b"v: 2\n"
-
-
-def _git(*args, cwd):
-    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=True, text=True).stdout
-
-
-def test_a_project_repository_and_inherited_git_settings_are_left_alone(tree, tmp_path, monkeypatch):
-    project = tmp_path / "project"
-    project.mkdir()
-    _git("init", "-q", cwd=project)
-    _git("-c", "user.name=u", "-c", "user.email=u@x", "commit", "-q", "--allow-empty", "-m", "base", cwd=project)
-    (project / "s.yaml").write_text("mine: 1\n")
-    before = (_git("status", "--porcelain", cwd=project), _git("log", "--all", "--format=%H", cwd=project))
-    # As if run from inside a Git command, or with a user's settings pointing elsewhere.
-    monkeypatch.setenv("GIT_DIR", str(project / ".git"))
-    monkeypatch.setenv("GIT_WORK_TREE", str(project))
-    monkeypatch.setenv("GIT_INDEX_FILE", str(project / ".git" / "index"))
-    version = tree.record({"s.yaml": b"recorded: 1\n"}, origin="canvas", summary="kept apart")
-    assert tree.content(version.id, "s.yaml") == b"recorded: 1\n"
-    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"):
-        monkeypatch.delenv(name)
-    after = (_git("status", "--porcelain", cwd=project), _git("log", "--all", "--format=%H", cwd=project))
-    assert after == before
-    assert (project / "s.yaml").read_text() == "mine: 1\n"
-
-
-def test_without_git_history_is_unavailable(tree, monkeypatch):
-    monkeypatch.setenv("PATH", "")
-    with pytest.raises(VersionTreeUnavailable):
-        tree.record({"s.yaml": b"x\n"}, origin="canvas", summary="no git")
 
 
 def test_writing_holds_the_store_so_a_change_spanning_two_recordings_is_not_interleaved(tree):
@@ -254,24 +220,26 @@ def test_writing_holds_the_store_so_a_change_spanning_two_recordings_is_not_inte
     assert [v.summary for v in tree.versions()] == ["other", "after", "before"]
 
 
-def _record_many(state, subject, name, count):
+def _record_many(state, subject, name, count, store_type):
     os.environ["XDG_STATE_HOME"] = state
-    tree = VersionTree.of("session-configs", subject)
+    tree = VersionTree.of("session-configs", subject, store_type=store_type)
     for i in range(count):
         tree.record({f"{name}.yaml": f"n: {i}\n".encode()}, origin="canvas", summary=f"{name} {i}")
 
 
-def test_writers_in_other_processes_each_record_every_version(tmp_path, monkeypatch):
+@pytest.mark.parametrize("shared_store", SHARED_BETWEEN_PROCESSES.values(), ids=SHARED_BETWEEN_PROCESSES.keys())
+def test_writers_in_other_processes_each_record_every_version(shared_store, tmp_path, monkeypatch):
     state, subject = str(tmp_path / "state"), str(tmp_path / "checkout")
     context = multiprocessing.get_context("spawn")
-    workers = [context.Process(target=_record_many, args=(state, subject, name, 8)) for name in ("a", "b")]
+    workers = [context.Process(target=_record_many, args=(state, subject, name, 8, shared_store))
+               for name in ("a", "b")]
     for worker in workers:
         worker.start()
     for worker in workers:
         worker.join(timeout=120)
         assert worker.exitcode == 0
     monkeypatch.setenv("XDG_STATE_HOME", state)
-    summaries = {v.summary for v in VersionTree.of("session-configs", subject).versions()}
+    summaries = {v.summary for v in VersionTree.of("session-configs", subject, store_type=shared_store).versions()}
     assert summaries == {f"{name} {i}" for name in ("a", "b") for i in range(8)}
 
 
@@ -298,3 +266,60 @@ def test_contents_found_are_first_recorded_or_an_outside_change(tree):
     assert changed.origin == OUTSIDE_CHANGE and changed.files == ("s.yaml",)
     assert tree.versions()[1].origin == FIRST_RECORDED and tree.versions()[1].files == ("new.yaml",)
     assert tree.record_found({"s.yaml": b"edited\n"}) is None
+
+
+def test_the_newest_version_is_also_named_head_as_before_the_store_seam(tree):
+    with pytest.raises(UnknownVersion):
+        tree.version("HEAD")
+    tree.record({"s.yaml": b"v: 1\n"}, origin="canvas", summary="one")
+    two = tree.record({"s.yaml": b"v: 2\n"}, origin="canvas", summary="two")
+    assert tree.version("HEAD") == two
+    assert tree.content("HEAD", "s.yaml") == b"v: 2\n"
+
+
+def test_any_relative_path_is_kept_and_a_folder_is_not_a_recorded_path(tree):
+    contents = {"shared/b.yaml": b"b\n", "line\nbreak.yaml": b"odd\n", "with space.yaml": b"s\n"}
+    # A path with a line break cannot name what its version is about: they are named here.
+    version = tree.record(contents, origin="canvas", summary="paths", about=["odd paths"])
+    assert tree.contents(version.id, [*contents, "shared", "never.yaml"]) == {
+        **contents, "shared": None, "never.yaml": None}
+    later = tree.record({"line\nbreak.yaml": None, "shared/c.yaml": b"c\n"}, origin="canvas", summary="later",
+                        about=["odd paths"])
+    assert [change.path for change in tree.difference(version.id, later.id)] == ["line\nbreak.yaml", "shared/c.yaml"]
+    assert [change.path for change in tree.difference(version.id, later.id, paths=["shared"])] == ["shared/c.yaml"]
+    assert [v.summary for v in tree.versions(paths=["shared"])] == ["later", "paths"]
+
+
+def test_a_version_keeps_the_paths_it_moved_and_moves_lists_them_oldest_first(tree):
+    plain = tree.record({"a.yaml": b"a\n", "c.yaml": b"c\n"}, origin="canvas", summary="made")
+    assert plain.moved == () and tree.moves() == []
+    renamed = tree.record({"a.yaml": None, "b.yaml": b"a\n"}, origin="rename", summary="renamed a -> b",
+                          moved=[Move("a.yaml", "b.yaml")])
+    assert renamed.moved == (Move("a.yaml", "b.yaml"),)
+    assert tree.version(renamed.id).moved == renamed.moved
+    both = tree.record({"b.yaml": None, "c.yaml": None, "d/b.yaml": b"a\n", "d/c.yaml": b"c\n"}, origin="move",
+                       summary="moved", moved=[Move("b.yaml", "d/b.yaml"), Move("c.yaml", "d/c.yaml")])
+    assert tree.moves() == [(renamed, Move("a.yaml", "b.yaml")), (both, Move("b.yaml", "d/b.yaml")),
+                            (both, Move("c.yaml", "d/c.yaml"))]
+    assert tree.moves(since=both.time + timedelta(seconds=1)) == []
+    assert [move for _, move in tree.moves(since=plain.time - timedelta(seconds=1))][0] == Move("a.yaml", "b.yaml")
+
+
+def test_a_version_may_record_only_moves_and_a_move_takes_a_path_to_another(tree):
+    tree.record({"new.yaml": b"x\n"}, origin="canvas", summary="made")
+    # A file moved outside naavik, said afterwards: the contents are there already.
+    said = tree.record({"new.yaml": b"x\n"}, origin="history", summary="it is now new.yaml",
+                       moved=[Move("old.yaml", "new.yaml")])
+    assert said is not None and said.files == () and said.moved == (Move("old.yaml", "new.yaml"),)
+    for bad in ([Move("a.yaml", "a.yaml")], [Move("../a.yaml", "b.yaml")], [Move("a.yaml", "/b.yaml")]):
+        with pytest.raises(VersionTreeError):
+            tree.record({"z.yaml": b"z\n"}, origin="canvas", summary="bad", moved=bad)
+
+
+def test_a_path_removed_and_its_contents_written_elsewhere_are_both_in_the_version(tree):
+    first = tree.record({"old.yaml": b"same: 1\n"}, origin="canvas", summary="made")
+    renamed = tree.record({"old.yaml": None, "new.yaml": b"same: 1\n"}, origin="rename", summary="renamed")
+    assert renamed.files == ("new.yaml", "old.yaml")
+    assert tree.versions(paths=["old.yaml"])[0] == renamed
+    assert [change.path for change in tree.difference(first.id, renamed.id)] == ["new.yaml", "old.yaml"]
+    assert tree.steps(["new.yaml"]).undo.contents == {"new.yaml": None, "old.yaml": b"same: 1\n"}

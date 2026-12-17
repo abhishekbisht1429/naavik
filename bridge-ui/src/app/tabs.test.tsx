@@ -130,9 +130,9 @@ test("a link to another kind of page opens a tab of its own, as Cmd/Ctrl or the 
     within(await screen.findByRole("banner")).getByRole("link", { name: "repo" }),
     new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }),
   );
-  await waitFor(() => expect(showing()).toBe("Campaigns"));
+  await waitFor(() => expect(showing()).toBe("Home"));
   expect(titles()).toHaveLength(4);
-  fireEvent.click(screen.getByRole("button", { name: "Close Campaigns" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close Home" }));
   await waitFor(() => expect(titles()).toHaveLength(3));
   fireEvent.click(tabs()[0]!);
   await waitFor(() => expect(router.state.location.pathname).toBe("/hosts"));

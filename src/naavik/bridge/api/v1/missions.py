@@ -82,6 +82,10 @@ class Mission(FromDomain):
     #: file, or a session file launched as one); None when its receipt does
     #: not record one.
     launched_file: str | None = None
+    #: Where that file is now, followed through the renames and moves
+    #: recorded since it was launched (`BatchView.file_now`); None when it
+    #: is gone (or not recorded). Launches are listed and selected under it.
+    file_now: str | None = None
     #: The version of that file it ran (the ID Git gives its content;
     #: `services.mission_file_versions`): launches with the same version ran
     #: the same file. None when it cannot be known.
@@ -90,8 +94,9 @@ class Mission(FromDomain):
     #: records its own says it too); None when they ran several, or when
     #: that cannot be known.
     one_session_file: str | None = None
-    #: The campaign of the file it was launched from; None outside
-    #: campaigns, or when that cannot be known.
+    #: The campaign of the file it is listed under (where it is now, or
+    #: launched from when gone); None outside campaigns, or when that
+    #: cannot be known.
     campaign: str | None
     #: The launches whose checkpoints its experiments analyse; none for a
     #: training launch (and for one launched before receipts recorded them).

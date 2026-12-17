@@ -22,10 +22,17 @@ includes, for one. Every session the move touches must load as it does now.
 
 `move_into_campaign` writes the moved files and the rewritten ones, all or
 none, then removes the files moved. It never commits.
+
+`plan_rename` / `rename_file` give a session, mission or shared component
+file a new name in its folder the same way (every reference rewritten, the
+sessions loading as before). A rename is always recorded in the version
+history with its move, so the launches made from the file follow it
+(`versions.file_now`); a move is when the caller gives a history.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import os
 import posixpath
@@ -53,11 +60,16 @@ from naavik.config_files.graph import (
 )
 from naavik.config_files.loading import ConfigFileError, LocalFiles, load_session
 from naavik.launcher.errors import Location, PlanError, Problem, ProblemKind
+from naavik.version_tree import Move
 
 #: The kinds of file a move takes into a campaign, and the campaign folder each goes in.
 _MOVED_KINDS = (SESSION, MISSION, FRAGMENT)
 #: The kinds of file a shared component folder holds (as `campaigns.campaign_contents` lists them).
 _SHARED_KINDS = (FRAGMENT, SESSION, OTHER)
+#: The kinds of file a rename takes: session, mission and shared component files.
+_RENAMED_KINDS = (SESSION, MISSION, FRAGMENT)
+#: The endings a config file's name may have.
+_SUFFIXES = (".yaml", ".yml")
 
 
 @dataclass(frozen=True)
@@ -86,6 +98,9 @@ class MovePlan:
     problems: tuple[Problem, ...] = ()
     #: The content hash of each file read (moved or rewritten), as planned.
     read: dict[str, str] = field(default_factory=dict)
+    #: A renamed mission file whose `name:` follows its file's name: its
+    #: path after the rename -> (old name, new name).
+    mission_names: dict[str, tuple[str, str]] = field(default_factory=dict)
 
     @property
     def movable(self) -> bool:
@@ -215,9 +230,11 @@ def move_into_campaign(root: str | os.PathLike, paths: Sequence[str], campaign: 
 
 
 def _carried_out(repository: Path, plan: MovePlan, may_write: Callable[[str], None] | None,
-                 history: versions.History | None = None) -> MovePlan:
+                 history: versions.History | None = None, *, kind: str = versions.SESSION_CONFIGS,
+                 summary: str | None = None) -> MovePlan:
     """`plan` written: every file or none, then each moved file removed
-    (`move_into_campaign`)."""
+    (`move_into_campaign`), recorded in the `kind` history with its moves
+    when `history` records."""
     from naavik.config_files import writing
 
     if not plan.movable:
@@ -235,9 +252,10 @@ def _carried_out(repository: Path, plan: MovePlan, may_write: Callable[[str], No
         writing.check_target_file(str(repository / source), plan.read[source])
     made: list[str] = []
     moved = ", ".join(f"{move.source} -> {move.destination}" for move in plan.moves)
-    with versions.recording(repository, versions.SESSION_CONFIGS,
+    with versions.recording(repository, kind,
                             [*writes, *(str(repository / source) for source in sorted(sources))], history,
-                            summary=f"moved {moved}"):
+                            summary=summary or f"moved {moved}",
+                            moved=[Move(move.source, move.destination) for move in plan.moves]):
         try:
             for file, (_, expected) in writes.items():
                 if expected is None:
@@ -249,6 +267,99 @@ def _carried_out(repository: Path, plan: MovePlan, may_write: Callable[[str], No
         for source in sorted(sources):
             os.remove(repository / source)
     return plan
+
+
+def plan_rename(root: str | os.PathLike, path: str, name: str, *, kinds=None) -> MovePlan:
+    """What giving the file at `path` (from the repository's root) the name
+    `name` in its folder would write (nothing is written): `name` is a file
+    name (its ending, `.yaml` or `.yml`, is the file's own unless given).
+    Every file naming it is rewritten, as a move rewrites them; a mission
+    file whose `name:` is its file's name gets the new one when that is a
+    mission's name (`MovePlan.mission_names`). Refused: a name that is no
+    file name, the file's own name, a name taken, a file that is not a
+    session, mission or shared component file, and as `plan_move` refuses
+    (a session that would load differently). `kinds`: as `plan_move`."""
+    return _rename_planned(root, path, name, kinds)[0]
+
+
+def _rename_planned(root: str | os.PathLike, path: str, name: str, kinds) -> tuple[MovePlan, str | None]:
+    """`plan_rename`'s plan, and the kind of the file renamed (None: not a config file)."""
+    from naavik.config_files.new_files import project_layout
+    from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
+    from naavik.launcher.ports.repository import GitRepository
+
+    repository = Path(GitRepository(root).root)
+    layout = project_layout(repository)
+    graph = read_config_file_graph(repository, REPOSITORY_KINDS if kinds is None else kinds)
+    path = PurePosixPath(path).as_posix()
+    plan = _planned(repository, graph, layout, campaign_of(path, layout), [path],
+                    lambda each: _renamed(each, name, graph), {})
+    item = graph.file(path)
+    kind = None if item is None else item.kind
+    if plan.movable and kind == MISSION:
+        plan = _mission_name_followed(plan, path)
+    return plan, kind
+
+
+def _renamed(path: str, name: str, graph: ConfigFileGraph) -> tuple[str, str | None]:
+    """Where the file at `path` goes when named `name` in its folder, or why it cannot be."""
+    item = graph.file(path)
+    if item is None or item.kind not in _RENAMED_KINDS:
+        return "", "only session, mission and shared component files are renamed"
+    if (not isinstance(name, str) or not name.strip() or name != name.strip() or "/" in name or "\\" in name
+            or name.startswith(".") or any(ord(character) < 32 for character in name)):
+        return "", (f"{name!r} is not a file name: a new name is a file name in the same folder, without '/' "
+                    "(another folder is a move)")
+    suffix = PurePosixPath(path).suffix if PurePosixPath(path).suffix in _SUFFIXES else ".yaml"
+    file_name = name if PurePosixPath(name).suffix in _SUFFIXES else name + suffix
+    destination = posixpath.join(posixpath.dirname(path), file_name)
+    if destination == path:
+        return "", f"is named {file_name} already"
+    return destination, None
+
+
+def _mission_name_followed(plan: MovePlan, path: str) -> MovePlan:
+    """`plan` with the renamed mission file's `name:` following its file's
+    name, when it was that name and the new one is a mission's name."""
+    from naavik.config_files import writing
+    from naavik.launcher.names import check_name
+
+    destination = plan.moves[0].destination
+    old, new = PurePosixPath(path).stem, PurePosixPath(destination).stem
+    writer, document = writing.round_trip(plan.would_write[destination].decode("utf-8"))
+    if not isinstance(document, Mapping) or document.get("name") != old or check_name(new, "name") is not None:
+        return plan
+    document["name"] = new
+    would_write = {**plan.would_write, destination: writing.dumped(writer, document)}
+    return dataclasses.replace(plan, would_write=would_write, mission_names={destination: (old, new)})
+
+
+def rename_file(root: str | os.PathLike, path: str, name: str, *, kinds=None,
+                may_write: Callable[[str], None] | None = None,
+                history: versions.History | None = None) -> MovePlan:
+    """Rename the file at `path` to `name` as `plan_rename` plans it,
+    written as `move_into_campaign` writes (every file or none; `may_write`;
+    then the old file removed) and recorded in the version history (the
+    mission files' for a mission file, else the session configs') with its
+    move, so the launches made from it follow it and it can be undone.
+    Refused (PlanError, every problem) when the plan has problems, and
+    (`versions.HistoryUnavailable`, nothing written) when `history` does
+    not record: its launches would lose their file without a word. Returns
+    the plan carried out."""
+    from naavik.launcher.ports.repository import GitRepository
+
+    if history is None or not history.record:
+        raise versions.HistoryUnavailable(
+            f"{path} was not renamed: a rename is recorded in the version history, so that the launches made "
+            "from the file follow it, and this rename was asked without it")
+    repository = Path(GitRepository(root).root)
+    plan, kind = _rename_planned(repository, path, name, kinds)
+    if not plan.movable:
+        raise PlanError(list(plan.problems))
+    move = plan.moves[0]
+    return _carried_out(repository, plan, may_write, history,
+                        kind=versions.MISSION_FILES if kind == MISSION else versions.SESSION_CONFIGS,
+                        summary=f"renamed {move.source} -> {move.destination}")
 
 
 def plan_sharing_move(root: str | os.PathLike, paths: Sequence[str], level: str, campaign: str | None = None, *,

@@ -5,6 +5,7 @@
 import { Badge, Button, Code, Divider, Group, List, Paper, Stack, Text, Title, Tooltip } from "@mantine/core";
 import { IconInfoCircle } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
 
 import { useDomain, useDomainPost } from "../../api/hooks";
@@ -17,6 +18,11 @@ import { campaignOf } from "../campaigns/campaigns";
 import { MissionLaunches } from "../launches/MissionLaunches";
 import { VersionTag } from "../launches/VersionHistory";
 import { HistoryButton } from "../configs/ConfigHistory";
+import { RenameFile } from "../configs/RenameFile";
+import { fileName } from "../components/SharedFile";
+import { DeleteButton } from "../deletions/DeleteButton";
+import { LocalGraphButton } from "../home/LocalGraph";
+import { fileNodeId } from "../home/pages";
 import { LaunchSession } from "../sessions/LaunchSession";
 import type { Tone } from "../../ui/theme";
 import { OperationAction } from "../operations/OperationAction";
@@ -268,6 +274,7 @@ function MissionDetails({ file }: { file: Model<"MissionFileView"> }) {
   const note = typeof file.mission.note === "string" ? file.mission.note : null;
   const generatedFrom = file.generated_from ?? null;
   const queries = useQueryClient();
+  const navigate = useNavigate();
   return (
     <Stack>
       {campaign
@@ -275,7 +282,16 @@ function MissionDetails({ file }: { file: Model<"MissionFileView"> }) {
         : <BackLink to="/missions">Back to missions</BackLink>}
       <Group gap="sm" align="baseline">
         <Title order={3}>Mission · <Code fz="inherit">{name}</Code></Title>
-        {generatedFrom && <GeneratedBadge />}
+        {generatedFrom
+          ? <GeneratedBadge />
+          : (
+            <>
+              <RenameFile path={file.path} onRenamed={(path) => void navigate({ to: "/missions/$", params: { _splat: path } })} />
+              <DeleteButton targets={{ files: [file.path] }} label={fileName(file.path)}
+                onDeleted={() => void navigate({ to: "/missions" })} />
+              <LocalGraphButton around={fileNodeId(file.path)} name={fileName(file.path)} />
+            </>
+          )}
       </Group>
       <Text size="sm" c="dimmed">
         <Code>{file.path}</Code>

@@ -38,7 +38,7 @@ test("recorded arrays are drawn, and a session's picture is previewed", async ({
   test.setTimeout(120_000);
   const refused = refusedByPolicy(page);
   await page.goto(address);
-  await expect(page).toHaveURL(/\/campaigns$/);
+  await expect(page).toHaveURL(/:\d+\/$/);
   await page.goto(new URL(`/launches/${mission}/experiments/${experiment}`, address).toString());
 
   await page.getByRole("tab", { name: "Data (2)" }).click();
@@ -82,7 +82,7 @@ test("two experiments' recorded data are compared, A, B and A − B drawn", asyn
   test.setTimeout(120_000);
   const refused = refusedByPolicy(page);
   await page.goto(address);
-  await expect(page).toHaveURL(/\/campaigns$/);
+  await expect(page).toHaveURL(/:\d+\/$/);
   const search = new URLSearchParams({ a: JSON.stringify({ mission, experiment }), b: JSON.stringify({ mission, experiment: other }) });
   await page.goto(new URL(`/data-comparison?${search}`, address).toString());
 
