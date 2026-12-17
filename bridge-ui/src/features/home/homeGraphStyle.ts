@@ -1,12 +1,13 @@
 /** How Home draws the file-and-launch graph: each kind of config file and
  * launch (launches and the files every mission uses hidden at first) and
  * its tier (launches at the top, then missions, sessions, shared
- * components), each relation in words, dots coloured by kind, campaign or
- * the state of the newest launch, rings by campaign or by folder, and what
- * a dot says on hover. */
+ * components), each relation in words, dots coloured by kind or the state
+ * of the newest launch, a launch's own state at its middle, rings by
+ * campaign or by folder, and what a dot says on hover. */
 
 import type { Model } from "../../api/models";
 import { ago } from "../../ui/format";
+import { stateTone } from "../../ui/StateBadge";
 import type { Graph, GraphNode, GraphStyle, GroupStep, KindStyle } from "../../ui/graphs";
 
 type FileData = Model<"FileNodeData">;
@@ -19,8 +20,8 @@ export const KINDS: Record<string, KindStyle> = {
   fragment: { name: ["shared component", "Shared components"], shown: true, tier: 3 },
   other: { name: ["other file", "Other files"], shown: true, tier: 4 },
   launch: { name: ["launch", "Launches"], shown: false, tier: 0 },
-  missing: { name: ["missing file", "Missing files"], shown: true, hollow: true, tier: 4 },
-  missing_launch: { name: ["launch not on this machine", "Launches not on this machine"], shown: false, hollow: true, tier: 0 },
+  missing: { name: ["missing file", "Missing files"], shown: true, dashed: true, tier: 4 },
+  missing_launch: { name: ["launch not on this machine", "Launches not on this machine"], shown: false, dashed: true, tier: 0 },
   // Every mission uses the project file: shown, it would pull everything into one star.
   project: { name: ["project file", "Project file"], shown: false, tier: 5 },
   requirements: { name: ["requirements file", "Requirements files"], shown: false, tier: 5 },
@@ -38,9 +39,6 @@ export const RELATIONS: GraphStyle["relations"] = {
   analyses: { says: "analyses the checkpoints of", dashed: true },
 };
 
-export const NO_CAMPAIGN = "In no campaign";
-export const SHARED = "Shared components";
-export const NOT_HERE = "Not on this machine";
 export const NOT_LAUNCHED = "Not launched";
 
 function fileData(node: GraphNode): FileData | null {
@@ -54,14 +52,6 @@ export function launchData(node: GraphNode): LaunchData | null {
 /** A launch's state in a word: how it stands as last observed, else its status. */
 export function launchState(launch: LaunchData): string {
   return launch.state ?? launch.status;
-}
-
-/** The campaign a node is in, as the legend names it. */
-export function campaignOf(node: GraphNode): string {
-  const file = fileData(node);
-  if (file) return file.shared ? SHARED : file.campaign ?? NO_CAMPAIGN;
-  const launch = launchData(node);
-  return launch ? launch.campaign ?? NO_CAMPAIGN : NOT_HERE;
 }
 
 /** The campaign a node is in, as a ring's group; none for a shared component (it is every campaign's) or a node in
@@ -121,7 +111,6 @@ export function homeGraphStyle(graph: Graph): GraphStyle {
     relations: RELATIONS,
     colourings: {
       kind: (node) => KINDS[node.kind]?.name[1] ?? node.kind,
-      campaign: campaignOf,
       "newest launch": (node) => {
         const launch = launchData(node);
         return launch ? launchState(launch) : states.get(node.id) ?? NOT_LAUNCHED;
@@ -130,6 +119,10 @@ export function homeGraphStyle(graph: Graph): GraphStyle {
     colourOrders: { kind: Object.values(KINDS).map((kind) => kind.name[1]) },
     groupings: { campaign: campaignStep, folder: folderSteps },
     name: nameOf,
+    centreDot: (node) => {
+      const launch = launchData(node);
+      return launch ? stateTone(launchState(launch)) : null;
+    },
     says,
     wrong: (node) => Boolean(fileData(node)?.problem ?? launchData(node)?.error),
   };

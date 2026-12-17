@@ -4,7 +4,7 @@ import { act } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { fakeGraphRenderer, firstReading, type Graph, GraphRenderersContext, type GraphStyle, type GroupStep, NetworkGraph } from ".";
-import { dotColour, ringColour } from "./look";
+import { dotColour, ringColour, TONE_COLOURS } from "./look";
 import { drawnGraph } from "./model";
 
 afterEach(cleanup);
@@ -48,7 +48,7 @@ const STYLE: GraphStyle = {
     mission: { name: ["mission", "Missions"], shown: true, tier: 1 },
     session: { name: ["session", "Sessions"], shown: true, tier: 2 },
     fragment: { name: ["shared component", "Shared components"], shown: true, tier: 3 },
-    missing: { name: ["missing file", "Missing files"], shown: true, hollow: true },
+    missing: { name: ["missing file", "Missing files"], shown: true, dashed: true },
     launch: { name: ["launch", "Launches"], shown: false, tier: 0 },
     project: { name: ["project file", "Project files"], shown: false },
   },
@@ -62,11 +62,14 @@ const STYLE: GraphStyle = {
     },
   },
   name: (each) => each.label.replace(/\.yaml$/, ""),
+  centreDot: (each) => (each.kind === "launch" ? "green" : null),
   says: (each) => [each.label, each.kind],
   wrong: (each) => each.kind === "missing",
 };
 
 const dotsOf = (reading = firstReading(STYLE)) => new Map(drawnGraph(GRAPH, STYLE, reading).scene.dots.map((dot) => [dot.id, dot]));
+/** The dots with launches shown too. */
+const launches = () => dotsOf({ ...firstReading(STYLE), kinds: [...firstReading(STYLE).kinds, "launch"] });
 
 describe("the model", () => {
   test("only the kinds the style shows at first are drawn, with the lines between them", () => {
@@ -85,18 +88,25 @@ describe("the model", () => {
       firstReading(STYLE))).toThrow("the graph's style has no kind requirements, relation installs");
   });
 
-  test("a dot is larger the more lines it has, to a most; hollow as its kind says; circled when something is wrong with it", () => {
+  test("a dot is larger the more lines it has, to a most; dashed as its kind says; circled when something is wrong with it", () => {
     const dots = dotsOf();
-    expect(dots.get("file:lone.yaml")!.size).toBe(8);
+    expect(dots.get("file:lone.yaml")!.size).toBe(6);
     expect(dots.get("file:small.yaml")!.size).toBeGreaterThan(dots.get("file:optimizer.yaml")!.size);
-    const launches = dotsOf({ ...firstReading(STYLE), kinds: [...firstReading(STYLE).kinds, "launch"] });
-    expect(launches.get("file:sweep.yaml")!.size).toBeGreaterThan(launches.get("file:small.yaml")!.size);
-    expect(dots.get("file:sweep.yaml")).toMatchObject({ hollow: false, wrong: false, name: "sweep", says: ["sweep.yaml", "mission"] });
-    expect(dots.get("file:gone.yaml")).toMatchObject({ hollow: true, wrong: true });
+    expect(launches().get("file:sweep.yaml")!.size).toBeGreaterThan(launches().get("file:small.yaml")!.size);
+    expect(dots.get("file:sweep.yaml")).toMatchObject({ dashed: false, wrong: false, name: "sweep", says: ["sweep.yaml", "mission"] });
+    expect(dots.get("file:gone.yaml")).toMatchObject({ dashed: true, wrong: true });
     const star: Graph = { ...GRAPH, edges: Array.from({ length: 400 }, () => GRAPH.edges[0]!) };
     const most = drawnGraph(star, STYLE, firstReading(STYLE)).scene.dots.find((dot) => dot.id === "file:sweep.yaml")!.size;
     expect(most).toBe(drawnGraph({ ...star, edges: [...star.edges, ...star.edges] }, STYLE, firstReading(STYLE)).scene.dots
       .find((dot) => dot.id === "file:sweep.yaml")!.size);
+  });
+
+  test("a dot has a small dot at its middle in the tone its style gives it, else none", () => {
+    expect(launches().get("launch:sweep-1")!.centreDot).toBe(TONE_COLOURS.green);
+    expect(launches().get("file:sweep.yaml")!.centreDot).toBeNull();
+    const { centreDot: _, ...plain } = STYLE;
+    expect([...drawnGraph(GRAPH, plain, { ...firstReading(plain), kinds: [...firstReading(plain).kinds, "launch"] }).scene.dots]
+      .every((dot) => dot.centreDot === null)).toBe(true);
   });
 
   test("names are written only for the lit dots, unless every name is asked for", () => {
@@ -251,9 +261,9 @@ describe("NetworkGraph", () => {
     expect(latest(fake).rings).toEqual([]);
 
     expect(latest(fake).dots.some((dot) => dot.named)).toBe(false);
-    fireEvent.click(screen.getByRole("switch", { name: "Show all names" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "All names" }));
     expect(latest(fake).dots.every((dot) => dot.named)).toBe(true);
-    fireEvent.click(screen.getByRole("switch", { name: "Tiers" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Tiers" }));
     expect(latest(fake).dots.find((dot) => dot.id === "file:sweep.yaml")!.tier).toBe(1);
   });
 
@@ -265,7 +275,7 @@ describe("NetworkGraph", () => {
     await waitFor(() => expect(fake.drawings).toHaveLength(1));
     expect(latest(fake).rings).toEqual([]);
     expect(screen.queryByRole("combobox", { name: "Rings" })).toBeNull();
-    expect(screen.queryByRole("switch", { name: "Tiers" })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: "Tiers" })).toBeNull();
   });
 
   test("the kinds shown are chosen, launches among them", async () => {

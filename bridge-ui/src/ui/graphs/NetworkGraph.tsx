@@ -6,7 +6,7 @@
  * Selecting a dot opens the feature's side panel; double-clicking it opens
  * it. A feature gives the graph, its style and its panel: nothing else. */
 
-import { ActionIcon, Alert, Badge, Button, Checkbox, Group, Menu, Paper, Popover, SegmentedControl, Select, Slider, Stack, Switch, Table, Text,
+import { ActionIcon, Alert, Badge, Button, Checkbox, Chip, Group, Menu, Paper, Popover, SegmentedControl, Select, Slider, Stack, Table, Text,
   TextInput, Tooltip, UnstyledButton } from "@mantine/core";
 import { IconAdjustments, IconFocusCentered, IconSearch, IconZoomIn, IconZoomOut } from "@tabler/icons-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -86,11 +86,12 @@ export function NetworkGraph({ graph, style, label, height, panel, onOpen, aroun
               data={DEPTHS.map((depth) => ({ value: String(depth), label: `${depth} step${depth > 1 ? "s" : ""}` }))}
               onChange={(value) => change({ around: { ids: reading.around!.ids, depth: Number(value) } })} />
           )}
-          <Switch size="xs" label="Show all names" checked={reading.allNames} onChange={(event) => change({ allNames: event.currentTarget.checked })} />
+          {/* Pills, the label inside each: a switch's label beside it reads as the next one's in a row. */}
+          <Chip size="xs" variant="light" checked={reading.allNames} onChange={(checked) => change({ allNames: checked })}>All names</Chip>
           {Object.values(style.kinds).some((kind) => kind.tier !== undefined) && (
-            <Switch size="xs" label="Tiers" checked={reading.tiers} onChange={(event) => change({ tiers: event.currentTarget.checked })} />
+            <Chip size="xs" variant="light" checked={reading.tiers} onChange={(checked) => change({ tiers: checked })}>Tiers</Chip>
           )}
-          <Switch size="xs" label="Lone dots" checked={reading.lone} onChange={(event) => change({ lone: event.currentTarget.checked })} />
+          <Chip size="xs" variant="light" checked={reading.lone} onChange={(checked) => change({ lone: checked })}>Lone dots</Chip>
           {shownAs === "graph" && <ViewControls view={view} forces={reading.forces} onForces={(forces) => change({ forces })} />}
           <SegmentedControl size="xs" aria-label="Shown as" value={shownAs} onChange={(value) => setShownAs(value as "graph" | "list")}
             data={[{ value: "graph", label: "Graph" }, { value: "list", label: "List" }]} />

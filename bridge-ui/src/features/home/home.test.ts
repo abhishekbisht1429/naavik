@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import { firstReading, type Graph, type GraphNode } from "../../ui/graphs";
-import { homeGraphStyle, NO_CAMPAIGN, NOT_HERE, NOT_LAUNCHED, SHARED } from "./homeGraphStyle";
+import { homeGraphStyle, NOT_LAUNCHED } from "./homeGraphStyle";
 import { pageOf } from "./pages";
 
 /** As the bridge serves them for a repository with campaigns (`/graphs/file-and-launch`). */
@@ -62,13 +62,11 @@ describe("Home's graph style", () => {
     expect(firstReading(style).kinds.sort()).toEqual(["fragment", "missing", "mission", "other", "session"]);
   });
 
-  test("dots are coloured by kind at first, each kind its own colour in every repository; else by campaign or by the state of the newest launch",
-    () => {
-    expect(Object.keys(style.colourings)).toEqual(["kind", "campaign", "newest launch"]);
+  test("dots are coloured by kind at first, each kind its own colour in every repository, else by the state of the newest launch (the rings say "
+    + "the campaign)", () => {
+    expect(Object.keys(style.colourings)).toEqual(["kind", "newest launch"]);
     expect([...style.colourOrders!.kind!].sort()).toEqual(Object.values(style.kinds).map((kind) => kind.name[1]).sort());
-    const { campaign, kind } = style.colourings;
-    expect(["file:campaigns/vit/missions/sweep.yaml", "file:shared-components/optimizer.yaml", "file:sessions/old.yaml",
-      "launch:sweep-1", "launch:train-0"].map((id) => campaign!(node(id)))).toEqual(["vit", SHARED, NO_CAMPAIGN, "vit", NOT_HERE]);
+    const { kind } = style.colourings;
     expect(kind!(node("file:shared-components/optimizer.yaml"))).toBe("Shared components");
     const newest = style.colourings["newest launch"]!;
     expect(["file:campaigns/vit/missions/sweep.yaml", "file:campaigns/vit/sessions/small.yaml", "launch:sweep-1"].map((id) => newest(node(id))))
@@ -101,6 +99,11 @@ describe("Home's graph style", () => {
     expect(new Set(["launch", "mission", "session", "fragment", "other", "project"].map(tier)).size).toBe(6);
     expect([tier("missing"), tier("missing_launch"), tier("requirements"), tier("campaign")]).toEqual([tier("other"), tier("launch"),
       tier("project"), tier("project")]);
+  });
+
+  test("a launch's dot has its state's tone at its middle, as its state's badge; a file's and a launch not here have none", () => {
+    expect(["launch:sweep-1", "launch:sweep-2", "launch:train-0", "file:campaigns/vit/missions/sweep.yaml"]
+      .map((id) => style.centreDot!(node(id)))).toEqual(["green", "blue", null, null]);
   });
 
   test("a file's dot is named by its file name, a launch's by its ID", () => {

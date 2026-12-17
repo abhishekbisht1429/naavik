@@ -2,7 +2,10 @@
 
 import { Badge } from "@mantine/core";
 
-const COLOURS: Record<string, string> = {
+/** The colour a state's badge (and anything else saying a state) has: good, running, waiting, bad, stopped, other. */
+export type StateTone = "green" | "blue" | "yellow" | "red" | "orange" | "gray";
+
+const COLOURS: Record<string, StateTone> = {
   completed: "green",
   succeeded: "green",
   finished: "green",
@@ -38,6 +41,10 @@ const COLOURS: Record<string, string> = {
   cancelled: "gray",
 };
 
+export function stateTone(state: string): StateTone {
+  return COLOURS[state] ?? (state.startsWith("failed") ? "red" : "gray");
+}
+
 export function stateLabel(state: string): string {
   const label = state.replaceAll("_", " ");
   return label === "already ready" || label === "reused" ? "Reused" : label;
@@ -45,7 +52,7 @@ export function stateLabel(state: string): string {
 
 export function StateBadge({ state }: { state: string }) {
   return (
-    <Badge color={COLOURS[state] ?? (state.startsWith("failed") ? "red" : "gray")} variant="light" tt="none"
+    <Badge color={stateTone(state)} variant="light" tt="none"
       style={{ width: "max-content", maxWidth: "none", flexShrink: 0 }}>
       {stateLabel(state)}
     </Badge>

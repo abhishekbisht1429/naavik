@@ -7,7 +7,7 @@
  * that say so. Pure: all of the graph logic the drawing and its controls use. */
 
 import type { Model } from "../../api/models";
-import { dotColour, NEON_LOOK, ringColour } from "./look";
+import { dotColour, NEON_LOOK, ringColour, type Tone, TONE_COLOURS } from "./look";
 import { DEFAULT_FORCES, type Forces, type GraphScene, type SceneDot, type SceneLine, type SceneRing } from "./scene";
 
 export type Graph = Model<"GraphView">;
@@ -15,15 +15,15 @@ export type GraphNode = Model<"GraphNodeView">;
 export type GraphEdge = Model<"GraphEdgeView">;
 
 /** A dot's radius with no lines, how much its lines add (by their square root: its area grows with them), and the most. */
-const RADIUS = { alone: 4, perLine: 2.2, most: 20 } as const;
+const RADIUS = { alone: 3, perLine: 1.5, most: 11 } as const;
 
 export interface KindStyle {
   /** What the filters and the list call this kind of node, one and many: ["mission", "Missions"]. */
   name: [string, string];
   /** Shown until the reader chooses. */
   shown: boolean;
-  /** Drawn as an outline only (something missing). */
-  hollow?: boolean;
+  /** Drawn with a dashed ring (something missing). */
+  dashed?: boolean;
   /** Its band when Tiers are on, 0 the top; none: not pulled into one. */
   tier?: number;
 }
@@ -56,6 +56,8 @@ export interface GraphStyle {
   groupings?: Record<string, (node: GraphNode) => GroupStep[]>;
   /** What is written beside a dot (short). */
   name: (node: GraphNode) => string;
+  /** The tone of a small dot at a node's middle (a launch's state); null or none: no such dot. */
+  centreDot?: (node: GraphNode) => Tone | null;
   /** What hovering over a dot says, a line each (its label first). */
   says: (node: GraphNode) => string[];
   /** Whether something is wrong with a node (it is circled). */
@@ -220,10 +222,12 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
   const dimming = search !== "";
   const dots: SceneDot[] = nodes.map((node) => {
     const kind = style.kinds[node.kind]!;
+    const tone = style.centreDot?.(node) ?? null;
     return {
       id: node.id, label: node.label, name: style.name(node),
       size: 2 * Math.min(RADIUS.most, RADIUS.alone + RADIUS.perLine * Math.sqrt(lines.get(node.id) ?? 0)),
-      colour: colourOf.get(groupOf.get(node.id)!)!, hollow: kind.hollow ?? false, wrong: style.wrong(node),
+      colour: colourOf.get(groupOf.get(node.id)!)!, dashed: kind.dashed ?? false, wrong: style.wrong(node),
+      centreDot: tone === null ? null : TONE_COLOURS[tone],
       lit: lit.has(node.id), dimmed: dimming && !lit.has(node.id), named: reading.allNames || lit.has(node.id),
       says: style.says(node), tier: reading.tiers ? kind.tier ?? null : null, rings: ringed.of.get(node.id) ?? [],
     };

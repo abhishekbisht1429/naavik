@@ -2,9 +2,10 @@
  * as springs, dots pushing each other apart and colliding, every dot
  * pulling the rest in proportion to its lines like gravity, rings pulling
  * their dots together and pushing each other and outsiders apart, tiers
- * pulling dots into bands) and are drawn on a canvas: neon dots with a soft
- * glow, faint lines with arrows, rings round groups (the smallest circle
- * round their dots, `d3-hierarchy`) with their names along an arc. The
+ * pulling dots into bands) and are drawn on a canvas: each dot a glowing
+ * neon ring (a small dot at its middle when the scene gives one), faint
+ * lines with arrows from rim to rim, rings round groups (the smallest
+ * circle round their dots, `d3-hierarchy`) with their names along an arc. The
  * reader pans from anywhere and zooms at the pointer (d3-zoom), drags a dot
  * (its neighbours follow) or a ring by its outline (its group moves); a
  * hovered dot glows, says its name and lights its lines, and nothing dims.
@@ -61,6 +62,8 @@ const TIER_HEIGHT = 140;
 const TOUCH = 5;
 const NAME_FONT = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
 const RING_FONT = "600 12px ui-sans-serif, system-ui, sans-serif";
+/** A ring's name too long for its arc is written just above it, in this. */
+const SMALL_RING_FONT = "600 10px ui-sans-serif, system-ui, sans-serif";
 
 function room(depth: number): number {
   return RING_ROOM[Math.min(depth, RING_ROOM.length - 1)]!;
@@ -385,6 +388,13 @@ function mount(element: HTMLElement): GraphDrawing {
     const widths = [...name].map((letter) => context.measureText(letter).width);
     const span = radius > 24 ? (widths.reduce((sum, each) => sum + each, 0) + 14) / radius : 0;
     const written = span > 0 && span < Math.PI * 1.2;
+    if (!written && name !== "") {
+      context.font = SMALL_RING_FONT;
+      context.fillStyle = alpha(colour, outermost ? 1 : 0.85);
+      context.textAlign = "center";
+      context.textBaseline = "bottom";
+      context.fillText(name, x, y - radius - 4);
+    }
     // The outline, open at the top where the name is written.
     context.beginPath();
     context.arc(x, y, radius, -Math.PI / 2 + (written ? span / 2 : 0), 3 * Math.PI / 2 - (written ? span / 2 : 0));
@@ -418,7 +428,11 @@ function mount(element: HTMLElement): GraphDrawing {
     const length = Math.hypot(bx - ax, by - ay);
     if (length < 1) return;
     const [ux, uy] = [(bx - ax) / length, (by - ay) / length];
-    const end = line.target.r * view.k + 2;
+    // From rim to rim: no line through a dot's ring.
+    const start = Math.max(1.5, line.source.r * view.k) + 1;
+    const end = Math.max(1.5, line.target.r * view.k) + 2;
+    if (length < start + end + 2) return;
+    const [sx, sy] = [ax + ux * start, ay + uy * start];
     const [tx, ty] = [bx - ux * end, by - uy * end];
     context.save();
     const colour = lit && hovered ? hovered.scene.colour : look!.line;
@@ -427,7 +441,7 @@ function mount(element: HTMLElement): GraphDrawing {
     context.lineWidth = lit ? 1.6 : 1;
     if (line.scene.dashed) context.setLineDash([4, 4]);
     context.beginPath();
-    context.moveTo(ax, ay);
+    context.moveTo(sx, sy);
     context.lineTo(tx, ty);
     context.stroke();
     const head = Math.max(3, Math.min(7, 5 * view.k));
@@ -441,29 +455,45 @@ function mount(element: HTMLElement): GraphDrawing {
     context.restore();
   }
 
+  /** A dot as a neon tube bent into a ring: a faint tint inside, its colour glowing round a thin white-hot core;
+   * filled when hovered; dashed when something is missing; its centre dot, if any, glowing at its middle. Glows
+   * are added, so where they overlap they brighten as light does. */
   function paintDot(dot: Dot): void {
     const [x, y] = view.apply([dot.x ?? 0, dot.y ?? 0]);
     const radius = Math.max(1.5, dot.r * view.k);
     const scene = dot.scene;
+    const hot = dot === hovered;
     context.save();
     context.globalAlpha = scene.dimmed ? 0.18 : 1;
-    context.shadowColor = scene.colour;
-    context.shadowBlur = dot === hovered ? 30 : scene.lit ? 18 : 9;
+    context.globalCompositeOperation = "lighter";
     context.beginPath();
     context.arc(x, y, radius, 0, 2 * Math.PI);
-    if (scene.hollow) {
-      context.strokeStyle = scene.colour;
-      context.lineWidth = 2;
-      context.stroke();
-    } else {
-      context.fillStyle = scene.colour;
-      context.fill();
-      if (dot === hovered) { context.fill(); }
-    }
+    context.fillStyle = alpha(scene.colour, hot ? 0.85 : scene.lit ? 0.3 : 0.14);
+    context.fill();
+    if (scene.dashed) context.setLineDash([3, 3]);
+    context.shadowColor = scene.colour;
+    context.shadowBlur = hot ? 26 : scene.lit ? 16 : 10;
+    context.strokeStyle = scene.colour;
+    context.lineWidth = 2;
+    context.stroke();
     context.shadowBlur = 0;
-    let outer = radius;
+    context.strokeStyle = "rgba(255, 255, 255, 0.5)";
+    context.lineWidth = 0.7;
+    context.stroke();
+    context.setLineDash([]);
+    if (scene.centreDot) {
+      context.beginPath();
+      context.arc(x, y, Math.max(1.2, radius * 0.42), 0, 2 * Math.PI);
+      context.fillStyle = scene.centreDot;
+      context.shadowColor = scene.centreDot;
+      context.shadowBlur = 8;
+      context.fill();
+    }
+    context.globalCompositeOperation = "source-over";
+    context.shadowBlur = 0;
+    let outer = radius + 1;
     if (scene.wrong) {
-      outer += 3.5;
+      outer += 3;
       context.beginPath();
       context.arc(x, y, outer, 0, 2 * Math.PI);
       context.strokeStyle = look!.wrong;

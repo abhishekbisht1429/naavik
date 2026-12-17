@@ -8,7 +8,7 @@ import { NEON_LOOK } from "../src/ui/graphs/look";
 import { DEFAULT_FORCES, type GraphScene, type SceneDot } from "../src/ui/graphs/scene";
 
 function dot(id: string, colour: string, more: Partial<SceneDot> = {}): SceneDot {
-  return { id, label: id, name: id, size: 14, colour, hollow: false, wrong: false, lit: false, dimmed: false, named: false, says: [id],
+  return { id, label: id, name: id, size: 14, colour, dashed: false, centreDot: null, wrong: false, lit: false, dimmed: false, named: false, says: [id],
     tier: null, rings: [], ...more };
 }
 
@@ -16,7 +16,7 @@ function dot(id: string, colour: string, more: Partial<SceneDot> = {}): SceneDot
 function files(): GraphScene {
   return {
     dots: [dot("mission", "#00e5ff", { size: 20 }), dot("small", "#ff2bd6"), dot("large", "#ff2bd6"),
-      dot("optimizer", "#a3ff12", { size: 18 }), dot("launch", "#ffc400", { size: 8 })],
+      dot("optimizer", "#a3ff12", { size: 18 }), dot("launch", "#9d6bff", { size: 8, centreDot: "#39ff6a" })],
     lines: [
       { source: "mission", target: "small", says: "runs", dashed: false, dimmed: false },
       { source: "mission", target: "large", says: "runs", dashed: false, dimmed: false },
@@ -34,7 +34,7 @@ function searched(): GraphScene {
   return {
     ...scene,
     dots: [...scene.dots.map((each) => ({ ...each, lit: each.id === "small", dimmed: each.id !== "small" })),
-      dot("gone", "#ff3355", { hollow: true, wrong: true })],
+      dot("gone", "#ff3355", { dashed: true, wrong: true })],
     lines: [...scene.lines, { source: "small", target: "gone", says: "includes", dashed: false, dimmed: false }],
   };
 }

@@ -113,14 +113,16 @@ what it runs after and what analyses it, as lines between launches; its
 **Launch dependencies** still say which of their jobs it waited for.
 
 - **Colours:** by kind at first (a mission, a session, a shared component
-  each its own colour, the same in every repository), or by campaign
-  (shared components and files in no campaign are groups too), or by the
-  state of the newest launch made from each file. A colour in the legend
-  hides or shows its dots.
-- **Dots:** every dot is a circle, larger the more lines it has; a missing
-  file is hollow, and one with a problem is circled in red. Only the
-  hovered and the selected dots' names are written: **Show all names**
-  writes every one.
+  each its own colour, the same in every repository), or by the state of
+  the newest launch made from each file (the rings say the campaign). A
+  colour in the legend hides or shows its dots.
+- **Dots:** every dot is a glowing neon ring, larger the more lines it has;
+  a launch has a small dot at its middle in its state's colour, as its
+  state's badge (green completed, blue running, yellow waiting, red failed,
+  orange interrupted, grey cancelled or unknown); a missing file has a
+  dashed ring, and one with a problem is circled in red. Only the hovered
+  and the selected dots' names are written: **All names** writes every
+  one.
 - **Rings:** a circle round each campaign's files and launches, its name
   along the top (**Rings by campaign**, at first). **Rings by folder** adds
   a ring inside it for each folder of sessions and shared components (a
@@ -129,8 +131,10 @@ what it runs after and what analyses it, as lines between launches; its
   one file has none). Missions stay in their campaign's ring, outside its
   folders; shared components every campaign uses are in none, and are kept
   out of them. The rings are soft: a dot dragged out stretches its ring and
-  drifts back. **No rings** draws none.
-- **Tiers:** pulls the dots into bands, launches at the top, then missions,
+  drifts back. **No rings** draws none. A ring too small for its name
+  along its edge has it written just above.
+- **Tiers** (a pill, as **All names** and **Lone dots**: lit when on):
+  pulls the dots into bands, launches at the top, then missions,
   sessions, shared components, other files, and the project's own files.
 - **What is shown:** the search lights the dots it matches and dims the
   rest; **Shown** chooses the kinds (the project and requirements files are
