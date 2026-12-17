@@ -14,7 +14,7 @@ test.beforeAll(() => {
 test("a committed mission file is launched from its mission page", async ({ page }) => {
   test.setTimeout(150_000);
   await page.goto(address);
-  await expect(page).toHaveURL(/\/campaigns$/);
+  await expect(page).toHaveURL(/:\d+\/$/);
   // Mission files, all campaigns' (each campaign's page lists its own).
   await page.goto(new URL("/missions", address).toString());
   // Its card, opened by its name (the file's name without folder or extension).

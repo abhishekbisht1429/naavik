@@ -15,6 +15,7 @@ import { DeletedPage, deletedSearch } from "../features/deletions/DeletedPage";
 import { comparisonSearch } from "../features/comparisons/search";
 import { ConfigsPage, EditorPage } from "../features/configs/EditorPage";
 import { ExperimentPage } from "../features/experiments/ExperimentPage";
+import { HomePage } from "../features/home/HomePage";
 import { HostPage, HostsPage } from "../features/hosts/HostsPage";
 import { MissionFilePage, MissionFilesPage, NewMissionFilePage, type OpenedFrom } from "../features/missions/MissionFilesPage";
 import { MissionPage } from "../features/missions/MissionPage";
@@ -40,13 +41,11 @@ function Root() {
 
 const root = createRootRoute({ component: Root, notFoundComponent: NotFound, staticData: { title: () => "No such page" } });
 
-// The entry page: the repository's campaigns.
+// The entry page: the repository's files and launches as one graph.
 const home = createRoute({
   getParentRoute: () => root,
-  path: "/", staticData: { title: () => "Campaigns", kind: "campaigns" },
-  beforeLoad: () => {
-    throw redirect({ to: "/campaigns" });
-  },
+  path: "/", staticData: { title: () => "Home", kind: "home" },
+  component: HomePage,
 });
 
 const campaigns = createRoute({

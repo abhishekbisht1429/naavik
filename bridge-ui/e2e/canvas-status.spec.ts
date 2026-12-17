@@ -8,7 +8,7 @@ const address = process.env.BRIDGE_URL ?? "";
 
 test("the canvas's status says what is wrong, and an edit saving by itself does not flash anything", async ({ page }) => {
   await page.goto(address);
-  await expect(page).toHaveURL(/\/campaigns$/);
+  await expect(page).toHaveURL(/:\d+\/$/);
   await page.goto(new URL("/sessions/loader.yaml", address).toString());
   const canvas = page.getByRole("figure", { name: "Session canvas" });
   const status = canvas.getByRole("button", { name: /^Errors and warnings: / });

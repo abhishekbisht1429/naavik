@@ -6,7 +6,7 @@ const address = process.env.BRIDGE_URL ?? "";
 
 test("a session is deleted from its card, found in Deleted and restored", async ({ page }) => {
   await page.goto(address);
-  await expect(page).toHaveURL(/\/campaigns$/);
+  await expect(page).toHaveURL(/:\d+\/$/);
   await page.goto(new URL("/campaigns/vit?tab=sessions", address).toString());
   const card = page.getByLabel("Session campaigns/vit/sessions/small.yaml", { exact: true });
   await expect(card).toBeVisible({ timeout: 15_000 });

@@ -69,7 +69,7 @@ naavik campaigns show vit-scaling
 ```
 
 In the control room ([`naavik bridge`](../reference/cli.md#naavik-bridge)),
-the entry page lists the campaigns; a campaign's page has its missions, its
+**Campaigns** (in the top bar) lists the campaigns; a campaign's page has its missions, its
 sessions, its shared components (what each file defines, and what uses
 it) and its launches, with **New session** and **New mission** there. Its
 missions and its sessions are in side tabs by session type (**Training**,
@@ -84,6 +84,41 @@ values are filled in the same form as a component's on the session canvas,
 and checked by the component's own code when it is saved. A component's dialog on
 the session canvas shares it in the campaign or across campaigns, or keeps
 a shared one in this session.
+
+## Home: the repository as a graph
+
+The control room opens on **Home**: a line of counts (campaigns, missions,
+sessions, shared components, launches running, files with a problem), then
+every config file as a dot and every reference as a line (a mission runs a
+session, a session includes a shared component), moving as they settle,
+like Obsidian's graph view. Drag a dot and its neighbours follow; scroll to
+zoom, drag the empty space to pan. Hovering over a dot lights it, its lines
+and its neighbours, and says what it is; double-clicking opens its page.
+
+- **Colours:** by campaign at first (shared components and files in no
+  campaign are groups too), or by kind, or by the state of the newest
+  launch made from each file. A colour in the legend hides or shows its dots.
+- **Shapes:** a mission is a diamond, a session a circle, a shared
+  component a square; a missing file is hollow, and one with a problem is
+  ringed in red. A dot grows with its lines.
+- **What is shown:** the search lights the dots it matches and dims the
+  rest; **Shown** chooses the kinds (the project and requirements files are
+  hidden at first: every mission uses the project file, which would pull
+  everything into one star). **Launches** among them shows the launches made
+  from here, each joined to the file it was launched from (where it is
+  now), to the launch it runs after and to those whose checkpoints it
+  analyses. **Lone dots** hides the files nothing names.
+- **Forces** sets how hard dots push apart, how long a line is, and how hard
+  they are pulled to the middle; **Lay out again** replays the settling.
+- **List** shows the same dots as a table.
+
+Any graph in the control room is drawn by one module (`bridge-ui/src/ui/graphs`),
+built as the figures are: a graph and its style become a *scene* (`model.ts`),
+which a *renderer* draws (`renderers/renderer.ts`). ECharts' force layout is
+the one adapter today (`echartsForce.ts`), kept honest by a conformance
+suite (`e2e/graphs-conformance.spec.ts`) that another library's adapter
+would pass too. The bridge serves the graphs as one view
+(`/api/v1/graphs/file-and-launch`, `/api/v1/graphs/launches`).
 
 ## Renaming a file
 

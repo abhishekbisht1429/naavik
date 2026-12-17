@@ -83,8 +83,39 @@ function renderAt(path: string, answer: (url: URL) => Response | undefined) {
   return { router, asked: bridge.asked };
 }
 
-test("the address / is the campaigns", async () => {
+/** A file-and-launch graph of one mission running one session, as `/graphs/file-and-launch` serves it. */
+function fileAndLaunchGraph() {
+  const file = (path: string, kind: string) => ({
+    id: `file:${path}`, kind, label: path,
+    data: { type: "file", path, kind, problem: null, session_type: null, modified: null, runs_session_types: null, campaign: "vit", shared: false },
+  });
+  return {
+    kinds: ["session", "fragment", "mission", "project", "requirements", "other", "missing", "launch", "missing_launch"],
+    relations: ["includes", "runs", "uses_project", "installs", "launched_from", "runs_after", "analyses"],
+    nodes: [file("campaigns/vit/missions/sweep.yaml", "mission"), file("campaigns/vit/sessions/small.yaml", "session")],
+    edges: [{ source: "file:campaigns/vit/missions/sweep.yaml", target: "file:campaigns/vit/sessions/small.yaml", relation: "runs" }],
+    problems: [],
+  };
+}
+
+test("the address / is Home: the counts, and the files as a graph (a list where it cannot be drawn)", async () => {
   const { router } = renderAt("/", (url) =>
+    url.pathname === "/api/v1/graphs/file-and-launch" ? json(fileAndLaunchGraph())
+      : url.pathname === "/api/v1/campaigns" ? json([]) : undefined,
+  );
+  expect(await screen.findByRole("heading", { name: "Home" })).toBeTruthy();
+  const counts = await screen.findByLabelText("Counts");
+  expect(within(counts).getByRole("link", { name: "1 mission" }).getAttribute("href")).toBe("/missions");
+  expect(within(counts).getByRole("link", { name: "0 launches running" }).getAttribute("href")).toBe("/launches?active=true");
+  expect(await screen.findByText(/This browser cannot draw the graph/)).toBeTruthy();
+  fireEvent.click(screen.getByText("List"));
+  const list = await screen.findByRole("table", { name: "Shown" });
+  expect(within(list).getByText("campaigns/vit/missions/sweep.yaml")).toBeTruthy();
+  expect(router.state.location.pathname).toBe("/");
+});
+
+test("the campaigns are at /campaigns", async () => {
+  const { router } = renderAt("/campaigns", (url) =>
     url.pathname === "/api/v1/campaigns"
       ? json([{ name: "vit", description: "how ViTs scale", folder: "campaigns/vit", problem: null,
           sessions: ["campaigns/vit/sessions/small.yaml"], missions: [], shared_components: [] }])
@@ -123,7 +154,7 @@ test("the top bar names the project by its repository's folder, as the browser t
   renderAt("/campaigns", () => undefined);
   const banner = await screen.findByRole("banner");
   const name = await within(banner).findByRole("link", { name: "repo" });
-  expect(name.getAttribute("href")).toBe("/campaigns");
+  expect(name.getAttribute("href")).toBe("/");
   expect(within(banner).getByText("naavik 0.9").getAttribute("title")).toBe("/work/repo");
   await waitFor(() => expect(document.title).toBe("repo · naavik"));
 });

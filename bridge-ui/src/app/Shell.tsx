@@ -19,6 +19,7 @@ import { TOOL_WINDOWS } from "./windows";
 /** Pages opened from the top bar: those used least (the others are tool
  * windows, or opened from them). */
 const PAGES = [
+  { to: "/campaigns", label: "Campaigns" },
   { to: "/annotations", label: "Starred & tagged" },
   { to: "/comparisons", label: "Comparisons" },
   { to: "/deleted", label: "Deleted" },
@@ -47,7 +48,7 @@ function TopBar({ repository, version }: { repository?: string; version?: string
       style={{ borderBottom: "1px solid var(--mantine-color-default-border)", flexShrink: 0 }}
     >
       <Group gap="lg" wrap="nowrap">
-        <AnchorLink to="/campaigns" c="inherit" underline="never">
+        <AnchorLink to="/" c="inherit" underline="never">
           <Title order={5} title={repository}>{name}</Title>
         </AnchorLink>
         <Group gap="md" wrap="nowrap" component="nav" aria-label="Pages">
