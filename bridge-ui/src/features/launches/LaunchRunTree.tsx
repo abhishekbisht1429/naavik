@@ -307,6 +307,7 @@ export function LaunchRunTree({ data, experiment }: { data: Status; experiment?:
   const unlisted = data.experiments.length > 0 ? <ExperimentTree runs={statusRuns} checkpointsLit runActions={runActions} /> : null;
   return (
     <Stack gap="xs">
+      <Title order={4}>Runs and checkpoints</Title>
       {live.error && <Text size="xs" c="dimmed">How far its runs are could not be read: {live.error.message}</Text>}
       <CheckpointsRead mission={mission} experiments={data.mission.experiment_count ?? null} host={data.mission.launched_with_host ?? null}
         readAgain={saved} whileListing={unlisted}

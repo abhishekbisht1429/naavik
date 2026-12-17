@@ -26,8 +26,7 @@ import { LaunchChain } from "./Chain";
 import { ExtendForm } from "./Extend";
 import { Output } from "../experiments/stages";
 import { LaunchProgress } from "./Launch";
-import { LaunchFailures } from "./Failures";
-import { LaunchRunEvents } from "./RunEvents";
+import { LaunchRunHistory } from "./RunEvents";
 import { LaunchRunTree } from "./LaunchRunTree";
 import { LaunchTimeline } from "./LaunchTimeline";
 import { SetupPipeline } from "./SetupPipeline";
@@ -282,9 +281,8 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
           : <Text size="sm" c="dimmed">No setup steps reported</Text>}
       </MissionPhase>
       <MissionPhase phase="run" status={phases.run}>
+        <LaunchRunHistory mission={mission} failed={data.experiments.some(hasExperimentError)} />
         <LaunchRunTree data={data} experiment={analyseExperiment} />
-        <LaunchRunEvents mission={mission} />
-        {data.experiments.some(hasExperimentError) && <LaunchFailures mission={mission} />}
       </MissionPhase>
       <Accordion multiple variant="separated" transitionDuration={0} value={sections} onChange={setSections}>
         <MissionSection title="Usage"><LaunchUsage mission={mission} /></MissionSection>

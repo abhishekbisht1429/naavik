@@ -142,6 +142,18 @@ test("the phase rings navigate independently of the recorded milestones", async 
   expect(overview.getAllByRole("button")).toHaveLength(3);
 });
 
+test("the run's history comes first in its phase, apart from the run tree and its analyses", async () => {
+  const retried = event("mission.attempt_started", 2, { attempt: 2, experiments: [experiment.name] });
+  open("running", null, [retried], { run: { ...experiment, state: "running" } });
+  const run = await screen.findByRole("region", { name: "Experiment Run" });
+  await within(run).findByText("Run events");
+  await within(run).findByRole("heading", { name: "Runs and checkpoints" });
+  const order = ["Run history", "Runs and checkpoints"];
+  const headings = within(run).getAllByRole("heading").map((item) => item.textContent ?? "");
+  expect(headings.filter((name) => order.includes(name))).toEqual(order);
+  expect(within(screen.getByRole("region", { name: "Run history" })).getByText("Run events")).toBeTruthy();
+});
+
 test("a stopped experiment has its own terminal status in the lifecycle", async () => {
   open("succeeded", null, [], { run: { ...experiment, state: "interrupted" } });
   const ring = await screen.findByRole("button", { name: "Go to Experiment Run, Stopped" });
