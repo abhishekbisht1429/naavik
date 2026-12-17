@@ -4797,8 +4797,10 @@ export interface components {
         /**
          * FileNodeData
          * @description A config file (`graph.ConfigFile`), with the campaign it is in
-         *     (`campaigns.campaign_of`; null: in none) and whether it is one of the
-         *     repository's shared component files (`campaigns.in_shared_components`).
+         *     (`campaigns.campaign_of`; null: in none), whether it is one of the
+         *     repository's shared component files (`campaigns.in_shared_components`),
+         *     and its subfolder (`campaigns.subfolder_of`: its folder below the folder
+         *     its kind of file goes in; "" when directly in it).
          */
         FileNodeData: {
             /** Path */
@@ -4822,6 +4824,8 @@ export interface components {
             campaign: string | null;
             /** Shared */
             shared: boolean;
+            /** Subfolder */
+            subfolder: string;
         };
         /**
          * FileNow

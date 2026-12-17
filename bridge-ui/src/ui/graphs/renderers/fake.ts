@@ -5,12 +5,12 @@
  * are tested with it, never with a library. */
 
 import type { GraphScene } from "../scene";
-import type { DotAt, GraphDrawing, GraphRenderer } from "./renderer";
+import type { DotAt, GraphDrawing, GraphRenderer, RingAt } from "./renderer";
 
 export interface FakeGraphDrawing {
   /** Every scene drawn, oldest first. */
   scenes: GraphScene[];
-  /** Every view command, as `zoomBy 2`, `reset`, `setForces 120 60 0.1`, `relayout`. */
+  /** Every view command, as `zoomBy 2`, `reset`, `setForces {"repel":120,...}`, `relayout`. */
   commands: string[];
   disposed: boolean;
   /** As if the reader hovered over the dot `id` (null: left it). */
@@ -33,6 +33,7 @@ export function fakeGraphRenderer(available = true): { load: () => Promise<Graph
         open: new Set<(id: string) => void>() };
       const places = new Map<string, DotAt>();
       let shown = new Set<string>();
+      let ringsShown = new Set<string>();
       const fake: FakeGraphDrawing = {
         scenes: [], commands: [], disposed: false,
         hover: (id) => { for (const listener of listeners.hover) listener(id); },
@@ -45,15 +46,17 @@ export function fakeGraphRenderer(available = true): { load: () => Promise<Graph
         draw: (scene) => {
           fake.scenes.push(scene);
           shown = new Set(scene.dots.map((dot) => dot.id));
+          ringsShown = new Set(scene.rings.map((ring) => ring.id));
           for (const dot of scene.dots) if (!places.has(dot.id)) places.set(dot.id, { left: 10 * places.size, top: 10 * places.size });
         },
         view: {
           zoomBy: (factor) => { fake.commands.push(`zoomBy ${factor}`); },
           reset: () => { fake.commands.push("reset"); },
-          setForces: (forces) => { fake.commands.push(`setForces ${forces.repel} ${forces.lineLength} ${forces.centre}`); },
+          setForces: (forces) => { fake.commands.push(`setForces ${JSON.stringify(forces)}`); },
           relayout: () => { fake.commands.push("relayout"); },
         },
         whereIs: (id) => (shown.has(id) ? places.get(id) ?? null : null),
+        whereIsRing: (id): RingAt | null => (ringsShown.has(id) ? { left: 0, top: 0, radius: 100 } : null),
         onHover: on(listeners.hover),
         onSelect: on(listeners.select),
         onOpen: on(listeners.open),

@@ -5,8 +5,9 @@
  * the library. Each library is wrapped by one adapter in this folder that
  * implements this interface, and every adapter passes the one conformance
  * suite (`e2e/graphs-conformance.spec.ts`). The adapter lays the dots out
- * (a force simulation: dragging one pulls its neighbours), lets the reader
- * zoom, pan and drag, lights a hovered dot with its lines and neighbours,
+ * (a force simulation: dragging one pulls its neighbours), draws the rings
+ * round their groups, lets the reader zoom, pan from anywhere and drag a dot
+ * or a ring, makes a hovered dot glow and say its name (nothing else dims),
  * and reports what the reader does. */
 
 import type { Forces, GraphScene } from "../scene";
@@ -17,11 +18,16 @@ export interface DotAt {
   top: number;
 }
 
+/** Where a ring is in the drawing: its middle, in pixels from the drawing's top left corner, and its radius. */
+export interface RingAt extends DotAt {
+  radius: number;
+}
+
 /** What the controls ask of the drawing. */
 export interface GraphDrawingView {
   /** Shows the dots `factor` times as large about the middle (above 1: nearer). */
   zoomBy: (factor: number) => void;
-  /** Every dot in sight again, at the first zoom. */
+  /** Every dot and ring in sight, from where they are now. */
   reset: () => void;
   /** Settles the dots again with these forces, from where they are. */
   setForces: (forces: Forces) => void;
@@ -36,6 +42,8 @@ export interface GraphDrawing {
   view: GraphDrawingView;
   /** Where the dot `id` is now; null when it is not drawn. */
   whereIs: (id: string) => DotAt | null;
+  /** Where the ring `id` is now; null when it is not drawn. */
+  whereIsRing: (id: string) => RingAt | null;
   /** Called with the dot the pointer is over, and with null when it leaves it. */
   onHover: (listener: (id: string | null) => void) => () => void;
   /** Called when a dot is clicked (its id), or the empty drawing (null). */

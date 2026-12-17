@@ -24,12 +24,15 @@ router = APIRouter(tags=["graphs"])
 
 class FileNodeData(ConfigFileView):
     """A config file (`graph.ConfigFile`), with the campaign it is in
-    (`campaigns.campaign_of`; null: in none) and whether it is one of the
-    repository's shared component files (`campaigns.in_shared_components`)."""
+    (`campaigns.campaign_of`; null: in none), whether it is one of the
+    repository's shared component files (`campaigns.in_shared_components`),
+    and its subfolder (`campaigns.subfolder_of`: its folder below the folder
+    its kind of file goes in; "" when directly in it)."""
 
     type: Literal["file"] = "file"
     campaign: str | None
     shared: bool
+    subfolder: str
 
 
 class LaunchNodeData(Mission):
@@ -90,7 +93,7 @@ def _node_data(root) -> Callable[[Any], Any]:
     graph: a config file's view (with its campaign, by the project's
     layout, read for the first file), a launch's, or None for a node with
     nothing on it."""
-    from naavik.config_files.campaigns import campaign_of, in_shared_components
+    from naavik.config_files.campaigns import campaign_of, in_shared_components, subfolder_of
     from naavik.config_files.graph import ConfigFile
     from naavik.config_files.new_files import project_layout
     from naavik.launcher.services.batches import BatchView
@@ -105,7 +108,8 @@ def _node_data(root) -> Callable[[Any], Any]:
                 layouts.append(project_layout(root))
             return FileNodeData(**ConfigFileView.model_validate(node.data).model_dump(),
                                 campaign=campaign_of(node.data.path, layouts[0]),
-                                shared=in_shared_components(node.data.path, layouts[0]))
+                                shared=in_shared_components(node.data.path, layouts[0]),
+                                subfolder=subfolder_of(node.data.path, layouts[0]))
         if isinstance(node.data, BatchView):
             return LaunchNodeData.model_validate(node.data)
         raise TypeError(f"no view of the data of the node {node.id} ({type(node.data).__name__})")

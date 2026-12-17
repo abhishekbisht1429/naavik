@@ -38,15 +38,23 @@ test.beforeEach(({ page }) => {
 test.afterEach(({ page }) => { expect(troubles.get(page), "nothing went wrong in the page").toEqual([]); });
 
 interface At { left: number; top: number }
+interface RingAt extends At { radius: number }
 interface Lab {
   adapters: string[]; scenes: string[]; available: boolean;
   hovered: (string | null)[]; selected: (string | null)[]; opened: string[];
   mount: (adapter: string) => Promise<void>;
   draw: (scene: string) => void;
+  dotsOf: (scene: string) => { id: string; rings: string[] }[];
   whereIs: (id: string) => At | null;
+  whereIsRing: (id: string) => RingAt | null;
+  forces: Record<string, number>;
   dispose: () => number;
   drawing: { view: Record<string, (...args: unknown[]) => void> };
 }
+
+/** The drawing's size in the lab page. */
+const WIDTH = 600;
+const HEIGHT = 400;
 
 async function opened(page: Page): Promise<string[]> {
   await page.goto(address);
@@ -74,6 +82,15 @@ async function settled(page: Page, id: string): Promise<At> {
 
 const apart = (a: At, b: At) => Math.hypot(a.left - b.left, a.top - b.top);
 
+/** Where every dot of `scene` is, once they have all settled. */
+async function everyDot(page: Page, scene: string): Promise<Map<string, At>> {
+  const ids = (await lab(page, (it, name) => it.dotsOf(name!), scene)).map((dot) => dot.id);
+  for (const id of ids) await settled(page, id);
+  return new Map(await Promise.all(ids.map(async (id) => [id, (await lab(page, (it, name) => it.whereIs(name!), id))!] as const)));
+}
+
+const inSight = (at: At) => at.left > 0 && at.left < WIDTH && at.top > 0 && at.top < HEIGHT;
+
 test("every adapter draws every scene, each dot where it says", async ({ page }) => {
   for (const adapter of await opened(page)) {
     for (const scene of await lab(page, (it) => it.scenes)) {
@@ -82,9 +99,10 @@ test("every adapter draws every scene, each dot where it says", async ({ page })
       const blank = await drawing(page).screenshot();
       await lab(page, (it, name) => it.draw(name!), scene);
       await expect.poll(async () => (await drawing(page).screenshot()).equals(blank), `${adapter} draws ${scene}`).toBe(false);
-      const at = await settled(page, "mission");
-      expect(at.left > 0 && at.left < 600 && at.top > 0 && at.top < 400, `${adapter}: the mission is in the drawing`).toBe(true);
+      const first = (await lab(page, (it, name) => it.dotsOf(name!), scene))[0]!.id;
+      expect(inSight(await settled(page, first)), `${adapter}: ${first} is in the drawing`).toBe(true);
       expect(await lab(page, (it) => it.whereIs("nothing")), adapter).toBeNull();
+      expect(await lab(page, (it) => it.whereIsRing("nothing")), adapter).toBeNull();
     }
   }
 });
@@ -113,7 +131,7 @@ test("zooming spreads the dots about the middle, and reset brings them back", as
     await lab(page, (it) => it.drawing.view.reset!());
     await expect.poll(async () => apart((await lab(page, (it) => it.whereIs("small")))!, (await lab(page, (it) => it.whereIs("large")))!) / first,
       `${adapter} resets`).toBeLessThan(1.25);
-    await lab(page, (it) => it.drawing.view.setForces!({ repel: 400, lineLength: 120, centre: 0.05 }));
+    await lab(page, (it) => it.drawing.view.setForces!({ ...it.forces, repel: 400, lineLength: 120, centre: 0.05 }));
     await expect.poll(async () => apart((await lab(page, (it) => it.whereIs("small")))!, (await lab(page, (it) => it.whereIs("large")))!) / first,
       `${adapter} settles under the new forces`).toBeGreaterThan(1.3);
   }
@@ -137,6 +155,103 @@ test("the reader's hover, click and double-click are reported by dot, a click on
     const again = await settled(page, "mission");
     await page.mouse.dblclick(box.x + again.left, box.y + again.top);
     await expect.poll(() => lab(page, (it) => it.opened.at(-1)), `${adapter} reports the double-clicked dot`).toBe("mission");
+  }
+});
+
+test("every dot is in sight once they settle, and again on asking after the reader zooms in", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    for (const scene of ["files", "ringed"]) {
+      await lab(page, (it, name) => it.mount(name!), adapter);
+      await lab(page, (it, name) => it.draw(name!), scene);
+      const out = (places: Map<string, At>) => [...places].filter(([, at]) => !inSight(at)).map(([id]) => id);
+      expect(out(await everyDot(page, scene)), `${adapter} follows the dots of ${scene} as they settle`).toEqual([]);
+      await lab(page, (it) => it.drawing.view.zoomBy!(6));
+      expect(out(await everyDot(page, scene)).length, `${adapter} zooms in on ${scene}`).toBeGreaterThan(0);
+      await lab(page, (it) => it.drawing.view.reset!());
+      expect(out(await everyDot(page, scene)), `${adapter} brings every dot of ${scene} in sight`).toEqual([]);
+    }
+  }
+});
+
+test("the reader pans from anywhere off the dots, and drags a dot with the pointer", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    await lab(page, (it, name) => it.mount(name!), adapter);
+    await lab(page, (it) => it.draw("files"));
+    const box = (await drawing(page).boundingBox())!;
+    const before = await everyDot(page, "files");
+    await page.mouse.move(box.x + 4, box.y + HEIGHT - 4);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 64, box.y + HEIGHT - 34, { steps: 6 });
+    await page.mouse.up();
+    for (const [id, at] of before) {
+      const now = (await lab(page, (it, name) => it.whereIs(name!), id))!;
+      expect(apart(now, { left: at.left + 60, top: at.top - 30 }), `${adapter} pans ${id} with the view`).toBeLessThan(2);
+    }
+
+    const held = await everyDot(page, "files");
+    const from = held.get("optimizer")!;
+    await page.mouse.move(box.x + from.left, box.y + from.top);
+    await page.mouse.down();
+    await page.mouse.move(box.x + from.left - 80, box.y + from.top + 20, { steps: 8 });
+    const there = (await lab(page, (it) => it.whereIs("optimizer")))!;
+    expect(apart(there, { left: from.left - 80, top: from.top + 20 }), `${adapter} keeps the dragged dot at the pointer`).toBeLessThan(3);
+    await page.mouse.up();
+    expect(apart((await lab(page, (it) => it.whereIs("mission")))!, held.get("mission")!), `${adapter} moves the dot, not the view`)
+      .toBeLessThan(60);
+  }
+});
+
+test("a ring holds its dots, one inside another lies inside it, rings apart are apart, and a dot in none is outside them", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    await lab(page, (it, name) => it.mount(name!), adapter);
+    await lab(page, (it) => it.draw("ringed"));
+    const places = await everyDot(page, "ringed");
+    const rings = new Map(await Promise.all(["vit", "vit/tuning", "bert"].map(async (id) =>
+      [id, (await lab(page, (it, name) => it.whereIsRing(name!), id))!] as const)));
+    for (const dot of await lab(page, (it) => it.dotsOf("ringed"))) {
+      for (const [id, ring] of rings) {
+        const inside = apart(places.get(dot.id)!, ring) < ring.radius;
+        expect(inside, `${adapter}: ${dot.id} is ${dot.rings.includes(id) ? "inside" : "outside"} ring ${id}`).toBe(dot.rings.includes(id));
+      }
+    }
+    const [vit, tuning, bert] = ["vit", "vit/tuning", "bert"].map((id) => rings.get(id)!);
+    expect(apart(vit!, tuning!) + tuning!.radius, `${adapter}: tuning lies inside vit`).toBeLessThan(vit!.radius + 1);
+    expect(apart(vit!, bert!), `${adapter}: vit and bert are apart`).toBeGreaterThan(vit!.radius + bert!.radius);
+  }
+});
+
+test("with tiers, a ring's dots lie in its tiers' order, and its own dots of earlier tiers above the rings inside it",
+  async ({ page }) => {
+    for (const adapter of await opened(page)) {
+      await lab(page, (it, name) => it.mount(name!), adapter);
+      await lab(page, (it) => it.draw("tiered"));
+      const places = await everyDot(page, "tiered");
+      const tuning = (await lab(page, (it) => it.whereIsRing("vit/tuning")))!;
+      expect(places.get("bert-run")!.top, `${adapter}: bert's mission above its session`).toBeLessThan(places.get("bert-base")!.top);
+      expect(places.get("vit-sweep")!.top, `${adapter}: vit's mission above the tuning ring`).toBeLessThan(tuning.top - tuning.radius);
+      expect(apart(places.get("vit-sweep")!, tuning), `${adapter}: vit's mission outside the tuning ring`).toBeGreaterThan(tuning.radius);
+    }
+  });
+
+test("a ring dragged by its outline moves its dots and no others", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    await lab(page, (it, name) => it.mount(name!), adapter);
+    await lab(page, (it) => it.draw("ringed"));
+    const before = await everyDot(page, "ringed");
+    const bert = (await lab(page, (it) => it.whereIsRing("bert")))!;
+    const box = (await drawing(page).boundingBox())!;
+    // The point of its outline farthest from the other ring's middle, where nothing else is.
+    const vit = (await lab(page, (it) => it.whereIsRing("vit")))!;
+    const away = Math.atan2(bert.top - vit.top, bert.left - vit.left);
+    const rim = { left: bert.left + Math.cos(away) * bert.radius, top: bert.top + Math.sin(away) * bert.radius };
+    await page.mouse.move(box.x + rim.left, box.y + rim.top);
+    await page.mouse.down();
+    await page.mouse.move(box.x + rim.left + 30 * Math.cos(away), box.y + rim.top + 30 * Math.sin(away), { steps: 6 });
+    const moved = async (id: string) => apart((await lab(page, (it, name) => it.whereIs(name!), id))!, before.get(id)!);
+    expect(await moved("bert-run"), `${adapter} moves the ring's dots`).toBeGreaterThan(20);
+    expect(await moved("bert-base"), `${adapter} moves the ring's dots`).toBeGreaterThan(20);
+    expect(await moved("vit-sweep"), `${adapter} leaves the other ring's dots`).toBeLessThan(10);
+    await page.mouse.up();
   }
 });
 

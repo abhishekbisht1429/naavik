@@ -5,7 +5,7 @@
  * runs after or analyses and those following it, Open and Delete. Each
  * thing named selects its own dot. */
 
-import { Anchor, Badge, Button, Code, Group, Stack, Text, Title } from "@mantine/core";
+import { Badge, Button, CloseButton, Code, Group, NavLink, Stack, Text, Title } from "@mantine/core";
 import { useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
@@ -28,15 +28,7 @@ export function HomeSidePanel({ graph, node, actions }: { graph: Graph; node: Gr
   const named = (ids: string[], title: string) => ids.length > 0 && (
     <Stack gap={2}>
       <Text size="xs" fw={700} c="dimmed" tt="uppercase">{title}</Text>
-      {ids.map((id) => {
-        const other = byId.get(id)!;
-        return (
-          <Anchor key={id} component="button" size="sm" ff="monospace" ta="left" style={{ overflowWrap: "anywhere" }}
-            onClick={() => actions.select(id)}>
-            {other.label}
-          </Anchor>
-        );
-      })}
+      {ids.map((id) => <Named key={id} node={byId.get(id)!} onSelect={() => actions.select(id)} />)}
     </Stack>
   );
   const kind = KINDS[node.kind]?.name[0] ?? node.kind;
@@ -47,7 +39,7 @@ export function HomeSidePanel({ graph, node, actions }: { graph: Graph; node: Gr
           <Title order={5} ff="monospace" style={{ overflowWrap: "anywhere" }}>{node.label.replace(/^.*\//, "")}</Title>
           <Text size="xs" c="dimmed">{kind}</Text>
         </Stack>
-        <Button size="compact-xs" variant="subtle" onClick={actions.close}>Close</Button>
+        <CloseButton aria-label="Close" title="Close" onClick={actions.close} style={{ flexShrink: 0 }} />
       </Group>
       {node.data?.type === "file" && <FileFacts node={node} />}
       {node.data?.type === "launch" && <LaunchFacts node={node} />}
@@ -60,6 +52,19 @@ export function HomeSidePanel({ graph, node, actions }: { graph: Graph; node: Gr
       {named(out.filter((edge) => edge.relation === "launched_from").map((edge) => edge.target), "Launched from")}
       {named(into.filter((edge) => edge.relation === "launched_from").map((edge) => edge.source), "Launches")}
     </Stack>
+  );
+}
+
+/** One file or launch the panel names, a row of its own selecting its dot: a file's name, its folder under
+ * it (shortened from the start), its kind at the right; the whole path on hover and as the row's name. */
+function Named({ node, onSelect }: { node: GraphNode; onSelect: () => void }) {
+  const slash = node.data?.type === "file" ? node.label.lastIndexOf("/") : -1;
+  return (
+    <NavLink component="button" onClick={onSelect} aria-label={node.label} title={node.label} py={4} px={6}
+      style={{ borderRadius: "var(--mantine-radius-sm)" }}
+      label={<Text size="sm" ff="monospace" truncate="end">{node.label.slice(slash + 1)}</Text>}
+      description={slash > 0 && <Text size="xs" c="dimmed" ff="monospace" truncate="start">{node.label.slice(0, slash)}</Text>}
+      rightSection={<Text size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>{KINDS[node.kind]?.name[0] ?? node.kind}</Text>} />
   );
 }
 

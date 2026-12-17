@@ -93,3 +93,16 @@ def test_the_launch_graph_has_a_launch_not_here_with_nothing_known_of_it(api, re
     assert _nodes(graph)[GONE] == {"id": GONE, "kind": "missing_launch", "label": GONE, "data": None}
     assert _nodes(graph)[SWEEP]["data"]["mission"] == SWEEP
     assert _edges(graph) == {(PROBE, SWEEP, "runs_after"), (PROBE, GONE, "analyses")}
+
+
+def test_a_file_node_says_its_subfolder_below_the_folder_of_its_kind(api, repository):
+    for name in ("campaigns/vit/sessions/exp/fine_tuning/frozen.yaml",
+                 "campaigns/vit/shared-components/exp/fine_tuning/optimizer.yaml"):
+        (repository / name).parent.mkdir(parents=True, exist_ok=True)
+        (repository / name).write_text(SESSION if "sessions" in name else "optimizer: {optimizer: {name: AdamW}}\n")
+    nodes = _nodes(api.get("/api/v1/graphs/file-and-launch").json())
+    subfolders = {node["label"]: node["data"]["subfolder"] for node in nodes.values() if node["data"]}
+    assert subfolders["campaigns/vit/sessions/exp/fine_tuning/frozen.yaml"] == "exp/fine_tuning"
+    assert subfolders["campaigns/vit/shared-components/exp/fine_tuning/optimizer.yaml"] == "exp/fine_tuning"
+    assert subfolders["campaigns/vit/sessions/small.yaml"] == ""
+    assert subfolders["configs/a.yaml"] == "" and subfolders["missions/sweep.yaml"] == ""

@@ -1,29 +1,32 @@
 /** How Home draws the file-and-launch graph: each kind of config file and
- * launch a shape (launches and the files every mission uses hidden at
- * first), each relation in words, dots coloured by campaign, kind or the
- * state of the newest launch, and what a dot says on hover. */
+ * launch (launches and the files every mission uses hidden at first) and
+ * its tier (launches at the top, then missions, sessions, shared
+ * components), each relation in words, dots coloured by kind or the state
+ * of the newest launch, a launch's own state at its middle, rings by
+ * campaign or by folder, and what a dot says on hover. */
 
 import type { Model } from "../../api/models";
 import { ago } from "../../ui/format";
-import type { Graph, GraphNode, GraphStyle, KindStyle } from "../../ui/graphs";
+import { stateTone } from "../../ui/StateBadge";
+import type { Graph, GraphNode, GraphStyle, GroupStep, KindStyle } from "../../ui/graphs";
 
 type FileData = Model<"FileNodeData">;
 type LaunchData = Model<"LaunchNodeData">;
 
+/** In the order kinds take colours (Colour by kind), so a kind has its colour in every repository. */
 export const KINDS: Record<string, KindStyle> = {
-  mission: { name: ["mission", "Missions"], shape: "diamond", size: 13, shown: true },
-  session: { name: ["session", "Sessions"], shape: "circle", size: 10, shown: true },
-  fragment: { name: ["shared component", "Shared components"], shape: "square", size: 9, shown: true },
-  other: { name: ["other file", "Other files"], shape: "triangle", size: 9, shown: true },
-  missing: { name: ["missing file", "Missing files"], shape: "circle", size: 10, shown: true, hollow: true },
+  mission: { name: ["mission", "Missions"], shown: true, tier: 1 },
+  session: { name: ["session", "Sessions"], shown: true, tier: 2 },
+  fragment: { name: ["shared component", "Shared components"], shown: true, tier: 3 },
+  other: { name: ["other file", "Other files"], shown: true, tier: 4 },
+  launch: { name: ["launch", "Launches"], shown: false, tier: 0 },
+  missing: { name: ["missing file", "Missing files"], shown: true, dashed: true, tier: 4 },
+  missing_launch: { name: ["launch not on this machine", "Launches not on this machine"], shown: false, dashed: true, tier: 0 },
   // Every mission uses the project file: shown, it would pull everything into one star.
-  project: { name: ["project file", "Project file"], shape: "square", size: 9, shown: false },
-  requirements: { name: ["requirements file", "Requirements files"], shape: "square", size: 9, shown: false },
+  project: { name: ["project file", "Project file"], shown: false, tier: 5 },
+  requirements: { name: ["requirements file", "Requirements files"], shown: false, tier: 5 },
   // A campaign's own file (its description): nothing names it.
-  campaign: { name: ["campaign file", "Campaign files"], shape: "square", size: 9, shown: false },
-  launch: { name: ["launch", "Launches"], shape: "circle", size: 6, shown: false },
-  missing_launch: { name: ["launch not on this machine", "Launches not on this machine"], shape: "circle", size: 6, shown: false,
-    hollow: true },
+  campaign: { name: ["campaign file", "Campaign files"], shown: false, tier: 5 },
 };
 
 export const RELATIONS: GraphStyle["relations"] = {
@@ -36,9 +39,6 @@ export const RELATIONS: GraphStyle["relations"] = {
   analyses: { says: "analyses the checkpoints of", dashed: true },
 };
 
-export const NO_CAMPAIGN = "In no campaign";
-export const SHARED = "Shared components";
-export const NOT_HERE = "Not on this machine";
 export const NOT_LAUNCHED = "Not launched";
 
 function fileData(node: GraphNode): FileData | null {
@@ -54,12 +54,25 @@ export function launchState(launch: LaunchData): string {
   return launch.state ?? launch.status;
 }
 
-/** The campaign a node is in, as the legend names it. */
-export function campaignOf(node: GraphNode): string {
-  const file = fileData(node);
-  if (file) return file.shared ? SHARED : file.campaign ?? NO_CAMPAIGN;
-  const launch = launchData(node);
-  return launch ? launch.campaign ?? NO_CAMPAIGN : NOT_HERE;
+/** The campaign a node is in, as a ring's group; none for a shared component (it is every campaign's) or a node in
+ * no campaign. */
+function campaignStep(node: GraphNode): GroupStep[] {
+  const campaign = fileData(node)?.shared ? null : fileData(node)?.campaign ?? launchData(node)?.campaign ?? null;
+  return campaign === null ? [] : [{ key: `campaign:${campaign}`, name: campaign }];
+}
+
+/** A node's rings by folder: its campaign's, then one per folder of its subfolder (in a campaign or out of
+ * them, so mirrored folders of sessions and shared components are one ring). A launch: its campaign's only. */
+function folderSteps(node: GraphNode): GroupStep[] {
+  const campaign = campaignStep(node);
+  const folders = (fileData(node)?.subfolder ?? "").split("/").filter((folder) => folder !== "");
+  const under = campaign[0]?.key ?? "outside";
+  return [...campaign, ...folders.map((folder, at) => ({ key: `${under}/${folders.slice(0, at + 1).join("/")}`, name: folder }))];
+}
+
+/** What is written beside a dot: a file's name (its path's last part), a launch's ID. */
+export function nameOf(node: GraphNode): string {
+  return fileData(node) ? node.label.slice(node.label.lastIndexOf("/") + 1) : node.label;
 }
 
 /** The state of the newest launch made from each file, by its node id. */
@@ -97,12 +110,18 @@ export function homeGraphStyle(graph: Graph): GraphStyle {
     kinds: KINDS,
     relations: RELATIONS,
     colourings: {
-      campaign: campaignOf,
       kind: (node) => KINDS[node.kind]?.name[1] ?? node.kind,
       "newest launch": (node) => {
         const launch = launchData(node);
         return launch ? launchState(launch) : states.get(node.id) ?? NOT_LAUNCHED;
       },
+    },
+    colourOrders: { kind: Object.values(KINDS).map((kind) => kind.name[1]) },
+    groupings: { campaign: campaignStep, folder: folderSteps },
+    name: nameOf,
+    centreDot: (node) => {
+      const launch = launchData(node);
+      return launch ? stateTone(launchState(launch)) : null;
     },
     says,
     wrong: (node) => Boolean(fileData(node)?.problem ?? launchData(node)?.error),

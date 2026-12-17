@@ -1,37 +1,44 @@
 /** A served graph (`GraphView`) as a scene: which dots and lines are shown
  * (the kinds and colour groups the reader shows, the dots around a few
  * when the graph is a local one, lone dots or not), how each looks (by the
- * feature's `GraphStyle`), what the search and the selection light, and
- * the legend and filters that say so. Pure: all of the graph logic the
- * drawing and its controls use. */
+ * feature's `GraphStyle`, in the one neon look), what the search and the
+ * selection light, which names are written, the rings round groups of dots
+ * (by the grouping the reader chose), the tiers, and the legend and filters
+ * that say so. Pure: all of the graph logic the drawing and its controls use. */
 
 import type { Model } from "../../api/models";
-import type { FigureTheme } from "../figures";
-import { DEFAULT_FORCES, type DotShape, type Forces, type GraphScene, type SceneDot, type SceneLine } from "./scene";
+import { dotColour, NEON_LOOK, ringColour, type Tone, TONE_COLOURS } from "./look";
+import { DEFAULT_FORCES, type Forces, type GraphScene, type SceneDot, type SceneLine, type SceneRing } from "./scene";
 
 export type Graph = Model<"GraphView">;
-
-/** The ring round a dot something is wrong with: the figures' red, in every scheme. */
-export const WRONG = "#e34948";
 export type GraphNode = Model<"GraphNodeView">;
 export type GraphEdge = Model<"GraphEdgeView">;
+
+/** A dot's radius with no lines, how much its lines add (by their square root: its area grows with them), and the most;
+ * a dot with a small dot at its middle at least `withCentreDot`, so that dot's colour can be seen. */
+const RADIUS = { alone: 3, perLine: 1.5, most: 11, withCentreDot: 5.5 } as const;
 
 export interface KindStyle {
   /** What the filters and the list call this kind of node, one and many: ["mission", "Missions"]. */
   name: [string, string];
-  shape: DotShape;
-  /** Its dot's diameter with no lines; each line makes it larger. */
-  size: number;
   /** Shown until the reader chooses. */
   shown: boolean;
-  /** Drawn as an outline only (something missing). */
-  hollow?: boolean;
+  /** Drawn with a dashed ring (something missing). */
+  dashed?: boolean;
+  /** Its band when Tiers are on, 0 the top; none: not pulled into one. */
+  tier?: number;
 }
 
 export interface RelationStyle {
   /** The relation in words, as a line says on hover: "runs", "launched from". */
   says: string;
   dashed?: boolean;
+}
+
+/** One group a node is in: its key (unique in the graph) and its name (written on its ring). */
+export interface GroupStep {
+  key: string;
+  name: string;
 }
 
 /** How a feature's graph looks: every kind of node and relation the graph may have is styled (a graph with one
@@ -42,9 +49,19 @@ export interface GraphStyle {
   /** The ways dots may be coloured, by what the reader calls each (the first used first): the group a node is
    * in, as the legend names it. */
   colourings: Record<string, (node: GraphNode) => string>;
+  /** For a colouring, its groups in the order they take colours (the rest after them, as the graph first has
+   * them): so a group has its colour in every graph. */
+  colourOrders?: Record<string, string[]>;
+  /** The ways dots may be ringed, by what the reader calls each (the first used first): the groups a node is in,
+   * outermost first; none: in no ring. */
+  groupings?: Record<string, (node: GraphNode) => GroupStep[]>;
+  /** What is written beside a dot (short). */
+  name: (node: GraphNode) => string;
+  /** The tone of a small dot at a node's middle (a launch's state); null or none: no such dot. */
+  centreDot?: (node: GraphNode) => Tone | null;
   /** What hovering over a dot says, a line each (its label first). */
   says: (node: GraphNode) => string[];
-  /** Whether something is wrong with a node (it is ringed). */
+  /** Whether something is wrong with a node (it is circled). */
   wrong: (node: GraphNode) => boolean;
 }
 
@@ -56,6 +73,8 @@ export interface GraphReading {
   colouring: string;
   /** The colour groups hidden. */
   hiddenGroups: string[];
+  /** How dots are ringed: one of the style's `groupings`; null: no rings. */
+  grouping: string | null;
   /** Dots whose label has this (any case) are lit, the rest dimmed; empty: none. */
   search: string;
   /** The dot selected (lit; shown whatever its kind or group). */
@@ -64,15 +83,20 @@ export interface GraphReading {
   around: { ids: string[]; depth: number } | null;
   /** Dots with no lines shown are shown too. */
   lone: boolean;
+  /** Every dot's name written beside it (else only the lit and the hovered). */
+  allNames: boolean;
+  /** Dots pulled into bands by kind (the style's `tier`s). */
+  tiers: boolean;
   forces: Forces;
 }
 
-/** What the reader sees before choosing: the style's kinds shown, its first colouring. */
+/** What the reader sees before choosing: the style's kinds shown, its first colouring and grouping. */
 export function firstReading(style: GraphStyle, around: GraphReading["around"] = null): GraphReading {
   return {
     kinds: Object.entries(style.kinds).filter(([, kind]) => kind.shown).map(([name]) => name),
     colouring: Object.keys(style.colourings)[0] ?? "",
-    hiddenGroups: [], search: "", selected: null, around, lone: true, forces: DEFAULT_FORCES,
+    grouping: Object.keys(style.groupings ?? {})[0] ?? null,
+    hiddenGroups: [], search: "", selected: null, around, lone: true, allNames: false, tiers: false, forces: DEFAULT_FORCES,
   };
 }
 
@@ -107,15 +131,15 @@ export function around(edges: GraphEdge[], ids: string[], depth: number): string
     next.set(edge.target, [...(next.get(edge.target) ?? []), edge.source]);
   }
   const reached = new Set(ids);
-  let ring = [...ids];
-  for (let step = 0; step < depth && ring.length > 0; step += 1) {
+  let frontier = [...ids];
+  for (let step = 0; step < depth && frontier.length > 0; step += 1) {
     const further: string[] = [];
-    for (const id of ring.flatMap((each) => next.get(each) ?? [])) {
+    for (const id of frontier.flatMap((each) => next.get(each) ?? [])) {
       if (reached.has(id)) continue;
       reached.add(id);
       further.push(id);
     }
-    ring = further;
+    frontier = further;
   }
   return [...reached];
 }
@@ -130,15 +154,43 @@ function checkStyled(graph: Graph, style: GraphStyle): void {
   if (!(Object.keys(style.colourings).length > 0)) throw new Error("the graph's style has no colouring");
 }
 
-export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReading, theme: FigureTheme): DrawnGraph {
+/** The rings round the dots' groups (`paths`: each dot's groups, outermost first), and each dot's rings.
+ * A group holding the same dots as the one just inside it is one ring with it, their names joined with
+ * "/" (a chain of folders is one ring). Then a ring inside another is drawn only when it holds two dots or
+ * more (else its dots are its parent's); an outermost one always. `colours`: the outermost groups'. */
+function ringsOf(paths: Map<string, GroupStep[]>, colours: Map<string, string>): { rings: SceneRing[]; of: Map<string, string[]> } {
+  const total = new Map<string, number>();
+  for (const path of paths.values()) for (const step of path) total.set(step.key, (total.get(step.key) ?? 0) + 1);
+  const rings = new Map<string, SceneRing>();
+  const of = new Map<string, string[]>();
+  for (const [id, path] of paths) {
+    // Each run of groups holding the same dots, as one: the innermost's key, every name.
+    const joined: GroupStep[] = [];
+    path.forEach((step, at) => {
+      const outer = path[at - 1];
+      if (outer && total.get(outer.key) === total.get(step.key)) joined.push({ key: step.key, name: `${joined.pop()!.name}/${step.name}` });
+      else joined.push(step);
+    });
+    const mine: string[] = [];
+    joined.forEach((step, at) => {
+      if (at > 0 && total.get(step.key)! < 2) return;
+      if (!rings.has(step.key)) {
+        rings.set(step.key, { id: step.key, name: step.name, parent: mine.at(-1) ?? null, colour: colours.get(path[0]!.key)! });
+      }
+      mine.push(step.key);
+    });
+    of.set(id, mine);
+  }
+  return { rings: [...rings.values()], of };
+}
+
+export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReading): DrawnGraph {
   checkStyled(graph, style);
   const colouring = style.colourings[reading.colouring] ?? Object.values(style.colourings)[0]!;
   const groupOf = new Map(graph.nodes.map((node) => [node.id, colouring(node)]));
-  // A group keeps its colour whatever is shown: by the order the whole graph first has it.
-  const groups = [...new Set(graph.nodes.map((node) => groupOf.get(node.id)!))];
-  const colourOf = new Map(groups.map((group, slot) => [group, theme.series(slot)]));
-  const degree = new Map<string, number>();
-  for (const edge of graph.edges) for (const end of [edge.source, edge.target]) degree.set(end, (degree.get(end) ?? 0) + 1);
+  // A group keeps its colour whatever is shown: by the style's order, then the order the whole graph first has it.
+  const groups = [...new Set([...(style.colourOrders?.[reading.colouring] ?? []), ...graph.nodes.map((node) => groupOf.get(node.id)!)])];
+  const colourOf = new Map(groups.map((group, slot) => [group, dotColour(slot)]));
 
   const kinds = new Set(reading.kinds);
   const hidden = new Set(reading.hiddenGroups);
@@ -156,6 +208,14 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
     kept = new Set([...kept].filter((id) => joined.has(id) || always.has(id)));
   }
   const nodes = graph.nodes.filter((node) => kept.has(node.id));
+  const lines = new Map<string, number>();
+  for (const edge of edges) for (const end of [edge.source, edge.target]) lines.set(end, (lines.get(end) ?? 0) + 1);
+
+  const grouping = reading.grouping === null ? undefined : style.groupings?.[reading.grouping];
+  // An outermost ring keeps its colour whatever is shown: by the order the whole graph first has it.
+  const outermost = [...new Set(graph.nodes.flatMap((node) => grouping?.(node)[0]?.key ?? []))];
+  const ringed = ringsOf(new Map(grouping ? nodes.map((node) => [node.id, grouping(node)]) : []),
+    new Map(outermost.map((key, slot) => [key, ringColour(slot)])));
 
   const search = reading.search.trim().toLowerCase();
   const lit = new Set(nodes.filter((node) => (search !== "" && node.label.toLowerCase().includes(search)) || node.id === reading.selected)
@@ -163,22 +223,26 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
   const dimming = search !== "";
   const dots: SceneDot[] = nodes.map((node) => {
     const kind = style.kinds[node.kind]!;
+    const tone = style.centreDot?.(node) ?? null;
     return {
-      id: node.id, label: node.label, shape: kind.shape, size: kind.size + 2 * Math.sqrt(degree.get(node.id) ?? 0),
-      colour: colourOf.get(groupOf.get(node.id)!)!, hollow: kind.hollow ?? false,
-      ring: style.wrong(node) ? WRONG : null, lit: lit.has(node.id), dimmed: dimming && !lit.has(node.id),
-      says: style.says(node),
+      id: node.id, label: node.label, name: style.name(node),
+      size: 2 * Math.max(tone === null ? 0 : RADIUS.withCentreDot,
+        Math.min(RADIUS.most, RADIUS.alone + RADIUS.perLine * Math.sqrt(lines.get(node.id) ?? 0))),
+      colour: colourOf.get(groupOf.get(node.id)!)!, dashed: kind.dashed ?? false, wrong: style.wrong(node),
+      centreDot: tone === null ? null : TONE_COLOURS[tone],
+      lit: lit.has(node.id), dimmed: dimming && !lit.has(node.id), named: reading.allNames || lit.has(node.id),
+      says: style.says(node), tier: reading.tiers ? kind.tier ?? null : null, rings: ringed.of.get(node.id) ?? [],
     };
   });
   const dimmed = new Set(dots.filter((dot) => dot.dimmed).map((dot) => dot.id));
-  const lines: SceneLine[] = edges.map((edge) => ({
+  const sceneLines: SceneLine[] = edges.map((edge) => ({
     source: edge.source, target: edge.target, says: style.relations[edge.relation]!.says,
     dashed: style.relations[edge.relation]!.dashed ?? false, dimmed: dimmed.has(edge.source) || dimmed.has(edge.target),
   }));
 
   const counted = graph.nodes.filter((node) => kinds.has(node.kind));
   return {
-    scene: { dots, lines, look: { text: theme.text, line: theme.grid, surface: theme.readout.surface }, forces: reading.forces },
+    scene: { dots, lines: sceneLines, rings: ringed.rings, look: NEON_LOOK, forces: reading.forces },
     nodes,
     legend: groups.map((group) => ({
       name: group, colour: colourOf.get(group)!, hidden: hidden.has(group),
