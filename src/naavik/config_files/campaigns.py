@@ -400,5 +400,8 @@ class _CampaignFiles:
     def references(self, path: str, top: Any) -> list[NamedFile]:
         return []
 
+    def declared_name(self, path: str, top: Any) -> str | None:
+        return None     # a campaign is named by its folder
+
 
 CAMPAIGN_FILES = _CampaignFiles()

@@ -18,7 +18,7 @@ import { DeleteButton } from "../deletions/DeleteButton";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { Launches } from "../launches/Launches";
 import { useGeneratedMissionFiles, useLaunchedFiles } from "../missions/launchedFiles";
-import { MissionCard } from "../missions/MissionCard";
+import { MissionCard, missionNameOf } from "../missions/MissionCard";
 import { type ConfigFile, typeLabel } from "../sessions/sessions";
 import { SessionPicker } from "../sessions/SessionPicker";
 import { SessionList } from "../sessions/SessionList";
@@ -26,7 +26,6 @@ import { type Campaign, MISSIONS_NOT_KNOWN, MIXED_MISSIONS, missionTabOf, missio
 import { SharedComponents } from "./CampaignsPage";
 import { SideTabList } from "../../ui/SideTabList";
 import { SortControl, sortedBy, useListOrder } from "../../ui/listOrder";
-import { fileName } from "../components/SharedFile";
 
 /** New mission: the session it runs, chosen in a picker (`SessionPicker`). A session the config graph does
  * not list yet is offered all the same, under every type. */
@@ -36,7 +35,7 @@ function NewMission({ campaign, files, references, types, onClose }: {
   const navigate = useNavigate();
   const known = new Map(files.map((file) => [file.path, file]));
   const sessions = campaign.sessions.map((path): ConfigFile => known.get(path)
-    ?? { path, kind: "session", problem: null, session_type: null, modified: null, runs_session_types: null });
+    ?? { path, kind: "session", problem: null, session_type: null, modified: null, runs_session_types: null, declared_name: null });
   return (
     <SessionPicker campaign={campaign} files={sessions} references={references} types={types} onClose={onClose}
       onTake={(path) => {
@@ -78,7 +77,7 @@ function Missions({ campaign, generated }: { campaign: Campaign; generated: Set<
   // A tab that emptied (its last mission moved on) gives way to the first.
   const current = tabs.some((tab) => tab.value === open) ? open : tabs[0]!.value;
   const [order, setOrder] = useListOrder("campaign-missions", ["edited", "name"]);
-  const inTab = sortedBy(files.filter((path) => tabOf.get(path) === current), order, { nameOf: fileName, modifiedOf: times });
+  const inTab = sortedBy(files.filter((path) => tabOf.get(path) === current), order, { nameOf: (path) => missionNameOf(path, graphFiles), modifiedOf: times });
   const { shown, pinned, older, showOlder } = useRecent(inTab, times, pins.isPinned);
   return (
     <Stack gap="sm">
@@ -105,7 +104,8 @@ function Missions({ campaign, generated }: { campaign: Campaign; generated: Set<
             </Text>
           )}
           <PinnedFirst items={shown} pinned={pinned}>{(path) => (
-            <MissionCard key={path} path={path} generated={generated.has(path)} pin={<PinFile path={path} pins={pins} />}
+            <MissionCard key={path} path={path} name={missionNameOf(path, graphFiles)} generated={generated.has(path)}
+              pin={<PinFile path={path} pins={pins} />}
               runs={[...new Set((graph.data?.references ?? []).filter((item) => item.source === path && item.relation === "runs")
                 .map((item) => item.target))].sort()}
               modified={graphFiles.find((file) => file.path === path)?.modified}

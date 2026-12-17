@@ -79,6 +79,12 @@ class _MissionFiles:
         paths.requirements(mission)
         return paths.found
 
+    def declared_name(self, path: str, top: Any) -> str | None:
+        """Its `name` (None: it gives none as text; loading it says what is wrong)."""
+        mission, _, _ = mission_file_from_earlier(top, path)
+        name = mission.get("name") if isinstance(mission, Mapping) else None
+        return name if isinstance(name, str) and name else None
+
 
 class _ProjectFile:
     name = PROJECT
@@ -92,6 +98,9 @@ class _ProjectFile:
         if isinstance(project, Mapping):
             paths.requirements(project)
         return paths.found
+
+    def declared_name(self, path: str, top: Any) -> str | None:
+        return None
 
 
 MISSION_FILES: ConfigFileKind = _MissionFiles()

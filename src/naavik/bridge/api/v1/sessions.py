@@ -51,7 +51,9 @@ class ConfigFileView(FromDomain):
     it cannot be used (`problem`), a session's `session_type`, a mission's
     `runs_session_types` (those of the session files it runs, sorted; null:
     not a mission, or one running none or one that does not load), and when
-    it was last changed on disk (`modified`, ISO 8601; null: missing)."""
+    it was last changed on disk (`modified`, ISO 8601; null: missing), and
+    the name the file gives itself (`declared_name`: a mission's `name`; null
+    for the other kinds, and a file that gives none)."""
 
     path: str
     kind: str
@@ -59,6 +61,7 @@ class ConfigFileView(FromDomain):
     session_type: str | None
     modified: str | None
     runs_session_types: list[str] | None
+    declared_name: str | None = None
 
 
 class ReferenceView(ApiModel):

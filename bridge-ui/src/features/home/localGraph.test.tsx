@@ -15,7 +15,7 @@ afterEach(cleanup);
 
 const file = (path: string, kind: string): GraphNode => ({
   id: fileNodeId(path), kind, label: path,
-  data: { type: "file", path, kind, problem: null, session_type: null, modified: null, runs_session_types: null, campaign: "vit", shared: false, subfolder: "" },
+  data: { type: "file", path, kind, problem: null, session_type: null, modified: null, runs_session_types: null, declared_name: null, campaign: "vit", shared: false, subfolder: "" },
 });
 
 const GRAPH: Graph = {

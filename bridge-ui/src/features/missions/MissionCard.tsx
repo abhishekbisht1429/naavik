@@ -1,9 +1,11 @@
-/** A mission file as a card, in rows: its name (opening it), "generated" when naavik generates it
+/** A mission file as a card, in rows: its mission's name (opening it; the file's path under it), "generated" when naavik generates it
  * from a session file, when it was edited; the sessions it runs (each opening its canvas); its
  * launches in short (how many, the newest with its state, linked). */
 
 import { Group, Stack, Text } from "@mantine/core";
 import type { ReactNode } from "react";
+
+import type { Model } from "../../api/models";
 
 import { ago } from "../../ui/format";
 import { LimitedList } from "../../ui/LimitedList";
@@ -15,11 +17,18 @@ import { DeleteButton } from "../deletions/DeleteButton";
 import { Dot, FileRow, fileName, LIST_WIDTH } from "../components/SharedFile";
 import { GeneratedBadge, type LaunchedFile } from "./launchedFiles";
 
+/** A mission's name: the one its file gives (`name`, what its launches are named by), else its file's name. */
+export function missionNameOf(path: string, files: readonly Model<"ConfigFileView">[]): string {
+  return files.find((file) => file.path === path)?.declared_name ?? fileName(path);
+}
+
 /** How many sessions show before "Show more". */
 const LISTED_SESSIONS = 3;
 
-export function MissionCard({ path, generated, runs, modified, launched, pin }: {
+export function MissionCard({ path, name, generated, runs, modified, launched, pin }: {
   path: string;
+  /** Its mission's name (`missionNameOf`). */
+  name: string;
   /** naavik generates it from the session file `path`. */
   generated: boolean;
   /** The session files it runs. */
@@ -38,7 +47,7 @@ export function MissionCard({ path, generated, runs, modified, launched, pin }: 
           <Stack gap={2} style={{ minWidth: 0 }}>
             <Group gap={6} wrap="nowrap">
               <AnchorLink to="/missions/$" params={{ _splat: path }} fw={600} title={path} style={{ overflowWrap: "anywhere" }}>
-                {fileName(path)}
+                {name}
               </AnchorLink>
               {generated ? <GeneratedBadge /> : (
                 <>

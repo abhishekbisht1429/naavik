@@ -16,7 +16,7 @@ const CAMPAIGN: Campaign = { name: "ICML", description: "", folder: "campaigns/I
   shared_components: [] };
 
 const session = (path: string, sessionType: string | null, modified: string | null = null): ConfigFile =>
-  ({ path, kind: "session", problem: null, session_type: sessionType, modified, runs_session_types: null });
+  ({ path, kind: "session", problem: null, session_type: sessionType, modified, runs_session_types: null, declared_name: null });
 
 const FILES = [
   session("campaigns/ICML/sessions/config/experiment_1/vit_small.yaml", "training"),

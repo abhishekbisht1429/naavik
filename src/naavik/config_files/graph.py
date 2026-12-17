@@ -132,6 +132,10 @@ class ConfigFileKind(Protocol):
     def references(self, path: str, top: Any) -> list[NamedFile]:
         """The paths a file of this kind names."""
 
+    def declared_name(self, path: str, top: Any) -> str | None:
+        """The name a file of this kind gives itself (a mission's `name`);
+        None: the kind gives none, or the file does not."""
+
 
 # -- the graph ------------------------------------------------------------------------------
 
@@ -144,8 +148,10 @@ class ConfigFile:
     load), a mission's `runs_session_types` (the session types of the
     session files it runs, sorted: several for a mission mixing them; None
     for the other kinds, and a mission running none or one that does not
-    load as a session), and when it was last changed on disk (`modified`:
-    ISO 8601, UTC; None for a missing file, or one not on disk)."""
+    load as a session), when it was last changed on disk (`modified`:
+    ISO 8601, UTC; None for a missing file, or one not on disk), and the
+    name the file gives itself (`declared_name`: a mission's `name`; None for
+    the other kinds, and a file that gives none)."""
 
     path: str
     kind: str
@@ -153,6 +159,7 @@ class ConfigFile:
     session_type: str | None = None
     modified: str | None = None
     runs_session_types: tuple[str, ...] | None = None
+    declared_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -419,7 +426,8 @@ class _Reading:
         if node.claimed_by == SESSION:
             return self._session(node)
         if node.claimed_by is not None:
-            return ConfigFile(node.path, node.claimed_by)
+            kind = next(kind for kind in self.kinds if kind.name == node.claimed_by)
+            return ConfigFile(node.path, node.claimed_by, declared_name=kind.declared_name(node.path, node.top))
         implied = self._implied(node.path)
         if implied is not None:
             problem = node.unreadable

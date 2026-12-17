@@ -92,7 +92,7 @@ test("a mission's page says what its file runs, links its campaign and opens the
   expect(screen.getByRole("link", { name: "Edit mission" }).getAttribute("href")).toBe(`/missions/${PATH}?edit=true`);
   const runs = within(screen.getByRole("region", { name: "Mission summary" }));
   expect(runs.getByRole("link", { name: "campaigns/vit/sessions/small.yaml" }).getAttribute("href"))
-    .toBe("/configs/campaigns/vit/sessions/small.yaml");
+    .toBe("/sessions/campaigns/vit/sessions/small.yaml");      // its canvas
   const job = within(runs.getByLabelText("Job train"));
   // Said in words: what each job's recipes make, and how many experiments.
   const lr = within(job.getByLabelText("Recipe lr"));

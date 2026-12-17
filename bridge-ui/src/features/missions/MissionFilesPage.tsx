@@ -25,7 +25,7 @@ import { useFileTimes } from "../configs/fileTimes";
 import { plural } from "./describe";
 import { HostChoice, useLaunchChoices } from "./LaunchChoices";
 import { LaunchesInShort, useLaunchedFiles } from "./launchedFiles";
-import { MissionCard } from "./MissionCard";
+import { MissionCard, missionNameOf } from "./MissionCard";
 import { AdvancedFields, JobFields, MissionFields, RecipeSessions, ResourceFields } from "./MissionParts";
 import {
   addressKey,
@@ -749,7 +749,8 @@ export function MissionFilesPage() {
             </Text>
           ) : (
             <RecentPaths paths={all} label="Missions" item={(path, pin) => (
-              <MissionCard key={path} path={path} generated={generated.has(path)} pin={pin}
+              <MissionCard key={path} path={path} name={missionNameOf(path, graph.data?.files ?? [])}
+                generated={generated.has(path)} pin={pin}
                 runs={[...new Set((graph.data?.references ?? []).filter((item) => item.source === path && item.relation === "runs")
                   .map((item) => item.target))].sort()}
                 modified={graph.data?.files.find((file) => file.path === path)?.modified}

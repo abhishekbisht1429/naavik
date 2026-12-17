@@ -12769,6 +12769,17 @@
               }
             ],
             "title": "Runs Session Types"
+          },
+          "declared_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Declared Name"
           }
         },
         "type": "object",
@@ -12778,10 +12789,11 @@
           "problem",
           "session_type",
           "modified",
-          "runs_session_types"
+          "runs_session_types",
+          "declared_name"
         ],
         "title": "ConfigFileView",
-        "description": "A config file of the repository (`graph.ConfigFile`): its `kind`\n(session, fragment, mission, project, requirements, other, missing), why\nit cannot be used (`problem`), a session's `session_type`, a mission's\n`runs_session_types` (those of the session files it runs, sorted; null:\nnot a mission, or one running none or one that does not load), and when\nit was last changed on disk (`modified`, ISO 8601; null: missing)."
+        "description": "A config file of the repository (`graph.ConfigFile`): its `kind`\n(session, fragment, mission, project, requirements, other, missing), why\nit cannot be used (`problem`), a session's `session_type`, a mission's\n`runs_session_types` (those of the session files it runs, sorted; null:\nnot a mission, or one running none or one that does not load), and when\nit was last changed on disk (`modified`, ISO 8601; null: missing), and\nthe name the file gives itself (`declared_name`: a mission's `name`; null\nfor the other kinds, and a file that gives none)."
       },
       "ConfigSourceView": {
         "properties": {
@@ -15166,6 +15178,17 @@
             ],
             "title": "Runs Session Types"
           },
+          "declared_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Declared Name"
+          },
           "type": {
             "type": "string",
             "const": "file",
@@ -15200,6 +15223,7 @@
           "session_type",
           "modified",
           "runs_session_types",
+          "declared_name",
           "type",
           "campaign",
           "shared",

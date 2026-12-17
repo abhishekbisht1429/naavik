@@ -16,7 +16,7 @@ function file(path: string, kind: string, more: { campaign?: string | null; shar
   return {
     id: `file:${path}`, kind, label: path,
     data: { type: "file", path, kind, problem: more.problem ?? null, session_type: kind === "session" ? "training" : null, modified: null,
-      runs_session_types: null, campaign: more.campaign ?? null, shared: more.shared ?? false, subfolder: "" },
+      runs_session_types: null, declared_name: null, campaign: more.campaign ?? null, shared: more.shared ?? false, subfolder: "" },
   };
 }
 

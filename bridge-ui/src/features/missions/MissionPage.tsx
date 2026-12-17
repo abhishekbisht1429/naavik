@@ -76,8 +76,9 @@ function Panel({ title, tone, more, actions, children }: {
   );
 }
 
+/** A session file, opening its canvas (`/configs/$` would edit it as fields). */
 function SessionLink({ path }: { path: string }) {
-  return <AnchorLink to="/configs/$" params={{ _splat: path }} ff="monospace" size="sm">{path}</AnchorLink>;
+  return <AnchorLink to="/sessions/$" params={{ _splat: path }} ff="monospace" size="sm">{path}</AnchorLink>;
 }
 
 /** What the mission file says: its session file, and each job with its resources and the experiments

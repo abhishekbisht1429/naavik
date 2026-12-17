@@ -18,7 +18,7 @@ function campaign(name: string, extra: Partial<Campaign> = {}): Campaign {
 
 function file(path: string, kind: string): ConfigFile {
   return { path, kind, problem: null, session_type: kind === "session" ? "training" : null, modified: null,
-    runs_session_types: kind === "mission" ? ["training"] : null };
+    runs_session_types: kind === "mission" ? ["training"] : null, declared_name: null };
 }
 
 describe("campaigns as the control room shows them", () => {
@@ -387,4 +387,31 @@ test("a campaign's missions are newest edit first, or by name when asked", async
   await waitFor(() => expect(order()).toEqual([missions[1], missions[0], missions[2]]));
   fireEvent.click(screen.getByRole("radio", { name: "Name" }));
   expect(order()).toEqual(missions);
+});
+
+test("a mission's card is titled by the mission's name, not its file's, and its name orders it", async () => {
+  // Files named after their base sessions; each mission named otherwise (one gives no name).
+  const missions = ["campaigns/vit/missions/a_session.yaml", "campaigns/vit/missions/b_session.yaml",
+    "campaigns/vit/missions/c_session.yaml"];
+  const answer = repository();
+  renderAt("/campaigns/vit", (url, sent) => {
+    if (url.pathname === "/api/v1/campaigns/vit") return json({ ...VIT, missions });
+    if (url.pathname === "/api/v1/config-graph") {
+      return json({ ...GRAPH, files: [...GRAPH.files, { ...file(missions[0]!, "mission"), declared_name: "zeta_sweep" },
+        { ...file(missions[1]!, "mission"), declared_name: "alpha_probe" }, file(missions[2]!, "mission")] });
+    }
+    if (url.pathname === "/api/v1/mission-files") return json({ items: missions, generated_mission_files: [] });
+    return answer(url, sent);
+  });
+  fireEvent.click(await screen.findByRole("tab", { name: /^Missions/ }));
+  const list = within(await screen.findByLabelText("Mission files"));
+  const card = within(await list.findByLabelText(`Mission ${missions[0]}`));
+  expect(card.getByRole("link", { name: "zeta_sweep" }).getAttribute("href")).toBe(`/missions/${missions[0]}`);
+  expect(card.queryByRole("link", { name: "a_session" })).toBeNull();
+  expect(card.getByText(missions[0]!, { selector: "p" })).toBeTruthy();      // its file under its name
+  // One that gives no name: its file's.
+  expect(within(list.getByLabelText(`Mission ${missions[2]}`)).getByRole("link", { name: "c_session" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("radio", { name: "Name" }));
+  const order = () => list.getAllByLabelText(/^Mission campaigns/).map((item) => item.getAttribute("aria-label")!.slice("Mission ".length));
+  expect(order()).toEqual([missions[1], missions[2], missions[0]]);   // alpha_probe, c_session, zeta_sweep
 });

@@ -16,9 +16,8 @@ test("a committed analysis mission is launched over the picked checkpoint", asyn
   await page.goto(address);
   // Mission files, all campaigns' (each campaign's page lists its own).
   await page.goto(new URL("/missions", address).toString());
-  // Its card, opened by its name (the file's name without folder or extension).
-  const missionName = missionFile.replace(/^.*\//, "").replace(/\.ya?ml$/, "");
-  await page.getByLabel(`Mission ${missionFile}`, { exact: true }).getByRole("link", { name: missionName, exact: true }).click();
+  // Its card, opened by its title: the mission's name (its file's when it gives none), linking its page.
+  await page.getByLabel(`Mission ${missionFile}`, { exact: true }).locator(`a[href="/missions/${missionFile}"]`).click();
   await page.getByRole("button", { name: "Preview launch" }).click();
   await expect(page.getByRole("table", { name: "Experiments" })).toContainText("cpu/seeds/000 @ 2", { timeout: 60_000 });
   const launch = page.getByRole("button", { name: "Launch", exact: true });
