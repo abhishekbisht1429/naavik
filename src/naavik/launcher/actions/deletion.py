@@ -41,13 +41,13 @@ from naavik.graphs import joined_id_parts
 from naavik.launcher.actions.file_and_launch_graph import (
     FILES,
     LAUNCHED_FROM,
-    file_and_launch_graph,
     file_node,
     launch_node,
+    read_file_and_launch_graph,
 )
 from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
 from naavik.launcher.errors import Location, NotFound, PlanError, Problem, ProblemKind
-from naavik.launcher.services.batches import BatchView, fill_last_observations, load_receipts
+from naavik.launcher.services.batches import BatchView, load_receipts
 from naavik.launcher.services.launch_graph import LAUNCH
 from naavik.launcher.services.launch_records import launches_in, record_and_remove, records_tree, restore_records
 from naavik.launcher.services.receipt import default_receipts_dir
@@ -172,9 +172,7 @@ def plan_deletion(root: str | os.PathLike, targets: DeletionTargets, *,
     read from the file-and-launch graph and the receipts here (no host is
     asked). Nothing is changed."""
     files_graph = read_config_file_graph(root, REPOSITORY_KINDS)
-    views = load_receipts(receipts_dir or default_receipts_dir())
-    fill_last_observations(views)
-    graph = file_and_launch_graph(root, files_graph, views)
+    graph = read_file_and_launch_graph(root, files=files_graph, receipts_dir=receipts_dir)
     problems: list[Problem] = []
     files: dict[str, None] = {}
     for path in targets.files:

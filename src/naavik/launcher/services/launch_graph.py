@@ -55,3 +55,15 @@ def launch_graph(views: Iterable[BatchView]) -> Graph:
     here = {node.id for node in nodes}
     missing = dict.fromkeys(edge.target for edge in edges if edge.target not in here)
     return Graph(LAUNCH_SCHEMA, (*nodes, *(Node(name, MISSING_LAUNCH) for name in missing)), tuple(edges))
+
+
+def read_launch_graph(receipts_dir: str | os.PathLike | None = None) -> Graph:
+    """The launch graph of the receipts in `receipts_dir` (None: this
+    machine's), each launch as last observed (`fill_last_observations`): no
+    host is asked."""
+    from naavik.launcher.services.batches import fill_last_observations, load_receipts
+    from naavik.launcher.services.receipt import default_receipts_dir
+
+    views = load_receipts(str(receipts_dir or default_receipts_dir()))
+    fill_last_observations(views)
+    return launch_graph(views)

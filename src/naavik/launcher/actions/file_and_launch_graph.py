@@ -71,6 +71,23 @@ def file_and_launch_graph(root: str | os.PathLike, files: ConfigFileGraph, views
                   edges=launched_from)
 
 
+def read_file_and_launch_graph(root: str | os.PathLike, *, files: ConfigFileGraph | None = None,
+                               receipts_dir: str | os.PathLike | None = None) -> Graph:
+    """The file-and-launch graph of the repository at `root`: its config
+    file graph (`files`; None: read with the repository's kinds) and the
+    receipts in `receipts_dir` (None: this machine's), each launch as last
+    observed (`fill_last_observations`): no host is asked."""
+    from naavik.config_files.graph import read_config_file_graph
+    from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
+    from naavik.launcher.services.batches import fill_last_observations, load_receipts
+    from naavik.launcher.services.receipt import default_receipts_dir
+
+    views = load_receipts(str(receipts_dir or default_receipts_dir()))
+    fill_last_observations(views)
+    return file_and_launch_graph(root, read_config_file_graph(root, REPOSITORY_KINDS) if files is None else files,
+                                 views)
+
+
 def dependents(graph: Graph, node: str) -> tuple[str, ...]:
     """Everything in the file-and-launch `graph` depending on `node` (a
     `file_node` or `launch_node`), in the order met, nearest first."""

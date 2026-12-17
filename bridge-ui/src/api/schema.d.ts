@@ -2516,6 +2516,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/graphs/file-and-launch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * File And Launch
+         * @description The repository's config files and the launches made from it here as
+         *     one graph (`file_and_launch_graph.read_file_and_launch_graph`): ids
+         *     `file:<path>` and `launch:<ID>`, each launch `launched_from` its file
+         *     where it is now; each launch as last observed. Labels: a file's path, a
+         *     launch's ID.
+         */
+        get: operations["file_and_launch_api_v1_graphs_file_and_launch_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/graphs/launches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Launches
+         * @description The launches made from this machine (`launch_graph.read_launch_graph`):
+         *     an edge to each launch one `runs_after` and `analyses`; each as last
+         *     observed. Labels: a launch's ID.
+         */
+        get: operations["launches_api_v1_graphs_launches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/presentation/curves": {
         parameters: {
             query?: never;
@@ -4720,6 +4766,35 @@ export interface components {
             destination: string;
         };
         /**
+         * FileNodeData
+         * @description A config file (`graph.ConfigFile`), with the campaign it is in
+         *     (`campaigns.campaign_of`; null: in none) and whether it is one of the
+         *     repository's shared component files (`campaigns.in_shared_components`).
+         */
+        FileNodeData: {
+            /** Path */
+            path: string;
+            /** Kind */
+            kind: string;
+            /** Problem */
+            problem: string | null;
+            /** Session Type */
+            session_type: string | null;
+            /** Modified */
+            modified: string | null;
+            /** Runs Session Types */
+            runs_session_types: string[] | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "file";
+            /** Campaign */
+            campaign: string | null;
+            /** Shared */
+            shared: boolean;
+        };
+        /**
          * FileNow
          * @description A file launched as `launched`, gone, renamed outside naavik to `now`.
          */
@@ -4801,6 +4876,53 @@ export interface components {
             experiment: string | null;
             /** Busy Outside */
             busy_outside: boolean;
+        };
+        /**
+         * GraphEdgeView
+         * @description `source` is joined to `target` by `relation` (one of the graph's `relations`).
+         */
+        GraphEdgeView: {
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+            /** Relation */
+            relation: string;
+        };
+        /**
+         * GraphNodeView
+         * @description A node: its `id` in the graph, its `kind` (one of the graph's
+         *     `kinds`), what it is called (`label`), and what is known of it (`data`;
+         *     null: nothing, as for a launch named by another whose receipt is not here).
+         */
+        GraphNodeView: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /** Data */
+            data: (components["schemas"]["FileNodeData"] | components["schemas"]["LaunchNodeData"]) | null;
+        };
+        /**
+         * GraphView
+         * @description A graph: the kinds of node and the relations it may have (its
+         *     schema, so a kind none of its nodes has is known too), its nodes and
+         *     edges in the graph's order, and what is wrong in the files it was read
+         *     from (`problems`).
+         */
+        GraphView: {
+            /** Kinds */
+            kinds: string[];
+            /** Relations */
+            relations: string[];
+            /** Nodes */
+            nodes: components["schemas"]["GraphNodeView"][];
+            /** Edges */
+            edges: components["schemas"]["GraphEdgeView"][];
+            /** Problems */
+            problems: components["schemas"]["ErrorProblem"][];
         };
         /**
          * GroupBandView
@@ -5138,6 +5260,77 @@ export interface components {
             error: string | null;
             /** Notes */
             notes: string[];
+        };
+        /**
+         * LaunchNodeData
+         * @description A launch (`services.batches.BatchView`), as last observed: no host is asked.
+         */
+        LaunchNodeData: {
+            /** Mission */
+            mission: string;
+            /** Created */
+            created: string | null;
+            host: components["schemas"]["Host"] | null;
+            /** Launched With Host */
+            launched_with_host: string | null;
+            /** Batch Dir */
+            batch_dir: string | null;
+            /** Description */
+            description: string | null;
+            /** Experiment Count */
+            experiment_count: number | null;
+            /** Status */
+            status: string;
+            /** Error */
+            error: string | null;
+            /** Origin */
+            origin: string;
+            /** Submitted From */
+            submitted_from: string | null;
+            /** Now */
+            now: string | null;
+            /** State */
+            state: string | null;
+            /** Active */
+            active: boolean | null;
+            /** Experiment States */
+            experiment_states: {
+                [key: string]: number;
+            } | null;
+            /** Problem */
+            problem: string | null;
+            /** Observed At */
+            observed_at: string | null;
+            /**
+             * State Is Final
+             * @default false
+             */
+            state_is_final: boolean;
+            /** Launch Notice */
+            launch_notice: string | null;
+            /** Attempts */
+            attempts: {
+                [key: string]: unknown;
+            }[];
+            /** Launched File */
+            launched_file: string | null;
+            /** File Now */
+            file_now: string | null;
+            /** Mission File Version */
+            mission_file_version: string | null;
+            /** One Session File */
+            one_session_file: string | null;
+            /** Campaign */
+            campaign: string | null;
+            /** Source Missions */
+            source_missions: string[];
+            /** Session Values */
+            session_values: unknown[] | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "launch";
         };
         /**
          * LaunchRequest
@@ -11741,6 +11934,64 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    file_and_launch_api_v1_graphs_file_and_launch_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GraphView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    launches_api_v1_graphs_launches_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GraphView"];
+                };
             };
             /** @description an error, in the one shape */
             default: {

@@ -6680,6 +6680,70 @@
         }
       }
     },
+    "/api/v1/graphs/file-and-launch": {
+      "get": {
+        "tags": [
+          "graphs"
+        ],
+        "summary": "File And Launch",
+        "description": "The repository's config files and the launches made from it here as\none graph (`file_and_launch_graph.read_file_and_launch_graph`): ids\n`file:<path>` and `launch:<ID>`, each launch `launched_from` its file\nwhere it is now; each launch as last observed. Labels: a file's path, a\nlaunch's ID.",
+        "operationId": "file_and_launch_api_v1_graphs_file_and_launch_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/graphs/launches": {
+      "get": {
+        "tags": [
+          "graphs"
+        ],
+        "summary": "Launches",
+        "description": "The launches made from this machine (`launch_graph.read_launch_graph`):\nan edge to each launch one `runs_after` and `analyses`; each as last\nobserved. Labels: a launch's ID.",
+        "operationId": "launches_api_v1_graphs_launches_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GraphView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/presentation/curves": {
       "get": {
         "tags": [
@@ -14931,6 +14995,100 @@
         ],
         "title": "FileMoveView"
       },
+      "FileNodeData": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "session_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Type"
+          },
+          "modified": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Modified"
+          },
+          "runs_session_types": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runs Session Types"
+          },
+          "type": {
+            "type": "string",
+            "const": "file",
+            "title": "Type",
+            "default": "file"
+          },
+          "campaign": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign"
+          },
+          "shared": {
+            "type": "boolean",
+            "title": "Shared"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "kind",
+          "problem",
+          "session_type",
+          "modified",
+          "runs_session_types",
+          "type",
+          "campaign",
+          "shared"
+        ],
+        "title": "FileNodeData",
+        "description": "A config file (`graph.ConfigFile`), with the campaign it is in\n(`campaigns.campaign_of`; null: in none) and whether it is one of the\nrepository's shared component files (`campaigns.in_shared_components`)."
+      },
       "FileNow": {
         "properties": {
           "launched": {
@@ -15170,6 +15328,129 @@
         ],
         "title": "GpuUsageView",
         "description": "One GPU (`actions.hosts.GpuUsage`): `held_by` is a job of `jobs` (or\nits job alone when the lease does not say the element)."
+      },
+      "GraphEdgeView": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "relation": {
+            "type": "string",
+            "title": "Relation"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "target",
+          "relation"
+        ],
+        "title": "GraphEdgeView",
+        "description": "`source` is joined to `target` by `relation` (one of the graph's `relations`)."
+      },
+      "GraphNodeView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FileNodeData"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LaunchNodeData"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "type",
+                  "mapping": {
+                    "file": "#/components/schemas/FileNodeData",
+                    "launch": "#/components/schemas/LaunchNodeData"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "label",
+          "data"
+        ],
+        "title": "GraphNodeView",
+        "description": "A node: its `id` in the graph, its `kind` (one of the graph's\n`kinds`), what it is called (`label`), and what is known of it (`data`;\nnull: nothing, as for a launch named by another whose receipt is not here)."
+      },
+      "GraphView": {
+        "properties": {
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Kinds"
+          },
+          "relations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Relations"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/GraphNodeView"
+            },
+            "type": "array",
+            "title": "Nodes"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/GraphEdgeView"
+            },
+            "type": "array",
+            "title": "Edges"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/ErrorProblem"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kinds",
+          "relations",
+          "nodes",
+          "edges",
+          "problems"
+        ],
+        "title": "GraphView",
+        "description": "A graph: the kinds of node and the relations it may have (its\nschema, so a kind none of its nodes has is known too), its nodes and\nedges in the graph's order, and what is wrong in the files it was read\nfrom (`problems`)."
       },
       "GroupBandView": {
         "properties": {
@@ -16076,6 +16357,317 @@
         ],
         "title": "LaunchDone",
         "description": "What a launch did (`actions.missions.LaunchResult`): the mission,\nwhether its jobs were submitted, and why not."
+      },
+      "LaunchNodeData": {
+        "properties": {
+          "mission": {
+            "type": "string",
+            "title": "Mission"
+          },
+          "created": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Host"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "launched_with_host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Launched With Host"
+          },
+          "batch_dir": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Dir"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "experiment_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experiment Count"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Origin"
+          },
+          "submitted_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted From"
+          },
+          "now": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Now"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active"
+          },
+          "experiment_states": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experiment States"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "state_is_final": {
+            "type": "boolean",
+            "title": "State Is Final",
+            "default": false
+          },
+          "launch_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Launch Notice"
+          },
+          "attempts": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Attempts"
+          },
+          "launched_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Launched File"
+          },
+          "file_now": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Now"
+          },
+          "mission_file_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mission File Version"
+          },
+          "one_session_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "One Session File"
+          },
+          "campaign": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign"
+          },
+          "source_missions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Source Missions"
+          },
+          "session_values": {
+            "anyOf": [
+              {
+                "items": {},
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Values"
+          },
+          "type": {
+            "type": "string",
+            "const": "launch",
+            "title": "Type",
+            "default": "launch"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mission",
+          "created",
+          "host",
+          "launched_with_host",
+          "batch_dir",
+          "description",
+          "experiment_count",
+          "status",
+          "error",
+          "origin",
+          "submitted_from",
+          "now",
+          "state",
+          "active",
+          "experiment_states",
+          "problem",
+          "observed_at",
+          "state_is_final",
+          "launch_notice",
+          "attempts",
+          "launched_file",
+          "file_now",
+          "mission_file_version",
+          "one_session_file",
+          "campaign",
+          "source_missions",
+          "session_values",
+          "type"
+        ],
+        "title": "LaunchNodeData",
+        "description": "A launch (`services.batches.BatchView`), as last observed: no host is asked."
       },
       "LaunchRequest": {
         "properties": {
