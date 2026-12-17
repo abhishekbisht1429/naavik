@@ -295,7 +295,9 @@ does not exist is `404` `not_found`; a run id's start shared by several runs
 
 The `events` and `output` routes are server-sent events
 (`text/event-stream`): each message is `events` (`{events, reset}`; `reset`
-when the place asked for is beyond what is kept), its `id` a cursor. A
+when the place asked for is beyond what is kept), its `id` a cursor; a
+number JSON cannot hold (NaN, infinity: a loss gone NaN) is written as
+`null`, as in every other answer of the bridge. A
 client resumes after the last `id` it got with the `Last-Event-ID` header
 (or `?cursor=`) and gets no event twice. `?types=a,b` keeps the events of
 those types (patterns, as `naavik events --type`); `?follow=false` ends with

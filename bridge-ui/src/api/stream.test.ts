@@ -69,6 +69,26 @@ test("a cut stream is opened again after its last cursor", async () => {
   expect(onDrop.mock.calls[1]?.[0]).toMatchObject({ code: "bridge_unreachable" });
 });
 
+test("a message the page cannot read is said as such, and the stream goes on after it", async () => {
+  const { fetcher, asked } = scriptedFetch([
+    eventStream('id: c1\nevent: events\ndata: {"events":[{"loss":NaN}],"reset":false}\n\n'),
+    eventStream(message("events", "c2", { events: [event("b", 2)], reset: false }), message("end", "c2", {})),
+  ]);
+  const { batches, onBatch } = collect();
+  const onDrop = vi.fn();
+  const onError = vi.fn();
+  await new Promise<void>((resolve) =>
+    openStream({ url: "/s", token: null, cursor: "c0", fetcher, onBatch, onDrop, onError, onEnd: resolve, retryDelays: [0] }),
+  );
+  expect(onError).not.toHaveBeenCalled();
+  const said = onDrop.mock.calls[0]?.[0] as { code: string; message: string };
+  expect(said.code).toBe("unreadable_message");
+  expect(said.message).toMatch(/^the bridge sent a stream message this page cannot read \(.+\); its events were skipped$/);
+  expect(said.message).not.toMatch(/cannot be reached/);
+  expect(asked.map((request) => request.headers.get("last-event-id"))).toEqual(["c0", "c1"]);   // on after it
+  expect(batches.map(([, cursor]) => cursor)).toEqual(["c2"]);
+});
+
 test("a stream the bridge refuses is reported, not retried", async () => {
   const { fetcher, asked } = scriptedFetch([json({ code: "not_found", message: "not yet", problems: [] }, 404)]);
   const error = await new Promise((resolve) =>

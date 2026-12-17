@@ -5,7 +5,8 @@
  * missed or repeated. An error the bridge answers, when the stream opens
  * or as its `error` message once it has started, is not retried here,
  * unless a host did not answer (`host_unreachable`): that is retried as a
- * dropped connection is.
+ * dropped connection is. A message the page cannot read (`unreadable_message`)
+ * is said, and the stream goes on after it.
  */
 
 import { ApiError, authorization, errorOf, unreachable } from "./client";
@@ -100,6 +101,22 @@ const RETRY_DELAYS = [1000, 2000, 5000, 10000];
 /** A host the stream reads from did not answer: tried again, as a dropped
  * connection is (any other error the bridge says ends the stream). */
 const HOST_UNREACHABLE = "host_unreachable";
+/** A message the page cannot read: said as such; the stream goes on after it (its cursor is past it). */
+const UNREADABLE_MESSAGE = "unreadable_message";
+
+/** A stream message's JSON data, or an `ApiError` saying the page cannot read it. */
+function readMessage<Data>(data: string): Data {
+  try {
+    return JSON.parse(data) as Data;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new ApiError(0, {
+      code: UNREADABLE_MESSAGE,
+      message: `the bridge sent a stream message this page cannot read (${reason}); its events were skipped`,
+      problems: [],
+    });
+  }
+}
 
 /** Open a stream; the function returned closes it. */
 export function openStream(options: StreamOptions): () => void {
@@ -125,12 +142,12 @@ export function openStream(options: StreamOptions): () => void {
       for (const message of parser.push(value)) {
         if (message.kind === "end") return "ended";
         if (message.kind === "error") {
-          const failure = JSON.parse(message.data) as { status: number };
+          const failure = readMessage<{ status: number }>(message.data);
           throw errorOf(failure.status, failure);
         }
         if (message.kind === "events" && message.id) {
           cursor = message.id;
-          onBatch(JSON.parse(message.data) as StreamBatch, message.id);
+          onBatch(readMessage<StreamBatch>(message.data), message.id);
         }
       }
     }
@@ -145,7 +162,9 @@ export function openStream(options: StreamOptions): () => void {
         onDrop?.(unreachable("the stream was cut"));
       } catch (error) {
         if (abort.signal.aborted) return;
-        if (error instanceof ApiError && error.code !== HOST_UNREACHABLE) return onError?.(error);
+        if (error instanceof ApiError && error.code !== HOST_UNREACHABLE && error.code !== UNREADABLE_MESSAGE) {
+          return onError?.(error);
+        }
         onDrop?.(error instanceof ApiError ? error : unreachable(error));
       }
       const delay = delays[Math.min(Math.max(attempt, 0), delays.length - 1)] ?? 0;

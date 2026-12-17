@@ -23,7 +23,6 @@ from __future__ import annotations
 import fnmatch
 import functools
 import inspect
-import json
 import threading
 import urllib.parse
 from datetime import datetime
@@ -33,6 +32,7 @@ from typing import Annotated, Any, Generic, Literal, NamedTuple, TypeVar
 from fastapi import APIRouter, Depends, Header, Request, params
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BeforeValidator, ConfigDict, TypeAdapter
+from pydantic_core import to_json
 
 from starlette.concurrency import run_in_threadpool
 
@@ -277,10 +277,12 @@ class Following:
 
 def _message(kind: str, data: dict, cursor=None) -> bytes:
     """One server-sent event: its cursor (`id`; none for an `error`, which
-    is no place to resume from), kind and JSON data."""
+    is no place to resume from), kind and JSON data, a number that is not
+    finite (a NaN loss) written as null, as every model writes it (`ApiModel`):
+    JSON cannot hold it, and a client would refuse the whole message."""
     place = "" if cursor is None else f"id: {_cursor_text(cursor)}\n"
-    return (f"{place}event: {kind}\n"
-            f"data: {json.dumps(data, separators=(',', ':'))}\n\n").encode()
+    return (f"{place}event: {kind}\n".encode()
+            + b"data: " + to_json(data, inf_nan_mode="null") + b"\n\n")
 
 
 async def _messages(request: Request, stream: StreamFrom, following: Following):
