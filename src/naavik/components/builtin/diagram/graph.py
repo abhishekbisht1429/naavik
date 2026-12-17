@@ -1,4 +1,5 @@
-"""A small directed graph for diagrams, written as DOT and Mermaid and
+"""A small directed graph for diagrams, written as DOT and Mermaid (by
+`naavik.graphs.text`, from the diagram as a `naavik.graphs.Graph`) and
 rendered with Graphviz when it is installed, or with matplotlib otherwise.
 
 Graphviz (`dot`) lays out layered graphs well and draws nested clusters; it
@@ -15,6 +16,9 @@ import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, field
+
+from naavik import graphs
+from naavik.graphs.text import KindLook, TextLook, to_dot, to_mermaid
 
 NODE_KINDS = (
     "input", "output", "module", "op", "component", "resource", "hook", "step",
@@ -67,6 +71,26 @@ class Graph:
     def successors(self, key: str) -> list[str]:
         return [t for (s, t) in self.edges if s == key]
 
+    def as_graph(self) -> graphs.Graph:
+        """The diagram as a `naavik.graphs.Graph`: a node per node (its key,
+        its kind, the `Node`), an edge per edge (`DIAGRAM_ARROW`, its `Arrow`),
+        nodes in the order they first appeared."""
+        schema = graphs.Schema(NODE_KINDS, (graphs.Relation(DIAGRAM_ARROW, NODE_KINDS, NODE_KINDS),))
+        return graphs.Graph(
+            schema,
+            tuple(graphs.Node(node.key, node.kind, node) for node in sorted(self.nodes.values(), key=lambda n: n.order)),
+            tuple(graphs.Edge(source, target, DIAGRAM_ARROW,
+                              Arrow(label, self.edge_styles.get((source, target), "solid")))
+                  for (source, target), label in self.edges.items()))
+
+    def text_look(self) -> TextLook:
+        """How the diagram is written as DOT and Mermaid (`naavik.graphs.text`)."""
+        return TextLook(
+            title=self.title, kinds=_KIND_LOOKS, label=lambda node: node.data.label,
+            clusters=lambda node: node.data.cluster,
+            cluster_label=lambda key: self.cluster_labels.get(key, key),
+            edge_label=lambda edge: edge.data.label, edge_line=lambda edge: edge.data.line)
+
     def remove_node(self, key: str) -> None:
         del self.nodes[key]
         self.edges = {
@@ -79,124 +103,31 @@ class Graph:
 
 
 # -- text formats ----------------------------------------------------------------
+#
+# Written by `naavik.graphs.text` from the diagram as a `naavik.graphs.Graph`
+# (`Graph.as_graph`), drawn as `Graph.text_look` says.
 
+DIAGRAM_ARROW = "arrow"
+"""The diagram's one relation: an arrow, its label and line on the edge (`Arrow`)."""
 
-_DOT_SHAPES = {
-    "input": 'shape=box, style="rounded,filled", fillcolor="#e8f1fb"',
-    "output": 'shape=box, style="rounded,filled", fillcolor="#e9f6ec"',
-    "module": 'shape=box, style="rounded,filled", fillcolor="#fff6e0"',
-    "component": 'shape=box, style="rounded,filled", fillcolor="#fff6e0"',
-    "resource": 'shape=box, style="rounded,filled", fillcolor="#fff6e0"',
-    "hook": 'shape=box, style="rounded,filled", fillcolor="#efe8fb"',
-    "step": 'shape=box, style="rounded,filled", fillcolor="#e8f6f6"',
-    "op": 'shape=ellipse, style=filled, fillcolor="#f2f2f2", fontsize=10',
+_KIND_LOOKS = {
+    "input": KindLook('shape=box, style="rounded,filled", fillcolor="#e8f1fb"'),
+    "output": KindLook('shape=box, style="rounded,filled", fillcolor="#e9f6ec"'),
+    "module": KindLook('shape=box, style="rounded,filled", fillcolor="#fff6e0"'),
+    "component": KindLook('shape=box, style="rounded,filled", fillcolor="#fff6e0"'),
+    "resource": KindLook('shape=box, style="rounded,filled", fillcolor="#fff6e0"'),
+    "hook": KindLook('shape=box, style="rounded,filled", fillcolor="#efe8fb"'),
+    "step": KindLook('shape=box, style="rounded,filled", fillcolor="#e8f6f6"'),
+    "op": KindLook('shape=ellipse, style=filled, fillcolor="#f2f2f2", fontsize=10', ('(["', '"])')),
 }
 
 
-def _dot_text(text: str) -> str:
-    return text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+@dataclass(frozen=True)
+class Arrow:
+    """What a diagram's edge keeps: its label and its line (one of `EDGE_STYLES`)."""
 
-
-def _dot_id(key: str, ids: dict[str, str]) -> str:
-    return ids.setdefault(key, f"n{len(ids)}")
-
-
-def to_dot(graph: Graph) -> str:
-    """The graph as Graphviz DOT, clusters nested."""
-    ids: dict[str, str] = {}
-    lines = [
-        "digraph diagram {",
-        "  rankdir=TB;",
-        f'  label="{_dot_text(graph.title)}"; labelloc=t; fontsize=16;',
-        '  node [fontname="Helvetica", fontsize=11];',
-        '  edge [fontname="Helvetica", fontsize=9, color="#555555"];',
-    ]
-    tree: dict[tuple[str, ...], list[Node]] = {}
-    for node in sorted(graph.nodes.values(), key=lambda n: n.order):
-        tree.setdefault(node.cluster, []).append(node)
-    clusters = sorted(
-        {node.cluster[:i] for node in graph.nodes.values()
-         for i in range(1, len(node.cluster) + 1)},
-        key=lambda path: (len(path), path),
-    )
-
-    def emit(path: tuple[str, ...], indent: str) -> None:
-        for node in tree.get(path, []):
-            lines.append(
-                f'{indent}{_dot_id(node.key, ids)} '
-                f'[label="{_dot_text(node.label)}", {_DOT_SHAPES[node.kind]}];'
-            )
-        for child in clusters:
-            if len(child) == len(path) + 1 and child[:len(path)] == path:
-                label = graph.cluster_labels.get(child[-1], child[-1])
-                lines.append(f"{indent}subgraph cluster_{len(ids)}_{len(lines)} {{")
-                lines.append(
-                    f'{indent}  label="{_dot_text(label)}"; style="rounded,dashed"; '
-                    'color="#999999"; fontsize=10;'
-                )
-                emit(child, indent + "  ")
-                lines.append(f"{indent}}}")
-
-    emit((), "  ")
-    for (source, target), label in graph.edges.items():
-        attributes = []
-        if label:
-            attributes.append(f'label="{_dot_text(label)}"')
-        style = graph.edge_styles.get((source, target))
-        if style:
-            attributes.append(f"style={style}")
-        suffix = f" [{', '.join(attributes)}]" if attributes else ""
-        lines.append(
-            f"  {_dot_id(source, ids)} -> {_dot_id(target, ids)}{suffix};"
-        )
-    lines.append("}")
-    return "\n".join(lines) + "\n"
-
-
-def _mermaid_text(text: str) -> str:
-    return text.replace('"', "#quot;").replace("\n", "<br/>")
-
-
-def to_mermaid(graph: Graph) -> str:
-    """The graph as a Mermaid flowchart, clusters as subgraphs."""
-    ids: dict[str, str] = {}
-    lines = ["---", f"title: {graph.title}", "---", "flowchart TD"]
-    shapes = {
-        "op": ('(["', '"])'),
-    }
-    tree: dict[tuple[str, ...], list[Node]] = {}
-    for node in sorted(graph.nodes.values(), key=lambda n: n.order):
-        tree.setdefault(node.cluster, []).append(node)
-    clusters = sorted(
-        {node.cluster[:i] for node in graph.nodes.values()
-         for i in range(1, len(node.cluster) + 1)},
-        key=lambda path: (len(path), path),
-    )
-
-    def emit(path: tuple[str, ...], indent: str) -> None:
-        for node in tree.get(path, []):
-            open_, close = shapes.get(node.kind, ('["', '"]'))
-            lines.append(
-                f"{indent}{_dot_id(node.key, ids)}{open_}"
-                f"{_mermaid_text(node.label)}{close}"
-            )
-        for child in clusters:
-            if len(child) == len(path) + 1 and child[:len(path)] == path:
-                label = graph.cluster_labels.get(child[-1], child[-1])
-                lines.append(
-                    f'{indent}subgraph c{len(lines)}["{_mermaid_text(label)}"]'
-                )
-                emit(child, indent + "  ")
-                lines.append(f"{indent}end")
-
-    emit((), "  ")
-    for (source, target), label in graph.edges.items():
-        line = "-.->" if (source, target) in graph.edge_styles else "-->"
-        arrow = f'{line}|"{_mermaid_text(label)}"|' if label else line
-        lines.append(
-            f"  {_dot_id(source, ids)} {arrow} {_dot_id(target, ids)}"
-        )
-    return "\n".join(lines) + "\n"
+    label: str
+    line: str
 
 
 # -- rendering -------------------------------------------------------------------
@@ -258,10 +189,11 @@ def write_diagram(
     os.makedirs(directory, exist_ok=True)
     base = os.path.join(directory, stem)
     written = []
-    dot_text = to_dot(graph)
+    as_graph, look = graph.as_graph(), graph.text_look()
+    dot_text = to_dot(as_graph, look)
     for path, text in (
             (f"{base}.dot", dot_text),
-            (f"{base}.mmd", to_mermaid(graph)),
+            (f"{base}.mmd", to_mermaid(as_graph, look)),
     ):
         with open(path, "w", encoding="utf-8") as file:
             file.write(text)
