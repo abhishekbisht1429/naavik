@@ -72,8 +72,10 @@ of its commits. Your project's Git is never involved:
   signing are all ignored.
 
 Git is not part of the interface: the module that keeps the history,
-`naavik.version_tree`, could use another tool without anything else
-changing. If `git` cannot be run, the history is unavailable, as described
+`naavik.version_tree`, writes its rules (what counts as a change, undo,
+redo, outside changes) once on a store interface, and the Git store is one
+implementation of it. Another store passing the same conformance suite
+could replace it without anything else changing. If `git` cannot be run, the history is unavailable, as described
 above.
 
 Only one save records at a time: a lock in the history folder makes the
