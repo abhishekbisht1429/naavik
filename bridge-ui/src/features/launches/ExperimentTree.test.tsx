@@ -361,3 +361,29 @@ test("without progress (a launch's results) a row shows its checkpoints only", (
   expect(container.querySelector(".tree-status")).toBeNull();
   expect(screen.queryByText("status")).toBeNull();
 });
+
+test("each run's links are on its own row, also in a tree smaller than its drawing (its rows moved to the middle)", () => {
+  const runs = runsOfListing(sweep([0.1, 0.01, 0.001], 1, 2));
+  show(<ExperimentTree runs={runs} checkpointsLit
+    runActions={{ width: 40, render: (run) => <button type="button" aria-label={`Open ${run}`} /> }} />);
+
+  // Where a run's label is drawn, in the drawing's own coordinates: its row's middle.
+  const middleOf = (element: Element, y: number) => {
+    let at = y;
+    for (let up = element.parentElement; up && up.tagName !== "svg"; up = up.parentElement) {
+      const moved = /translate\(\s*[-\d.]+[ ,]+([-\d.]+)\s*\)/.exec(up.getAttribute("transform") ?? "");
+      if (moved) at += Number(moved[1]);
+    }
+    return at;
+  };
+  for (const run of ["cpu/sweep/000", "cpu/sweep/001", "cpu/sweep/002"]) {
+    const holder = screen.getByRole("button", { name: `Open ${run}` }).closest("foreignObject")!;
+    // Nothing above it moves it: Safari would draw its content without that move, a row off.
+    for (let up = holder.parentElement; up && up.tagName !== "svg"; up = up.parentElement) expect(up.getAttribute("transform")).toBeNull();
+    const label = screen.getByRole("treeitem", { name: new RegExp(`\\(${run}\\)$`) }).querySelector("text")!;
+    const row = middleOf(label, Number(label.getAttribute("y")) - 4);
+    expect(Number(holder.getAttribute("y")) + Number(holder.getAttribute("height")) / 2).toBe(row);
+  }
+  // The rows are moved: the tree is smaller than its drawing.
+  expect(screen.getByRole("tree").closest("[transform]")?.getAttribute("transform")).not.toBe("translate(0 0)");
+});

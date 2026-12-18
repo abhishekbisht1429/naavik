@@ -653,11 +653,6 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
                       x2={runActions && node.run !== null ? actionsX - 4 : axisStart - 6} y1={y} y2={y}
                       stroke="var(--mantine-color-gray-4)" strokeDasharray="1 3" aria-hidden="true" />
                   )}
-                  {runActions && node.run !== null && (
-                    <foreignObject x={actionsX} y={y - ROW / 2} width={runActions.width} height={ROW}>
-                      <div style={{ display: "flex", alignItems: "center", height: ROW }}>{runActions.render(node.run)}</div>
-                    </foreignObject>
-                  )}
                   <g className="tree-node" role="treeitem" aria-level={node.depth + 1} aria-label={label} aria-selected={onBranch ? inFocus : undefined}
                     aria-expanded={node.children.length > 0 && !lockedWhy.has(node.id) ? open : undefined} data-node={entry.index}
                     data-locked={lockedWhy.has(node.id) || undefined}
@@ -737,6 +732,13 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
               stroke={band.remove ? "var(--mantine-color-red-filled)" : "var(--mantine-primary-color-filled)"} aria-hidden="true" />
           )}
           </g>
+          {/* Each run's links (HTML), placed in the drawing's own coordinates, the rows' move added: Safari places a
+              foreignObject's content without its ancestors' transforms, so under the moved rows it would sit a row off. */}
+          {runActions && drawn.filter((placed) => placed.node.run !== null).map((placed) => (
+            <foreignObject key={placed.node.id} x={actionsX} y={rowsTop + labelY(placed) - ROW / 2} width={runActions.width} height={ROW}>
+              <div style={{ display: "flex", alignItems: "center", height: ROW }}>{runActions.render(placed.node.run!)}</div>
+            </foreignObject>
+          ))}
           {/* between the tree and the checkpoints: their share of the width (the whole drawing's height) */}
           <SvgResizeHandle className="tree-span-handle" x={axisStart - 5} y={0} height={drawingHeight} value={span}
             min={spanMin} max={Math.max(span, spanMax)} onChange={(next) => setTreeSpan(Math.round(next))} onReset={() => setTreeSpan(null)}
