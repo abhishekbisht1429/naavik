@@ -12,4 +12,3 @@ export { type ChartSlot, type ChartSlotName, type ChartSlots, type CoordinateNam
 export { drawnHeightIn, FigureHeight } from "./height";
 export { type FigurePreferences, useFigurePreferences } from "./preferences";
 export type { ShownRange } from "./range";
-export { SharedRange } from "./sharedRange";

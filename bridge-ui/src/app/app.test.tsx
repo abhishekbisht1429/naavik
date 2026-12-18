@@ -503,3 +503,43 @@ test.each([
   const back = await screen.findByRole("link", { name: /^Back to / });
   await waitFor(() => expect(back.getAttribute("href")).toBe(words === "of mission" ? `/missions/${file}` : "/launches"));
 });
+
+test("a run's charts are in groups by their tag, the optimizer's first and Other last; a pinned one comes first, on every run", async () => {
+  localStorage.clear();
+  const base = "/api/v1/missions/sweep-1/experiments/probes/frozen/001";
+  const page = () => renderAt("/launches/sweep-1/experiments/probes/frozen/001", (url) => {
+    if (url.pathname === base) return json({ ...DETAIL, experiment: experiment("probes/frozen/001") });
+    if (url.pathname.endsWith("/events")) return eventStream();
+    const recorded = presented(url, ["acc", "dct/predicted_entropy", "dct/kl", "optimizer/last_loss", "validation/kl", "a/b/c"]);
+    if (recorded) return recorded;
+    return url.pathname.endsWith("/output") ? json({ code: "not_found", message: "not there", problems: [] }, 404) : undefined;
+  });
+  const groups = () => screen.getAllByRole("region", { name: /^Charts: / }).map((region) => region.getAttribute("aria-label"));
+  const figuresIn = (group: string) => within(screen.getByRole("region", { name: `Charts: ${group}` }))
+    .getAllByRole("figure").map((figure) => figure.getAttribute("aria-label")).filter((name) => name!.endsWith(" over iterations"));
+  page();
+  await screen.findByRole("figure", { name: "dct/kl over iterations" });
+  expect(groups()).toEqual(["Charts: optimizer", "Charts: a/b", "Charts: dct", "Charts: validation", "Charts: Other"]);
+  expect(figuresIn("dct")).toEqual(["dct/predicted_entropy over iterations", "dct/kl over iterations"]);
+  // In its group a chart is named by the rest of its tag; its figure by the whole.
+  expect(within(screen.getByRole("region", { name: "Charts: a/b" })).getByRole("heading", { name: "c" })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Pin chart dct/kl" }));
+  expect(groups()[0]).toBe("Charts: Pinned");
+  expect(figuresIn("Pinned")).toEqual(["dct/kl over iterations"]);
+  expect(figuresIn("dct")).toEqual(["dct/predicted_entropy over iterations"]);              // drawn once: out of its group
+  expect(within(screen.getByRole("region", { name: "Charts: Pinned" })).getByRole("heading", { name: "dct/kl" })).toBeTruthy();
+
+  cleanup();                                                                               // another visit: still pinned
+  page();
+  await screen.findByRole("figure", { name: "dct/kl over iterations" });
+  expect(figuresIn("Pinned")).toEqual(["dct/kl over iterations"]);
+  fireEvent.click(screen.getByRole("button", { name: "Unpin chart dct/kl" }));
+  expect(groups()[0]).toBe("Charts: optimizer");
+
+  // A group folds: none of its charts drawn.
+  const dct = screen.getByRole("region", { name: "Charts: dct" });
+  fireEvent.click(within(dct).getByRole("button", { expanded: true }));
+  expect(within(dct).queryAllByRole("figure")).toEqual([]);
+  localStorage.clear();
+});

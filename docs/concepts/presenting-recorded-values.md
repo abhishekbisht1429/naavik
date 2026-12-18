@@ -328,8 +328,12 @@ when the data changes under it: a range is kept by iteration, so it stays
 on the same iterations as a running curve grows. A long curve has a range
 row under it: show earlier or later, everything, the last 1k, 10k or 100k
 iterations, and, while the experiment runs, follow the latest (the arrow
-keys, Home and End do the same). The curves of one experiment page move
-together. A figure's settings (the gear) choose how many points a line is
+keys, Home and End do the same). Each curve moves alone. An experiment
+page's curves are in groups by their tag: `dct/kl` in `dct`, named `kl`
+there (the optimizer's first, a tag with no `/` under "Other" last); a
+group folds. A curve pinned (the pin by its name) is shown first, under
+"Pinned", on every experiment page recording it; pins are kept in the
+browser. A figure's settings (the gear) choose how many points a line is
 drawn with, how often a running or compared experiment is asked for new
 values, and what a long running curve opens on; they are kept in the
 browser.

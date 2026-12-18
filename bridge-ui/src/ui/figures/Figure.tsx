@@ -7,7 +7,7 @@
  * the y axis into a logarithm where that means something. A reader's view
  * survives the data changing under it. A long or running curve has a range
  * row under it: step back and on, the last so many, everything, follow the
- * latest. Figures in one `SharedRange` move together. What draws it is a renderer
+ * latest. Each figure moves alone. What draws it is a renderer
  * (`renderers/`); everything a reader sees besides the plot is drawn here,
  * the same whichever renderer draws. */
 
@@ -28,7 +28,6 @@ import { rangeText, type ShownRange, stepped, widthsWithin, widthText } from "./
 import type { Drawing, Renderer, Shown2D, View, View2D, View3D } from "./renderers/renderer";
 import { useRenderer2D, useRenderer3D } from "./renderers/registry";
 import { hasValues, type LegendEntry, type Scene, withoutHidden, xExtent } from "./scene";
-import { type RangeCommand, useSharedRange } from "./sharedRange";
 import { type FigureTheme, figureTheme } from "./theme";
 
 export function useFigureTheme(): FigureTheme {
@@ -53,7 +52,7 @@ function Frame({ label, notes, controls, children }: { label: string; notes: str
       <Group gap={2} justify="flex-end" role="toolbar" aria-label={`${label}: view`}>{controls}</Group>
       {children}
       {notes.length > 0 && (
-        <List size="xs" c="dimmed" aria-label={`${label}: notes`}>
+        <List size="xs" c="dimmed" mt={8} aria-label={`${label}: notes`}>
           {notes.map((note) => <List.Item key={note}>{note}</List.Item>)}
         </List>
       )}
@@ -112,7 +111,8 @@ function RangeRow({ label, ranged, extent, shown, following, newer, onCommand }:
   };
   const atEnd = following || (shown !== null && shown.last >= extent[1]);
   return (
-    <Group gap={4} wrap="wrap" role="group" aria-label={`${label}: range`} tabIndex={0} onKeyDown={keyed} style={{ rowGap: 2 }}>
+    // Room between its buttons and around it: a pressed one's glow (the neon theme's) reaches no word.
+    <Group gap={8} wrap="wrap" role="group" aria-label={`${label}: range`} tabIndex={0} onKeyDown={keyed} my={6} style={{ rowGap: 8 }}>
       <Control label="Show earlier" onClick={() => step(-1)}><IconChevronLeft size={15} /></Control>
       <Control label="Show later" onClick={() => step(1)}><IconChevronRight size={15} /></Control>
       <Button size="compact-xs" variant={shown === null ? "light" : "subtle"} color="gray" aria-pressed={shown === null}
@@ -283,8 +283,7 @@ function useFlat({ label, scene, height: own, logScale = false, ranged, onShown,
   const whole = useMemo(() => scene(logY), [scene, logY]);
   const drawn = useMemo(() => withoutHidden(whole, hidden), [whole, hidden]);
   const extent = useMemo(() => xExtent(whole), [whole]);
-  // A grid's x is a list of names, not a range: it does not follow a `SharedRange`.
-  const range = useRange(view, drawable, extent, ranged, onShown, whole.axes.x.scale !== "category");
+  const range = useRange(view, drawable, extent, ranged, onShown);
   const toggle = (key: string) => setHidden((now) => {
     const next = new Set(now);
     if (!next.delete(key)) next.add(key);
@@ -310,7 +309,7 @@ function useFlat({ label, scene, height: own, logScale = false, ranged, onShown,
         <Drawn renderer={renderer} label={label} scene={drawn} height={height} view={view} onView={range.viewed} theme={theme}
           nearest={nearest} onPoint={onPoint} />
         {ranged && extent && <RangeRow label={label} ranged={ranged} extent={extent} shown={range.shown} following={range.following}
-          newer={range.newer} onCommand={(command) => range.command(command, true)} />}
+          newer={range.newer} onCommand={range.command} />}
         {whole.colourScale && <ColourScale label={label} scale={whole.colourScale} />}
       </>
     )),
@@ -415,13 +414,13 @@ export function GridFigure({ label, scene, notes = [], height = 420, firstContro
   );
 }
 
-/** What a figure shows along x, kept as the view reports it, moved by commands (its own and its
- * `SharedRange`'s), opened on the latest when `ranged` says so, and told to `onShown`. */
+/** What the range row tells its figure to show. */
+type RangeCommand = { kind: "show"; first: number; last: number } | { kind: "follow"; width: number } | { kind: "everything" };
+
+/** What a figure shows along x, kept as the view reports it, moved by its range row's commands, opened on the
+ * latest when `ranged` says so, and told to `onShown`. Each figure moves alone. */
 function useRange(view: RefObject<View2D | null>, drawable: boolean, extent: [number, number] | null, ranged: Ranged | undefined,
-  onShown: ((shown: ShownRange | null) => void) | undefined, shares: boolean) {
-  const sharedRange = useSharedRange();
-  const channel = shares ? sharedRange : null;
-  const [me] = useState(() => Symbol("figure"));
+  onShown: ((shown: ShownRange | null) => void) | undefined) {
   const [shown, setShown] = useState<Shown2D | null>(null);
   const [following, setFollowing] = useState(false);
   /** The last x there was when the reader last moved by hand (null: following, or everything). */
@@ -432,8 +431,7 @@ function useRange(view: RefObject<View2D | null>, drawable: boolean, extent: [nu
   const lastRef = useRef(last);
   lastRef.current = last;
 
-  const told = (from: Shown2D | null): RangeCommand => from === null ? { kind: "everything" } : { kind: "show", ...from };
-  const command = (given: RangeCommand, tell: boolean) => {
+  const command = (given: RangeCommand) => {
     const drawing = view.current;
     if (!drawing) return;
     opened.current = true;
@@ -442,18 +440,14 @@ function useRange(view: RefObject<View2D | null>, drawable: boolean, extent: [nu
     else drawing.reset();
     setFollowing(given.kind === "follow");
     setMovedAt(given.kind === "show" ? lastRef.current : null);
-    if (tell) channel?.tell(me, given);
   };
   const commandRef = useRef(command);
   commandRef.current = command;
 
-  // Listening once drawn: told at once what the others show.
-  useEffect(() => (drawable ? channel?.listen(me, (given) => commandRef.current(given, false)) : undefined), [channel, me, drawable]);
-
   useEffect(() => {
     if (opened.current || extent === null || !view.current) return;
     opened.current = true;
-    if (ranged?.live && ranged.opensOn !== null && extent[1] - extent[0] > ranged.opensOn) commandRef.current({ kind: "follow", width: ranged.opensOn }, false);
+    if (ranged?.live && ranged.opensOn !== null && extent[1] - extent[0] > ranged.opensOn) commandRef.current({ kind: "follow", width: ranged.opensOn });
   }, [extent, ranged, view, drawable]);
 
   const report = useRef(onShown);
@@ -464,7 +458,7 @@ function useRange(view: RefObject<View2D | null>, drawable: boolean, extent: [nu
     shown, following,
     newer: !following && movedAt !== null && last !== null && last > movedAt,
     command,
-    /** The view changed: kept; by the reader's hand, it no longer follows and the others are told. */
+    /** The view changed: kept; by the reader's hand, it no longer follows. */
     viewed: (now: Shown2D | null, byReader: boolean) => {
       latest.current = now;
       setShown(now);
@@ -472,13 +466,11 @@ function useRange(view: RefObject<View2D | null>, drawable: boolean, extent: [nu
       opened.current = true;
       setFollowing(false);
       setMovedAt(now === null ? null : lastRef.current);
-      channel?.tell(me, told(now));
     },
     /** A zoom control moved the view: as a move by hand. */
     moved: () => {
       setFollowing(false);
       setMovedAt(latest.current === null ? null : lastRef.current);
-      channel?.tell(me, told(latest.current));
     },
   };
 }

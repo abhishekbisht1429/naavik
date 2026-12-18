@@ -4,7 +4,7 @@ import { afterEach, expect, test } from "vitest";
 
 import type { Across, AnalysisChart, Curves, LineBucket, RecordedValue, ValueLine } from "../../api/presentation";
 import { inOrder, linePoints, withDetail } from "./data";
-import { AcrossFigure, ChartFigure, CurvesFigure, drawnHeightIn, FigureHeight, ScatterFigure, type ShownRange, SharedRange, StripFigure, ValueFigure } from "./index";
+import { AcrossFigure, ChartFigure, CurvesFigure, drawnHeightIn, FigureHeight, ScatterFigure, type ShownRange, StripFigure, ValueFigure } from "./index";
 import { FIGURE_PREFERENCES_KEY, preferencesOf } from "./preferences";
 import { readOutAt, readOutOfPart } from "./readout";
 import { fakeRenderers } from "./renderers/fake";
@@ -398,33 +398,24 @@ test("preferences read from storage keep each value offered and put back the def
   expect(preferencesOf("not an object")).toEqual({ pointsPerLine: 2000, runningEveryMs: 3000, comparedEveryMs: 10_000, runningOpensOn: 10_000 });
 });
 
-test("figures in one shared range move together; one shown later starts where the others are", async () => {
+test("each figure moves alone: a zoom, a step or a range picked in one leaves the others where they are", async () => {
   localStorage.removeItem(FIGURE_PREFERENCES_KEY);
   const renderers = fakeRenderers();
-  const both = (third: boolean) => (
+  render(
     <MantineProvider><RenderersContext.Provider value={renderers.renderers}>
-      <SharedRange>
-        <CurvesFigure curves={long(5_001)} label="loss" />
-        <CurvesFigure curves={long(5_001)} label="grad norm" />
-        {third && <CurvesFigure curves={long(5_001)} label="learning rate" />}
-      </SharedRange>
-      <CurvesFigure curves={long(5_001)} label="elsewhere" />
-    </RenderersContext.Provider></MantineProvider>
+      <CurvesFigure curves={long(5_001)} label="loss" />
+      <CurvesFigure curves={long(5_001)} label="grad norm" />
+    </RenderersContext.Provider></MantineProvider>,
   );
-  const { rerender } = render(both(false));
   await screen.findByRole("group", { name: "grad norm: range" });
-  const [loss, grad, elsewhere] = renderers.drawings;
+  const [loss, grad] = renderers.drawings;
   act(() => loss!.move({ first: 10, last: 20 }));                                          // the reader zooms one
-  expect(grad!.commands).toEqual(["show 10 20"]);
-  fireEvent.click(within(screen.getByRole("figure", { name: "grad norm" })).getByRole("button", { name: "Zoom in" }));
-  expect(loss!.commands).toEqual(["show 10 20"]);                                          // a zoom of the fake shows what it showed
-  fireEvent.click(within(screen.getByRole("group", { name: "grad norm: range" })).getByRole("button", { name: "Everything" }));
-  expect(loss!.commands.at(-1)).toBe("reset");
+  fireEvent.click(within(screen.getByRole("figure", { name: "loss" })).getByRole("button", { name: "Zoom in" }));
   fireEvent.click(within(screen.getByRole("group", { name: "loss: range" })).getByRole("button", { name: "Last 1k" }));
-  rerender(both(true));
-  await screen.findByRole("group", { name: "learning rate: range" });
-  expect([grad!.commands.at(-1), renderers.drawings[3]!.commands]).toEqual(["show 4001 5001", ["show 4001 5001"]]);
-  expect(elsewhere!.commands).toEqual([]);                                                 // outside the shared range: alone
+  expect(loss!.commands.at(-1)).toBe("show 4001 5001");
+  expect(grad!.commands).toEqual([]);                                                      // the other: as it was
+  fireEvent.click(within(screen.getByRole("group", { name: "grad norm: range" })).getByRole("button", { name: "Everything" }));
+  expect([grad!.commands, loss!.commands.at(-1)]).toEqual([["reset"], "show 4001 5001"]);
 });
 
 type Scatter = NonNullable<RecordedValue["scatter"]>;
@@ -557,25 +548,6 @@ test("a grid over two settings: its rows and columns named by them, flat or as a
   expect(await within(figure).findByRole("img", { name: "acc over lr and depth: colours" })).toBeTruthy();
   expect(within(figure).getByText("each cell averages over wd")).toBeTruthy();
   expect(within(figure).getByRole("radio", { name: "Surface" })).toBeTruthy();
-});
-
-test("a grid in a shared range does not follow it: its x is a list of names, not a range", async () => {
-  const renderers = fakeRenderers();
-  render(
-    <MantineProvider><RenderersContext.Provider value={renderers.renderers}>
-      <SharedRange>
-        <AcrossFigure across={runs(4)} label="lines" />
-        <AcrossFigure across={runs(13)} label="grid" />
-        <AcrossFigure across={runs(5)} label="more lines" />
-      </SharedRange>
-    </RenderersContext.Provider></MantineProvider>,
-  );
-  await within(screen.getByRole("figure", { name: "grid" })).findByRole("button", { name: "Zoom in" });
-  const [lines, grid, more] = renderers.drawings;
-  act(() => lines!.move({ first: 10, last: 20 }));
-  expect([more!.commands, grid!.commands]).toEqual([["show 10 20"], []]);
-  act(() => grid!.move({ first: 0, last: 1 }));
-  expect(lines!.commands).toEqual([]);
 });
 
 test("a strip: a dot per value in its row, the rows named down", () => {

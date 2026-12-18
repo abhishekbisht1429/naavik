@@ -2,64 +2,12 @@
 
 import { ActionIcon, Tooltip } from "@mantine/core";
 import { IconPin, IconPinFilled } from "@tabler/icons-react";
-import { useEffect, useMemo, useState } from "react";
 
-import { useDomain } from "../../api/hooks";
+import { usePins } from "../../ui/pins";
 
-const keyOf = (repository: string) => `naavik.pinnedFiles.v1:${repository}`;
-
-function readPins(repository: string | undefined): Set<string> {
-  if (!repository) return new Set();
-  try {
-    const saved = JSON.parse(localStorage.getItem(keyOf(repository)) ?? "[]");
-    return new Set(Array.isArray(saved) ? saved.filter((path): path is string => typeof path === "string") : []);
-  } catch {
-    return new Set();
-  }
-}
-
+/** The repository files pinned in this browser (`usePins("files")`). */
 export function usePinnedFiles() {
-  const repository = useDomain("/api/v1/meta", {}, { staleTime: Infinity }).data?.repository;
-  const [revision, setRevision] = useState(0);
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    const changed = () => setRevision((value) => value + 1);
-    const stored = (event: StorageEvent) => { if (repository && event.key === keyOf(repository)) changed(); };
-    window.addEventListener("naavik-pins-changed", changed);
-    window.addEventListener("storage", stored);
-    return () => {
-      window.removeEventListener("naavik-pins-changed", changed);
-      window.removeEventListener("storage", stored);
-    };
-  }, [repository]);
-  const pins = useMemo(() => readPins(repository), [repository, revision]);
-  const isPinned = (path: string) => pins.has(path);
-  const write = (next: Set<string>) => {
-    if (!repository) return;
-    try {
-      localStorage.setItem(keyOf(repository), JSON.stringify([...next]));
-      setError(false);
-      setRevision((value) => value + 1);
-      window.dispatchEvent(new Event("naavik-pins-changed"));
-    } catch {
-      setError(true);
-    }
-  };
-  const toggle = (path: string) => {
-    const next = new Set(pins);
-    if (next.has(path)) next.delete(path);
-    else next.add(path);
-    write(next);
-  };
-  /** A renamed file keeps its pin: `from`'s pin becomes `to`'s. */
-  const follow = (from: string, to: string) => {
-    if (!pins.has(from)) return;
-    const next = new Set(pins);
-    next.delete(from);
-    next.add(to);
-    write(next);
-  };
-  return { isPinned, toggle, follow, ready: Boolean(repository), error };
+  return usePins("files");
 }
 
 export type FilePins = ReturnType<typeof usePinnedFiles>;

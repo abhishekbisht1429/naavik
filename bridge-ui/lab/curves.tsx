@@ -1,5 +1,5 @@
 /** Running curves without a bridge: two figures of curves that grow every
- * `?every=<ms>` (200 by default), in one shared range, drawn as the pages
+ * `?every=<ms>` (200 by default), each moving alone, drawn as the pages
  * draw them; `?scheme=light|dark`. The browser tests follow them
  * (`e2e/figures-conformance.spec.ts`); it is also there to be looked at. */
 
@@ -11,7 +11,7 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import type { Curves } from "../src/api/presentation";
-import { CurvesFigure, SharedRange } from "../src/ui/figures";
+import { CurvesFigure } from "../src/ui/figures";
 import { THEME } from "../src/ui/theme";
 
 const search = new URLSearchParams(location.search);
@@ -38,12 +38,10 @@ function Running() {
   }, []);
   (window as unknown as { last: number }).last = last;
   return (
-    <SharedRange>
-      <SimpleGrid cols={2} p="md">
-        <CurvesFigure curves={curves("loss", last, 1)} label="loss" live />
-        <CurvesFigure curves={curves("grad norm", last, 5)} label="grad norm" live />
-      </SimpleGrid>
-    </SharedRange>
+    <SimpleGrid cols={2} p="md">
+      <CurvesFigure curves={curves("loss", last, 1)} label="loss" live />
+      <CurvesFigure curves={curves("grad norm", last, 5)} label="grad norm" live />
+    </SimpleGrid>
   );
 }
 

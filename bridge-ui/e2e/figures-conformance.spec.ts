@@ -143,7 +143,7 @@ test("a disposed drawing leaves its element as it was", async ({ page }) => {
   }
 });
 
-test("running curves in one shared range follow the latest together, step back together, and keep their settings", async ({ page }) => {
+test("running curves each follow the latest, step back alone, and keep their settings", async ({ page }) => {
   await page.goto(address.replace("figures.html", "curves.html?every=300&scheme=dark"));
   const row = (label: string) => page.getByRole("group", { name: `${label}: range` });
   const said = async (label: string) => {
@@ -159,11 +159,13 @@ test("running curves in one shared range follow the latest together, step back t
   await row("loss").getByRole("button", { name: "Show earlier" }).click();
   const back = await said("loss");
   expect(back.last).toBeLessThan(back.of);
-  await expect.poll(async () => (await said("grad norm")).text, "the other figure shows the same").toBe(back.text.replace(/of [\d,]+/, `of ${back.of.toLocaleString("en-US")}`));
-  await expect(row("grad norm").getByText("new iterations")).toBeVisible();                // more arrives; what is shown stays
+  // The other figure moves alone: it still follows the latest.
+  await expect(row("grad norm").getByRole("button", { name: "Follow latest" })).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(async () => { const other = await said("grad norm"); return other.last === other.of; }).toBe(true);
+  await expect(row("loss").getByText("new iterations")).toBeVisible();                     // more arrives; what is shown stays
   expect((await said("loss")).first).toBe(back.first);
 
-  await row("grad norm").getByRole("button", { name: "Follow latest" }).click();
+  await row("loss").getByRole("button", { name: "Follow latest" }).click();
   await expect(row("loss").getByRole("button", { name: "Follow latest" })).toHaveAttribute("aria-pressed", "true");
   await expect.poll(async () => (await said("loss")).last === (await said("loss")).of).toBe(true);
 
