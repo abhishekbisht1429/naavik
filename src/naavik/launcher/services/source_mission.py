@@ -1,8 +1,10 @@
 """The `checkpoint_facts` port: another mission's complete checkpoints, for
 a recipe's `from_mission`.
 
-Found from the source's receipt on this machine:
-- the source ran on the host this mission runs on: its checkpoints are
+Found from the source's receipt on this machine (`launch_place`: for a source
+launched with `connection: local`, this machine when its folder is here, even
+under another hostname than the one it was launched under):
+- the source is on the host this mission runs on: its checkpoints are
   listed there, read-only, in one command (`find_checkpoints`, as `resume`
   and `fetch` do);
 - the source ran elsewhere and this mission runs on this machine: its copy
@@ -43,8 +45,8 @@ def _read(mission_id, profile, receipts_dir, fetched, require_tools):
         ports_for,
         target_of_profile,
         target_of_receipt,
-        this_machine,
     )
+    from naavik.launcher.services.launch_place import launch_place
     from naavik.launcher.services.resume import task_index
     from naavik.launcher.services.status import fetch_batches, missing_files
 
@@ -53,12 +55,13 @@ def _read(mission_id, profile, receipts_dir, fetched, require_tools):
     if not receipt.get("staged"):
         raise HpcError(f"{mission_id} never reached its host ({receipt.get('status')}); it has "
                        "no checkpoints")
-    source = target_of_receipt(receipt)
-    if source is None:
+    recorded = target_of_receipt(receipt)
+    if recorded is None:
         raise HpcError(f"the receipt of {mission_id} does not record its host (it was written "
                        "before receipts did); launch the training again, or fetch it and "
                        "analyse it on this machine")
-    host = target_of_profile(profile)
+    place, host = launch_place(receipt), target_of_profile(profile)
+    source = place.target
     if source == host:
         if require_tools is not None:
             require_tools(*host.tools(transfer=False))
@@ -72,14 +75,15 @@ def _read(mission_id, profile, receipts_dir, fetched, require_tools):
     elif host.is_local and os.path.isdir(os.path.join(fetched, mission_id)):
         executor, mission_dir, names = fetched_copy(mission_id, fetched)
         where = f"from its fetched copy {mission_dir}"
+    elif source is None:
+        if place.another:
+            raise HpcError(f"{mission_id} {place.refusal}")
+        raise HpcError(f"{mission_id} {place.problem}; launch the analysis from {recorded} ({place.seen})")
     else:
         # Held on another host: listed there; each chosen one is copied to
         # this mission's host when it is launched (to this machine: fetched
         # into the mission's fetched copy, which is then the copy).
-        here = source == this_machine()
-        if source.is_local and not here:
-            raise HpcError(f"{mission_id} ran on the machine {source} itself (connection: local there), "
-                           f"which this machine cannot reach; launch the analysis from {source}")
+        here = source.is_local
         if require_tools is not None:
             require_tools(*source.tools(transfer=True), *host.tools(transfer=True))
         executor = ports_for(source).executor

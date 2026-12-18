@@ -53,18 +53,23 @@ def load_launch(mission: str, receipts_dir: Path | None = None) -> tuple[Path, d
 def receipt_host(receipt: dict, selection: HostSelection, report: Reporter):
     """(target, scheduler, profile or None) for a receipt: where its mission
     went. A host is read only for older receipts that do not record it, or
-    when one is named; a named host must be the receipt's."""
+    when one is named; a named host must be the one the mission is on
+    (`launch_place`). HpcError when its folder here holds another mission."""
     from naavik.launcher.ports.targets import target_of_profile, target_of_receipt
     from naavik.launcher.scheduler import LEGACY_SCHEDULER
+    from naavik.launcher.services.launch_place import launch_place
 
     target, scheduler = target_of_receipt(receipt), receipt.get("scheduler") or LEGACY_SCHEDULER
+    place = launch_place(receipt)
+    if place.another:
+        raise HpcError(f"{receipt['batch_id']} {place.refusal}")
     profile = None
     if target is None or selection.explicit:
         profile = load_host(selection, report)
         named = target_of_profile(profile)
         if target is None:
             target, scheduler = named, profile.scheduler
-        elif (named, profile.scheduler) != (target, scheduler):
+        elif (named, profile.scheduler) != (place.target, scheduler):
             raise HpcError(
                 f"{receipt['batch_id']} was launched on {target} ({scheduler}), but host "
                 f"'{profile.name}' is {named} ({profile.scheduler}); drop --host "

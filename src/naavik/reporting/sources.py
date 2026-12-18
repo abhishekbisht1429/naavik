@@ -131,7 +131,8 @@ def _recorded_session_dirs(prefixes: list[str]) -> list[str]:
 
 def _batch_sources(batches, fetched: str) -> list[MissionSource]:
     """Where to read each batch: its batch directory when it ran on this
-    machine, else its fetched copy (`naavik fetch` puts it in
+    machine (`launch_place`: its folder here, under whatever hostname it was
+    launched), else its fetched copy (`naavik fetch` puts it in
     `<fetched>/<batch-id>`); never downloaded."""
     if not batches:
         return []
@@ -139,6 +140,7 @@ def _batch_sources(batches, fetched: str) -> list[MissionSource]:
 
     from naavik.launcher.errors import HpcError
     from naavik.launcher.services.fetch import last_fetch
+    from naavik.launcher.services.launch_place import launch_place
     from naavik.launcher.ports.targets import target_of_receipt
     from naavik.launcher.services.receipt import default_receipts_dir
     from naavik.launcher.services.status import receipt_problem
@@ -157,10 +159,10 @@ def _batch_sources(batches, fetched: str) -> list[MissionSource]:
             raise ReportError(f"--mission {batch}: its receipt {path} is {problem}")
         batch_id = receipt["batch_id"]
         try:
-            target = target_of_receipt(receipt)
+            target, place = target_of_receipt(receipt), launch_place(receipt)
         except HpcError as error:
             raise ReportError(f"--mission {batch}: {error}") from None
-        if target is not None and target.is_local:
+        if place.target is not None and place.target.is_local:
             if not os.path.isdir(receipt["batch_dir"]):
                 raise ReportError(f"--mission {batch_id} ran on this machine, but its mission "
                                   f"directory {receipt['batch_dir']} is gone")
@@ -169,6 +171,9 @@ def _batch_sources(batches, fetched: str) -> list[MissionSource]:
         host = None if target is None else str(target)
         copy = os.path.join(fetched, batch_id)
         if not os.path.isdir(copy):
+            if place.problem:          # `naavik fetch` cannot bring it here either
+                raise ReportError(f"--mission {batch_id} {place.refusal}, and it has no fetched copy here "
+                                  f"(looked at {copy})")
             missing.append(MissingCopy(index, batch_id, host, copy))
             continue
         sources.append(MissionSource(batch_id, copy, True, host, last_fetch(copy)))

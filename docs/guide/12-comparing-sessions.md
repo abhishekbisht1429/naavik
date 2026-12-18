@@ -108,7 +108,8 @@ session directory, a launch directory, or `hpc-results/<launch-id>/`.
 [recorded run](13-run-registry.md) by its run id, so no root is needed:
 `naavik summarize --runs 01M7KMT17KHK --runs 01M7KMT4A2T9`.
 `--mission LAUNCH` (a launch's ID or its receipt; repeatable) adds a launch:
-its launch directory when it ran on this machine, else its copy fetched by
+its launch directory when it ran on this machine (also [under an earlier
+hostname](08-missions.md)), else its copy fetched by
 `naavik fetch` (in `hpc-results/<launch-id>`; `--fetched DIR` for another
 place). It never downloads: a launch not fetched yet is an error saying so.
 Several roots go in one report; each session's id then starts with its

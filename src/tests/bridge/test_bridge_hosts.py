@@ -69,3 +69,14 @@ def test_a_host_not_in_the_hosts_file_is_refused_naming_those_it_has(api, busy_h
     refused = api.get("/api/v1/hosts/nowhere/usage")
     assert (refused.status_code, refused.json()["code"]) == (422, "invalid")
     assert "host 'nowhere' not found (have: cluster)" in refused.json()["message"]
+
+
+def test_a_job_of_a_launch_made_under_an_earlier_hostname_is_named_by_its_launch(api, busy_host):
+    batch_dir, _ = busy_host
+    path = os.path.join(os.environ["XDG_STATE_HOME"], "naavik", "submissions", f"{batch_dir.name}.json")
+    with open(path) as file:
+        receipt = json.load(file)
+    with open(path, "w") as file:
+        json.dump({**receipt, "target": {"transport": "local", "host": "earlier-container"}}, file)
+    (job,) = api.get("/api/v1/hosts/cluster/usage").json()["jobs"]
+    assert (job["mission"], job["experiment"]) == (batch_dir.name, "cpu/seeds/000")

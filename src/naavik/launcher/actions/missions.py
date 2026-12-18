@@ -918,10 +918,11 @@ def jobs_to_wait_for(profile, after: Sequence[str], *, receipts_dir: Path | None
     from naavik.launcher.errors import NotFound
     from naavik.launcher.ports.targets import target_of_profile
     from naavik.launcher.scheduler import get_scheduler
+    from naavik.launcher.services.launch_place import launch_place
     from naavik.launcher.services.status import TERMINAL_STATES
 
     found = []
-    here = target_of_profile(profile).receipt_fields()
+    here = target_of_profile(profile)
     executor = host_ports(profile, report)["executor"] if after else None
     for mission in after:
         try:
@@ -931,10 +932,11 @@ def jobs_to_wait_for(profile, after: Sequence[str], *, receipts_dir: Path | None
                            "launches made from here") from None
         if receipt.get("status") != "submitted":
             raise HpcError(f"after: {mission} was not submitted ({receipt.get('status')})")
-        if any(receipt.get(key) != value for key, value in here.items()) or (
-                receipt.get("scheduler", profile.scheduler) != profile.scheduler):
+        place = launch_place(receipt)
+        if place.target != here or receipt.get("scheduler", profile.scheduler) != profile.scheduler:
             raise HpcError(f"after: {mission} was launched on another host; a mission runs after "
-                           f"launches on its own host ({profile.name})")
+                           f"launches on its own host ({profile.name})"
+                           + (f": it {place.refusal}" if place.problem else ""))
         status = mission_status(mission, receipts_dir=receipts_dir, selection=HostSelection(), report=report)
         if status.rows is None:
             raise HpcError(f"after: {mission}: {status.problem}")

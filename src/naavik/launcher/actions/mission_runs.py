@@ -114,18 +114,18 @@ def mission_runs(mission: str, *, receipts_dir: Path | None, selection: HostSele
 
 def local_registries(receipts_dir: Path | None = None) -> list[Path]:
     """Every registry of runs on this machine: its own (when on), and those
-    of the missions launched here on it."""
-    from naavik.launcher.ports.targets import this_machine
+    of the missions launched on it whose folders are here (`launch_place`)."""
     from naavik.launcher.services.batches import load_receipts
+    from naavik.launcher.services.launch_place import launch_place
     from naavik.launcher.services.receipt import default_receipts_dir
+    from naavik.launcher.services.status import receipt_problem
 
-    here = this_machine().receipt_fields()
     own = registry_dir()
     found = [own] if own is not None else []
     for view in load_receipts(str(receipts_dir or default_receipts_dir())):
-        receipt = view.receipt or {}
-        if receipt.get("target") == here.get("target"):
-            records = Path(receipt["batch_dir"], RUN_RECORDS)
-            if records.is_dir():
-                found.append(records)
+        if receipt_problem(view.receipt) or view.host is None or not view.host.is_local:
+            continue
+        records = Path(view.receipt["batch_dir"], RUN_RECORDS)
+        if records.is_dir() and launch_place(view.receipt).target is not None:
+            found.append(records)
     return found

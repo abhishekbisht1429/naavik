@@ -239,7 +239,8 @@ def host_usage(selection: HostSelection, report: Reporter, *,
         usage = bundle.usage(executor, profile.scheduler_settings)
     except RuntimeError as error:
         raise HpcError(f"{profile.name}: {error}") from None
-    named = _jobs_by_ref(target, receipts_dir)
+    held = [gpu.held_by for gpu in usage.gpus or () if gpu.held_by]
+    named = _jobs_by_ref(target, [*(job.job for job in usage.jobs), *held], receipts_dir)
     tables = _experiment_tables(executor, named, [job.job for job in usage.jobs])
     jobs = [JobUsage(job.job, job.name, job.state, job.waiting, job.gpus,
                      *_what_runs(job.job, named, tables)) for job in usage.jobs]
@@ -256,25 +257,24 @@ def host_usage(selection: HostSelection, report: Reporter, *,
                      usage.gpu_limit, jobs)
 
 
-def _jobs_by_ref(target, receipts_dir: Path | None) -> dict[str, tuple[dict, str, dict]]:
-    """Job reference -> (receipt, node id, node) of the missions launched
-    from here to `target`."""
-    from naavik.launcher.ports.targets import target_of_receipt
+def _jobs_by_ref(target, jobs: list[str], receipts_dir: Path | None) -> dict[str, tuple[dict, str, dict]]:
+    """Job reference -> (receipt, node id, node) of those of `jobs` (jobs and
+    their elements) that missions launched from here on `target` submitted."""
     from naavik.launcher.services.batches import load_receipts
+    from naavik.launcher.services.launch_place import launch_place
     from naavik.launcher.services.receipt import default_receipts_dir
     from naavik.launcher.services.status import receipt_problem
 
+    asked = {*jobs, *(job.rpartition("_")[0] for job in jobs)}
     found = {}
     for view in load_receipts(str(receipts_dir or default_receipts_dir())):
         receipt = view.receipt
         if receipt_problem(receipt):
             continue
-        there = target_of_receipt(receipt)
-        if there is None or (there.transport, there.host) != (target.transport, target.host):
-            continue
-        for node_id, node in receipt["nodes"].items():
-            if node.get("job_ref"):
-                found[str(node["job_ref"])] = (receipt, node_id, node)
+        submitted = {str(node["job_ref"]): (receipt, node_id, node) for node_id, node in receipt["nodes"].items()
+                     if node.get("job_ref") and str(node["job_ref"]) in asked}
+        if submitted and launch_place(receipt).target == target:
+            found.update(submitted)
     return found
 
 

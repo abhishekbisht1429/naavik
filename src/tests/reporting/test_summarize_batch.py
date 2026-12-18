@@ -98,3 +98,27 @@ def test_every_batch_not_fetched_yet_is_named_at_once(tmp_path, receipts, capsys
                  "--fetched", str(tmp_path / "results")]) == 2
     err = capsys.readouterr().err
     assert all(f"--mission {batch_id} ran on cluster" in err for batch_id in ("sweep-4", "sweep-5"))
+
+
+def test_a_batch_launched_here_under_an_earlier_hostname_is_read_where_it_is(tmp_path, receipts, capsys):
+    folder = batch(tmp_path / "here", "sweep-6")
+    (folder / "plan.json").write_text(json.dumps({"batch_id": "sweep-6"}))
+    batch(tmp_path / "results", "sweep-6")                       # its own folder first, then a fetched copy
+    receipt(receipts, "sweep-6", folder, Target("local", "earlier-container"))
+    asked = ["summarize", "--mission", "sweep-6", "--fetched", str(tmp_path / "results"), "--metric", "loss"]
+    assert main(asked) == 0
+    assert f"`{folder}`" in capsys.readouterr().out
+
+
+def test_a_batch_whose_folder_here_is_not_shown_to_be_its_own_is_read_from_its_copy_or_refused(
+        tmp_path, receipts, capsys):
+    folder = batch(tmp_path / "here", "sweep-7")
+    (folder / "plan.json").write_text(json.dumps({"batch_id": "sweep-9"}))
+    receipt(receipts, "sweep-7", folder, Target("local", "earlier-container"))
+    asked = ["summarize", "--mission", "sweep-7", "--fetched", str(tmp_path / "results"), "--metric", "loss"]
+    assert main(asked) == 2
+    error = capsys.readouterr().err
+    assert f"{folder} holds sweep-9" in error and "no fetched copy here" in error
+    copy = batch(tmp_path / "results", "sweep-7")
+    assert main(asked) == 0
+    assert f"`{copy}`" in capsys.readouterr().out

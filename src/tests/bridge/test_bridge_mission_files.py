@@ -304,3 +304,30 @@ def test_checkpoints_chosen_by_a_rule_make_an_analysis_draft_that_keeps_it(bridg
         refused = api.post("/api/v1/mission-draft/analysis-by-rule",
                            json={"session_file": ANALYSIS_FILE, "mission": mission, "rule": rule})
         assert refused.status_code in (400, 422), refused.text
+
+
+def test_checkpoints_of_a_launch_made_here_under_an_earlier_hostname_preview_an_analysis(bridge, monkeypatch, tmp_path):
+    import json
+
+    import yaml
+
+    api, root = bridge
+    mission, checkpoint_dir = checkpointed_mission(root, monkeypatch, tmp_path)
+    plan = tmp_path / "missions" / mission / "plan.json"
+    plan.write_text(json.dumps({**json.loads(plan.read_text()), "batch_id": mission}))
+    receipt = tmp_path / "state" / "naavik" / "submissions" / f"{mission}.json"
+    receipt.write_text(json.dumps({**json.loads(receipt.read_text()),
+                                   "target": {"transport": "local", "host": "earlier-container"}}))
+    (root / ANALYSIS_FILE).write_text(yaml.safe_dump({"sessions": [{
+        "session_type": "analysis",
+        "session_config": {"rng_seed": 0, "sessions_dir": "./runs", "max_iterations": 1, "device": "cpu",
+                           "components_package": "my_project.components"},
+        "trained_model": {"model_checkpoint_path": "unset"}}]}))
+    commit(root, "analysis session")
+    draft = api.post("/api/v1/mission-draft/analysis", json={
+        "session_file": ANALYSIS_FILE, "mission": mission, "picks": {"cpu/seeds/000": [4]}}).json()
+    body = api.post("/api/v1/mission-files/preview",
+                    json={"path": "missions/eval.yaml", "mission": draft, "host": "cluster"}).json()
+    assert [problem["kind"] for problem in body["problems"]] == ["launch_only"], body["problems"]
+    (experiment,) = body["experiments"]
+    assert experiment["source"]["checkpoint"] == str(checkpoint_dir)

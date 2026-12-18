@@ -189,6 +189,15 @@ Results, logs, `status`, `resume`, `cancel`, and `fetch` are the same on
 every host. A launch that ran on this machine is already here: `fetch`
 prints its directory (`--dest` copies it).
 
+A launch made with `connection: local` records this machine's hostname. A new
+container has another hostname; where it uses the same volume at the same
+path, the launch is still here: its directory names it (`plan.json`), so its
+results and checkpoints are read as before, and the recorded hostname is only
+shown as where it ran. A directory that is gone, or that does not name the
+launch, is not read, and the error says which. Only files can be told this
+way: the jobs of the earlier container are not seen from the new one, so do
+not resume a launch here while that container still runs it.
+
 ### Uncommitted work: `code_to_run: working_tree`
 
 With `code_to_run: {working_tree: {}}` in the project or mission file,

@@ -374,6 +374,7 @@ def prepare_fetch(mission: str, *, receipts_dir: Path | None, selection: HostSel
     none, files matching `include`, and the logs. Copies nothing."""
     from naavik.launcher.scheduler import get_scheduler
     from naavik.launcher.services import fetch as fetching
+    from naavik.launcher.services.launch_place import launch_place
     from naavik.launcher.services.resume import task_index
     from naavik.launcher.services.status import fetch_batches, missing_files, task_rows
 
@@ -388,6 +389,8 @@ def prepare_fetch(mission: str, *, receipts_dir: Path | None, selection: HostSel
                        "there is nothing to fetch")
     host, scheduler, _ = receipt_host(receipt, selection, report)
     if host.is_local and destination is None:
+        if (place := launch_place(receipt)).problem:
+            raise HpcError(f"{receipt['batch_id']} {place.refusal}; there is nothing to fetch from here")
         # Its results are already on this machine; copying needs a reason.
         return FetchPlan(receipt, host, results_here=receipt["batch_dir"], again=again)
     require_tools(*host.tools(transfer=True))
