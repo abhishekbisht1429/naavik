@@ -371,7 +371,7 @@ test("an experiment's session events show its progress, metrics and output", asy
   await waitFor(() => expect(asked.some((url) => url.pathname.endsWith("/output"))).toBe(true));
   const output = asked.find((url) => url.pathname.endsWith("/output"))!;
   expect([output.searchParams.get("attempt"), output.searchParams.get("tail")]).toEqual(["1", String(256 * 1024)]);
-  expect(await screen.findByTestId("terminal")).toBeTruthy();
+  expect(await screen.findByRole("region", { name: "Run output" })).toBeTruthy();
   fireEvent.click(screen.getByRole("tab", { name: /Metrics/ }));
   fireEvent.click(await screen.findByRole("radio", { name: "Table" }));
   const metrics = await screen.findByRole("table", { name: "Metrics" });

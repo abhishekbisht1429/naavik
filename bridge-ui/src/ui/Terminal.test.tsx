@@ -27,6 +27,7 @@ import { Terminal } from "./Terminal";
 afterEach(() => {
   cleanup();
   screen.text = "";
+  localStorage.clear();
 });
 
 test("a restarted output stream replaces retained terminal text before replay", () => {
@@ -40,7 +41,8 @@ test("a restarted output stream replaces retained terminal text before replay", 
   expect(screen.text).toBe("the log\nnew output\n");
 });
 
-test("a reopened Run log shows history once and continues receiving output", async () => {
+test("a Run log shown in the terminal, as this browser last chose, shows history once when reopened and continues receiving output", async () => {
+  localStorage.setItem("naavik.logView", "terminal");
   const history = message("events", "1", { events: [event("output.text", 1, { text: "step\n" })], reset: false });
   const encoder = new TextEncoder();
   let send: (piece: string) => void = () => { throw new Error("stream not started"); };

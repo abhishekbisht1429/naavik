@@ -4,12 +4,12 @@
   overflow-wrap: anywhere;
 }
 
-.log-line[data-level="error"] { --log-color: var(--mantine-color-red-text); }
-.log-line[data-level="warning"] { --log-color: var(--mantine-color-yellow-text); }
-.log-line[data-level="info"] { --log-color: var(--mantine-color-blue-text); }
-.log-line[data-level="success"] { --log-color: var(--mantine-color-green-text); }
-.log-line[data-level="progress"],
-.log-line[data-level="note"] { --log-color: var(--mantine-color-dimmed); }
+:is(.log-line, .formatted-log-row)[data-level="error"] { --log-color: var(--mantine-color-red-text); }
+:is(.log-line, .formatted-log-row)[data-level="warning"] { --log-color: var(--mantine-color-yellow-text); }
+:is(.log-line, .formatted-log-row)[data-level="info"] { --log-color: var(--mantine-color-blue-text); }
+:is(.log-line, .formatted-log-row)[data-level="success"] { --log-color: var(--mantine-color-green-text); }
+:is(.log-line, .formatted-log-row)[data-level="progress"],
+:is(.log-line, .formatted-log-row)[data-level="note"] { --log-color: var(--mantine-color-dimmed); }
 
 .log-level {
   display: inline-block;
@@ -19,19 +19,58 @@
   user-select: none;
 }
 
-.setup-log details {
-  border-inline-start: 2px solid var(--mantine-color-default-border);
-  padding-inline-start: 0.65rem;
+/* A formatted log (FormattedLog.tsx): rows of one height, each what fits the width. */
+.formatted-log {
+  overflow: auto;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+  padding: 6px 10px;
 }
 
-.setup-log summary {
-  cursor: pointer;
+.formatted-log-row {
+  height: 20px;
+  line-height: 20px;
+  font-family: var(--mantine-font-family-monospace);
+  font-size: var(--mantine-font-size-sm);
+  white-space: pre;
+  overflow: hidden;
+  color: var(--log-color, var(--mantine-color-text));
+}
+
+.formatted-log-row[data-inside] {
+  padding-inline-start: 2ch;
+  box-shadow: inset 2px 0 0 var(--mantine-color-default-border);
+}
+
+.formatted-log-row[data-jumped-to] {
+  background: var(--mantine-primary-color-light);
+}
+
+.formatted-log .formatted-log-title {
+  font: inherit;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
   font-weight: 600;
-  margin-block-end: 0.25rem;
-  overflow-wrap: anywhere;
+  color: inherit;
 }
 
-[data-mantine-color-scheme="light"] .log-line[data-level="warning"] { --log-color: #805300; }
+.formatted-log-title > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.formatted-log-ruler {
+  position: absolute;
+  visibility: hidden;
+  width: 100ch;
+  height: 0;
+  font-family: var(--mantine-font-family-monospace);
+  font-size: var(--mantine-font-size-sm);
+}
+
+[data-mantine-color-scheme="light"] :is(.log-line, .formatted-log-row)[data-level="warning"] { --log-color: #805300; }
 
 @media (prefers-reduced-motion: no-preference) {
   .log-stage-spinner { animation: log-stage-spin 1s linear infinite; }

@@ -1467,6 +1467,15 @@ the host (a step's `<launch-dir>/logs/<step>/<job id>.out`, or
 receipt and reads it where the launch ran, also while a step still runs.
 (Steps that ran on the login node before naavik kept their output have none.)
 
+In the control room, an experiment's **Logs** tab and a setup step's **Show
+log** show it **Formatted** or as a **Terminal** does (the choice is kept in the
+browser). Formatted, an experiment's log has each traceback folded under the
+exception it ends in, Python warnings that follow each other folded together, and
+a progress bar once, as last written; a setup log has each step under its title.
+Above it are how many errors and warnings there are: each goes to the next one.
+It follows the end while you are there. A long log opens on its last 256 KiB;
+**From the start** reads all of it.
+
 ### Steps on the login node
 
 An environment built on the login node, and a `prepare` step at `location:

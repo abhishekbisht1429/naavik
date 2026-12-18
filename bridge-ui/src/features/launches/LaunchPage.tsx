@@ -145,7 +145,7 @@ function Steps({ mission, steps, stages, releases, openSetup }: {
               <Stack gap="xs" mt="xs">
                 <Title order={5}>Setup log · {name}</Title>
                 {log
-                  ? <Output mission={mission} name={name} attempts={[]} setup />
+                  ? <Output mission={mission} name={name} attempts={[]} kind="setup" />
                   : <Text size="sm" c="dimmed">No log recorded for this step.</Text>}
               </Stack>
             )}

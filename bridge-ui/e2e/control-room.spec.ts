@@ -75,7 +75,7 @@ test("a mission leads to its experiment: progress, output and config", async ({ 
   await expect(page.getByText("iteration 12 of 100")).toBeVisible();
   // Its output is in its Logs tab.
   await page.getByRole("tab", { name: "Logs" }).click();
-  await expect(page.locator(".xterm-rows")).toContainText("hello from the experiment");
+  await expect(page.getByRole("region", { name: "Run output" })).toContainText("hello from the experiment");
   await page.getByRole("button", { name: "View config" }).click();
   await expect(page.locator("pre")).toContainText("# written by the end-to-end test");
   expect(errors).toEqual([]);
@@ -87,6 +87,8 @@ test("reopening an experiment from its mission shows each Run log line once", as
   await page.getByRole("link", { name: mission }).click();
   await page.getByRole("link", { name: experiment }).click();
   await page.getByRole("tab", { name: "Logs" }).click();
+  // Shown as a terminal, which this browser keeps for the next visit.
+  await page.getByRole("radiogroup", { name: "Show the log as" }).getByText("Terminal").click();
   const rows = page.locator(".xterm-rows");
   await expect(rows).toContainText("hello from the experiment");
 
