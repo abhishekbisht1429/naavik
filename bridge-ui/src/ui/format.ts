@@ -31,6 +31,11 @@ export function at(iso: string | null | undefined): string {
 
 /** Any value as one line of text: strings as they are, numbers in at most
  * 6 significant digits, the rest as JSON; "" for none. */
+/** A number that is not finite, as said: "NaN", "+∞", "−∞". */
+export function notFiniteText(value: number): string {
+  return Number.isNaN(value) ? "NaN" : value > 0 ? "+∞" : "−∞";
+}
+
 export function valueText(value: unknown): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "string") return value;

@@ -3,7 +3,7 @@
 
 import type { Across, Curves, RecordedValue, ValueLine } from "../../api/presentation";
 import { settingText, valueText } from "../format";
-import { inOrder, linePoints } from "./data";
+import { inOrder, linePoints, notFiniteSpans } from "./data";
 import type { LegendEntry, Scene, SceneAxis, SceneDots, ScenePart } from "./scene";
 import type { FigureTheme } from "./theme";
 import { withAlpha } from "./theme";
@@ -72,6 +72,8 @@ export function curvesScene(curves: Curves, look: Look): Scene {
     const colour = theme.series(slots.ofSession.get(each.session_id) ?? 99);
     const key = `line:${each.session_id}`;
     parts.push(line(key, each.session_id, member ? withAlpha(colour, 0.5) : colour, linePoints(each.buckets), member ? { width: 1 } : {}));
+    const spans = notFiniteSpans(each.buckets, curves.bucket_width);
+    if (spans.length > 0) parts.push({ kind: "spans", id: `${key}:not-finite`, name: `${each.session_id} not finite`, legend: key, colour: theme.notFinite, spans });
     legend.push({ key, name: each.session_id, colour });
   }
   return {

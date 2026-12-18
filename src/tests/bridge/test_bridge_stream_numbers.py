@@ -1,6 +1,6 @@
 """A number JSON cannot hold (NaN, infinity: a loss gone NaN) is streamed as
-null, as every answer of the bridge writes it, so a browser reads the message
-and the events after it."""
+its name ("NaN", "Infinity", "-Infinity"), so a browser reads the message and
+the events after it, and tells a value gone NaN from one not recorded (null)."""
 
 import json
 import math
@@ -22,10 +22,10 @@ def strict(text: str):
     return json.loads(text, parse_constant=refuse)
 
 
-def test_a_number_json_cannot_hold_is_streamed_as_null_and_the_stream_goes_on(launched, api, session):
+def test_a_number_json_cannot_hold_is_streamed_as_its_name_and_the_stream_goes_on(launched, api, session):
     batch_dir, *_ = launched
     session.emit(SessionMetrics(iteration=5, loss=math.nan, grad_norm=math.inf, values={"accuracy": -math.inf}))
-    session.emit(SessionMetrics(iteration=6, loss=0.5))
+    session.emit(SessionMetrics(iteration=6, loss=0.5))       # no grad norm reported: null, not a number's name
     session.flush()
     with api.stream("GET", experiment_path(batch_dir, "events"), params={"follow": False}) as response:
         text = response.read().decode()
@@ -33,5 +33,5 @@ def test_a_number_json_cannot_hold_is_streamed_as_null_and_the_stream_goes_on(la
     metrics = [event["data"] for data in found for event in data.get("events", [])
                if event["type"] == "session.metrics"]
     assert [item["iteration"] for item in metrics] == [5, 6]
-    assert (metrics[0]["loss"], metrics[0]["grad_norm"], metrics[0]["values"]) == (None, None, {"accuracy": None})
-    assert metrics[1]["loss"] == 0.5
+    assert (metrics[0]["loss"], metrics[0]["grad_norm"], metrics[0]["values"]) == ("NaN", "Infinity", {"accuracy": "-Infinity"})
+    assert (metrics[1]["loss"], metrics[1]["grad_norm"]) == (0.5, None)

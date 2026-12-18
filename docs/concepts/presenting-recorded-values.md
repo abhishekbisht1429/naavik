@@ -333,7 +333,13 @@ page's curves are in groups by their tag: `dct/kl` in `dct`, named `kl`
 there (the optimizer's first, a tag with no `/` under "Other" last); a
 group folds. A curve pinned (the pin by its name) is shown first, under
 "Pinned", on every experiment page recording it; pins are kept in the
-browser. A figure's settings (the gear) choose how many points a line is
+browser. Where a curve's values are not finite (a loss gone NaN), its line
+breaks, a red mark along the bottom edge says where, a stretch with no finite
+value is shaded, and the read-out there says how many; the x axis reaches the
+last iteration recorded, finite or not. A running experiment's latest values
+say "NaN", "+∞" or "−∞" in red ("—": not recorded); its stream writes such a
+number as the string "NaN", "Infinity" or "-Infinity", which JSON can hold.
+A figure's settings (the gear) choose how many points a line is
 drawn with, how often a running or compared experiment is asked for new
 values, and what a long running curve opens on; they are kept in the
 browser.

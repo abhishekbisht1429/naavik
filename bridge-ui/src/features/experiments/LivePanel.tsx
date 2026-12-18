@@ -1,11 +1,11 @@
 /** What an experiment's session says now: progress, latest metrics, how
  * its run is ending; "waiting" until its session starts. */
 
-import { Alert, Group, Loader, Paper, Progress as Bar, SimpleGrid, Stack, Text } from "@mantine/core";
+import { Alert, Group, Loader, Paper, Progress as Bar, SimpleGrid, Stack, Text, Tooltip } from "@mantine/core";
 
 import type { Streamed } from "../../api/hooks";
 import { ErrorPanel } from "../../ui/ErrorPanel";
-import { valueText } from "../../ui/format";
+import { notFiniteText, valueText } from "../../ui/format";
 import { type Live, progressTone } from "./live";
 
 /** A finished run's title, by the run registry's status. */
@@ -15,15 +15,21 @@ const RUN_FINISHED: Record<string, string> = {
   interrupted: "Run interrupted",
 };
 
-function Figure({ label, value }: { label: string; value: string }) {
+/** A recorded value: "—" where none is recorded; one not finite (a loss gone NaN) said as such, in red. */
+function Figure({ label, value }: { label: string; value: unknown }) {
+  const notFinite = typeof value === "number" && !Number.isFinite(value) ? value : null;
   return (
     <Paper withBorder p="xs">
       <Text size="xs" c="dimmed">
         {label}
       </Text>
-      <Text fw={600} ff="monospace">
-        {value || "—"}
-      </Text>
+      {notFinite === null ? (
+        <Text fw={600} ff="monospace">{valueText(value) || "—"}</Text>
+      ) : (
+        <Tooltip label={Number.isNaN(notFinite) ? "not a number" : "infinite"}>
+          <Text fw={600} ff="monospace" c="red" style={{ alignSelf: "flex-start" }}>{notFiniteText(notFinite)}</Text>
+        </Tooltip>
+      )}
     </Paper>
   );
 }
@@ -107,13 +113,13 @@ export function LivePanel({
       })()}
       {latest && (
         <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="xs">
-          <Figure label={`loss (iteration ${latest.iteration})`} value={valueText(latest.loss)} />
-          <Figure label="grad norm" value={valueText(latest.gradNorm)} />
-          <Figure label="learning rate" value={valueText(latest.learningRates?.[0])} />
+          <Figure label={`loss (iteration ${latest.iteration})`} value={latest.loss} />
+          <Figure label="grad norm" value={latest.gradNorm} />
+          <Figure label="learning rate" value={latest.learningRates?.[0]} />
           {Object.entries(latest.values)
             .slice(0, 5)
             .map(([name, value]) => (
-              <Figure key={name} label={name} value={valueText(value)} />
+              <Figure key={name} label={name} value={value} />
             ))}
         </SimpleGrid>
       )}

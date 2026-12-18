@@ -96,6 +96,15 @@ export interface SceneDots extends Part {
   paths?: string[];
 }
 
+/** Where a line's values are not finite (a loss gone NaN), which the line cannot draw: stretches of x,
+ * each from `first` to `last`, holding `count` such values; `none`: no value there is finite. Marked along
+ * the figure's bottom edge, a stretch of none shaded too. */
+export interface SceneSpans extends Part {
+  kind: "spans";
+  spans: { first: number; last: number; count: number; none: boolean }[];
+  colour: string;
+}
+
 /** Whether `scene` has a value to draw: a finite y of a line, a band, a finite grid cell, a bar, or a dot. */
 export function hasValues(scene: Scene): boolean {
   return scene.parts.some((part) => {
@@ -105,6 +114,7 @@ export function hasValues(scene: Scene): boolean {
       case "grid": return part.values.some((value) => value !== null);
       case "bars": return part.counts.length > 0;
       case "dots": return part.points.length > 0;
+      case "spans": return part.spans.length > 0;   // values none of which is finite are still said
     }
   });
 }
@@ -117,7 +127,7 @@ export function pathsOf(dots: SceneDots): number[][] {
   return [...byPath.values()];
 }
 
-export type ScenePart = SceneLine | SceneBand | SceneGrid | SceneBars | SceneDots;
+export type ScenePart = SceneLine | SceneBand | SceneGrid | SceneBars | SceneDots | SceneSpans;
 
 /** One entry of the legend: a key the parts name, and its colour. */
 export interface LegendEntry {
@@ -154,12 +164,13 @@ export interface Scene {
   look: SceneLook;
 }
 
-/** The least and the greatest x of the scene's lines and bands (null: it has none). */
+/** The least and the greatest x of the scene's lines, bands and stretches not finite (null: it has none). */
 export function xExtent(scene: Scene): [number, number] | null {
   let low = Infinity;
   let high = -Infinity;
   for (const part of scene.parts) {
-    const xs = part.kind === "line" ? part.points.map((point) => point[0]) : part.kind === "band" ? part.x : [];
+    const xs = part.kind === "line" ? part.points.map((point) => point[0]) : part.kind === "band" ? part.x
+      : part.kind === "spans" ? part.spans.flatMap((span) => [span.first, span.last]) : [];
     for (const x of xs) {
       if (x < low) low = x;
       if (x > high) high = x;

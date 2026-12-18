@@ -21,6 +21,17 @@ export interface StreamBatch {
   reset: boolean;
 }
 
+/** What a stream writes for a number JSON cannot hold (a loss gone NaN), read back. */
+const NOT_FINITE: Record<string, number> = { NaN: Number.NaN, Infinity: Number.POSITIVE_INFINITY, "-Infinity": Number.NEGATIVE_INFINITY };
+
+/** A number a stream sent: as written, or one JSON cannot hold, written as its name ("NaN", "Infinity",
+ * "-Infinity"); null for anything else (null: not recorded). Read where a number is expected, never on
+ * the whole message: a text that says "NaN" stays a text. */
+export function streamedNumber(value: unknown): number | null {
+  if (typeof value === "number") return value;
+  return typeof value === "string" && Object.hasOwn(NOT_FINITE, value) ? NOT_FINITE[value]! : null;
+}
+
 /** One server-sent event. */
 export interface ServerSentEvent {
   id: string | null;

@@ -277,12 +277,15 @@ class Following:
 
 def _message(kind: str, data: dict, cursor=None) -> bytes:
     """One server-sent event: its cursor (`id`; none for an `error`, which
-    is no place to resume from), kind and JSON data, a number that is not
-    finite (a NaN loss) written as null, as every model writes it (`ApiModel`):
-    JSON cannot hold it, and a client would refuse the whole message."""
+    is no place to resume from), kind and JSON data. A number that is not
+    finite (a NaN loss) is written as the string "NaN", "Infinity" or
+    "-Infinity": JSON cannot hold it as a number, a client would refuse the
+    whole message, and null already means a value not recorded (`loss=None`:
+    no optimizer reports one). A client reads the string back where it
+    reads a number."""
     place = "" if cursor is None else f"id: {_cursor_text(cursor)}\n"
     return (f"{place}event: {kind}\n".encode()
-            + b"data: " + to_json(data, inf_nan_mode="null") + b"\n\n")
+            + b"data: " + to_json(data, inf_nan_mode="strings") + b"\n\n")
 
 
 async def _messages(request: Request, stream: StreamFrom, following: Following):

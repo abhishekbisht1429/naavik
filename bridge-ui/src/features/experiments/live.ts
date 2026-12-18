@@ -1,7 +1,7 @@
 /** What an experiment's session events say about it now: its progress,
  * its latest metrics (and the recent ones), and how its run ended. */
 
-import type { StreamBatch, StreamedEvent } from "../../api/stream";
+import { type StreamBatch, type StreamedEvent, streamedNumber } from "../../api/stream";
 import type { Tone } from "../../ui/theme";
 import { foldSaved, type DataSaved } from "../sessionData/views";
 
@@ -45,7 +45,6 @@ export const KEPT_METRICS = 500;
 /** The event types the live panel asks its stream for. */
 export const LIVE_TYPES = "session.progress,session.metrics,session.data_saved,run.*";
 
-const number = (value: unknown): number | null => (typeof value === "number" ? value : null);
 
 function apply(live: Live, event: StreamedEvent): Live {
   const data = event.data;
@@ -53,19 +52,21 @@ function apply(live: Live, event: StreamedEvent): Live {
     case "session.progress":
       return {
         ...live,
-        progress: { iteration: number(data.iteration) ?? 0, perSecond: number(data.per_second), stage: String(data.stage ?? "") },
+        progress: { iteration: streamedNumber(data.iteration) ?? 0, perSecond: streamedNumber(data.per_second), stage: String(data.stage ?? "") },
       };
     case "session.metrics": {
       const metrics: Metrics = {
-        iteration: number(data.iteration) ?? 0,
-        loss: number(data.loss),
-        gradNorm: number(data.grad_norm),
-        learningRates: Array.isArray(data.lrs) ? data.lrs.filter((rate): rate is number => typeof rate === "number") : null,
-        values: (data.values as Record<string, unknown> | undefined) ?? {},
+        iteration: streamedNumber(data.iteration) ?? 0,
+        loss: streamedNumber(data.loss),
+        gradNorm: streamedNumber(data.grad_norm),
+        learningRates: Array.isArray(data.lrs) ? data.lrs.map(streamedNumber).filter((rate) => rate !== null) : null,
+        // Each a number (`data_recorder.scalars`); one not finite sent by its name.
+        values: Object.fromEntries(Object.entries((data.values as Record<string, unknown> | undefined) ?? {})
+          .map(([name, value]) => [name, streamedNumber(value) ?? value])),
       };
       return {
         ...live,
-        maxIterations: number(data.max_iterations) ?? live.maxIterations,
+        maxIterations: streamedNumber(data.max_iterations) ?? live.maxIterations,
         metrics: [...live.metrics, metrics].slice(-KEPT_METRICS),
       };
     }

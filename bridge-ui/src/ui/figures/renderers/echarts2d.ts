@@ -81,6 +81,25 @@ function series(part: ScenePart, look: SceneLook): object[] {
         },
       }];
     }
+    case "spans": {
+      // Marks along the bottom edge (in pixels: the y axis's values say nothing of them), a stretch of no
+      // finite value shaded the figure's height too. Only x is encoded: they do not move the y axis.
+      type Area = { x: number; y: number; width: number; height: number };
+      return [{
+        id: part.id, name: part.name, type: "custom", silent: true, clip: true, z: 1,
+        data: part.spans.map((span) => [span.first, span.last + 1]), encode: { x: [0, 1] },
+        renderItem: (params: { coordSys: Area; dataIndex: number }, api: { value: (index: number) => number; coord: (point: [number, number]) => [number, number] }) => {
+          const area = params.coordSys;
+          const [left] = api.coord([api.value(0), 1]);
+          const [right] = api.coord([api.value(1), 1]);
+          const width = Math.max(right - left, 2);
+          const mark = { type: "rect", shape: { x: left, y: area.y + area.height - 6, width, height: 6 }, style: { fill: part.colour } };
+          return part.spans[params.dataIndex]?.none ? { type: "group", children: [
+            { type: "rect", shape: { x: left, y: area.y, width, height: area.height }, style: { fill: faded(part.colour, 0.12) } }, mark,
+          ] } : mark;
+        },
+      }];
+    }
     case "dots": {
       const path = part.joined ? pathsOf(part).filter((indices) => indices.length > 1).map((indices, slot) => ({
         id: `${part.id}:path:${slot}`, name: part.name, type: "line", data: indices.map((index) => part.points[index]), showSymbol: false, silent: true, z: 1,

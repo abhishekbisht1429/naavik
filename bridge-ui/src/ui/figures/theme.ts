@@ -52,6 +52,8 @@ export interface FigureTheme {
   sequential: string[];
   /** A difference's colours: below zero, zero, above zero. */
   diverging: string[];
+  /** Where values are not finite (a loss gone NaN). */
+  notFinite: string;
 }
 
 export function figureTheme(scheme: Scheme): FigureTheme {
@@ -65,5 +67,6 @@ export function figureTheme(scheme: Scheme): FigureTheme {
     // The least value recedes toward the surface: light on a light one, dark on a dark one.
     sequential: onDark ? [...BLUE].reverse() : BLUE,
     diverging: [...(onDark ? BLUE.slice(1, 5) : BLUE.slice(2, 6)).reverse(), MIDPOINT[scheme], ...(onDark ? RED.slice(1, 5) : RED.slice(2, 6))],
+    notFinite: onDark ? RED[2]! : RED[4]!,
   };
 }

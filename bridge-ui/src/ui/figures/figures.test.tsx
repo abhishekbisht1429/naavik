@@ -10,7 +10,7 @@ import { readOutAt, readOutOfPart } from "./readout";
 import { fakeRenderers } from "./renderers/fake";
 import { RenderersContext } from "./renderers/registry";
 import type { Scene, SceneBand, SceneDots, SceneGrid, SceneLine } from "./scene";
-import { pathsOf, withoutHidden } from "./scene";
+import { pathsOf, withoutHidden, xExtent } from "./scene";
 import { acrossGridScene, acrossScene, curveSlots, curvesScene, drawnAsPoints, gridScene, histogramScene, linesScene, MOST_CLASSES, scatterScene, stripScene } from "./scenes";
 import { figureTheme, seriesColor, withAlpha } from "./theme";
 
@@ -682,4 +682,29 @@ test("a measure alone is its spread: a dot per analysis in its series' row, or e
   cleanup();
   shown(<ChartFigure chart={{ ...CHART, series: [] }} form="spread" slots={{ x: { measure: 0 } }} label="none" />, fake);
   expect(screen.getByRole("figure", { name: "none" }).textContent).toBe("no analysis has a value of it");
+});
+
+test("where a curve's values are not finite it is broken, marked and read out as such, and its axis reaches them", () => {
+  const nan = (start: number, nonfinite: number) => bucket(start, {
+    count: 0, nonfinite, mean: null, low: null, low_iteration: null, high: null, high_iteration: null, first_value: null, last_value: null,
+  });
+  const curves: Curves = { ...CURVES, bucket_width: 10, bands: [], lines: [{
+    session_id: "run", group: null, values: 30, nonfinite: 23, removed: [],
+    buckets: [bucket(1), bucket(11, { count: 7, nonfinite: 3 }), bucket(21), nan(31, 10), nan(41, 10), bucket(51)],
+  }] };
+  const scene = curvesScene(curves, look);
+  const line = byId(scene)["line:run"] as SceneLine;
+  expect(line.points.find(([x]) => x === 31)).toEqual([31, null]);                 // not joined across them
+  expect(byId(scene)["line:run:not-finite"]).toMatchObject({ kind: "spans", legend: "line:run", spans: [
+    { first: 11, last: 20, count: 3, none: false },                                 // some of a bucket
+    { first: 31, last: 50, count: 20, none: true },                                 // buckets of none in a row: one stretch
+  ] });
+
+  const gone = curvesScene({ ...curves, lines: [{ ...curves.lines[0]!, buckets: [bucket(1), nan(11, 10), nan(21, 10)] }] }, look);
+  expect(xExtent(gone)).toEqual([1, 30]);                                            // to the last iteration recorded
+  const inside = readOutAt(gone, 25, 0)!;
+  expect(inside.heading).toBe("iteration 11–30");
+  expect(inside.rows).toEqual([{ colour: figureTheme("light").notFinite, value: "20 not finite", name: "run, iterations 11–30" }]);
+  // A hidden line's marks go with it.
+  expect(withoutHidden(gone, new Set(["line:run"])).parts).toEqual([]);
 });

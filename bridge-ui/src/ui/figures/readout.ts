@@ -86,13 +86,23 @@ function nearestDot(scene: Scene, x: number, y: number): ReadOut | null {
 /** The read-out at `x`, `y` (values on the scene's axes; a category axis's: an index); null: nothing there. */
 export function readOutAt(scene: Scene, x: number, y: number): ReadOut | null {
   if (scene.readOut === "along x") {
-    const lines = scene.parts.filter((part): part is SceneLine => part.kind === "line" && part.readOut);
+    // Where values are not finite: said with the lines' values; a line with no finite value there says none.
+    const notFinite = scene.parts.flatMap((part) => part.kind !== "spans" ? []
+      : part.spans.filter((span) => x >= span.first && x <= span.last + 1).map((span) => ({ part, span })));
+    const without = new Set(notFinite.filter(({ span }) => span.none).map(({ part }) => part.legend));
+    const lines = scene.parts.filter((part): part is SceneLine => part.kind === "line" && part.readOut && !without.has(part.legend));
     const found = lines.map((part) => ({ part, point: nearest(part.points, x) })).filter((each) => each.point !== null);
-    if (found.length === 0) return null;
-    const at = found.reduce((best, each) => (Math.abs(each.point![0] - x) < Math.abs(best - x) ? each.point![0] : best), found[0]!.point![0]);
+    if (found.length === 0 && notFinite.length === 0) return null;
+    const at = found.length === 0 ? null
+      : found.reduce((best, each) => (Math.abs(each.point![0] - x) < Math.abs(best - x) ? each.point![0] : best), found[0]!.point![0]);
+    const stretch = ({ first, last }: { first: number; last: number }) => first === last ? valueText(first) : `${valueText(first)}–${valueText(last)}`;
     return {
-      heading: `${scene.axes.x.name} ${valueText(at)}`.trim(),
-      rows: found.map(({ part, point }) => ({ colour: part.colour, value: valueText(point![1]), name: part.name })),
+      heading: `${scene.axes.x.name} ${at !== null ? valueText(at) : stretch(notFinite[0]!.span)}`.trim(),
+      rows: [
+        ...found.map(({ part, point }) => ({ colour: part.colour, value: valueText(point![1]), name: part.name })),
+        ...notFinite.map(({ part, span }) => ({ colour: part.colour, value: `${span.count} not finite`,
+          name: `${part.name.replace(/ not finite$/, "")}, ${scene.axes.x.name}s ${stretch(span)}` })),
+      ],
     };
   }
   if (scene.parts.some((part) => part.kind === "dots")) return nearestDot(scene, x, y);
