@@ -12,15 +12,25 @@ import { ago } from "../../ui/format";
 import { ButtonLink } from "../../ui/links";
 import { plural } from "../missions/describe";
 import type { RanAnalysis } from "./analysisCards";
+import type { AnalysedReading } from "./launchAnalyses";
 import { StateBadge } from "../../ui/StateBadge";
 import { LaunchLink, statesText } from "./Launches";
 import { FileComparison } from "./MissionLaunches";
 
 type Launch = Model<"Mission">;
 
+/** What a card says of an analysis naming no checkpoint, by what is known of them. */
+const NO_CHECKPOINTS: Record<AnalysedReading, string> = {
+  read: "No results yet.",
+  reading: "Reading what it analysed…",
+  unreadable: "What it analysed could not be read.",
+};
+
 /** `live`: as its host says now, while it is queued or running; else `listed`, as last observed: its state
  * said only when final (one last seen running may have ended since). */
-function RanCard({ ran, live, listed, training }: { ran: RanAnalysis; live?: Launch; listed?: Launch; training: string }) {
+function RanCard({ ran, reading, live, listed, training }: {
+  ran: RanAnalysis; reading: AnalysedReading; live?: Launch; listed?: Launch; training: string;
+}) {
   const [fileOpen, setFileOpen] = useState(false);
   const analysed = ran.checkpoints.size > 0;
   const launch = live ?? listed;
@@ -45,7 +55,7 @@ function RanCard({ ran, live, listed, training }: { ran: RanAnalysis; live?: Lau
         <Text size="xs" c="dimmed">
           {analysed
             ? `Analysed ${plural(ran.checkpoints.size, "checkpoint")} of ${plural(ran.runs.size, "run")}${live ? " so far" : ""}.`
-            : "No results yet."}
+            : NO_CHECKPOINTS[reading]}
           {experiments && ` Its experiments: ${experiments}.`}
         </Text>
         <details onToggle={(event) => setFileOpen((event.currentTarget as HTMLDetailsElement).open)}>
@@ -68,10 +78,10 @@ function RanCard({ ran, live, listed, training }: { ran: RanAnalysis; live?: Lau
   );
 }
 
-/** `ran` newest first; `launches` their listing (state, when); `pending` those queued or running
- * (their state looked up on their hosts). */
-export function AnalysesRun({ ran, launches, pending, training }: {
-  ran: RanAnalysis[]; launches: Launch[]; pending: Launch[]; training: string;
+/** `ran` newest first; `reading`: what is known of what they analysed; `launches` their listing (state, when);
+ * `pending` those queued or running (their state looked up on their hosts). */
+export function AnalysesRun({ ran, reading, launches, pending, training }: {
+  ran: RanAnalysis[]; reading: AnalysedReading; launches: Launch[]; pending: Launch[]; training: string;
 }) {
   const listed = new Map(launches.map((launch) => [launch.mission, launch]));
   const live = new Map(pending.map((launch) => [launch.mission, launch]));
@@ -79,7 +89,7 @@ export function AnalysesRun({ ran, launches, pending, training }: {
     <Stack gap="xs" role="list" aria-label="Analyses run">
       {ran.map((each) => (
         <Box key={each.mission} role="listitem">
-          <RanCard ran={each} training={training} live={live.get(each.mission)} listed={listed.get(each.mission)} />
+          <RanCard ran={each} reading={reading} training={training} live={live.get(each.mission)} listed={listed.get(each.mission)} />
         </Box>
       ))}
       {ran.length > 0 && pending.length > 0 && (

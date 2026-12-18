@@ -516,7 +516,8 @@ The builder's **Back to launch** returns to this page.
 Then **Analyses run**: a card for each analysis launched on
 these checkpoints, the newest first. A card names its launch (linked), its
 state while it has not ended, when it was launched, the session files it
-analysed with and how many checkpoints of how many runs it analysed;
+analysed with and how many checkpoints of how many runs it analysed (known
+once it has ended, whether or not it recorded a metric);
 **Mission YAML as it ran** shows the mission file as that launch ran it
 (not the file as it is now), and **View results** opens its own results.
 

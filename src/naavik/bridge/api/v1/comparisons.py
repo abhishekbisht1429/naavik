@@ -8,6 +8,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
 
+from naavik.bridge.api.errors import ApiError
 from naavik.bridge.api.model import ApiModel
 from naavik.bridge.api.v1.routing import FromDomain, domain_route
 from naavik.reporting.curves import DEFAULT_MAX_POINTS
@@ -61,14 +62,18 @@ class Compared:
                          exclude=tuple(self.exclude), seed_groups=self.seed_groups, seed_keys=tuple(self.seed_keys),
                          ignored_keys=tuple(self.ignored_keys), fetched=str(fetch_destination(self.root)))
 
-    def summary(self):
+    def summary(self, *, metrics: bool = True):
+        """The sessions compared (`summarize_sessions`). `metrics` False: with no metric, so also sessions
+        that write none; refused when one is asked for."""
         from naavik.launcher.actions.experiments import fetch_destination
         from naavik.reporting import discover_sessions, summarize_sessions
         from naavik.reporting.sources import session_roots
 
+        if not metrics and (self.metrics or self.tags):
+            raise ApiError(422, "invalid", "metrics=false compares without any metric: drop metric and tag")
         roots = session_roots(runs=self.runs, missions=self.missions, fetched=fetch_destination(self.root))
         discovery = discover_sessions(*roots, include=self.include, exclude=self.exclude)
-        return summarize_sessions(discovery, self.metrics, tags=self.tags, last_n=self.last_n,
+        return summarize_sessions(discovery, self.metrics if metrics else None, tags=self.tags, last_n=self.last_n,
                                   group_by_seed=self.seed_groups, seed_keys=self.seed_keys,
                                   ignored_keys=self.ignored_keys, sort=self.sort)
 
@@ -246,11 +251,14 @@ class SummaryView(ApiModel):
 
 
 @domain_route(router, "/comparisons/summary", SummaryView)
-def compare_sessions(compared: Compared = Depends()):
+def compare_sessions(metrics: bool = Query(True, description="False: without any metric -- the sessions, the settings "
+                                                              "they differ in and their seed groups -- so also "
+                                                              "sessions that write none. Refused with a metric or a tag."),
+                     compared: Compared = Depends()):
     """The sessions of launches (`mission`) and runs (`run`) compared (`summarize`): the
     hyperparameters that differ, each metric per session, and sessions that
     differ only in their seed grouped (mean, std, min, max)."""
-    return SummaryView.of(compared.summary(), compared.sources())
+    return SummaryView.of(compared.summary(metrics=metrics), compared.sources())
 
 
 # -- curves ----------------------------------------------------------------------------------

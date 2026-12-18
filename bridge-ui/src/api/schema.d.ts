@@ -8930,6 +8930,8 @@ export interface operations {
     compare_sessions_api_v1_comparisons_summary_get: {
         parameters: {
             query?: {
+                /** @description False: without any metric -- the sessions, the settings they differ in and their seed groups -- so also sessions that write none. Refused with a metric or a tag. */
+                metrics?: boolean;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */

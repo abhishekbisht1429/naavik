@@ -22,7 +22,7 @@ import { type CheckpointRule, launchOnly, launchSetting, type Picks } from "../m
 import { AnalyseLinks, pickedCount, type RuleMatching } from "./AnalyseCheckpoints";
 import { AnalysesRun } from "./AnalysesRun";
 import { type AnalysisCard, analysesAt, analysisCards, coveredOf, groupedProblems, ranAnalyses } from "./analysisCards";
-import { useLaunchAnalyses } from "./launchAnalyses";
+import { type AnalysedReading, useLaunchAnalyses } from "./launchAnalyses";
 import { CheckpointsRead } from "./Checkpoints";
 import { ExperimentTree } from "./ExperimentTree";
 import { levelNames, nodeName, runsOfListing, type TreeNode } from "./experimentTree";
@@ -102,11 +102,19 @@ function AnalysisCheck({ mission, file, picks, matching, host }: {
   );
 }
 
+/** What is said of an analysis session file no analysis read names, by what is known of them. */
+const NOT_ANALYSED_WITH: Record<AnalysedReading, string> = {
+  read: "Not analysed with yet.",
+  reading: "Reading what was analysed with it before…",
+  unreadable: "What was analysed with it before could not be read.",
+};
+
 /** A new analysis: its session file selected from the repository's (`cards`, in order), how much of the
  * selection it analysed already, whether an analysis of them with it would launch, and the ways to start one. */
-function NewAnalysis({ cards, card, onCard, selected, campaigns, training, ...analyse }: {
+function NewAnalysis({ cards, card, reading, onCard, selected, campaigns, training, ...analyse }: {
   cards: AnalysisCard[];
   card: AnalysisCard | null;
+  reading: AnalysedReading;
   onCard: (file: string) => void;
   selected: Set<string>;
   campaigns: Map<string, string | null>;
@@ -133,7 +141,7 @@ function NewAnalysis({ cards, card, onCard, selected, campaigns, training, ...an
         </Group>
         <Text size="xs" c="dimmed">
           {card.launches.length === 0
-            ? "Not analysed with yet."
+            ? NOT_ANALYSED_WITH[reading]
             : `Analysed ${plural(card.covered.size, "checkpoint")} with it before, in ${plural(card.launches.length, "launch", "launches")}`
               + (selected.size > 0 ? `; ${covered} of the ${selected.size} selected.` : ".")}
         </Text>
@@ -182,7 +190,7 @@ function Analysing({ listed, host, campaign, experiment, active, progress, sched
   [treeRuns, listed]);
   const picks = useMemo(() => picksOf(selected), [selected]);
   const matched = useRuleMatches(listed, rule, ruleExperiments);
-  const { analyses, newestFirst, pending, running, summary, placed } = useLaunchAnalyses(mission);
+  const { analyses, newestFirst, pending, running, summary, placed, reading } = useLaunchAnalyses(mission);
   const sessions = useDomain("/api/v1/configs", {});
   const campaigns = useDomain("/api/v1/campaigns", {}, { refetchOnWindowFocus: false });
   const files = useMemo(
@@ -251,7 +259,7 @@ function Analysing({ listed, host, campaign, experiment, active, progress, sched
           would be; its buttons open the mission builder on a new analysis mission.
         </Text>
         {sessions.isPending ? <Text size="xs" c="dimmed">Loading…</Text> : (
-          <NewAnalysis cards={runnable} card={open} onCard={setOpened} selected={selected} campaigns={campaignNames} training={mission}
+          <NewAnalysis cards={runnable} card={open} reading={reading} onCard={setOpened} selected={selected} campaigns={campaignNames} training={mission}
             mission={mission} picks={picks} matching={matching} host={host} offerWhenItEnds={active} />
         )}
       </Stack>
@@ -267,15 +275,15 @@ function Analysing({ listed, host, campaign, experiment, active, progress, sched
         )}
         {toFetch.length > 0 && <NotFetched missions={toFetch} />}
         {summary.error && toFetch.length === 0 && (
-          <Text size="xs" c="red">its analyses could not be compared: {summary.error.message}</Text>
+          <Text size="xs" c="red">what its analyses analysed could not be read: {summary.error.message}</Text>
         )}
-        {newestFirst.length > 0 && !placed && !summary.error && <Text size="xs" c="dimmed">Reading its analyses…</Text>}
+        {newestFirst.length > 0 && reading === "reading" && <Text size="xs" c="dimmed">Reading its analyses…</Text>}
         {placed && placed.notes.length > 0 && (
           <Text size="xs" c="dimmed" aria-label="Results not placed">{placed.notes.join("; ")}</Text>
         )}
         {running.error && <Text size="xs" c="dimmed">whether its analyses are still running could not be looked up: {running.error.message}</Text>}
         {newestFirst.length > 0 && (
-          <AnalysesRun ran={ran} launches={analyses.data?.items ?? []} pending={pending} training={mission} />
+          <AnalysesRun ran={ran} reading={reading} launches={analyses.data?.items ?? []} pending={pending} training={mission} />
         )}
       </Stack>
     </Stack>

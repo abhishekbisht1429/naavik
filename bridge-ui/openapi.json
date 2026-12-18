@@ -1982,6 +1982,18 @@
         "operationId": "compare_sessions_api_v1_comparisons_summary_get",
         "parameters": [
           {
+            "name": "metrics",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "False: without any metric -- the sessions, the settings they differ in and their seed groups -- so also sessions that write none. Refused with a metric or a tag.",
+              "default": true,
+              "title": "Metrics"
+            },
+            "description": "False: without any metric -- the sessions, the settings they differ in and their seed groups -- so also sessions that write none. Refused with a metric or a tag."
+          },
+          {
             "name": "mission",
             "in": "query",
             "required": false,

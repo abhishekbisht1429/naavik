@@ -111,3 +111,36 @@ def test_a_comparison_says_where_each_mission_is_read(api, mission, receipts, br
     (copy / "fetched.json").write_text(json.dumps({"last_fetch": "2026-11-28T10:00:00+00:00"}))
     fetched = api.get("/api/v1/comparisons/summary", params=params).json()["sources"][1]
     assert fetched["fetched_at"] == "2026-11-28T10:00:00+00:00"
+
+
+def test_sessions_that_write_no_metric_are_compared_when_none_is_asked_for(api, tmp_path, receipts):  # noqa: F811
+    """An analysis may record no scalar (masks, tensors): which checkpoint it analysed is still said."""
+    task = tmp_path / "here" / "analysis-1" / "tasks" / "at" / "probe" / "000"
+    write_session(task / "sessions", {}, config(sessions_dir=str(task / "sessions")))
+    source = {"mission": "sweep-1", "experiment": "g/e/000", "iteration": 10, "checkpoint": "/c/iteration_10"}
+    (task / "variant.json").write_text("[]")
+    (task / "record.json").write_text(json.dumps({"exit_status": 0, "source": source}))
+    receipt(receipts, "analysis-1", tmp_path / "here" / "analysis-1", this_machine())
+    every_tag = api.get("/api/v1/comparisons/summary", params={"mission": "analysis-1"})
+    assert (every_tag.status_code, every_tag.json()["code"]) == (422, "invalid")        # every tag, and there is none
+    response = api.get("/api/v1/comparisons/summary", params={"mission": "analysis-1", "metrics": False})
+    assert response.status_code == 200, response.text
+    (session,) = response.json()["sessions"]
+    assert (session["metrics"], session["record"]["source"]) == ({}, source)
+
+
+def test_a_comparison_without_metrics_has_the_same_sessions_settings_and_groups(api, mission):
+    params = {"mission": "sweep-1"}
+    with_them = api.get("/api/v1/comparisons/summary", params=params).json()
+    without = api.get("/api/v1/comparisons/summary", params={**params, "metrics": False}).json()
+    assert without["metrics"] == [] and all(session["metrics"] == {} for session in without["sessions"])
+    for same in ("columns", "shared", "sources", "seed_keys"):
+        assert without[same] == with_them[same]
+    assert [session["record"] for session in without["sessions"]] == [session["record"] for session in with_them["sessions"]]
+    assert [group["members"] for group in without["groups"]] == [group["members"] for group in with_them["groups"]]
+
+
+@pytest.mark.parametrize("asked", [{"metric": "loss"}, {"tag": "lo*"}, {"sort": "loss"}])
+def test_asking_for_a_metric_and_for_none_is_refused(api, mission, asked):
+    response = api.get("/api/v1/comparisons/summary", params={"mission": "sweep-1", "metrics": False, **asked})
+    assert (response.status_code, response.json()["code"]) == (422, "invalid"), response.text

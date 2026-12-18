@@ -2,7 +2,7 @@ import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { bridgeClient } from "../../api/client";
 import { BridgeProvider } from "../../api/hooks";
@@ -94,6 +94,10 @@ interface Options {
   preview?: (body: Record<string, unknown>) => unknown;
   active?: boolean;
   summary?: Model<"SummaryView">;
+  /** How the summary is answered, when not with `summary` whatever is asked. */
+  summarized?: (url: URL) => Response;
+  /** The analyses still queued or running, each time they are looked up (none by default). */
+  pending?: () => { mission: string }[];
   /** The analysis presentations (`/presentation/analysis/...`) answered. */
   presented?: (url: URL) => Response | undefined;
   /** The launch's progress stream (none: not found). */
@@ -105,7 +109,8 @@ interface Options {
 }
 
 function renderAt(path: string, { analyses = [], preview = () => PREVIEWED, active = false, summary = SUMMARY, presented = () => undefined,
-  progress, listing = () => SWEEP, rows = [] }: Options = {}) {
+  progress, listing = () => SWEEP, rows = [],
+  summarized = () => json(summary), pending = () => [] }: Options = {}) {
   const bridge = fakeBridge((url: URL, sent: Sent) => {
     if (url.pathname === "/api/v1/meta") return json(META);
     if (url.pathname.startsWith("/api/v1/presentation/analysis/")) return presented(url);
@@ -114,9 +119,9 @@ function renderAt(path: string, { analyses = [], preview = () => PREVIEWED, acti
       return json({ complete: true, form: "lines", keep: ["place along training"], reason: null, offers: [],
         measures: [{ quantity: "acc", field: null, entry: null, change: null, distance: "l2", name: "acc" }] });
     }
-    if (url.pathname === "/api/v1/missions" && url.searchParams.get("active") === "true") return json(NONE);
+    if (url.pathname === "/api/v1/missions" && url.searchParams.get("active") === "true") return json({ ...NONE, items: pending() });
     if (url.pathname === "/api/v1/missions") return json({ ...NONE, items: analyses });
-    if (url.pathname === "/api/v1/comparisons/summary") return json(summary);
+    if (url.pathname === "/api/v1/comparisons/summary") return summarized(url);
     if (url.pathname === `/api/v1/missions/${SOURCE}`) return json(status(active, rows));
     if (url.pathname === `/api/v1/missions/${SOURCE}/checkpoints`) {
       return listing === "pending" ? new Promise<Response>(() => undefined) : listing === "missing" ? undefined : json(listing());
@@ -543,4 +548,52 @@ test("while the launch runs, each run's row shows how far it is; a checkpoint it
   await waitFor(() => expect(reads()).toBe(before + 2));
   expect(await screen.findByRole("checkbox", { name: "Select lr1/s1 at 6" })).toBeTruthy();   // listed: selectable
   stream.close();
+});
+
+/** The summary of eval-1, which analysed lr1/s1 at 4 and recorded no metric: what the bridge answers when none is
+ * asked for; asked for every metric it refuses, there being none. */
+const NO_METRICS: Model<"SummaryView"> = { ...SUMMARY, metrics: [], sessions: [{ ...SUMMARY.sessions[0]!, metrics: {} }] };
+const REFUSED = { code: "invalid", message: "the sessions found write no scalars", problems: [] };
+const PROBED = { analyses: [{ mission: "eval-1", one_session_file: PROBE }] };
+/** Whether a checkpoint is drawn as analysed: a dot at its ring's centre. */
+const drawnAnalysed = (name: string) => box(name).querySelector(".tree-dot-centre") !== null;
+
+test("a checkpoint analysed by an analysis that records no metric is marked, and its card has its results", async () => {
+  renderAt(`/launches/${SOURCE}`, { ...PROBED, active: true,
+    summarized: (url) => (url.searchParams.get("metrics") === "false" ? json(NO_METRICS) : json(REFUSED, 422)) });
+  await screen.findByRole("tree");
+  await waitFor(() => expect(drawnAnalysed("Select lr1/s1 at 4")).toBe(true));
+  expect(analysedBy("Select lr1/s1 at 4")).toBe(PROBE);
+  expect(drawnAnalysed("Select lr1/s1 at 2")).toBe(false);
+  expect(within(ranCard("eval-1")).getByText("Analysed 1 checkpoint of 1 run.")).toBeTruthy();
+  expect(within(ranCard("eval-1")).getByRole("link", { name: "View results" })).toBeTruthy();
+});
+
+test("when what its analyses analysed cannot be read, the page says so, never that nothing was analysed", async () => {
+  renderAt(`/launches/${SOURCE}`, { ...PROBED, summarized: () => json({ code: "invalid", message: "eval-1 is gone", problems: [] }, 422) });
+  expect(await screen.findByText(/could not be read: eval-1 is gone/)).toBeTruthy();
+  expect(within(ranCard("eval-1")).getByText("What it analysed could not be read.")).toBeTruthy();
+  expect(within(newAnalysis()).getByText("What was analysed with it before could not be read.")).toBeTruthy();
+  expect(screen.queryByText("No results yet.")).toBeNull();
+  expect(screen.queryByText("Not analysed with yet.")).toBeNull();
+});
+
+test("an analysis ending while the page is open marks what it analysed", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    let ended = false;
+    renderAt(`/launches/${SOURCE}`, { ...PROBED,
+      pending: () => (ended ? [] : [{ mission: "eval-1" }]),
+      // Which checkpoint it analysed is in its record, written as it ends.
+      summarized: () => json(ended ? NO_METRICS : { ...NO_METRICS, sessions: [] }) });
+    expect(await screen.findByText(/waiting or running: their results show as they end/)).toBeTruthy();
+    expect(drawnAnalysed("Select lr1/s1 at 4")).toBe(false);
+    // It ends once the summary was last asked for while it ran: the look-up that finds it ended is the last.
+    await vi.advanceTimersByTimeAsync(59_000);
+    ended = true;
+    await vi.advanceTimersByTimeAsync(61_000);
+    await waitFor(() => expect(drawnAnalysed("Select lr1/s1 at 4")).toBe(true));
+  } finally {
+    vi.useRealTimers();
+  }
 });
