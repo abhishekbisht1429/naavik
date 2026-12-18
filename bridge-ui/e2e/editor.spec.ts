@@ -53,9 +53,15 @@ test("a session file is edited, checked, launched and its mission followed", asy
   // Queued jobs cannot be resumed, so the action is unavailable up front.
   await expect(page.getByRole("button", { name: "Resume", exact: true })).toBeDisabled();
 
+  // Cancelled by itself (a launch's others would go on): ticked in "Cancel some…".
   await page.locator("summary").filter({ hasText: /^More actions$/ }).click();
-  expect(await confirmAndFollow(page, "Cancel")).toMatch(/[1-9]\d* jobs asked to stop/);
+  await page.getByRole("button", { name: "Cancel some…" }).click();
+  const picker = page.getByRole("dialog", { name: "Cancel some experiments" });
+  await picker.getByRole("checkbox", { name: /run\/base\/000/ }).check();
+  expect(await confirmAndFollow(page, "Cancel 1 experiment")).toMatch(/\b1 job asked to stop/);
   await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
 
   // Cancelled before a checkpoint: once its jobs have ended, it runs again
   // from its config as a new attempt.

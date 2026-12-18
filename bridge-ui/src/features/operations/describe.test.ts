@@ -20,7 +20,8 @@ test("a summary says what it would do; a fetch adds how much, a sync each host",
 
 test("a result says what was done, for every kind", () => {
   expect(resultLines({ kind: "resume", attempt: 3, experiments: ["a", "b"] })).toEqual(["attempt 3: 2 experiments resubmitted"]);
-  expect(resultLines({ kind: "cancel", jobs: [{}] as never })).toEqual(["1 jobs asked to stop"]);
+  expect(resultLines({ kind: "cancel", jobs: [{}] as never })).toEqual(["1 job asked to stop"]);
+  expect(resultLines({ kind: "cancel", jobs: [{}, {}] as never })).toEqual(["2 jobs asked to stop"]);
   const fetched = { kind: "fetch" as const, files: 4, fetched: 2, bytes: 512, verified: {}, index: "here/index.json" };
   expect(resultLines({ ...fetched, bad_checkpoints: 0 })).toEqual(["2 of 4 files fetched (512 B) into here/index.json"]);
   expect(resultLines({ ...fetched, bad_checkpoints: 1 })[1]).toBe("1 checkpoints failed verification");

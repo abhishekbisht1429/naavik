@@ -16,7 +16,7 @@ import { Loading } from "../../ui/Loading";
 import { StateBadge, stateLabel } from "../../ui/StateBadge";
 import { TextBlock } from "../../ui/TextBlock";
 import { hasExperimentError } from "../launches/phases";
-import { isActive } from "../launches/status";
+import { isActive, RESUMABLE_STATES } from "../launches/status";
 import { OperationAction } from "../operations/OperationAction";
 import { REFRESH_MS } from "../launches/LaunchesPage";
 import { foldLive, LIVE_TYPES, type Metrics, metricsByIteration, NOT_LIVE, valueNames } from "./live";
@@ -121,6 +121,15 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
                   // From its latest checkpoint, or from its config when it has none (`resume --restart`).
                   <OperationAction kind="resume" request={{ mission, experiments: [row.name], restart: true }}
                     label="Retry" size="compact-xs" color="orange" />
+                )}
+                {isActive(row) && (
+                  // Its job alone: the launch's other experiments go on.
+                  <OperationAction kind="cancel" request={{ mission, experiments: [row.name] }}
+                    label="Cancel" size="compact-xs" color="red" />
+                )}
+                {RESUMABLE_STATES.has(row.state) && (
+                  <OperationAction kind="resume" request={{ mission, experiments: [row.name] }}
+                    label="Resume" size="compact-xs" />
                 )}
                 <AnnotationBar target={{ mission, experiment }} compact />
               </Group>

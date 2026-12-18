@@ -132,7 +132,7 @@ test("an action the bridge refuses says why, and nothing is confirmed", async ()
       ? json({ code: "mission_locked", message: "another action holds sweep-1", problems: [] }, 409)
       : undefined,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel all" }));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText("another action holds sweep-1")).toBeTruthy();
   expect(within(dialog).queryByRole("button", { name: "Confirm" })).toBeNull();
@@ -435,4 +435,29 @@ test.each([
   expect(launchSection.getByLabelText("How far it is")).toBeTruthy();
   expect(launchSection.getByRole("button", { name: "Cancel" })).toBeTruthy();
   expect(screen.getByText("Launch: busy-1")).toBeTruthy();
+});
+
+test("some of a launch's active experiments are cancelled: only those ticked, from the active ones", async () => {
+  const row = (name: string, state: string, in_queue: boolean) => ({
+    name, values: "", variant: null, settings: [], state, detail: "", attempt: 1, live: in_queue, in_queue,
+    waiting: null, config_file: null, blocked_by: null, log: null, waiting_for: null, location: null,
+  });
+  const status = { ...STATUS, mission: { ...STATUS.mission, status: "submitted" }, experiments: [
+    row("job_0/lr/000", "running", true), row("job_0/lr/001", "queued", true), row("job_0/lr/002", "done", false),
+  ] };
+  const { sent } = renderAt("/launches/sweep-1", () => undefined, status);
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel some…" }));
+  const picker = await screen.findByRole("dialog", { name: "Cancel some experiments" });
+  const offered = within(picker).getAllByRole("checkbox").map((box) => box.getAttribute("value"));
+  expect(offered).toEqual(["job_0/lr/000", "job_0/lr/001"]);                                   // the ended one is not offered
+  expect((within(picker).getByRole("button", { name: "Cancel ticked experiments" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(within(picker).getByRole("checkbox", { name: /job_0\/lr\/001/ }));
+  fireEvent.click(within(picker).getByRole("button", { name: "Cancel 1 experiment" }));
+  await waitFor(() => expect(posted(sent, "/api/v1/operations/cancel/prepare")[0]?.body)
+    .toEqual({ mission: "sweep-1", experiments: ["job_0/lr/001"] }));
+});
+
+test("nothing active: Cancel some is not offered", async () => {
+  renderAt("/launches/sweep-1", () => undefined);
+  expect((await screen.findByRole("button", { name: "Cancel some…" }) as HTMLButtonElement).disabled).toBe(true);
 });

@@ -19,6 +19,10 @@ export function isActive(row: Experiment): boolean {
   return row.in_queue || ACTIVE_STATES.has(row.state) || isRunning(row);
 }
 
+/** States of an experiment that Resume picks up (cancelled: its job may still be ending, after which resume
+ * reads it as interrupted). */
+export const RESUMABLE_STATES: ReadonlySet<string> = new Set(["interrupted", "ended without a record", "cancelled"]);
+
 /** Whether the launch may still be submitting it: its experiments come then. */
 const LAUNCHING_STATES = new Set(["launching", "launching_or_interrupted"]);
 

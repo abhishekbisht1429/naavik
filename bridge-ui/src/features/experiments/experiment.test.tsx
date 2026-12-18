@@ -200,3 +200,24 @@ test("an experiment without checkpoints offers no analysis", async () => {
   await screen.findByText("no checkpoints yet");
   expect(screen.queryByRole("link", { name: "Analyse" })).toBeNull();
 });
+
+test("an active experiment is cancelled by itself from its page, and a cancelled one resumed; one that ended offers neither", async () => {
+  const prepared = (sent: ReturnType<typeof show>["sent"], kind: string) =>
+    sent.find((item) => item.url.pathname === `/api/v1/operations/${kind}/prepare`)?.body;
+  let { sent } = show({ ...DETAIL, experiment: state(NAME, { state: "running", in_queue: true, attempt: 2 }) });
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(prepared(sent, "cancel")).toEqual({ mission: "m", experiments: [NAME] }));
+  expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+  cleanup();
+
+  ({ sent } = show({ ...DETAIL, experiment: state(NAME, { state: "cancelled", attempt: 2 }) }));
+  fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
+  await waitFor(() => expect(prepared(sent, "resume")).toEqual({ mission: "m", experiments: [NAME] }));
+  expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  cleanup();
+
+  show(DETAIL);
+  await screen.findByRole("button", { name: "View config" });
+  expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+});

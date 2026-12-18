@@ -34,10 +34,11 @@ import { SetupPipeline } from "./SetupPipeline";
 import { NotifyToggle } from "./notifications";
 import { LaunchUsage } from "./Usage";
 import { OperationAction } from "../operations/OperationAction";
+import { CancelSome } from "./CancelSome";
 import { OperationsTable } from "../operations/OperationsPage";
 import { StateBadge } from "../../ui/StateBadge";
 import { hasExperimentError, launchPhases, phaseTitles, type Phase, type PhaseStatus } from "./phases";
-import { isActive, launching, useMissionStatus } from "./status";
+import { isActive, launching, RESUMABLE_STATES, useMissionStatus } from "./status";
 
 type Experiment = Model<"ExperimentState">;
 
@@ -156,7 +157,6 @@ function Steps({ mission, steps, stages, releases, openSetup }: {
 }
 
 /** States whose experiments resume may run again (see `resumable`). */
-const RESUMABLE_STATES = new Set(["interrupted", "ended without a record", "cancelled"]);
 
 const statusStyles = {
   done: [IconCheck, "green"],
@@ -264,8 +264,9 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
             <ButtonLink to="/comparisons" search={comparisonSearch({ mission })} variant="light" size="xs" leftSection={<ActionGlyph action="compare" />}>
               Compare sessions
             </ButtonLink>
-            <OperationAction kind="cancel" request={{ mission }} label="Cancel" color="red" size="xs"
+            <OperationAction kind="cancel" request={{ mission }} label="Cancel all" color="red" size="xs"
               disabled={!canCancel} disabledReason="No active jobs to cancel" />
+            <CancelSome mission={mission} experiments={data.experiments} />
             <Button variant="light" size="xs" onClick={() => setAnnotations(true)}>Edit launch annotations</Button>
           </Group>
         </Box>

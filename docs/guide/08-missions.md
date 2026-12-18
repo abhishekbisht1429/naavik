@@ -427,6 +427,14 @@ for how the run stands (its state and attempt, why it waits or how it
 failed, its tags). While the checkpoints are listed, or when they cannot
 be, the tree shows the runs alone (with their links and status).
 
+**Cancel all** (under More actions) stops every active job of the launch.
+To stop only some experiments, as `naavik cancel <launch-id> --experiment
+<name>` does, tick them in **Cancel some…** beside it, or use **Cancel** on an
+active experiment's own page: each one's job is cancelled alone, and the
+launch's other experiments keep running. A cancelled experiment's page
+offers **Resume**, which goes ahead once the launch has no job left in the
+queue.
+
 The tree is live: each run's row says how far it is, read from the runs'
 own session events where they run (every run of the launch in one read,
 every two seconds, while the page is open). While a run trains, a green

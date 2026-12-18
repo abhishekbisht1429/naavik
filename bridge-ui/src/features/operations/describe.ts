@@ -77,7 +77,7 @@ export function resultLines(result: Result): string[] {
     case "extend":
       return [`attempt ${result.attempt}: ${result.experiments.length} experiments extended with ${result.overrides.join(" ")}`];
     case "cancel":
-      return [`${result.jobs.length} jobs asked to stop`];
+      return [`${result.jobs.length} ${result.jobs.length === 1 ? "job" : "jobs"} asked to stop`];
     case "fetch":
       return [
         `${result.fetched} of ${result.files} files fetched (${size(result.bytes)}) into ${result.index}`,
