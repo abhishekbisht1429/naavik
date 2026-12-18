@@ -4149,7 +4149,7 @@
           "mission files"
         ],
         "summary": "Mission Draft",
-        "description": "A new mission file's mapping that runs the session file `path` as it\nis (`actions.missions.mission_draft`: as `naavik launch --session`\nmakes it), for the builder to start from.",
+        "description": "A new mission file's mapping that runs the session file `path` as it\nis (`actions.missions.mission_draft`: as `naavik launch --session`\nmakes it, its job named as a new file's, `FIRST_JOB`), for the builder\nto start from.",
         "operationId": "mission_draft_api_v1_mission_draft__path__get",
         "parameters": [
           {

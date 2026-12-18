@@ -71,11 +71,12 @@ class MissionFileView(FromDomain):
 def mission_draft(path: str, request: Request):
     """A new mission file's mapping that runs the session file `path` as it
     is (`actions.missions.mission_draft`: as `naavik launch --session`
-    makes it), for the builder to start from."""
-    from naavik.launcher.actions.missions import mission_draft as drafted
+    makes it, its job named as a new file's, `FIRST_JOB`), for the builder
+    to start from."""
+    from naavik.launcher.actions.missions import FIRST_JOB, mission_draft as drafted
 
     root = _root(request)
-    return drafted(_existing(_config_file(path, root), path))
+    return drafted(_existing(_config_file(path, root), path), job_name=FIRST_JOB)
 
 
 class AnalysisPicks(ApiModel):

@@ -394,9 +394,16 @@ export function withCodeToRun(mission: Mission, code: CodeToRun): Mission {
   return withMissionKey(mission, "code_to_run", { commit });
 }
 
-/** A new job, named `job` (or the next free name), each experiment given a GPU. */
+/** The first free job name of `job_0`, `job_1`, ... (a new mission file's job is `job_0`). */
+export function nextJobName(taken: string[]): string {
+  let number = 0;
+  while (taken.includes(`job_${number}`)) number += 1;
+  return `job_${number}`;
+}
+
+/** A new job, named `nextJobName`, each experiment given a GPU. */
 export function withJobAdded(mission: Mission): Mission {
-  const name = freeName(jobsOf(mission).map(([found]) => found), "job");
+  const name = nextJobName(jobsOf(mission).map(([found]) => found));
   return withJob(mission, name, () => ({ per_experiment: { gpus: 1 }, recipes: [{ name: "default" }] }));
 }
 

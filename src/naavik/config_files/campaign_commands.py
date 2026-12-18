@@ -231,12 +231,12 @@ def _new_session(args) -> int:
 
 def _new_mission(args) -> int:
     from naavik.config_files.new_files import new_mission_file
-    from naavik.launcher.actions.missions import mission_draft
+    from naavik.launcher.actions.missions import FIRST_JOB, mission_draft
     from naavik.launcher.services.quick_run import experiment_name
 
     root = _repository(args)
     sessions = [_from_root(root, path) for path in args.sessions]
-    mission = mission_draft(root / sessions[0])        # the mission `naavik launch --session` makes
+    mission = mission_draft(root / sessions[0], job_name=FIRST_JOB)    # as `naavik launch --session` makes it
     (job,) = mission["jobs"].values()
     job["recipes"].extend({"name": experiment_name(path), "config_file": path} for path in sessions[1:])
     history = _history()

@@ -94,11 +94,18 @@ test("a mission's page says what its file runs, links its campaign and opens the
   expect(runs.getByRole("link", { name: "campaigns/vit/sessions/small.yaml" }).getAttribute("href"))
     .toBe("/sessions/campaigns/vit/sessions/small.yaml");      // its canvas
   const job = within(runs.getByLabelText("Job train"));
-  // Said in words: what each job's recipes make, and how many experiments.
+  // A tree of what each job's recipes make, and how many experiments.
   const lr = within(job.getByLabelText("Recipe lr"));
-  expect(lr.getByText("(2 experiments):", { exact: false })).toBeTruthy();
-  expect(lr.getByText(", with 1 setting changed, varying optimizer.lr over 0.1, 0.01", { exact: false })).toBeTruthy();
-  expect(within(job.getByLabelText("Recipe probe")).getByText("one experiment per checkpoint analysed", { exact: false })).toBeTruthy();
+  expect(lr.getByText("· 2 experiments")).toBeTruthy();
+  const changes = within(lr.getByLabelText("Changes"));
+  expect(changes.getByText("1 setting")).toBeTruthy();
+  expect(changes.getByText("session_config.max_iterations")).toBeTruthy();
+  expect(changes.getByText("10")).toBeTruthy();
+  const varies = within(lr.getByLabelText("Varies"));
+  expect(varies.getByText("2 values")).toBeTruthy();
+  expect(varies.getByText("optimizer.lr")).toBeTruthy();
+  expect([varies.getByText("0.1"), varies.getByText("0.01")].every(Boolean)).toBe(true);
+  expect(within(job.getByLabelText("Recipe probe")).getByText("· one experiment per checkpoint analysed")).toBeTruthy();
   expect(runs.getByLabelText("Experiments in all").textContent).toContain("depends on the checkpoints analysed");
   expect(job.getByRole("link", { name: "train-20261202T090000Z-0123456789ab" }).getAttribute("href"))
     .toBe("/launches/train-20261202T090000Z-0123456789ab");
@@ -424,4 +431,26 @@ test("the file a generated mission's launch ran is the mission file it generated
   fireEvent.click(screen.getByRole("button", { name: "Show the file it ran" }));
   expect((await screen.findByLabelText("The file small-1 ran")).textContent).toContain("run: {}");
   expect(screen.getByLabelText("The session file small-1 generated it from").textContent).toContain("sessions: []");
+});
+
+test("a job's recipes are a tree: each varied setting with its values, the combinations counted", async () => {
+  const sweep = { ...MISSION, after: [], jobs: { job_0: { per_experiment: { gpus: 2 }, recipes: [{
+    name: "imagenet_pretraining_tiny",
+    overrides: [{ component: "data_manager", path: "num_workers", value: 8 }, { path: "session_config.note", remove: true }],
+    vary: [{ component: "data_manager", path: "batch_size", values: [256, 512] },
+      { component: "optimizer", path: "optimizer.kwargs.lr", values: [0.005, 0.001, 0.0001] }],
+  }] } } };
+  renderAt(`/missions/${PATH}`, missionAnswers(LAUNCHES, undefined, { ...FILE, mission: sweep }));
+
+  const job = within(await screen.findByLabelText("Job job_0"));
+  expect(job.getByLabelText("Experiments of job_0").textContent).toBe("· 1 recipe · 6 experiments");
+  const recipe = within(within(job.getByLabelText("Recipes of job_0")).getByLabelText("Recipe imagenet_pretraining_tiny"));
+  expect(recipe.getByText("the session file above")).toBeTruthy();
+  const varies = within(recipe.getByLabelText("Varies"));
+  expect(varies.getByText("2 × 3 = 6 combinations")).toBeTruthy();
+  const rows = varies.getAllByRole("listitem").map((item) => item.textContent);
+  expect(rows).toEqual(["data_manager: batch_size256512", "optimizer: optimizer.kwargs.lr0.0050.0010.0001"]);
+  const changes = within(recipe.getByLabelText("Changes"));
+  expect(changes.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    "data_manager: num_workers=8", "session_config.noteremoved"]);
 });

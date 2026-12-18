@@ -219,7 +219,8 @@ A mission file belongs to a [campaign](../concepts/campaigns.md) and runs
 only that campaign's sessions (and what they include from the repository's
 shared components): `naavik campaigns new-mission NAME --session PATH...`
 writes one in the campaign's `missions/`, and the control room's **New
-mission** on a campaign's page starts one from its sessions. In a
+mission** on a campaign's page starts one from its sessions: its one job
+is `job_0` (a job added in the builder takes the next, `job_1`, ...). In a
 repository made before campaigns, mission files outside campaigns run
 sessions outside them, as before.
 
@@ -350,8 +351,11 @@ a mission file (the **Missions** page, `/missions`, or a campaign's
 shows its page, `/missions/PATH`, where nothing is compiled until asked.
 Its **Mission summary** says what the file runs: its **Session file** (the
 base session config), its **Jobs**, each with the resources every
-experiment of it gets and the experiments its recipes make (their sessions,
-what they change and vary, the launch whose checkpoints one analyses), what
+experiment of it gets and, as a tree always open, the experiments its
+recipes make: under each recipe the session it runs, each setting it
+changes with its value, each setting it varies with its values (every
+combination an experiment: `2 × 3 = 6 combinations`) and the launch whose
+checkpoints it analyses; what
 it runs after, and its YAML. Its header tags the file's version now (**v2 ·
 current file**, or *not launched yet (edited since v2)*), with **Version
 history** (each version a launch ran: when it was first launched, how many
@@ -1091,7 +1095,7 @@ launches are listed under its path, `naavik launches --file CONFIG`, and the con
 shows it as a mission, marked generated; each receipt keeps the text it generated), built
 from the project file at the root of the repository holding `CONFIG` (it is
 required; [`naavik init`](00-naavik-first-run.md#launch-it-on-a-host)
-writes one, and a host for this machine): job `run`, one recipe named after the file
+writes one, and a host for this machine): job `run` (kept: its experiments are addressed by it), one recipe named after the file
 (`run/vit-attnpool/000`), with every GPU of the host's pool and no
 limits (`--gpus N`: only N, `--walltime`: a limit). It waits until the whole
 pool is free and holds it until it ends; `ddp.world_size` decides how many

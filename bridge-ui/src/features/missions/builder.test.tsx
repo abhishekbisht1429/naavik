@@ -52,7 +52,10 @@ describe("the whole mission, as the draft changes it", () => {
 
   it("adds, renames in place and removes jobs, and sets their limits", () => {
     const added = withJobAdded(withJobAdded(DRAFT));
-    expect(jobsOf(added).map(([name]) => name)).toEqual(["run", "probe", "job", "job-2"]);
+    expect(jobsOf(added).map(([name]) => name)).toEqual(["run", "probe", "job_0", "job_1"]);
+    // The first free one: after a new file's `job_0`, `job_1`.
+    expect(jobsOf(withJobAdded(withJobRemoved(added, "job_0"))).map(([name]) => name))
+      .toEqual(["run", "probe", "job_1", "job_0"]);
     expect(jobsOf(added)[2]![1]).toEqual({ per_experiment: { gpus: 1 }, recipes: [{ name: "default" }] });
     expect(jobsOf(withJobRenamed(DRAFT, "run", "train")).map(([name]) => name)).toEqual(["train", "probe"]);
     expect(withJobRenamed(DRAFT, "run", "probe")).toBe(DRAFT);      // taken
@@ -143,11 +146,11 @@ test("the mission, its jobs and their recipes' sessions are edited as forms", as
       note: "a smaller batch",
       jobs: {
         train: { per_experiment: {}, max_parallel_experiments: 3, stop_grace_period: "300s" },
-        job: { per_experiment: { gpus: 1 } },
+        job_0: { per_experiment: { gpus: 1 } },
       },
     }),
   );
-  expect(Object.keys(previews(sent).at(-1)!.jobs as object)).toEqual(["train", "job"]);
+  expect(Object.keys(previews(sent).at(-1)!.jobs as object)).toEqual(["train", "job_0"]);
 });
 
 test("optional recipe edits stay available after closing and reopening their section", async () => {

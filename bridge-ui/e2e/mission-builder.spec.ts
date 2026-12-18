@@ -31,16 +31,16 @@ test("a mission file is built from a session file, previewed and saved", async (
   await expect(page.getByLabel("Mission file", { exact: true })).toHaveValue("missions/base.yaml");
 
   await page.getByText("Overrides (0 configured)").click();
-  await page.getByRole("button", { name: "Add an override to recipe 1 in run" }).click();
-  await pick(page, "Override 1 of recipe 1 in run: address", "max_iter", "session_config.max_iterations");
-  await page.getByLabel("Override 1 of recipe 1 in run: value").fill("2");
+  await page.getByRole("button", { name: "Add an override to recipe 1 in job_0" }).click();
+  await pick(page, "Override 1 of recipe 1 in job_0: address", "max_iter", "session_config.max_iterations");
+  await page.getByLabel("Override 1 of recipe 1 in job_0: value").fill("2");
   await page.getByText("Vary (0 configured)").click();
-  await page.getByRole("button", { name: "Add a vary row to recipe 1 in run" }).click();
-  await pick(page, "Vary 1 of recipe 1 in run: address", "rng_seed", "session_config.rng_seed");
-  await page.getByLabel("Vary 1 of recipe 1 in run: values").fill("1, 2");
+  await page.getByRole("button", { name: "Add a vary row to recipe 1 in job_0" }).click();
+  await pick(page, "Vary 1 of recipe 1 in job_0: address", "rng_seed", "session_config.rng_seed");
+  await page.getByLabel("Vary 1 of recipe 1 in job_0: values").fill("1, 2");
 
   const experiments = page.getByRole("table", { name: "Experiments" });
-  await expect(experiments).toContainText("run/base/001", { timeout: 60_000 });
+  await expect(experiments).toContainText("job_0/base/001", { timeout: 60_000 });
   await expect(experiments).toContainText("session_config.rng_seed=2");
   // Its being uncommitted keeps only a launch from it, which the mission page offers.
   await expect(page.getByText("missions/base.yaml is not committed", { exact: false })).toHaveCount(0);

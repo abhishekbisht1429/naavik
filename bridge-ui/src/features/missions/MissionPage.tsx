@@ -2,7 +2,7 @@
  * its launches with the version of the file each ran, and the file itself; Edit mission opens the
  * builder. Nothing is compiled on opening. */
 
-import { Badge, Button, Code, Divider, Group, List, Paper, Stack, Text, Title, Tooltip } from "@mantine/core";
+import { Badge, Button, Code, Divider, Group, Paper, Stack, Text, Title, Tooltip } from "@mantine/core";
 import { IconInfoCircle } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -27,10 +27,11 @@ import { LaunchSession } from "../sessions/LaunchSession";
 import type { Tone } from "../../ui/theme";
 import { OperationAction } from "../operations/OperationAction";
 import {
-  addressLabel, addressOfRow, afterOf, baseFileOf, jobsOf, type Mission, type Recipe, recipeSessionsOf, recipesOf, rowsOf, valuesText,
+  afterOf, baseFileOf, jobsOf, type Mission, recipesOf,
 } from "./draft";
-import { experimentCount, plural, resourcesText, totalExperiments } from "./describe";
+import { plural, resourcesText, totalExperiments } from "./describe";
 import { groupsText, type HostGroup, hostGroups, hostName } from "./hostGroups";
+import { JobTree, SessionLink } from "./JobTree";
 import { GeneratedBadge } from "./launchedFiles";
 import { type CodeFrom, JobHostChoices, LaunchChoices, useLaunchChoices } from "./LaunchChoices";
 import { experimentColumns, Problems } from "./MissionFilesPage";
@@ -76,11 +77,6 @@ function Panel({ title, tone, more, actions, children }: {
   );
 }
 
-/** A session file, opening its canvas (`/configs/$` would edit it as fields). */
-function SessionLink({ path }: { path: string }) {
-  return <AnchorLink to="/sessions/$" params={{ _splat: path }} ff="monospace" size="sm">{path}</AnchorLink>;
-}
-
 /** What the mission file says: its session file, and each job with its resources and the experiments
  * its recipes make (the sessions each runs, what it changes and varies, the launch whose checkpoints it
  * analyses); and the launches it runs after. Read from the file alone, nothing compiled. */
@@ -117,13 +113,12 @@ function MissionSummary({ mission }: { mission: Mission }) {
                   <Text size="xs" c="dimmed">
                     {resources ? `each experiment: ${resources}` : "no resources set for its experiments yet"}
                   </Text>
+                  <Text size="xs" c="dimmed" aria-label={`Experiments of ${name}`}>
+                    · {plural(recipes.length, "recipe")} · {count === null
+                      ? "how many experiments depends on the checkpoints analysed" : plural(count, "experiment")}
+                  </Text>
                 </Group>
-                <Text size="sm" fw={500}>
-                  Experiments ({count === null ? "one per checkpoint analysed, in part" : count})
-                </Text>
-                <List size="sm" spacing={4}>
-                  {recipes.map((recipe, index) => <RecipeLine key={index} recipe={recipe} index={index} />)}
-                </List>
+                <JobTree name={name} job={job} />
               </Stack>
             </Paper>
           );
@@ -138,40 +133,6 @@ function MissionSummary({ mission }: { mission: Mission }) {
         </Text>
       )}
     </Stack>
-  );
-}
-
-/** One recipe in words: how many experiments, from which session file, what it changes and varies. */
-function RecipeLine({ recipe, index }: { recipe: Recipe; index: number }) {
-  const sessions = recipeSessionsOf(recipe);
-  const count = experimentCount(recipe);
-  const varies = rowsOf(recipe, "vary").map((row) => {
-    const address = addressOfRow(row);
-    return `${address ? addressLabel(address) : "?"} over ${valuesText(row.values)}`;
-  });
-  const overrides = rowsOf(recipe, "overrides").length;
-  const source = recipe.from_mission;
-  const analyses = source && typeof source === "object" && "id" in source ? String((source as { id: unknown }).id) : null;
-  return (
-    <List.Item aria-label={`Recipe ${String(recipe.name ?? index + 1)}`}>
-      <Text size="sm" span c="dimmed">Recipe </Text>
-      <Text size="sm" span fw={500}>{String(recipe.name ?? `${index + 1}`)}</Text>
-      <Text size="sm" span c="dimmed">
-        {" "}({count === null ? "one experiment per checkpoint analysed" : plural(count, "experiment")}):
-      </Text>{" "}
-      {sessions.length ? <>the session file{sessions.length === 1 ? "" : "s"}{" "}
-        {sessions.map((path, at) => <span key={path}>{at ? ", " : ""}<SessionLink path={path} /></span>)}</>
-        : <Text size="sm" span>the session file above</Text>}
-      <Text size="sm" span>
-        {overrides > 0 ? `, with ${plural(overrides, "setting")} changed` : varies.length === 0 && !analyses ? ", unchanged" : ""}
-        {varies.length > 0 && `, varying ${varies.join("; ")}`}
-      </Text>
-      {analyses && (
-        <Text size="sm" span>, analysing the checkpoints of the launch{" "}
-          <AnchorLink to="/launches/$launch" params={{ launch: analyses }} ff="monospace" size="sm">{analyses}</AnchorLink>
-        </Text>
-      )}
-    </List.Item>
   );
 }
 

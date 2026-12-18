@@ -233,17 +233,27 @@ def generated_mission_text(mission: Mapping) -> str:
     return yaml.safe_dump(dict(mission), sort_keys=False)
 
 
-def mission_draft(session_file: Path, *, gpus: int | None = None) -> dict:
+#: The job a new mission file starts with (`mission_draft(..., job_name=FIRST_JOB)`). The mission a
+#: session file launched by itself makes keeps `quick_run.GROUP` (`run`): its experiments are addressed by it.
+FIRST_JOB = "job_0"
+
+
+def mission_draft(session_file: Path, *, gpus: int | None = None, job_name: str | None = None) -> dict:
     """A mission file's mapping that runs the session file as it is, for a
     person to grow into a sweep (its job says no resources yet; `gpus`: the
-    GPUs it asks for, beside the project's defaults)."""
+    GPUs it asks for, beside the project's defaults): the mission
+    `naavik launch --session` makes, its one job named `job_name` (None:
+    as that mission names it, `quick_run.GROUP`; a new file's: `FIRST_JOB`)."""
     from naavik.launcher.config.schema import PROJECT_FILE
     from naavik.launcher.services import quick_run
 
     config, repository, project = _session_project(session_file, "a mission drafted from a session file")
-    return quick_run.run_manifest(config=config.relative_to(repository.root.resolve()).as_posix(),
-                                  project=PROJECT_FILE, run_defaults=project.run_defaults,
-                                  overrides=[], note=None, gpus=gpus, walltime=None)
+    draft = quick_run.run_manifest(config=config.relative_to(repository.root.resolve()).as_posix(),
+                                   project=PROJECT_FILE, run_defaults=project.run_defaults,
+                                   overrides=[], note=None, gpus=gpus, walltime=None)
+    if job_name is not None:
+        draft["jobs"] = {job_name: job for job in draft["jobs"].values()}
+    return draft
 
 
 def _analysis_mission_draft(session_file: Path) -> dict:
@@ -259,9 +269,9 @@ def _analysis_mission_draft(session_file: Path) -> dict:
     try:
         session = load_session(session_file, allow_path_placeholders=True).session
     except ConfigFileError:
-        return mission_draft(session_file)
+        return mission_draft(session_file, job_name=FIRST_JOB)
     needed = gpus_needed(session)
-    return mission_draft(session_file, gpus=needed if needed > 0 else None)
+    return mission_draft(session_file, gpus=needed if needed > 0 else None, job_name=FIRST_JOB)
 
 
 def analysis_draft(session_file: Path, mission: str, picks: Mapping[str, Sequence[int]]) -> dict:

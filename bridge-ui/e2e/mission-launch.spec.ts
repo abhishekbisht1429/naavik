@@ -21,13 +21,13 @@ test("a committed mission file is launched from its mission page", async ({ page
   await page.getByLabel(`Mission ${missionFile}`, { exact: true }).locator(`a[href="/missions/${missionFile}"]`).click();
   await expect(page.getByRole("region", { name: "Launches" })).toBeVisible();
   await page.getByRole("button", { name: "Preview launch" }).click();
-  await expect(page.getByRole("table", { name: "Experiments" })).toContainText("run/base/001", { timeout: 60_000 });
+  await expect(page.getByRole("table", { name: "Experiments" })).toContainText("job_0/base/001", { timeout: 60_000 });
 
   const launch = page.getByRole("button", { name: "Launch", exact: true });
   await expect(launch).toBeEnabled({ timeout: 30_000 });
   await launch.click();
   const dialog = page.getByRole("dialog", { name: "Launch" });
-  await expect(dialog.getByRole("list", { name: "What it would do" })).toContainText("run/base/001");
+  await expect(dialog.getByRole("list", { name: "What it would do" })).toContainText("job_0/base/001");
   await dialog.getByRole("button", { name: "Confirm" }).click();
   const drawer = page.getByRole("dialog", { name: "Launch" });
   await expect(drawer.getByText("succeeded", { exact: true })).toBeVisible({ timeout: 90_000 });
