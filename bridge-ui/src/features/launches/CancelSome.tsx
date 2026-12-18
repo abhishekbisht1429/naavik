@@ -24,8 +24,8 @@ export function CancelSome({ mission, experiments }: { mission: string; experime
       <Modal opened={opened} onClose={() => setOpened(false)} title="Cancel some experiments" size="lg">
         <Stack gap="sm">
           <Text size="sm" c="dimmed">
-            Each one ticked is stopped; the others keep running. A cancelled experiment can be resumed once the
-            launch has no job left in the queue.
+            Each one ticked is stopped; the others keep running. A cancelled experiment can be resumed from its
+            own page once its job has ended, whatever the others do.
           </Text>
           <Checkbox.Group value={ticked} onChange={setPicked} label="Active experiments">
             <ScrollArea.Autosize mah={320} mt="xs">

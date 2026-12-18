@@ -432,8 +432,8 @@ To stop only some experiments, as `naavik cancel <launch-id> --experiment
 <name>` does, tick them in **Cancel some…** beside it, or use **Cancel** on an
 active experiment's own page: each one's job is cancelled alone, and the
 launch's other experiments keep running. A cancelled experiment's page
-offers **Resume**, which goes ahead once the launch has no job left in the
-queue.
+offers **Resume**, which goes ahead once its own job has ended, while the
+others keep running.
 
 The tree is live: each run's row says how far it is, read from the runs'
 own session events where they run (every run of the launch in one read,
@@ -1773,7 +1773,12 @@ What it does:
 3. Checks the host can still run them: the launch's source checkout and
    environment are there, and its framework supports resuming (launches
    whose environment predates `resume` are refused: launch the mission again).
-   It refuses while any job of the launch is still queued or running.
+   Without names it refuses while any job of the launch is still queued or
+   running. Experiments named with `--experiment` need only their own jobs to
+   have ended, and the steps those run after (setup, data preparation): the
+   launch's others are not touched, and are noted before you confirm. The new
+   attempt is a job of its own, so its `max_parallel_experiments` counts
+   beside that of the job still running.
 4. Submits one scheduler job per job (on Slurm, a job array) with exactly
    those experiments, as **attempt 2** (then 3, ...), in the same launch
    directory, with the same environment, experiment wrapper (early-stop
@@ -1805,8 +1810,10 @@ itself) and, when experiments failed, **Retry failed (N)**: it resumes
 exactly those, each from its newest complete checkpoint or, with none, from
 its config (`--experiment ... --restart`); fix what made them fail first. A
 failed experiment's own page has **Retry** for it alone. Each shows what it
-would do before you confirm, and waits while the launch still has jobs in
-the queue. **Run history**, first in the page's run phase, lists its
+would do before you confirm. **Resume** on the launch's page waits while the
+launch still has jobs in the queue; **Retry failed**, and **Resume** and
+**Retry** on an experiment's own page, go ahead while its other experiments
+run. **Run history**, first in the page's run phase, lists its
 attempts: the launch itself, then each resume, retry or extension, with when
 and where from it was made, how its submission went, the experiments it ran
 (each from its checkpoint or its config) and what its jobs asked for; the
@@ -1837,8 +1844,9 @@ Extend? [y/N]
 
 Continues finished (`done`) experiments, each from its latest checkpoint
 (or `--checkpoint NAME=PATH`), with changed settings, as a new attempt in
-the same launch directory and environment: every finished one, or those
-named with `--experiment`. The overrides are the engine's extension
+the same launch directory and environment: every finished one (once the
+launch has no job in the queue), or those named with `--experiment` (while
+its others still run). The overrides are the engine's extension
 overrides ([Extend](05-checkpoints-and-resume.md#extend)): its rules decide
 what may change. One they refuse fails the experiment when it starts, its
 error recorded, so `naavik failures` shows it. Checked before anything is

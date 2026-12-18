@@ -43,6 +43,9 @@ export function followedAt(
  * again when it runs: a change between is refused). */
 export function summaryLines(summary: Summary): string[] {
   switch (summary.kind) {
+    case "resume":
+    case "extend":
+      return [...summary.would_do, ...(summary.notes ?? [])];
     case "sync":
       return summary.hosts.map((host) => `sync the runs of ${host}`);
     case "fetch":

@@ -214,14 +214,15 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
   // An empty status response has not established that there is nothing to resume.
   const canResume = !active && (data.experiments.length === 0 || resumable);
   const canCancel = active || (data.experiments.length === 0 && data.steps.length === 0);
-  const failed = data.experiments.filter(hasExperimentError).map((row) => row.name);
+  const failures = data.experiments.filter(hasExperimentError);
+  // Named, they need only their own jobs to have ended: one whose job is still ending is left for later.
+  const failed = failures.filter((row) => !row.in_queue).map((row) => row.name);
   const showHistory = () => {
     const section = content.current?.querySelector<HTMLElement>(`[data-section="${RUN_HISTORY}"]`);
     section?.focus({ preventScroll: true });
     section?.scrollIntoView?.({ block: "start" });
   };
-  const waitReason = "Wait for the active jobs to end or cancel them first";
-  const resumeReason = active ? waitReason
+  const resumeReason = active ? "Waits until no job of this launch is active. One experiment that stopped can be resumed now, from its own page"
     : `No interrupted or cancelled experiments to resume${failed.length ? "; Retry failed runs the failed ones again" : ""}`;
   return (
     <Stack ref={content}>
@@ -244,10 +245,11 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
         <Group gap="xs">
           <OperationAction kind="resume" request={{ mission }} label="Resume" size="xs" variant="filled"
             disabled={!canResume} disabledReason={resumeReason} />
-          {failed.length > 0 && (
+          {failures.length > 0 && (
             // Each from its latest checkpoint, or from its config when it has none (`resume --restart`).
             <OperationAction kind="resume" request={{ mission, experiments: failed, restart: true }}
-              label={`Retry failed (${failed.length})`} size="xs" color="orange" disabled={active} disabledReason={waitReason} />
+              label={`Retry failed (${failed.length || failures.length})`} size="xs" color="orange"
+              disabled={failed.length === 0} disabledReason="The failed experiments' jobs are still ending" />
           )}
           <OperationAction kind="fetch" request={{ mission }} label="Fetch" size="xs" variant={active ? "filled" : "light"} />
           <NotifyToggle mission={mission} />

@@ -700,6 +700,8 @@ def _resume(args) -> int:
         print(f"  job {group.group}: {r.describe()}"
               + (f", at most {group.node.max_parallel} at once"
                  if group.node.max_parallel else ""))
+    for note in plan.notes:
+        print(f"  note: {note}")
     if args.dry_run:
         for group in attempt.groups:
             print(f"\n# {group.script_path}\n{group.script}# {group.table_path}\n{group.table}")

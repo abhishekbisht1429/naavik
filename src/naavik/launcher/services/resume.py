@@ -35,7 +35,7 @@ from naavik.launcher.services.checkpoints import (
     find_checkpoints,
     newest,
 )
-from naavik.launcher.services.status import TERMINAL_STATES, Row, cancelled_on_its_own, is_task
+from naavik.launcher.services.status import TERMINAL_STATES, Row, cancelled_on_its_own, is_task, steps_before
 
 #: Task states resumed by default; failed tasks only when named or asked for.
 DEFAULT_STATES = ("interrupted", "ended without a record")
@@ -112,11 +112,40 @@ def active_jobs(receipt: dict, live: dict) -> list[str]:
                   and any(element == ref or element.startswith(f"{ref}_") for ref in refs))
 
 
+def _not_ended(receipt: dict, rows: list[Row], index: dict[str, tuple[str, int]],
+               names: list[str]) -> list[str]:
+    """Why each of `names` cannot be submitted again yet, whatever else its
+    launch still runs: its own job element is in the queue (a second one
+    would write into its directory), or a step its job runs after is (an
+    attempt's job waits for none, so it would start too early)."""
+    tasks = {row.name: row for row in rows if is_task(row, receipt)}
+    steps = {row.name: row for row in rows if not is_task(row, receipt)}
+    problems = []
+    for name in names:
+        if name not in tasks or name not in index:
+            continue                                 # not of this launch: said where it is selected
+        row = tasks[name]
+        if row.live:
+            problems.append(f"'{name}' is still {row.state} ({row.detail}); cancel it, or wait until it ends")
+            continue
+        if row.in_queue:
+            problems.append(f"'{name}' has stopped ({row.state}) but its job is still ending; try again once it has")
+            continue
+        job = f"group-{index[name][0]}"
+        # A receipt from before they were recorded does not say which: any may be.
+        before = steps_before(receipt["nodes"], job) if "depends_on" in receipt["nodes"][job] else list(steps)
+        problems += [f"'{name}' runs after {step}, which is still {steps[step].state}; wait until it ends"
+                     for step in before if step in steps and steps[step].in_queue]
+    return problems
+
+
 def select_tasks(receipt: dict, rows: list[Row], index: dict[str, tuple[str, int]],
                  names: list[str] | None = None, include_failed: bool = False) -> list[Candidate]:
     """The tasks to resume: the named ones, or every task in DEFAULT_STATES,
     each cancelled with its launch before it ran (`_never_ran`), and failed
-    ones with `include_failed`. A finished task is never resumed."""
+    ones with `include_failed`. A finished task is never resumed, and a
+    named one only when its own job and the steps before it have ended
+    (`_not_ended`); without names, the launch's jobs have (`active_jobs`)."""
     tasks = {row.name: row for row in rows if is_task(row, receipt) and row.name in index}
     states = {name: row.state for name, row in tasks.items()}
     details = {name: row.detail for name, row in tasks.items()}
@@ -127,6 +156,7 @@ def select_tasks(receipt: dict, rows: list[Row], index: dict[str, tuple[str, int
                 problems.append(f"'{name}' is not an experiment of this launch")
             elif states[name] == "done":
                 problems.append(f"'{name}' finished (done); a finished experiment is not resumed")
+        problems += _not_ended(receipt, rows, index, [name for name in dict.fromkeys(names) if states.get(name) != "done"])
         if problems:
             raise ResumeError("cannot resume: " + "; ".join(problems))
         chosen = list(dict.fromkeys(names))
@@ -148,8 +178,8 @@ def _never_ran(receipt: dict, row: Row) -> bool:
 
 def select_finished(receipt: dict, rows: list[Row], index: dict[str, tuple[str, int]],
                     names: list[str] | None = None) -> list[Candidate]:
-    """The tasks to extend: the named ones, each finished (done), or every
-    finished task."""
+    """The tasks to extend: the named ones, each finished (done) and its own
+    job ended (`_not_ended`), or every finished task."""
     states = {row.name: row.state for row in rows if is_task(row, receipt) and row.name in index}
     details = {row.name: row.detail for row in rows if row.name in states}
     if names:
@@ -157,6 +187,7 @@ def select_finished(receipt: dict, rows: list[Row], index: dict[str, tuple[str, 
                     f"'{name}' has not finished ({states[name]}); only a finished experiment is "
                     "extended (resume one that stopped)"
                     for name in names if states.get(name) != "done"]
+        problems += _not_ended(receipt, rows, index, [name for name in dict.fromkeys(names) if states.get(name) == "done"])
         if problems:
             raise ResumeError("cannot extend: " + "; ".join(problems))
         chosen = list(dict.fromkeys(names))

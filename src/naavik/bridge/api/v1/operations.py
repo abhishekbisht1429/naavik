@@ -86,6 +86,9 @@ class ResumeSummary(FromDomain):
     would_do: list[str]
     chosen: list[ResumedExperiment]
     skipped: list[SkippedExperiment]
+    #: What to know of it beside what it would do (others of the launch still running); none in an
+    #: operation kept from before it was said.
+    notes: list[str] = []
 
     @classmethod
     def of(cls, plan) -> "ResumeSummary":
@@ -96,7 +99,7 @@ class ResumeSummary(FromDomain):
                                     iteration=c.iteration, max_iterations=c.max_iterations)
                   for c in plan.chosen]
         return cls(mission=_mission(plan), attempt=plan.attempt.attempt, would_do=plan.would_do,
-                   chosen=chosen, skipped=plan.skipped)
+                   chosen=chosen, skipped=plan.skipped, notes=plan.notes)
 
 
 class ResumeDone(ApiModel):

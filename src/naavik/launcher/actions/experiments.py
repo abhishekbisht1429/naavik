@@ -53,6 +53,9 @@ class ResumePlan:
     #: Candidates resumed, and those skipped (each with its `reason`).
     chosen: list
     skipped: list
+    #: The launch's other experiments still queued or running, beside which
+    #: the attempt would run: experiment -> its job's name.
+    others_active: dict[str, str] = field(default_factory=dict)
     #: The prepare call that made this plan, made again (with a reporter).
     again: Callable[[Reporter], "ResumePlan"] = field(kw_only=True, repr=False, compare=False)
 
@@ -72,6 +75,20 @@ class ResumePlan:
             f"{'its config (restarted)' if candidate.checkpoint == RESTART else candidate.checkpoint}"
             for candidate in self.chosen))
 
+    @property
+    def notes(self) -> tuple[str, ...]:
+        """What to know of it that is not what it would do (so a change of
+        it, as another experiment ending, is no other plan)."""
+        if not self.others_active:
+            return ()
+        count = len(self.others_active)
+        beside = set(self.others_active.values())
+        return (f"{count} other experiment{'' if count == 1 else 's'} of this launch {'is' if count == 1 else 'are'} "
+                "still queued or running, and not touched", *(
+            f"job {group.group}: at most {group.node.max_parallel} of this attempt at once, beside those still "
+            "queued or running" for group in self.attempt.groups
+            if group.node.max_parallel and group.group in beside))
+
 
 def prepare_resume(mission: str, *, receipts_dir: Path | None, selection: HostSelection,
                    report: Reporter, changes, experiments: Sequence[str] | None = None,
@@ -83,7 +100,9 @@ def prepare_resume(mission: str, *, receipts_dir: Path | None, selection: HostSe
     NAME=PATH choices). With `extension` (PATH=VALUE overrides) it extends
     finished experiments instead (`experiments` None: every finished one),
     each from its newest checkpoint, by the engine's extension rules.
-    Checks the host; submits nothing."""
+    Experiments named need only their own jobs, and the steps before them,
+    to have ended; with none named, every job of the launch. Checks the
+    host; submits nothing."""
     from naavik.launcher.scheduler import get_scheduler
     from naavik.launcher.services import resume as resuming
     from naavik.launcher.services.status import fetch_batches, missing_files, task_rows
@@ -112,21 +131,22 @@ def prepare_resume(mission: str, *, receipts_dir: Path | None, selection: HostSe
     batch_dir = data["batch_dir"]
 
     live = bundle.user_job_states(executor) if bundle.user_job_states else {}
-    if running := resuming.active_jobs(data, live):
+    if not experiments and (running := resuming.active_jobs(data, live)):
         raise HpcError(f"{data['batch_id']} still has jobs in the queue ({', '.join(running[:5])}"
                        f"{' ...' if len(running) > 5 else ''}); "
-                       f"{'extend' if overrides else 'resume'} after they end, or cancel them")
+                       f"{'extend' if overrides else 'resume'} after they end, or cancel them; "
+                       "an experiment whose own job has ended need not wait: name it with --experiment")
     files = fetch_batches(executor, [batch_dir]).get(batch_dir)
     if problem := missing_files(data, files):
         raise HpcError(f"{problem} on {host}")
     rows = task_rows(data, files, live)
+    index = resuming.task_index(files.tables)
     if overrides:
-        candidates = resuming.select_finished(data, rows, resuming.task_index(files.tables), experiments)
+        candidates = resuming.select_finished(data, rows, index, experiments)
         if not candidates:
             raise HpcError(f"{data['batch_id']} has no finished experiment to extend")
     else:
-        candidates = resuming.select_tasks(data, rows, resuming.task_index(files.tables),
-                                           experiments, include_failed)
+        candidates = resuming.select_tasks(data, rows, index, experiments, include_failed)
         if not candidates:
             raise HpcError(f"{data['batch_id']} has no interrupted experiments, none that ended "
                            "without a record and none cancelled before it ran; name them with "
@@ -160,7 +180,8 @@ def prepare_resume(mission: str, *, receipts_dir: Path | None, selection: HostSe
                               changes=changes, experiments=experiments,
                               include_failed=include_failed, checkpoints=checkpoints,
                               restart=restart, extension=extension)
-    return ResumePlan(path, data, host, bundle, ports, attempt, chosen, skipped,
+    others_active = {row.name: index[row.name][0] for row in rows if row.name in index and row.in_queue}
+    return ResumePlan(path, data, host, bundle, ports, attempt, chosen, skipped, others_active,
                       again=lambda report: again(report=report))
 
 

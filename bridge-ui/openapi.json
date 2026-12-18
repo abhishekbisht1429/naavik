@@ -14792,6 +14792,14 @@
             "type": "array",
             "title": "Skipped"
           },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes",
+            "default": []
+          },
           "overrides": {
             "items": {
               "type": "string"
@@ -14808,6 +14816,7 @@
           "would_do",
           "chosen",
           "skipped",
+          "notes",
           "overrides"
         ],
         "title": "ExtendSummary",
@@ -20820,6 +20829,14 @@
             },
             "type": "array",
             "title": "Skipped"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Notes",
+            "default": []
           }
         },
         "type": "object",
@@ -20829,7 +20846,8 @@
           "attempt",
           "would_do",
           "chosen",
-          "skipped"
+          "skipped",
+          "notes"
         ],
         "title": "ResumeSummary",
         "description": "What a resume would do (`actions.experiments.ResumePlan`)."

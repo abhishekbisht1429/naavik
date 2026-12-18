@@ -4662,6 +4662,11 @@ export interface components {
             chosen: components["schemas"]["ResumedExperiment"][];
             /** Skipped */
             skipped: components["schemas"]["SkippedExperiment"][];
+            /**
+             * Notes
+             * @default []
+             */
+            notes: string[];
             /** Overrides */
             overrides: string[];
         };
@@ -6785,6 +6790,11 @@ export interface components {
             chosen: components["schemas"]["ResumedExperiment"][];
             /** Skipped */
             skipped: components["schemas"]["SkippedExperiment"][];
+            /**
+             * Notes
+             * @default []
+             */
+            notes: string[];
         };
         /**
          * ResumedExperiment

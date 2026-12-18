@@ -6,6 +6,8 @@ import { followedAt, foldLog, KEPT_LINES, type Result, resultLines, type Summary
 test("a summary says what it would do; a fetch adds how much, a sync each host", () => {
   const resume = { kind: "resume", mission: "m", attempt: 2, would_do: ["attempt 2", "a from its checkpoint"], chosen: [], skipped: [] };
   expect(summaryLines(resume as Summary)).toEqual(["attempt 2", "a from its checkpoint"]);
+  expect(summaryLines({ ...resume, notes: ["1 other experiment of this launch is still queued or running, and not touched"] } as Summary)).toEqual([
+    "attempt 2", "a from its checkpoint", "1 other experiment of this launch is still queued or running, and not touched"]);
   const fetch = {
     kind: "fetch", mission: "m", would_do: ["into here"], results_here: null, destination: "here",
     files: 3, total_bytes: 3 * 1024 * 1024, bytes_to_fetch: 1024 * 1024, present: 1, present_bytes: 2048,

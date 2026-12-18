@@ -174,8 +174,12 @@ test("failed experiments are retried, each from its latest checkpoint or else it
   expect(asked?.body).toEqual({ mission: "m1", experiments: ["run/seeds/000"], restart: true });
 });
 
-test("retrying waits for the launch's queued jobs, and nothing failed offers no retry", async () => {
-  open("failed", null, [], { run: failedRun });          // its setup still runs
+test("failed experiments are retried while the launch's other jobs go on, once their own have ended; nothing failed offers no retry", async () => {
+  open("running", null, [], { run: failedRun });          // another job of the launch still runs
+  expect((await screen.findByRole("button", { name: "Retry failed (1)" })).hasAttribute("disabled")).toBe(false);
+  expect(screen.getByRole("button", { name: "Resume" }).hasAttribute("disabled")).toBe(true);         // of the whole launch: waits
+  cleanup();
+  open("running", null, [], { run: { ...failedRun, in_queue: true }, steps: [doneSetup] });
   expect((await screen.findByRole("button", { name: "Retry failed (1)" })).hasAttribute("disabled")).toBe(true);
   cleanup();
   open("succeeded", null, [], { run: { ...experiment, state: "done" }, steps: [doneSetup] });
