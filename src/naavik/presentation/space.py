@@ -101,7 +101,7 @@ class Quantity:
     """Something sessions recorded, by name."""
 
     name: str
-    #: "scalar", "tensor" or "table".
+    #: "scalar", "tensor", "table", "summary" or "picture".
     kind: str
     #: How many of the sessions recorded it.
     sessions: int

@@ -504,6 +504,35 @@ test.each([
   await waitFor(() => expect(back.getAttribute("href")).toBe(words === "of mission" ? `/missions/${file}` : "/launches"));
 });
 
+test("a picture a run recorded is among the charts of its group, after them, with its own pin and its iterations to slide along", async () => {
+  localStorage.clear();
+  const base = "/api/v1/missions/sweep-1/experiments/probes/frozen/001";
+  const picture = (seq: number, iteration: number) => event("session.data_saved", seq, {
+    name: "dct/kl", iteration, kind: "picture", path: `data/dct/kl/${iteration}.png`, shape: [6, 8], dtype: null, columns: null, view: null });
+  renderAt("/launches/sweep-1/experiments/probes/frozen/001", (url) => {
+    if (url.pathname === base) return json({ ...DETAIL, experiment: experiment("probes/frozen/001") });
+    if (url.pathname === `${base}/events`) return eventStream(message("events", "c", { events: [picture(1, 100), picture(2, 200)], reset: false }), message("end", "c", {}));
+    if (url.pathname === "/api/v1/presentation/experiment/value") {
+      return json({ quantity: "dct/kl", kind: "picture", iteration: Number(url.searchParams.get("iteration")), iterations: [100, 200], shape: [6, 8],
+        dtype: null, columns: null, view: "picture", views: ["picture"], at: [], lines: [], cells: null, histogram: null, image: null, table: null,
+        scatter: null, picture: { width: 8, height: 6, png: "" }, notes: [] });
+    }
+    return presented(url, ["acc", "dct/kl"]);                                  // a scalar of the same name too
+  });
+  const group = await screen.findByRole("region", { name: "Charts: dct" });
+  expect(await within(group).findByRole("figure", { name: "dct/kl" })).toBeTruthy();
+  await within(group).findByRole("figure", { name: "dct/kl over iterations" });
+  expect(within(group).getAllByRole("figure").map((figure) => figure.getAttribute("aria-label"))).toEqual(["dct/kl over iterations", "dct/kl"]);
+  fireEvent.keyDown(within(group).getByRole("slider", { name: "Iteration of dct/kl" }), { key: "ArrowLeft" });
+  expect(within(group).getByText("Iteration 100 · 1 of 2")).toBeTruthy();
+
+  fireEvent.click(within(group).getByRole("button", { name: "Pin picture dct/kl" }));
+  const pinned = screen.getByRole("region", { name: "Charts: Pinned" });
+  expect(await within(pinned).findByRole("figure", { name: "dct/kl" })).toBeTruthy();
+  expect(within(pinned).queryByRole("figure", { name: "dct/kl over iterations" })).toBeNull();       // the chart is not pinned
+  localStorage.clear();
+});
+
 test("a run's charts are in groups by their tag, the optimizer's first and Other last; a pinned one comes first, on every run", async () => {
   localStorage.clear();
   const base = "/api/v1/missions/sweep-1/experiments/probes/frozen/001";

@@ -2747,8 +2747,8 @@ export interface paths {
         };
         /**
          * Presented Experiment Value
-         * @description A tensor or table one experiment's latest session recorded, read on
-         *     its host and given as `view` draws it.
+         * @description A tensor, table or picture one experiment's latest session recorded,
+         *     read on its host and given as `view` draws it (a picture: as it is).
          */
         get: operations["presented_experiment_value_api_v1_presentation_experiment_value_get"];
         put?: never;
@@ -2769,7 +2769,7 @@ export interface paths {
         /**
          * Presented Experiment Values Compared
          * @description One quantity of two experiments: two tensors on one scale with A − B,
-         *     two tables matched row by row.
+         *     two tables matched row by row, two pictures side by side.
          */
         get: operations["presented_experiment_values_compared_api_v1_presentation_experiment_values_compared_get"];
         put?: never;
@@ -6601,7 +6601,7 @@ export interface components {
         };
         /**
          * RecordedValueView
-         * @description A recorded tensor or table as a view draws it (`presentation.RecordedValue`).
+         * @description A recorded tensor, table or picture as a view draws it (`presentation.RecordedValue`).
          */
         RecordedValueView: {
             /** Quantity */
@@ -6631,6 +6631,7 @@ export interface components {
             image: components["schemas"]["ValueImageView"] | null;
             table: components["schemas"]["ValueTableView"] | null;
             scatter: components["schemas"]["ValueScatterView"] | null;
+            picture: components["schemas"]["ValuePictureView"] | null;
             /** Notes */
             notes: string[];
         };
@@ -7804,6 +7805,18 @@ export interface components {
             file: string | null;
             /** Override */
             override: number | null;
+        };
+        /**
+         * ValuePictureView
+         * @description A picture as it was recorded: base64 of a PNG file (`presentation.ValuePicture`).
+         */
+        ValuePictureView: {
+            /** Width */
+            width: number;
+            /** Height */
+            height: number;
+            /** Png */
+            png: string;
         };
         /**
          * ValueScatterView
@@ -12579,7 +12592,7 @@ export interface operations {
                 mission: string;
                 /** @description The experiment, by its name. */
                 experiment: string;
-                /** @description The tensor or table recorded, by its name. */
+                /** @description The tensor, table or picture recorded, by its name. */
                 quantity: string;
                 /** @description The iteration it was recorded at (its latest when left out). */
                 iteration?: number | null;
@@ -12636,7 +12649,7 @@ export interface operations {
                 other_mission: string;
                 /** @description B's experiment. */
                 other_experiment: string;
-                /** @description The tensor or table both recorded, by its name. */
+                /** @description The tensor, table or picture both recorded, by its name. */
                 quantity: string;
                 /** @description An iteration both recorded it at (the latest when left out). */
                 iteration?: number | null;

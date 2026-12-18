@@ -10,6 +10,7 @@ import { canvasDrawn } from "../../ui/canvas";
 import { DataTable, columnsOf } from "../../ui/DataTable";
 import { size } from "../../ui/format";
 import { Loading } from "../../ui/Loading";
+import { usePictureOn } from "../../ui/picture";
 import { TextBlock } from "../../ui/TextBlock";
 import { readNpy } from "./npy";
 
@@ -119,25 +120,15 @@ function TensorSummary({ bytes }: { bytes: ArrayBuffer }) {
   return <Text size="sm">{summary}</Text>;
 }
 
-/** A picture decoded in the page and drawn on a canvas (the page's policy
- * loads no image from elsewhere, a `blob:` address included). */
 function Picture({ bytes, label }: { bytes: ArrayBuffer; label: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [problem, setProblem] = useState<string | null>(null);
   const [drawn] = useState(canvasDrawn);
-  useEffect(() => {
-    if (!drawn) return;
-    let cancelled = false;
-    createImageBitmap(new Blob([bytes])).then((bitmap) => {
-      const element = canvas.current;
-      if (cancelled || !element) return;
-      element.width = bitmap.width;
-      element.height = bitmap.height;
-      element.getContext("2d")?.drawImage(bitmap, 0, 0);
-    }, (error: Error) => setProblem(`Cannot decode: ${error.message}`));
-    return () => { cancelled = true; };
-  }, [bytes, drawn]);
-  if (problem) return <Text size="sm" c="red">{problem}</Text>;
+  const problem = usePictureOn(canvas, bytes);
   if (!drawn) return <Text size="sm" c="dimmed" role="img" aria-label={label}>this browser cannot draw pictures</Text>;
-  return <canvas ref={canvas} role="img" aria-label={label} style={{ maxWidth: "100%" }} />;
+  return (
+    <>
+      {problem && <Text size="sm" c="red">{problem}</Text>}
+      <canvas ref={canvas} role="img" aria-label={label} hidden={problem !== null} style={{ maxWidth: "100%" }} />
+    </>
+  );
 }

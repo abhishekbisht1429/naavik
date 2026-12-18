@@ -32,7 +32,7 @@ from naavik.presentation.presentations import (DEFAULT_POINTS, VIEWS, Across, Ac
                                                ChartStatistic, ComparedTable, Curves, CurvesUpdate, Difference, EntryAxis,
                                                IterationRange, Line, LineBucket, MissingLaunch, NotFetched, PresentationError,
                                                RecordedSession, RecordedValue, Selection, ValueCells, ValueHistogram, ValueImage,
-                                               ValueLine, ValueScatter, ValuesCompared, ValueTable)
+                                               ValueLine, ValuePicture, ValueScatter, ValuesCompared, ValueTable)
 from naavik.presentation.space import (Provenance, ProvenanceNode, Quantity, SessionsProvenance, provenance,
                                        quantities)
 from naavik.presentation.updates import apply_update
@@ -45,6 +45,6 @@ __all__ = ["ALONG", "CHANGES", "DEFAULT_POINTS", "DISTANCES", "FORMS", "PLACE_AL
            "ChartStatistic", "ComparedTable", "Curves", "CurvesUpdate", "Difference", "EntryAxis", "IterationRange", "Line",
            "LineBucket", "MissingLaunch", "NotFetched", "PresentationError", "Provenance", "ProvenanceNode", "Quantity",
            "RecordedSession", "RecordedValue", "Selection", "SessionsProvenance", "ValueCells", "ValueHistogram", "ValueImage",
-           "ValueLine", "ValueScatter", "ValueTable", "ValuesCompared", "across", "analysis_chart", "analysis_quantities",
+           "ValueLine", "ValuePicture", "ValueScatter", "ValueTable", "ValuesCompared", "across", "analysis_chart", "analysis_quantities",
            "analysis_values", "apply_update", "chart_fields", "check_chart", "compared_values", "curves", "curves_update",
            "provenance", "quantities", "recorded_value"]

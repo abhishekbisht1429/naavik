@@ -65,10 +65,12 @@ test("recorded arrays are drawn, and a session's picture is previewed", async ({
   await expect(image).toBeVisible();
   await expect.poll(() => paintedPixels(image)).toBe(4 * 5);
   await expect(picture_figure.getByText("5 × 4; 0 is black, 1 white")).toBeVisible();
+  const width = async () => Math.round((await image.boundingBox())!.width);
+  const whole = await width();
   await picture_figure.getByRole("button", { name: "Zoom in" }).click();           // its controls zoom it, and put it back
-  await expect(image).toHaveCSS("transform", "matrix(2, 0, 0, 2, 0, 0)");
+  await expect.poll(width).toBe(2 * whole);
   await picture_figure.getByRole("button", { name: "Show everything" }).click();
-  await expect(image).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, 0)");
+  await expect.poll(width).toBe(whole);
 
   await page.getByRole("tab", { name: "Files" }).click();
   await page.getByRole("button", { name: "diagram.png" }).click();

@@ -1,17 +1,20 @@
-/** A recorded tensor or table of an experiment, drawn: read and shaped by
+/** A recorded tensor, table or picture of an experiment, drawn: read and shaped by
  * the bridge (`naavik.presentation`) as the view asked for draws it, and
  * drawn by the figure module. Here are only the choices: the view, the
  * index of each leading axis a view does not draw, a histogram's bins, a
- * table's columns, a scatter's coordinates and what colours its points. */
+ * table's columns, a scatter's coordinates and what colours its points. A
+ * picture has none. */
 
-import { Group, MultiSelect, NumberInput, SegmentedControl, Select, Slider, Stack, Text } from "@mantine/core";
+import { Box, Group, MultiSelect, NumberInput, SegmentedControl, Select, Slider, Stack, Text } from "@mantine/core";
 import { keepPreviousData } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
-import { useDomain } from "../../api/hooks";
+import { useDomain, useReadAhead } from "../../api/hooks";
 import type { RecordedValue } from "../../api/presentation";
-import { ValueFigure } from "../../ui/figures";
+import { useDebounced } from "../../ui/debounce";
+import { IterationStrip, ValueFigure } from "../../ui/figures";
 import { Loading } from "../../ui/Loading";
+import type { DataSaved } from "./views";
 
 const DEFAULT_BINS = 30;
 const ROW = "row";
@@ -60,6 +63,7 @@ export function DrawnAs({ value, drawn, onChange, alongside = [] }: {
 }) {
   const columns = value.columns ?? [];
   const scatter = value.scatter;
+  if (value.kind === "picture") return null;        // shown as it was recorded
   return (
     <Stack gap="xs">
       <Group gap="sm">
@@ -132,23 +136,56 @@ function ScatterChoices({ value, scatter, drawn, onChange, alongside }: {
   );
 }
 
+const VALUE = "/api/v1/presentation/experiment/value";
+
 /** What an experiment recorded as `name` at `iteration`, drawn as chosen
- * (as suggested until another view is). */
-export function RecordedValueView({ mission, experiment, name, iteration, alongside }: {
-  mission: string; experiment: string; name: string; iteration: number; alongside?: RecordedAlongside[];
+ * (as suggested until another view is). `beside`: the iterations a reader
+ * may step to next, whose pictures are read ahead. */
+function RecordedValueView({ mission, experiment, name, iteration, beside, alongside }: {
+  mission: string; experiment: string; name: string; iteration: number; beside: number[];
+  alongside: RecordedAlongside[];
 }) {
   const [drawn, setDrawn] = useState(AS_SUGGESTED);
-  const value = useDomain("/api/v1/presentation/experiment/value", {
-    params: { query: { mission, experiment, quantity: name, iteration, ...drawnQuery(drawn) } },
-  }, { placeholderData: keepPreviousData });      // the figure stays while another view or slice is read
+  const of = (at: number) => ({ params: { query: { mission, experiment, quantity: name, iteration: at, ...drawnQuery(drawn) } } });
+  // The figure stays while another iteration, view or slice is read.
+  const value = useDomain(VALUE, of(iteration), { placeholderData: keepPreviousData });
+  const ahead = !value.isPlaceholderData && value.data?.kind === "picture";
+  useReadAhead(VALUE, ahead ? beside.map(of) : []);
   return (
     <Loading query={value}>
       {(shown) => (
         <Stack gap="xs">
           <DrawnAs value={shown} drawn={drawn} onChange={setDrawn} alongside={alongside} />
-          <ValueFigure value={shown} label={name} />
+          {/* Faded while it is not yet the iteration chosen, once that takes long enough to notice. */}
+          <Box aria-busy={value.isPlaceholderData} style={value.isPlaceholderData ? { opacity: 0.5, transition: "opacity 150ms 200ms" } : undefined}>
+            <ValueFigure value={shown} label={name} />
+          </Box>
         </Stack>
       )}
     </Loading>
+  );
+}
+
+/** Sliding fast past many iterations reads the ones stopped at. */
+const SETTLED_MS = 60;
+
+/** What an experiment recorded as `name`, at the iteration slid to along the axis under it: the newest, as
+ * files arrive, until another is chosen. `saved`: all the experiment recorded; `live`: more may come. */
+export function ValueAlongIterations({ mission, experiment, name, files, saved, live }: {
+  mission: string; experiment: string; name: string; files: DataSaved[]; saved: DataSaved[]; live: boolean;
+}) {
+  const [chosen, setChosen] = useState<number | null>(null);
+  const iterations = useMemo(() => files.map((file) => file.iteration), [files]);
+  const iteration = useDebounced(chosen ?? iterations.at(-1), SETTLED_MS);
+  if (iteration === undefined) return null;              // (a name is listed for a file it has)
+  const index = iterations.indexOf(iteration);
+  return (
+    <Stack gap="xs">
+      <RecordedValueView mission={mission} experiment={experiment} name={name} iteration={iteration}
+        beside={iterations.slice(Math.max(0, index - 1), index + 2).filter((other) => other !== iteration)}
+        alongside={saved.filter((other) => other.iteration === iteration && other.name !== name && other.kind === "tensor"
+          && other.shape.length === 1).map((other) => ({ name: other.name, length: other.shape[0]! }))} />
+      <IterationStrip label={name} iterations={iterations} chosen={chosen} live={live} onChange={setChosen} />
+    </Stack>
   );
 }

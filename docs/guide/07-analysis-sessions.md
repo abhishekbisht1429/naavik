@@ -54,7 +54,8 @@ recorder named in the session file records it; a component never writes
 results itself. [`data_recorder`](../reference/builtin-components.md#data_recorder)
 (enabled by default) records each value in the section of its kind: numbers
 under `scalars`, which appear in comparisons; tensors and tables under
-`tensors` and `tables`, each written to a data file in the session directory:
+`tensors` and `tables`, and figures the session draws under `pictures`, each written to a data file in the
+session directory:
 
 ```yaml
 data_recorder:
@@ -65,11 +66,14 @@ data_recorder:
   tables:
     call_every: 1
     values: {layers/stats: layer_stats}                          # {column: values}
+  pictures:
+    call_every: 1
+    values: {attention/map: attention_figure}                    # a matplotlib figure
 ```
 
 In the control room, an experiment's page shows them in its **Data** tab as
 they are written: a recorded value at an iteration (the newest unless you
-pick another), drawn as its `view` or as its shape suggests (a 1-D tensor as
+slide to another on the axis under it), drawn as its `view` or as its shape suggests (a 1-D tensor as
 a line, 2-D as a heatmap, CHW with 1, 3 or 4 channels as an image), and
 switchable to the other charts that can draw it (a histogram with your
 number of bins, a table, a heatmap as a surface); a tensor of more axes is

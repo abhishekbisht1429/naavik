@@ -44,9 +44,9 @@ DECLARED_EVENT = "session.quantities_declared"
 
 @dataclass
 class SavedData:
-    """A tensor or table quantity, as the events of its files describe it."""
+    """A tensor, table or picture quantity, as the events of its files describe it."""
 
-    #: "tensor" or "table".
+    #: "tensor", "table", "summary" or "picture".
     kind: str
     #: As its file of the latest iteration has them: a tensor's shape and
     #: element type, a table's (rows, columns) and column names, and the
@@ -215,8 +215,8 @@ def read_data_file(session: RecordedSession, saved: SavedData, path: str):
     """What the file at `path` holds, read in the format its events name
     (`data_files.data_file_format`): a tensor as an array (of a file here,
     read as it is used: a slice reads only its part), a table as (column
-    names, rows of cells), or a summary as its parts (an array each, of the
-    value's shape beside its samples)."""
+    names, rows of cells), a summary as its parts (an array each, of the
+    value's shape beside its samples), or a picture (`data_files.Picture`)."""
     try:
         file_format = data_file_format(saved.format, saved.kind)
         if session.read_file is not None:
@@ -231,7 +231,7 @@ def read_data_file(session: RecordedSession, saved: SavedData, path: str):
             if value.dtype.kind not in "biuf":
                 raise PresentationError(f"{path}: an array of {value.dtype} is not presented (numbers and booleans are)")
             return value
-        if saved.kind == "summary":
+        if saved.kind in ("summary", "picture"):
             return value
     except (OSError, ValueError, UnicodeDecodeError) as error:
         raise PresentationError(f"{path} cannot be read: {error}") from None

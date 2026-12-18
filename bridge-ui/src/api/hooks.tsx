@@ -13,7 +13,7 @@
  */
 
 import {
-  keepPreviousData, type QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient, type UseQueryOptions,
+  keepPreviousData, type QueryClient, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient, type UseQueryOptions,
 } from "@tanstack/react-query";
 import type { ClientPathsWithMethod, MaybeOptionalInit } from "openapi-fetch";
 import { createContext, type ReactNode, useContext, useEffect, useReducer, useRef, useState } from "react";
@@ -88,6 +88,13 @@ type DomainOptions<Data> = Omit<UseQueryOptions<Data, ApiError>, "queryKey" | "q
 export function useDomain<P extends GetPath>(path: P, init: GetInit<P>, options: DomainOptions<GetData<P>> = {}) {
   const { client } = useBridge();
   return useQuery<GetData<P>, ApiError>({ queryKey: [path, init], queryFn: () => get(client, path, init), ...options });
+}
+
+/** Asks for a GET route's answers before they are shown (what a reader may step to next): `useDomain` then
+ * has them at once. */
+export function useReadAhead<P extends GetPath>(path: P, inits: GetInit<P>[]): void {
+  const { client } = useBridge();
+  useQueries({ queries: inits.map((init) => ({ queryKey: [path, init], queryFn: () => get(client, path, init) })) });
 }
 
 type BytesPath = {

@@ -13,6 +13,7 @@ import type { TreeRunProgress } from "./runProgress";
 import { settingLabels } from "./resultsTable";
 import type { Listed } from "./checkpointSelection";
 import { valueText } from "../missions/draft";
+import { shortNumber } from "../../ui/axis";
 
 type Listing = Listed["experiments"][number];
 
@@ -377,24 +378,10 @@ export function strip(made: TreeRuns, runs: string[], axis: Axis, bins: number, 
 /** Bins at most this far apart, both with a checkpoint of a run, count the run in the bins between them too. */
 const STRIP_JOIN = 3;
 
-/** About `count` round values from `low` to `high` for an axis's ticks (steps of 1, 2, 2.5 or 5 x 10^k). */
-export function niceTicks(low: number, high: number, count: number): number[] {
-  if (!(high > low)) return [low];
-  const raw = (high - low) / Math.max(1, count);
-  const power = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((multiple) => multiple * power).find((candidate) => candidate >= raw * (1 - 1e-9))!;
-  const ticks: number[] = [];
-  for (let at = Math.ceil(low / step - 1e-9) * step; at <= high + step * 1e-9; at += step) ticks.push(Number(at.toPrecision(12)));
-  return ticks;
-}
-
 /** A place on the axis, short: 25%; 12k, 1.5M iterations. */
 export function axisText(kind: AxisKind, at: number): string {
   if (kind === "share") return `${Number((at * 100).toPrecision(3))}%`;
-  const abs = Math.abs(at);
-  if (abs >= 1e6) return `${Number((at / 1e6).toPrecision(3))}M`;
-  if (abs >= 1e4) return `${Number((at / 1e3).toPrecision(3))}k`;
-  return String(at);
+  return shortNumber(at);
 }
 
 /** Each node's parent (the root has none). */

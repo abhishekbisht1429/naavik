@@ -3,11 +3,13 @@
  * each other), read on the experiment's host and kept up to date while it
  * runs. Zoomed into a long curve, the range looked at is asked for in full
  * detail. Each figure zooms alone. The figures are in groups by their tag
- * (`dct/kl`: group `dct`), pinned ones first, apart. */
+ * (`dct/kl`: group `dct`), pinned ones first, apart. A picture the session
+ * recorded is in the group its name says, after the charts of that group, with
+ * an axis of its iterations to slide along. */
 
 import { ActionIcon, Group, SimpleGrid, Stack, Text, Title, Tooltip, UnstyledButton } from "@mantine/core";
 import { IconChevronDown, IconChevronRight, IconPin, IconPinFilled } from "@tabler/icons-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { useDomain } from "../../api/hooks";
 import { type Curves, useCurvesShown, useExperimentCurves } from "../../api/presentation";
@@ -15,6 +17,8 @@ import { CurvesFigure, useFigurePreferences } from "../../ui/figures";
 import { Loading } from "../../ui/Loading";
 import { type Pins, usePins } from "../../ui/pins";
 import { REFRESH_MS } from "../launches/LaunchesPage";
+import { ValueAlongIterations } from "../sessionData/DataViews";
+import { type DataSaved, recordedNames } from "../sessionData/views";
 
 /** Recorded with the others, and drawn nowhere: it only counts optimizer steps. */
 const NOT_DRAWN = new Set(["optimizer/completed_steps"]);
@@ -75,9 +79,9 @@ function MetricCurve({ mission, experiment, tag, title, name, curves, active, pi
   );
 }
 
-function PinChart({ tag, title, pins }: { tag: string; title: string; pins: Pins }) {
+function PinChart({ tag, title, pins, what = "chart" }: { tag: string; title: string; pins: Pins; what?: "chart" | "picture" }) {
   const pinned = pins.isPinned(tag);
-  const label = `${pinned ? "Unpin" : "Pin"} chart ${title}`;
+  const label = `${pinned ? "Unpin" : "Pin"} ${what} ${title}`;
   return (
     <Tooltip label={pinned ? "Unpin: back in its group" : "Pin: shown first, on every run recording it"}>
       <ActionIcon size="xs" variant={pinned ? "light" : "subtle"} aria-label={label} aria-pressed={pinned}
@@ -105,41 +109,75 @@ function ChartGroup({ name, count, children }: { name: string; count: number; ch
   );
 }
 
-export default function MetricCharts({ mission, experiment, active }: { mission: string; experiment: string; active: boolean }) {
+/** A picture the session drew, at the iteration slid to. */
+function RecordedPicture({ mission, experiment, name, files, saved, active, heading, pins }: {
+  mission: string; experiment: string; name: string; files: DataSaved[]; saved: DataSaved[]; active: boolean; heading: string; pins: Pins;
+}) {
+  return (
+    <Stack gap={4} data-recorded-picture={name}>
+      <Group gap={6} wrap="nowrap">
+        <Title order={6} style={{ overflowWrap: "anywhere" }}>{heading}</Title>
+        <PinChart tag={picturePin(name)} title={name} pins={pins} what="picture" />
+      </Group>
+      <ValueAlongIterations mission={mission} experiment={experiment} name={name} files={files} saved={saved} live={active} />
+    </Stack>
+  );
+}
+
+/** A picture's pin: apart from a scalar's of the same name. */
+const picturePin = (name: string) => `picture:${name}`;
+
+/** One of what is drawn: a scalar's chart or a picture, by its name. */
+interface Drawn {
+  name: string;
+  pin: string;
+  /** `heading`: what it is called where it is. */
+  draw: (heading: string) => React.ReactNode;
+}
+
+/** `saved`: the data files the session wrote so far. Its pictures are drawn among the charts. */
+export default function MetricCharts({ mission, experiment, saved, active }: {
+  mission: string; experiment: string; saved: DataSaved[]; active: boolean;
+}) {
   const recorded = useDomain("/api/v1/presentation/experiment/quantities", { params: { query: { mission, experiment } } },
     { refetchInterval: active ? REFRESH_MS : false });
   const tags = (recorded.data ?? []).filter((quantity) => quantity.kind === "scalar" && !NOT_DRAWN.has(quantity.name)).map((quantity) => quantity.name);
+  const pictures = useMemo(() => recordedNames(saved.filter((file) => file.kind === "picture")), [saved]);
   const [{ pointsPerLine, runningEveryMs }] = useFigurePreferences();
   const pins = usePins("charts");
   const curves = useExperimentCurves({ mission, experiment, quantity: tags, max_points: pointsPerLine },
     { enabled: tags.length > 0, refetchInterval: active ? runningEveryMs ?? false : false });
+
+  const items: Drawn[] = [
+    ...tags.flatMap((tag, at) => {
+      const drawn = curves.data?.[at];
+      return drawn ? [{ name: tag, pin: tag, draw: (heading: string) => (
+        <MetricCurve key={tag} mission={mission} experiment={experiment} tag={tag} title={chartPlace(tag, tags).title}
+          name={heading} curves={drawn} active={active} pins={pins} />
+      ) }] : [];
+    }),
+    ...pictures.map(({ name, files }) => ({ name, pin: picturePin(name), draw: (heading: string) => (
+      <RecordedPicture key={picturePin(name)} mission={mission} experiment={experiment} name={name} files={files} saved={saved} active={active}
+        heading={heading} pins={pins} />
+    ) })),
+  ];
+  const pinned = items.filter((item) => pins.isPinned(item.pin));
+  const others = items.filter((item) => !pins.isPinned(item.pin));
   // Until its session has started there is nothing to read, which is not a failure.
-  if (recorded.error?.code === "not_found") return <Text size="sm" c="dimmed">no metrics recorded yet</Text>;
+  const unread = recorded.error?.code === "not_found";
+  const nothing = <Text size="sm" c="dimmed">no metrics recorded yet</Text>;
   return (
-    <Loading query={recorded}>
-      {() => tags.length === 0 ? (
-        <Text size="sm" c="dimmed">no metrics recorded yet</Text>
-      ) : (
-        <Loading query={curves}>
-          {(shown) => {
-            const chart = (tag: string, inGroup: boolean) => {
-              const drawn = shown[tags.indexOf(tag)];
-              const place = chartPlace(tag, tags);
-              return drawn ? <MetricCurve key={tag} mission={mission} experiment={experiment} tag={tag} title={place.title}
-                name={inGroup ? place.name : place.title} curves={drawn} active={active} pins={pins} /> : null;
-            };
-            const pinned = tags.filter(pins.isPinned);
-            return (
-              <Stack gap="lg">
-                {pinned.length > 0 && <ChartGroup name="Pinned" count={pinned.length}>{pinned.map((tag) => chart(tag, false))}</ChartGroup>}
-                {chartGroups(tags.filter((tag) => !pins.isPinned(tag))).map(([group, members]) => (
-                  <ChartGroup key={group} name={group} count={members.length}>{members.map((tag) => chart(tag, true))}</ChartGroup>
-                ))}
-              </Stack>
-            );
-          }}
-        </Loading>
+    <Stack gap="lg">
+      {unread ? pictures.length === 0 && nothing
+        : <Loading query={recorded}>{() => tags.length === 0 && pictures.length === 0 && nothing}</Loading>}
+      {tags.length > 0 && <Loading query={curves}>{() => null}</Loading>}
+      {pinned.length > 0 && (
+        <ChartGroup name="Pinned" count={pinned.length}>{pinned.map((item) => item.draw(chartPlace(item.name, tags).title))}</ChartGroup>
       )}
-    </Loading>
+      {chartGroups([...new Set(others.map((item) => item.name))]).map(([group]) => {
+        const members = others.filter((item) => chartPlace(item.name, tags).group === group);
+        return <ChartGroup key={group} name={group} count={members.length}>{members.map((item) => item.draw(chartPlace(item.name, tags).name))}</ChartGroup>;
+      })}
+    </Stack>
   );
 }

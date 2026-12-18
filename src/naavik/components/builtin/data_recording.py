@@ -9,7 +9,8 @@ written is a `DataFileFormat` (`naavik.data_files`, which also reads them
 back): `.npy` for tensors and CSV for tables. `summaries` are tensors too
 large to keep sample by sample: each is reduced over its samples here, where
 it is computed (`naavik.summaries`, on its own device), and only its summary
-per entry is written.
+per entry is written. `pictures` are drawn by the session itself (a
+matplotlib figure) and written as PNG.
 Where a value is written is said by its section, never guessed from the
 value: a one-element tensor is a scalar under `scalars` and a file under
 `tensors`, a dict is several scalars, several files or one table.
@@ -48,6 +49,7 @@ from naavik.data_files import (  # noqa: F401  (the formats and the event are ke
     DataDescription,
     DataFileFormat,
     NpyFormat,
+    PngFormat,
     SessionDataSaved,
     SummaryFormat,
 )
@@ -169,12 +171,28 @@ class SummariesSection(TypedDict, total=False):
         " device and written as a summary per entry: how many samples, their mean and spread, lowest and highest.")]
 
 
+class PictureValueSpec(TypedDict):
+    """A recorded picture."""
+
+    key: Annotated[str, Description("The iteration_context key whose value is recorded.")]
+
+
+class PicturesSection(TypedDict, total=False):
+    """`data_recorder.pictures`: pictures the session draws, as `.png` files."""
+
+    call_every: _CALL_EVERY
+    values: Annotated[dict[str, str | PictureValueSpec], Description(
+        "What to record, as {name: iteration_context key} or {name: {key}}; each value is a matplotlib figure, a"
+        " PIL image or the bytes of a PNG or JPEG file, or a dict of them (one file each, as name/<key>).")]
+
+
 #: The sections, in the order they are recorded, and the keys each takes.
 SECTION_KEYS: dict[str, frozenset[str]] = {
     "scalars": frozenset({"call_every", "optimizer", "log_file", "values"}),
     "tensors": frozenset({"call_every", "values"}),
     "tables": frozenset({"call_every", "values"}),
     "summaries": frozenset({"call_every", "values"}),
+    "pictures": frozenset({"call_every", "values"}),
 }
 #: Keys of the entry's form before sections, and where each went.
 _EARLIER_KEYS = {
@@ -198,7 +216,7 @@ class RecordedValue:
 @dataclass(frozen=True)
 class RecordedSection:
     """One section of the config, as recorded."""
-    #: "scalars", "tensors" or "tables".
+    #: Its name: a key of `SECTION_KEYS`.
     name: str
     call_every: int
     values: tuple[RecordedValue, ...]
@@ -230,6 +248,9 @@ class DataRecorderConfig:
     summaries: Annotated[SummariesSection | None, Description(
         "Tensors reduced over their samples where they are computed (on their own device), each written as a"
         " summary to data/<name>/<iteration>.npz: for a value too large to keep sample by sample.")] = None
+    pictures: Annotated[PicturesSection | None, Description(
+        "Pictures the session draws (matplotlib figures, images), each written to data/<name>/<iteration>.png;"
+        " an experiment's page slides through them by iteration.")] = None
 
     @staticmethod
     def check_keys(values: Mapping) -> None:
@@ -242,7 +263,7 @@ class DataRecorderConfig:
     def __post_init__(self) -> None:
         sections = self.sections
         if not sections:
-            raise ValueError("data_recorder records nothing: give scalars, tensors, tables or summaries")
+            raise ValueError("data_recorder records nothing: give scalars, tensors, tables or summaries, or pictures")
         # Tensors and tables share data/: one name's folder holds its files only.
         _check_folders_apart([value.name for section in sections if section.name != "scalars"
                               for value in section.values])
@@ -269,7 +290,8 @@ def _section(name: str, entry: Any) -> RecordedSection:
     if not isinstance(values, Mapping):
         raise ValueError(f"{where}.values must be a mapping of name to iteration_context key; got {values!r}")
     if name != "scalars":
-        recorded = tuple(_data_value(where, value_name, value, _DECLARED[name]) for value_name, value in values.items())
+        recorded = tuple(_data_value(where, value_name, value, _DECLARED[name], viewed=name != "pictures")
+                         for value_name, value in values.items())
         if not recorded:
             raise ValueError(f"{where} records nothing: give values")
         return RecordedSection(name=name, call_every=call_every, values=recorded)
@@ -286,12 +308,13 @@ def _section(name: str, entry: Any) -> RecordedSection:
                            log_file=log_file)
 
 
-#: What an entry of each section may declare of its quantity, beside its key (and a file's view).
+#: What an entry of each section may declare of its quantity, beside its key (and the view of one drawn from its values).
 _DECLARED: dict[str, tuple[str, ...]] = {
     "scalars": ("weight", "role", "family"),
     "tensors": ("axes", "labels", "sample_axis", "weight", "role", "family"),
     "tables": (),
     "summaries": ("axes", "labels", "sample_axis", "role"),
+    "pictures": (),
 }
 
 
@@ -358,7 +381,8 @@ def _folder_name_problem(name: Any) -> str | None:
     return None
 
 
-def _data_value(where: str, name: Any, entry: Any, declared: tuple[str, ...] = ()) -> RecordedValue:
+def _data_value(where: str, name: Any, entry: Any, declared: tuple[str, ...] = (), viewed: bool = True) -> RecordedValue:
+    """`viewed`: the entry may suggest a view (a picture has one: itself)."""
     problem = _folder_name_problem(name)
     if problem is not None:
         raise ValueError(f"{where}.values {problem}")
@@ -366,7 +390,7 @@ def _data_value(where: str, name: Any, entry: Any, declared: tuple[str, ...] = (
     if isinstance(entry, str):
         key, view = entry, None
     elif isinstance(entry, Mapping):
-        accepted = ("key", "view", *declared)
+        accepted = ("key", *(("view",) if viewed else ()), *declared)
         unknown = sorted(set(entry) - set(accepted), key=str)
         if unknown or "key" not in entry:
             raise ValueError(f"{where}.values.{name} is {{{', '.join(accepted)}}}, key required; got {dict(entry)!r}")
@@ -375,7 +399,7 @@ def _data_value(where: str, name: Any, entry: Any, declared: tuple[str, ...] = (
         if view is not None and view not in DATA_VIEWS:
             raise ValueError(f"{where}.values.{name}.view must be one of {list(DATA_VIEWS)}; got {view!r}")
     else:
-        raise ValueError(f"{where}.values.{name} must be a key or {{key, view}}; got {entry!r}")
+        raise ValueError(f"{where}.values.{name} must be a key or {{{'key, view' if viewed else 'key'}}}; got {entry!r}")
     if not isinstance(key, str) or not key:
         raise ValueError(f"{where}.values.{name} needs a non-empty iteration_context key; got {key!r}")
     return RecordedValue(name=name, key=key, view=view, declaration=declaration)
@@ -450,24 +474,33 @@ def _summarised(value: Any, declaration: QuantityDeclaration, iteration: int, wh
     return {name: part.reshape(shape) for name, part in reduce.parts(reduce.merged(single, of_entry, entries)).items()}
 
 
-def _tensor_files(name: str, value: Any, what: str) -> list[tuple[str, Any]]:
-    """`value` as (name, tensor) pairs: a tensor or numpy array under `name`,
-    a dict as one per entry (`name/key`, nested dicts likewise)."""
-    if NpyFormat().accepts(value):
+#: What a section that also takes a dict of its values records: (one, all).
+_FILE_VALUES = {
+    "tensors": ("tensor", "tensors and numpy arrays"),
+    "pictures": ("picture", "matplotlib figures, PIL images and the bytes of PNG or JPEG files"),
+}
+
+
+def _value_files(name: str, value: Any, what: str, file_format: DataFileFormat, section: str) -> list[tuple[str, Any]]:
+    """`value` as (name, value) pairs of what `file_format` writes: one of
+    its kind under `name`, a dict as one per entry (`name/key`, nested dicts
+    likewise). `section`: the one whose values they are (`_FILE_VALUES`)."""
+    one, all_of_them = _FILE_VALUES[section]
+    if file_format.accepts(value):
         return [(name, value)]
     if isinstance(value, Mapping):
         if not value:
-            raise ValueError(f"{what} is an empty dict: it holds no tensor to write")
+            raise ValueError(f"{what} is an empty dict: it holds no {one} to write")
         files = []
         for key, item in value.items():
             entry = f"{name}/{key}" if isinstance(key, str) else None
             if entry is None or "/" in key or _folder_name_problem(entry) is not None:
                 raise ValueError(f"{what} has the key {key!r}: a dict's keys name folders: letters, digits, "
                                  "'_', '-' and '.' (not '.', '..' or starting with 'checkpoints')")
-            files.extend(_tensor_files(entry, item, what))
+            files.extend(_value_files(entry, item, what, file_format, section))
         return files
     hint = "; record numbers under scalars" if isinstance(value, numbers.Real) else ""
-    raise TypeError(f"{what} is a {type(value).__name__}: tensors records tensors and numpy arrays, or a "
+    raise TypeError(f"{what} is a {type(value).__name__}: {section} records {all_of_them}, or a "
                     f"dict of them{hint}")
 
 
@@ -485,6 +518,7 @@ class DataRecorder(LifecycleHook, ExtendableComponent):
     - `tables`: each to `<session_dir>/data/<name>/<iteration>.csv`;
     - `summaries`: each, reduced over its sample axis, to
       `<session_dir>/data/<name>/<iteration>.npz`;
+    - `pictures`: each to `<session_dir>/data/<name>/<iteration>.png`;
 
     each file described by a `session.data_saved` event (a run recording an
     iteration again replaces its file). The hook runs every gcd of the
@@ -500,7 +534,7 @@ class DataRecorder(LifecycleHook, ExtendableComponent):
     line_prefix = "Iteration"
     #: The format each file-writing section writes in.
     file_formats: ClassVar[dict[str, DataFileFormat]] = {"tensors": NpyFormat(), "tables": CsvFormat(),
-                                                         "summaries": SummaryFormat()}
+                                                         "summaries": SummaryFormat(), "pictures": PngFormat()}
 
     def __init__(self, config: Mapping | None = None) -> None:
         super().__init__(config)
@@ -607,16 +641,18 @@ class DataRecorder(LifecycleHook, ExtendableComponent):
     def save(self, session: Session, section: RecordedSection, recorded: RecordedValue,
              value: Any) -> list[SessionDataSaved]:
         """Write `value` (recorded as `recorded` under `section`) for this
-        iteration; what was written, a file per tensor or table."""
+        iteration; what was written, a file per tensor, table or picture."""
         what = f"data_recorder.{section.name} value {recorded.name!r} (iteration_context key {recorded.key!r})"
         file_format = self.file_formats[section.name]
         if section.name in ("tensors", "summaries"):
-            files = _tensor_files(recorded.name, value, what)
+            files = _value_files(recorded.name, value, what, NpyFormat(), "tensors")     # (reduced below, for a summary)
             _check_family(what, recorded, value, [name for name, _ in files])
             for name, item in files:
                 _check_axes(f"{what}, {name}" if name != recorded.name else what, recorded.declaration, item)
             if section.name == "summaries":             # reduced here, where the value is
                 files = [(name, _summarised(item, recorded.declaration, session.iteration, what)) for name, item in files]
+        elif section.name == "pictures":
+            files = _value_files(recorded.name, value, what, file_format, section.name)
         elif file_format.accepts(value):
             files = [(recorded.name, value)]
         else:

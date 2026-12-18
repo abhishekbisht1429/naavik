@@ -1,5 +1,5 @@
-"""Data files: the files a session writes its recorded tensors and tables
-to, and the event that describes each.
+"""Data files: the files a session writes its recorded tensors, tables and
+pictures to, and the event that describes each.
 
 A `DataFileFormat` says how one kind of value is laid out in a file, both
 ways: `write` for whoever records (`data_recorder`), `read` for whoever
@@ -10,7 +10,8 @@ format is another `DataFileFormat` in `DATA_FILE_FORMATS`.
 
 This module is neutral ground between recording and presenting: it knows
 neither, and it does not import torch (a torch tensor is recognised only
-when torch is already loaded, which it is wherever one exists).
+when torch is already loaded, which it is wherever one exists; a matplotlib
+figure and a PIL image likewise).
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import csv
 import io
 import numbers
 import os
+import struct
 import sys
 from abc import ABC, abstractmethod
 from collections.abc import Mapping, Sequence
@@ -48,6 +50,15 @@ class Table:
     (text, as written)."""
     columns: tuple[str, ...]
     rows: tuple[tuple[str, ...], ...]
+
+
+@dataclass(frozen=True)
+class Picture:
+    """A picture, encoded: `png` is a whole PNG file of `width` x `height` pixels."""
+
+    width: int
+    height: int
+    png: bytes
 
 
 class DataFileFormat(ABC):
@@ -227,9 +238,75 @@ class SummaryFormat(DataFileFormat):
             return {part: opened[part] for part, _ in PARTS}
 
 
+_PNG_START = b"\x89PNG\r\n\x1a\n"
+_JPEG_START = b"\xff\xd8\xff"
+
+
+class PngFormat(DataFileFormat):
+    """A picture as PNG: a matplotlib figure (drawn at its own size and
+    resolution, and left open), a PIL image, or the bytes of a PNG file (kept
+    as they are) or of a JPEG one (its pixels, as PNG)."""
+
+    name = "png"
+    kind = "picture"
+    extension = "png"
+
+    def accepts(self, value: Any) -> bool:
+        if isinstance(value, (bytes, bytearray, memoryview)):
+            return bytes(value[:8]) == _PNG_START or bytes(value[:3]) == _JPEG_START
+        return self._is(value, "matplotlib.figure", "Figure") or self._is(value, "PIL.Image", "Image")
+
+    def write(self, value: Any, file: Any) -> DataDescription:
+        content = self._encoded(value)
+        picture = self.read(content)
+        file.write(content)
+        return DataDescription(shape=(picture.height, picture.width))
+
+    def read(self, source: Any) -> Picture:
+        if isinstance(source, (bytes, bytearray, memoryview)):
+            content = bytes(source)
+        else:
+            with open(os.fspath(source), "rb") as file:
+                content = file.read()
+        # Its header says its size; its last chunk, that it is whole.
+        if not content.startswith(_PNG_START) or content[12:16] != b"IHDR" or b"IEND" not in content[-12:]:
+            raise ValueError("not a whole PNG picture")
+        width, height = struct.unpack(">II", content[16:24])
+        return Picture(width, height, content)
+
+    @staticmethod
+    def _is(value: Any, module: str, name: str) -> bool:
+        """Whether `value` is of the class `name` of `module`, which is loaded wherever one exists."""
+        loaded = sys.modules.get(module)
+        return loaded is not None and isinstance(value, getattr(loaded, name))
+
+    @classmethod
+    def _encoded(cls, value: Any) -> bytes:
+        made = io.BytesIO()
+        if cls._is(value, "matplotlib.figure", "Figure"):
+            value.savefig(made, format="png")
+            return made.getvalue()
+        if isinstance(value, (bytes, bytearray, memoryview)):
+            if bytes(value[:8]) == _PNG_START:
+                return bytes(value)
+            from PIL import Image
+
+            try:
+                value = Image.open(io.BytesIO(value))
+                value.load()
+            except OSError as error:
+                raise ValueError(f"the JPEG picture cannot be read: {error}") from None
+        try:
+            value.save(made, format="PNG")
+        except OSError as error:
+            raise ValueError(f"a {value.mode} picture cannot be written as PNG: {error}; "
+                             "convert it first (e.g. .convert('RGB'))") from None
+        return made.getvalue()
+
+
 #: Every format a data file may be in. The first of a kind is the one events
 #: stored before they named their format were written in.
-DATA_FILE_FORMATS: tuple[DataFileFormat, ...] = (NpyFormat(), CsvFormat(), SummaryFormat())
+DATA_FILE_FORMATS: tuple[DataFileFormat, ...] = (NpyFormat(), CsvFormat(), SummaryFormat(), PngFormat())
 
 
 def data_file_format(name: str | None, kind: str) -> DataFileFormat:
@@ -254,7 +331,7 @@ def data_file_format(name: str | None, kind: str) -> DataFileFormat:
 @events.event_type("session.data_saved")
 @dataclass(frozen=True)
 class SessionDataSaved:
-    """`data_recorder` wrote a tensor or table of the iteration to a data file."""
+    """`data_recorder` wrote a tensor, table or picture of the iteration to a data file."""
 
     #: The configured name (`values` key); `/` groups names.
     name: str
@@ -262,9 +339,10 @@ class SessionDataSaved:
     iteration: int
     #: The file, relative to the session directory, `/`-separated.
     path: str
-    #: What the file holds: "tensor", "table", or "summary" (a value's summary over its samples).
+    #: What the file holds: "tensor", "table", "summary" (a value's summary over its samples) or "picture".
     kind: str
-    #: A tensor's shape; a table's (rows, columns); a summary's value's shape beside its samples.
+    #: A tensor's shape; a table's (rows, columns); a summary's value's shape beside its samples; a
+    #: picture's (height, width) in pixels.
     shape: tuple = ()
     #: A tensor's element type (numpy's name); None for a table.
     dtype: str | None = None
@@ -287,4 +365,4 @@ class SessionDataSaved:
 
 
 __all__ = ["CsvFormat", "DATA_FILE_FORMATS", "DataDescription", "DataFileFormat", "EARLIER_TENSOR_KIND",
-           "NpyFormat", "SessionDataSaved", "SummaryFormat", "Table", "data_file_format"]
+           "NpyFormat", "Picture", "PngFormat", "SessionDataSaved", "SummaryFormat", "Table", "data_file_format"]

@@ -345,6 +345,9 @@ data_recorder:
   tables:                           # -> data/<name>/<iteration>.csv
     call_every: 100
     values: {layers/stats: layer_stats}
+  pictures:                         # -> data/<name>/<iteration>.png
+    call_every: 1000
+    values: {attention/map: attention_figure}        # a matplotlib figure
 ```
 
 | Section key | Default | Meaning |
@@ -368,6 +371,13 @@ What each section takes, and what it makes of it:
 | `tensors` | A tensor or numpy array (a 0-d one too); a dict of them is a file per entry (`data/<name>/<key>/...`, nested dicts likewise) | `.npy`, exact shape and element type; `session.data_saved` with `kind: tensor`, `shape`, `dtype` |
 | `tables` | A dict of column name to equal-length columns (lists, tuples, 1-D tensors or arrays) of numbers, booleans or strings | `.csv` with a header row; `session.data_saved` with `kind: table`, `shape: [rows, columns]`, `columns` |
 | `summaries` | A tensor or numpy array (or a dict of them), reduced over its `sample_axis` where it is computed, on its own device | `.npz`: a summary per entry of the value (how many samples, their mean and spread, lowest and highest); `session.data_saved` with `kind: summary`, `shape`: the value's beside its samples |
+| `pictures` | A picture the session draws: a matplotlib figure, a PIL image, or the bytes of a PNG or JPEG file; a dict of them is a file per entry | `.png` (a figure at its own size and resolution); `session.data_saved` with `kind: picture`, `shape: [height, width]` |
+
+A figure is drawn, not closed: make it with `matplotlib.figure.Figure(...)`,
+which nothing else holds, rather than `plt.figure()`, which stays open until
+it is closed. An experiment's page in the control room shows each picture
+after the charts of its group (`attention/map` with `attention/...`), with
+an axis of the recorded iterations to slide along.
 
 A value its section cannot take is an error naming the value and its
 section: a tensor of several elements under `scalars`, a number under

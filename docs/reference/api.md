@@ -150,8 +150,8 @@ tensor's or table's `shape`, `dtype`, `columns`, `view`);
 (`Provenance`: `campaign`, `mission_file`, `launch`, `experiment`, `job`,
 `recipe`) and `tree` (`ProvenanceNode`s). `recorded_value(session, quantity, *, iteration=None, view=None, at=(),
 bins=30, over=None, across=None, columns=None, budget=Budget())` returns a
-`RecordedValue` (a tensor or table as `view` draws it: `lines`, `cells`,
-`histogram`, `image` or `table`; `views`, `iterations`, `at`, `notes`) and
+`RecordedValue` (a tensor, table or picture as `view` draws it: `lines`, `cells`,
+`histogram`, `image`, `table`, `scatter` or `picture`; `views`, `iterations`, `at`, `notes`) and
 For analyses of a training's checkpoints:
 `analysis_values(selection, quantity, *, field=None, repeats="newest")` (an
 `AnalysisValues`: `field`, `role`, `axis`, `cells`: `AnalysisCell`s),
@@ -211,15 +211,17 @@ agree with each other; a summary one made is another's through `parts` and
 commutative, so values may be summarised where they are made and merged
 anywhere later with the same result.
 
-`naavik.data_files` is how a recorded tensor or table is laid out in a file,
+`naavik.data_files` is how a recorded tensor, table or picture is laid out in a file,
 both ways: a `DataFileFormat` (`name`, `kind`, `extension`) has
 `accepts(value)`, `write(value, file)` (a `DataDescription`) and
 `read(source)`, `source` being the file's path (read as it is used, where the
 format can) or its content as bytes; a tensor reads as an array, a table as a
 `Table(columns, rows)` of cells as written, a summary as its parts (an
-array each, of the value's shape beside its samples). `DATA_FILE_FORMATS`
-holds `NpyFormat` (`npy`, tensors), `CsvFormat` (`csv`, tables) and
-`SummaryFormat` (`summary`, a value's summary over its samples, as `.npz`);
+array each, of the value's shape beside its samples), a picture as a
+`Picture(width, height, png)`. `DATA_FILE_FORMATS`
+holds `NpyFormat` (`npy`, tensors), `CsvFormat` (`csv`, tables),
+`SummaryFormat` (`summary`, a value's summary over its samples, as `.npz`)
+and `PngFormat` (`png`, pictures);
 `data_file_format(name, kind)` gives the one a `session.data_saved` event
 names (`name` None: the event was stored before formats were named, and the
 format is its kind's). The event's class, `SessionDataSaved`, is there too,

@@ -23,6 +23,7 @@ import { useShownScheme } from "../appearance";
 import { canvasDrawn } from "../canvas";
 import { valueText } from "../format";
 import { ImageViewer } from "./ImageViewer";
+import { PictureViewer } from "./PictureViewer";
 import { linePointReadOut, pointNear, type ReadOut, readOutAt, readOutOfPart } from "./readout";
 import { rangeText, type ShownRange, stepped, widthsWithin, widthText } from "./range";
 import type { Drawing, Renderer, Shown2D, View, View2D, View3D } from "./renderers/renderer";
@@ -35,7 +36,8 @@ export function useFigureTheme(): FigureTheme {
   return useMemo(() => figureTheme(scheme), [scheme]);
 }
 
-function Control({ label, onClick, pressed, children }: { label: string; onClick: () => void; pressed?: boolean; children: ReactNode }) {
+/** A small button of a figure, said by its tooltip. */
+export function Control({ label, onClick, pressed, children }: { label: string; onClick: () => void; pressed?: boolean; children: ReactNode }) {
   return (
     <Tooltip label={label} openDelay={400}>
       <ActionIcon variant={pressed ? "filled" : "subtle"} color="gray" size="sm" aria-label={label} aria-pressed={pressed} onClick={onClick}>
@@ -486,6 +488,23 @@ export function ImageFigure({ label, image, notes = [] }: {
   return (
     <Frame label={label} notes={notes} controls={drawable && <Zooming view={view} />}>
       {drawable ? <ImageViewer image={image} view={view} /> : <Text size="sm" c="dimmed">this browser cannot draw images</Text>}
+    </Frame>
+  );
+}
+
+/** How tall the area a picture is drawn in is. */
+const PICTURE_HEIGHT = 360;
+
+/** A picture as it was recorded, as a figure: an area of one height, whatever the picture's size. */
+export function PictureFigure({ label, png, notes = [] }: { label: string; png: string; notes?: string[] }) {
+  const view = useRef<View>(null);
+  const [drawable] = useState(canvasDrawn);
+  const height = useDrawnHeight(PICTURE_HEIGHT);
+  return (
+    <Frame label={label} notes={notes} controls={drawable && <Zooming view={view} />}>
+      <Box {...{ [DRAWING]: height }}>
+        {drawable ? <PictureViewer png={png} height={height} view={view} /> : <Text size="sm" c="dimmed">this browser cannot draw pictures</Text>}
+      </Box>
     </Frame>
   );
 }

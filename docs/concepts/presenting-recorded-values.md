@@ -10,7 +10,7 @@ no colours and names no chart library.
 
 It presents scalars as **curves** (one quantity of several sessions over
 iterations) and **across** (one value per session against a setting the
-sessions differ in), and a recorded **tensor or table** as a line, a grid, a
+sessions differ in), and a recorded **tensor, table or picture** as a line, a grid, a
 histogram, an image or rows. The comparison table is still
 `naavik.reporting`'s ([Comparing sessions](../guide/12-comparing-sessions.md)).
 
@@ -231,7 +231,7 @@ on the session's own device, a summary per entry written). A quantity
 recorded so is presented by every function above exactly as its samples
 would be, and `recorded_value` draws it as the mean of each entry.
 
-## A recorded tensor or table
+## A recorded tensor, table or picture
 
 ```python
 session = presentation.RecordedSession("a", "runs/a/session_20261203_101500")
@@ -255,6 +255,9 @@ one of:
 - `image`: pixels of a CHW (1, 3 or 4 channels) or HW tensor, `uint8` as it
   is, any other type scaled between its least and greatest value;
 - `table`: rows of cells;
+- `picture`: a picture the session drew (`data_recorder`'s `pictures`), as it
+  was recorded: base64 of its PNG file and its size. It has no other view, and
+  two sessions' pictures are compared side by side, with no difference;
 - `scatter`: points of a tensor of N × 2 or N × 3, or of a table's two or
   three columns of numbers (`columns`; by default its first two), named by
   the declared labels of the tensor's last axis (x, y, z otherwise) or by
@@ -333,7 +336,15 @@ page's curves are in groups by their tag: `dct/kl` in `dct`, named `kl`
 there (the optimizer's first, a tag with no `/` under "Other" last); a
 group folds. A curve pinned (the pin by its name) is shown first, under
 "Pinned", on every experiment page recording it; pins are kept in the
-browser. Where a curve's values are not finite (a loss gone NaN), its line
+browser. A picture the session recorded is in the group its name says, after
+that group's curves (`attention/map` in `attention`), pinned the same way. Under
+it is an axis of the iterations it was recorded at, a tick each: drag along it or
+press a place on it (the nearest recorded iteration is shown), or step with its
+buttons, the arrow keys, Home and End; it shows the newest until another is
+chosen, and **Follow latest** goes back to that while the experiment runs. The
+wheel zooms into the picture and dragging moves it, kept from one iteration to
+the next. The **Data** tab slides through any recorded value the same way.
+Where a curve's values are not finite (a loss gone NaN), its line
 breaks, a red mark along the bottom edge says where, a stretch with no finite
 value is shaded, and the read-out there says how many; the x axis reaches the
 last iteration recorded, finite or not. A running experiment's latest values

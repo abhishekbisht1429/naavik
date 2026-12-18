@@ -1,4 +1,4 @@
-"""Recorded tensors and tables, as what a chart of them shows.
+"""Recorded tensors, tables and pictures, as what a chart of them shows.
 
 `data_recorder` writes a tensor as `.npy` and a table as CSV, one file per
 recorded iteration. `recorded_value` reads one and gives it as a view draws
@@ -8,7 +8,8 @@ long table is cut, a crowd of points is thinned, each said in the notes).
 A tensor of points (N × 2 or N × 3) or a table of two or three columns of
 numbers is drawn as a scatter, its points coloured by a column, or by
 another quantity recorded with it (one value per point: class labels). `compared_values` gives one
-quantity of two sessions side by side, with their difference.
+quantity of two sessions side by side, with their difference. A picture is
+given as it was recorded: nothing of it is computed.
 
 A tensor of any rank is drawn as a line or grid of a slice: the view draws
 the trailing axes, and the leading ones are fixed at an index each (`at`).
@@ -23,11 +24,13 @@ from dataclasses import replace
 
 import numpy as np
 
+from naavik.data_files import Picture
 from naavik.presentation.computing import operators
 from naavik.presentation.decoding import counted as counted_of, numbers
 from naavik.presentation.presentations import (VIEWS, Budget, ComparedTable, Difference, PresentationError,
                                                RecordedSession, RecordedValue, ValueCells, ValueHistogram,
-                                               ValueImage, ValueLine, ValueScatter, ValuesCompared, ValueTable)
+                                               ValueImage, ValueLine, ValuePicture, ValueScatter, ValuesCompared,
+                                               ValueTable)
 from naavik.presentation.reading import read_data_file, recorded_scalars
 from naavik.presentation.series import Series
 from naavik.quantities import QuantityDeclaration
@@ -37,7 +40,9 @@ DEFAULT_BINS = 30
 
 
 def views_of(kind: str, shape) -> tuple[str, ...]:
-    """What a tensor or table of `shape` can be drawn as."""
+    """What a tensor, table or picture of `shape` can be drawn as."""
+    if kind == "picture":
+        return ("picture",)
     if kind == "table":
         return tuple(view for view in VIEWS if view in {"line", "histogram", "table"} | ({"scatter"} if shape[1] >= 2 else set()))
     rank = len(shape)
@@ -53,6 +58,8 @@ def suggested_view(kind: str, shape, configured: str | None) -> str:
     possible = views_of(kind, shape)
     if configured in possible:
         return configured
+    if kind == "picture":
+        return "picture"
     if kind == "table" or len(shape) == 0:
         return "table"
     if len(shape) == 1:
@@ -64,7 +71,7 @@ def recorded_value(session: RecordedSession, quantity: str, *, iteration: int | 
                    at=(), bins: int = DEFAULT_BINS, over: tuple[float, float] | None = None,
                    across: str | None = None, columns=None, colour_by: str | None = None,
                    budget: Budget = Budget()) -> RecordedValue:
-    """The tensor or table `quantity` that `session` recorded at `iteration`
+    """The tensor, table or picture `quantity` that `session` recorded at `iteration`
     (None: its latest), as `view` draws it (None: the suggested one).
 
     `at`: the index of each leading axis a tensor's view does not draw.
@@ -82,6 +89,11 @@ def recorded_value(session: RecordedSession, quantity: str, *, iteration: int | 
         raise PresentationError(f"{session.session_id} did not record {quantity} at iteration {iteration} "
                                 f"(it did at: {', '.join(map(str, sorted(files)))})")
     value, said = _drawn_as(saved, read_data_file(session, saved, files[iteration]))
+    if saved.kind == "picture":
+        if view not in (None, "picture") or colour_by is not None:
+            raise PresentationError(f"{quantity} is a picture: it is shown as it was recorded, not as "
+                                    f"{view or 'a scatter'!r}")
+        return _picture(quantity, iteration, tuple(sorted(files)), value)
     shape = tuple(value.shape) if saved.kind != "table" else (len(value[1]), len(value[0]))
     possible = views_of(saved.kind, shape)
     view = suggested_view(saved.kind, shape, saved.view) if view is None else view
@@ -110,7 +122,7 @@ def compared_values(a: RecordedSession, b: RecordedSession, quantity: str, *, it
     """`quantity` of sessions A and B at an iteration both recorded it
     (None: the latest such). Two tensors are drawn as `view` on one scale,
     with A − B when their shapes are equal; two tables are matched row by
-    row."""
+    row; two pictures are given side by side."""
     (saved_a, files_a, declared_a), (saved_b, files_b, declared_b) = _saved(a, quantity), _saved(b, quantity)
     # Their axes are named as both declare them; as they declare them differently, by index.
     declared = declared_a if declared_a == declared_b else None
@@ -125,6 +137,10 @@ def compared_values(a: RecordedSession, b: RecordedSession, quantity: str, *, it
                                 f"(both did at: {', '.join(map(str, shared))})")
     (value_a, _), (value_b, _) = (_drawn_as(saved_a, read_data_file(a, saved_a, files_a[iteration])),
                                   _drawn_as(saved_b, read_data_file(b, saved_b, files_b[iteration])))
+    if saved_a.kind == "picture":
+        return ValuesCompared(quantity, iteration, shared, _picture(quantity, iteration, shared, value_a),
+                              _picture(quantity, iteration, shared, value_b), None, None, None,
+                              ("two pictures, side by side: no difference is drawn",))
     if saved_a.kind == "table":
         return ValuesCompared(quantity, iteration, shared, None, None, None, None,
                               _joined(value_a, value_b, budget), ())
@@ -179,8 +195,8 @@ def _bins(bins: int) -> int:
 
 
 def _drawn_as(saved, value):
-    """(what is drawn of a file's value, what is said of it): a tensor or a
-    table as it is; a summary as the mean of each of its entries, a tensor of
+    """(what is drawn of a file's value, what is said of it): a tensor, a
+    table or a picture as it is; a summary as the mean of each of its entries, a tensor of
     the value's shape beside its samples."""
     if saved.kind != "summary":
         return value, ()
@@ -189,6 +205,13 @@ def _drawn_as(saved, value):
     counted, _ = counted_of(summaries)
     return (np.asarray(operators().mean(summaries)).reshape(shape),
             (f"a summary: the mean of each entry over its samples ({counted} values counted)",))
+
+
+def _picture(quantity: str, iteration: int, iterations: tuple[int, ...], picture: Picture) -> RecordedValue:
+    return RecordedValue(
+        quantity=quantity, kind="picture", iteration=iteration, iterations=iterations,
+        shape=(picture.height, picture.width), dtype=None, columns=None, view="picture", views=("picture",), at=(),
+        picture=ValuePicture(picture.width, picture.height, base64.b64encode(picture.png).decode("ascii")))
 
 
 # -- tensors ---------------------------------------------------------------------------------
@@ -398,6 +421,8 @@ def _quantity_colours(session: RecordedSession, colour_by: str, iteration: int, 
     if iteration not in files:
         raise PresentationError(f"{session.session_id} did not record {colour_by} at iteration {iteration}, "
                                 "so the points cannot be coloured by it")
+    if saved.kind == "picture":
+        raise PresentationError(f"{colour_by} is a picture: it holds no value per point to colour by")
     value, _ = _drawn_as(saved, read_data_file(session, saved, files[iteration]))
     if saved.kind == "table" or value.ndim != 1 or len(value) != count:
         shape = (len(value[1]), len(value[0])) if saved.kind == "table" else tuple(value.shape)

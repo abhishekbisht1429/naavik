@@ -126,13 +126,13 @@ class QuantityView(FromDomain):
     """Something the sessions recorded (`presentation.Quantity`)."""
 
     name: str
-    #: "scalar", "tensor" or "table".
+    #: "scalar", "tensor", "table", "summary" or "picture".
     kind: str
     sessions: int
     recordings: int
     first_iteration: int
     last_iteration: int
-    #: Of a tensor or table.
+    #: Of a tensor, table or picture (its height and width).
     shape: list[int] | None
     dtype: str | None
     columns: list[str] | None
@@ -507,6 +507,14 @@ class ValueScatterView(FromDomain):
     paths: list[str] | None
 
 
+class ValuePictureView(FromDomain):
+    """A picture as it was recorded: base64 of a PNG file (`presentation.ValuePicture`)."""
+
+    width: int
+    height: int
+    png: str
+
+
 class ValueTableView(FromDomain):
     """Rows of cells under column names (`presentation.ValueTable`)."""
 
@@ -516,7 +524,7 @@ class ValueTableView(FromDomain):
 
 
 class RecordedValueView(FromDomain):
-    """A recorded tensor or table as a view draws it (`presentation.RecordedValue`)."""
+    """A recorded tensor, table or picture as a view draws it (`presentation.RecordedValue`)."""
 
     quantity: str
     kind: str
@@ -534,6 +542,7 @@ class RecordedValueView(FromDomain):
     image: ValueImageView | None
     table: ValueTableView | None
     scatter: ValueScatterView | None
+    picture: ValuePictureView | None
     notes: list[str]
 
 
@@ -578,7 +587,7 @@ class ValuesComparedView(FromDomain):
 def presented_experiment_value(
         mission: str = Query(..., description="The launch, by its ID."),
         experiment: str = Query(..., description="The experiment, by its name."),
-        quantity: str = Query(..., description="The tensor or table recorded, by its name."),
+        quantity: str = Query(..., description="The tensor, table or picture recorded, by its name."),
         iteration: int | None = Query(None, description="The iteration it was recorded at (its latest when left out)."),
         view: str | None = Query(None, description="What it is drawn as: line, heatmap, image, histogram or table "
                                                    "(the suggested one when left out)."),
@@ -593,8 +602,8 @@ def presented_experiment_value(
                                                          "at the same iteration (one value per point), its points are "
                                                          "coloured by."),
         reading: Reading = Depends()):
-    """A tensor or table one experiment's latest session recorded, read on
-    its host and given as `view` draws it."""
+    """A tensor, table or picture one experiment's latest session recorded,
+    read on its host and given as `view` draws it (a picture: as it is)."""
     from naavik.presentation import recorded_value
 
     return recorded_value(_experiment_session(mission, experiment, reading), quantity, iteration=iteration, view=view,
@@ -608,14 +617,14 @@ def presented_experiment_values_compared(
         experiment: str = Query(..., description="A's experiment, by its name."),
         other_mission: str = Query(..., description="B's launch."),
         other_experiment: str = Query(..., description="B's experiment."),
-        quantity: str = Query(..., description="The tensor or table both recorded, by its name."),
+        quantity: str = Query(..., description="The tensor, table or picture both recorded, by its name."),
         iteration: int | None = Query(None, description="An iteration both recorded it at (the latest when left out)."),
         view: str | None = Query(None, description="What two tensors are drawn as."),
         at: list[int] = Query([], description="The index of each leading axis the view does not draw."),
         bins: int = Query(30, description="A histogram's bins."),
         reading: Reading = Depends()):
     """One quantity of two experiments: two tensors on one scale with A − B,
-    two tables matched row by row."""
+    two tables matched row by row, two pictures side by side."""
     from naavik.presentation import compared_values
 
     return compared_values(_experiment_session(mission, experiment, reading),

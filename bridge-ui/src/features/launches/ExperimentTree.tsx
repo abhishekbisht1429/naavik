@@ -22,10 +22,11 @@ import { plural } from "../missions/describe";
 import { type Fold, foldedAxis, foldText, isFolded, spacedMarks } from "./axisFolds";
 import { checkpointKey } from "./checkpointSelection";
 import { RunProgressLine, RunStatusIcon } from "./RunProgressLine";
+import { niceTicks } from "../../ui/axis";
 import { SvgResizeHandle } from "../../ui/SvgResizeHandle";
 import {
   allExpanded, type Axis, type AxisKind, axisText, checkpointAxis, collapsed, defaultAxis, experimentTree, firstExpanded, labelRow, movedLevel,
-  niceTicks, nodeName, parents, type Placed, reopened, strip, type TreeCheckpoint, type TreeNode, type TreeRun, type TreeRuns, treeLayout,
+  nodeName, parents, type Placed, reopened, strip, type TreeCheckpoint, type TreeNode, type TreeRun, type TreeRuns, treeLayout,
 } from "./experimentTree";
 
 /** Selecting checkpoints: those selected (by checkpoint key) and how to change them; `selectable`: the only ones that can

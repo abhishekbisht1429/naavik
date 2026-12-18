@@ -10,7 +10,7 @@ export interface DataSaved {
   iteration: number;
   /** Relative to the session directory. */
   path: string;
-  kind: "tensor" | "table";
+  kind: "tensor" | "table" | "picture";
   shape: number[];
   dtype: string | null;
   columns: string[] | null;
@@ -46,7 +46,7 @@ export function dataSaved(event: StreamedEvent): DataSaved | null {
   const data = event.data;
   const kind = data.kind === EARLIER_TENSOR_KIND ? "tensor" : data.kind;
   if (event.type !== "session.data_saved" || typeof data.name !== "string" || typeof data.path !== "string"
-    || typeof data.iteration !== "number" || (kind !== "tensor" && kind !== "table")) return null;
+    || typeof data.iteration !== "number" || (kind !== "tensor" && kind !== "table" && kind !== "picture")) return null;
   const strings = (value: unknown) => (Array.isArray(value) ? value.map(String) : null);
   return {
     name: data.name, iteration: data.iteration, path: data.path, kind,

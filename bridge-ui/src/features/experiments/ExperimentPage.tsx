@@ -194,7 +194,7 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
                   />
                   {metricsShown === "charts" ? (
                     <Suspense fallback={<Text size="sm" c="dimmed">loading the charts…</Text>}>
-                      <MetricCharts mission={mission} experiment={experiment} active={isActive(row)} />
+                      <MetricCharts mission={mission} experiment={experiment} saved={live.state.saved} active={isActive(row)} />
                     </Suspense>
                   ) : (
                     <DataTable
@@ -209,7 +209,7 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
               </Tabs.Panel>
               <Tabs.Panel value="data" pt="sm">
                 <Suspense fallback={<Text size="sm" c="dimmed">loading the charts…</Text>}>
-                  <DataTab mission={mission} experiment={experiment} saved={live.state.saved} />
+                  <DataTab mission={mission} experiment={experiment} saved={live.state.saved} live={isActive(row)} />
                 </Suspense>
               </Tabs.Panel>
               <Tabs.Panel value="files" pt="sm">

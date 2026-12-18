@@ -12,7 +12,7 @@ test("a session.data_saved event is read; another event or a broken one is not",
     name: "layers", iteration: 10, path: "data/layers/10.csv", kind: "table", shape: [2, 3], dtype: null, columns: ["a", "b", "c"], view: "line",
   }))).toEqual({ name: "layers", iteration: 10, path: "data/layers/10.csv", kind: "table", shape: [2, 3], dtype: null, columns: ["a", "b", "c"], view: "line" });
   expect(dataSaved(event("session.metrics", 5, { iteration: 1 }))).toBeNull();
-  expect(dataSaved(event("session.data_saved", 6, { name: "x", iteration: 1, path: "p", kind: "picture" }))).toBeNull();
+  expect(dataSaved(event("session.data_saved", 6, { name: "x", iteration: 1, path: "p", kind: "sound" }))).toBeNull();
 });
 
 test("a tensor stored when tensors were named arrays is read as a tensor", () => {

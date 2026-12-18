@@ -9,7 +9,7 @@ import { useCallback, useMemo, useState } from "react";
 import { valueText } from "../format";
 import type { Across, AnalysisChart, Curves, RecordedValue, ValueCells } from "../../api/presentation";
 import { withDetail } from "./data";
-import { Figure3D, GridFigure, ImageFigure, SceneFigure, useFigureTheme } from "./Figure";
+import { Figure3D, GridFigure, ImageFigure, PictureFigure, SceneFigure, useFigureTheme } from "./Figure";
 import { FigureSettings } from "./FigureSettings";
 import { useFigurePreferences } from "./preferences";
 import type { ShownRange } from "./range";
@@ -133,7 +133,7 @@ export function ScatterFigure({ scatter, compared, label, notes = [] }: { scatte
   return <SceneFigure label={label} scene={scene} notes={said} height={360} firstControls={join} />;
 }
 
-/** A recorded tensor or table as its view draws it. `diverging`: its
+/** A recorded tensor, table or picture as its view draws it. `diverging`: its
  * values are a difference, coloured by sign either side of zero. */
 export function ValueFigure({ value, label, diverging = false }: { value: RecordedValue; label: string; diverging?: boolean }) {
   const theme = useFigureTheme();
@@ -144,6 +144,7 @@ export function ValueFigure({ value, label, diverging = false }: { value: Record
     return linesScene(lines, value.kind === "table" ? "" : "index", { theme, logY });
   }, [lines, cells, histogram, value.kind, theme, diverging]);
   const named = `${label} as ${value.view === "image" ? "an image" : value.view === "table" ? "a table" : `a ${value.view}`}`;
+  if (value.picture) return <PictureFigure label={label} png={value.picture.png} notes={value.notes} />;
   if (value.table) return <Rows label={named} columns={value.table.columns} rows={value.table.rows} total={value.table.total_rows} />;
   if (value.image) {
     return <ImageFigure label={named} image={value.image} notes={[...value.notes,

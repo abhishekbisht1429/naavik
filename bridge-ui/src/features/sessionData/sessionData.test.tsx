@@ -54,7 +54,7 @@ function value(more: Partial<Model<"RecordedValueView">>): Model<"RecordedValueV
   return {
     quantity: "attention", kind: "tensor", iteration: 2, iterations: [1, 2], shape: [2, 3], dtype: "float32", columns: null,
     view: "heatmap", views: ["line", "heatmap", "image", "histogram", "table"], at: [], lines: [], cells: null, histogram: null,
-    image: null, table: null, scatter: null, notes: [], ...more,
+    image: null, table: null, scatter: null, picture: null, notes: [], ...more,
   };
 }
 
@@ -124,13 +124,29 @@ test("recorded data opens at its newest iteration, drawn as suggested, and is dr
   const table = await screen.findByRole("table", { name: "attention as a table" });
   expect(within(table).getAllByRole("row").map((row) => row.textContent)).toEqual(["row012", "0012", "1345"]);
 
-  fireEvent.keyDown(screen.getByRole("slider", { name: "Iteration" }), { key: "ArrowLeft" });
+  fireEvent.keyDown(screen.getByRole("slider", { name: "Iteration of attention" }), { key: "ArrowLeft" });
   expect(await screen.findByText("Iteration 1 · 1 of 2")).toBeTruthy();
   await waitFor(() => expect(valuesAsked().at(-1)).toEqual(["attention", "1", "table"]));
 
   await choose("Recorded value", "layers");
   const layers = await screen.findByRole("table", { name: "layers as a table" });
   expect(within(layers).getAllByRole("row").map((row) => row.textContent)).toEqual(["rowlayernorm", "0fc10.5", "1fc21.5"]);
+});
+
+test("a picture is shown at the iteration slid to, with no choice of how it is drawn, and the ones beside it read ahead", async () => {
+  const pictures = [10, 20, 500].map((iteration, at) => saved(at + 1, "plots/fit", iteration, { kind: "picture", path: `data/plots/fit/${iteration}.png`, shape: [6, 8] }));
+  const { valuesAsked } = show(pictures, () => undefined, (asked) => json(value({
+    quantity: "plots/fit", kind: "picture", iteration: Number(asked.get("iteration")), iterations: [10, 20, 500], shape: [6, 8], dtype: null,
+    view: "picture", views: ["picture"], picture: { width: 8, height: 6, png: "" },
+  })));
+  fireEvent.click(await screen.findByRole("tab", { name: "Data (1)" }));
+  expect(await screen.findByRole("figure", { name: "plots/fit" })).toBeTruthy();
+  expect(screen.queryByRole("radiogroup", { name: "Drawn as" })).toBeNull();
+  const iterationsAsked = () => [...new Set(valuesAsked().map(([, iteration]) => iteration))];
+  await waitFor(() => expect(iterationsAsked()).toEqual(["500", "20"]));                  // none after the newest
+  fireEvent.keyDown(screen.getByRole("slider", { name: "Iteration of plots/fit" }), { key: "ArrowLeft" });
+  expect(await screen.findByText("Iteration 20 · 2 of 3")).toBeTruthy();
+  await waitFor(() => expect(iterationsAsked()).toEqual(["500", "20", "10"]));
 });
 
 test("a leading axis a view does not draw is chosen with a slider, and a histogram's bins are asked for", async () => {

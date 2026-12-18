@@ -77,16 +77,17 @@ def test_a_file_that_is_not_of_its_format_is_refused_saying_why(tmp_path):
 
 def test_a_format_is_found_by_the_name_its_event_says_and_by_kind_for_events_that_said_none():
     assert [(item.name, item.kind, item.extension) for item in DATA_FILE_FORMATS] == [
-        ("npy", "tensor", "npy"), ("csv", "table", "csv"), ("summary", "summary", "npz")]
+        ("npy", "tensor", "npy"), ("csv", "table", "csv"), ("summary", "summary", "npz"),
+        ("png", "picture", "png")]
     assert isinstance(data_file_format("npy", "tensor"), NpyFormat) and isinstance(data_file_format("csv", "table"), CsvFormat)
     # Recorded before formats were named: what a file of that kind was written in then.
     assert isinstance(data_file_format(None, "tensor"), NpyFormat) and isinstance(data_file_format(None, "table"), CsvFormat)
-    with pytest.raises(ValueError, match="'parquet' is not a data file format; formats: npy, csv, summary"):
+    with pytest.raises(ValueError, match="'parquet' is not a data file format; formats: npy, csv, summary, png"):
         data_file_format("parquet", "table")
     with pytest.raises(ValueError, match="'csv' holds a table, not a tensor"):
         data_file_format("csv", "tensor")
-    with pytest.raises(ValueError, match="no data file format holds a picture"):
-        data_file_format(None, "picture")
+    with pytest.raises(ValueError, match="no data file format holds a sound"):
+        data_file_format(None, "sound")
 
 
 def test_the_saved_data_event_names_its_format_and_survives_a_store(tmp_path):

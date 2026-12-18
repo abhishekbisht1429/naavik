@@ -224,7 +224,7 @@ test("a figure with nothing of value to draw says so, not empty axes", async () 
 const VALUE: RecordedValue = {
   quantity: "weights", kind: "tensor", iteration: 3, iterations: [3], shape: [2, 2], dtype: "float32", columns: null,
   view: "heatmap", views: ["line", "heatmap", "histogram", "table"], at: [], lines: [],
-  cells: { rows: 2, columns: 2, values: [1, 2, 3, 4], low: 1, high: 4, row_axis: "row", column_axis: "column", row_labels: null, column_labels: null }, histogram: null, image: null, table: null, scatter: null, notes: ["pooled"],
+  cells: { rows: 2, columns: 2, values: [1, 2, 3, 4], low: 1, high: 4, row_axis: "row", column_axis: "column", row_labels: null, column_labels: null }, histogram: null, image: null, table: null, scatter: null, picture: null, notes: ["pooled"],
 };
 
 test("a recorded value is drawn as its view: a grid with its colours, an image with its own controls", async () => {

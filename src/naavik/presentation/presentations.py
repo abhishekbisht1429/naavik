@@ -813,6 +813,16 @@ class ValueImage:
 
 
 @dataclass(frozen=True)
+class ValuePicture:
+    """A picture as it was recorded: `png` is base64 of a PNG file of
+    `width` x `height` pixels."""
+
+    width: int
+    height: int
+    png: str
+
+
+@dataclass(frozen=True)
 class ValueTable:
     """Rows of cells under column names; `total_rows`: how many there are."""
 
@@ -823,17 +833,17 @@ class ValueTable:
 
 @dataclass(frozen=True)
 class RecordedValue:
-    """A tensor or table a session recorded at an iteration, as `view`
-    draws it: exactly the part of `lines`, `cells`, `histogram`, `image`,
-    `table`, `scatter` that view needs is given."""
+    """A tensor, table or picture a session recorded at an iteration, as
+    `view` draws it: exactly the part of `lines`, `cells`, `histogram`,
+    `image`, `table`, `scatter`, `picture` that view needs is given."""
 
     quantity: str
-    #: "tensor" or "table".
+    #: "tensor", "table", "summary" or "picture".
     kind: str
     iteration: int
     #: Every iteration the session recorded it at.
     iterations: tuple[int, ...]
-    #: A tensor's shape and element type; a table's (rows, columns) and column names.
+    #: A tensor's shape and element type; a table's (rows, columns) and column names; a picture's (height, width).
     shape: tuple[int, ...]
     dtype: str | None
     columns: tuple[str, ...] | None
@@ -848,6 +858,7 @@ class RecordedValue:
     image: ValueImage | None = None
     table: ValueTable | None = None
     scatter: ValueScatter | None = None
+    picture: ValuePicture | None = None
     notes: tuple[str, ...] = ()
 
     def as_json(self) -> dict[str, Any]:
@@ -865,7 +876,8 @@ class RecordedValue:
                           "lines": tuple(made(ValueLine, line) for line in raw["lines"]),
                           "cells": made(ValueCells, raw["cells"]), "histogram": made(ValueHistogram, raw["histogram"]),
                           "image": made(ValueImage, raw["image"]), "table": made(ValueTable, raw["table"]),
-                          "scatter": made(ValueScatter, raw.get("scatter"))})
+                          "scatter": made(ValueScatter, raw.get("scatter")),
+                          "picture": made(ValuePicture, raw.get("picture"))})
         except (KeyError, TypeError) as error:
             raise ValueError(f"not a recorded value: {error!r}") from None
 
