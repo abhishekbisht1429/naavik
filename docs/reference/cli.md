@@ -401,8 +401,18 @@ of its own (or the tab already at that page). Each tab keeps its own back
 and forward, and a tab left keeps what it had: unsaved changes, scroll, the
 canvas's view. The address bar is the tab showing. A tab with unsaved
 changes has a dot, and leaving its page or closing it asks first; a tab's
-menu (right click) closes the others or all. The open tabs are kept in
-this browser.
+menu (right click) closes the others or all. A tab closed comes back with
+**Reopen closed tab** (at the end of the tabs, or in that menu): the last ten
+are remembered, without changes that were not saved. The open tabs are kept
+in this browser.
+
+Under the tabs is the **trail** of the tab showing: the pages it went through,
+the one showing in bold. Following a link adds its page on the right; a page on
+the trail clicked is gone back to as it was left, those after it staying,
+dimmed, until another page is opened from there. A tab opened at a page starts
+with what that page belongs to: a launch under its mission and campaign, an
+experiment under its launch, and an analysis under the launch whose checkpoints
+it analyses. Pages that do not fit fold into **…**.
 
 A session opens as its canvas (`/sessions/PATH`), under one bar with its
 name, its type, **Launch** (it as it is now, with any edit: first asked the

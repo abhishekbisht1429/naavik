@@ -11,9 +11,12 @@
  * history: back and forward move in it), kept while hidden (React's
  * `Activity`), so a tab left keeps its unsaved changes, its scroll and its
  * canvas; a hidden tab's polling pauses. The address bar is the tab
- * showing; the open tabs are kept per browser (`pageTabs`). */
+ * showing; the open tabs are kept per browser (`pageTabs`), with the trail
+ * of pages each went through (`TabTrail`, the line under them) and the tabs
+ * closed last, which open again. */
 
-import { Box, Menu, Text } from "@mantine/core";
+import { ActionIcon, Box, Menu, Text } from "@mantine/core";
+import { IconArrowBackUp } from "@tabler/icons-react";
 import {
   type AnyRouter,
   createMemoryHistory,
@@ -34,6 +37,7 @@ import {
 import {
   activated,
   activeTab,
+  begun,
   closed,
   closedAll,
   closedOthers,
@@ -43,53 +47,17 @@ import {
   type PageTab,
   type PageTabState,
   readTabs,
+  reopened,
   saveTabs,
 } from "../ui/pageTabs";
 import { TabStrip } from "../ui/TabStrip";
 import { LeaveDialog, UnsavedContext, useAskBeforeUnload } from "../ui/unsaved";
+import { kindOf, titleOf } from "./pageData";
+import { TabTrail } from "./TabTrail";
 
 /** Whether the routes are drawn in a tab (the page alone) or not (the
  * control room's frame, with the tabs in it). */
 export const InPageTab = createContext(false);
-
-/** What a route says of its page (`staticData`): its tab's title, and its
- * kind of view (pages of one kind follow each other in a tab). */
-export interface RouteTitle {
-  kind?: string;
-  title: (match: {
-    params: Record<string, string>;
-    search: Record<string, unknown>;
-  }) => string;
-}
-
-declare module "@tanstack/react-router" {
-  interface StaticDataRouteOption extends Partial<RouteTitle> {}
-}
-
-/** The title of the page at `href`: of the deepest of its routes that has
- * one (matched by address alone, so a tab not shown yet has its title). */
-export function titleOf(router: AnyRouter, href: string): string {
-  const url = new URL(href, "http://control.room");
-  const [routes, params] = router.getMatchedRoutes(url.pathname);
-  const search = Object.fromEntries(url.searchParams);
-  for (const route of [...routes].reverse()) {
-    const title = (route.options.staticData as Partial<RouteTitle> | undefined)
-      ?.title;
-    if (title) return title({ params, search });
-  }
-  return href;
-}
-
-/** The kind of view of the page at `href` (undefined: no page is there). */
-export function kindOf(router: AnyRouter, href: string): string | undefined {
-  const [routes] = router.getMatchedRoutes(
-    new URL(href, "http://control.room").pathname,
-  );
-  const data = routes.at(-1)?.options.staticData as
-    | Partial<RouteTitle>
-    | undefined;
-  return data?.kind;
-}
 
 /** Whether a click on a link only follows it. */
 function follows(event: MouseEvent): boolean {
@@ -177,7 +145,8 @@ export function PageTabs() {
           if (history.location.pathname !== page)
             setUnsaved((set) => without(set, tab.id));
           page = history.location.pathname;
-          setState((now) => navigated(now, tab.id, history.location.href));
+          const { href } = history.location;
+          setState((now) => navigated(now, tab.id, href, action.type === "REPLACE"));
         });
         const mark = (flag: boolean) =>
           setUnsaved((set) =>
@@ -294,6 +263,9 @@ export function PageTabs() {
 
   const close = (id: string) =>
     unsaved.has(id) ? setClosing(id) : setState((state) => closed(state, id));
+  const reopen = () => setState(reopened);
+  const last = state.closed?.at(-1);
+  const reopens = last && `Reopen ${titleOf(outer, last.tab.href)}`;
   return (
     <Box
       style={{
@@ -319,9 +291,17 @@ export function PageTabs() {
           <>
             <Menu.Item onClick={() => setState((state) => closedOthers(state, id))}>Close others</Menu.Item>
             <Menu.Item onClick={() => setState((state) => closedAll(state))}>Close all</Menu.Item>
+            <Menu.Item onClick={reopen} disabled={!last}>Reopen closed tab</Menu.Item>
           </>
         )}
+        actions={reopens && (
+          <ActionIcon size="sm" variant="subtle" color="gray" aria-label="Reopen closed tab" title={reopens} onClick={reopen}>
+            <IconArrowBackUp size={14} />
+          </ActionIcon>
+        )}
       />
+      <TabTrail router={outer} tab={active} onGo={(href) => void tabOf(active).router.navigate({ href })}
+        onBegin={(above) => setState((state) => begun(state, active.id, above))} />
       {state.tabs.map((tab) => {
         const { router, mark } = tabOf(tab);
         return (
