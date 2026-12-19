@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import pytest
 
-from training_framework.engine import load_session_for_worker
-from training_framework.components import (
+from naavik.engine import load_session_for_worker
+from naavik.components import (
     Hook,
     LifecycleHook,
     Resource,
@@ -18,7 +20,7 @@ from training_framework.components import (
     wraps,
     writes,
 )
-from training_framework.session import TrainingSession
+from naavik.session import TrainingSession
 from tests.test_utils import configurator_for, has_resource_named, resource_named
 
 
@@ -28,7 +30,7 @@ def _session_config(tmp_path):
         "sessions_dir": str(tmp_path),
         "max_iterations": 1,
         "device": "cpu",
-        "components_package": "training_framework.components.builtin",
+        "components_package": "naavik.components.builtin",
         "show_execution_graph": False,
     }
 
@@ -169,6 +171,7 @@ def test_dependencies_and_wrapped_hooks_are_activated_recursively(tmp_path):
     assert {resource.name for resource in session.get_all_resources()} == {
         "closure_leaf",
         "closure_parent",
+        "event_emitter",            # the default data_recorder's
     }
     assert {"closure_inner", "closure_outer"} <= {
         component.name for component in session.get_all_hooks()
@@ -232,19 +235,19 @@ def test_alias_can_be_activated_only_through_a_dependency(tmp_path):
 
 
 def test_aliased_default_is_activated_with_empty_config(tmp_path):
-    @hook("empty_config_logger")
-    class EmptyConfigLogger(Hook):
+    @hook("empty_config_recorder")
+    class EmptyConfigRecorder(Hook):
         def __init__(self, config):
             self.config = dict(config)
 
     session = TrainingSession({
         "session_config": _session_config(tmp_path),
-        "component_bindings": {"logger": "empty_config_logger"},
+        "component_bindings": {"data_recorder": "empty_config_recorder"},
     })
 
     hooks = {component.name: component for component in session.get_all_hooks()}
-    assert "logger" not in hooks
-    assert hooks["empty_config_logger"].config == {}
+    assert "data_recorder" not in hooks
+    assert hooks["empty_config_recorder"].config == {}
     assert "checkpointer" in hooks
 
 
@@ -298,12 +301,53 @@ def test_required_custom_constructor_requires_mapping(tmp_path):
 
     with pytest.raises(
         RuntimeError,
-        match="'configuration_required_resource' is required.*custom constructor.*top-level",
+        match="'configuration_required_resource' is needed by 'configuration_consumer'.*no entry.*"
+              "custom constructor takes a config.*top-level",
     ):
         TrainingSession({
             "session_config": _session_config(tmp_path),
             "configuration_consumer": {},
         })
+
+
+def test_a_required_component_not_configured_names_its_consumer_and_the_fields_to_give(tmp_path):
+    @dataclass
+    class NeedsTwo:
+        first: int
+        second: str
+        third: int = 1
+
+    @resource("needs_two_fields")
+    class NeedsTwoFields(Resource):
+        config_schema = NeedsTwo
+
+        def __init__(self, config):
+            self.config = config
+
+        def setup(self, session):
+            pass
+
+        def teardown(self, session):
+            pass
+
+    @step("needs_two_fields_consumer")
+    @requires_resource("needs_two_fields")
+    class NeedsTwoFieldsConsumer(Step):
+        def run(self, session):
+            pass
+
+    with pytest.raises(RuntimeError) as refused:
+        TrainingSession({
+            "session_config": _session_config(tmp_path),
+            "needs_two_fields_consumer": {},
+        })
+
+    message = str(refused.value)
+    assert message.startswith(
+        "Component 'needs_two_fields' is needed by 'needs_two_fields_consumer' but has no entry in this session.")
+    assert "its config requires 'first', 'second', which have no default" in message
+    assert "'third'" not in message
+    assert "Add a top-level component mapping for 'needs_two_fields'." in message
 
 
 def test_inherited_custom_constructor_requires_mapping(tmp_path):

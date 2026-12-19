@@ -1,0 +1,316 @@
+"""Check a session config without building the session.
+
+`check_session_config` finds what building the session would refuse before
+any component is constructed -- the session settings, the config layout,
+every component name, the wiring, companions, singletons, and each planned
+component's `config_schema` -- and says what it cannot check without
+building: the order of the components' work (it needs them built),
+configs a component reads itself in its constructor, what an import brings
+from a checkpoint that is not readable here, and whether the device is
+available (it depends on the machine that runs). How the device is spelled
+is checked.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from naavik.components.execution_graph import ExecutionGraph
+
+#: What a check never covers, said once with the result.
+NOT_CHECKED = (
+    "the order of the components' work (it needs them built)",
+    "configs a component reads in its own constructor (no config_schema)",
+    "whether the device is available (it depends on the machine that runs the session)",
+)
+
+
+@dataclass
+class ConfigCheck:
+    problems: list[str] = field(default_factory=list)
+    #: Parts of this config that could not be checked, and why.
+    notes: list[str] = field(default_factory=list)
+    #: The components building the session would construct
+    #: (`PlannedComponent`), when planning got that far.
+    components: list = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.problems
+
+
+def check_session_config(config: Mapping, session_type: str | None = None, *,
+                         import_root: Path | None = None) -> ConfigCheck:
+    """Check one session's config (an entry of a config file's `sessions`).
+    `session_type` defaults to the entry's own, else training. Imports the
+    session's components package, as building it would.
+
+    A config that imports components (`import_components`) is planned with
+    what each import brings, read from its checkpoint's manifest under
+    `import_root` (default: the working directory), as the session canvas
+    plans it, and everything else is checked as for any session. An import
+    whose checkpoint is not readable here (on another machine, or chosen
+    when the session starts) is a note, and so is each dependency on what it
+    would bring: those are checked when the session is built."""
+    from naavik.components.config_schema import _message, component_config_problems
+    from naavik.session.components import PlanningGaps
+    from naavik.session.config import device_spelling_problem
+    from naavik.session.imports import IMPORT_COMPONENTS_KEY
+
+    result = ConfigCheck()
+    if not _is_session_entry(config):
+        result.problems.append(_NOT_A_SESSION)
+        return result
+    gaps = PlanningGaps() if config.get(IMPORT_COMPONENTS_KEY) else None
+    try:
+        kind, session_class, settings = _settings(config, session_type)
+        device_problem = device_spelling_problem(settings["device"])
+        if device_problem is not None:
+            result.problems.append(device_problem)
+        _, plan, _ = _plan(config, kind, session_class, settings, gaps,
+                           None if gaps is None else (import_root or Path.cwd()))
+    except Exception as error:      # what building would raise, first problem first
+        result.problems.append(_message(error))
+        return result
+    if gaps is not None:
+        _gaps_found(gaps, result)
+    result.components = list(plan.components)
+    for planned in plan.components:
+        if planned.config is None or (gaps is not None and planned.name in gaps.unconfigured):
+            continue
+        result.problems += [f"{planned.name}: {problem}"
+                            for problem in component_config_problems(planned.component_class, planned.config)]
+    result.problems += _batch_split_problems(plan.components)
+    return result
+
+
+def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
+                         keep_invalid_components: bool = False,
+                         import_root: Path | None = None) -> "ExecutionGraph":
+    """The execution graph building the session would print, worked out from
+    its config without building it (`ExecutionGraph`, `planned`): the
+    components it would construct, each an unconstructed instance
+    (`PlannedComponent.unconstructed_instance`), sorted as the session sorts
+    them. What only a constructor sets is marked unknown on its node (its
+    context keys; an iteration hook's cadence) instead of being guessed.
+    `session_type` defaults to the entry's own, else training. Imports the
+    session's components package, as building it would.
+
+    Raises what building would raise before any constructor runs (the first
+    problem), `ImportsNotPlanned` for a config that imports components, and
+    ValueError for a config that is not a session's. With
+    `keep_invalid_components`, a component whose config its schema refuses
+    is planned anyway, where it goes, unparsed, and so is one nothing makes
+    without a config (with an empty one): its node's `config_problem` says
+    why; a dependency no registered component fills is left out, its
+    consumer's node's `unfilled` saying why; a step nothing orders runs
+    first, its node's `unplaced` saying so (everything else still raises).
+    With `import_root` as well, checkpoint manifests inside that directory
+    can supply imported nodes and wiring. Unavailable entries are reported
+    in the preview and component state is never read."""
+    from naavik.components import Hook, Resource, Step, describe_execution_graph
+
+    from naavik.session.components import PlanningGaps
+
+    if not _is_session_entry(config):
+        raise ValueError(_NOT_A_SESSION)
+    gaps = PlanningGaps() if keep_invalid_components else None
+    try:
+        kind, session_class, settings = _settings(config, session_type)
+    except (TypeError, ValueError) as error:
+        if gaps is None:
+            raise
+        gaps.problems.append(f"session_config: {error}")
+        kind, session_class, settings = _settings_as_written(config, session_type)
+    unplaced: dict[str, str] | None = {} if keep_invalid_components else None
+    missing_reads: dict[str, list[str]] | None = {} if keep_invalid_components else None
+    components, plan, defaults = _plan(config, kind, session_class, settings, gaps, import_root)
+    instances = list(components.components.values())
+    refused = dict(gaps.unconfigured) if gaps else {}
+    for planned in plan.components:
+        try:
+            instances.append(planned.unconstructed_instance())
+        except (TypeError, ValueError) as error:       # its config, as parsing says
+            if not keep_invalid_components:
+                raise
+            instances.append(planned.unparsed_instance())
+            refused.setdefault(planned.name, str(error))
+    graph = describe_execution_graph(
+        resources=[item for item in instances if isinstance(item, Resource)],
+        hooks=[item for item in instances if isinstance(item, Hook)],
+        steps=[item for item in instances if isinstance(item, Step)],
+        max_iterations=settings.get("max_iterations"),
+        epochs=settings.get("epochs"),
+        role_bindings=components.role_bindings,
+        session_type=kind,
+        imported=components.imported,
+        planned=True,
+        # Left out of the plan: what nothing fills, and what an unreadable import would.
+        unfilled={(name, asked) for left in ((gaps.unfilled, gaps.unavailable) if gaps else ())
+                  for name, asked_names in left.items() for asked in asked_names},
+        unplaced_steps=unplaced,
+        missing_reads=missing_reads,
+    )
+    def default(node):
+        return None if node.name not in defaults else dict(defaults[node.name])
+
+    if gaps is None:
+        return replace(graph, nodes=tuple(replace(node, default_config=default(node)) for node in graph.nodes))
+    return replace(graph, problems=tuple(gaps.problems), import_previews=tuple(gaps.import_previews), nodes=tuple(
+        replace(node, config_problem=refused.get(node.name),
+                keys_unknown=("Keys known once its config is valid."
+                              if refused.get(node.name) and node.keys_unknown else node.keys_unknown),
+                unfilled=(*gaps.bindings.get(node.name, ()), *gaps.unfilled.get(node.name, {}).values(),
+                          *(missing_reads or {}).get(node.name, ())),
+                unavailable=tuple(gaps.unavailable.get(node.name, {}).values()),
+                unplaced=(unplaced or {}).get(node.name), default_config=default(node))
+        for node in graph.nodes))
+
+
+_NOT_A_SESSION = "a session config must be a mapping with a 'session_config' mapping"
+
+
+def _is_session_entry(config: Any) -> bool:
+    return isinstance(config, Mapping) and isinstance(config.get("session_config"), Mapping)
+
+
+def _settings(config: Mapping, session_type: str | None):
+    """(the session's type, its class, its normalized `session_config`)."""
+    from naavik.session.config import (
+        TRAINING_SESSION_TYPE,
+        normalize_session_config,
+        normalize_session_type,
+    )
+    from naavik.session.registry import session_class_for_type
+
+    kind = normalize_session_type(session_type or config.get("session_type") or TRAINING_SESSION_TYPE)
+    return kind, session_class_for_type(kind), normalize_session_config(config["session_config"])
+
+
+def _settings_as_written(config: Mapping, session_type: str | None):
+    """As `_settings`, `session_config` taken as written (it does not
+    normalize): what planning needs of it, a run length that is no count
+    left out."""
+    from naavik.session.config import TRAINING_SESSION_TYPE, normalize_session_type
+    from naavik.session.registry import session_class_for_type
+
+    kind = normalize_session_type(session_type or config.get("session_type") or TRAINING_SESSION_TYPE)
+    written = config["session_config"]
+
+    def count(key):
+        value = written.get(key)
+        return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+    return kind, session_class_for_type(kind), {
+        "components_package": written.get("components_package"),
+        "max_iterations": count("max_iterations"), "epochs": count("epochs")}
+
+
+def _without_unregistered_targets(view, kind: str, gaps):
+    """`view` without the bindings to no registered component, each noted in
+    `gaps` (a consumer's own on it; a session-wide one as the session's)."""
+    from naavik.components.naming import implementation_of
+    from naavik.components.registry import component_registry
+
+    registry = component_registry(kind)
+
+    def unregistered(target) -> bool:
+        if not isinstance(target, str) or not target:
+            return False        # malformed: RoleBindings says why
+        try:
+            return implementation_of(target) not in registry
+        except (TypeError, ValueError):
+            return False
+
+    roles = {}
+    for role, target in view.role_bindings.items():
+        if unregistered(target):
+            gaps.problems.append(f"role_bindings.{role}: '{target}' is not a registered component")
+        else:
+            roles[role] = target
+    wiring = {}
+    for consumer, bindings in view.dependency_bindings.items():
+        wiring[consumer] = {}
+        for dependency, target in (bindings.items() if isinstance(bindings, Mapping) else ()):
+            if unregistered(target):
+                gaps.bindings.setdefault(consumer, []).append(
+                    f"dependency_bindings.{dependency}: '{target}' is not a registered component")
+            else:
+                wiring[consumer][dependency] = target
+        if not isinstance(bindings, Mapping):
+            wiring[consumer] = bindings
+    return replace(view, role_bindings=roles, dependency_bindings=wiring)
+
+
+def _plan(config: Mapping, kind: str, session_class, settings, gaps=None, import_root=None):
+    """(the session's components, before any is built; what building it
+    would construct; the default instances it does not write, each with
+    its values), its components package imported."""
+    from naavik.session.components import SessionComponents, read_session_config
+    from naavik.util import import_all_modules
+
+    if package := settings["components_package"]:
+        import_all_modules(package)
+    body = {key: value for key, value in config.items()
+            if key not in ("session_type", "session_kwargs")}
+    view = read_session_config(body, session_type=kind)
+    if gaps is not None:
+        view = _without_unregistered_targets(view, kind, gaps)
+    components = SessionComponents(role_bindings=view.role_bindings,
+                                   dependency_bindings=view.dependency_bindings,
+                                   session_type=kind)
+    defaults = session_class.default_component_configs_for(view.components)
+    plan = components.plan_from_config(body, default_configs=defaults, view=view, gaps=gaps,
+                                       import_root=import_root.resolve() if import_root is not None else None)
+    written = {components.resolve_name(name) for name in view.components}
+    return components, plan, {name: config for name, config in defaults.items() if name not in written}
+
+
+def _gaps_found(gaps, result: ConfigCheck) -> None:
+    """What planning an importing session kept going past: problems, as
+    building would raise them, and notes for what only an import's
+    unreadable checkpoint could settle."""
+    result.problems += gaps.problems
+    for preview in gaps.import_previews:
+        if preview.problem is None:
+            continue
+        if preview.entry in gaps.unreadable_imports:
+            result.notes.append(f"not checked: {preview.problem}; what it brings is checked when the "
+                                "session is built")
+        else:
+            result.problems.append(preview.problem)
+    result.problems += [f"{name}: {why}" for name, why in gaps.unconfigured.items()]
+    result.problems += [f"{consumer}: {why}" for consumer, found in gaps.bindings.items() for why in found]
+    result.problems += [f"{consumer}: {why}" for consumer, asked in gaps.unfilled.items() for why in asked.values()]
+    result.notes += [f"not checked: {consumer}: {why}"
+                     for consumer, asked in gaps.unavailable.items() for why in asked.values()]
+
+
+def _batch_split_problems(components) -> list[str]:
+    """The training data manager's global `batch_size` split over the DDP
+    `world_size` (the rule its setup applies), when both are numbers in
+    the config: a rule across two components, so no schema sees it."""
+    from naavik.components.builtin.data import DataManager, world_size_problem
+    from naavik.components.builtin.distributed import DDPResource
+
+    sizes = [planned.config.get("world_size") for planned in components
+             if issubclass(planned.component_class, DDPResource)
+             and isinstance(planned.config, Mapping)]
+    world_size = sizes[0] if len(sizes) == 1 else None
+    if isinstance(world_size, bool) or not isinstance(world_size, int) or world_size <= 0:
+        return []
+    problems = []
+    for planned in components:
+        if not issubclass(planned.component_class, DataManager) or not isinstance(planned.config, Mapping):
+            continue
+        batch_size = planned.config.get("batch_size")
+        if isinstance(batch_size, bool) or not isinstance(batch_size, int) or batch_size <= 0:
+            continue                    # the schema says what is wrong with it
+        if (problem := world_size_problem(batch_size, world_size)) is not None:
+            result = f"{planned.name}: {problem} (batch_size {batch_size}, ddp.world_size {world_size})"
+            problems.append(result)
+    return problems

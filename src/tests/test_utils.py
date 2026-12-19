@@ -6,13 +6,14 @@ import contextlib
 import importlib
 import json
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 from torch import nn
 
-from training_framework.components import (
+from naavik.components import (
     LifecycleHook,
     Resource,
     Stateful,
@@ -92,7 +93,7 @@ def make_config(tmp_path, max_iterations=2, seed=123):
             "sessions_dir": str(tmp_path),
             "max_iterations": max_iterations,
             "device": "cpu",
-            "components_package": "training_framework.components.builtin",
+            "components_package": "naavik.components.builtin",
         }
     }
 
@@ -112,13 +113,31 @@ def build_session(
     construction only checks that the file exists, and the checkpoint is not
     read until `setup`.
     """
-    from training_framework.session import AnalysisSession, TrainingSession
+    from naavik.session import AnalysisSession, TrainingSession
 
     config = make_config(tmp_path)
     config["session_config"]["show_execution_graph"] = False
-    if bindings is not None:
-        config["component_bindings"] = bindings
     config.update(components or {})
+    if bindings is not None:
+        # Session-wide bindings go to `role_bindings`; one component's go in
+        # its own entry, which the caller must configure.
+        flat = {
+            role: target for role, target in bindings.items()
+            if not isinstance(target, Mapping)
+        }
+        config["role_bindings"] = flat
+        for consumer, wiring in bindings.items():
+            if consumer in flat:
+                continue
+            if consumer not in config:
+                raise ValueError(
+                    f"build_session wires '{consumer}', which it does not "
+                    "configure"
+                )
+            config[consumer] = {
+                **config[consumer],
+                "dependencies_role_bindings": dict(wiring),
+            }
     if session_type == "training":
         return TrainingSession(config)
     if "trained_model" not in config and "trained_model" not in (bindings or {}):
@@ -133,7 +152,7 @@ def configurator_for(tmp_path, monkeypatch, *sessions):
     the command line hands it one."""
     import yaml
 
-    from training_framework.engine import Configurator
+    from naavik.engine import Configurator
 
     path = tmp_path / "configurator.yaml"
     path.write_text(yaml.safe_dump({"sessions": list(sessions)}), encoding="utf-8")
@@ -145,13 +164,12 @@ def inject_dependencies(component, **dependencies):
     """Give a hand-built component the prerequisites a session would inject.
 
     Mirrors what `SessionComponents` does when a component built outside it
-    is registered: the prerequisites go into the instance `__dict__`, where
-    `Component.get_dependency` finds them. Lets a test drive one lifecycle
-    method with a fake session and stub prerequisites.
+    is registered, so `Component.get_dependency` finds them. Lets a test
+    drive one lifecycle method with a fake session and stub prerequisites.
     """
-    from training_framework.components import Component
+    from naavik.components.base import _give_prerequisites
 
-    component.__dict__[Component.DEPENDENCIES_ATTR] = dict(dependencies)
+    _give_prerequisites(component, dependencies)
     return component
 
 
@@ -320,7 +338,7 @@ def stub_process_group(monkeypatch) -> None:
     """Run the `ddp` resource in one process: DDP is the recording stand-in
     and no process group is created."""
     import torch
-    from training_framework.components.builtin import distributed
+    from naavik.components.builtin import distributed
 
     monkeypatch.setattr(distributed, "DDP", RecordingDistributedDataParallel)
     monkeypatch.setattr(torch.distributed, "init_process_group", lambda **_: None)

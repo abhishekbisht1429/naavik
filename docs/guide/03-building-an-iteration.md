@@ -26,10 +26,10 @@ steps           load_batch               batch -> inputs, targets
                 forward                  inputs -> logits
                 compute#loss             logits, targets -> loss
                 backward                 loss -> gradients
-                freeze_gradients         (only if configured)
-                clip_gradients           (only if configured)
+                freeze_gradients         (inert unless configured)
+                clip_gradients           (inert unless configured)
                 optimizer_step           gradients -> updated weights
-post-iteration  checkpointer, logger, ...  see the updated weights
+post-iteration  checkpointer, data_recorder, ...     see the updated weights
 ```
 
 The steps hand values to each other through the iteration context, a set of
@@ -54,7 +54,7 @@ dataset returns one sample per index; the model is an `nn.Module`
 import torch
 from torch import nn
 
-from training_framework.components import ModuleResource, Resource, resource
+from naavik.components import ModuleResource, Resource, resource
 
 
 @resource("toy_dataset")
@@ -90,49 +90,46 @@ class Classifier(ModuleResource):
 The rest is configuration:
 
 ```yaml
-sessions:
-  - session_config:
-      rng_seed: 42
-      sessions_dir: ./runs
-      max_iterations: 20
-      components_package: my_project.components
-      device: cpu
-      show_execution_graph: true
+session_config:
+  rng_seed: 42
+  sessions_dir: ./sessions
+  max_iterations: 20
+  components_package: my_project.components
+  device: cpu
+  show_execution_graph: true
 
-    component_bindings:
-      model: classifier          # the roles data_manager and forward use
-      dataset: toy_dataset
+role_bindings:
+  model: classifier          # the roles data_manager and forward use
+  dataset: toy_dataset
 
-    classifier: {}               # they have constructors, so they are listed
-    toy_dataset: {}
-    ddp: {world_size: 1, backend: gloo}
-
-    data_manager:
-      batch_size: 32
-      num_workers: 0
-      pin_memory: false
-
-    load_batch:
-      fields: [inputs, targets]  # the sample is a pair: name its two parts
-
-    forward:
-      args: [inputs]             # classifier(inputs) ...
-      outputs: logits            # ... stored as "logits"
-
-    compute#loss:
-      function: cross_entropy    # torch.nn.functional.cross_entropy
-      args: [logits, targets]
-      outputs: loss              # what backward reads
-
+resources:
+  classifier:                # they have constructors, so they are listed
+  toy_dataset:
+  ddp: {world_size: 1, backend: gloo}
+  data_manager:
+    batch_size: 32
+    num_workers: 0
+    pin_memory: false
+  optimizer:
     optimizer:
-      optimizer:
-        name: AdamW
-        kwargs: {lr: 0.001}
+      name: AdamW
+      kwargs: {lr: 0.001}
+
+steps:                       # listed in any order: dataflow orders them
+  load_batch:
+    fields: [inputs, targets]  # the sample is a pair: name its two parts
+  forward:
+    args: [inputs]             # classifier(inputs) ...
+    outputs: logits            # ... stored as "logits"
+  compute#loss:
+    function: cross_entropy    # torch.nn.functional.cross_entropy
+    args: [logits, targets]
+    outputs: loss              # what backward reads
 ```
 
 Reading it top to bottom:
 
-- **`component_bindings`** says which of your resources fills the `model` and
+- **`role_bindings`** says which of your resources fills the `model` and
   `dataset` roles. `ddp` is required because a training `forward` calls the
   model through the DDP wrapper, which synchronises gradients when you later
   run on several processes; with `world_size: 1` it is a single process.
@@ -241,11 +238,11 @@ wraps and gets gradients; the teacher is called directly, and `no_grad: true`
 keeps it out of the graph:
 
 ```yaml
-component_bindings:
+role_bindings:
   model: student_model
-  forward#teacher: {model: teacher_model}
 forward#student: {args: [inputs], outputs: student_logits}
-forward#teacher: {args: [inputs], outputs: teacher_logits, no_grad: true}
+forward#teacher: {dependency_bindings: {model: teacher_model},
+                  args: [inputs], outputs: teacher_logits, no_grad: true}
 compute#loss: {function: my_project.losses.distill,
                args: [student_logits, teacher_logits, targets], outputs: loss}
 ```
@@ -321,7 +318,7 @@ returns the loss from `run`; `backward` picks it up exactly as it does a
 
 ---
 
-**Next:** [Configuration](04-configuration.md) — the full `sessions` YAML
+**Next:** [Configuration](04-configuration.md) — the full session file
 structure and `session_config` fields.
 
 **Reference:** [generic steps](../reference/generic-steps.md) and

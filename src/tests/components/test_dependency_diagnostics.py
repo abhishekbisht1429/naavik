@@ -4,7 +4,7 @@ import pytest
 import torch
 
 from tests.test_utils import build_session
-from training_framework.components import (
+from naavik.components import (
     LifecycleHook,
     Resource,
     Step,
@@ -15,7 +15,7 @@ from training_framework.components import (
     step,
     topological_sort_of_components,
 )
-from training_framework.components.builtin import Checkpointer
+from naavik.components.builtin import Checkpointer
 
 
 class _Resource(Resource):
@@ -76,7 +76,7 @@ def test_unknown_dependency_reports_all_registries_and_suggests_names(tmp_path):
 
     message = _error(RuntimeError, lambda: build_session(tmp_path, {"diag_consumer": {}}))
 
-    assert message.startswith("unmet prerequisite! Resource 'diag_tensorbord'")
+    assert message.startswith("unmet dependency! Resource 'diag_tensorbord'")
     assert "Required by: Step 'diag_consumer' (DiagConsumer)" in message
     assert (
         "No component named 'diag_tensorbord' is registered in the shared "
@@ -166,7 +166,7 @@ def test_binding_is_named_when_the_bound_implementation_is_wrong(tmp_path):
         ),
     )
 
-    assert "Binding: component_bindings maps 'diag_role' to 'diag_bound_hook'" in message
+    assert "Binding: role_bindings maps 'diag_role' to 'diag_bound_hook'" in message
     assert "registered in the shared registry as a Hook" in message
 
 
@@ -224,7 +224,7 @@ def test_role_declared_only_for_another_session_type(tmp_path):
         "'diag_training_role' is declared as a role only for session type(s) "
         "'training'"
     ) in message
-    assert "component_bindings: {'diag_training_role'" in message
+    assert "role_bindings: {'diag_training_role'" in message
 
 
 def test_loading_a_registered_but_inactive_component(tmp_path):
@@ -288,10 +288,22 @@ def test_a_rank_plan_naming_an_unconfigured_component_is_reported(tmp_path):
     assert "not active in this session" in message
 
 
-_DATASETS = "training_framework.components.builtin.datasets"
+_DATASETS = "naavik.components.builtin.datasets"
 
 
-def test_binding_to_an_optional_dataset_that_was_not_imported(tmp_path):
+@pytest.fixture
+def without_torchvision(monkeypatch):
+    """As an environment without `naavik[vision]`: the datasets package not
+    imported yet, and importing torchvision fails (naming a dataset imports
+    its package, so only a failed import leaves it unregistered)."""
+    import sys
+
+    for module in [name for name in sys.modules if name == _DATASETS or name.startswith(_DATASETS + ".")]:
+        monkeypatch.delitem(sys.modules, module)
+    monkeypatch.setitem(sys.modules, "torchvision", None)
+
+
+def test_binding_to_an_optional_dataset_that_cannot_be_imported(tmp_path, without_torchvision):
     message = _error(
         ValueError,
         lambda: build_session(
@@ -306,19 +318,18 @@ def test_binding_to_an_optional_dataset_that_was_not_imported(tmp_path):
         "component"
     )
     assert (
-        f"'imagenet' is an optional built-in; it is registered only once "
-        f"{_DATASETS} is imported"
+        f"'imagenet' is an optional built-in of {_DATASETS}, which could "
+        "not be imported"
     ) in message
-    assert f"Add 'import {_DATASETS}'" in message
-    assert "pip install training-framework[vision]" in message
+    assert "pip install naavik[vision]" in message
     assert "@resource('imagenet')" not in message
 
 
-def test_requiring_an_optional_dataset_that_was_not_imported(tmp_path):
+def test_requiring_an_optional_dataset_that_cannot_be_imported(tmp_path, without_torchvision):
     _consumer("cifar10")
 
     message = _error(RuntimeError, lambda: build_session(tmp_path, {"diag_consumer": {}}))
 
-    assert message.startswith("unmet prerequisite! Resource 'cifar10'")
+    assert message.startswith("unmet dependency! Resource 'cifar10'")
     assert "Required by: Step 'diag_consumer' (DiagConsumer)" in message
-    assert f"Add 'import {_DATASETS}'" in message
+    assert "pip install naavik[vision]" in message

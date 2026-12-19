@@ -30,7 +30,7 @@ from tests.test_utils import (
     resource_named,
     stub_process_group,
 )
-from training_framework.components import (
+from naavik.components import (
     StatefulResource,
     Step,
     reads,
@@ -40,9 +40,9 @@ from training_framework.components import (
     step,
     writes,
 )
-from training_framework.components.builtin import Checkpointer
-from training_framework.engine import Configurator, TrainingEngine
-from training_framework.session import TrainingSession
+from naavik.components.builtin import Checkpointer
+from naavik.engine import Configurator, TrainingEngine
+from naavik.session import TrainingSession
 
 _COMPONENTS = "tests.integration.integration_reference_components"
 
@@ -115,7 +115,7 @@ def _in_process(config) -> TrainingSession:
     """A session run in this process: DDP is the recording stand-in, and
     `ddp` gets rank 0, which the engine would assign."""
     session = TrainingSession(config)
-    session.unregister_hook("logger")
+    session.unregister_hook("data_recorder")
     session.unregister_hook("checkpointer")
     placeholder = resource_named(session, "ddp")
     session.unregister_resource("ddp")
@@ -314,7 +314,7 @@ def _register_dino(*, pinned: bool):
     """The DINO pieces a user writes. `pinned` places the center update after
     the loss and the EMA after the optimizer step, as the docs say to; without
     it they declare only what they read."""
-    from training_framework.components import Resource
+    from naavik.components import Resource
 
     views = _two_views()
 
@@ -503,20 +503,11 @@ def test_dino_self_distillation_matches_plain_torch(tmp_path, monkeypatch):
     _run_dino(tmp_path, monkeypatch, pinned=True)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Known hazard: a step with no declared link to the chain is placed "
-        "by the sort, not by its config position. The EMA step, listed after "
-        "the optimizer, runs first in each iteration: an extra update before "
-        "the first forward and none after the last step. The teacher drifts "
-        "from the reference, and AdamW amplifies the resulting loss "
-        "differences into the student's weights. Pin such steps with "
-        "@requires_step until the framework places or rejects them."
-    ),
-)
-def test_dino_with_unplaced_update_steps_matches_plain_torch(tmp_path, monkeypatch):
-    _run_dino(tmp_path, monkeypatch, pinned=False)
+def test_dino_with_an_unplaced_update_step_is_refused(tmp_path, monkeypatch):
+    # Unpinned, the EMA step has no link to the chain: the sort would run it
+    # first in each iteration and the teacher would drift from the reference.
+    with pytest.raises(RuntimeError, match=r"no place in the iteration: 'dino_ema'"):
+        _run_dino(tmp_path, monkeypatch, pinned=False)
 
 
 # -- 3. the real launch path, and a resume --------------------------------------------

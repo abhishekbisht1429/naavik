@@ -5,7 +5,7 @@ from copy import deepcopy
 import pytest
 import torch
 
-from training_framework.components import (
+from naavik.components import (
     LifecycleHook,
     Resource,
     Step,
@@ -13,7 +13,7 @@ from training_framework.components import (
     resource,
     step,
 )
-from training_framework.session import TrainingSession
+from naavik.session import TrainingSession
 from tests.test_utils import (
     AdditionalHookBase,
     AdditionalResourceBase,
@@ -90,7 +90,7 @@ def test_default_components_are_available_through_public_api(tmp_path):
     hook_names = {
         component.name for component in session.get_all_hooks()
     }
-    assert {"logger", "checkpointer"} <= hook_names
+    assert {"data_recorder", "checkpointer"} <= hook_names
     assert not has_resource_named(session, "tensorboard")
 
 
@@ -138,7 +138,7 @@ def test_execution_graph_is_printed_only_for_ddp_rank_zero(
             "sessions_dir": str(tmp_path / f"rank-{rank}"),
             "max_iterations": 1,
             "device": "cpu",
-            "components_package": "training_framework.components.builtin",
+            "components_package": "naavik.components.builtin",
             "show_execution_graph": True,
         },
         "ddp": {"rank": rank},
@@ -165,13 +165,15 @@ def test_training_session_initialization_and_device_validation(minimal_session_c
     bad_device = deepcopy(minimal_session_config_2)
     bad_device["session_config"]["device"] = "tpu"
 
-    assert TrainingSession(bad_device).device == torch.device("cpu")
+    with pytest.raises(ValueError, match="session_config.device .tpu. is not a device"):
+        TrainingSession(bad_device)
 
     unavailable_cuda = deepcopy(minimal_session_config_2)
     unavailable_cuda["session_config"]["device"] = "cuda:0"
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
 
-    assert TrainingSession(unavailable_cuda).device == torch.device("cpu")
+    with pytest.raises(ValueError, match="CUDA is not available"):
+        TrainingSession(unavailable_cuda)
 
 
 def test_registration_validation_and_lookup(minimal_session_config_2):

@@ -1,0 +1,118 @@
+/** The graph renderer conformance page: fixed graph scenes drawn by any
+ * adapter, and a handle (`window.lab`) the conformance spec drives each
+ * adapter through (`e2e/graphs-conformance.spec.ts`). */
+
+import type { DotAt, GraphDrawing, RingAt } from "../src/ui/graphs/renderers/renderer";
+import { GRAPH_ADAPTERS } from "../src/ui/graphs/renderers/registry";
+import { NEON_LOOK } from "../src/ui/graphs/look";
+import { DEFAULT_FORCES, type GraphScene, type SceneDot } from "../src/ui/graphs/scene";
+
+function dot(id: string, colour: string, more: Partial<SceneDot> = {}): SceneDot {
+  return { id, label: id, name: id, size: 14, colour, dashed: false, centreDot: null, wrong: false, lit: false, dimmed: false, named: false, says: [id],
+    tier: null, rings: [], ...more };
+}
+
+/** A mission running two sessions that include one shared file, and a launch made from the mission. */
+function files(): GraphScene {
+  return {
+    dots: [dot("mission", "#00e5ff", { size: 20 }), dot("small", "#ff2bd6"), dot("large", "#ff2bd6"),
+      dot("optimizer", "#a3ff12", { size: 18 }), dot("launch", "#9d6bff", { size: 8, centreDot: "#39ff6a" })],
+    lines: [
+      { source: "mission", target: "small", says: "runs", dashed: false, dimmed: false },
+      { source: "mission", target: "large", says: "runs", dashed: false, dimmed: false },
+      { source: "small", target: "optimizer", says: "includes", dashed: false, dimmed: false },
+      { source: "large", target: "optimizer", says: "includes", dashed: false, dimmed: false },
+      { source: "launch", target: "mission", says: "launched from", dashed: true, dimmed: false },
+    ],
+    rings: [], look: NEON_LOOK, forces: DEFAULT_FORCES,
+  };
+}
+
+/** The same, the search lighting `small` and a missing file added, joined to it. */
+function searched(): GraphScene {
+  const scene = files();
+  return {
+    ...scene,
+    dots: [...scene.dots.map((each) => ({ ...each, lit: each.id === "small", dimmed: each.id !== "small" })),
+      dot("gone", "#ff3355", { dashed: true, wrong: true })],
+    lines: [...scene.lines, { source: "small", target: "gone", says: "includes", dashed: false, dimmed: false }],
+  };
+}
+
+/** Two campaigns, each a ring (one with a folder ring inside it), and a shared file in neither, used by both. */
+function ringed(): GraphScene {
+  const in_ = (...rings: string[]) => ({ rings });
+  return {
+    dots: [dot("vit-sweep", "#00e5ff", in_("vit")), dot("vit-small", "#ff2bd6", in_("vit", "vit/tuning")),
+      dot("vit-large", "#ff2bd6", in_("vit", "vit/tuning")), dot("bert-run", "#00e5ff", in_("bert")),
+      dot("bert-base", "#ff2bd6", in_("bert")), dot("shared", "#a3ff12")],
+    lines: [
+      { source: "vit-sweep", target: "vit-small", says: "runs", dashed: false, dimmed: false },
+      { source: "vit-sweep", target: "vit-large", says: "runs", dashed: false, dimmed: false },
+      { source: "bert-run", target: "bert-base", says: "runs", dashed: false, dimmed: false },
+      { source: "vit-small", target: "shared", says: "includes", dashed: false, dimmed: false },
+      { source: "bert-base", target: "shared", says: "includes", dashed: false, dimmed: false },
+    ],
+    rings: [{ id: "vit", name: "vit", colour: "#3d8bff", parent: null }, { id: "vit/tuning", name: "tuning", colour: "#3d8bff", parent: "vit" },
+      { id: "bert", name: "bert", colour: "#ff3df2", parent: null }],
+    look: NEON_LOOK, forces: DEFAULT_FORCES,
+  };
+}
+
+/** The two campaigns with tiers on: a mission, then sessions, then the shared file. */
+function tiered(): GraphScene {
+  const scene = ringed();
+  const tierOf: Record<string, number> = { "vit-sweep": 1, "vit-small": 2, "vit-large": 2, "bert-run": 1, "bert-base": 2, shared: 3 };
+  return { ...scene, dots: scene.dots.map((dot) => ({ ...dot, tier: tierOf[dot.id]! })) };
+}
+
+const SCENES: Record<string, () => GraphScene> = { files, searched, ringed, tiered };
+const lab = document.getElementById("lab") as HTMLElement;
+
+/** What the spec drives. */
+const handle = {
+  adapters: Object.keys(GRAPH_ADAPTERS),
+  scenes: Object.keys(SCENES),
+  available: false,
+  drawing: null as GraphDrawing | null,
+  element: null as HTMLElement | null,
+  hovered: [] as (string | null)[],
+  selected: [] as (string | null)[],
+  opened: [] as string[],
+  async mount(adapter: string) {
+    const renderer = await GRAPH_ADAPTERS[adapter]!();
+    handle.available = renderer.available();
+    const element = document.createElement("div");
+    element.style.cssText = "width: 600px; height: 400px";
+    lab.replaceChildren(element);
+    handle.element = element;
+    handle.hovered = [];
+    handle.selected = [];
+    handle.opened = [];
+    const drawing = renderer.mount(element);
+    drawing.onHover((id) => handle.hovered.push(id));
+    drawing.onSelect((id) => handle.selected.push(id));
+    drawing.onOpen((id) => handle.opened.push(id));
+    handle.drawing = drawing;
+  },
+  draw(name: string) {
+    handle.drawing!.draw(SCENES[name]!());
+  },
+  /** A scene's dots, each with the rings it is in (outermost first). */
+  dotsOf(name: string): { id: string; rings: string[] }[] {
+    return SCENES[name]!().dots.map((dot) => ({ id: dot.id, rings: dot.rings }));
+  },
+  whereIs(id: string): DotAt | null {
+    return handle.drawing!.whereIs(id);
+  },
+  whereIsRing(id: string): RingAt | null {
+    return handle.drawing!.whereIsRing(id);
+  },
+  /** The forces every scene settles under, for a spec changing some of them. */
+  forces: DEFAULT_FORCES,
+  dispose() {
+    handle.drawing!.dispose();
+    return handle.element!.childElementCount;
+  },
+};
+(window as unknown as { lab: typeof handle }).lab = handle;

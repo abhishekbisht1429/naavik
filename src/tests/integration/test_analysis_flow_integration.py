@@ -13,8 +13,8 @@ from typing import Any
 import pytest
 import torch
 
-from training_framework.engine import SessionProcessWrapper, TrainingEngine
-from training_framework.session import AnalysisSession, TrainingSession
+from naavik.engine import SessionProcessWrapper, TrainingEngine
+from naavik.session import AnalysisSession, TrainingSession
 
 
 _COMPONENTS_PACKAGE = "tests.integration.integration_analysis_components"
@@ -205,7 +205,7 @@ def test_spawned_analysis_failure_reports_rank_and_tears_down(tmp_path, capfd):
 
     message = str(raised.value)
     assert "analysis step exploded" in message
-    assert "'rank': 0" in message
+    assert "(rank 0)" in message
     assert "KeyError" not in message
     # The failed iteration is rolled back, so teardown sees the last
     # completed one.

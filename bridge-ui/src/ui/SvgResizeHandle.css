@@ -1,0 +1,12 @@
+/* A width's handle: its line shows while it is hovered, focused or dragged. */
+.svg-resize-handle .svg-resize-handle-line {
+  stroke: var(--mantine-primary-color-filled);
+  stroke-width: 2;
+  opacity: 0;
+  transition: opacity 120ms;
+}
+.svg-resize-handle:hover .svg-resize-handle-line,
+.svg-resize-handle:focus-visible .svg-resize-handle-line,
+.svg-resize-handle[data-dragging] .svg-resize-handle-line {
+  opacity: 1;
+}
