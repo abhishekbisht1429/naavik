@@ -148,7 +148,7 @@ cluster host.
   A Slurm host lists your jobs only (a cluster's GPUs are not yours to
   list), each pending one with Slurm's own reason (`waiting in the queue:
   Resources`), which `naavik status` now shows too. The control room's
-  Hosts page shows the same, refreshed while it is open.
+  Hosts window shows the same of the host chosen in it, refreshed while it is open.
 - **Never limited by `builtin`:** CPUs and memory. `per_experiment.cpus`,
   `memory`, and `walltime` may be left out for a builtin host (no limit);
   given, `cpus` and `memory` are recorded, with a note saying so. A Slurm

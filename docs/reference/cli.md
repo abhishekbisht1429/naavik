@@ -362,8 +362,10 @@ another edge). On the left **Campaigns** (each campaign, opening its page;
 campaign; **New shared component**); on the right, the full
 height, **Changes** (a session edit's review: it opens by itself),
 and **Operations**; at the foot of the left strip
-**Hosts** (each opening its page). Where each is, and which are open,
-is kept in this browser. The top bar starts with the project's name (the
+**Hosts**: a host chosen is shown in the window itself (its GPUs, your jobs
+by launch; **All hosts** goes back), and its settings in a dialog; with
+**Cmd** or **Ctrl** held each opens as a page in a tab. Where each window is,
+and which are open, is kept in this browser. The top bar starts with the project's name (the
 folder of the repository the bridge serves, which the browser tab's title
 says too; it links to the campaigns), and ends with the naavik version (the
 repository's full path on hover). **Starred & tagged** and **Comparisons**

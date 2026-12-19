@@ -46,7 +46,7 @@ import {
   saveTabs,
 } from "../ui/pageTabs";
 import { TabStrip } from "../ui/TabStrip";
-import { LeaveDialog, UnsavedContext } from "../ui/unsaved";
+import { LeaveDialog, UnsavedContext, useAskBeforeUnload } from "../ui/unsaved";
 
 /** Whether the routes are drawn in a tab (the page alone) or not (the
  * control room's frame, with the tabs in it). */
@@ -267,6 +267,8 @@ export function PageTabs() {
       ) as HTMLAnchorElement | null;
       if (!link || link.target === "_blank" || link.hasAttribute("download"))
         return;
+      // A link that shows its page where it is, in a panel or a dialog (`opensHere`).
+      if (!inOwnTab && link.hasAttribute("data-opens-here")) return;
       const url = new URL(link.href, window.location.href);
       if (url.origin !== window.location.origin) return;
       const to = `${url.pathname}${url.search}${url.hash}`;
@@ -288,12 +290,7 @@ export function PageTabs() {
   }, [outer, follow]);
 
   // Closing or reloading the control room with unsaved changes asks first.
-  useEffect(() => {
-    if (unsaved.size === 0) return;
-    const onLeave = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", onLeave);
-    return () => window.removeEventListener("beforeunload", onLeave);
-  }, [unsaved]);
+  useAskBeforeUnload(unsaved.size > 0);
 
   const close = (id: string) =>
     unsaved.has(id) ? setClosing(id) : setState((state) => closed(state, id));

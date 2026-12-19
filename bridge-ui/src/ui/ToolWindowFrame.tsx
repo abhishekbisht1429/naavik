@@ -122,8 +122,9 @@ function WindowBox({ window, corner }: { window: ToolWindow; corner: Corner }) {
   const { store, toggle, close, move } = useFrame();
   useStoreVersion(store);
   const body = window.contextual ? store.get(window.id) : window.render?.();
-  const onKeyDown = (event: ReactKeyboardEvent) => {
-    if (event.key === "Escape" && !event.defaultPrevented) close(corner);
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    // Pressed in the window itself: a dialog opened from it (elsewhere in the document) closes alone.
+    if (event.key === "Escape" && !event.defaultPrevented && event.currentTarget.contains(event.target as Node)) close(corner);
   };
   return (
     <Box
@@ -265,6 +266,8 @@ export function ToolWindowFrame({ windows, header, children }: { windows: ToolWi
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!event.altKey || event.ctrlKey || event.metaKey) return;
+      // Behind a dialog, the windows stay as they are (it may be one's, with changes not saved).
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       const number = Number.parseInt(event.key, 10);
       const window = windows[number - 1];
       if (!window || (window.contextual && !store.has(window.id))) return;

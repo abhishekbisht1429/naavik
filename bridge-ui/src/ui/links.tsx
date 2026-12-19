@@ -13,7 +13,7 @@ import {
   type NavLinkProps,
 } from "@mantine/core";
 import { createLink, type LinkComponent } from "@tanstack/react-router";
-import type { AnchorHTMLAttributes, Ref } from "react";
+import type { AnchorHTMLAttributes, MouseEvent, Ref } from "react";
 
 import { ActionGlyph } from "./actionIcons";
 
@@ -42,6 +42,19 @@ export const ButtonLink: LinkComponent<typeof MantineButton> = (props) => <Linke
 export const NavLinkLink: LinkComponent<typeof MantineNavLink> = (props) => <LinkedNavLink {...props} />;
 /** An icon as a link: give it an `aria-label`, also shown on hover. */
 export const ActionIconLink: LinkComponent<typeof MantineActionIcon> = (props) => <LinkedActionIcon {...props} />;
+/** What a link that shows its page where it is (in a panel, a dialog) on a plain click is given: the page tabs
+ * leave such a click to it (`data-opens-here`). With Cmd or Ctrl held, or the middle button, its address opens
+ * in a tab, as any link's. */
+export function opensHere(show: () => void) {
+  return {
+    "data-opens-here": "",
+    onClick: (event: MouseEvent) => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      show();
+    },
+  };
+}
 /** A link up to the page this one belongs to (a mission's campaign, an experiment's launch, ...),
  * above the page's title: give it what it goes back to ("Back to campaign vit"). */
 export const BackLink: LinkComponent<typeof MantineButton> = (props) => (

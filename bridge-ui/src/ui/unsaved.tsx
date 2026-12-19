@@ -15,16 +15,21 @@ export function LeaveDialog({
   opened,
   onStay,
   onLeave,
+  children,
 }: {
   opened: boolean;
   onStay: () => void;
   onLeave: () => void;
+  /** What it asks (of a page, unless given). */
+  children?: ReactNode;
 }) {
   return (
     <Modal opened={opened} onClose={onStay} title="Unsaved changes" centered>
-      <Text size="sm">
-        This page has changes that are not saved. Leave it, losing them?
-      </Text>
+      {children ?? (
+        <Text size="sm">
+          This page has changes that are not saved. Leave it, losing them?
+        </Text>
+      )}
       <Group justify="flex-end" mt="md">
         <Button variant="default" onClick={onStay}>
           Stay
@@ -35,6 +40,16 @@ export function LeaveDialog({
       </Group>
     </Modal>
   );
+}
+
+/** While `unsaved`, closing or reloading the control room asks first. */
+export function useAskBeforeUnload(unsaved: boolean): void {
+  useEffect(() => {
+    if (!unsaved) return;
+    const onLeave = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
+  }, [unsaved]);
 }
 
 /** Says that the page has unsaved changes (`unsaved`); returns the dialog
