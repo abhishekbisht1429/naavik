@@ -148,7 +148,17 @@ test("the map projects from the page's corner about its dot, goes where its dots
   await page.keyboard.press("Escape");
   await expect(large).toBeHidden();
   await expect(map).toBeVisible();
+  // Escape in a tool window closes that window alone.
+  await page.getByRole("button", { name: "Hosts", exact: true }).click();
+  const hosts = page.getByRole("region", { name: "Hosts" });
+  await hosts.getByRole("button", { name: /Hosts options/ }).focus();
+  await page.keyboard.press("Escape");
+  await expect(hosts).toBeHidden();
+  await expect(map).toBeVisible();
+  // With a button's tooltip open as well.
   await page.mouse.move(5, 5);
+  await map.getByRole("button", { name: "Larger map" }).hover();
+  await expect(page.getByRole("tooltip")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(map).toBeHidden();
 });

@@ -140,6 +140,18 @@ describe("Home's graph style", () => {
       .map((id) => style.centreDot!(node(id)))).toEqual(["green", "blue", null, null]);
   });
 
+  test("launches and experiments are found by their state; one whose state is not known is in no group", () => {
+    const { states } = homeGraphStyle(GRAPH);
+    const launch = GRAPH.nodes.find((each) => each.data?.type === "launch")!;
+    const groupOf = (state: string | null) => states!.of({ ...launch, data: { ...launch.data, state } as GraphNode["data"] });
+    const groups = { Running: ["running", "launching"], Waiting: ["pending", "submitted", "not submitted yet", "not_submitted"],
+      Failed: ["failed", "failed (exit 1)", "timeout"], Done: ["completed", "done"], Stopped: ["cancelled", "interrupted", "preempted"] };
+    for (const [group, all] of Object.entries(groups)) for (const state of all) expect([state, groupOf(state)]).toEqual([state, group]);
+    expect(states!.groups.map((group) => group.name)).toEqual(Object.keys(groups));
+    for (const state of ["unknown", "cancel failed"]) expect([state, groupOf(state)]).toEqual([state, null]);
+    expect(states!.of(GRAPH.nodes.find((each) => each.data?.type === "file")!)).toBeNull();
+  });
+
   test("a file's dot is named by its file name, a launch's by its ID", () => {
     expect(style.name(node("file:campaigns/vit/sessions/small.yaml"))).toBe("small.yaml");
     expect(style.name(node("launch:sweep-1"))).toBe("sweep-1");

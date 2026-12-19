@@ -158,7 +158,8 @@ what it runs after and what analyses it, as lines between launches; its
   the files nothing names.
 - **States:** once launches or experiments are shown, a row of buttons with
   how many are running, waiting, failed, done and stopped. One or more of
-  them chosen, those dots stay lit and the rest dim; no dot moves or goes.
+  them chosen, those dots stay lit and the rest dim; no dot moves or goes. One
+  whose state is not known is under none of them.
 - **Forces** sets how hard dots push apart, how long a line is, how hard
   they are pulled to the middle, how hard a dot with more lines pulls the
   rest (like gravity: **Pull of big dots**), how hard a dot is pulled to

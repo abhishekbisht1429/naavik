@@ -19,8 +19,8 @@ import { mapStyle } from "./homeGraphStyle";
 import { type NodePage, pageOf } from "./pages";
 import "./PageMap.css";
 
-/** What has Escape for itself: what is written in, and what is opened over the page. */
-const ITS_OWN_ESCAPE = "input, textarea, select, [contenteditable], [role=dialog], [role=menu], [role=listbox]";
+/** What has Escape for itself: what is written in, what is opened over the page, and a tool window. */
+const ITS_OWN_ESCAPE = "input, textarea, select, [contenteditable], [role=dialog], [role=menu], [role=listbox], [data-tool-window]";
 
 export interface PageMapProps {
   /** The dots (or rings) of the page showing and of those before it in its tab, the nearest first. */
@@ -37,12 +37,14 @@ export function PageMap({ at, visited, onOpen }: PageMapProps) {
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.key !== "Escape") return;
       if ((event.target as Element | null)?.closest?.(ITS_OWN_ESCAPE) || document.querySelector("[aria-modal=true]")) return;
-      setOpen(false);
+      // Once everything in the page has heard it, and may have used it.
+      setTimeout(() => { if (!event.defaultPrevented) setOpen(false); });
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Before everything in the page: an open tooltip keeps the key to itself.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [open]);
   return (
     <>

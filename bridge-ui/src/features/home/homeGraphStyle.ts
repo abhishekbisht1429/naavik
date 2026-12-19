@@ -124,9 +124,9 @@ function folderSteps(node: GraphNode): GroupStep[] {
 }
 
 /** The states a launch or an experiment may be in, grouped as the reader looks for them: by their badges' tones. */
-const STATES: { name: string; tones: StateTone[] }[] = [
-  { name: "Running", tones: ["blue"] }, { name: "Waiting", tones: ["yellow"] }, { name: "Failed", tones: ["red"] },
-  { name: "Done", tones: ["green"] }, { name: "Stopped", tones: ["orange", "gray"] },
+const STATES: { name: string; tone: StateTone }[] = [
+  { name: "Running", tone: "blue" }, { name: "Waiting", tone: "yellow" }, { name: "Failed", tone: "red" },
+  { name: "Done", tone: "green" }, { name: "Stopped", tone: "orange" },
 ];
 
 /** A launch's or an experiment's state; null for a file, or before it was observed. */
@@ -135,13 +135,14 @@ function stateOf(node: GraphNode): string | null {
   return launch ? launchState(launch) : experimentData(node)?.state ?? null;
 }
 
-/** The group of `STATES` a node is in. */
+/** The group of `STATES` a node is in; null when its state says none of them (not known, say). */
 function stateGroup(node: GraphNode): string | null {
   const state = stateOf(node);
   if (state === null) return null;
-  // Not stopped: it has still to start (its badge is grey as nothing is known of it yet).
+  // Grey badges, as a state that is not known has.
   if (/^not[ _]submitted/.test(state)) return "Waiting";
-  return STATES.find((group) => group.tones.includes(stateTone(state)))!.name;
+  if (state === "cancelled") return "Stopped";
+  return STATES.find((group) => group.tone === stateTone(state))?.name ?? null;
 }
 
 /** What is written beside a dot: a file's name (its path's last part), a launch's ID, an experiment's short name. */
@@ -205,7 +206,7 @@ export function homeGraphStyle(graph: Graph): GraphStyle {
       const state = stateOf(node);
       return state === null ? null : stateTone(state);
     },
-    states: { groups: STATES.map(({ name, tones }) => ({ name, tone: tones[0]! })), of: stateGroup },
+    states: { groups: STATES, of: stateGroup },
     says,
     wrong: (node) => Boolean(fileData(node)?.problem ?? launchData(node)?.error),
   };

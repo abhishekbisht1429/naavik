@@ -130,6 +130,7 @@ function WindowBox({ window, corner }: { window: ToolWindow; corner: Corner }) {
     <Box
       role="region"
       aria-label={window.title}
+      data-tool-window
       onKeyDown={onKeyDown}
       h="100%"
       style={{ display: "flex", flexDirection: "column", borderColor: "var(--mantine-color-default-border)" }}

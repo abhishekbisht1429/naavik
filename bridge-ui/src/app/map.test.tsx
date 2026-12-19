@@ -124,6 +124,17 @@ test("a state lights its dots and dims the rest; closed and opened again the map
   expect([...graphs.drawings[1]!.start.places!.keys()].sort()).toEqual(GRAPH.nodes.map((node) => node.id).sort());
 });
 
+test("Escape closes the map while a button's tooltip is open too", async () => {
+  const { graphs } = renderAt(`/launches/${LAUNCH}`);
+  fireEvent.click(await button());
+  await waitFor(() => expect(graphs.drawings).toHaveLength(1));
+  const larger = map().getByRole("button", { name: "Larger map" });
+  fireEvent.mouseEnter(larger);
+  await screen.findByRole("tooltip");
+  fireEvent.keyDown(larger, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Map" })).toBeNull());
+});
+
 test("a page that is no dot shows the launch it is of, a campaign its ring, another the last dot been at; Home has no map", async () => {
   const run = renderAt(`/launches/${LAUNCH}/runs/r1`);
   fireEvent.click(await button());
