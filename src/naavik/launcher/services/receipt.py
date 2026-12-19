@@ -79,6 +79,12 @@ def recorded_sessions(receipt: dict) -> dict[str, dict] | None:
     return {name: _changed(recorded["base"], changes) for name, changes in recorded["changes"].items()}
 
 
+def recorded_experiments(receipt: dict) -> tuple[str, ...]:
+    """The names of the experiments whose sessions its receipt records
+    (`recorded_sessions`, without making them); none when it records none."""
+    return tuple((receipt.get("experiment_sessions") or {"changes": {}})["changes"])
+
+
 def _changes(base, session, path: tuple = ()) -> list[dict]:
     """What turns `base` into `session` (`experiment_sessions`)."""
     if isinstance(base, dict) and isinstance(session, dict):

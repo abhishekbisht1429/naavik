@@ -2526,11 +2526,13 @@ export interface paths {
         };
         /**
          * File And Launch
-         * @description The repository's config files and the launches made from it here as
-         *     one graph (`file_and_launch_graph.read_file_and_launch_graph`): ids
-         *     `file:<path>` and `launch:<ID>`, each launch `launched_from` its file
-         *     where it is now; each launch as last observed. Labels: a file's path, a
-         *     launch's ID.
+         * @description The repository's config files, the launches made from it here and
+         *     their experiments as one graph (`file_and_launch_graph.
+         *     read_file_and_launch_graph`, `with_experiments`): ids `file:<path>`,
+         *     `launch:<ID>` and `experiment:<launch ID>/<name>`, each launch
+         *     `launched_from` its file where it is now, each experiment
+         *     `experiment_of` its launch; launches and experiments as last observed.
+         *     Labels: a file's path, a launch's ID, an experiment's name.
          */
         get: operations["file_and_launch_api_v1_graphs_file_and_launch_get"];
         put?: never;
@@ -4553,6 +4555,28 @@ export interface components {
             files: components["schemas"]["SessionDirectoryFileView"][];
         };
         /**
+         * ExperimentNodeData
+         * @description An experiment of a launch (`file_and_launch_graph.LaunchExperiment`),
+         *     as last observed: no host is asked.
+         */
+        ExperimentNodeData: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "experiment";
+            /** Launch */
+            launch: string;
+            /** Campaign */
+            campaign: string | null;
+            /** Name */
+            name: string;
+            /** Values */
+            values: string;
+            /** State */
+            state: string | null;
+        };
+        /**
          * ExperimentState
          * @description How one experiment, or setup step, stands (`services.status.Row`).
          */
@@ -4948,7 +4972,7 @@ export interface components {
             /** Label */
             label: string;
             /** Data */
-            data: (components["schemas"]["FileNodeData"] | components["schemas"]["LaunchNodeData"]) | null;
+            data: (components["schemas"]["FileNodeData"] | components["schemas"]["LaunchNodeData"] | components["schemas"]["ExperimentNodeData"]) | null;
         };
         /**
          * GraphView

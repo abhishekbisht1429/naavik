@@ -272,7 +272,7 @@ function NodeList({ nodes, style, height, selected, onSelect, onOpen }: {
           {nodes.map((node) => (
             <Table.Tr key={node.id} aria-selected={node.id === selected} onClick={() => onSelect(node.id)} style={{ cursor: "pointer" }}>
               <Table.Td><Text size="sm" ff="monospace" style={{ overflowWrap: "anywhere" }}>{node.label}</Text></Table.Td>
-              <Table.Td><Text size="sm">{style.kinds[node.kind]!.name[0]}</Text></Table.Td>
+              <Table.Td><Text size="sm">{style.what?.(node) ?? style.kinds[node.kind]!.name[0]}</Text></Table.Td>
               <Table.Td><Button size="compact-xs" variant="subtle" onClick={(event) => { event.stopPropagation(); onOpen(node.id); }}>Open</Button></Table.Td>
             </Table.Tr>
           ))}

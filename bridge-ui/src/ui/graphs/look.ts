@@ -14,7 +14,7 @@ export const NEON_LOOK: SceneLook = {
 
 /** The dots' colours, one per colour group in order; past them, `OTHER_COLOUR`. */
 export const DOT_COLOURS = ["#00e5ff", "#ff2bd6", "#a3ff12", "#ffc400", "#9d6bff", "#ff7a1a", "#2bffb1", "#ff4d8d"] as const;
-export const OTHER_COLOUR = "#8fa3c8";
+export const OTHER_COLOUR = "#5c6b8c";
 
 /** The rings' colours, one per outermost ring in order (a ring inside another has its colour), round again past them. */
 export const RING_COLOURS = ["#3d8bff", "#ff3df2", "#00ffd5", "#ffe14d", "#c84dff", "#ff6b5b"] as const;

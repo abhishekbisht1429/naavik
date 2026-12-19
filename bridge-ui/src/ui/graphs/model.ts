@@ -52,11 +52,15 @@ export interface GraphStyle {
   /** For a colouring, its groups in the order they take colours (the rest after them, as the graph first has
    * them): so a group has its colour in every graph. */
   colourOrders?: Record<string, string[]>;
+  /** For a colouring, the colours of groups that have one of their own (the rest by their order). */
+  colours?: Record<string, Record<string, string>>;
   /** The ways dots may be ringed, by what the reader calls each (the first used first): the groups a node is in,
    * outermost first; none: in no ring. */
   groupings?: Record<string, (node: GraphNode) => GroupStep[]>;
   /** What is written beside a dot (short). */
   name: (node: GraphNode) => string;
+  /** What a node is, one of them, as the list says it ("analysis mission"); none: its kind's name. */
+  what?: (node: GraphNode) => string;
   /** The tone of a small dot at a node's middle (a launch's state); null or none: no such dot. */
   centreDot?: (node: GraphNode) => Tone | null;
   /** What hovering over a dot says, a line each (its label first). */
@@ -190,7 +194,8 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
   const groupOf = new Map(graph.nodes.map((node) => [node.id, colouring(node)]));
   // A group keeps its colour whatever is shown: by the style's order, then the order the whole graph first has it.
   const groups = [...new Set([...(style.colourOrders?.[reading.colouring] ?? []), ...graph.nodes.map((node) => groupOf.get(node.id)!)])];
-  const colourOf = new Map(groups.map((group, slot) => [group, dotColour(slot)]));
+  const own = style.colours?.[reading.colouring] ?? {};
+  const colourOf = new Map(groups.map((group, slot) => [group, own[group] ?? dotColour(slot)]));
 
   const kinds = new Set(reading.kinds);
   const hidden = new Set(reading.hiddenGroups);

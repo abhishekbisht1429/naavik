@@ -24,14 +24,31 @@ TRAINING = "sweep-20261207T055700Z-000000000001"
 ANALYSIS = "probe-20261208T091000Z-000000000002"
 
 
-def _launch(root: Path, launch: str, mission: str, created: str, **more) -> None:
+#: What an experiment's record on its host says, by the state it is shown in (none: not started).
+RECORDS = {"done": {"exit_status": 0}, "failed": {"exit_status": 1, "error": "out of memory"}, "running": {"status": "running"},
+           "pending": None}
+
+
+def _launch(root: Path, folder: Path, launch: str, mission: str, created: str, experiments: dict[str, str], **more) -> None:
+    """A launch made on this machine: its receipt, and its folder with each of its `experiments` (name -> state)."""
     from naavik.launcher.services.receipt import default_receipts_dir
 
+    batch_dir = folder / launch
+    table = ["index\ttask\tvariant\tconfig\thash"]
+    for at, (name, state) in enumerate(experiments.items()):
+        task = f"tasks/j/{name}"
+        table.append(f"{at}\tj/{name}\t" + json.dumps([{"address": {"path": ["optimizer", "lr"]}, "value": at}]) + f"\t{task}/config.yaml\tx")
+        (batch_dir / task).mkdir(parents=True)
+        if RECORDS[state] is not None:
+            (batch_dir / task / "record.json").write_text(json.dumps(RECORDS[state]))
+    (batch_dir / "groups" / "j").mkdir(parents=True)
+    (batch_dir / "groups" / "j" / "tasks.tsv").write_text("\n".join(table) + "\n")
     receipts = Path(default_receipts_dir())
     receipts.mkdir(parents=True, exist_ok=True)
     (receipts / f"{launch}.json").write_text(json.dumps({
-        "batch_id": launch, "batch_dir": f"/scratch/{launch}", "status": "submitted", "nodes": {}, "created": created,
-        "manifest": f"campaigns/vit/missions/{mission}.yaml", "repository": str(root), "profile": "gpu-box", **more}))
+        "batch_id": launch, "batch_dir": str(batch_dir), "status": "submitted", "created": created,
+        "nodes": {"group-j": {"status": "pending", "job_ref": None}}, "repository": str(root), "profile": "gpu-box",
+        "manifest": f"campaigns/vit/missions/{mission}.yaml", **more}))
 
 
 def test_the_pages_are_got_around_in_a_browser(bridge_repository, tmp_path, monkeypatch):
@@ -41,12 +58,23 @@ def test_the_pages_are_got_around_in_a_browser(bridge_repository, tmp_path, monk
     new_campaign(root, "vit")
     session = ("session_config: {rng_seed: 0, sessions_dir: runs, max_iterations: 2, device: cpu, "
                "components_package: naavik.components.builtin}\n")
-    mission = "jobs:\n  j:\n    recipes:\n      - config_file: campaigns/vit/sessions/small.yaml\n"
-    for name, text in {"sessions/small": session, "missions/sweep": mission, "missions/probe": mission}.items():
-        path = root / "campaigns/vit" / f"{name}.yaml"
+    component = "includes: [../../../shared-components/optimizer.yaml]\n"
+
+    def mission(*sessions: str) -> str:
+        return "jobs:\n  j:\n    recipes:\n" + "".join(
+            f"      - config_file: campaigns/vit/sessions/{name}.yaml\n" for name in sessions)
+
+    for name, text in {
+            "campaigns/vit/sessions/small": component + session, "campaigns/vit/sessions/large": component + session,
+            "campaigns/vit/sessions/probe": "session_type: analysis\nsession_config: {max_iterations: 2}\n",
+            "campaigns/vit/missions/sweep": mission("small", "large"), "campaigns/vit/missions/probe": mission("probe"),
+            "campaigns/vit/missions/both": mission("large", "probe"),
+            "shared-components/optimizer": "optimizer: {optimizer: {name: AdamW}}\n"}.items():
+        path = root / f"{name}.yaml"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
-    _launch(root, TRAINING, "sweep", "2026-12-07T05:57:00+00:00")
-    _launch(root, ANALYSIS, "probe", "2026-12-08T09:10:00+00:00", source_missions=[TRAINING])
+    _launch(root, tmp_path, TRAINING, "sweep", "2026-12-07T05:57:00+00:00",
+            {"small/000": "done", "small/001": "failed", "large/000": "running", "large/001": "pending"})
+    _launch(root, tmp_path, ANALYSIS, "probe", "2026-12-08T09:10:00+00:00", {"probe/000": "done"}, source_missions=[TRAINING])
 
     run_flows(root, "navigation.spec.ts", TRAINING=TRAINING, ANALYSIS=ANALYSIS)

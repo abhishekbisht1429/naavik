@@ -62,14 +62,19 @@ export const MIXED_MISSIONS = "@mixed";
 /** The tab holding a mission file whose sessions' type is not known (one does not load, or it runs none). */
 export const MISSIONS_NOT_KNOWN = "@not-known";
 
-/** Which tab of the campaign's missions the file at `path` is in: the session type it runs (a session
- * file launched alone, `generated`: its own), `MIXED_MISSIONS` for several, `MISSIONS_NOT_KNOWN` when the
- * repository's graph cannot say (`files`: its config files). By what it runs, never by its folder. */
+/** The type of a mission running sessions of `types`: the one it runs, `MIXED_MISSIONS` for several,
+ * `MISSIONS_NOT_KNOWN` for none or when that is not known. */
+export function missionTypeOf(types: string[] | null | undefined): string {
+  if (!types || types.length === 0) return MISSIONS_NOT_KNOWN;
+  return types.length === 1 ? types[0]! : MIXED_MISSIONS;
+}
+
+/** Which tab of the campaign's missions the file at `path` is in: its type (`missionTypeOf`; a session file
+ * launched alone, `generated`: its own), not known when the repository's graph cannot say (`files`: its config
+ * files). By what it runs, never by its folder. */
 export function missionTabOf(path: string, files: ConfigFile[], generated: boolean): string {
   const file = files.find((item) => item.path === path);
-  const types = generated ? (file?.session_type ? [file.session_type] : null) : (file?.runs_session_types ?? null);
-  if (types === null || types.length === 0) return MISSIONS_NOT_KNOWN;
-  return types.length === 1 ? types[0]! : MIXED_MISSIONS;
+  return missionTypeOf(generated ? (file?.session_type ? [file.session_type] : null) : file?.runs_session_types);
 }
 
 /** The tabs of the campaign's missions, in order: each session type (`sessionTypes`, training first), then

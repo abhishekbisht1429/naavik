@@ -2,11 +2,11 @@ import { describe, expect, test } from "vitest";
 
 import { firstReading, type Graph, type GraphNode } from "../../ui/graphs";
 import { homeGraphStyle, NOT_LAUNCHED } from "./homeGraphStyle";
-import { pageOf } from "./pages";
+import { experimentNodeId, pageOf } from "./pages";
 
 /** As the bridge serves them for a repository with campaigns (`/graphs/file-and-launch`). */
-const KINDS = ["session", "fragment", "mission", "project", "requirements", "other", "missing", "campaign", "launch", "missing_launch"];
-const RELATIONS = ["includes", "runs", "uses_project", "installs", "launched_from", "runs_after", "analyses"];
+const KINDS = ["session", "fragment", "mission", "project", "requirements", "other", "missing", "campaign", "launch", "missing_launch", "experiment"];
+const RELATIONS = ["includes", "runs", "uses_project", "installs", "launched_from", "runs_after", "analyses", "experiment_of"];
 
 function file(path: string, kind: string, more: { campaign?: string | null; shared?: boolean; problem?: string | null; subfolder?: string } = {}):
   GraphNode {
@@ -62,10 +62,11 @@ describe("Home's graph style", () => {
     expect(firstReading(style).kinds.sort()).toEqual(["fragment", "missing", "mission", "other", "session"]);
   });
 
-  test("dots are coloured by kind at first, each kind its own colour in every repository, else by the state of the newest launch (the rings say "
+  test("dots are coloured by kind at first, each its own colour in every repository, else by the state of the newest launch (the rings say "
     + "the campaign)", () => {
     expect(Object.keys(style.colourings)).toEqual(["kind", "newest launch"]);
-    expect([...style.colourOrders!.kind!].sort()).toEqual(Object.values(style.kinds).map((kind) => kind.name[1]).sort());
+    const colours = Object.values(style.colours!.kind!);
+    expect(new Set(colours).size).toBe(colours.length);
     const { kind } = style.colourings;
     expect(kind!(node("file:shared-components/optimizer.yaml"))).toBe("Shared components");
     const newest = style.colourings["newest launch"]!;
@@ -92,13 +93,46 @@ describe("Home's graph style", () => {
     expect(folder!(node("launch:sweep-1")).map((step) => step.name)).toEqual(["vit"]);
   });
 
-  test("tiers put launches at the top, then missions, sessions, shared components, other files, and the project's own files last", () => {
+  test("tiers put the project's own files at the top, then shared components, sessions, missions, launches, and experiments last", () => {
     const tier = (kind: string) => style.kinds[kind]!.tier!;
-    expect(["launch", "mission", "session", "fragment", "other", "project"].map(tier)).toEqual(
-      ["launch", "mission", "session", "fragment", "other", "project"].map(tier).sort((a, b) => a - b));
-    expect(new Set(["launch", "mission", "session", "fragment", "other", "project"].map(tier)).size).toBe(6);
-    expect([tier("missing"), tier("missing_launch"), tier("requirements"), tier("campaign")]).toEqual([tier("other"), tier("launch"),
-      tier("project"), tier("project")]);
+    const down = ["project", "fragment", "session", "mission", "launch", "experiment"].map(tier);
+    expect(down).toEqual([...down].sort((a, b) => a - b));
+    expect(new Set(down).size).toBe(6);
+    expect([tier("other"), tier("missing"), tier("missing_launch"), tier("requirements"), tier("campaign")]).toEqual([tier("fragment"),
+      tier("fragment"), tier("launch"), tier("project"), tier("project")]);
+  });
+
+  test("missions, sessions and launches are coloured by their type too, which hover and the list say in words", () => {
+    const typed = (path: string, kind: "session" | "mission", types: string[] | null): GraphNode => {
+      const made = file(path, kind);
+      return { ...made, data: { ...made.data, ...(kind === "session" ? { session_type: types?.[0] ?? null } : { runs_session_types: types }) } as GraphNode["data"] };
+    };
+    const analysis = launch("probe-1", "2026-12-18T09:00:00Z", "completed");
+    const nodes: [GraphNode, string, string][] = [
+      [typed("a.yaml", "mission", ["training"]), "Training missions", "training mission"],
+      [typed("b.yaml", "mission", ["analysis"]), "Analysis missions", "analysis mission"],
+      [typed("c.yaml", "mission", ["analysis", "training"]), "Mixed missions", "mixed mission"],
+      [typed("d.yaml", "mission", null), "Missions, type not known", "mission"],
+      [typed("e.yaml", "session", ["training"]), "Training sessions", "training session"],
+      [typed("f.yaml", "session", ["analysis"]), "Analysis sessions", "analysis session"],
+      [typed("g.yaml", "session", null), "Sessions, type not known", "session"],
+      [{ ...analysis, data: { ...analysis.data, source_missions: ["sweep-1"] } as GraphNode["data"] }, "Analysis launches", "analysis launch"],
+      [analysis, "Launches", "launch"],
+    ];
+    expect(nodes.map(([each]) => [style.colourings.kind!(each), style.what!(each)])).toEqual(nodes.map(([, group, what]) => [group, what]));
+    const known = nodes.map(([, group]) => group).filter((group) => !group.includes("not known"));
+    expect(known.filter((group) => !(group in style.colours!.kind!))).toEqual([]);
+    expect(style.says(nodes[7]![0])).toContain("analysis launch");
+  });
+
+  test("an experiment has its state at its middle, its launch's campaign's ring, and opens its page", () => {
+    const experiment = (name: string, state: string | null): GraphNode => ({ id: experimentNodeId("sweep-1", name), kind: "experiment", label: name,
+      data: { type: "experiment", launch: "sweep-1", campaign: "vit", name, values: "lr=0.1", state } });
+    const failed = experiment("main/a/000", "failed (exit 1)");
+    expect([style.centreDot!(failed), style.centreDot!(experiment("main/a/001", null))]).toEqual(["red", null]);
+    expect([style.name(failed), style.groupings!.campaign!(failed).map((step) => step.name)]).toEqual(["a/000", ["vit"]]);
+    expect(style.says(failed)).toEqual(["main/a/000", "experiment of sweep-1", "failed (exit 1)", "lr=0.1"]);
+    expect(pageOf(failed)).toEqual({ to: "/launches/$launch/experiments/$", params: { launch: "sweep-1", _splat: "main/a/000" } });
   });
 
   test("a launch's dot has its state's tone at its middle, as its state's badge; a file's and a launch not here have none", () => {

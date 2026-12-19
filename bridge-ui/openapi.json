@@ -6698,7 +6698,7 @@
           "graphs"
         ],
         "summary": "File And Launch",
-        "description": "The repository's config files and the launches made from it here as\none graph (`file_and_launch_graph.read_file_and_launch_graph`): ids\n`file:<path>` and `launch:<ID>`, each launch `launched_from` its file\nwhere it is now; each launch as last observed. Labels: a file's path, a\nlaunch's ID.",
+        "description": "The repository's config files, the launches made from it here and\ntheir experiments as one graph (`file_and_launch_graph.\nread_file_and_launch_graph`, `with_experiments`): ids `file:<path>`,\n`launch:<ID>` and `experiment:<launch ID>/<name>`, each launch\n`launched_from` its file where it is now, each experiment\n`experiment_of` its launch; launches and experiments as last observed.\nLabels: a file's path, a launch's ID, an experiment's name.",
         "operationId": "file_and_launch_api_v1_graphs_file_and_launch_get",
         "responses": {
           "200": {
@@ -14464,6 +14464,61 @@
         "title": "ExperimentFilesView",
         "description": "An experiment's session files (`actions.experiments.ExperimentFiles`)."
       },
+      "ExperimentNodeData": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "experiment",
+            "title": "Type",
+            "default": "experiment"
+          },
+          "launch": {
+            "type": "string",
+            "title": "Launch"
+          },
+          "campaign": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "values": {
+            "type": "string",
+            "title": "Values"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "launch",
+          "campaign",
+          "name",
+          "values",
+          "state"
+        ],
+        "title": "ExperimentNodeData",
+        "description": "An experiment of a launch (`file_and_launch_graph.LaunchExperiment`),\nas last observed: no host is asked."
+      },
       "ExperimentState": {
         "properties": {
           "name": {
@@ -15540,11 +15595,15 @@
                   },
                   {
                     "$ref": "#/components/schemas/LaunchNodeData"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ExperimentNodeData"
                   }
                 ],
                 "discriminator": {
                   "propertyName": "type",
                   "mapping": {
+                    "experiment": "#/components/schemas/ExperimentNodeData",
                     "file": "#/components/schemas/FileNodeData",
                     "launch": "#/components/schemas/LaunchNodeData"
                   }

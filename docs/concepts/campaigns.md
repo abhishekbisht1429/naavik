@@ -102,8 +102,9 @@ Selecting one opens its side panel: a file's path, campaign and problem,
 what it uses and what uses it, and its launches, with **Open**, pin,
 rename, delete and (for a file in no campaign) **Move into a campaign**; a
 launch's state, host and time, the file it was launched from, the launches
-it runs after or analyses and those following it, with **Open** and delete.
-Anything the panel names selects its own dot. The graph is read again every
+it runs after or analyses and those following it, and its experiments, with
+**Open** and delete; an experiment's state, settings and launch, with
+**Open**. Anything the panel names selects its own dot. The graph is read again every
 half minute while Home is open; a dot already drawn stays where it is.
 
 A session's, a mission's and a launch's page has the same graph around it
@@ -112,13 +113,17 @@ further on asking, its launches shown. On a launch's page that graph draws
 what it runs after and what analyses it, as lines between launches; its
 **Launch dependencies** still say which of their jobs it waited for.
 
-- **Colours:** by kind at first (a mission, a session, a shared component
-  each its own colour, the same in every repository), or by the state of
-  the newest launch made from each file (the rings say the campaign). A
-  colour in the legend hides or shows its dots.
+- **Colours:** by kind at first, the same in every repository: missions
+  and sessions by their type too (missions in blues and greens: training,
+  analysis, mixed for one running both; sessions in pink and violet:
+  training, analysis), as launches (one analysing others' checkpoints is an
+  analysis launch), grey when the type is not known; or by the state of the
+  newest launch made from each file (the rings say the campaign). A colour
+  in the legend hides or shows its dots; hover and **List** say the type in
+  words.
 - **Dots:** every dot is a glowing neon ring, larger the more lines it has;
-  a launch has a small dot at its middle in its state's colour, as its
-  state's badge (green completed, blue running, yellow waiting, red failed,
+  a launch or an experiment has a small dot at its middle in its state's
+  colour, as its state's badge (green completed, blue running, yellow waiting, red failed,
   orange interrupted, grey cancelled or unknown); a missing file has a
   dashed ring, and one with a problem is circled in red. Only the hovered
   and the selected dots' names are written: **All names** writes every
@@ -135,18 +140,22 @@ what it runs after and what analyses it, as lines between launches; its
   drifts back. **No rings** draws none. A ring too small for its name
   along its edge has it written just above.
 - **Tiers** (a pill, as **All names** and **Lone dots**: lit when on):
-  pulls the dots into bands, launches at the top, then missions,
-  sessions, shared components, other files, and the project's own files:
-  inside each ring (a campaign's launches and missions above its folder
-  rings, a folder's sessions above its shared components), and across the
-  graph for dots in no ring.
+  pulls the dots into bands, each thing under what it is made from: shared
+  components and other files at the top, then sessions, missions, launches,
+  and experiments last (the project's own files, when shown, above them
+  all): inside each ring (a folder's shared components above its sessions,
+  a campaign's missions and launches below its folder rings), and across
+  the graph for dots in no ring.
 - **What is shown:** the search lights the dots it matches and dims the
   rest; **Shown** chooses the kinds (the project and requirements files are
   hidden at first: every mission uses the project file, which would pull
   everything into one star). **Launches** among them shows the launches made
   from here, each joined to the file it was launched from (where it is
   now), to the launch it runs after and to those whose checkpoints it
-  analyses. **Lone dots** hides the files nothing names.
+  analyses. **Experiments** among them shows each launch's experiments,
+  joined to it, as last observed: no host is asked, so a launch never
+  observed, whose receipt does not name them, has none. **Lone dots** hides
+  the files nothing names.
 - **Forces** sets how hard dots push apart, how long a line is, how hard
   they are pulled to the middle, how hard a dot with more lines pulls the
   rest (like gravity: **Pull of big dots**), how hard a dot is pulled to

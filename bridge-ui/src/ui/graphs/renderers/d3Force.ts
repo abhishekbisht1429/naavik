@@ -577,10 +577,11 @@ function mount(element: HTMLElement): GraphDrawing {
 
   /** A dot as a neon tube bent into a ring: its colour round a thin white-hot core, a halo outside it fading to
    * nothing, a glow just inside it, the inside dark; brighter, wider and filled when hovered; dashed when
-   * something is missing; its centre dot, if any, at its middle. Drawn as light is added, so overlapping halos
-   * brighten. The glows are gradient fills, not wide strokes: with light added, Safari on macOS drew strokes
-   * that follow one another with the first one's width and colour (dull 7 px bands), and drew these fills and
-   * this ring right (checked in the user's Safari). No canvas blur: too slow. */
+   * something is missing; its centre dot, if any, at its middle. Its glows are drawn as light is added, so
+   * overlapping halos brighten; the ring in its own colour, so two alike are told apart. The glows are gradient
+   * fills, not wide strokes: with light added, Safari on macOS drew strokes that follow one another with the
+   * first one's width and colour (dull 7 px bands), and drew these fills right (checked in the user's Safari).
+   * No canvas blur: too slow. */
   function paintDot(dot: Dot): void {
     const [x, y] = view.apply([dot.x ?? 0, dot.y ?? 0]);
     const radius = Math.max(1.5, dot.r * view.k);
@@ -607,14 +608,17 @@ function mount(element: HTMLElement): GraphDrawing {
     context.arc(x, y, radius, 0, 2 * Math.PI);
     context.fillStyle = inside;
     context.fill();
+    // Not added to the glows under it: that washes the ring's colour out, and two alike look the same.
+    context.globalCompositeOperation = "source-over";
     if (scene.dashed) context.setLineDash([3, 3]);
     context.strokeStyle = colour;
-    context.lineWidth = 2;
+    context.lineWidth = 2.2;
     context.stroke();
-    context.strokeStyle = "rgba(255, 255, 255, 0.6)";
-    context.lineWidth = 0.7;
+    context.strokeStyle = "rgba(255, 255, 255, 0.45)";
+    context.lineWidth = 0.6;
     context.stroke();
     context.setLineDash([]);
+    context.globalCompositeOperation = "lighter";
     if (scene.centreDot) {
       const centre = Math.max(1.6, radius * 0.5);
       context.beginPath();

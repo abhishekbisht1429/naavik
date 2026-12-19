@@ -2,8 +2,9 @@
  * campaign and problem, what it uses and what uses it, its launches, and
  * what can be done with it (Open, Pin, Rename, Delete, Move into a
  * campaign); a launch's state, host and time, its file, the launches it
- * runs after or analyses and those following it, Open and Delete. Each
- * thing named selects its own dot. */
+ * runs after or analyses and those following it, its experiments, Open and
+ * Delete; an experiment's state, settings and launch, and Open. Each thing
+ * named selects its own dot. */
 
 import { Badge, Button, CloseButton, Code, Group, NavLink, Stack, Text, Title } from "@mantine/core";
 import { useNavigate } from "@tanstack/react-router";
@@ -15,7 +16,7 @@ import { AnchorLink } from "../../ui/links";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { RenameFile } from "../configs/RenameFile";
 import { DeleteButton } from "../deletions/DeleteButton";
-import { KINDS, launchData, launchState } from "./homeGraphStyle";
+import { experimentData, kindName, launchData, launchState, NOT_OBSERVED } from "./homeGraphStyle";
 import { pageOf } from "./pages";
 
 /** The kinds of file that may be renamed and deleted on their own. */
@@ -31,26 +32,30 @@ export function HomeSidePanel({ graph, node, actions }: { graph: Graph; node: Gr
       {ids.map((id) => <Named key={id} node={byId.get(id)!} onSelect={() => actions.select(id)} />)}
     </Stack>
   );
-  const kind = KINDS[node.kind]?.name[0] ?? node.kind;
+  /** The lines of the groups below of their own; the rest are what it uses or follows. */
+  const apart = (edge: { relation: string }) => edge.relation === "launched_from" || edge.relation === "experiment_of";
   return (
     <Stack gap="sm">
       <Group justify="space-between" wrap="nowrap" align="start">
         <Stack gap={0} miw={0}>
           <Title order={5} ff="monospace" style={{ overflowWrap: "anywhere" }}>{node.label.replace(/^.*\//, "")}</Title>
-          <Text size="xs" c="dimmed">{kind}</Text>
+          <Text size="xs" c="dimmed">{kindName(node)}</Text>
         </Stack>
         <CloseButton aria-label="Close" title="Close" onClick={actions.close} style={{ flexShrink: 0 }} />
       </Group>
       {node.data?.type === "file" && <FileFacts node={node} />}
       {node.data?.type === "launch" && <LaunchFacts node={node} />}
+      {node.data?.type === "experiment" && <ExperimentFacts node={node} />}
       {node.data === null && <Text size="sm" c="dimmed">Its receipt is not on this machine: nothing more is known of it here.</Text>}
       <Actions node={node} />
-      {named(out.filter((edge) => edge.relation !== "launched_from").map((edge) => edge.target),
+      {named(out.filter((edge) => !apart(edge)).map((edge) => edge.target),
         node.data?.type === "launch" ? "Runs after or analyses" : "Uses")}
-      {named(into.filter((edge) => edge.relation !== "launched_from").map((edge) => edge.source),
+      {named(into.filter((edge) => !apart(edge)).map((edge) => edge.source),
         node.data?.type === "launch" ? "Run after or analysed by" : "Used by")}
       {named(out.filter((edge) => edge.relation === "launched_from").map((edge) => edge.target), "Launched from")}
       {named(into.filter((edge) => edge.relation === "launched_from").map((edge) => edge.source), "Launches")}
+      {named(out.filter((edge) => edge.relation === "experiment_of").map((edge) => edge.target), "Experiment of")}
+      {named(into.filter((edge) => edge.relation === "experiment_of").map((edge) => edge.source), "Experiments")}
     </Stack>
   );
 }
@@ -64,7 +69,7 @@ function Named({ node, onSelect }: { node: GraphNode; onSelect: () => void }) {
       style={{ borderRadius: "var(--mantine-radius-sm)" }}
       label={<Text size="sm" ff="monospace" truncate="end">{node.label.slice(slash + 1)}</Text>}
       description={slash > 0 && <Text size="xs" c="dimmed" ff="monospace" truncate="start">{node.label.slice(0, slash)}</Text>}
-      rightSection={<Text size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>{KINDS[node.kind]?.name[0] ?? node.kind}</Text>} />
+      rightSection={<Text size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>{kindName(node)}</Text>} />
   );
 }
 
@@ -96,6 +101,19 @@ function LaunchFacts({ node }: { node: GraphNode }) {
       {launch.created && <Fact label="Launched">{ago(launch.created)}</Fact>}
       {launch.campaign && <Fact label="Campaign">{launch.campaign}</Fact>}
       {launch.problem && <Text size="sm" c="dimmed">{launch.problem}</Text>}
+    </Stack>
+  );
+}
+
+function ExperimentFacts({ node }: { node: GraphNode }) {
+  const experiment = experimentData(node);
+  if (!experiment) return null;
+  return (
+    <Stack gap={2}>
+      {experiment.state === null ? <Text size="sm" c="dimmed">{NOT_OBSERVED}</Text>
+        : <Group gap="xs"><Badge variant="light" tt="none">{experiment.state}</Badge></Group>}
+      {experiment.campaign && <Fact label="Campaign">{experiment.campaign}</Fact>}
+      {experiment.values && <Fact label="Settings"><Text span size="sm" ff="monospace" style={{ overflowWrap: "anywhere" }}>{experiment.values}</Text></Fact>}
     </Stack>
   );
 }

@@ -1,7 +1,7 @@
 """Graphs (`naavik.graphs`) served as one view (`GraphView`), built from any
 `Graph` by `graph_view`: its node kinds and relations, its nodes (each with
-its data, typed by what it is: a config file, a launch, or nothing known of
-it) and its edges. The file-and-launch graph and the launch graph are served
+its data, typed by what it is: a config file, a launch, an experiment, or
+nothing known of it) and its edges. The file-and-launch graph and the launch graph are served
 so; `/config-graph` stays as it is for the pages reading it."""
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from naavik.bridge.api.errors import ErrorProblem
 from naavik.bridge.api.model import ApiModel
 from naavik.bridge.api.v1.configs import _config_file_graph, _problems, _root
 from naavik.bridge.api.v1.missions import Mission
-from naavik.bridge.api.v1.routing import domain_route
+from naavik.bridge.api.v1.routing import FromDomain, domain_route
 from naavik.bridge.api.v1.sessions import ConfigFileView
 
 router = APIRouter(tags=["graphs"])
@@ -41,7 +41,21 @@ class LaunchNodeData(Mission):
     type: Literal["launch"] = "launch"
 
 
-NodeData = Annotated[FileNodeData | LaunchNodeData, Field(discriminator="type")]
+class ExperimentNodeData(FromDomain):
+    """An experiment of a launch (`file_and_launch_graph.LaunchExperiment`),
+    as last observed: no host is asked."""
+
+    type: Literal["experiment"] = "experiment"
+    launch: str
+    campaign: str | None
+    name: str
+    #: Its overrides as text ("" for none, or before it was observed).
+    values: str
+    #: Null: not observed yet.
+    state: str | None
+
+
+NodeData = Annotated[FileNodeData | LaunchNodeData | ExperimentNodeData, Field(discriminator="type")]
 
 
 class GraphNodeView(ApiModel):
@@ -91,16 +105,17 @@ def graph_view(graph, *, label: Callable[[Any], str], data: Callable[[Any], Any]
 def _node_data(root) -> Callable[[Any], Any]:
     """What is known of a node of the file-and-launch graph or the launch
     graph: a config file's view (with its campaign, by the project's
-    layout, read for the first file), a launch's, or None for a node with
-    nothing on it."""
+    layout, read for the first file), a launch's, an experiment's, or None
+    for a node with nothing on it."""
     from naavik.config_files.campaigns import campaign_of, in_shared_components, subfolder_of
     from naavik.config_files.graph import ConfigFile
     from naavik.config_files.new_files import project_layout
+    from naavik.launcher.actions.file_and_launch_graph import LaunchExperiment
     from naavik.launcher.services.batches import BatchView
 
     layouts: list = []          # read once, for the first file (a graph of launches has none)
 
-    def data(node) -> FileNodeData | LaunchNodeData | None:
+    def data(node) -> FileNodeData | LaunchNodeData | ExperimentNodeData | None:
         if node.data is None:
             return None
         if isinstance(node.data, ConfigFile):
@@ -112,6 +127,8 @@ def _node_data(root) -> Callable[[Any], Any]:
                                 subfolder=subfolder_of(node.data.path, layouts[0]))
         if isinstance(node.data, BatchView):
             return LaunchNodeData.model_validate(node.data)
+        if isinstance(node.data, LaunchExperiment):
+            return ExperimentNodeData.model_validate(node.data)
         raise TypeError(f"no view of the data of the node {node.id} ({type(node.data).__name__})")
 
     return data
@@ -119,18 +136,25 @@ def _node_data(root) -> Callable[[Any], Any]:
 
 @domain_route(router, "/graphs/file-and-launch", GraphView)
 def file_and_launch(request: Request):
-    """The repository's config files and the launches made from it here as
-    one graph (`file_and_launch_graph.read_file_and_launch_graph`): ids
-    `file:<path>` and `launch:<ID>`, each launch `launched_from` its file
-    where it is now; each launch as last observed. Labels: a file's path, a
-    launch's ID."""
+    """The repository's config files, the launches made from it here and
+    their experiments as one graph (`file_and_launch_graph.
+    read_file_and_launch_graph`, `with_experiments`): ids `file:<path>`,
+    `launch:<ID>` and `experiment:<launch ID>/<name>`, each launch
+    `launched_from` its file where it is now, each experiment
+    `experiment_of` its launch; launches and experiments as last observed.
+    Labels: a file's path, a launch's ID, an experiment's name."""
     from naavik.graphs import joined_id_parts
-    from naavik.launcher.actions.file_and_launch_graph import read_file_and_launch_graph
+    from naavik.launcher.actions.file_and_launch_graph import (
+        LaunchExperiment, read_file_and_launch_graph, with_experiments)
 
     root = _root(request)
     files = _config_file_graph(request)
-    graph = read_file_and_launch_graph(root, files=files)
-    return graph_view(graph, label=lambda node: joined_id_parts(node.id)[1], data=_node_data(root),
+    graph = with_experiments(read_file_and_launch_graph(root, files=files))
+
+    def label(node) -> str:
+        return node.data.name if isinstance(node.data, LaunchExperiment) else joined_id_parts(node.id)[1]
+
+    return graph_view(graph, label=label, data=_node_data(root),
                       problems=_problems(files.problems, root))
 
 

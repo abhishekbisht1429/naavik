@@ -1,32 +1,49 @@
-/** How Home draws the file-and-launch graph: each kind of config file and
- * launch (launches and the files every mission uses hidden at first) and
- * its tier (launches at the top, then missions, sessions, shared
- * components), each relation in words, dots coloured by kind or the state
- * of the newest launch, a launch's own state at its middle, rings by
- * campaign or by folder, and what a dot says on hover. */
+/** How Home draws the file-and-launch graph: each kind of config file,
+ * launch and experiment (launches, experiments and the files every mission
+ * uses hidden at first) and its tier (shared components at the top, then
+ * sessions, missions, launches, experiments), each relation in words, dots
+ * coloured by kind (a session, mission or launch by its type too: training,
+ * analysis, mixed) or the state of the newest launch, a launch's or an
+ * experiment's own state at its middle, rings by campaign or by folder, and
+ * what a dot says on hover. */
 
 import type { Model } from "../../api/models";
 import { ago } from "../../ui/format";
 import { stateTone } from "../../ui/StateBadge";
 import type { Graph, GraphNode, GraphStyle, GroupStep, KindStyle } from "../../ui/graphs";
+import { MISSIONS_NOT_KNOWN, missionTypeOf, MIXED_MISSIONS } from "../campaigns/campaigns";
+import { experimentName } from "../launches/launchIds";
+import { typeLabel } from "../sessions/sessions";
 
 type FileData = Model<"FileNodeData">;
 type LaunchData = Model<"LaunchNodeData">;
+type ExperimentData = Model<"ExperimentNodeData">;
 
-/** In the order kinds take colours (Colour by kind), so a kind has its colour in every repository. */
+/** What a file is made from is above it, and what is made from it below. */
 export const KINDS: Record<string, KindStyle> = {
-  mission: { name: ["mission", "Missions"], shown: true, tier: 1 },
+  mission: { name: ["mission", "Missions"], shown: true, tier: 3 },
   session: { name: ["session", "Sessions"], shown: true, tier: 2 },
-  fragment: { name: ["shared component", "Shared components"], shown: true, tier: 3 },
-  other: { name: ["other file", "Other files"], shown: true, tier: 4 },
-  launch: { name: ["launch", "Launches"], shown: false, tier: 0 },
-  missing: { name: ["missing file", "Missing files"], shown: true, dashed: true, tier: 4 },
-  missing_launch: { name: ["launch not on this machine", "Launches not on this machine"], shown: false, dashed: true, tier: 0 },
+  fragment: { name: ["shared component", "Shared components"], shown: true, tier: 1 },
+  other: { name: ["other file", "Other files"], shown: true, tier: 1 },
+  launch: { name: ["launch", "Launches"], shown: false, tier: 4 },
+  experiment: { name: ["experiment", "Experiments"], shown: false, tier: 5 },
+  missing: { name: ["missing file", "Missing files"], shown: true, dashed: true, tier: 1 },
+  missing_launch: { name: ["launch not on this machine", "Launches not on this machine"], shown: false, dashed: true, tier: 4 },
   // Every mission uses the project file: shown, it would pull everything into one star.
-  project: { name: ["project file", "Project file"], shown: false, tier: 5 },
-  requirements: { name: ["requirements file", "Requirements files"], shown: false, tier: 5 },
+  project: { name: ["project file", "Project file"], shown: false, tier: 0 },
+  requirements: { name: ["requirements file", "Requirements files"], shown: false, tier: 0 },
   // A campaign's own file (its description): nothing names it.
-  campaign: { name: ["campaign file", "Campaign files"], shown: false, tier: 5 },
+  campaign: { name: ["campaign file", "Campaign files"], shown: false, tier: 0 },
+};
+
+/** The colour of each kind (Colour by kind), in the legend's order: a family of hues for missions, one for sessions
+ * and one for launches, its types clearly different shades. Any two are told apart (OKLab, ×100: 19 or more to
+ * normal sight, 8 or more to colour-blind sight, the rest's grey aside): measure again when changing one. */
+const KIND_COLOURS: Record<string, string> = {
+  "Training missions": "#00e5ff", "Analysis missions": "#3399ff", "Mixed missions": "#00b386",
+  "Training sessions": "#ff2bd6", "Analysis sessions": "#9500ff",
+  "Shared components": "#a3ff12",
+  Launches: "#ffa100", "Analysis launches": "#c26100", Experiments: "#ffeecc",
 };
 
 export const RELATIONS: GraphStyle["relations"] = {
@@ -37,9 +54,11 @@ export const RELATIONS: GraphStyle["relations"] = {
   launched_from: { says: "launched from", dashed: true },
   runs_after: { says: "runs after" },
   analyses: { says: "analyses the checkpoints of", dashed: true },
+  experiment_of: { says: "is an experiment of" },
 };
 
 export const NOT_LAUNCHED = "Not launched";
+export const NOT_OBSERVED = "not observed yet";
 
 function fileData(node: GraphNode): FileData | null {
   return node.data?.type === "file" ? node.data : null;
@@ -47,6 +66,37 @@ function fileData(node: GraphNode): FileData | null {
 
 export function launchData(node: GraphNode): LaunchData | null {
   return node.data?.type === "launch" ? node.data : null;
+}
+
+export function experimentData(node: GraphNode): ExperimentData | null {
+  return node.data?.type === "experiment" ? node.data : null;
+}
+
+/** The session type a file or launch is of: a session's own, the one a mission runs (or `MIXED_MISSIONS`), "analysis"
+ * for a launch analysing others' checkpoints; null when it has none or that is not known. */
+function typeOf(node: GraphNode): string | null {
+  const file = fileData(node);
+  if (file?.kind === "session") return file.session_type;
+  if (file?.kind === "mission") {
+    const type = missionTypeOf(file.runs_session_types);
+    return type === MISSIONS_NOT_KNOWN ? null : type;
+  }
+  return (launchData(node)?.source_missions.length ?? 0) > 0 ? "analysis" : null;
+}
+
+/** What a node is, one of them: its kind, with its type when it has one ("analysis mission"). */
+export function kindName(node: GraphNode): string {
+  const name = KINDS[node.kind]?.name[0] ?? node.kind;
+  const type = typeOf(node);
+  return type === null ? name : `${type === MIXED_MISSIONS ? "mixed" : type.replace(/_/g, " ")} ${name}`;
+}
+
+/** The group a node is in when coloured by kind: many of what it is ("Analysis missions"). */
+function kindGroup(node: GraphNode): string {
+  const many = KINDS[node.kind]?.name[1] ?? node.kind;
+  const type = typeOf(node);
+  if (type !== null) return `${type === MIXED_MISSIONS ? "Mixed" : typeLabel(type)} ${many.toLowerCase()}`;
+  return node.kind === "session" || node.kind === "mission" ? `${many}, type not known` : many;
 }
 
 /** A launch's state in a word: how it stands as last observed, else its status. */
@@ -57,12 +107,14 @@ export function launchState(launch: LaunchData): string {
 /** The campaign a node is in, as a ring's group; none for a shared component (it is every campaign's) or a node in
  * no campaign. */
 function campaignStep(node: GraphNode): GroupStep[] {
-  const campaign = fileData(node)?.shared ? null : fileData(node)?.campaign ?? launchData(node)?.campaign ?? null;
+  const campaign = fileData(node)?.shared ? null
+    : fileData(node)?.campaign ?? launchData(node)?.campaign ?? experimentData(node)?.campaign ?? null;
   return campaign === null ? [] : [{ key: `campaign:${campaign}`, name: campaign }];
 }
 
 /** A node's rings by folder: its campaign's, then one per folder of its subfolder (in a campaign or out of
- * them, so mirrored folders of sessions and shared components are one ring). A launch: its campaign's only. */
+ * them, so mirrored folders of sessions and shared components are one ring). A launch or experiment: its
+ * campaign's only. */
 function folderSteps(node: GraphNode): GroupStep[] {
   const campaign = campaignStep(node);
   const folders = (fileData(node)?.subfolder ?? "").split("/").filter((folder) => folder !== "");
@@ -70,8 +122,9 @@ function folderSteps(node: GraphNode): GroupStep[] {
   return [...campaign, ...folders.map((folder, at) => ({ key: `${under}/${folders.slice(0, at + 1).join("/")}`, name: folder }))];
 }
 
-/** What is written beside a dot: a file's name (its path's last part), a launch's ID. */
+/** What is written beside a dot: a file's name (its path's last part), a launch's ID, an experiment's short name. */
 export function nameOf(node: GraphNode): string {
+  if (experimentData(node)) return experimentName(node.label);
   return fileData(node) ? node.label.slice(node.label.lastIndexOf("/") + 1) : node.label;
 }
 
@@ -89,7 +142,7 @@ export function newestLaunchStates(graph: Graph): Map<string, string> {
 
 /** What a dot says on hover: what it is, where, and how it stands. */
 export function says(node: GraphNode): string[] {
-  const kind = KINDS[node.kind]?.name[0] ?? node.kind;
+  const kind = kindName(node);
   const file = fileData(node);
   if (file) {
     const where = file.shared ? "shared by every campaign" : file.campaign ? `campaign ${file.campaign}` : "in no campaign";
@@ -98,7 +151,11 @@ export function says(node: GraphNode): string[] {
   const launch = launchData(node);
   if (launch) {
     return [node.label, `${launchState(launch)}${launch.launched_with_host ? ` on ${launch.launched_with_host}` : ""}`,
-      ...(launch.created ? [`launched ${ago(launch.created)}`] : [])];
+      ...(typeOf(node) === null ? [] : [kind]), ...(launch.created ? [`launched ${ago(launch.created)}`] : [])];
+  }
+  const experiment = experimentData(node);
+  if (experiment) {
+    return [node.label, `${kind} of ${experiment.launch}`, experiment.state ?? NOT_OBSERVED, ...(experiment.values ? [experiment.values] : [])];
   }
   return [node.label, kind];
 }
@@ -110,18 +167,22 @@ export function homeGraphStyle(graph: Graph): GraphStyle {
     kinds: KINDS,
     relations: RELATIONS,
     colourings: {
-      kind: (node) => KINDS[node.kind]?.name[1] ?? node.kind,
+      kind: kindGroup,
       "newest launch": (node) => {
         const launch = launchData(node);
-        return launch ? launchState(launch) : states.get(node.id) ?? NOT_LAUNCHED;
+        const experiment = experimentData(node);
+        return launch ? launchState(launch) : experiment ? experiment.state ?? NOT_OBSERVED : states.get(node.id) ?? NOT_LAUNCHED;
       },
     },
-    colourOrders: { kind: Object.values(KINDS).map((kind) => kind.name[1]) },
+    colourOrders: { kind: Object.keys(KIND_COLOURS) },
+    colours: { kind: KIND_COLOURS },
     groupings: { campaign: campaignStep, folder: folderSteps },
     name: nameOf,
+    what: kindName,
     centreDot: (node) => {
       const launch = launchData(node);
-      return launch ? stateTone(launchState(launch)) : null;
+      const state = launch ? launchState(launch) : experimentData(node)?.state ?? null;
+      return state === null ? null : stateTone(state);
     },
     says,
     wrong: (node) => Boolean(fileData(node)?.problem ?? launchData(node)?.error),

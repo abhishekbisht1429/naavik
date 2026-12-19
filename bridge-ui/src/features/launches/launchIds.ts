@@ -22,3 +22,8 @@ export function launchedAt(launch: string): string | null {
 export function utcStamp(time: Date): string {
   return time.toISOString().replace(/\.\d+Z$/, "Z").replace(/[-:]/g, "");
 }
+
+/** An experiment's name without its job, the same for most of a launch's. */
+export function experimentName(name: string): string {
+  return name.split("/").slice(-2).join("/");
+}

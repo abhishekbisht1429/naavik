@@ -106,3 +106,22 @@ def test_a_file_node_says_its_subfolder_below_the_folder_of_its_kind(api, reposi
     assert subfolders["campaigns/vit/shared-components/exp/fine_tuning/optimizer.yaml"] == "exp/fine_tuning"
     assert subfolders["campaigns/vit/sessions/small.yaml"] == ""
     assert subfolders["configs/a.yaml"] == "" and subfolders["missions/sweep.yaml"] == ""
+
+
+def test_the_file_and_launch_graph_has_the_experiments_of_its_launches(api, repository):
+    from naavik.launcher.services.launch_states import record_observation
+    from naavik.launcher.services.receipt import default_receipts_dir
+    from naavik.launcher.services.status import Row
+
+    _launch(repository, SWEEP, "campaigns/vit/sessions/small.yaml", minute=1)
+    receipt = Path(default_receipts_dir()) / f"{SWEEP}.json"
+    record_observation(receipt, json.loads(receipt.read_text()), rows=[Row("main/a/000", "lr=0.1", "running", "", live=True)])
+
+    graph = api.get("/api/v1/graphs/file-and-launch").json()
+
+    assert "experiment" in graph["kinds"] and "experiment_of" in graph["relations"]
+    assert _nodes(graph)[f"experiment:{SWEEP}/main/a/000"] == {
+        "id": f"experiment:{SWEEP}/main/a/000", "kind": "experiment", "label": "main/a/000",
+        "data": {"type": "experiment", "launch": SWEEP, "campaign": "vit", "name": "main/a/000", "values": "lr=0.1",
+                 "state": "running"}}
+    assert (f"experiment:{SWEEP}/main/a/000", f"launch:{SWEEP}", "experiment_of") in _edges(graph)

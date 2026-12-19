@@ -32,7 +32,7 @@ import { HostSettingsPage } from "../features/settings/SettingsForm";
 import { SessionPage } from "../features/sessions/SessionPage";
 import { KeptStore } from "../ui/kept";
 import type { Places } from "../features/home/places";
-import { launchedAt } from "../features/launches/launchIds";
+import { experimentName, launchedAt } from "../features/launches/launchIds";
 import type { PageLink, PageMatch } from "./pageData";
 import { InPageTab } from "./PageTabs";
 import { NotFound, Shell } from "./Shell";
@@ -168,8 +168,7 @@ const experiment = createRoute({
   path: "/launches/$launch/experiments/$",
   staticData: {
     title: ({ params }) => `Experiment · ${params._splat}`, kind: "experiment", above: itsLaunch,
-    // Without its job, the same for most of a launch's.
-    name: ({ params }) => `Experiment ${(params._splat ?? "").split("/").slice(-2).join("/")}`,
+    name: ({ params }) => `Experiment ${experimentName(params._splat ?? "")}`,
   },
   component: function Experiment() {
     const params = experiment.useParams();

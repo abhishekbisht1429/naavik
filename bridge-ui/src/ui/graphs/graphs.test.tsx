@@ -145,6 +145,12 @@ describe("the model", () => {
       ["session", dotColour(0)], ["mission", dotColour(1)], ["fragment", dotColour(2)]]);
   });
 
+  test("a group has the colour its style gives it, the rest theirs by their order", () => {
+    const style = { ...STYLE, colourOrders: { kind: ["session", "mission"] }, colours: { kind: { mission: "#123456" } } };
+    const { legend } = drawnGraph(GRAPH, style, { ...firstReading(style), colouring: "kind" });
+    expect(legend.slice(0, 2).map((group) => [group.name, group.colour])).toEqual([["session", dotColour(0)], ["mission", "#123456"]]);
+  });
+
   test("rings are round the style's first grouping at first: an outermost group always, its colour kept across scenes", () => {
     const { scene } = drawnGraph(GRAPH, STYLE, firstReading(STYLE));
     expect(scene.rings).toEqual([{ id: "vit", name: "vit", colour: ringColour(0), parent: null },
