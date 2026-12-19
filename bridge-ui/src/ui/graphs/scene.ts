@@ -23,8 +23,12 @@ export interface SceneDot {
   /** Lit: matched by the search, or the one selected. Dimmed: everything else while the search lights some. */
   lit: boolean;
   dimmed: boolean;
+  /** The dot of the page the reader is at (a light goes out from it), or of one they have been at (it glows). */
+  mark?: "here" | "visited";
   /** Its name is written beside it (all names asked for, or lit). */
   named: boolean;
+  /** Its name is left out where it would be written over another name or a dot that has one. */
+  nameGivesWay?: boolean;
   /** What hovering over it says, a line each. */
   says: string[];
   /** The band it is pulled into, 0 the top (Tiers); null: none. */
@@ -50,6 +54,8 @@ export interface SceneRing {
   colour: string;
   /** The ring it is inside; null: an outermost one. */
   parent: string | null;
+  /** The ring of the page the reader is at: it glows. */
+  mark?: "here";
 }
 
 /** The colours a drawing uses besides its dots' and rings'. */

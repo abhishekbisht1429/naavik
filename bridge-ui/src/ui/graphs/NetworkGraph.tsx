@@ -2,23 +2,24 @@
  * (matches lit, the rest dimmed), the kinds shown, how dots are coloured
  * and a legend hiding colour groups, the rings round groups of dots, every
  * name or only the hovered one's, tiers, lone dots on or off, how far a
- * local graph reaches, the forces, zoom, and a List of the same dots.
- * The choices are kept in this browser under the graph's settings name
- * (`settings.ts`); the search and the selection are not. Selecting a dot
+ * local graph reaches, the forces, zoom, the states lit (the rest dimmed),
+ * and a List of the same dots. The choices are kept in this browser under
+ * the graph's settings name (`settings.ts`); the search, the states lit and
+ * the selection are not. Selecting a dot
  * opens the feature's side panel; double-clicking it opens it. A feature
  * gives the graph, its style, its settings name and its panel: nothing
  * else. */
 
-import { ActionIcon, Alert, Badge, Button, Checkbox, Chip, Group, Menu, Paper, Popover, SegmentedControl, Select, Slider, Stack, Table, Text,
-  TextInput, Tooltip, UnstyledButton } from "@mantine/core";
+import { ActionIcon, Alert, Button, Checkbox, Chip, Group, Menu, Paper, Popover, SegmentedControl, Select, Slider, Stack, Table, Text,
+  TextInput, Tooltip } from "@mantine/core";
 import { IconAdjustments, IconFocusCentered, IconSearch, IconZoomIn, IconZoomOut } from "@tabler/icons-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 
-import { NEON_LOOK } from "./look";
+import { Drawing } from "./Drawing";
+import { Pills, StateFilter } from "./Pills";
 import { drawnGraph, type Graph, type GraphNode, type GraphReading, type GraphStyle } from "./model";
-import { useGraphRenderer } from "./renderers/registry";
-import type { GraphDrawing, GraphDrawingView } from "./renderers/renderer";
-import type { Forces, GraphScene } from "./scene";
+import type { GraphDrawingView } from "./renderers/renderer";
+import type { Forces } from "./scene";
 import { DEPTHS, FORCE_CONTROLS, useGraphSettings } from "./settings";
 
 /** The rings choice that draws none. */
@@ -44,20 +45,26 @@ export interface NetworkGraphProps {
   onOpen?: (node: GraphNode) => void;
   /** A local graph: only the dots up to a depth (1 at first, the reader may change it) from these. */
   around?: string[];
+  /** The dot (or ring) of the page the reader is at, and the dots of those they have been at: marked. */
+  here?: string | null;
+  visited?: string[];
 }
 
-export function NetworkGraph({ graph, style, label, settingsName, height, panel, onOpen, around }: NetworkGraphProps) {
+const NONE: string[] = [];
+
+export function NetworkGraph({ graph, style, label, settingsName, height, panel, onOpen, around, here = null, visited = NONE }: NetworkGraphProps) {
   const [settings, changeSettings, resetSettings] = useGraphSettings(settingsName, style);
   const [search, setSearch] = useState("");
+  const [states, setStates] = useState<string[]>(NONE);
   const [selected, setSelected] = useState<string | null>(null);
   const [aroundIds] = useState(around ?? null);
   const reading = useMemo<GraphReading>(() => {
     const { depth, ...kept } = settings;
-    return { ...kept, search, selected, around: aroundIds && { ids: aroundIds, depth } };
-  }, [settings, search, selected, aroundIds]);
+    return { ...kept, search, states, selected, here, visited, around: aroundIds && { ids: aroundIds, depth } };
+  }, [settings, search, states, selected, here, visited, aroundIds]);
   const [shownAs, setShownAs] = useState<"graph" | "list">("graph");
   /** The search and the selection are this visit's; every other choice is a setting, kept. */
-  const change = (next: Partial<GraphReading>) => {
+  const change = (next: Partial<Omit<GraphReading, "states" | "here" | "visited">>) => {
     const { search: nextSearch, selected: nextSelected, around: nextAround, ...kept } = next;
     if (nextSearch !== undefined) setSearch(nextSearch);
     if ("selected" in next) setSelected(nextSelected ?? null);
@@ -114,9 +121,16 @@ export function NetworkGraph({ graph, style, label, settingsName, height, panel,
             data={[{ value: "graph", label: "Graph" }, { value: "list", label: "List" }]} />
         </Group>
       </Group>
-      <Legend groups={drawn.legend} onToggle={(name) => change({
-        hiddenGroups: reading.hiddenGroups.includes(name) ? reading.hiddenGroups.filter((each) => each !== name) : [...reading.hiddenGroups, name],
-      })} />
+      <Group gap="md" wrap="wrap">
+        {drawn.legend.length > 1 && (
+          <Pills label="Colours" pills={drawn.legend.map((group) => ({ ...group, on: !group.hidden, faded: group.hidden,
+            hint: group.hidden ? `Show ${group.name}` : `Hide ${group.name}` }))}
+            onToggle={(name) => change({
+              hiddenGroups: reading.hiddenGroups.includes(name) ? reading.hiddenGroups.filter((each) => each !== name) : [...reading.hiddenGroups, name],
+            })} />
+        )}
+        <StateFilter states={drawn.states} onChange={setStates} />
+      </Group>
       <Group align="stretch" gap="xs" wrap="nowrap">
         <div style={{ flex: 1, minWidth: 0 }}>
           {shownAs === "graph"
@@ -155,24 +169,6 @@ function KindsMenu({ kinds, onChange }: { kinds: { kind: string; name: string; c
   );
 }
 
-function Legend({ groups, onToggle }: { groups: { name: string; colour: string; count: number; hidden: boolean }[]; onToggle: (name: string) => void }) {
-  if (groups.length < 2) return null;
-  return (
-    <Group gap={6} aria-label="Colours">
-      {groups.map((group) => (
-        <Tooltip key={group.name} label={group.hidden ? `Show ${group.name}` : `Hide ${group.name}`}>
-          <UnstyledButton onClick={() => onToggle(group.name)} aria-pressed={!group.hidden} aria-label={group.name}>
-            <Badge variant="outline" color="gray" tt="none" style={{ opacity: group.hidden ? 0.45 : 1 }}
-              leftSection={<span style={{ display: "inline-block", width: 8, height: 8, borderRadius: 4, background: group.colour }} />}>
-              {group.name} · {group.count}
-            </Badge>
-          </UnstyledButton>
-        </Tooltip>
-      ))}
-    </Group>
-  );
-}
-
 function ViewControls({ view, forces, onForces, onDefaults }: {
   view: React.RefObject<GraphDrawingView | null>; forces: Forces; onForces: (forces: Forces) => void; onDefaults: () => void;
 }) {
@@ -203,61 +199,6 @@ function ViewControls({ view, forces, onForces, onDefaults }: {
       </Popover>
     </Group>
   );
-}
-
-function Drawing({ scene, height, label, view, onSelect, onOpen }: {
-  scene: GraphScene; height: number | string; label: string; view: React.RefObject<GraphDrawingView | null>;
-  onSelect: (id: string | null) => void; onOpen: (id: string) => void;
-}) {
-  const renderer = useGraphRenderer();
-  const element = useRef<HTMLDivElement>(null);
-  const drawing = useRef<GraphDrawing | null>(null);
-  const shown = useRef(scene);
-  shown.current = scene;
-  const told = useRef({ onSelect, onOpen });
-  told.current = { onSelect, onOpen };
-  const drawable = renderer !== null && renderer.available();
-  const forces = useRef(scene.forces);
-
-  useEffect(() => {
-    if (!renderer || !drawable || !element.current) return;
-    const drawn = renderer.mount(element.current);
-    drawing.current = drawn;
-    view.current = drawn.view;
-    forces.current = shown.current.forces;
-    const left = [drawn.onSelect((id) => told.current.onSelect(id)), drawn.onOpen((id) => told.current.onOpen(id))];
-    drawn.draw(shown.current);
-    const resized = new ResizeObserver(() => drawn.resize());
-    resized.observe(element.current);
-    return () => {
-      resized.disconnect();
-      for (const leave of left) leave();
-      drawn.dispose();
-      drawing.current = null;
-      view.current = null;
-    };
-  }, [renderer, drawable, view]);
-
-  useEffect(() => {
-    if (!drawing.current) return;
-    // New forces settle the dots from where they are; anything else is drawn as a new scene.
-    if (!sameForces(scene.forces, forces.current)) {
-      forces.current = scene.forces;
-      drawing.current.view.setForces(scene.forces);
-    }
-    drawing.current.draw(scene);
-  }, [scene]);
-
-  if (renderer !== null && !drawable) return <Text size="sm" c="dimmed">This browser cannot draw the graph: see it as a List.</Text>;
-  return (
-    <div ref={element} role="img" aria-label={label}
-      style={{ height, width: "100%", background: NEON_LOOK.background, borderRadius: "var(--mantine-radius-md)", overflow: "hidden" }} />
-  );
-}
-
-/** Whether two forces are the same in every value (each read of the settings makes new ones). */
-function sameForces(one: Forces, other: Forces): boolean {
-  return (Object.keys(one) as (keyof Forces)[]).every((key) => one[key] === other[key]);
 }
 
 function NodeList({ nodes, style, height, selected, onSelect, onOpen }: {

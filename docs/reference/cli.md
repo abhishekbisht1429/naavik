@@ -414,6 +414,10 @@ with what that page belongs to: a launch under its mission and campaign, an
 experiment under its launch, and an analysis under the launch whose checkpoints
 it analyses. Pages that do not fit fold into **…**.
 
+The round button at a page's bottom right corner projects the **map**: Home's
+graph, small, about the dot of the page showing
+([the map](../concepts/campaigns.md#the-map-where-a-page-is)).
+
 A session opens as its canvas (`/sessions/PATH`), under one bar with its
 name, its type, **Launch** (it as it is now, with any edit: first asked the
 host, GPUs, walltime, code and note it runs with, blank ones as the project or

@@ -30,6 +30,11 @@ export function experimentNodeId(launch: string, experiment: string): string {
   return `experiment:${launch}/${experiment}`;
 }
 
+/** The id the campaign `campaign`'s ring has in that graph's drawings (a campaign is no dot: its ring is round its files). */
+export function campaignRingId(campaign: string): string {
+  return `campaign:${campaign}`;
+}
+
 export function pageOf(node: GraphNode): NodePage | null {
   if (node.data?.type === "file") {
     const to = FILE_PAGES[node.kind];

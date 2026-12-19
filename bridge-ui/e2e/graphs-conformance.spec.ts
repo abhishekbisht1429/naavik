@@ -41,8 +41,8 @@ interface At { left: number; top: number }
 interface RingAt extends At { radius: number }
 interface Lab {
   adapters: string[]; scenes: string[]; available: boolean;
-  hovered: (string | null)[]; selected: (string | null)[]; opened: string[];
-  mount: (adapter: string) => Promise<void>;
+  hovered: (string | null)[]; selected: (string | null)[]; apart: (string | null)[]; opened: string[];
+  mount: (adapter: string, again?: string, settled?: string) => Promise<void>;
   draw: (scene: string) => void;
   dotsOf: (scene: string) => { id: string; rings: string[] }[];
   whereIs: (id: string) => At | null;
@@ -252,6 +252,74 @@ test("a ring dragged by its outline moves its dots and no others", async ({ page
     expect(await moved("bert-base"), `${adapter} moves the ring's dots`).toBeGreaterThan(20);
     expect(await moved("vit-sweep"), `${adapter} leaves the other ring's dots`).toBeLessThan(10);
     await page.mouse.up();
+  }
+});
+
+test("a dot is put in the middle with those named in sight, and gone to from there at the zoom there is", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    await lab(page, (it, name) => it.mount(name!, "", "settled"), adapter);
+    await lab(page, (it) => it.draw("files"));
+    const middle = { left: WIDTH / 2, top: HEIGHT / 2 };
+    await lab(page, (it) => it.drawing.view.focus!("small", ["mission", "optimizer"]));
+    expect(apart(await settled(page, "small"), middle), `${adapter} puts the dot in the middle`).toBeLessThan(2);
+    for (const id of ["mission", "optimizer"]) expect(inSight(await settled(page, id)), `${adapter} has ${id} in sight`).toBe(true);
+    const between = apart(await settled(page, "small"), await settled(page, "mission"));
+    await lab(page, (it) => it.drawing.view.focus!("mission", [], true));
+    expect(apart(await settled(page, "mission"), middle), `${adapter} goes to the next dot`).toBeLessThan(2);
+    expect(Math.abs(apart(await settled(page, "small"), await settled(page, "mission")) - between), `${adapter} keeps the zoom`).toBeLessThan(2);
+    await lab(page, (it) => it.drawing.view.focus!("nothing", []));
+    expect(apart(await settled(page, "mission"), middle), `${adapter} stays for a dot not drawn`).toBeLessThan(2);
+  }
+});
+
+test("a ring is put in the middle, whole", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    await lab(page, (it, name) => it.mount(name!, "", "settled"), adapter);
+    await lab(page, (it) => it.draw("ringed"));
+    await lab(page, (it) => it.drawing.view.focus!("bert", []));
+    await settled(page, "bert-run");
+    const ring = (await lab(page, (it) => it.whereIsRing("bert")))!;
+    expect(apart(ring, { left: WIDTH / 2, top: HEIGHT / 2 }), `${adapter} puts the ring in the middle`).toBeLessThan(2);
+    expect(ring.radius, `${adapter} shows it whole`).toBeLessThan(HEIGHT / 2);
+  }
+});
+
+test("a drawing started settled stands still, the same each time; one started from another's places moves none", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    const at = async (again: string) => {
+      await lab(page, (it, name, places) => it.mount(name!, places, "settled"), adapter, again);
+      await lab(page, (it) => it.draw("ringed"));
+      const ids = (await lab(page, (it) => it.dotsOf("ringed"))).map((dot) => dot.id);
+      const read = async () => Promise.all(ids.map((id) => lab(page, (it, name) => it.whereIs(name!), id)));
+      const first = await read();
+      // As many frames as a drawing would move its dots in, were they settling.
+      await page.evaluate(() => new Promise<void>((resolve) => {
+        let left = 20;
+        const step = () => { left -= 1; if (left === 0) resolve(); else requestAnimationFrame(step); };
+        requestAnimationFrame(step);
+      }));
+      expect(await read(), `${adapter} stands still`).toEqual(first);
+      return first;
+    };
+    const first = await at("");
+    expect(await at(""), `${adapter} settles the same way`).toEqual(first);
+    await page.mouse.move(0, 0);
+    expect(await at("again"), `${adapter} starts where the last left off`).toEqual(first);
+  }
+});
+
+test("a click with Ctrl held says so", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    await lab(page, (it, name) => it.mount(name!, "", "settled"), adapter);
+    await lab(page, (it) => it.draw("files"));
+    const box = (await drawing(page).boundingBox())!;
+    const at = await settled(page, "mission");
+    await page.mouse.click(box.x + at.left, box.y + at.top);
+    await page.keyboard.down("Control");
+    await page.mouse.click(box.x + at.left, box.y + at.top);
+    await page.keyboard.up("Control");
+    await expect.poll(() => lab(page, (it) => it.selected)).toEqual(["mission", "mission"]);
+    expect(await lab(page, (it) => it.apart), adapter).toEqual(["mission"]);
   }
 });
 

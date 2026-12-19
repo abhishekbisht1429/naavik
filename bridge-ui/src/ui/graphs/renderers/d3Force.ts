@@ -16,7 +16,8 @@
  * from its own ring (or that lane), so tiers and rings do not fight. The
  * pulls holding a dot to its ring and band keep holding as the layout
  * cools, as the pushes do. The only file that knows d3. A dot keeps its
- * place across scenes. */
+ * place across scenes, and one graph settles the same way each time
+ * (nothing is left to chance), or stays where it was in a drawing before. */
 
 import { drag } from "d3-drag";
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type SimulationLinkDatum,
@@ -27,7 +28,7 @@ import { zoom, zoomIdentity, type ZoomTransform } from "d3-zoom";
 
 import { canvasDrawn } from "../../canvas";
 import { DEFAULT_FORCES, type Forces, type GraphScene, type SceneDot, type SceneLine, type SceneLook, type SceneRing } from "../scene";
-import type { GraphDrawing, GraphRenderer } from "./renderer";
+import type { DrawingStart, GraphDrawing, GraphRenderer } from "./renderer";
 
 interface Dot extends SimulationNodeDatum {
   id: string;
@@ -92,6 +93,23 @@ const RING_FONT = "600 12px ui-sans-serif, system-ui, sans-serif";
 /** A ring's name too long for its arc is written just above it, in this. */
 const SMALL_RING_FONT = "600 10px ui-sans-serif, system-ui, sans-serif";
 
+/** How near `focus` may go (how many times the layout's size), and how far. */
+const FOCUS_ZOOM = { nearest: 1.6, furthest: 0.55 } as const;
+const GLIDE_MS = 450;
+/** The longest the dots are settled for before they are shown (the page stands still meanwhile): a graph taking
+ * longer settles on in sight. */
+const SETTLE_MS = 800;
+const PULSE_MS = 1800;
+
+const lessMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** A number from 0 to 1 for `text`, always the same one. */
+function chance(text: string): number {
+  let hash = 2166136261;
+  for (let at = 0; at < text.length; at += 1) hash = Math.imul(hash ^ text.charCodeAt(at), 16777619);
+  return ((hash ^ (hash >>> 15)) >>> 0) / 2 ** 32;
+}
+
 function ringMargin(depth: number): number {
   return RING_MARGIN[Math.min(depth, RING_MARGIN.length - 1)]!;
 }
@@ -101,7 +119,7 @@ function alpha(colour: string, opacity: number): string {
   return `rgba(${r}, ${g}, ${b}, ${opacity})`;
 }
 
-function mount(element: HTMLElement): GraphDrawing {
+function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
   const position = element.style.position;
   if (getComputedStyle(element).position === "static") element.style.position = "relative";
   const canvas = document.createElement("canvas");
@@ -109,12 +127,21 @@ function mount(element: HTMLElement): GraphDrawing {
   const words = document.createElement("div");
   words.style.cssText = "position: absolute; pointer-events: none; display: none; padding: 4px 8px; border-radius: 6px; "
     + "font: 12px ui-sans-serif, system-ui, sans-serif; max-width: 420px; overflow-wrap: anywhere; z-index: 1";
-  element.append(canvas, words);
+  /** The light going out from the dot of the page the reader is at: over the canvas, so that it is not all painted again
+   * for each step of it. */
+  const pulse = document.createElement("div");
+  pulse.style.cssText = "position: absolute; pointer-events: none; display: none; border-radius: 50%; box-sizing: border-box; "
+    + "border: 2px solid currentColor; width: 24px; height: 24px; margin: -12px 0 0 -12px";
+  if (!lessMotion()) {
+    pulse.animate([{ transform: "scale(0.7)", opacity: 0.9 }, { transform: "scale(2.2)", opacity: 0 }],
+      { duration: PULSE_MS, iterations: Infinity, easing: "ease-out" });
+  }
+  element.append(canvas, pulse, words);
   const context = canvas.getContext("2d")!;
 
-  const listeners = { hover: new Set<(id: string | null) => void>(), select: new Set<(id: string | null) => void>(),
+  const listeners = { hover: new Set<(id: string | null) => void>(), select: new Set<(id: string | null, apart: boolean) => void>(),
     open: new Set<(id: string) => void>() };
-  const tell = <T>(set: Set<(value: T) => void>, value: T) => { for (const listener of set) listener(value); };
+  const tell = <T extends unknown[]>(set: Set<(...values: T) => void>, ...values: T) => { for (const listener of set) listener(...values); };
 
   let look: SceneLook | null = null;
   let forces: Forces | null = null;
@@ -130,9 +157,14 @@ function mount(element: HTMLElement): GraphDrawing {
   let view: ZoomTransform = zoomIdentity;
   let hovered: Dot | null = null;
   let hoveredLine: Line | null = null;
-  /** The view follows the dots until the reader (or a control) moves it. */
+  /** The view follows the dots until the reader (or a control) moves it: all of them, or what it was put on (`focus`). */
   let following = true;
+  let followed: { id: string; near: string[] } | null = null;
   let frame = 0;
+  /** The glide the view is in (its frame); 0: none. */
+  let gliding = 0;
+  /** The view was put somewhere before: it glides from there. */
+  let lookedAt = false;
   let disposed = false;
 
   const size = () => ({ width: canvas.clientWidth, height: canvas.clientHeight });
@@ -308,8 +340,8 @@ function mount(element: HTMLElement): GraphDrawing {
   const simulation = forceSimulation<Dot>([]).velocityDecay(0.35).alphaDecay(0.025)
     .force("lines", linkForce).force("apart", apartForce).force("gravity", gravity).force("overlap", overlap)
     .force("middleX", middleX).force("middleY", middleY)
-    .on("tick", () => { if (following) fit(); schedule(); })
-    .on("end", () => { if (following) fit(); following = false; schedule(); });
+    .on("tick", () => { if (following) follow(); schedule(); })
+    .on("end", () => { if (following) follow(); following = false; schedule(); });
 
   function applyForces(given: Forces): void {
     forces = given;
@@ -329,7 +361,7 @@ function mount(element: HTMLElement): GraphDrawing {
   // -- the view ------------------------------------------------------------------------------
 
   const zoomer = zoom<HTMLCanvasElement, unknown>().scaleExtent([0.05, 8])
-    .on("start", (event) => { if (event.sourceEvent) { following = false; canvas.style.cursor = "grabbing"; } })
+    .on("start", (event) => { if (event.sourceEvent) { following = false; stopGliding(); canvas.style.cursor = "grabbing"; } })
     .on("zoom", (event) => { view = event.transform; if (event.sourceEvent) following = false; schedule(); })
     .on("end", () => { canvas.style.cursor = "grab"; });
 
@@ -347,6 +379,68 @@ function mount(element: HTMLElement): GraphDrawing {
     const scale = Math.max(0.05, Math.min(2.5, (width - 2 * margin) / Math.max(1, right - left), (height - 2 * margin) / Math.max(1, bottom - top)));
     select(canvas).call(zoomer.transform, zoomIdentity.translate(width / 2, height / 2).scale(scale)
       .translate(-(left + right) / 2, -(top + bottom) / 2));
+  }
+
+  function stopGliding(): void {
+    cancelAnimationFrame(gliding);
+    gliding = 0;
+  }
+
+  /** Puts the layout's (`x`, `y`) in the middle, `scale` times its size. */
+  function show(x: number, y: number, scale: number): void {
+    const { width, height } = size();
+    select(canvas).call(zoomer.transform, zoomIdentity.translate(width / 2, height / 2).scale(scale).translate(-x, -y));
+  }
+
+  /** As `show`, gliding there. */
+  function glide(x: number, y: number, scale: number): void {
+    const { width, height } = size();
+    const from = { at: view.invert([width / 2, height / 2]), k: view.k };
+    const began = performance.now();
+    const step = (now: number) => {
+      const done = Math.min(1, (now - began) / GLIDE_MS);
+      const eased = 1 - (1 - done) ** 3;
+      show(from.at[0] + (x - from.at[0]) * eased, from.at[1] + (y - from.at[1]) * eased, from.k * (scale / from.k) ** eased);
+      gliding = done < 1 ? requestAnimationFrame(step) : 0;
+    };
+    gliding = requestAnimationFrame(step);
+  }
+
+  /** The view with the dot or ring `id` in the middle and the dots `near` in sight; null when it is not drawn. */
+  function viewOn(id: string, near: string[]): { x: number; y: number; scale: number } | null {
+    const { width, height } = size();
+    const dot = byId.get(id);
+    const ring = dot ? undefined : ringById.get(id);
+    if ((!dot && !ring) || width === 0 || height === 0) return null;
+    enclose();
+    const middle = dot ? { x: dot.x ?? 0, y: dot.y ?? 0, r: dot.r } : ring!;
+    const others = near.flatMap((each) => byId.get(each) ?? []);
+    const across = Math.max(middle.r, ...others.map((each) => Math.abs((each.x ?? 0) - middle.x) + each.r));
+    const down = Math.max(middle.r, ...others.map((each) => Math.abs((each.y ?? 0) - middle.y) + each.r));
+    const margin = 28;
+    const fits = Math.min((width / 2 - margin) / across, (height / 2 - margin) / down);
+    // A ring is shown whole, however large; a dot's surroundings only as far as they can still be read.
+    const least = ring ? zoomer.scaleExtent()[0] : FOCUS_ZOOM.furthest;
+    return { x: middle.x, y: middle.y, scale: Math.max(least, Math.min(FOCUS_ZOOM.nearest, fits)) };
+  }
+
+  function focus(id: string, near: string[], keepZoom = false): void {
+    const on = viewOn(id, near);
+    if (!on) return;
+    stopGliding();
+    const scale = keepZoom ? view.k : on.scale;
+    // While the dots still settle by themselves, the view stays on it as it moves.
+    following = !keepZoom && !lookedAt && simulation.alpha() >= simulation.alphaMin();
+    followed = following ? { id, near } : null;
+    if (following || !lookedAt || lessMotion()) show(on.x, on.y, scale);
+    else glide(on.x, on.y, scale);
+    lookedAt = true;
+  }
+
+  function follow(): void {
+    if (!followed) { fit(); return; }
+    const on = viewOn(followed.id, followed.near);
+    if (on) show(on.x, on.y, on.scale);
   }
 
   // -- what the pointer touches --------------------------------------------------------------
@@ -425,7 +519,7 @@ function mount(element: HTMLElement): GraphDrawing {
 
   function onClick(event: MouseEvent): void {
     const [x, y] = pointer(event);
-    tell(listeners.select, dotAt(x, y)?.id ?? null);
+    tell(listeners.select, dotAt(x, y)?.id ?? null, event.metaKey || event.ctrlKey);
   }
 
   function onDoubleClick(event: MouseEvent): void {
@@ -493,7 +587,15 @@ function mount(element: HTMLElement): GraphDrawing {
     const lit = hovered;
     for (const line of lines) paintLine(line, lit !== null && (line.source === lit || line.target === lit) || line === hoveredLine);
     for (const dot of dots) paintDot(dot);
-    for (const dot of dots) if (dot.scene.named || dot === hovered) paintName(dot);
+    paintNames();
+    const here = dots.find((dot) => dot.scene.mark === "here");
+    pulse.style.display = here ? "block" : "none";
+    if (here) {
+      const [x, y] = view.apply([here.x ?? 0, here.y ?? 0]);
+      pulse.style.left = `${x}px`;
+      pulse.style.top = `${y}px`;
+      pulse.style.color = here.scene.colour;
+    }
   }
 
   function paintRing(ring: Ring): void {
@@ -518,10 +620,11 @@ function mount(element: HTMLElement): GraphDrawing {
     // The outline, open at the top where the name is written.
     context.beginPath();
     context.arc(x, y, radius, -Math.PI / 2 + (written ? span / 2 : 0), 3 * Math.PI / 2 - (written ? span / 2 : 0));
-    context.strokeStyle = alpha(colour, outermost ? 0.95 : 0.6);
-    context.lineWidth = outermost ? 2 : 1.25;
+    const here = ring.scene.mark === "here";
+    context.strokeStyle = alpha(colour, here ? 1 : outermost ? 0.95 : 0.6);
+    context.lineWidth = here ? 4 : outermost ? 2 : 1.25;
     context.shadowColor = colour;
-    context.shadowBlur = outermost ? 14 : 8;
+    context.shadowBlur = here ? 28 : outermost ? 14 : 8;
     context.stroke();
     if (written) {
       context.fillStyle = alpha(colour, outermost ? 1 : 0.8);
@@ -591,7 +694,7 @@ function mount(element: HTMLElement): GraphDrawing {
     context.save();
     context.globalAlpha = scene.dimmed ? 0.18 : 1;
     context.globalCompositeOperation = "lighter";
-    const reach = hot ? 16 : scene.lit ? 12 : 9;
+    const reach = hot || scene.mark === "here" ? 16 : scene.lit || scene.mark ? 12 : 9;
     const halo = context.createRadialGradient(x, y, radius, x, y, radius + reach);
     halo.addColorStop(0, alpha(colour, hot ? 0.7 : 0.55));
     halo.addColorStop(0.3, alpha(colour, hot ? 0.3 : 0.2));
@@ -602,8 +705,10 @@ function mount(element: HTMLElement): GraphDrawing {
     context.fillStyle = halo;
     context.fill();
     const inside = context.createRadialGradient(x, y, Math.max(0, radius - 3), x, y, radius);
-    inside.addColorStop(0, alpha(colour, hot ? 0.6 : 0.05));
-    inside.addColorStop(1, alpha(colour, hot ? 0.85 : 0.4));
+    // One marked is filled, unless its middle says its state.
+    const filled = scene.mark !== undefined && scene.centreDot === null;
+    inside.addColorStop(0, alpha(colour, hot ? 0.6 : filled ? 0.35 : 0.05));
+    inside.addColorStop(1, alpha(colour, hot ? 0.85 : filled ? 0.6 : 0.4));
     context.beginPath();
     context.arc(x, y, radius, 0, 2 * Math.PI);
     context.fillStyle = inside;
@@ -640,7 +745,7 @@ function mount(element: HTMLElement): GraphDrawing {
       context.lineWidth = 2;
       context.stroke();
     }
-    if (scene.lit) {
+    if (scene.lit || scene.mark === "here") {
       context.beginPath();
       context.arc(x, y, outer + 3, 0, 2 * Math.PI);
       context.strokeStyle = "rgba(255, 255, 255, 0.9)";
@@ -650,20 +755,45 @@ function mount(element: HTMLElement): GraphDrawing {
     context.restore();
   }
 
-  function paintName(dot: Dot): void {
+  /** A place on the drawing taken by a name, or by a dot that has one. */
+  type Taken = { left: number; right: number; top: number; bottom: number };
+
+  /** Writes the names asked for: those that must be first, then each that gives way where there is room for it. */
+  function paintNames(): void {
+    const named = dots.filter((dot) => dot.scene.named || dot === hovered);
+    const gives = (dot: Dot) => dot !== hovered && dot.scene.nameGivesWay === true;
+    const taken: Taken[] = named.map((dot) => {
+      const [x, y] = view.apply([dot.x ?? 0, dot.y ?? 0]);
+      const r = Math.max(1.5, dot.r * view.k);
+      return { left: x - r, right: x + r, top: y - r, bottom: y + r };
+    });
+    for (const dot of [...named.filter((each) => !gives(each)), ...named.filter(gives)]) paintName(dot, taken, gives(dot));
+  }
+
+  /** Writes a dot's name on its right, else (when that is taken) on its left; one that gives way only where it is free. */
+  function paintName(dot: Dot, taken: Taken[], givesWay: boolean): void {
     const [x, y] = view.apply([dot.x ?? 0, dot.y ?? 0]);
     context.save();
-    context.globalAlpha = dot.scene.dimmed && dot !== hovered ? 0.3 : 1;
     context.font = NAME_FONT;
-    context.textAlign = "left";
-    context.textBaseline = "middle";
-    const at = x + Math.max(1.5, dot.r * view.k) + 6;
-    context.lineWidth = 3;
-    context.strokeStyle = look!.background;
-    context.strokeText(dot.scene.name, at, y);
-    context.fillStyle = dot === hovered ? "#ffffff" : look!.text;
-    if (dot === hovered) { context.shadowColor = dot.scene.colour; context.shadowBlur = 10; }
-    context.fillText(dot.scene.name, at, y);
+    const away = Math.max(1.5, dot.r * view.k) + 6;
+    const width = context.measureText(dot.scene.name).width;
+    const placed = (left: number): Taken => ({ left, right: left + width, top: y - 7, bottom: y + 7 });
+    const free = (place: Taken) => place.left >= 0 && place.right <= size().width
+      && taken.every((each) => place.right < each.left || place.left > each.right || place.bottom < each.top || place.top > each.bottom);
+    const [right, left] = [placed(x + away), placed(x - away - width)];
+    const place = free(right) ? right : free(left) ? left : givesWay ? null : right;
+    if (place) {
+      taken.push(place);
+      context.globalAlpha = dot.scene.dimmed && dot !== hovered ? 0.3 : 1;
+      context.textAlign = "left";
+      context.textBaseline = "middle";
+      context.lineWidth = 3;
+      context.strokeStyle = look!.background;
+      context.strokeText(dot.scene.name, place.left, y);
+      context.fillStyle = dot === hovered ? "#ffffff" : look!.text;
+      if (dot === hovered) { context.shadowColor = dot.scene.colour; context.shadowBlur = 10; }
+      context.fillText(dot.scene.name, place.left, y);
+    }
     context.restore();
   }
 
@@ -676,8 +806,16 @@ function mount(element: HTMLElement): GraphDrawing {
     const own = dot.scene.rings.at(-1);
     const company = near.length > 0 ? near : own ? (ringDots.get(own) ?? []).filter(placed) : [];
     if (company.length === 0) return;
-    dot.x = company.reduce((sum, each) => sum + each.x!, 0) / company.length + (Math.random() - 0.5) * 20;
-    dot.y = company.reduce((sum, each) => sum + each.y!, 0) / company.length + (Math.random() - 0.5) * 20;
+    dot.x = company.reduce((sum, each) => sum + each.x!, 0) / company.length + (chance(dot.id) - 0.5) * 20;
+    dot.y = company.reduce((sum, each) => sum + each.y!, 0) / company.length + (chance(`${dot.id} down`) - 0.5) * 20;
+  }
+
+  /** Settles the dots now, rather than step by step as they are drawn; what is left after `SETTLE_MS`, so. */
+  function settle(): void {
+    simulation.stop().alpha(1);
+    const began = performance.now();
+    while (simulation.alpha() >= simulation.alphaMin() && performance.now() - began < SETTLE_MS) simulation.tick();
+    if (simulation.alpha() >= simulation.alphaMin()) simulation.restart();
   }
 
   function draw(scene: GraphScene): void {
@@ -709,7 +847,10 @@ function mount(element: HTMLElement): GraphDrawing {
       if (ring.scene.parent !== null) nextRings.get(ring.scene.parent)?.inner.push(ring);
     }
     for (const dot of nextDots) { const own = dot.scene.rings.at(-1); if (own) nextRings.get(own)?.own.push(dot); }
-    for (const dot of nextDots) if (dot.x === undefined) place(dot, nextLines, ringDots);
+    const unplaced = nextDots.filter((dot) => dot.x === undefined);
+    for (const dot of unplaced) { const known = start.places?.get(dot.id); if (known) { dot.x = known.x; dot.y = known.y; } }
+    const placedBefore = nextDots.every((dot) => dot.x !== undefined);
+    for (const dot of unplaced) if (dot.x === undefined) place(dot, nextLines, ringDots);
 
     const nextShape = JSON.stringify([nextDots.map((dot) => [dot.id, dot.scene.rings, dot.scene.tier]),
       nextLines.map((line) => [line.source.id, line.target.id]), scene.rings.map((ring) => [ring.id, ring.parent])]);
@@ -721,14 +862,19 @@ function mount(element: HTMLElement): GraphDrawing {
     const first = shape === "";
     // Dots moving to other rings or tiers move far: the view follows them again (but not when dots are only
     // shown or hidden, so a reader looking closely at some keeps looking).
-    if (nextDots.some((dot) => old.get(dot.id) === dot && dot.moved)) following = true;
+    if (nextDots.some((dot) => old.get(dot.id) === dot && dot.moved)) { following = true; followed = null; }
     shape = nextShape;
     const shownTiers = dots.flatMap((dot) => (dot.scene.tier === null ? [] : [dot.scene.tier]));
     middleTier = shownTiers.length > 0 ? (Math.min(...shownTiers) + Math.max(...shownTiers)) / 2 : 0;
     simulation.nodes(dots);
     linkForce.links(lines);
     applyForces(scene.forces);
-    if (changed) simulation.alpha(first ? 1 : Math.max(simulation.alpha(), 0.4)).restart();
+    if (first && dots.length > 0 && (placedBefore || start.settled)) {
+      if (placedBefore) simulation.stop().alpha(0);
+      else settle();
+      fit();
+      following = simulation.alpha() >= simulation.alphaMin();
+    } else if (changed) simulation.alpha(first ? 1 : Math.max(simulation.alpha(), 0.4)).restart();
     if (hovered && !byId.has(hovered.id)) hovered = null;
     schedule();
   }
@@ -736,12 +882,14 @@ function mount(element: HTMLElement): GraphDrawing {
   return {
     draw,
     view: {
-      zoomBy: (factor) => { following = false; select(canvas).call(zoomer.scaleBy, factor); },
-      reset: () => { following = false; fit(); },
+      zoomBy: (factor) => { following = false; stopGliding(); select(canvas).call(zoomer.scaleBy, factor); },
+      focus,
+      reset: () => { following = false; stopGliding(); fit(); },
       setForces: (given) => { applyForces(given); simulation.alpha(Math.max(simulation.alpha(), 0.6)).restart(); },
       relayout: () => {
         for (const dot of dots) { dot.x = undefined; dot.y = undefined; dot.vx = undefined; dot.vy = undefined; }
         following = true;
+        followed = null;
         simulation.nodes(dots);
         if (forces) applyForces(forces);
         simulation.alpha(1).restart();
@@ -753,6 +901,7 @@ function mount(element: HTMLElement): GraphDrawing {
       const [left, top] = view.apply([dot.x, dot.y!]);
       return { left, top };
     },
+    places: () => new Map(dots.flatMap((dot) => (dot.x === undefined ? [] : [[dot.id, { x: dot.x, y: dot.y! }] as const]))),
     whereIsRing: (id) => {
       const ring = ringById.get(id);
       if (!ring) return null;
@@ -768,9 +917,11 @@ function mount(element: HTMLElement): GraphDrawing {
       disposed = true;
       simulation.stop();
       if (frame !== 0) cancelAnimationFrame(frame);
+      stopGliding();
       for (const set of Object.values(listeners)) set.clear();
       select(canvas).on(".zoom", null).on(".drag", null);
       canvas.remove();
+      pulse.remove();
       words.remove();
       element.style.position = position;
     },

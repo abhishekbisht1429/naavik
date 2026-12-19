@@ -13,7 +13,8 @@
  * canvas; a hidden tab's polling pauses. The address bar is the tab
  * showing; the open tabs are kept per browser (`pageTabs`), with the trail
  * of pages each went through (`TabTrail`, the line under them) and the tabs
- * closed last, which open again. */
+ * closed last, which open again. Over the page, at its corner, is the map of
+ * where it is (`PageMap`); not over Home, which is that map. */
 
 import { ActionIcon, Box, Menu, Text } from "@mantine/core";
 import { IconArrowBackUp } from "@tabler/icons-react";
@@ -30,10 +31,13 @@ import {
   createContext,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 
+import { PageMap } from "../features/home/PageMap";
+import type { NodePage } from "../features/home/pages";
 import {
   activated,
   activeTab,
@@ -49,10 +53,11 @@ import {
   readTabs,
   reopened,
   saveTabs,
+  trailOf,
 } from "../ui/pageTabs";
 import { TabStrip } from "../ui/TabStrip";
 import { LeaveDialog, UnsavedContext, useAskBeforeUnload } from "../ui/unsaved";
-import { kindOf, titleOf } from "./pageData";
+import { kindOf, pageData, titleOf } from "./pageData";
 import { TabTrail } from "./TabTrail";
 
 /** Whether the routes are drawn in a tab (the page alone) or not (the
@@ -264,6 +269,21 @@ export function PageTabs() {
   const close = (id: string) =>
     unsaved.has(id) ? setClosing(id) : setState((state) => closed(state, id));
   const reopen = () => setState(reopened);
+
+  // Where the showing page is on the map: its dot, else the last before it that has one.
+  const dots = useMemo(() => {
+    const { pages, at } = trailOf(active);
+    const of = (hrefs: string[]) => hrefs.flatMap((href) => { const { data, match } = pageData(outer, href); return data?.dot?.(match) ?? []; });
+    return { at: of(pages.slice(0, at + 1).reverse()), visited: of(pages) };
+  }, [outer, active]);
+  /** Whether the map is over a tab's page, which then ends clear of its button. */
+  const hasMap = (tab: PageTab) => kindOf(outer, tab.href) !== "home";
+  const openFromMap = (page: NodePage, apart: boolean) => {
+    const { href } = outer.buildLocation(page as never);
+    const next = apart ? opened(state, href) : follow(href, true);
+    if (next.active !== state.active) setState(next);
+    else void tabOf(active).router.navigate({ href });
+  };
   const last = state.closed?.at(-1);
   const reopens = last && `Reopen ${titleOf(outer, last.tab.href)}`;
   return (
@@ -302,6 +322,7 @@ export function PageTabs() {
       />
       <TabTrail router={outer} tab={active} onGo={(href) => void tabOf(active).router.navigate({ href })}
         onBegin={(above) => setState((state) => begun(state, active.id, above))} />
+      <Box style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, position: "relative" }}>
       {state.tabs.map((tab) => {
         const { router, mark } = tabOf(tab);
         return (
@@ -309,7 +330,7 @@ export function PageTabs() {
             key={tab.id}
             mode={tab.id === state.active ? "visible" : "hidden"}
           >
-            <Box p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }} data-page-content>
+            <Box p="md" pb={hasMap(tab) ? 76 : "md"} style={{ flex: 1, minHeight: 0, overflow: "auto" }} data-page-content>
               <InPageTab.Provider value>
                 <UnsavedContext.Provider value={mark}>
                   <RouterProvider router={router} />
@@ -319,6 +340,8 @@ export function PageTabs() {
           </Activity>
         );
       })}
+      {hasMap(active) && <PageMap at={dots.at} visited={dots.visited} onOpen={openFromMap} />}
+      </Box>
       <LeaveDialog
         opened={closing !== null}
         onStay={() => setClosing(null)}

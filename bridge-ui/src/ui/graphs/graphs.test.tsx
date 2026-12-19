@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { fakeGraphRenderer, firstReading, type Graph, GRAPH_SETTINGS_KEY, GraphRenderersContext, type GraphStyle, type GroupStep,
+import { fakeGraphRenderer, firstReading, type Graph, GRAPH_SETTINGS_KEY, type GraphNode, GraphRenderersContext, type GraphStyle, type GroupStep,
   NetworkGraph } from ".";
 import { dotColour, ringColour, TONE_COLOURS } from "./look";
 import { drawnGraph } from "./model";
@@ -149,6 +149,30 @@ describe("the model", () => {
     const style = { ...STYLE, colourOrders: { kind: ["session", "mission"] }, colours: { kind: { mission: "#123456" } } };
     const { legend } = drawnGraph(GRAPH, style, { ...firstReading(style), colouring: "kind" });
     expect(legend.slice(0, 2).map((group) => [group.name, group.colour])).toEqual([["session", dotColour(0)], ["mission", "#123456"]]);
+  });
+
+  test("the states chosen light their dots and dim the rest, moving and hiding none, with how many are in each", () => {
+    const style = { ...STYLE, states: { groups: [{ name: "Done", tone: "green" as const }, { name: "Failed", tone: "red" as const }],
+      of: (node: GraphNode) => (node.kind === "launch" ? "Done" : null) } };
+    const reading = { ...firstReading(style), kinds: [...firstReading(style).kinds, "launch"], here: "file:small.yaml" };
+    const all = drawnGraph(GRAPH, style, reading);
+    expect(all.states).toEqual([{ name: "Done", colour: TONE_COLOURS.green, count: GRAPH.nodes.filter((node) => node.kind === "launch").length, lit: false }]);
+    expect(all.scene.dots.some((dot) => dot.dimmed)).toBe(false);
+    const done = drawnGraph(GRAPH, style, { ...reading, states: ["Done"] });
+    expect(done.scene.dots.map((dot) => dot.id)).toEqual(all.scene.dots.map((dot) => dot.id));
+    // The page the reader is at stays marked.
+    expect(done.scene.dots.filter((dot) => !dot.dimmed).map((dot) => dot.id).sort()).toEqual(
+      ["file:small.yaml", ...GRAPH.nodes.filter((node) => node.kind === "launch").map((node) => node.id)].sort());
+    expect(done.states[0]!.lit).toBe(true);
+  });
+
+  test("the page the reader is at is marked, shown whatever its kind, and named with the dots joined to it; a ring is marked too", () => {
+    const { scene } = drawnGraph(GRAPH, STYLE, { ...firstReading(STYLE), here: "launch:sweep-1", visited: ["file:optimizer.yaml", "launch:sweep-1"] });
+    const marks = new Map(scene.dots.map((dot) => [dot.id, dot.mark]));
+    expect([marks.get("launch:sweep-1"), marks.get("file:optimizer.yaml"), marks.get("file:small.yaml")]).toEqual(["here", "visited", undefined]);
+    expect(scene.dots.filter((dot) => dot.named).map((dot) => dot.id).sort()).toEqual(["file:optimizer.yaml", "file:sweep.yaml", "launch:sweep-1"]);
+    const ring = drawnGraph(GRAPH, STYLE, { ...firstReading(STYLE), here: "vit" }).scene.rings;
+    expect(ring.map((each) => [each.id, each.mark])).toEqual([["vit", "here"], ["bert", undefined]]);
   });
 
   test("rings are round the style's first grouping at first: an outermost group always, its colour kept across scenes", () => {

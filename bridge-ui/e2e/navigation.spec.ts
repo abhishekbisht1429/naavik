@@ -1,5 +1,5 @@
 // Getting around the control room, against a real bridge (src/tests/bridge/test_bridge_navigation_e2e.py): the
-// trail under the tabs, and a closed tab opened again.
+// trail under the tabs, a closed tab opened again, the graph's colours and experiments, and the map.
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
 const address = process.env.BRIDGE_URL ?? "";
@@ -16,6 +16,10 @@ const shot = async (page: Page, name: string, drawing?: Locator) => {
   if (drawing) await still(drawing);
   await page.screenshot({ path: `${process.env.SHOT}-${name}.png` });
 };
+test.beforeEach(async ({ page }) => {
+  const theme = process.env.THEME;
+  if (theme) await page.addInitScript((value) => localStorage.setItem("naavik-theme", value), theme);
+});
 /** Waits until `drawing` is the same twice, a moment apart. */
 async function still(drawing: Locator): Promise<void> {
   let before: Buffer | null = null;
@@ -81,4 +85,70 @@ test("Home draws missions and sessions by their type, and launches with their ex
   await list.getByRole("row", { name: /j\/small\/001/ }).getByRole("button", { name: "Open" }).click();
   await expect(page).toHaveURL(new RegExp(`/launches/${training}/experiments/j/small/001$`));
   await expect(trail(page).locator("[aria-current]")).toHaveText("Experiment small/001");
+});
+
+/** Where the dot whose words on hover have `words` is in `drawing`, looked for from its middle outwards. */
+async function dotSaying(page: Page, drawing: Locator, words: RegExp): Promise<{ x: number; y: number }> {
+  const box = (await drawing.boundingBox())!;
+  const points: { x: number; y: number; far: number }[] = [];
+  for (let x = 8; x < box.width; x += 7) for (let y = 8; y < box.height; y += 7) points.push({ x, y, far: Math.hypot(x - box.width / 2, y - box.height / 2) });
+  for (const { x, y } of points.sort((a, b) => a.far - b.far)) {
+    await page.mouse.move(box.x + x, box.y + y);
+    if (words.test(await drawing.innerText())) return { x: box.x + x, y: box.y + y };
+  }
+  throw new Error(`no dot says ${words}`);
+}
+
+test("the map projects from the page's corner about its dot, goes where its dots are clicked, and starts anew when opened again", async ({ page }) => {
+  await page.goto(at(`/launches/${training}`));
+  await expect(page.getByRole("link", { name: "Open experiment j/small/001" })).toBeVisible();
+  const button = page.getByRole("button", { name: "Map", exact: true });
+  // The page's last line can be scrolled clear of it.
+  const clear = await page.locator("[data-page-content]:visible").evaluate((content) => {
+    content.scrollTop = content.scrollHeight;
+    const last = Math.max(...[...content.querySelectorAll("*")].map((each) => each.getBoundingClientRect().bottom));
+    content.scrollTop = 0;
+    return last;
+  });
+  expect(clear).toBeLessThanOrEqual((await button.boundingBox())!.y);
+  await button.click();
+  const map = page.getByRole("region", { name: "Map" });
+  const drawing = map.getByRole("img", { name: "Where this page is" });
+  await expect(drawing.locator("canvas")).toHaveCount(1);
+  /** The dot in the map's middle says `words`: pointed at again until it does (the panel opens, the map glides). */
+  const middleSays = (words: string) => expect(async () => {
+    const box = (await drawing.boundingBox())!;
+    await page.mouse.move(box.x + 5, box.y + 5);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(drawing).toContainText(words, { timeout: 200 });
+  }).toPass();
+  await middleSays(training);
+  await shot(page, "map");
+
+  const failed = map.getByRole("button", { name: "Failed" });
+  await failed.click();
+  await expect(failed).toHaveAttribute("aria-pressed", "true");
+  await shot(page, "map-failed");
+  await failed.click();
+
+  const mission = await dotSaying(page, drawing, /missions\/sweep\.yaml/);
+  await page.mouse.click(mission.x, mission.y);
+  await expect(page).toHaveURL(/\/missions\/campaigns\/vit\/missions\/sweep\.yaml$/);
+  await expect(map).toBeVisible();
+  // The map has gone there.
+  await middleSays("missions/sweep.yaml");
+  await shot(page, "map-moved");
+
+  // With less motion asked for, nothing on it moves by itself.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await map.getByRole("button", { name: "Larger map" }).click();
+  const large = page.getByRole("dialog", { name: "Map" });
+  await expect(large.getByLabel("Search the graph")).toBeVisible();
+  await shot(page, "map-large", large.getByRole("img", { name: "The map" }));
+  await page.keyboard.press("Escape");
+  await expect(large).toBeHidden();
+  await expect(map).toBeVisible();
+  await page.mouse.move(5, 5);
+  await page.keyboard.press("Escape");
+  await expect(map).toBeHidden();
 });

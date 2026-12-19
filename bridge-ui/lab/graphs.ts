@@ -2,7 +2,7 @@
  * adapter, and a handle (`window.lab`) the conformance spec drives each
  * adapter through (`e2e/graphs-conformance.spec.ts`). */
 
-import type { DotAt, GraphDrawing, RingAt } from "../src/ui/graphs/renderers/renderer";
+import type { DotAt, GraphDrawing, RingAt, Places } from "../src/ui/graphs/renderers/renderer";
 import { GRAPH_ADAPTERS } from "../src/ui/graphs/renderers/registry";
 import { NEON_LOOK } from "../src/ui/graphs/look";
 import { DEFAULT_FORCES, type GraphScene, type SceneDot } from "../src/ui/graphs/scene";
@@ -78,8 +78,14 @@ const handle = {
   element: null as HTMLElement | null,
   hovered: [] as (string | null)[],
   selected: [] as (string | null)[],
+  /** Those of them clicked with Cmd or Ctrl held. */
+  apart: [] as (string | null)[],
+  /** Where the dots of the drawing before this one were. */
+  places: undefined as Places | undefined,
   opened: [] as string[],
-  async mount(adapter: string) {
+  /** `again`: with the dots where the last drawing left them; `settled`: its first scene drawn settled. */
+  async mount(adapter: string, again?: string, settled?: string) {
+    handle.places = handle.drawing?.places();
     const renderer = await GRAPH_ADAPTERS[adapter]!();
     handle.available = renderer.available();
     const element = document.createElement("div");
@@ -88,10 +94,11 @@ const handle = {
     handle.element = element;
     handle.hovered = [];
     handle.selected = [];
+    handle.apart = [];
     handle.opened = [];
-    const drawing = renderer.mount(element);
+    const drawing = renderer.mount(element, { ...(again && handle.places ? { places: handle.places } : {}), settled: Boolean(settled) });
     drawing.onHover((id) => handle.hovered.push(id));
-    drawing.onSelect((id) => handle.selected.push(id));
+    drawing.onSelect((id, apart) => { handle.selected.push(id); if (apart) handle.apart.push(id); });
     drawing.onOpen((id) => handle.opened.push(id));
     handle.drawing = drawing;
   },

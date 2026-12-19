@@ -19,13 +19,15 @@ export interface PageLink {
 }
 
 /** Its tab's title, its kind of view (pages of one kind follow each other in
- * a tab), its short name on a trail (none: its title), and the page it
- * belongs to (none: to no page; null: none is known; undefined: not read yet). */
+ * a tab), its short name on a trail (none: its title), the page it belongs
+ * to (none: to no page; null: none is known; undefined: not read yet), and
+ * the dot (or ring) it is on the map (none: it is not on it). */
 export interface RouteTitle {
   kind?: string;
   title: (match: PageMatch) => string;
   name?: (match: PageMatch, places: Places) => string;
   above?: (match: PageMatch, places: Places) => PageLink | null | undefined;
+  dot?: (match: PageMatch) => string;
 }
 
 declare module "@tanstack/react-router" {

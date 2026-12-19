@@ -23,6 +23,12 @@ export function utcStamp(time: Date): string {
   return time.toISOString().replace(/\.\d+Z$/, "Z").replace(/[-:]/g, "");
 }
 
+/** A launch's short name: when it was made ("Launch 12-07 05:57"; "Analysis ..." for one analysing others'
+ * checkpoints), else its ID. */
+export function launchName(launch: string, analyses: boolean): string {
+  return `${analyses ? "Analysis" : "Launch"} ${launchedAt(launch) ?? launch}`;
+}
+
 /** An experiment's name without its job, the same for most of a launch's. */
 export function experimentName(name: string): string {
   return name.split("/").slice(-2).join("/");

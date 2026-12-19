@@ -5,18 +5,21 @@
  * are tested with it, never with a library. */
 
 import type { GraphScene } from "../scene";
-import type { DotAt, GraphDrawing, GraphRenderer, RingAt } from "./renderer";
+import type { DotAt, DrawingStart, GraphDrawing, GraphRenderer, RingAt } from "./renderer";
 
 export interface FakeGraphDrawing {
   /** Every scene drawn, oldest first. */
   scenes: GraphScene[];
-  /** Every view command, as `zoomBy 2`, `reset`, `setForces {"repel":120,...}`, `relayout`. */
+  /** Every view command, as `zoomBy 2`, `focus file:a.yaml [file:b.yaml]` (`at its zoom` after it), `reset`,
+   * `setForces {"repel":120,...}`, `relayout`. */
   commands: string[];
+  /** How it was started. */
+  start: DrawingStart;
   disposed: boolean;
   /** As if the reader hovered over the dot `id` (null: left it). */
   hover: (id: string | null) => void;
-  /** As if the reader clicked the dot `id` (null: the empty drawing). */
-  select: (id: string | null) => void;
+  /** As if the reader clicked the dot `id` (null: the empty drawing), with Cmd or Ctrl held when `apart`. */
+  select: (id: string | null, apart?: boolean) => void;
   /** As if the reader double-clicked the dot `id`. */
   open: (id: string) => void;
 }
@@ -28,16 +31,16 @@ export function fakeGraphRenderer(available = true): { load: () => Promise<Graph
   const renderer: GraphRenderer = {
     name: "fake",
     available: () => available,
-    mount: (): GraphDrawing => {
-      const listeners = { hover: new Set<(id: string | null) => void>(), select: new Set<(id: string | null) => void>(),
+    mount: (_element, start = {}): GraphDrawing => {
+      const listeners = { hover: new Set<(id: string | null) => void>(), select: new Set<(id: string | null, apart: boolean) => void>(),
         open: new Set<(id: string) => void>() };
       const places = new Map<string, DotAt>();
       let shown = new Set<string>();
       let ringsShown = new Set<string>();
       const fake: FakeGraphDrawing = {
-        scenes: [], commands: [], disposed: false,
+        scenes: [], commands: [], disposed: false, start,
         hover: (id) => { for (const listener of listeners.hover) listener(id); },
-        select: (id) => { for (const listener of listeners.select) listener(id); },
+        select: (id, apart = false) => { for (const listener of listeners.select) listener(id, apart); },
         open: (id) => { for (const listener of listeners.open) listener(id); },
       };
       drawings.push(fake);
@@ -51,11 +54,13 @@ export function fakeGraphRenderer(available = true): { load: () => Promise<Graph
         },
         view: {
           zoomBy: (factor) => { fake.commands.push(`zoomBy ${factor}`); },
+          focus: (id, near, keepZoom) => { fake.commands.push(`focus ${id} [${near.join(", ")}]${keepZoom ? " at its zoom" : ""}`); },
           reset: () => { fake.commands.push("reset"); },
           setForces: (forces) => { fake.commands.push(`setForces ${JSON.stringify(forces)}`); },
           relayout: () => { fake.commands.push("relayout"); },
         },
         whereIs: (id) => (shown.has(id) ? places.get(id) ?? null : null),
+        places: () => new Map([...places].map(([id, at]) => [id, { x: at.left, y: at.top }])),
         whereIsRing: (id): RingAt | null => (ringsShown.has(id) ? { left: 0, top: 0, radius: 100 } : null),
         onHover: on(listeners.hover),
         onSelect: on(listeners.select),

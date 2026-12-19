@@ -9,11 +9,12 @@
 
 import type { Model } from "../../api/models";
 import { ago } from "../../ui/format";
-import { stateTone } from "../../ui/StateBadge";
+import { type StateTone, stateTone } from "../../ui/StateBadge";
 import type { Graph, GraphNode, GraphStyle, GroupStep, KindStyle } from "../../ui/graphs";
 import { MISSIONS_NOT_KNOWN, missionTypeOf, MIXED_MISSIONS } from "../campaigns/campaigns";
-import { experimentName } from "../launches/launchIds";
+import { experimentName, launchName } from "../launches/launchIds";
 import { typeLabel } from "../sessions/sessions";
+import { campaignRingId } from "./pages";
 
 type FileData = Model<"FileNodeData">;
 type LaunchData = Model<"LaunchNodeData">;
@@ -109,7 +110,7 @@ export function launchState(launch: LaunchData): string {
 function campaignStep(node: GraphNode): GroupStep[] {
   const campaign = fileData(node)?.shared ? null
     : fileData(node)?.campaign ?? launchData(node)?.campaign ?? experimentData(node)?.campaign ?? null;
-  return campaign === null ? [] : [{ key: `campaign:${campaign}`, name: campaign }];
+  return campaign === null ? [] : [{ key: campaignRingId(campaign), name: campaign }];
 }
 
 /** A node's rings by folder: its campaign's, then one per folder of its subfolder (in a campaign or out of
@@ -120,6 +121,27 @@ function folderSteps(node: GraphNode): GroupStep[] {
   const folders = (fileData(node)?.subfolder ?? "").split("/").filter((folder) => folder !== "");
   const under = campaign[0]?.key ?? "outside";
   return [...campaign, ...folders.map((folder, at) => ({ key: `${under}/${folders.slice(0, at + 1).join("/")}`, name: folder }))];
+}
+
+/** The states a launch or an experiment may be in, grouped as the reader looks for them: by their badges' tones. */
+const STATES: { name: string; tones: StateTone[] }[] = [
+  { name: "Running", tones: ["blue"] }, { name: "Waiting", tones: ["yellow"] }, { name: "Failed", tones: ["red"] },
+  { name: "Done", tones: ["green"] }, { name: "Stopped", tones: ["orange", "gray"] },
+];
+
+/** A launch's or an experiment's state; null for a file, or before it was observed. */
+function stateOf(node: GraphNode): string | null {
+  const launch = launchData(node);
+  return launch ? launchState(launch) : experimentData(node)?.state ?? null;
+}
+
+/** The group of `STATES` a node is in. */
+function stateGroup(node: GraphNode): string | null {
+  const state = stateOf(node);
+  if (state === null) return null;
+  // Not stopped: it has still to start (its badge is grey as nothing is known of it yet).
+  if (/^not[ _]submitted/.test(state)) return "Waiting";
+  return STATES.find((group) => group.tones.includes(stateTone(state)))!.name;
 }
 
 /** What is written beside a dot: a file's name (its path's last part), a launch's ID, an experiment's short name. */
@@ -180,12 +202,24 @@ export function homeGraphStyle(graph: Graph): GraphStyle {
     name: nameOf,
     what: kindName,
     centreDot: (node) => {
-      const launch = launchData(node);
-      const state = launch ? launchState(launch) : experimentData(node)?.state ?? null;
+      const state = stateOf(node);
       return state === null ? null : stateTone(state);
     },
+    states: { groups: STATES.map(({ name, tones }) => ({ name, tone: tones[0]! })), of: stateGroup },
     says,
     wrong: (node) => Boolean(fileData(node)?.problem ?? launchData(node)?.error),
+  };
+}
+
+/** Home's style as the map has it: launches and their experiments shown from the start, in their tiers, a launch named
+ * by when it was made. */
+export function mapStyle(graph: Graph): GraphStyle {
+  const style = localGraphStyle(graph);
+  return {
+    ...style,
+    kinds: { ...style.kinds, experiment: { ...KINDS.experiment!, shown: true } },
+    name: (node) => (launchData(node) ? launchName(node.label, typeOf(node) === "analysis") : nameOf(node)),
+    tiersAtFirst: true,
   };
 }
 

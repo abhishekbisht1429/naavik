@@ -156,6 +156,9 @@ what it runs after and what analyses it, as lines between launches; its
   joined to it, as last observed: no host is asked, so a launch never
   observed, whose receipt does not name them, has none. **Lone dots** hides
   the files nothing names.
+- **States:** once launches or experiments are shown, a row of buttons with
+  how many are running, waiting, failed, done and stopped. One or more of
+  them chosen, those dots stay lit and the rest dim; no dot moves or goes.
 - **Forces** sets how hard dots push apart, how long a line is, how hard
   they are pulled to the middle, how hard a dot with more lines pulls the
   rest (like gravity: **Pull of big dots**), how hard a dot is pulled to
@@ -169,6 +172,25 @@ what it runs after and what analyses it, as lines between launches; its
   one set). The search and the selection start empty on each visit.
   **Reset to defaults**, under **Forces**, puts every kept choice back.
 - **List** shows the same dots as a table.
+
+### The map: where a page is
+
+Every page but Home has a round button at its bottom right corner that projects
+a small map out of it: this same graph, launches and experiments shown, in its
+tiers. It opens on the page's own dot, pulsing, with what is joined to it in
+sight; the pages the tab went through stay lit. Zoom out for the rest; the
+button with the target puts the page back in the middle.
+
+- A click on a dot opens its page in the tab, and the map goes there at the
+  zoom it has. With **Cmd** or **Ctrl** held the page opens in a tab of its own.
+- A run, a comparison of runs within a launch and an analysis's results are
+  shown at their launch, a campaign at its ring; a page that is none of them
+  (the hosts' jobs, a comparison) at the last page before it that is.
+- The state buttons work as above. The last button opens the map large, with
+  the search and every filter.
+- The button or **Escape** closes it. Opened again it starts anew: only where
+  the dots are is remembered. The graph is read while the map is open, not
+  before.
 
 Any graph in the control room is drawn by one module (`bridge-ui/src/ui/graphs`),
 built as the figures are: a graph and its style become a *scene* (`model.ts`),

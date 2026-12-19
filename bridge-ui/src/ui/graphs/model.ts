@@ -67,6 +67,11 @@ export interface GraphStyle {
   says: (node: GraphNode) => string[];
   /** Whether something is wrong with a node (it is circled). */
   wrong: (node: GraphNode) => boolean;
+  /** The groups of states a node may be in (running, failed), in the order the reader is offered them, each with its
+   * tone, and the one a node is in (null: in none). None: no filter by state. */
+  states?: { groups: { name: string; tone: Tone }[]; of: (node: GraphNode) => string | null };
+  /** Tiers are on until the reader chooses. */
+  tiersAtFirst?: boolean;
 }
 
 /** What the reader chose. */
@@ -81,6 +86,12 @@ export interface GraphReading {
   grouping: string | null;
   /** Dots whose label has this (any case) are lit, the rest dimmed; empty: none. */
   search: string;
+  /** The groups of states lit, the rest dimmed (`GraphStyle.states`); none: no filter. */
+  states: string[];
+  /** The dot (shown whatever its kind) or the ring of the page the reader is at; null: of none. */
+  here: string | null;
+  /** The dots of the pages they have been at. */
+  visited: string[];
   /** The dot selected (lit; shown whatever its kind or group). */
   selected: string | null;
   /** Only the dots up to `depth` lines from these (a local graph; they are shown whatever their kind); null: all. */
@@ -100,7 +111,8 @@ export function firstReading(style: GraphStyle, around: GraphReading["around"] =
     kinds: Object.entries(style.kinds).filter(([, kind]) => kind.shown).map(([name]) => name),
     colouring: Object.keys(style.colourings)[0] ?? "",
     grouping: Object.keys(style.groupings ?? {})[0] ?? null,
-    hiddenGroups: [], search: "", selected: null, around, lone: true, allNames: false, tiers: false, forces: DEFAULT_FORCES,
+    hiddenGroups: [], search: "", selected: null, around, lone: true, allNames: false, tiers: style.tiersAtFirst ?? false,
+    forces: DEFAULT_FORCES, states: [], here: null, visited: [],
   };
 }
 
@@ -119,12 +131,26 @@ export interface KindCount {
   shown: boolean;
 }
 
+export interface StateCount {
+  name: string;
+  colour: string;
+  /** Its nodes of the kinds shown. */
+  count: number;
+  /** Chosen to be lit. */
+  lit: boolean;
+}
+
+/** The dots joined to the one the reader is at have their names written when they are no more than this. */
+const NAMED_ROUND_HERE = 8;
+
 export interface DrawnGraph {
   scene: GraphScene;
   /** The dots' nodes, in the graph's order. */
   nodes: GraphNode[];
   legend: LegendGroup[];
   kinds: KindCount[];
+  /** The groups of states its nodes are in. */
+  states: StateCount[];
 }
 
 /** The ids `depth` lines or fewer from `ids` (either way along a line), `ids` first, nearest first. */
@@ -199,7 +225,7 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
 
   const kinds = new Set(reading.kinds);
   const hidden = new Set(reading.hiddenGroups);
-  const always = new Set([...(reading.selected ? [reading.selected] : []), ...(reading.around?.ids ?? [])]);
+  const always = new Set([...(reading.selected ? [reading.selected] : []), ...(reading.around?.ids ?? []), ...(reading.here ? [reading.here] : [])]);
   let kept = new Set(graph.nodes.filter((node) => always.has(node.id)
     || (kinds.has(node.kind) && !hidden.has(groupOf.get(node.id)!))).map((node) => node.id));
   let edges = graph.edges.filter((edge) => kept.has(edge.source) && kept.has(edge.target));
@@ -225,7 +251,12 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
   const search = reading.search.trim().toLowerCase();
   const lit = new Set(nodes.filter((node) => (search !== "" && node.label.toLowerCase().includes(search)) || node.id === reading.selected)
     .map((node) => node.id));
-  const dimming = search !== "";
+  const stateOf = new Map(nodes.map((node) => [node.id, style.states?.of(node) ?? null]));
+  const dimmedDot = (id: string) => id !== reading.here && id !== reading.selected
+    && ((search !== "" && !lit.has(id)) || (reading.states.length > 0 && !reading.states.includes(stateOf.get(id) ?? "")));
+  const visited = new Set(reading.visited);
+  const near = reading.here === null ? [] : around(edges, [reading.here], 1).slice(1);
+  const named = new Set([...visited, ...(reading.here ? [reading.here] : []), ...(near.length <= NAMED_ROUND_HERE ? near : [])]);
   const dots: SceneDot[] = nodes.map((node) => {
     const kind = style.kinds[node.kind]!;
     const tone = style.centreDot?.(node) ?? null;
@@ -235,7 +266,9 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
         Math.min(RADIUS.most, RADIUS.alone + RADIUS.perLine * Math.sqrt(lines.get(node.id) ?? 0))),
       colour: colourOf.get(groupOf.get(node.id)!)!, dashed: kind.dashed ?? false, wrong: style.wrong(node),
       centreDot: tone === null ? null : TONE_COLOURS[tone],
-      lit: lit.has(node.id), dimmed: dimming && !lit.has(node.id), named: reading.allNames || lit.has(node.id),
+      lit: lit.has(node.id), dimmed: dimmedDot(node.id), named: reading.allNames || lit.has(node.id) || named.has(node.id),
+      ...(named.has(node.id) && node.id !== reading.here && !reading.allNames && !lit.has(node.id) ? { nameGivesWay: true } : {}),
+      ...(node.id === reading.here ? { mark: "here" as const } : visited.has(node.id) ? { mark: "visited" as const } : {}),
       says: style.says(node), tier: reading.tiers ? kind.tier ?? null : null, rings: ringed.of.get(node.id) ?? [],
     };
   });
@@ -247,7 +280,8 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
 
   const counted = graph.nodes.filter((node) => kinds.has(node.kind));
   return {
-    scene: { dots, lines: sceneLines, rings: ringed.rings, look: NEON_LOOK, forces: reading.forces },
+    scene: { dots, lines: sceneLines, look: NEON_LOOK, forces: reading.forces,
+      rings: ringed.rings.map((ring) => (ring.id === reading.here ? { ...ring, mark: "here" as const } : ring)) },
     nodes,
     legend: groups.map((group) => ({
       name: group, colour: colourOf.get(group)!, hidden: hidden.has(group),
@@ -256,5 +290,8 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
     kinds: graph.kinds.map((kind) => ({
       kind, name: style.kinds[kind]!.name[1], count: graph.nodes.filter((node) => node.kind === kind).length, shown: kinds.has(kind),
     })).filter((kind) => kind.count > 0),
+    states: (style.states?.groups ?? []).map(({ name, tone }) => ({
+      name, colour: TONE_COLOURS[tone], count: counted.filter((node) => style.states!.of(node) === name).length, lit: reading.states.includes(name),
+    })).filter((state) => state.count > 0 || state.lit),
   };
 }

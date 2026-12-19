@@ -31,8 +31,9 @@ import { MissionRunPage, RunPage } from "../features/runs/RunPage";
 import { HostSettingsPage } from "../features/settings/SettingsForm";
 import { SessionPage } from "../features/sessions/SessionPage";
 import { KeptStore } from "../ui/kept";
+import { campaignRingId, experimentNodeId, fileNodeId, launchNodeId } from "../features/home/pages";
 import type { Places } from "../features/home/places";
-import { experimentName, launchedAt } from "../features/launches/launchIds";
+import { experimentName, launchName } from "../features/launches/launchIds";
 import type { PageLink, PageMatch } from "./pageData";
 import { InPageTab } from "./PageTabs";
 import { NotFound, Shell } from "./Shell";
@@ -44,11 +45,12 @@ function Root() {
 
 const root = createRootRoute({ component: Root, notFoundComponent: NotFound, staticData: { title: () => "No such page" } });
 
-/** A launch's short name: when it was made ("Launch 12-07 05:57"), else its ID. */
-const launchName = (launch: string, analyses: boolean) => `${analyses ? "Analysis" : "Launch"} ${launchedAt(launch) ?? launch}`;
-
 /** A file's name without its folder and ending. */
 const fileName = (path = "") => path.replace(/^.*\//, "").replace(/\.ya?ml$/, "");
+
+/** The dot a page is on the map (`RouteTitle.dot`): its launch's, or its file's. */
+const launchDot = ({ params }: PageMatch) => launchNodeId(params.launch ?? "");
+const fileDot = ({ params }: PageMatch) => fileNodeId(params._splat ?? "");
 
 /** What a page belongs to (`RouteTitle.above`): the launch in its address, */
 const itsLaunch = ({ params }: PageMatch): PageLink => ({ to: "/launches/$launch", params: { launch: params.launch ?? "" } });
@@ -84,7 +86,7 @@ const campaigns = createRoute({
 
 const campaign = createRoute({
   getParentRoute: () => root,
-  path: "/campaigns/$campaign", staticData: { title: ({ params }) => `Campaign · ${params.campaign}`, kind: "campaign", name: ({ params }) => `Campaign ${params.campaign}` },
+  path: "/campaigns/$campaign", staticData: { title: ({ params }) => `Campaign · ${params.campaign}`, kind: "campaign", name: ({ params }) => `Campaign ${params.campaign}`, dot: ({ params }) => campaignRingId(params.campaign ?? "") },
   validateSearch: campaignTab,
   component: function Campaign() {
     const { campaign: name } = campaign.useParams();
@@ -121,7 +123,7 @@ const launch = createRoute({
   staticData: {
     title: ({ params }) => `Launch · ${params.launch}`, kind: "launch",
     name: ({ params }, places) => launchName(params.launch ?? "", places.analyses(params.launch ?? "") ?? false),
-    above: ({ params }, places) => places.ofLaunch(params.launch ?? ""),
+    above: ({ params }, places) => places.ofLaunch(params.launch ?? ""), dot: launchDot,
   },
   validateSearch: (search: Record<string, unknown>): { setup?: string; analyseExperiment?: string } => ({
     setup: typeof search.setup === "string" && search.setup ? search.setup : undefined,
@@ -136,7 +138,7 @@ const launch = createRoute({
 
 const launchAnalysis = createRoute({
   getParentRoute: () => root,
-  path: "/launches/$launch/analysis", staticData: { title: ({ params }) => `Launch · ${params.launch}`, kind: "launch", above: itsLaunch },
+  path: "/launches/$launch/analysis", staticData: { title: ({ params }) => `Launch · ${params.launch}`, kind: "launch", above: itsLaunch, dot: launchDot },
   validateSearch: (search: Record<string, unknown>): { experiment?: string } => ({
     experiment: typeof search.experiment === "string" && search.experiment ? search.experiment : undefined,
   }),
@@ -151,7 +153,7 @@ const launchAnalysis = createRoute({
 const launchAnalysisResults = createRoute({
   getParentRoute: () => root,
   path: "/launches/$launch/analysis/results",
-  staticData: { title: ({ params }) => `Analysis results · ${params.launch}`, kind: "launch", name: () => "Analysis results", above: itsLaunch },
+  staticData: { title: ({ params }) => `Analysis results · ${params.launch}`, kind: "launch", name: () => "Analysis results", above: itsLaunch, dot: launchDot },
   validateSearch: (search: Record<string, unknown>): { file: string; launches?: string[] } => {
     const launches = Array.isArray(search.launches) ? search.launches.filter((item): item is string => typeof item === "string" && item !== "") : [];
     return { file: typeof search.file === "string" ? search.file : "", ...(launches.length ? { launches } : {}) };
@@ -168,6 +170,7 @@ const experiment = createRoute({
   path: "/launches/$launch/experiments/$",
   staticData: {
     title: ({ params }) => `Experiment · ${params._splat}`, kind: "experiment", above: itsLaunch,
+    dot: ({ params }) => experimentNodeId(params.launch ?? "", params._splat ?? ""),
     name: ({ params }) => `Experiment ${experimentName(params._splat ?? "")}`,
   },
   component: function Experiment() {
@@ -186,7 +189,7 @@ const ComponentCanvasPage = lazyRouteComponent(
 
 const componentCanvas = createRoute({
   getParentRoute: () => root, path: "/components/$instance/$",
-  staticData: { title: ({ params }) => `Component · ${params.instance}`, kind: "components", name: ({ params }) => `Component ${params.instance}`, above: itsCampaign },
+  staticData: { title: ({ params }) => `Component · ${params.instance}`, kind: "components", name: ({ params }) => `Component ${params.instance}`, above: itsCampaign, dot: fileDot },
   validateSearch: (search: Record<string, unknown>): { componentsPackage?: string; sessionType?: "analysis" } => ({
     componentsPackage: typeof search.componentsPackage === "string" ? search.componentsPackage : undefined,
     sessionType: search.sessionType === "analysis" ? "analysis" as const : undefined,
@@ -209,7 +212,7 @@ function canvasFocus(search: Record<string, unknown>): { focus?: string } {
 
 const sharedFileCanvas = createRoute({
   getParentRoute: () => root, path: "/component-files/$",
-  staticData: { title: ({ params }) => `Components · ${params._splat}`, kind: "components", name: ({ params }) => `Components ${fileName(params._splat)}`, above: itsCampaign },
+  staticData: { title: ({ params }) => `Components · ${params._splat}`, kind: "components", name: ({ params }) => `Components ${fileName(params._splat)}`, above: itsCampaign, dot: fileDot },
   validateSearch: canvasFocus,
   component: function SharedFileCanvas() {
     const file = sharedFileCanvas.useParams()._splat ?? "";
@@ -227,7 +230,7 @@ const run = createRoute({
 
 const launchRun = createRoute({
   getParentRoute: () => root,
-  path: "/launches/$launch/runs/$run", staticData: { title: ({ params }) => `Run record · ${params.run}`, kind: "run", name: () => "Run record", above: itsLaunch },
+  path: "/launches/$launch/runs/$run", staticData: { title: ({ params }) => `Run record · ${params.run}`, kind: "run", name: () => "Run record", above: itsLaunch, dot: launchDot },
   component: function LaunchRun() {
     const { launch: of, run: shown } = launchRun.useParams();
     return <MissionRunPage mission={of} run={shown} />;
@@ -240,7 +243,7 @@ const diffSearch = (search: Record<string, unknown>): { all_keys?: true } =>
 const launchDiff = createRoute({
   getParentRoute: () => root,
   path: "/launches/$launch/runs/$left/diff/$right",
-  staticData: { title: ({ params }) => `Diff · ${params.left} ↔ ${params.right}`, kind: "run-diff", name: () => "Runs compared", above: itsLaunch },
+  staticData: { title: ({ params }) => `Diff · ${params.left} ↔ ${params.right}`, kind: "run-diff", name: () => "Runs compared", above: itsLaunch, dot: launchDot },
   validateSearch: diffSearch,
   component: function LaunchDiff() {
     const { launch: of, ...params } = launchDiff.useParams();
@@ -369,7 +372,7 @@ const config = createRoute({
   path: "$",
   staticData: {
     title: ({ params }) => `Config · ${params._splat}`, kind: "session", name: ({ params }) => `Fields of ${fileName(params._splat)}`,
-    above: ({ params }) => ({ to: "/sessions/$", params: { _splat: params._splat ?? "" } }),
+    above: ({ params }) => ({ to: "/sessions/$", params: { _splat: params._splat ?? "" } }), dot: fileDot,
   },
   component: function Config() {
     const file = config.useParams()._splat ?? "";
@@ -382,7 +385,7 @@ const session = createRoute({
   getParentRoute: () => root,
   validateSearch: canvasFocus,
   path: "/sessions/$",
-  staticData: { title: ({ params }) => `Session · ${params._splat}`, kind: "session", name: ({ params }) => `Session ${fileName(params._splat)}`, above: itsCampaign },
+  staticData: { title: ({ params }) => `Session · ${params._splat}`, kind: "session", name: ({ params }) => `Session ${fileName(params._splat)}`, above: itsCampaign, dot: fileDot },
   component: function Session() {
     const file = session.useParams()._splat ?? "";
     return <SessionPage key={file} file={file} focus={session.useSearch().focus} />;
@@ -445,7 +448,7 @@ const newMission = createRoute({
 
 const mission = createRoute({
   getParentRoute: () => missions,
-  path: "$", staticData: { title: ({ params }) => `Mission · ${params._splat}`, kind: "mission", name: ({ params }) => `Mission ${fileName(params._splat)}`, above: itsCampaign },
+  path: "$", staticData: { title: ({ params }) => `Mission · ${params._splat}`, kind: "mission", name: ({ params }) => `Mission ${fileName(params._splat)}`, above: itsCampaign, dot: fileDot },
   // `edit`: the builder, on the file; else the mission's page.
   validateSearch: (search: Record<string, unknown>): { edit?: true } =>
     search.edit === true || search.edit === "true" ? { edit: true } : {},
@@ -477,7 +480,7 @@ const earlierNewMission = createRoute({
 });
 
 const earlierMissionFile = createRoute({
-  getParentRoute: () => earlierMissionFiles, path: "$", staticData: { title: ({ params }) => `Mission · ${params._splat}`, kind: "mission", name: ({ params }) => `Mission ${fileName(params._splat)}`, above: itsCampaign },
+  getParentRoute: () => earlierMissionFiles, path: "$", staticData: { title: ({ params }) => `Mission · ${params._splat}`, kind: "mission", name: ({ params }) => `Mission ${fileName(params._splat)}`, above: itsCampaign, dot: fileDot },
   beforeLoad: ({ params }) => {
     throw redirect({ to: "/missions/$", params: { _splat: params._splat ?? "" } });
   },
