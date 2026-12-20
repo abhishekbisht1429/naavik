@@ -17,6 +17,8 @@ export interface RunProgress {
   stopping: string | null;
   /** How its run ended: ok, failed, interrupted (null: not ended). */
   finished: string | null;
+  /** The attempt its state is about, as its latest `run.started` names it (null or absent: not said, the launch's own). */
+  attempt?: number | null;
 }
 
 /** The progress stream's event of one run's progress. */
@@ -48,10 +50,28 @@ function endedState(state: string): RunState | null {
   return null;
 }
 
+/** Which of a run's two sources is about its later attempt: its session events (`said`: the attempt their
+ * latest `run.started` names) or its status (`row`: the attempt its row is about); "same" too when either
+ * does not say (null or absent). A resumed run's status moves to its new attempt when it is resumed, its
+ * events only once that attempt starts running; a status not read again since lags behind its events. */
+export function laterSource(said: number | null | undefined, row: number | null | undefined): "events" | "status" | "same" {
+  if (said == null || row == null || said === row) return "same";
+  return said > row ? "events" : "status";
+}
+
 /** A run's state: how its run ended, by its own events first, then by its scheduler; running once it has
  * said anything, or its scheduler says it runs; queued before. `progress`: its progress on the stream
- * (undefined: not said yet); `scheduled`: its scheduler state (undefined: not known). */
-export function runState(progress: RunProgress | undefined, scheduled?: string): RunState {
+ * (undefined: not said yet); `scheduled`: its scheduler state (undefined: not known); `attempt`: the attempt
+ * its status is about. What a source says of an earlier attempt than the other's is not how this one stands:
+ * events of an attempt before its status's leave its state to its scheduler (queued while its new attempt
+ * waits), and a status of an attempt before its events' is not asked. */
+export function runState(progress: RunProgress | undefined, scheduled?: string, attempt?: number | null): RunState {
+  const later = progress ? laterSource(progress.attempt, attempt) : "same";
+  return later === "status" ? stateOf(undefined, scheduled) : later === "events" ? stateOf(progress) : stateOf(progress, scheduled);
+}
+
+/** A run's state from what its events and its scheduler say of the same attempt (`runState`). */
+function stateOf(progress: RunProgress | undefined, scheduled?: string): RunState {
   if (progress?.finished) {
     return progress.finished === "ok" ? "completed" : progress.finished === "failed" ? "failed" : "cancelled";
   }
@@ -66,12 +86,14 @@ export function runState(progress: RunProgress | undefined, scheduled?: string):
 
 /** What the tree draws of a run, from its progress and its scheduler state. */
 export function treeProgressOf(progress: RunProgress | undefined, scheduled?: string, attempt?: number): TreeRunProgress {
+  // The later of its status's attempt and its events'.
+  const shown = Math.max(attempt ?? 1, progress?.attempt ?? 1);
   return {
-    state: runState(progress, scheduled),
+    state: runState(progress, scheduled, attempt),
     iteration: progress?.iteration ?? null,
     total: progress?.max_iterations ?? null,
     perSecond: progress?.per_second ?? null,
-    ...(attempt !== undefined && attempt > 1 ? { attempt } : {}),
+    ...(shown > 1 ? { attempt: shown } : {}),
   };
 }
 
@@ -110,7 +132,8 @@ export function progressMarks(progress: TreeRunProgress, xOf: (iteration: number
   const reached = progress.state === "completed" ? (progress.total ?? progress.iteration) : progress.iteration;
   const start = xOf(0);
   const head = xOf(reached ?? 0);
-  const started = progress.state !== "queued" && (reached !== null || progress.state !== "running");
+  // Drawn once it got anywhere: a resumed run waiting for its new attempt keeps the line its last one drew.
+  const started = reached !== null || (progress.state !== "queued" && progress.state !== "running");
   const cut: [number, number] = [Math.max(left, Math.min(start, head)), Math.min(right, Math.max(start, head))];
   const line = started && cut[0] < cut[1] ? cut : null;
   const ended = progress.state === "completed" || progress.state === "failed" || progress.state === "cancelled";

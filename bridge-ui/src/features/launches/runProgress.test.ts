@@ -97,3 +97,22 @@ test("the tree's runs get their progress, and a ring at a checkpoint said saved 
   expect(unlistedSaved(made)).toBe(1);
   expect(unlistedSaved(runs)).toBe(0);
 });
+
+test("a resumed run stands as its new attempt does, not as its last one ended", () => {
+  const before = said({ finished: "interrupted", stopping: "interrupted", attempt: 1 });     // attempt 1's end, attempt 2 not started
+  expect(runState(before, "pending", 2)).toBe("queued");
+  expect(runState(before, "running", 2)).toBe("running");          // its job runs, its session not yet started
+  expect(runState(before, "failed (exit 1)", 2)).toBe("failed");   // ended before it said anything
+  expect(runState(said({ finished: "interrupted" }), "pending", 2)).toBe("cancelled");   // events that name no attempt: their word first, as ever
+  expect(runState(before, "interrupted", 1)).toBe("cancelled");    // the same attempt: its own word first, as ever
+
+  const started = said({ iteration: 40, attempt: 2 });
+  expect(runState(started, "interrupted", 1)).toBe("running");     // its status not read again since the resume
+  expect(runState(said({ finished: "ok", attempt: 2 }), "interrupted", 1)).toBe("completed");
+  expect(runState(said({ finished: "failed", attempt: 2 }), "running", 2)).toBe("failed");
+
+  expect(treeProgressOf(before, "pending", 2)).toMatchObject({ state: "queued", iteration: 40, attempt: 2 });
+  expect(treeProgressOf(started, "interrupted", 1).attempt).toBe(2);   // the later attempt is the one marked
+  // Waiting for its new attempt, it keeps the line its last one drew, and no marker of how that one ended.
+  expect(progressMarks(treeProgressOf(before, "pending", 2), x, [10, 110])).toEqual({ line: [10, 50], pulse: false, tick: 110, end: null });
+});

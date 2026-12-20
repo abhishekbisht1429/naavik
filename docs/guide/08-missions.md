@@ -1833,7 +1833,10 @@ and where from it was made, how its submission went, the experiments it ran
 (each from its checkpoint or its config) and what its jobs asked for; the
 header's attempt count opens it. On the run tree, a run whose state is a
 later attempt's has a small `↻2` beside its status (*running (attempt 2)*
-on hover). A mission's **Launches** table has an **Attempts** column (and
+on hover). A run stands as its latest attempt does from the moment it is
+resumed: queued while its new attempt waits (keeping the line its last one
+drew), running once it runs; how its last attempt ended is not shown as its
+state, here or on the experiment's page. A mission's **Launches** table has an **Attempts** column (and
 when it was last resumed), and lists a launch resumed lately first: by its
 last attempt, then by when it was launched.
 

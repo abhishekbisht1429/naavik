@@ -143,3 +143,27 @@ def test_a_reader_back_with_another_observer_s_place_gets_every_run_from_the_sta
     assert result.reset
     assert sorted((each.experiment, each.iteration) for each in map(events.decode, result.events)
                   if each.__class__ is RunProgress) == [("a", 7), ("b", 3)]
+
+
+@pytest.mark.parametrize("batch", BATCHES)
+def test_a_run_s_progress_says_which_attempt_it_is_about(tmp_path, batch):
+    path = tmp_path / "a" / "events.jsonl"
+    runs = lambda: {"a": str(path)}  # noqa: E731
+    first = writer_of(path)
+    wrote(first, RunStarted(attempt=1), SessionProgress(40), RunStopping("interrupted"), RunFinished("interrupted"))
+    first.close()
+    reads = batch()[0]
+    observer = observer_of(reads, runs, 1)
+    observer.observe()                                   # read first: from its summary
+    progress, cursor = said(observer)
+    assert progress == [RunProgress("a", iteration=40, stopping="interrupted", finished="interrupted", attempt=1)]
+
+    resumed = writer_of(path)                            # resumed: the next attempt, in the same session
+    wrote(resumed, RunStarted(attempt=2))
+    observer.observe()                                   # read as it goes
+    assert said(observer, cursor)[0] == [RunProgress("a", iteration=40, attempt=2)]
+
+    again = observer_of(batch()[0], runs, 1)             # a stream opened anew: from the summary again
+    again.observe()
+    assert said(again)[0] == [RunProgress("a", iteration=40, attempt=2)]
+    resumed.close()

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import { event } from "../../api/testing";
-import { foldLive, KEPT_METRICS, NOT_LIVE, progressTone, valueNames } from "./live";
+import { foldLive, KEPT_METRICS, liveOfAttempt, NOT_LIVE, progressTone, valueNames } from "./live";
 
 const batch = (...events: ReturnType<typeof event>[]) => ({ events, reset: false });
 
@@ -64,4 +64,16 @@ test("its progress has the colour of how its run is going", () => {
   expect(progressTone({ ...running, finished: { status: "failed", error: "boom" } }, "failed", false)).toBe("red");
   expect(progressTone({ ...running, stopping: "interrupted" }, "interrupted", false)).toBe("red");
   expect(progressTone(running, "cancelled", false)).toBe("red");
+});
+
+test("a resumed run's last attempt's stop and end are not its new attempt's, until that one says its own", () => {
+  let live = foldLive(NOT_LIVE, batch(event("run.started", 1, { attempt: 1 }), event("run.stopping", 2, { reason: "interrupted" }),
+    event("run.finished", 3, { status: "interrupted" })));
+  expect(live.attempt).toBe(1);
+  expect(progressTone(liveOfAttempt(live, 2), null, false)).toBe("highlight");        // waiting for attempt 2: not red
+  expect([liveOfAttempt(live, 2).stopping, liveOfAttempt(live, 2).finished]).toEqual([null, null]);
+  expect(liveOfAttempt(live, 1).finished).toEqual({ status: "interrupted", error: null });   // its own attempt: as it ended
+  expect(liveOfAttempt(live, null)).toBe(live);                                        // no attempt said: as its events say
+  live = foldLive(live, batch(event("run.started", 4, { attempt: 2 }), event("run.finished", 5, { status: "failed", error: "boom" })));
+  expect(progressTone(liveOfAttempt(live, 2), "failed", false)).toBe("red");
 });

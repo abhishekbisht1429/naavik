@@ -11,7 +11,7 @@ the first time starts from the summary its writer keeps beside the file
 (`events.EventReader.snapshot`), so its history is not replayed. On its
 stream (`store`) it says each run's state whenever it changes
 (`RunProgress`, the whole state each time: a reader needs only the last of
-each run). As a `WatchedObserver`, it reads only while its stream is read.
+each run), and which attempt that state is about. As a `WatchedObserver`, it reads only while its stream is read.
 """
 
 from __future__ import annotations
@@ -51,6 +51,10 @@ class RunProgress:
     stopping: str | None = None
     #: How its run ended (`run.finished`: ok, failed, interrupted), None while it runs.
     finished: str | None = None
+    #: The attempt its state is about (`run.started`'s, a resume or retry is 2 and
+    #: on; None: not said, the launch's own). A resumed run's status moves to its
+    #: new attempt before that attempt writes here: a reader tells the two apart by it.
+    attempt: int | None = None
 
 
 @events.event_type("launch.progress_failed")
@@ -75,7 +79,7 @@ def _applied(progress: RunProgress, event: events.Event) -> RunProgress:
             return progress
         return replace(progress, checkpoints=tuple(sorted((*progress.checkpoints, iteration))))
     if event.type == "run.started":                     # another attempt: it runs again
-        return replace(progress, stopping=None, finished=None)
+        return replace(progress, stopping=None, finished=None, attempt=data.get("attempt"))
     if event.type == "run.stopping":
         return replace(progress, stopping=data.get("reason"))
     if event.type == "run.finished":

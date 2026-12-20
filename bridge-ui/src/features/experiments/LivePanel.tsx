@@ -6,7 +6,7 @@ import { Alert, Group, Loader, Paper, Progress as Bar, SimpleGrid, Stack, Text, 
 import type { Streamed } from "../../api/hooks";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { notFiniteText, valueText } from "../../ui/format";
-import { type Live, progressTone } from "./live";
+import { type Live, liveOfAttempt, progressTone } from "./live";
 
 /** A finished run's title, by the run registry's status. */
 const RUN_FINISHED: Record<string, string> = {
@@ -38,16 +38,21 @@ function Figure({ label, value }: { label: string; value: unknown }) {
  * `succeeded`: it ran to its end, so a session without events is one that
  * recorded none. */
 export function LivePanel({
-  live,
+  live: streamed,
   retrySeconds,
   ended,
   succeeded,
+  attempt,
 }: {
   live: Streamed<Live>;
   retrySeconds: number;
   ended: string | null;
   succeeded: boolean;
+  /** The attempt its status is about (absent or null: the launch's own). */
+  attempt?: number | null;
 }) {
+  // An earlier attempt's stop or end is not how this one stands.
+  const live = { ...streamed, state: liveOfAttempt(streamed.state, attempt) };
   if (live.error?.code === "not_found" && succeeded) {
     return (
       <Text size="sm" c="dimmed">

@@ -597,3 +597,26 @@ test("an analysis ending while the page is open marks what it analysed", async (
     vi.useRealTimers();
   }
 });
+
+test("a resumed launch's runs are queued as their new attempt until it runs, not stopped as their last one ended", async () => {
+  const stream = liveEventStream();
+  // Its last attempt's events: interrupted at 3, after a checkpoint there.
+  const interrupted = (experiment: string) => ({ experiment, iteration: 3, per_second: null, max_iterations: 8, checkpoints: [3],
+    stopping: "interrupted", finished: "interrupted", attempt: 1 });
+  const rows = ["lr1/s1", "lr2/s1"].map((name) => ({ ...row(name, "pending", "attempt 2"), attempt: 2 }));
+  renderAt(`/launches/${SOURCE}`, { active: true, progress: () => stream.response, rows });
+  await screen.findByRole("tree");
+  stream.send(message("events", "1", { reset: false, events: [
+    event("launch.run_progress", 1, interrupted("lr1/s1")),
+    event("launch.run_progress", 2, interrupted("lr2/s1")),
+  ] }));
+  expect(await screen.findByRole("img", { name: "lr2/s1 at 3" })).toBeTruthy();       // its events read
+  expect(screen.getByRole("img", { name: "lr1/s1: queued (attempt 2)" })).toBeTruthy();
+  expect(screen.getByRole("img", { name: "lr2/s1: queued (attempt 2)" })).toBeTruthy();
+
+  // Its new attempt starts: it runs again.
+  stream.send(message("events", "2", { reset: false, events: [event("launch.run_progress", 3,
+    { ...interrupted("lr1/s1"), iteration: 4, stopping: null, finished: null, attempt: 2 })] }));
+  expect(await screen.findByRole("img", { name: "lr1/s1: running at iteration 4 of 8 (attempt 2)" })).toBeTruthy();
+  stream.close();
+});
