@@ -83,6 +83,12 @@ const TIER_HEIGHT = 140;
 const TIER_HEIGHT_IN_A_RING = { least: 36, rowSpread: 1.4 } as const;
 /** The least heat the pulls holding a dot to its ring and its band act with: they keep holding as the layout cools. */
 const HOLD = 0.05;
+/** How the layout ends. Below `from` heat every dot's movement slows together, the friction rising from the layout's
+ * own (`FRICTION`) until none is left at the heat it stops at (d3's least, about 0.6 s on), so the dots come to rest
+ * rather than halt while the holds above still pull them; it ends sooner once no dot moves `rest` or more a step.
+ * Not while a dot is held: the heat is kept up then. */
+const ENDING = { from: 0.0025, rest: 0.05 } as const;
+const FRICTION = 0.35;
 /** How far from its ring's middle a dot may be before that hold acts on it, per square root of the ring's dots, in
  * the room one takes across: a ring stays roomy, but its dots are not pulled out of it, leaving it large and empty. */
 const ROOMY = 1.3;
@@ -327,6 +333,18 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     };
   }
 
+  /** Slows every dot together as the layout ends, and ends it once they are at rest (`ENDING`). */
+  function endingForce() {
+    return (heat: number) => {
+      const span = Math.log(ENDING.from / simulation.alphaMin());
+      const through = heat <= 0 ? 1 : Math.min(1, Math.max(0, Math.log(ENDING.from / heat) / span));
+      simulation.velocityDecay(FRICTION + (1 - FRICTION) * through);
+      const resting = heat < ENDING.from && simulation.alphaTarget() === 0
+        && dots.every((dot) => Math.hypot(dot.vx ?? 0, dot.vy ?? 0) < ENDING.rest);
+      if (resting) simulation.alpha(0);
+    };
+  }
+
   // -- the simulation ------------------------------------------------------------------------
 
   const linkForce = forceLink<Dot, Line>([]).id((dot) => dot.id);
@@ -337,9 +355,9 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
   const middleY = forceY<Dot>(0);
   /** The middle tier of those shown: the bands of dots in no ring are centred on it. */
   let middleTier = 0;
-  const simulation = forceSimulation<Dot>([]).velocityDecay(0.35).alphaDecay(0.025)
+  const simulation = forceSimulation<Dot>([]).velocityDecay(FRICTION).alphaDecay(0.025)
     .force("lines", linkForce).force("apart", apartForce).force("gravity", gravity).force("overlap", overlap)
-    .force("middleX", middleX).force("middleY", middleY)
+    .force("middleX", middleX).force("middleY", middleY).force("ending", endingForce())
     .on("tick", () => { if (following) follow(); schedule(); })
     .on("end", () => { if (following) follow(); following = false; schedule(); });
 

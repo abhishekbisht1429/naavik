@@ -66,7 +66,41 @@ function tiered(): GraphScene {
   return { ...scene, dots: scene.dots.map((dot) => ({ ...dot, tier: tierOf[dot.id]! })) };
 }
 
-const SCENES: Record<string, () => GraphScene> = { files, searched, ringed, tiered };
+/** A crowd with tiers on, as Home with every kind shown: five campaigns, each a ring with two missions, the six
+ * sessions they run, two launches of each mission and five experiments of each launch; eight shared files below
+ * them all, in no ring (168 dots). */
+function crowd(): GraphScene {
+  const dots: SceneDot[] = [];
+  const lines: GraphScene["lines"] = [];
+  const line = (source: string, target: string, says: string) => lines.push({ source, target, says, dashed: says === "launched from", dimmed: false });
+  for (let shared = 0; shared < 8; shared += 1) dots.push(dot(`shared-${shared}`, "#a3ff12", { tier: 0 }));
+  for (let campaign = 0; campaign < 5; campaign += 1) {
+    const rings = [`c${campaign}`];
+    for (let mission = 0; mission < 2; mission += 1) {
+      const id = `c${campaign}-m${mission}`;
+      dots.push(dot(id, "#00e5ff", { tier: 1, rings, size: 18 }));
+      for (let session = 0; session < 3; session += 1) {
+        const runs = `c${campaign}-s${mission * 3 + session}`;
+        dots.push(dot(runs, "#ff2bd6", { tier: 2, rings }));
+        line(id, runs, "runs");
+        line(runs, `shared-${(campaign * 3 + session) % 8}`, "includes");
+      }
+      for (let launch = 0; launch < 2; launch += 1) {
+        const made = `${id}-l${launch}`;
+        dots.push(dot(made, "#9d6bff", { tier: 3, rings, size: 10, centreDot: "#39ff6a" }));
+        line(made, id, "launched from");
+        for (let experiment = 0; experiment < 5; experiment += 1) {
+          dots.push(dot(`${made}-e${experiment}`, "#9d6bff", { tier: 4, rings, size: 8 }));
+          line(`${made}-e${experiment}`, made, "of");
+        }
+      }
+    }
+  }
+  return { dots, lines, rings: [0, 1, 2, 3, 4].map((at) => ({ id: `c${at}`, name: `campaign ${at}`, colour: "#3d8bff", parent: null })),
+    look: NEON_LOOK, forces: DEFAULT_FORCES };
+}
+
+const SCENES: Record<string, () => GraphScene> = { files, searched, ringed, tiered, crowd };
 const lab = document.getElementById("lab") as HTMLElement;
 
 /** What the spec drives. */

@@ -90,7 +90,8 @@ a shared one in this session.
 The control room opens on **Home**: a line of counts (campaigns, missions,
 sessions, shared components, launches running, files with a problem), then
 every config file as a dot and every reference as a line (a mission runs a
-session, a session includes a shared component), moving as they settle,
+session, a session includes a shared component), moving as they settle and
+slowing together till they rest,
 like Obsidian's graph view, in bright colours on a dark ground. Drag a dot
 and its neighbours follow; drag a ring by its outline and its group moves;
 drag anywhere else to pan, and scroll to zoom. The view follows the dots as

@@ -308,6 +308,45 @@ test("a drawing started settled stands still, the same each time; one started fr
   }
 });
 
+test("dots come to rest gently: the last steps before rest slow steadily, the last moving less than 0.1 px", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    await lab(page, (it, name) => it.mount(name!), adapter);
+    if (!(await lab(page, (it) => it.available))) continue;
+    // The farthest any dot moved on screen, each frame, from the scene's first drawing till 30 frames in a row move none.
+    const moves = await page.evaluate(() => new Promise<number[]>((resolve) => {
+      const it = (window as unknown as { lab: Lab }).lab;
+      it.draw("crowd");
+      const ids = it.dotsOf("crowd").map((dot) => dot.id);
+      let before = new Map<string, At | null>();
+      const found: number[] = [];
+      let still = 0;
+      const frame = () => {
+        const now = new Map(ids.map((id) => [id, it.whereIs(id)] as const));
+        if (before.size > 0) {
+          found.push(Math.max(...ids.map((id) => {
+            const [was, is] = [before.get(id), now.get(id)];
+            return was && is ? Math.hypot(was.left - is.left, was.top - is.top) : 0;
+          })));
+        }
+        before = now;
+        still = found.length > 0 && found.at(-1)! < 0.001 ? still + 1 : 0;
+        if (still >= 30 || found.length > 1500) resolve(found);
+        else requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    }));
+    const end = moves.findLastIndex((move) => move >= 0.001);
+    expect(moves.length, `${adapter} comes to rest`).toBeLessThan(1500);
+    if (end < 0) continue;
+    const last = moves.slice(Math.max(0, end - 19), end + 1);
+    expect(last.at(-1)!, `${adapter}: the last step before rest is small (${last.map((move) => move.toFixed(2)).join(" ")})`).toBeLessThan(0.1);
+    for (let at = 1; at < last.length; at += 1) {
+      expect(last[at]!, `${adapter}: each of the last steps no larger than the one before (${last.map((move) => move.toFixed(2)).join(" ")})`)
+        .toBeLessThanOrEqual(last[at - 1]! * 1.05 + 0.01);
+    }
+  }
+});
+
 test("a click with Ctrl held says so", async ({ page }) => {
   for (const adapter of await opened(page)) {
     await lab(page, (it, name) => it.mount(name!, "", "settled"), adapter);
