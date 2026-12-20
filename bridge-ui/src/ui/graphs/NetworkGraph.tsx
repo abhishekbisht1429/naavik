@@ -11,8 +11,8 @@
  * it. A feature gives the graph, its style, its settings name and its
  * panel: nothing else. */
 
-import { ActionIcon, Alert, Box, Button, Checkbox, Chip, Group, Menu, Paper, Popover, SegmentedControl, Select, Slider, Stack, Switch, Table,
-  Text, TextInput, Tooltip, VisuallyHidden } from "@mantine/core";
+import { ActionIcon, Alert, Box, Button, Checkbox, Chip, ColorSwatch, Group, Menu, Paper, Popover, SegmentedControl,
+  Select, Slider, Stack, Switch, Table, Text, TextInput, Tooltip, VisuallyHidden } from "@mantine/core";
 import { IconAdjustments, IconChevronDown, IconChevronUp, IconEye, IconFocusCentered, IconSearch, IconZoomIn, IconZoomOut } from "@tabler/icons-react";
 import { type ReactNode, useId, useMemo, useRef, useState } from "react";
 
@@ -20,7 +20,7 @@ import { useFillHeight } from "../useFillHeight";
 
 import { Drawing } from "./Drawing";
 import { Pills, StateFilter } from "./Pills";
-import { drawnGraph, type Graph, type GraphNode, type GraphReading, type GraphStyle } from "./model";
+import { drawnGraph, type Graph, type GraphNode, type GraphReading, type GraphStyle, ringKindColours } from "./model";
 import type { GraphDrawingView } from "./renderers/renderer";
 import type { Forces } from "./scene";
 import { DEPTHS, defaultSettings, FORCE_CONTROLS, type GraphSettings, useGraphSettings } from "./settings";
@@ -167,6 +167,7 @@ function ViewMenu({ style, settings, reading, onChange }: {
   const changed = settings.rings.join() !== first.rings.join()
     || (["allNames", "tiers", "lone"] as const).some((key) => settings[key] !== first[key]);
   const ringKinds = Object.keys(style.groupings ?? {});
+  const ringColours = ringKindColours(style);
   const ringsLabel = useId();
   // Switched on or off, the kinds on stay in the style's order (outermost first).
   const switched = (kind: string, on: boolean) => ringKinds.filter((each) => (each === kind ? on : reading.rings.includes(each)));
@@ -186,7 +187,12 @@ function ViewMenu({ style, settings, reading, onChange }: {
             <Stack gap={6} role="group" aria-labelledby={ringsLabel}>
               <Text id={ringsLabel} size="xs" fw={600}>Rings</Text>
               {ringKinds.map((kind) => (
-                <Switch key={kind} size="xs" label={style.ringNames?.[kind] ?? kind} checked={reading.rings.includes(kind)}
+                <Switch key={kind} size="xs" checked={reading.rings.includes(kind)}
+                  // Its kind's colour beside its name: View is the rings' key.
+                  label={<Group gap={6} wrap="nowrap" component="span">
+                    <ColorSwatch component="span" size={10} color={ringColours.get(kind)!} aria-hidden data-ring-colour={ringColours.get(kind)} />
+                    {style.ringNames?.[kind] ?? kind}
+                  </Group>}
                   onChange={(event) => onChange({ rings: switched(kind, event.currentTarget.checked) })} />
               ))}
             </Stack>

@@ -2,7 +2,7 @@
  * adapter, and a handle (`window.lab`) the conformance spec drives each
  * adapter through (`e2e/graphs-conformance.spec.ts`). */
 
-import type { DotAt, GraphDrawing, RingAt, Places } from "../src/ui/graphs/renderers/renderer";
+import type { DotAt, GraphDrawing, NameAt, RingAt, Places } from "../src/ui/graphs/renderers/renderer";
 import { GRAPH_ADAPTERS } from "../src/ui/graphs/renderers/registry";
 import { NEON_LOOK } from "../src/ui/graphs/look";
 import { DEFAULT_FORCES, type GraphScene, type SceneDot } from "../src/ui/graphs/scene";
@@ -101,7 +101,35 @@ function crowd(): GraphScene {
     look: NEON_LOOK, forces: DEFAULT_FORCES };
 }
 
-const SCENES: Record<string, () => GraphScene> = { files, searched, ringed, tiered, crowd };
+/** Rings in rings, as Home's with every kind of ring on: three campaigns, each with three missions (long names, as
+ * missions have), each with three launches of four experiments (144 dots); every ring in its kind's colour. */
+function nested(): GraphScene {
+  const dots: SceneDot[] = [];
+  const lines: GraphScene["lines"] = [];
+  const rings: GraphScene["rings"] = [];
+  for (let campaign = 0; campaign < 3; campaign += 1) {
+    const c = `c${campaign}`;
+    rings.push({ id: c, name: `campaign ${campaign}`, colour: "#3d8bff", parent: null });
+    for (let mission = 0; mission < 3; mission += 1) {
+      const m = `${c}/m${mission}`;
+      rings.push({ id: m, name: `segmentation-pretraining_using_gmm_loss-${campaign}${mission}`, colour: "#2fd6b5", parent: c });
+      dots.push(dot(m, "#00e5ff", { size: 18, rings: [c, m] }));
+      for (let launch = 0; launch < 3; launch += 1) {
+        const l = `${m}/l${launch}`;
+        rings.push({ id: l, name: `Launch yesterday 1${launch}:0${mission}`, colour: "#e0c020", parent: m });
+        dots.push(dot(l, "#ffa100", { size: 10, rings: [c, m, l], centreDot: "#39ff6a" }));
+        lines.push({ source: l, target: m, says: "launched from", dashed: true, dimmed: false });
+        for (let experiment = 0; experiment < 4; experiment += 1) {
+          dots.push(dot(`${l}/e${experiment}`, "#ffeecc", { size: 8, rings: [c, m, l] }));
+          lines.push({ source: `${l}/e${experiment}`, target: l, says: "of", dashed: false, dimmed: false });
+        }
+      }
+    }
+  }
+  return { dots, lines, rings, look: NEON_LOOK, forces: DEFAULT_FORCES };
+}
+
+const SCENES: Record<string, () => GraphScene> = { files, searched, ringed, tiered, crowd, nested };
 const lab = document.getElementById("lab") as HTMLElement;
 
 /** What the spec drives. */
@@ -149,6 +177,10 @@ const handle = {
   },
   whereIsRing(id: string): RingAt | null {
     return handle.drawing!.whereIsRing(id);
+  },
+  /** The names the drawing wrote last, and where. */
+  namesWritten(): NameAt[] {
+    return handle.drawing!.namesWritten();
   },
   /** The forces every scene settles under, for a spec changing some of them. */
   forces: DEFAULT_FORCES,

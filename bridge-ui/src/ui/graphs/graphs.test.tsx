@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fakeGraphRenderer, firstReading, type Graph, GRAPH_SETTINGS_KEY, type GraphNode, GraphRenderersContext, type GraphStyle, type GroupStep,
   NetworkGraph } from ".";
 import { dotColour, ringColour, TONE_COLOURS } from "./look";
-import { drawnGraph } from "./model";
+import { drawnGraph, ringKindColours } from "./model";
 import { DEFAULT_FORCES } from "./scene";
 
 beforeEach(() => localStorage.clear());
@@ -208,12 +208,12 @@ describe("the model", () => {
   test("rings are round the style's first grouping at first: an outermost group always, its colour kept across scenes", () => {
     const { scene } = drawnGraph(GRAPH, STYLE, firstReading(STYLE));
     expect(scene.rings).toEqual([{ id: "vit", name: "vit", colour: ringColour(0), parent: null },
-      { id: "bert", name: "bert", colour: ringColour(1), parent: null }]);
+      { id: "bert", name: "bert", colour: ringColour(0), parent: null }]);
     const dots = new Map(scene.dots.map((dot) => [dot.id, dot.rings]));
     expect(dots.get("file:small.yaml")).toEqual(["vit"]);
     expect(dots.get("file:optimizer.yaml")).toEqual([]);
     const bertAlone = drawnGraph(GRAPH, STYLE, { ...firstReading(STYLE), hiddenGroups: ["vit"] }).scene.rings;
-    expect(bertAlone).toEqual([{ id: "bert", name: "bert", colour: ringColour(1), parent: null }]);
+    expect(bertAlone).toEqual([{ id: "bert", name: "bert", colour: ringColour(0), parent: null }]);
     expect(drawnGraph(GRAPH, STYLE, { ...firstReading(STYLE), rings: [] }).scene.rings).toEqual([]);
   });
 
@@ -247,6 +247,22 @@ describe("the model", () => {
     expect(rings(["folder", "campaign"])).toEqual(rings(["campaign", "folder"]));
     expect(rings(["folder"])).toEqual([["tuning", null], ["tuning/deep", "tuning"]]);
     expect(rings([])).toEqual([]);
+  });
+
+  test("a ring is in its kind's colour, the same in every group: the style's own, else the rings' colours in the kinds' order", () => {
+    const byKind: GraphStyle = { ...STYLE, groupings: { campaign: STYLE.groupings!.campaign!,
+      folder: (each) => STYLE.groupings!.folder!(each).slice(campaignStep(each.id).length) } };
+    const colours = (style: GraphStyle) => Object.fromEntries(drawnGraph(GRAPH, style, { ...firstReading(style), rings: ["campaign", "folder"] })
+      .scene.rings.map((ring) => [ring.id, ring.colour]));
+    expect(colours(byKind)).toEqual({ vit: ringColour(0), bert: ringColour(0), tuning: ringColour(1), "tuning/deep": ringColour(1) });
+    const own: GraphStyle = { ...byKind, ringColours: { folder: "#ff6b5b" } };
+    expect(colours(own)).toEqual({ vit: ringColour(0), bert: ringColour(0), tuning: "#ff6b5b", "tuning/deep": "#ff6b5b" });
+    expect(ringKindColours(own)).toEqual(new Map([["campaign", ringColour(0)], ["folder", "#ff6b5b"]]));
+    // A folder holding all its campaign's dots is one ring with it, in the inner kind's colour.
+    const whole: GraphStyle = { ...byKind, groupings: { campaign: STYLE.groupings!.campaign!,
+      folder: (each) => campaignStep(each.id).map((step) => ({ key: `${step.key}-all`, name: "all" })) } };
+    expect(drawnGraph(GRAPH, whole, { ...firstReading(whole), rings: ["campaign", "folder"] }).scene.rings
+      .map((ring) => [ring.id, ring.name, ring.colour])).toEqual([["vit-all", "vit/all", ringColour(1)], ["bert-all", "bert/all", ringColour(1)]]);
   });
 
   test("a ring is drawn round as many dots as its group asks or more, also when it is one ring with the group outside it", () => {
@@ -363,6 +379,15 @@ describe("NetworkGraph", () => {
     expect(latest(fake).dots.every((dot) => dot.named)).toBe(true);
     fireEvent.click(screen.getByRole("checkbox", { name: "Tiers" }));
     expect(latest(fake).dots.find((dot) => dot.id === "file:sweep.yaml")!.tier).toBe(1);
+  });
+
+  test("View shows each kind of ring's colour beside its switch: the rings' key", async () => {
+    const fake = renderGraph();
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    await openView();
+    const swatch = (kind: string) => screen.getByRole("switch", { name: kind }).closest(".mantine-Switch-root")!
+      .querySelector("[data-ring-colour]")!.getAttribute("data-ring-colour");
+    expect([swatch("campaign"), swatch("folder")]).toEqual([ringColour(0), ringColour(1)]);
   });
 
   test("a style with no groupings or tiers has no rings or tiers to choose", async () => {

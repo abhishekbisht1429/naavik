@@ -151,8 +151,13 @@ what it runs after and what analyses it, as lines between launches; its
   their own round its folder rings (as wide as they need); shared components
   every campaign uses are in none, and are kept out of them. The rings are
   soft: a dot dragged out stretches its ring and drifts back. With every
-  switch off there are none. A ring too small for its name along its edge
-  has it written just above. Rings chosen before there were switches carry
+  switch off there are none. Each kind of ring has its colour, the same in
+  every campaign (campaigns blue, folders coral, missions teal, launches
+  gold), shown beside its switch in **View**. A ring too small for its name
+  along its edge has it written just above, but only when the ring is at least
+  half as wide as the name and nothing else is written there: zoomed out, the
+  small rings' names go, and come back as you zoom in. Hovering a ring's
+  outline says its name. Rings chosen before there were switches carry
   over ("by folder": Campaigns and Folders; "No rings": none).
 - **Tiers** (in **View**, a pill as **All names** and **Lone dots**: lit when on):
   pulls the dots into bands, each thing under what it is made from: shared

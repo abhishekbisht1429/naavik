@@ -161,6 +161,8 @@ function ringKindsOf(graph: Graph): Record<string, (node: GraphNode) => GroupSte
 
 /** What the reader calls each kind of ring. */
 const RING_NAMES = { campaign: "Campaigns", folder: "Folders", mission: "Missions", launch: "Launches" };
+/** Each kind of ring's colour, the same in every campaign (checked apart on the neon ground, colour-blind too). */
+export const RING_KIND_COLOURS = { campaign: "#3d8bff", folder: "#ff6b5b", mission: "#2fd6b5", launch: "#e0c020" };
 
 /** The states a launch or an experiment may be in, grouped as the reader looks for them: by their badges' tones. */
 const STATES: { name: string; tone: StateTone }[] = [
@@ -244,6 +246,7 @@ export function homeGraphStyle(graph: Graph): GraphStyle {
     colours: { kind: KIND_COLOURS },
     groupings: ringKindsOf(graph),
     ringNames: RING_NAMES,
+    ringColours: RING_KIND_COLOURS,
     name: nameOf,
     what: kindName,
     centreDot: (node) => {

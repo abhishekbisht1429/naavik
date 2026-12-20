@@ -28,7 +28,8 @@ import { zoom, zoomIdentity, type ZoomTransform } from "d3-zoom";
 
 import { canvasDrawn } from "../../canvas";
 import { DEFAULT_FORCES, type Forces, type GraphScene, type SceneDot, type SceneLine, type SceneLook, type SceneRing } from "../scene";
-import type { DrawingStart, GraphDrawing, GraphRenderer } from "./renderer";
+import { type Box, type NameAsked, nameFitsAbove, placeNames } from "../names";
+import type { DrawingStart, GraphDrawing, GraphRenderer, NameAt } from "./renderer";
 
 interface Dot extends SimulationNodeDatum {
   id: string;
@@ -163,6 +164,12 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
   let view: ZoomTransform = zoomIdentity;
   let hovered: Dot | null = null;
   let hoveredLine: Line | null = null;
+  /** What the last frame wrote: every name, and where. */
+  let written: NameAt[] = [];
+  /** This frame's ring names written along their arcs (the room they take), and those too long for theirs that ask
+   * to be written above their ring. */
+  let arcNames: Box[] = [];
+  let ringNamesAsked: { ring: Ring; at: Box }[] = [];
   /** The view follows the dots until the reader (or a control) moves it: all of them, or what it was put on (`focus`). */
   let following = true;
   let followed: { id: string; near: string[] } | null = null;
@@ -522,8 +529,10 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     const line = dot ? null : lineAt(x, y);
     if (dot !== hovered) { hovered = dot; tell(listeners.hover, dot?.id ?? null); }
     hoveredLine = line;
-    canvas.style.cursor = dot ? "pointer" : ringAt(x, y) ? "move" : "grab";
-    say(dot ? dot.scene.says : line ? [line.scene.says] : null, x, y);
+    const ring = dot ? null : ringAt(x, y);
+    canvas.style.cursor = dot ? "pointer" : ring ? "move" : "grab";
+    // A ring says its name: one too small to write it is a hover away from it.
+    say(dot ? dot.scene.says : line ? [line.scene.says] : ring && ring.scene.name !== "" ? [ring.scene.name] : null, x, y);
     schedule();
   }
 
@@ -601,6 +610,9 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     context.fillRect(0, 0, width, height);
     if (!look) return;
     enclose();
+    written = [];
+    arcNames = [];
+    ringNamesAsked = [];
     for (const ring of [...rings].sort((a, b) => a.depth - b.depth)) paintRing(ring);
     const lit = hovered;
     for (const line of lines) paintLine(line, lit !== null && (line.source === lit || line.target === lit) || line === hoveredLine);
@@ -627,38 +639,50 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     const name = ring.scene.name;
     const widths = [...name].map((letter) => context.measureText(letter).width);
     const span = radius > 24 ? (widths.reduce((sum, each) => sum + each, 0) + 14) / radius : 0;
-    const written = span > 0 && span < Math.PI * 1.2;
-    if (!written && name !== "") {
+    const onArc = span > 0 && span < Math.PI * 1.2;
+    if (!onArc && name !== "") {
+      // Too long for its arc: above it, if the ring is wide enough for it and the place is free (`paintNames`).
       context.font = SMALL_RING_FONT;
-      context.fillStyle = alpha(colour, outermost ? 1 : 0.85);
-      context.textAlign = "center";
-      context.textBaseline = "bottom";
-      context.fillText(name, x, y - radius - 4);
+      const width = context.measureText(name).width;
+      const bottom = y - radius - 4;
+      if (nameFitsAbove(width, radius)) ringNamesAsked.push({ ring, at: { left: x - width / 2, right: x + width / 2, top: bottom - 11, bottom } });
     }
     // The outline, open at the top where the name is written.
     context.beginPath();
-    context.arc(x, y, radius, -Math.PI / 2 + (written ? span / 2 : 0), 3 * Math.PI / 2 - (written ? span / 2 : 0));
+    context.arc(x, y, radius, -Math.PI / 2 + (onArc ? span / 2 : 0), 3 * Math.PI / 2 - (onArc ? span / 2 : 0));
     const here = ring.scene.mark === "here";
     context.strokeStyle = alpha(colour, here ? 1 : outermost ? 0.95 : 0.6);
     context.lineWidth = here ? 4 : outermost ? 2 : 1.25;
     context.shadowColor = colour;
     context.shadowBlur = here ? 28 : outermost ? 14 : 8;
     context.stroke();
-    if (written) {
+    if (onArc) {
       context.fillStyle = alpha(colour, outermost ? 1 : 0.8);
       context.textAlign = "center";
       context.textBaseline = "middle";
       let angle = -Math.PI / 2 - (span - 14 / radius) / 2;
+      const box: Box = { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity };
       [...name].forEach((letter, at) => {
         const half = widths[at]! / 2 / radius;
         angle += half;
+        const [lx, ly] = [x + radius * Math.cos(angle), y + radius * Math.sin(angle)];
         context.save();
-        context.translate(x + radius * Math.cos(angle), y + radius * Math.sin(angle));
+        context.translate(lx, ly);
         context.rotate(angle + Math.PI / 2);
         context.fillText(letter, 0, 0);
         context.restore();
+        // The room it takes: round every letter, half the type's height each way.
+        box.left = Math.min(box.left, lx - 7);
+        box.right = Math.max(box.right, lx + 7);
+        box.top = Math.min(box.top, ly - 7);
+        box.bottom = Math.max(box.bottom, ly + 7);
         angle += half;
       });
+      arcNames.push(box);
+      const { width, height } = size();
+      if (box.right >= 0 && box.left <= width && box.bottom >= 0 && box.top <= height) {
+        written.push({ text: name, of: "ring", id: ring.scene.id, curved: true, ...box });
+      }
     }
     context.restore();
   }
@@ -778,46 +802,71 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     context.restore();
   }
 
-  /** A place on the drawing taken by a name, or by a dot that has one. */
-  type Taken = { left: number; right: number; top: number; bottom: number };
+  /** Whose a name is. */
+  type Named = { dot: Dot } | { ring: Ring };
 
-  /** Writes the names asked for: those that must be first, then each that gives way where there is room for it. */
+  /** Writes the names asked for (`placeNames`), each where it is free, round the named dots and the ring names on their
+   * arcs: first the dots' names that must be (the hovered one's, the lit ones'); then the names of rings too small to
+   * hold theirs on their arc, outermost first; then the dots' names that give way. One that gives way is written only
+   * where it is free, so a crowded drawing (zoomed out) writes fewer. */
   function paintNames(): void {
     const named = dots.filter((dot) => dot.scene.named || dot === hovered);
     const gives = (dot: Dot) => dot !== hovered && dot.scene.nameGivesWay === true;
-    const taken: Taken[] = named.map((dot) => {
+    const taken: Box[] = [...arcNames, ...named.map((dot) => {
       const [x, y] = view.apply([dot.x ?? 0, dot.y ?? 0]);
       const r = Math.max(1.5, dot.r * view.k);
       return { left: x - r, right: x + r, top: y - r, bottom: y + r };
-    });
-    for (const dot of [...named.filter((each) => !gives(each)), ...named.filter(gives)]) paintName(dot, taken, gives(dot));
-  }
-
-  /** Writes a dot's name on its right, else (when that is taken) on its left; one that gives way only where it is free. */
-  function paintName(dot: Dot, taken: Taken[], givesWay: boolean): void {
-    const [x, y] = view.apply([dot.x ?? 0, dot.y ?? 0]);
+    })];
     context.save();
     context.font = NAME_FONT;
-    const away = Math.max(1.5, dot.r * view.k) + 6;
-    const width = context.measureText(dot.scene.name).width;
-    const placed = (left: number): Taken => ({ left, right: left + width, top: y - 7, bottom: y + 7 });
-    const free = (place: Taken) => place.left >= 0 && place.right <= size().width
-      && taken.every((each) => place.right < each.left || place.left > each.right || place.bottom < each.top || place.top > each.bottom);
-    const [right, left] = [placed(x + away), placed(x - away - width)];
-    const place = free(right) ? right : free(left) ? left : givesWay ? null : right;
-    if (place) {
-      taken.push(place);
-      context.globalAlpha = dot.scene.dimmed && dot !== hovered ? 0.3 : 1;
-      context.textAlign = "left";
-      context.textBaseline = "middle";
-      context.lineWidth = 3;
-      context.strokeStyle = look!.background;
-      context.strokeText(dot.scene.name, place.left, y);
-      context.fillStyle = dot === hovered ? "#ffffff" : look!.text;
-      if (dot === hovered) { context.shadowColor = dot.scene.colour; context.shadowBlur = 10; }
-      context.fillText(dot.scene.name, place.left, y);
-    }
+    // A dot's name on its right, else on its left.
+    const dotName = (dot: Dot): NameAsked<Named> => {
+      const [x, y] = view.apply([dot.x ?? 0, dot.y ?? 0]);
+      const away = Math.max(1.5, dot.r * view.k) + 6;
+      const width = context.measureText(dot.scene.name).width;
+      const placed = (left: number): Box => ({ left, right: left + width, top: y - 7, bottom: y + 7 });
+      return { of: { dot }, places: [placed(x + away), placed(x - away - width)], givesWay: gives(dot) };
+    };
+    const asked = [...named.filter((dot) => !gives(dot)).map(dotName),
+      ...ringNamesAsked.map(({ ring, at }) => ({ of: { ring }, places: [at], givesWay: true })),
+      ...named.filter(gives).map(dotName)];
     context.restore();
+    for (const { of, at } of placeNames(asked, taken, size())) {
+      if ("ring" in of) paintRingName(of.ring, at);
+      else paintName(of.dot, at);
+    }
+  }
+
+  function paintName(dot: Dot, place: Box): void {
+    const y = (place.top + place.bottom) / 2;
+    context.save();
+    context.font = NAME_FONT;
+    context.globalAlpha = dot.scene.dimmed && dot !== hovered ? 0.3 : 1;
+    context.textAlign = "left";
+    context.textBaseline = "middle";
+    context.lineWidth = 3;
+    context.strokeStyle = look!.background;
+    context.strokeText(dot.scene.name, place.left, y);
+    context.fillStyle = dot === hovered ? "#ffffff" : look!.text;
+    if (dot === hovered) { context.shadowColor = dot.scene.colour; context.shadowBlur = 10; }
+    context.fillText(dot.scene.name, place.left, y);
+    context.restore();
+    written.push({ text: dot.scene.name, of: "dot", id: dot.id, curved: false, ...place });
+  }
+
+  /** A ring's name written straight above it, in its colour. */
+  function paintRingName(ring: Ring, place: Box): void {
+    context.save();
+    context.font = SMALL_RING_FONT;
+    context.textAlign = "left";
+    context.textBaseline = "bottom";
+    context.lineWidth = 3;
+    context.strokeStyle = look!.background;
+    context.strokeText(ring.scene.name, place.left, place.bottom);
+    context.fillStyle = alpha(ring.scene.colour, ring.depth === 0 ? 1 : 0.85);
+    context.fillText(ring.scene.name, place.left, place.bottom);
+    context.restore();
+    written.push({ text: ring.scene.name, of: "ring", id: ring.scene.id, curved: false, ...place });
   }
 
   // -- scenes --------------------------------------------------------------------------------
@@ -925,6 +974,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
       return { left, top };
     },
     places: () => new Map(dots.flatMap((dot) => (dot.x === undefined ? [] : [[dot.id, { x: dot.x, y: dot.y! }] as const]))),
+    namesWritten: () => written.map((name) => ({ ...name })),
     whereIsRing: (id) => {
       const ring = ringById.get(id);
       if (!ring) return null;

@@ -47,6 +47,7 @@ interface Lab {
   dotsOf: (scene: string) => { id: string; rings: string[] }[];
   whereIs: (id: string) => At | null;
   whereIsRing: (id: string) => RingAt | null;
+  namesWritten: () => { text: string; of: "dot" | "ring"; id: string; curved: boolean; left: number; right: number; top: number; bottom: number }[];
   forces: Record<string, number>;
   dispose: () => number;
   drawing: { view: Record<string, (...args: unknown[]) => void> };
@@ -367,5 +368,49 @@ test("a disposed drawing leaves its element as it was", async ({ page }) => {
     await lab(page, (it, name) => it.mount(name!), adapter);
     await lab(page, (it) => it.draw("files"));
     expect(await lab(page, (it) => it.dispose()), adapter).toBe(0);
+  }
+});
+
+test("a ring's name too long for its arc is written above it only on a ring wide enough and where it is free: zoomed out, few", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    await lab(page, (it, name) => it.mount(name!, undefined, "settled"), adapter);
+    await lab(page, (it) => it.draw("nested"));
+    await lab(page, (it) => it.drawing.view.reset!());
+    await settled(page, "c0/m0");
+    const far = await lab(page, (it) => it.namesWritten());
+    for (const name of far.filter((each) => each.of === "ring" && !each.curved)) {
+      const clash = far.find((other) => other !== name
+        && !(name.right < other.left || name.left > other.right || name.bottom < other.top || name.top > other.bottom));
+      expect(clash?.text, `${adapter}: "${name.text}" is written over another name`).toBeUndefined();
+      const ring = (await lab(page, (it, id) => it.whereIsRing(id!), name.id))!;
+      expect(name.right - name.left, `${adapter}: "${name.text}" is at most twice as wide as its ring`).toBeLessThanOrEqual(4 * ring.radius + 0.5);
+    }
+    // Zoomed out, the long names of the small rings go: fewer than half of the 39 rings are named.
+    expect(far.filter((name) => name.of === "ring").length, `${adapter}: rings named zoomed out`).toBeLessThan(39 / 2);
+
+    // Near one mission, its name is written.
+    await lab(page, (it) => it.drawing.view.focus!("c0/m0", []));
+    await expect.poll(async () => (await lab(page, (it) => it.namesWritten())).map((name) => name.text),
+      `${adapter}: a mission's name, near it`).toContain("segmentation-pretraining_using_gmm_loss-00");
+  }
+});
+
+test("hovering a ring says its name", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    await lab(page, (it, name) => it.mount(name!, undefined, "settled"), adapter);
+    await lab(page, (it) => it.draw("nested"));
+    await settled(page, "c0/m0");
+    const ring = (await lab(page, (it) => it.whereIsRing("c1")))!;
+    const dots = await Promise.all((await lab(page, (it) => it.dotsOf("nested"))).map((dot) => settled(page, dot.id)));
+    // On its outline, in sight, as far from every dot as it gets (no dot or line there).
+    const rim = Array.from({ length: 36 }, (_, at) => (at * Math.PI) / 18)
+      .map((angle) => ({ left: ring.left + ring.radius * Math.cos(angle), top: ring.top + ring.radius * Math.sin(angle) }))
+      .filter((at) => at.left > 4 && at.left < WIDTH - 4 && at.top > 4 && at.top < HEIGHT - 4)
+      .map((at) => ({ at, clear: Math.min(...dots.map((dot) => Math.hypot(dot.left - at.left, dot.top - at.top))) }))
+      .sort((a, b) => b.clear - a.clear)[0]!.at;
+    const box = (await drawing(page).boundingBox())!;
+    await page.mouse.move(box.x + rim.left, box.y + rim.top);
+    await expect(drawing(page).getByText("campaign 1", { exact: true }), `${adapter} says the ring's name`).toBeVisible();
+    await page.mouse.move(box.x + 2, box.y + 2);
   }
 });

@@ -23,6 +23,20 @@ export interface RingAt extends DotAt {
   radius: number;
 }
 
+/** A name written on the drawing (a dot's, or a ring's) and the box it takes, in pixels from its top left corner. */
+export interface NameAt {
+  text: string;
+  /** Whose: a dot's or a ring's, and its id. */
+  of: "dot" | "ring";
+  id: string;
+  /** Written along its ring's arc (else straight). */
+  curved: boolean;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
 /** Where dots are in the layout (not in the drawing: zoom and pan do not change it), by their ids. */
 export type Places = ReadonlyMap<string, { x: number; y: number }>;
 
@@ -61,6 +75,8 @@ export interface GraphDrawing {
   whereIsRing: (id: string) => RingAt | null;
   /** Where every dot is in the layout. */
   places: () => Places;
+  /** The names written when it was last drawn, and where. */
+  namesWritten: () => NameAt[];
   /** Called with the dot the pointer is over, and with null when it leaves it. */
   onHover: (listener: (id: string | null) => void) => () => void;
   /** Called when a dot is clicked (its id), or the empty drawing (null); `apart`: with Cmd or Ctrl held. */

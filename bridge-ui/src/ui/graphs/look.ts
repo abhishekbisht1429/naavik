@@ -16,7 +16,7 @@ export const NEON_LOOK: SceneLook = {
 export const DOT_COLOURS = ["#00e5ff", "#ff2bd6", "#a3ff12", "#ffc400", "#9d6bff", "#ff7a1a", "#2bffb1", "#ff4d8d"] as const;
 export const OTHER_COLOUR = "#5c6b8c";
 
-/** The rings' colours, one per outermost ring in order (a ring inside another has its colour), round again past them. */
+/** The rings' colours, one per kind of ring in the style's order (unless the style names its own), round again past them. */
 export const RING_COLOURS = ["#3d8bff", "#ff3df2", "#00ffd5", "#ffe14d", "#c84dff", "#ff6b5b"] as const;
 
 /** A tone a style may give the small dot at a dot's middle: the app's state colours (as `ui/StateBadge.tsx` gives

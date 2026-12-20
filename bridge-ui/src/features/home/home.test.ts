@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import { firstReading, type Graph, type GraphNode } from "../../ui/graphs";
-import { homeGraphStyle, NOT_LAUNCHED } from "./homeGraphStyle";
+import { homeGraphStyle, NOT_LAUNCHED, RING_KIND_COLOURS } from "./homeGraphStyle";
 import { launchedAt } from "../launches/launchIds";
 import { experimentNodeId, launchRingId, missionRingId, pageOf } from "./pages";
 
@@ -233,4 +233,10 @@ test("a node opens its own page; something not there opens none", () => {
   expect(pageOf(node("launch:sweep-1"))).toEqual({ to: "/launches/$launch", params: { launch: "sweep-1" } });
   expect(pageOf(node("launch:train-0"))).toBeNull();
   expect(pageOf(file("gone.yaml", "missing"))).toBeNull();
+});
+
+test("each kind of ring has its colour, the same in every campaign, each kind's apart", () => {
+  expect(homeGraphStyle(GRAPH).ringColours).toEqual(RING_KIND_COLOURS);
+  expect(Object.keys(RING_KIND_COLOURS)).toEqual(Object.keys(homeGraphStyle(GRAPH).groupings!));
+  expect(new Set(Object.values(RING_KIND_COLOURS)).size).toBe(4);
 });
