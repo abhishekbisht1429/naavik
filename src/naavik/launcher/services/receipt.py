@@ -33,10 +33,29 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _analyses(task) -> bool:
+    """Whether `task` runs an analysis session (`session_type: analysis`)."""
+    sessions = task.config.get("sessions") if isinstance(task.config, dict) else None
+    session = sessions[0] if isinstance(sessions, list) and sessions and isinstance(sessions[0], dict) else {}
+    return str(session.get("session_type", "training")).strip() == "analysis"
+
+
+def _taken_from(task) -> set[str]:
+    """The missions whose checkpoints `task` takes: its `source` (a recipe's
+    `from_mission`) and those its config names by reference (`checkpoints`)."""
+    return ({task.source["mission"]} if task.source else set()) | {item["mission"] for item in task.checkpoints}
+
+
 def source_missions(plan: ExecutionPlan) -> list[str]:
-    """The missions whose checkpoints `plan`'s experiments analyse (each
-    task's `source`, from a recipe's `from_mission`), sorted."""
-    return sorted({task.source["mission"] for task in plan.tasks if task.source})
+    """The missions whose checkpoints `plan`'s analysis experiments analyse
+    (a recipe's `from_mission`, or a reference), sorted."""
+    return sorted(set().union(*(_taken_from(task) for task in plan.tasks if _analyses(task))))
+
+
+def trained_from(plan: ExecutionPlan) -> list[str]:
+    """The missions whose checkpoints `plan`'s other experiments (training,
+    fine-tuning) start from (a reference, or a recipe's `from_mission`), sorted."""
+    return sorted(set().union(*(_taken_from(task) for task in plan.tasks if not _analyses(task))))
 
 
 def experiment_sessions(plan: ExecutionPlan) -> dict | None:
@@ -150,6 +169,9 @@ class Receipt:
             # The missions whose checkpoints its experiments analyse
             # (`from_mission`); none for a training mission.
             "source_missions": source_missions(plan),
+            # The missions whose checkpoints its other experiments start from
+            # (fine-tuning); left out when none.
+            **({"trained_from": missions} if (missions := trained_from(plan)) else {}),
             # Each experiment's resolved session, to compare launches by
             # (`recorded_sessions`).
             **({"experiment_sessions": sessions} if (sessions := experiment_sessions(plan)) else {}),

@@ -15,6 +15,11 @@ it:
   name, `fine_tuned_model`, is still read; see
   [Earlier names](earlier-names.md#components-and-session-files).
 
+The checkpoint imported may be a path or a reference to a launch's
+checkpoint (`launch:<launch id>/<experiment>@<iteration or latest>`),
+resolved where the fine-tune starts: see
+[A launch's checkpoint by reference](import-components.md#a-launchs-checkpoint-by-reference).
+
 The head is always yours: a `ModuleResource` wired as the `head`. The
 backbone is usually the imported model, or a `module_part` of it, but any
 `nn.Module` resource can be wired as it. `source`, `backbone` and `head` are

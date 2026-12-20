@@ -26,7 +26,7 @@ function launch(id: string, created: string, state: string | null, more: { campa
       experiment_count: 1, status: "submitted", error: more.error ?? null, origin: "local", submitted_from: null, now: null, state,
       active: state === "running", experiment_states: null, problem: null, launch_notice: null, attempts: [], campaign: more.campaign ?? null,
       source_missions: [], observed_at: null, state_is_final: false, launched_file: null, file_now: null, mission_file_version: null,
-      one_session_file: null, session_values: null,
+      one_session_file: null, session_values: null, trained_from: [],
     },
   };
 }

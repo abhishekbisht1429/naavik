@@ -56,6 +56,7 @@ export const RELATIONS: GraphStyle["relations"] = {
   launched_from: { says: "launched from", dashed: true },
   runs_after: { says: "runs after" },
   analyses: { says: "analyses the checkpoints of", dashed: true },
+  trained_from: { says: "was trained from the checkpoints of", dashed: true },
   experiment_of: { says: "is an experiment of" },
 };
 

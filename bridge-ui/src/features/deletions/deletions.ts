@@ -10,6 +10,7 @@ const NAMES_IT: Record<string, string> = {
   installs: "installs",
   runs_after: "runs after",
   analyses: "analyses the checkpoints of",
+  trained_from: "was trained from the checkpoints of",
   launched_from: "was launched from",
 };
 

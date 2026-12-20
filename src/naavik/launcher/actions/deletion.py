@@ -56,7 +56,8 @@ from naavik.version_tree import Move, Version
 #: The kinds of config file that may be deleted on their own (a campaign file only with its campaign).
 DELETABLE_KINDS = (SESSION, MISSION, FRAGMENT, OTHER)
 #: Why something not deleted blocks a deletion, besides the relation by which it names what would be
-#: deleted (`includes`, `runs`, `uses_project`, `installs`, `runs_after`, `analyses`): a launch still running.
+#: deleted (`includes`, `runs`, `uses_project`, `installs`, `runs_after`, `analyses`, `trained_from`): a launch still
+#: running.
 RUNNING = "running"
 
 

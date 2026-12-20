@@ -599,7 +599,8 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
         whole_gpu_pool=gpus is None and _whole_pool(profile, project),
         code_facts=code_check(repository, profile, report, cancellation=cancellation),
         fetch_data_here=(data_fetch(repository, profile, report, cancellation=cancellation)
-                         if fetch_here else None))
+                         if fetch_here else None),
+        checkpoint_facts=checkpoint_lookup(profile, report))
     _report_compiled(compiled, repository, report)
     where = ("--host" if selection.host else "quick_run_defaults.host of the project file, an earlier key"
              if project.run_defaults.target else "default_host")

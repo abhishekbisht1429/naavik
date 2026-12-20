@@ -139,12 +139,14 @@ def list_missions(*, receipts_dir: Path | None, selection: HostSelection, report
                   live: bool = False, observed: bool = False, active: bool = False, remote: bool = False,
                   all_hosts: bool = False, campaign: str | None = None,
                   analysing: str | None = None, session_path: str | None = None,
-                  launched_file: str | None = None, repository: Path | None = None) -> MissionList:
+                  launched_file: str | None = None, repository: Path | None = None,
+                  trained_from: str | None = None) -> MissionList:
     """The missions launched from this machine (their receipts), and with
     `remote` those on the selected host, or with `all_hosts` on every host
     of the hosts file. `campaign`: only those launched from that campaign's
     files (`BatchView.campaign`). `analysing`: only those whose experiments
-    analyse that mission's checkpoints (`BatchView.source_missions`).
+    analyse that mission's checkpoints (`BatchView.source_missions`); `trained_from`: only those
+    whose training experiments start from that mission's checkpoints (`BatchView.trained_from`).
     `launched_file`: only those launched from that file (a path from the
     repository's root; `BatchView.launched_file`); `repository`: only those
     launched from that repository (give it with `launched_file`). `live` adds each one's state from its host and queue
@@ -199,7 +201,7 @@ def list_missions(*, receipts_dir: Path | None, selection: HostSelection, report
         views = listing.sort_views(views)
     # Cheap filters first, so a live listing only reads the missions shown.
     views = listing.select(views, since=age, name=name, campaign=campaign, analysing=analysing,
-                           launched_file=launched_file, repository=repository,
+                           launched_file=launched_file, repository=repository, trained_from=trained_from,
                            limit=None if active else limit)
     if address is not None:
         for view in views:

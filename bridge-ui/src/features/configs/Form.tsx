@@ -29,7 +29,9 @@ import { type CSSProperties, type KeyboardEvent, type ReactNode, useId, useState
 import { IconArrowDown, IconArrowUp } from "@tabler/icons-react";
 import { isMap, isSeq, parseDocument } from "yaml";
 
-import { type Catalog, keysAt } from "./catalog";
+import { ChooseCheckpoint, ReferenceNote } from "../checkpoints/CheckpointPicker";
+import { isCheckpointField } from "../checkpoints/references";
+import { type Catalog, importEntryPath, keysAt } from "./catalog";
 
 import {
   addressable,
@@ -90,6 +92,8 @@ function schemaRootAndPath(props: FormProps, path: Path): [Schema | undefined, P
   const found = componentAt(props.components, path);
   if (found) return [props.catalog.schemaOf(found.component.component), found.inside];
   if (path[0] === "session_config") return [props.catalog.sessionConfigOf(keysAt(props.session, ["session_config"])), path.slice(1)];
+  const entry = importEntryPath(props.session, path);
+  if (entry && props.catalog.importEntry) return [props.catalog.importEntry, path.slice(entry.length)];
   return [undefined, path];
 }
 
@@ -268,6 +272,9 @@ function ScalarField({ props, path, scalar, onYaml, bare = false }: {
           suggestions={tag === "str" ? suggestionsOf(schema) : undefined}
           onText={(next) => set(next)}
         />
+        {isCheckpointField(schema) && (
+          <ChooseCheckpoint address={address} current={text} onPick={([picked]) => picked && set(picked, "str")} />
+        )}
         {schemaTag ? (
           <Tooltip label="the schema's type: the value is read as it">
             <Badge size="lg" variant="default" tt="none" radius="sm" aria-label={`${address} is read as ${schemaTag}`}>
@@ -307,6 +314,7 @@ function ScalarField({ props, path, scalar, onYaml, bare = false }: {
         </Text>
       )}
       {widget}
+      {isCheckpointField(schema) && <ReferenceNote text={text} />}
       {!bare && <Meta props={props} path={path} scalar={scalar} schema={schema} />}
     </Stack>
   );
@@ -728,10 +736,16 @@ function UnsetField({ props, path, field, required, focus = false }: {
           autoFocus={focus}
           onChange={(event) => setText(event.currentTarget.value)} {...keys} />
       ) : (
-        <TextField aria-label={address} description={help} value={text} placeholder={shown} error={error}
-          autoFocus={focus} suggestions={tag === null || tag === "str" ? suggestionsOf(resolvedField) : undefined}
-          onText={setText} onPick={(picked) => setScalar(picked, "str")} {...keys} />
+        <Group gap={4} wrap="nowrap" align="flex-start">
+          <TextField aria-label={address} description={help} value={text} placeholder={shown} error={error}
+            autoFocus={focus} suggestions={tag === null || tag === "str" ? suggestionsOf(resolvedField) : undefined}
+            style={{ flex: 1 }} onText={setText} onPick={(picked) => setScalar(picked, "str")} {...keys} />
+          {isCheckpointField(resolvedField) && (
+            <ChooseCheckpoint address={address} current={text} onPick={([picked]) => picked && setScalar(picked, "str")} />
+          )}
+        </Group>
       )}
+      {isCheckpointField(resolvedField) && <ReferenceNote text={text} />}
     </Stack>
   );
 }

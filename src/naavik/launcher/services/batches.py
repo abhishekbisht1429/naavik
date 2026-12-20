@@ -60,6 +60,13 @@ def receipt_source_missions(receipt: dict) -> list[str]:
     return [item for item in found if isinstance(item, str)] if isinstance(found, list) else []
 
 
+def receipt_trained_from(receipt: dict) -> list[str]:
+    """The missions whose checkpoints a mission's training experiments start
+    from (fine-tuning), as its receipt records them; none when it records none."""
+    found = receipt.get("trained_from")
+    return [item for item in found if isinstance(item, str)] if isinstance(found, list) else []
+
+
 @dataclass
 class BatchView:
     receipt: dict
@@ -234,6 +241,12 @@ class BatchView:
         """The missions whose checkpoints its experiments analyse
         (`receipt_source_missions`)."""
         return receipt_source_missions(self.receipt)
+
+    @property
+    def trained_from(self) -> list[str]:
+        """The missions whose checkpoints its training experiments start from
+        (`receipt_trained_from`)."""
+        return receipt_trained_from(self.receipt)
 
     @property
     def batch_dir(self) -> str | None:
@@ -415,7 +428,7 @@ def select(views: list[BatchView], *, since: timedelta | None = None, name: str 
            active: bool = False, limit: int | None = None,
            now: datetime | None = None, campaign: str | None = None,
            analysing: str | None = None, launched_file: str | None = None,
-           repository: str | os.PathLike | None = None) -> list[BatchView]:
+           repository: str | os.PathLike | None = None, trained_from: str | None = None) -> list[BatchView]:
     """Filter: submitted within `since`; batch name containing `name`;
     launched from the campaign `campaign` (`BatchView.campaign`); launched
     from the repository `repository` (`BatchView.repository`); launched
@@ -423,7 +436,8 @@ def select(views: list[BatchView], *, since: timedelta | None = None, name: str 
     through renames and moves; a path from the repository's root: give
     `repository` too, as the same path names another file in another
     repository); analysing
-    the checkpoints of the mission `analysing` (`BatchView.source_missions`); only
+    the checkpoints of the mission `analysing` (`BatchView.source_missions`);
+    trained from the checkpoints of the mission `trained_from` (`BatchView.trained_from`); only
     batches launching or with queued or running tasks (`active`, needs live state);
     the newest `limit`."""
     now = now or datetime.now(timezone.utc)
@@ -439,6 +453,8 @@ def select(views: list[BatchView], *, since: timedelta | None = None, name: str 
         if campaign is not None and view.campaign != campaign:
             continue
         if analysing is not None and analysing not in view.source_missions:
+            continue
+        if trained_from is not None and trained_from not in view.trained_from:
             continue
         if launched_file is not None and view.listed_file != launched_file:
             continue
@@ -674,6 +690,7 @@ def as_json(views: list[BatchView], *, tasks: bool) -> list[dict]:
     for view in views:
         receipt = view.receipt
         sources = receipt_source_missions(receipt)
+        trained = receipt_trained_from(receipt)
         entry = {
             "batch_id": view.batch_id,
             "created": receipt.get("created"),
@@ -683,6 +700,7 @@ def as_json(views: list[BatchView], *, tasks: bool) -> list[dict]:
             "batch_dir": receipt.get("batch_dir"),
             **({"description": receipt["description"]} if receipt.get("description") else {}),
             **({"source_missions": sources} if sources else {}),
+            **({"trained_from": trained} if trained else {}),
             **({"launched_file": file} if (file := launched_file(receipt)) else {}),
             **({"mission_file_version": version} if (version := version_of(receipt)) else {}),
             "task_count": receipt.get("task_count"),

@@ -20,6 +20,9 @@ import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { LoadOlder, PinnedFirst, useRecent } from "../../ui/recent";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
+import type { Schema } from "../configs/session";
+import { ChooseCheckpoint, ReferenceNote } from "../checkpoints/CheckpointPicker";
+import { isCheckpointField } from "../checkpoints/references";
 import { campaignOf, newAnalysisMissionPath, newMissionPath } from "../campaigns/campaigns";
 import { useFileTimes } from "../configs/fileTimes";
 import { plural } from "./describe";
@@ -140,12 +143,54 @@ function AddressPicker({ places, address, label, onPick }: {
   );
 }
 
-function Rows({ job, index, field, rows, places, problems, change }: {
+/** What the session's places hold, as their schemas say (`PlaceAddress.field_schema`), by `addressKey`; and the
+ * campaign the mission is in (its launches offered first where a checkpoint is chosen). */
+interface PlaceKinds {
+  schemas: Map<string, Schema>;
+  campaign: string | null;
+}
+
+/** A row's value (a vary row's values) as typed; a checkpoint place's chosen too (`ChooseCheckpoint`: a vary
+ * row's several, an experiment each). */
+function RowValue({ field, row, label, kinds, onValue }: {
+  field: RowField; row: Record<string, unknown>; label: string; kinds: PlaceKinds; onValue: (value: unknown) => void;
+}) {
+  // Drawn again with what was chosen: the box keeps what is typed in it, not what the row holds.
+  const [chosen, setChosen] = useState(0);
+  const address = addressOfRow(row);
+  const checkpoint = address !== null && isCheckpointField(kinds.schemas.get(addressKey(address)));
+  const text = field === "vary" ? valuesText(row.values) : valueText(row.value);
+  return (
+    <>
+      <TextInput
+        key={chosen}
+        size="xs"
+        aria-label={label}
+        placeholder={field === "vary" ? "1, 2, 3" : "value"}
+        defaultValue={text}
+        onChange={(event) => {
+          const typed = event.currentTarget.value;
+          onValue(field === "vary" ? valuesOf(typed) : valueOf(typed));
+        }}
+      />
+      {checkpoint && (
+        <ChooseCheckpoint address={label} current={field === "vary" ? "" : text} several={field === "vary"} campaign={kinds.campaign}
+          onPick={(texts) => {
+            onValue(field === "vary" ? texts : texts[0]);
+            setChosen((count) => count + 1);
+          }} />
+      )}
+    </>
+  );
+}
+
+function Rows({ job, index, field, rows, places, kinds, problems, change }: {
   job: string;
   index: number;
   field: RowField;
   rows: Record<string, unknown>[];
   places: MissionAddress[];
+  kinds: PlaceKinds;
   problems: Problem[];
   change: Change;
 }) {
@@ -165,16 +210,9 @@ function Rows({ job, index, field, rows, places, problems, change }: {
                 label={`${what} ${at + 1} of recipe ${index + 1} in ${job}: address`}
                 onPick={(address) => change((mission) => withRowAddress(mission, job, index, field, at, address))}
               />
-              <TextInput
-                size="xs"
-                aria-label={`${what} ${at + 1} of recipe ${index + 1} in ${job}: ${field === "vary" ? "values" : "value"}`}
-                placeholder={field === "vary" ? "1, 2, 3" : "value"}
-                defaultValue={field === "vary" ? valuesText(row.values) : valueText(row.value)}
-                onChange={(event) => {
-                  const text = event.currentTarget.value;
-                  change((mission) => withRowValue(mission, job, index, field, at, field === "vary" ? valuesOf(text) : valueOf(text)));
-                }}
-              />
+              <RowValue field={field} row={row} kinds={kinds}
+                label={`${what} ${at + 1} of recipe ${index + 1} in ${job}: ${field === "vary" ? "values" : "value"}`}
+                onValue={(value) => change((mission) => withRowValue(mission, job, index, field, at, value))} />
               <ActionIcon
                 size="sm"
                 variant="subtle"
@@ -185,6 +223,7 @@ function Rows({ job, index, field, rows, places, problems, change }: {
                 ×
               </ActionIcon>
             </Group>
+            {field === "overrides" && typeof row.value === "string" && <ReferenceNote text={row.value} />}
             <Problems problems={problemsAt(problems, rowPlace(job, index, field, at), true)} />
           </Stack>
         );
@@ -198,12 +237,13 @@ function Rows({ job, index, field, rows, places, problems, change }: {
   );
 }
 
-function OptionalRows({ job, index, field, rows, places, problems, change }: {
+function OptionalRows({ job, index, field, rows, places, kinds, problems, change }: {
   job: string;
   index: number;
   field: RowField;
   rows: Record<string, unknown>[];
   places: MissionAddress[];
+  kinds: PlaceKinds;
   problems: Problem[];
   change: Change;
 }) {
@@ -214,16 +254,17 @@ function OptionalRows({ job, index, field, rows, places, problems, change }: {
       <Text size="xs" c="dimmed">
         {field === "vary" ? "An experiment per combination of these values" : "Set in each experiment"}
       </Text>
-      <Rows job={job} index={index} field={field} rows={rows} places={places} problems={problems} change={change} />
+      <Rows job={job} index={index} field={field} rows={rows} places={places} kinds={kinds} problems={problems} change={change} />
     </details>
   );
 }
 
-function JobForm({ name, mission, slurm, places, problems, change }: {
+function JobForm({ name, mission, slurm, places, kinds, problems, change }: {
   name: string;
   slurm: boolean | null;
   mission: Mission;
   places: MissionAddress[];
+  kinds: PlaceKinds;
   problems: Problem[];
   change: Change;
 }) {
@@ -262,8 +303,8 @@ function JobForm({ name, mission, slurm, places, problems, change }: {
               )}
               <Problems problems={problemsAt(problems, ["jobs", name, "recipes", index, "from_mission"], true)} />
               <RecipeSessions job={name} index={index} recipe={recipe} baseFile={baseFileOf(mission)} change={change} />
-              <OptionalRows job={name} index={index} field="overrides" rows={rowsOf(recipe, "overrides")} places={places} problems={problems} change={change} />
-              <OptionalRows job={name} index={index} field="vary" rows={rowsOf(recipe, "vary")} places={places} problems={problems} change={change} />
+              <OptionalRows job={name} index={index} field="overrides" rows={rowsOf(recipe, "overrides")} places={places} kinds={kinds} problems={problems} change={change} />
+              <OptionalRows job={name} index={index} field="vary" rows={rowsOf(recipe, "vary")} places={places} kinds={kinds} problems={problems} change={change} />
               <Problems problems={problemsAt(problems, ["jobs", name, "recipes", index])} />
             </Stack>
           </Paper>
@@ -383,6 +424,13 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
   const scheduler = host === null ? defaults.data?.scheduler : hosts.data?.items.find((item) => item.name === host)?.scheduler;
   const slurm = scheduler ? scheduler === "slurm" : null;
   const places = useMemo(() => (addresses.data?.places ?? []).map((place) => place.address), [addresses.data]);
+  // The same listing the builder's page reads: asked once.
+  const campaigns = useDomain("/api/v1/campaigns", {}, { refetchOnWindowFocus: false });
+  const kinds = useMemo<PlaceKinds>(() => ({
+    schemas: new Map((addresses.data?.places ?? []).filter((place) => place.field_schema)
+      .map((place) => [addressKey(place.address), place.field_schema as Schema])),
+    campaign: campaignOf(campaigns.data ?? [], path)?.name ?? null,
+  }), [addresses.data, campaigns.data, path]);
   const [showMigration, setShowMigration] = useState(false);
   const draft = useMemo(
     () => ({
@@ -444,7 +492,7 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
         </Button>
       </Group>
       {jobsOf(mission).map(([name]) => (
-        <JobForm key={name} name={name} mission={mission} slurm={slurm} places={places} problems={problems} change={change} />
+        <JobForm key={name} name={name} mission={mission} slurm={slurm} places={places} kinds={kinds} problems={problems} change={change} />
       ))}
       <AdvancedFields mission={mission} change={change} />
       <Problems problems={YAML_PROBLEM_KEYS.flatMap((key) => problemsAt(problems, [key], true))} />

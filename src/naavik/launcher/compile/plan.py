@@ -66,6 +66,12 @@ class Task:
     #: which `variant` does not say (beside a job that sweeps lr, the lr of one
     #: that sweeps depth). Empty when every task varies the same settings.
     fixed_settings: tuple[dict, ...] = ()
+    #: The checkpoints its config names by reference
+    #: (`naavik.session.checkpoint_references`), each as it was resolved when
+    #: compiled: {reference, at (the keys and list positions to it), mission,
+    #: experiment, iteration, checkpoint (its path where the task runs),
+    #: total_iterations?, copied_from?}. Empty when it names none.
+    checkpoints: tuple[dict, ...] = ()
 
     @property
     def name(self) -> str:
@@ -202,6 +208,7 @@ class ExecutionPlan:
                     **({"config_file": task.config_file} if task.config_file else {}),
                     **({"source": task.source} if task.source else {}),
                     **({"fixed_settings": list(task.fixed_settings)} if task.fixed_settings else {}),
+                    **({"checkpoints": list(task.checkpoints)} if task.checkpoints else {}),
                 }
                 for task in self.tasks
             ],

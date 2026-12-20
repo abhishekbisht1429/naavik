@@ -161,8 +161,8 @@ def file_and_launch(request: Request):
 @domain_route(router, "/graphs/launches", GraphView)
 def launches(request: Request):
     """The launches made from this machine (`launch_graph.read_launch_graph`):
-    an edge to each launch one `runs_after` and `analyses`; each as last
-    observed. Labels: a launch's ID."""
+    an edge to each launch one `runs_after`, `analyses` and was
+    `trained_from`; each as last observed. Labels: a launch's ID."""
     from naavik.launcher.services.launch_graph import read_launch_graph
 
     return graph_view(read_launch_graph(), label=lambda node: node.id, data=_node_data(_root(request)))

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import threading
 from pathlib import Path
+from collections.abc import Callable
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Request
@@ -255,6 +256,9 @@ class PlaceAddress(ApiModel):
     #: The keys and list positions to the place, as the session's tree has them.
     at: list[str | int]
     address: MissionAddress
+    #: The JSON Schema of the value there, for a place holding a single value whose
+    #: field is known (a component's parameter, an import's checkpoint); None otherwise.
+    field_schema: dict[str, Any] | None = None
 
 
 class SessionAddresses(ApiModel):
@@ -275,11 +279,13 @@ def session_addresses(path: str, request: Request):
     reader = ConfinedFiles([root])
     file = _existing(_config_file(path, root), path)
     session = edits.start_resolved_edit(file, reader=reader)[1].session
+    schema_of = _field_schemas(session, root)
     places = []
 
     def walk(value: Any, at: tuple) -> None:
         if at and (found := addresses.address_of(session, at)) is not None:
-            places.append(PlaceAddress(at=list(at), address=MissionAddress.model_validate(found.as_json())))
+            places.append(PlaceAddress(at=list(at), address=MissionAddress.model_validate(found.as_json()),
+                                       field_schema=None if isinstance(value, (dict, list)) else schema_of(at)))
         if isinstance(value, dict):
             for key, item in value.items():
                 walk(item, (*at, key))
@@ -289,6 +295,60 @@ def session_addresses(path: str, request: Request):
 
     walk(session, ())
     return SessionAddresses(path=_shown(str(file), root), places=places)
+
+
+def _field_schemas(session: Any, root) -> Callable[[tuple], dict | None]:
+    """`schema_of(at)`: the JSON Schema of the field at the place `at` of
+    `session` (keys and list positions from its top), when it is known: a
+    component's parameter (its schema in the repository's catalog for the
+    session's type and `components_package`; the component is the one whose
+    entry holds the place, as the editor's form finds it), an import's
+    checkpoint (`import_entry_schema`); None otherwise, or when the catalog
+    cannot be read."""
+    from naavik.components.isolated_project import read_catalog
+    from naavik.session.imports import IMPORT_COMPONENTS_KEY, import_entry_schema
+
+    session = session if isinstance(session, dict) else {}
+    session_type = session.get("session_type") if isinstance(session.get("session_type"), str) else "training"
+    config = session.get("session_config") if isinstance(session.get("session_config"), dict) else {}
+    package = config.get("components_package") if isinstance(config.get("components_package"), str) else None
+    try:
+        catalog = read_catalog(root, session_type=session_type, components_package=package)
+        schemas = {entry.name: entry.config_schema for entry in catalog.components}
+    except Exception:       # the editor says what is wrong with the code; a place is then untyped
+        schemas = {}
+    # The innermost entry holding a place is its component's.
+    components = sorted(edits.session_components(session), key=lambda found: -len(found.path))
+    checkpoint = import_entry_schema()["properties"]["checkpoint"]
+
+    def schema_of(at: tuple) -> dict | None:
+        if len(at) >= 3 and at[0] == IMPORT_COMPONENTS_KEY and at[-1] == "checkpoint":
+            return dict(checkpoint)
+        for found in components:
+            if at[:len(found.path)] == found.path and len(at) > len(found.path):
+                return _schema_at(schemas.get(found.component), at[len(found.path):])
+        return None
+
+    return schema_of
+
+
+def _schema_at(root: dict | None, path) -> dict | None:
+    """The schema at `path` (keys, and list items picked by a selector) in the schema `root`, its references
+    followed; None when it has none there."""
+    def followed(node):
+        reference = node.get("$ref") if isinstance(node, dict) else None
+        if isinstance(reference, str) and reference.startswith("#/$defs/"):
+            return (root.get("$defs") or {}).get(reference.removeprefix("#/$defs/"))
+        return node
+
+    node = root
+    for segment in path:
+        node = followed(node)
+        if not isinstance(node, dict):
+            return None
+        node = (node.get("properties") or {}).get(segment) if isinstance(segment, str) else node.get("items")
+    node = followed(node)
+    return {key: value for key, value in node.items() if key != "$defs"} if isinstance(node, dict) else None
 
 
 class LaunchDefaults(Reported):

@@ -146,6 +146,30 @@ class ChoosesCode(SchemaMarker):
         return "ChoosesCode()" if self.suggestions is None else f"ChoosesCode({self.suggestions.__name__})"
 
 
+#: Says a string is a checkpoint: a checkpoint directory's path, or a
+#: reference to a launch's checkpoint (`launch:<id>/<experiment>@<iteration>`,
+#: resolved where the run starts): an editor offers to choose one.
+CHECKPOINT_KEYWORD = "x-naavik-checkpoint"
+
+
+class ChoosesCheckpoint(SchemaMarker):
+    """`Annotated[str, ChoosesCheckpoint()]`: the string is a checkpoint, a
+    path or a reference to a launch's checkpoint
+    (`naavik.session.checkpoint_references`). Exported as
+    `x-naavik-checkpoint: true`, so every editor that draws the field offers
+    to choose a checkpoint from the launches; whether it exists is checked
+    where it is read."""
+
+    def keywords(self) -> dict[str, Any]:
+        return {CHECKPOINT_KEYWORD: True}
+
+    def problem(self, value: Any) -> str | None:
+        return None
+
+    def __repr__(self) -> str:
+        return "ChoosesCheckpoint()"
+
+
 class ChoosesClass(SchemaMarker):
     """`Annotated[str, ChoosesClass(names)]`: the string names one of these
     classes (an optimizer in `torch.optim`, say), the set the code that

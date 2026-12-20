@@ -11,7 +11,7 @@ from naavik.components import (
     resource,
 )
 from naavik.components.builtin.checkpointing import Checkpointer
-from naavik.components.json_schema import Description
+from naavik.components.json_schema import ChoosesCheckpoint, Description
 from naavik.util import requires_context
 
 if TYPE_CHECKING:
@@ -23,7 +23,7 @@ class TrainedModelConfig:
     """The `trained_model` config. Whether the checkpoint exists is checked
     when the component is built: it depends on the machine that runs."""
 
-    model_checkpoint_path: Annotated[str | os.PathLike, Description(
+    model_checkpoint_path: Annotated[str | os.PathLike, ChoosesCheckpoint(), Description(
         "The checkpoint of a training session whose model is analysed. Whether it exists is checked when "
         "the session is built.")]
     unknown_keys_dropped_on_restore: ClassVar[bool] = True
@@ -71,6 +71,10 @@ class TrainedModel(Resource):
                 "trained_model.model_checkpoint_path must resolve to a "
                 "string path"
             )
+        from naavik.session.checkpoint_references import is_reference, unresolved_problem
+
+        if is_reference(normalized_path):
+            raise FileNotFoundError(unresolved_problem(normalized_path, "trained_model.model_checkpoint_path"))
         if not os.path.exists(normalized_path):
             raise FileNotFoundError(
                 f"Model checkpoint does not exist: {normalized_path}"

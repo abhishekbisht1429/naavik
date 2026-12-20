@@ -146,6 +146,10 @@ class Mission(FromDomain):
     #: The launches whose checkpoints its experiments analyse; none for a
     #: training launch (and for one launched before receipts recorded them).
     source_missions: list[str]
+    #: The launches whose checkpoints its training sessions start from (a
+    #: fine-tune's: `launch:` checkpoint references, or `from_mission` into
+    #: an import's checkpoint); none for a launch trained from scratch.
+    trained_from: list[str] = []
     #: Asked with `session_path`: the different values its experiments have
     #: there (none: no experiment has that place). None when no place was
     #: asked, or its receipt records no sessions (launched before receipts did).
@@ -268,13 +272,14 @@ class ExperimentDetail(Reported):
 def list_missions(request: Request, since: str | None = None, name: str | None = None, live: bool = False,
                   active: bool = False, all_hosts: bool = False, cursor: str | None = None,
                   limit: int = Query(50), campaign: str | None = None, analysing: str | None = None,
-                  session_path: str | None = None, launched_file: str | None = None,
-                  reading: Reading = Depends()):
+                  trained_from: str | None = None, session_path: str | None = None,
+                  launched_file: str | None = None, reading: Reading = Depends()):
     """Every launch made from here, newest first (`all_hosts`: and those
     found on every host; `campaign`: only those launched from that
     campaign's files; `launched_file`: only those launched from that file,
     a path from this repository's root, i.e. one mission's launches;
-    `analysing`: only those analysing that launch's checkpoints); each as
+    `analysing`: only those analysing that launch's checkpoints;
+    `trained_from`: only those whose training starts from them); each as
     last observed (`observed_at`), or with `live` as its host says now (a
     final one's from its last observation, not asked again); `session_path`, each one's values at that
     place of its experiments' sessions."""
@@ -282,7 +287,8 @@ def list_missions(request: Request, since: str | None = None, name: str | None =
 
     # Without `live`, each launch as last observed: no host is asked.
     found = listed(**reading.arguments, since=since, name=name, live=live, observed=True, active=active,
-                   all_hosts=all_hosts, campaign=campaign, analysing=analysing, session_path=session_path,
+                   all_hosts=all_hosts, campaign=campaign, analysing=analysing, trained_from=trained_from,
+                   session_path=session_path,
                    launched_file=launched_file,
                    # The same path names another file in another repository.
                    repository=_root(request) if launched_file is not None else None)

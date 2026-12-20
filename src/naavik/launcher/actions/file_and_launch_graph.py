@@ -5,7 +5,7 @@ launched from (`launched_from`), where that file is now.
 
 `dependents` answers what depends on a file or a launch: the files
 including it, the missions running it, the launches made from them, the
-launches run after or analysing those, and so on.
+launches run after, analysing or trained from those, and so on.
 
 `with_experiments` adds each launch's experiments, for a graph that is
 shown: nothing is asked of an experiment as of a launch (it is deleted with
@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 from naavik.config_files.graph import MISSING, OTHER, ConfigFile, ConfigFileGraph
 from naavik.graphs import (
     Direction, Edge, Graph, Node, Relation, Schema, joined, joined_id, joined_id_parts, reachable, subgraph)
-from naavik.launcher.services.launch_graph import ANALYSES, LAUNCH, RUNS_AFTER, launch_graph
+from naavik.launcher.services.launch_graph import ANALYSES, LAUNCH, RUNS_AFTER, TRAINED_FROM, launch_graph
 
 if TYPE_CHECKING:
     from naavik.launcher.services.batches import BatchView
@@ -36,6 +36,10 @@ LAUNCHED_FROM = "launched_from"
 EXPERIMENT = "experiment"
 #: An experiment is one of its launch's.
 EXPERIMENT_OF = Relation("experiment_of", sources=(EXPERIMENT,), targets=(LAUNCH,))
+
+
+#: The launch relations that bring another repository's launch into the graph.
+_FOLLOWED = (RUNS_AFTER.name, ANALYSES.name, TRAINED_FROM.name)
 
 
 def file_node(path: str) -> str:
@@ -52,7 +56,8 @@ def file_and_launch_graph(root: str | os.PathLike, files: ConfigFileGraph, views
     """The file-and-launch graph of the repository at `root`, its config
     file graph `files` and the receipts here (`views`, as `load_receipts`
     gives them). A launch of another repository is in it only when one of
-    this repository's runs after it or analyses it (directly or not); a
+    this repository's runs after it, analyses it or was trained from it
+    (directly or not); a
     launch whose receipt records no file has no `launched_from` edge. A file
     launched from that is not a config file of the repository is a node of
     its own: `missing` when it is gone, else `other`."""
@@ -62,7 +67,7 @@ def file_and_launch_graph(root: str | os.PathLike, files: ConfigFileGraph, views
     keep = dict.fromkeys(ours)
     for launch in ours:
         keep.update(dict.fromkeys(reachable(launches, launch, direction=Direction.OUT,
-                                            follow=lambda edge: edge.relation in (RUNS_AFTER.name, ANALYSES.name))))
+                                            follow=lambda edge: edge.relation in _FOLLOWED)))
     launches = subgraph(launches, keep)
     file_graph = files.as_graph()
     added: dict[str, Node] = {}

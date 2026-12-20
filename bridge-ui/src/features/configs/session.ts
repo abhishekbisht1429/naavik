@@ -166,6 +166,8 @@ export interface Schema {
   "x-naavik-untyped"?: boolean;
   /** A string naming code to import (a dotted path, or a name the component looks up). */
   "x-naavik-code"?: boolean;
+  /** A checkpoint field: a path, or a reference to a launch's checkpoint (`features/checkpoints/references.ts`). */
+  "x-naavik-checkpoint"?: boolean;
   /** Of a list of mappings: the key whose value names an item. */
   "x-naavik-item-key"?: string;
   /** Of a mapping of a class's constructor arguments: each class's arguments, and the sibling key naming

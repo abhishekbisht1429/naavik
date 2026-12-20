@@ -710,9 +710,14 @@ ok: 6 experiment(s) in 1 job(s); commit ...
   chooses are copied when it is launched
   ([below](#checkpoint-copies-an-analysis-on-another-host)). The source's
   receipt must be on this machine.
-- **Refused:** a session that is not an analysis session, an `into` that
-  `overrides` or `vary` also sets, a glob that matches no experiment, and
-  a choice left with no complete checkpoint.
+- **Fine-tuning from each checkpoint.** In a training session, `into`
+  must be an import's checkpoint (`{path: import_components.<name>.checkpoint}`):
+  each checkpoint chosen makes one fine-tune starting from it. The receipt
+  then names the source in `trained_from`, not `source_missions`
+  ([below](#starting-from-another-launchs-checkpoint-a-checkpoint-reference)).
+- **Refused:** a training session whose `into` is not an import's
+  checkpoint, an `into` that `overrides` or `vary` also sets, a glob that
+  matches no experiment, and a choice left with no complete checkpoint.
 - **Each experiment records its source** (launch, experiment, checkpoint,
   iteration, and what the source experiment varied). `summarize` compares
   the results by those training settings, so analyses of training runs
@@ -779,6 +784,50 @@ note: the 6 chosen checkpoint(s) of arch-20261118T090000Z-9e04101571a2 are copie
   fetched copy is the copy, and nothing is sent. Later launches read the
   fetched copy as it is, without reaching the training's host; to analyse
   other checkpoints of it, `naavik fetch` them first.
+
+### Starting from another launch's checkpoint: a checkpoint reference
+
+A field that holds a checkpoint (an import's `checkpoint`, an analysis's
+`trained_model.model_checkpoint_path`, or a component parameter marked
+[`ChoosesCheckpoint`](../concepts/component-model.md#declaring-a-configuration-schema))
+may name a launch's checkpoint instead of a path:
+
+```yaml
+import_components:
+  pooled_patch_transformer:
+    checkpoint: launch:pretrain-20261129T090000Z-0123456789ab/run/base/000@2000   # or @latest
+```
+
+- **Resolved where the run starts.** A launch (and `naavik run`) resolves
+  it when it is compiled, the way `from_mission` chooses its checkpoints:
+  read on the host it runs on, from a fetched copy for a launch on this
+  machine, or copied there when the checkpoint is on another host
+  ([checkpoint copies](#checkpoint-copies-an-analysis-on-another-host)). A
+  path written into a file works only where the training ran; a reference
+  works on any host.
+- **`@latest`** is the experiment's newest complete checkpoint when the
+  launch is compiled; the plan names it, so `resume` keeps it.
+- **In `overrides` and `vary` too:** a vary row of references makes one
+  experiment per checkpoint. Each launch named is listed once.
+- **Refused,** naming the reference and where it is: a launch whose
+  receipt is not here, one this mission runs `after` (its checkpoints do
+  not exist yet), an experiment it does not have (listing those it has),
+  an iteration it has no complete checkpoint at (listing those it has), or
+  none yet for `@latest`. A session built directly (not through a launch)
+  refuses a reference: it needs the checkpoint's path.
+- **Recorded:** each task records what it took (`checkpoints` in
+  `plan.json`: the reference, launch, experiment, iteration and path). A
+  training launch's receipt names the launches it starts from in
+  `trained_from`; an analysis's in `source_missions`. `naavik launches
+  --trained-from <id>` lists the fine-tunes of a launch; the control room
+  draws them joined to it ("was trained from"), and deleting the launch
+  names them.
+- **Choosing one in the control room:** every checkpoint field, wherever it
+  is drawn (the session editor, the canvas's import dialog, a mission's
+  override and vary rows), has **Choose a checkpoint…** beside it: pick a
+  launch (training launches first), then a checkpoint on its experiment
+  tree, that iteration or its experiment's newest when launched. A vary
+  row takes several, one experiment each.
 
 ### Sharing settings: the project file
 

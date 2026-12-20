@@ -506,6 +506,22 @@ def session_config_description():
     return describe_session_config()
 
 
+class SessionImportsView(ApiModel):
+    """What an `import_components` entry holds, as a JSON Schema
+    (`session.imports.import_entry_schema`): its `checkpoint` is a checkpoint
+    field (`x-naavik-checkpoint`), which an editor offers to choose."""
+
+    entry: dict[str, Any]
+
+
+@domain_route(router, "/session-imports", SessionImportsView)
+def session_imports():
+    """What an `import_components` entry holds (`import_entry_schema`)."""
+    from naavik.session.imports import import_entry_schema
+
+    return SessionImportsView(entry=import_entry_schema())
+
+
 class NewSharedComponent(SavingHistory):
     """A new shared component configuration: the entry `entry` (a
     registered component's name, or `<name>#<instance>`) set to `values`,

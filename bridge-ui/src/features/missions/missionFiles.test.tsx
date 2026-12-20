@@ -46,8 +46,8 @@ const DRAFT: Mission = {
 const ADDRESSES: Model<"SessionAddresses"> = {
   path: BASE,
   places: [
-    { at: ["session_config", "rng_seed"], address: { component: null, path: ["session_config", "rng_seed"] } },
-    { at: ["hooks", "checkpointer", "every"], address: { component: "checkpointer", path: ["every"] } },
+    { at: ["session_config", "rng_seed"], address: { component: null, path: ["session_config", "rng_seed"] }, field_schema: null },
+    { at: ["hooks", "checkpointer", "every"], address: { component: "checkpointer", path: ["every"] }, field_schema: null },
   ],
 };
 

@@ -88,7 +88,7 @@ def test_the_launch_graph_has_a_launch_not_here_with_nothing_known_of_it(api, re
 
     assert answer.status_code == 200, answer.text
     graph = answer.json()
-    assert graph["kinds"] == ["launch", "missing_launch"] and graph["relations"] == ["runs_after", "analyses"]
+    assert graph["kinds"] == ["launch", "missing_launch"] and graph["relations"] == ["runs_after", "analyses", "trained_from"]
     assert [node["id"] for node in graph["nodes"]] == [PROBE, SWEEP, GONE]
     assert _nodes(graph)[GONE] == {"id": GONE, "kind": "missing_launch", "label": GONE, "data": None}
     assert _nodes(graph)[SWEEP]["data"]["mission"] == SWEEP

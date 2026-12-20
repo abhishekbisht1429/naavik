@@ -51,7 +51,7 @@ default). A mistyped key does the same, so heed that warning
 
 | Key | Default | Meaning |
 |---|---|---|
-| `checkpoint` | required | The source run's checkpoint directory |
+| `checkpoint` | required | The source run's checkpoint directory, or a launch's checkpoint by reference (below) |
 | `instance_name` | `imported` | The suffix every imported instance gets (below) |
 | `overwritten_dependencies` | `{}` | A dependency the source run gave its components -> this session's component (below) |
 
@@ -70,6 +70,29 @@ order. Errors and each imported component's saved `imported_by` name an
 import `import_components.<key>`, or `import_components.<key>[<index>]` in a
 list. `import_components` cannot be changed by a session extension, and
 neither can an imported component.
+
+### A launch's checkpoint by reference
+
+`checkpoint` may name a launch's checkpoint instead of a path,
+`launch:<launch id>/<experiment>@<iteration>` or `@latest` (its newest
+complete checkpoint when the launch is compiled):
+
+```yaml
+import_components:
+  pooled_patch_transformer:
+    checkpoint: launch:pretrain-20261129T090000Z-0123456789ab/run/base/000@latest
+```
+
+A launch resolves it where the run starts, copying the checkpoint there
+when it is on another host, and records what it took; see
+[Starting from another launch's checkpoint](../guide/08-missions.md#starting-from-another-launchs-checkpoint-a-checkpoint-reference).
+A session built directly refuses it, naming the field. The control room
+offers **Choose a checkpoint…** beside every import's `checkpoint`, which
+writes such a reference. To fine-tune from each of several checkpoints, a
+mission's recipe takes them with
+[`from_mission`](../guide/08-missions.md#analysing-another-missions-checkpoints-from_mission)
+`into: {path: import_components.<name>.checkpoint}`, or a `vary` row lists
+references.
 
 ## Names
 
