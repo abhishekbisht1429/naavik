@@ -12,8 +12,10 @@
  * Until the reader moves the view, it follows the dots as they first
  * settle. Every dot keeps room round itself (its radius and the forces'
  * space). A ring holding both dots of its own and rings keeps its own dots
- * in a lane round its inner rings; with tiers, a dot's band is measured
- * from its own ring (or that lane), so tiers and rings do not fight. The
+ * in a lane round its inner rings; with tiers, a ring holding rings lays
+ * what it holds out in rows by tier instead (its own dots of a tier flat,
+ * its inner rings side by side in the row of their top tier), and a dot's
+ * band is measured from its own ring, so tiers and rings do not fight. The
  * pulls holding a dot to its ring and band keep holding as the layout
  * cools, as the pushes do. The only file that knows d3. A dot keeps its
  * place across scenes, and one graph settles the same way each time
@@ -61,7 +63,7 @@ interface Lane {
 interface Ring {
   scene: SceneRing;
   depth: number;
-  /** When it holds both dots of its own and rings: the lane its own dots keep to; else null. */
+  /** When it holds both dots of its own and rings, without tiers: the lane its own dots keep to; else null. */
   lane: Lane | null;
   /** Every dot inside it, its inner rings' too. */
   dots: Dot[];
@@ -76,8 +78,9 @@ interface Ring {
 /** Room between a ring and what it holds, by depth (outermost first), and between two rings. */
 const RING_MARGIN = [22, 20, 16] as const;
 const RINGS_APART = 14;
-/** Between a ring's inner rings and the lane round them. */
+/** Between a ring's inner rings and the lane round them; and between a ring's rows, with tiers. */
 const LANE_GAP = 10;
+const ROW_GAP = 10;
 /** The height of a tier's band among dots in no ring; inside a ring, between these, as tall as its widest tier is
  * wide (its dots side by side, `rowSpread` slots apart) shared among its tiers, so the ring's dots fill it roundly. */
 const TIER_HEIGHT = 140;
@@ -202,7 +205,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
   /** The lane round `ring`'s inner rings (already enclosed) that its own dots keep to, as many rows wide as they
    * need to go round once; null when it has no inner rings or no dots of its own. */
   function laneOf(ring: Ring): Lane | null {
-    if (ring.inner.length === 0 || ring.own.length === 0) return null;
+    if (ring.inner.length === 0 || ring.own.length === 0 || inRows(ring)) return null;
     const round = packEnclose(ring.inner.map((each) => ({ x: each.x, y: each.y, r: each.r })))!;
     const slot = (2 * ring.own.reduce((sum, dot) => sum + roomOf(dot), 0)) / ring.own.length;
     const inner = round.r + LANE_GAP;
@@ -291,31 +294,28 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     dot.vy! += dy * change;
   }
 
-  /** The height each tiered dot is pulled to: in no ring, its tier's band across the graph; in a ring, its band
-   * about the middle of the ring's own tiered dots (bands as high as its dots need); in a ring's lane, above
-   * its inner rings when its tier comes before theirs, below when after (nearest tiers nearest them). */
-  function tierHeights(): Map<Dot, number> {
+  /** With tiers on, a ring holding rings lays what it holds out in rows by tier, not in a lane round them (a row
+   * pulled flat and held round bends over the top). */
+  function inRows(ring: Ring): boolean {
+    return ring.inner.length > 0 && ring.dots.some((dot) => dot.scene.tier !== null);
+  }
+
+  /** The heights tiered dots are pulled to, and the heights of the middles of the rings pulled whole to a row:
+   * in no ring, a dot's tier's band across the graph; in a ring holding no rings, its band about the middle of the
+   * ring's own tiered dots (bands as high as its dots need); in a ring holding rings, its row (`rowsOf`), where it
+   * is also pulled to its place along the row (`across`). */
+  function tierPlaces(): { dots: Map<Dot, number>; rings: Map<Ring, number>; across: Map<Dot, number> } {
     const heights = new Map<Dot, number>();
+    const ringHeights = new Map<Ring, number>();
+    const across = new Map<Dot, number>();
     const mid = (tiers: number[]) => (Math.min(...tiers) + Math.max(...tiers)) / 2;
     for (const ring of rings) {
-      const tiered = ring.own.filter((dot) => dot.scene.tier !== null);
-      if (tiered.length === 0) continue;
-      if (ring.lane) {
-        const lane = ring.lane;
-        const inside = ring.dots.filter((dot) => !ring.own.includes(dot) && dot.scene.tier !== null).map((dot) => dot.scene.tier!);
-        if (inside.length === 0) continue;
-        const middle = mid(inside);
-        const ownTiers = [...new Set(tiered.map((dot) => dot.scene.tier!))];
-        const above = ownTiers.filter((tier) => tier < middle).sort((a, b) => b - a);
-        const below = ownTiers.filter((tier) => tier > middle).sort((a, b) => a - b);
-        const out = lane.inner + lane.slot / 2;
-        for (const dot of tiered) {
-          const tier = dot.scene.tier!;
-          if (tier < middle) heights.set(dot, lane.y - out - above.indexOf(tier) * lane.slot);
-          else if (tier > middle) heights.set(dot, lane.y + out + below.indexOf(tier) * lane.slot);
-        }
+      if (inRows(ring)) {
+        rowsOf(ring, heights, ringHeights, across);
         continue;
       }
+      const tiered = ring.own.filter((dot) => dot.scene.tier !== null);
+      if (tiered.length === 0) continue;
       const y = tiered.reduce((sum, dot) => sum + dot.y!, 0) / tiered.length;
       const slot = (2 * tiered.reduce((sum, dot) => sum + roomOf(dot), 0)) / tiered.length;
       const perTier = new Map<number, number>();
@@ -328,15 +328,82 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     for (const dot of dots) {
       if (dot.scene.tier !== null && dot.scene.rings.length === 0) heights.set(dot, (dot.scene.tier - middleTier) * TIER_HEIGHT);
     }
-    return heights;
+    return { dots: heights, rings: ringHeights, across };
   }
 
-  /** Pulls each tiered dot to its band's height (`tierHeights`), holding as the layout cools. */
+  /** The top tier of `ring`'s dots: the row it lies in, in the ring round it; null when none has a tier. */
+  function topTier(ring: Ring): number | null {
+    const tiers = ring.dots.flatMap((dot) => (dot.scene.tier === null ? [] : [dot.scene.tier]));
+    return tiers.length === 0 ? null : Math.min(...tiers);
+  }
+
+  /** Where a ring laid out in rows (`inRows`) puts what it holds, top to bottom in tier order: its own dots of a
+   * tier flat in a row, side by side in the order they stand, wrapping onto more (the highest in the first) when
+   * there are more than fit as wide as its widest row of rings, or the square root of their count; then its inner
+   * rings whose top tier it is, side by side in a row as tall as the tallest. The rows stand where what the ring
+   * holds is, on the whole, and a row of dots about its dots' middle, so they move it no net way. Sets each own
+   * dot's height and place along its row (`across`), and each inner ring's middle's height. */
+  function rowsOf(ring: Ring, heights: Map<Dot, number>, ringHeights: Map<Ring, number>, across: Map<Dot, number>): void {
+    const ringRows = new Map<number, Ring[]>();
+    for (const inner of ring.inner) {
+      const tier = topTier(inner);
+      if (tier !== null) ringRows.set(tier, [...(ringRows.get(tier) ?? []), inner]);
+    }
+    const wide = Math.max(0, ...[...ringRows.values()].map((row) =>
+      row.reduce((sum, each) => sum + 2 * each.r, 0) + RINGS_APART * (row.length - 1)));
+    const tiers = [...new Set([...ring.own.flatMap((dot) => (dot.scene.tier === null ? [] : [dot.scene.tier])), ...ringRows.keys()])]
+      .sort((a, b) => a - b);
+    const rows: { height: number; dots: Dot[]; rings: Ring[] }[] = [];
+    for (const tier of tiers) {
+      const own = ring.own.filter((dot) => dot.scene.tier === tier).sort((a, b) => a.y! - b.y! || a.x! - b.x!);
+      if (own.length > 0) {
+        const slot = (2 * own.reduce((sum, dot) => sum + roomOf(dot), 0)) / own.length;
+        const perRow = Math.max(Math.ceil(Math.sqrt(own.length)), Math.floor(wide / slot));
+        for (let at = 0; at < own.length; at += perRow) {
+          const row = own.slice(at, at + perRow).sort((a, b) => a.x! - b.x! || a.y! - b.y!);
+          const middle = row.reduce((sum, dot) => sum + dot.x!, 0) / row.length;
+          row.forEach((dot, place) => across.set(dot, middle + (place - (row.length - 1) / 2) * slot));
+          rows.push({ height: slot, dots: row, rings: [] });
+        }
+      }
+      const inner = ringRows.get(tier);
+      if (inner) rows.push({ height: Math.max(...inner.map((each) => 2 * each.r)), dots: [], rings: inner });
+    }
+    let top = 0;
+    const middles = rows.map((row) => {
+      const middle = top + row.height / 2;
+      top += row.height + ROW_GAP;
+      return middle;
+    });
+    // The top's height: every dot as far below it on the whole as its row's middle, so the rows pull no net way.
+    let sum = 0;
+    let count = 0;
+    rows.forEach((row, at) => {
+      for (const dot of row.dots) { sum += dot.y! - middles[at]!; count += 1; }
+      for (const each of row.rings) { sum += (each.y - middles[at]!) * each.dots.length; count += each.dots.length; }
+    });
+    const anchor = count === 0 ? 0 : sum / count;
+    rows.forEach((row, at) => {
+      for (const dot of row.dots) heights.set(dot, anchor + middles[at]!);
+      for (const each of row.rings) ringHeights.set(each, anchor + middles[at]!);
+    });
+  }
+
+  /** Pulls each tiered dot to its band's height and each ring in a row whole to its row's (`tierPlaces`), holding as
+   * the layout cools. */
   function tierForce(strength: number) {
     return (heat: number) => {
       if (strength === 0 || !dots.some((dot) => dot.scene.tier !== null)) return;
+      // The ring force places the rings first, unless it is off.
+      if (forces?.pullToRing === 0) enclose();
       const pull = strength * 0.4 * Math.max(heat, HOLD);
-      for (const [dot, height] of tierHeights()) dot.vy! += (height - dot.y!) * pull;
+      const places = tierPlaces();
+      for (const [dot, height] of places.dots) dot.vy! += (height - dot.y!) * pull;
+      for (const [dot, x] of places.across) dot.vx! += (x - dot.x!) * pull;
+      for (const [ring, height] of places.rings) {
+        const by = (height - ring.y) * pull;
+        for (const dot of ring.dots) dot.vy! += by;
+      }
     };
   }
 
@@ -378,7 +445,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     middleX.strength(given.centre * 0.08);
     // A tiered dot in no ring has its band's height across the graph: not pulled to the middle's.
     middleY.strength((dot) => (dot.scene.tier !== null && dot.scene.rings.length === 0 ? 0 : given.centre * 0.08));
-    // Rings before tiers: the tier force measures bands from the lanes the ring force has just placed.
+    // Rings before tiers: the tier force measures rows and bands from the rings the ring force has just placed.
     simulation.force("rings", ringForce(given.pullToRing));
     simulation.force("tiers", tierForce(given.pullToTier));
   }

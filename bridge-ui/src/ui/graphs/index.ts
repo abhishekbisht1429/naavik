@@ -10,8 +10,8 @@ export { NetworkGraph, type NetworkGraphProps, type PanelActions } from "./Netwo
 export { GraphMap, type GraphMapProps } from "./GraphMap";
 export type { Tone } from "./look";
 export type { Places } from "./renderers/renderer";
-export { around, firstReading, type Graph, type GraphEdge, type GraphNode, type GraphReading, type GraphStyle, type GroupStep,
+export { around, drawnGraph, firstReading, type Graph, type GraphEdge, type GraphNode, type GraphReading, type GraphStyle, type GroupStep,
   type KindStyle, type RelationStyle } from "./model";
 export { GraphRenderersContext } from "./renderers/registry";
-export { DEPTHS, GRAPH_SETTINGS_KEY } from "./settings";
+export { DEPTHS, GRAPH_SETTINGS_KEY, useHiddenStates } from "./settings";
 export { type FakeGraphDrawing, fakeGraphRenderer } from "./renderers/fake";

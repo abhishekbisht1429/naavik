@@ -2,7 +2,7 @@
  * how many there are: the legend's (a click hides or shows a group) and the
  * filter by state's (a click lights a group and dims or hides the rest). */
 
-import { Badge, Group, SegmentedControl, Stack, Tooltip, UnstyledButton } from "@mantine/core";
+import { Badge, Group, Stack, Tooltip, UnstyledButton } from "@mantine/core";
 
 import type { StateCount } from "./model";
 
@@ -38,25 +38,18 @@ export function Pills({ label, pills, small = false, column = false, onToggle }:
   );
 }
 
-/** The states the dots shown are in, those chosen lit and every other dot dimmed or (`mode` hide) hidden, with the
- * switch between the two when `onMode` is given; nothing when they are in none. */
-export function StateFilter({ states, small, mode = "dim", onChange, onMode }: {
-  states: StateCount[]; small?: boolean; mode?: "dim" | "hide"; onChange: (lit: string[]) => void; onMode?: (mode: "dim" | "hide") => void;
+/** The states the dots shown are in, but those `hidden` (in View): those chosen lit and every other dot dimmed;
+ * nothing when they are in none. */
+export function StateFilter({ states, hidden = [], small, onChange }: {
+  states: StateCount[]; hidden?: string[]; small?: boolean; onChange: (lit: string[]) => void;
 }) {
-  if (states.length === 0) return null;
-  const lit = states.filter((state) => state.lit).map((state) => state.name);
-  const rest = mode === "hide" ? "hide" : "dim";
+  // A state hidden (in View) has nothing drawn to light.
+  const shown = states.filter((state) => !hidden.includes(state.name));
+  if (shown.length === 0) return null;
+  const lit = shown.filter((state) => state.lit).map((state) => state.name);
   return (
-    <Group gap={6} wrap="wrap">
-      <Pills label="States" {...(small ? { small } : {})} onToggle={(name) => onChange(lit.includes(name) ? lit.filter((each) => each !== name) : [...lit, name])}
-        pills={states.map((state) => ({ ...state, on: state.lit, faded: lit.length > 0 && !state.lit,
-          hint: state.lit ? `Stop lighting ${state.name.toLowerCase()}` : `Light ${state.name.toLowerCase()}, ${rest} the rest` }))} />
-      {onMode && (
-        <Tooltip label="What becomes of the launches and experiments in no state chosen">
-          <SegmentedControl size="xs" aria-label="The other states" value={mode} onChange={(value) => onMode(value as "dim" | "hide")}
-            data={[{ value: "dim", label: "Dim" }, { value: "hide", label: "Hide" }]} />
-        </Tooltip>
-      )}
-    </Group>
+    <Pills label="States" {...(small ? { small } : {})} onToggle={(name) => onChange(lit.includes(name) ? lit.filter((each) => each !== name) : [...lit, name])}
+      pills={shown.map((state) => ({ ...state, on: state.lit, faded: lit.length > 0 && !state.lit,
+        hint: state.lit ? `Stop lighting ${state.name.toLowerCase()}` : `Light ${state.name.toLowerCase()}, dim the rest` }))} />
   );
 }

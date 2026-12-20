@@ -129,7 +129,44 @@ function nested(): GraphScene {
   return { dots, lines, rings, look: NEON_LOOK, forces: DEFAULT_FORCES };
 }
 
-const SCENES: Record<string, () => GraphScene> = { files, searched, ringed, tiered, crowd, nested };
+/** A campaign as Home draws it with tiers and every kind of ring on: three shared components of its own, ten
+ * sessions, and three mission rings, each with its mission over two launch rings of three experiments. */
+function rowed(): GraphScene {
+  const dots: SceneDot[] = [];
+  const lines: GraphScene["lines"] = [];
+  const rings: GraphScene["rings"] = [{ id: "vit", name: "vit", colour: "#3d8bff", parent: null }];
+  const line = (source: string, target: string, says: string) => lines.push({ source, target, says, dashed: false, dimmed: false });
+  for (let at = 0; at < 3; at += 1) dots.push(dot(`component-${at}`, "#a3ff12", { tier: 1, rings: ["vit"] }));
+  for (let at = 0; at < 10; at += 1) {
+    dots.push(dot(`session-${at}`, "#ff2bd6", { tier: 2, rings: ["vit"] }));
+    line(`session-${at}`, `component-${at % 3}`, "includes");
+  }
+  for (let mission = 0; mission < 3; mission += 1) {
+    const m = `vit/m${mission}`;
+    rings.push({ id: m, name: `mission ${mission}`, colour: "#2fd6b5", parent: "vit" });
+    dots.push(dot(m, "#00e5ff", { tier: 3, size: 18, rings: ["vit", m] }));
+    for (let session = mission * 3; session < mission * 3 + 4; session += 1) line(m, `session-${session}`, "runs");
+    for (let launch = 0; launch < 2; launch += 1) {
+      const l = `${m}/l${launch}`;
+      rings.push({ id: l, name: `launch ${launch}`, colour: "#e0c020", parent: m });
+      dots.push(dot(l, "#ffa100", { tier: 4, size: 10, rings: ["vit", m, l] }));
+      line(l, m, "launched from");
+      for (let experiment = 0; experiment < 3; experiment += 1) {
+        dots.push(dot(`${l}/e${experiment}`, "#ffeecc", { tier: 5, size: 8, rings: ["vit", m, l] }));
+        line(`${l}/e${experiment}`, l, "of");
+      }
+    }
+  }
+  return { dots, lines, rings, look: NEON_LOOK, forces: DEFAULT_FORCES };
+}
+
+/** The same campaign with tiers off. */
+function rowedUntiered(): GraphScene {
+  const scene = rowed();
+  return { ...scene, dots: scene.dots.map((each) => ({ ...each, tier: null })) };
+}
+
+const SCENES: Record<string, () => GraphScene> = { files, searched, ringed, tiered, crowd, nested, rowed, rowedUntiered };
 const lab = document.getElementById("lab") as HTMLElement;
 
 /** What the spec drives. */
@@ -168,9 +205,9 @@ const handle = {
   draw(name: string) {
     handle.drawing!.draw(SCENES[name]!());
   },
-  /** A scene's dots, each with the rings it is in (outermost first). */
-  dotsOf(name: string): { id: string; rings: string[] }[] {
-    return SCENES[name]!().dots.map((dot) => ({ id: dot.id, rings: dot.rings }));
+  /** A scene's dots, each with the rings it is in (outermost first) and its tier. */
+  dotsOf(name: string): { id: string; rings: string[]; tier: number | null }[] {
+    return SCENES[name]!().dots.map((dot) => ({ id: dot.id, rings: dot.rings, tier: dot.tier }));
   },
   whereIs(id: string): DotAt | null {
     return handle.drawing!.whereIs(id);

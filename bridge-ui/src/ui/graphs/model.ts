@@ -39,11 +39,14 @@ export interface RelationStyle {
 type KindStep = GroupStep & { kind: string };
 
 /** One group a node is in: its key (unique in the graph) and its name (written on its ring). Its ring is drawn round
- * `least` dots or more (else its dots are in the ring outside it); at first 2, or 1 for an outermost one. */
+ * `least` dots or more (else its dots are in the ring outside it); at first 2, or 1 for an outermost one. With
+ * `inEach`, its key is unique only within the ring just outside it, whichever kinds of ring are on: one group in
+ * each (a campaign's training sessions, or a folder's when folders are ringed too). */
 export interface GroupStep {
   key: string;
   name: string;
   least?: number;
+  inEach?: boolean;
 }
 
 /** How a feature's graph looks: every kind of node and relation the graph may have is styled (a graph with one
@@ -85,6 +88,8 @@ export interface GraphStyle {
   states?: { groups: { name: string; tone: Tone }[]; of: (node: GraphNode) => string | null; under?: (node: GraphNode) => string | null };
   /** Tiers are on until the reader chooses. */
   tiersAtFirst?: boolean;
+  /** The kinds of ring on until the reader chooses; none: the first of `groupings`. */
+  ringsAtFirst?: string[];
 }
 
 /** What the reader chose. */
@@ -99,11 +104,12 @@ export interface GraphReading {
   rings: string[];
   /** Dots whose label has this (any case) are lit, the rest dimmed; empty: none. */
   search: string;
-  /** The groups of states lit, the rest dimmed or hidden (`GraphStyle.states`); none: no filter. */
+  /** The groups of states lit, the rest dimmed (`GraphStyle.states`); none: no filter. A dot in no state (a file) is
+   * never dimmed by it. */
   states: string[];
-  /** What becomes of the dots in no state chosen: dimmed (none moves), or hidden but for those a chosen one is
-   * `under`, dimmed. A dot in no state at all (a file) stays either way. */
-  stateMode: "dim" | "hide";
+  /** The groups of states hidden: their dots are not drawn, nor those drawn `under` one (a launch hidden takes its
+   * experiments); the page the reader is at, the dot selected and a local graph's own dots stay. */
+  hiddenStates: string[];
   /** The dot (shown whatever its kind) or the ring of the page the reader is at; null: of none. */
   here: string | null;
   /** The dots of the pages they have been at. */
@@ -121,14 +127,15 @@ export interface GraphReading {
   forces: Forces;
 }
 
-/** What the reader sees before choosing: the style's kinds shown, its first colouring and its first kind of ring. */
+/** What the reader sees before choosing: the style's kinds shown, its first colouring and its kinds of ring at first
+ * (its first kind, unless it says), no state lit or hidden. */
 export function firstReading(style: GraphStyle, around: GraphReading["around"] = null): GraphReading {
   return {
     kinds: Object.entries(style.kinds).filter(([, kind]) => kind.shown).map(([name]) => name),
     colouring: Object.keys(style.colourings)[0] ?? "",
-    rings: Object.keys(style.groupings ?? {}).slice(0, 1),
+    rings: style.ringsAtFirst?.filter((kind) => kind in (style.groupings ?? {})) ?? Object.keys(style.groupings ?? {}).slice(0, 1),
     hiddenGroups: [], search: "", selected: null, around, lone: true, allNames: false, tiers: style.tiersAtFirst ?? false,
-    forces: DEFAULT_FORCES, states: [], stateMode: "dim", here: null, visited: [],
+    forces: DEFAULT_FORCES, states: [], hiddenStates: [], here: null, visited: [],
   };
 }
 
@@ -255,12 +262,14 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
   const always = new Set([...(reading.selected ? [reading.selected] : []), ...(reading.around?.ids ?? []), ...(reading.here ? [reading.here] : [])]);
   let kept = new Set(graph.nodes.filter((node) => always.has(node.id)
     || (kinds.has(node.kind) && !hidden.has(groupOf.get(node.id)!))).map((node) => node.id));
-  if (reading.stateMode === "hide" && reading.states.length > 0 && style.states) {
+  if (reading.hiddenStates.length > 0 && style.states) {
     const { of, under } = style.states;
-    const chosen = graph.nodes.filter((node) => kept.has(node.id) && reading.states.includes(of(node) ?? ""));
-    const held = new Set([...chosen.map((node) => node.id), ...chosen.flatMap((node) => under?.(node) ?? [])]);
-    kept = new Set(graph.nodes.filter((node) => kept.has(node.id) && (always.has(node.id) || held.has(node.id) || of(node) === null))
-      .map((node) => node.id));
+    const byId = new Map(graph.nodes.map((node) => [node.id, node]));
+    const hiddenState = (node: GraphNode | undefined) => node !== undefined && !always.has(node.id)
+      && reading.hiddenStates.includes(of(node) ?? "");
+    // Its own state hidden, or that of the node it is drawn under (a launch's experiments go with it).
+    const goes = (node: GraphNode) => hiddenState(node) || (!always.has(node.id) && hiddenState(byId.get(under?.(node) ?? "")));
+    kept = new Set([...kept].filter((id) => !goes(byId.get(id)!)));
   }
   let edges = graph.edges.filter((edge) => kept.has(edge.source) && kept.has(edge.target));
   if (reading.around) {
@@ -277,10 +286,16 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
   for (const edge of edges) for (const end of [edge.source, edge.target]) lines.set(end, (lines.get(end) ?? 0) + 1);
 
   const ringKinds = Object.entries(style.groupings ?? {}).filter(([kind]) => reading.rings.includes(kind));
-  // A node's groups of every kind switched on, outermost first (a group a kind repeats, once).
+  // A node's groups of every kind switched on, outermost first (a group a kind repeats, once; one in each ring
+  // outside it, keyed within that ring).
   const pathOf = (node: GraphNode) => {
     const path = new Map<string, KindStep>();
-    for (const [kind, steps] of ringKinds) for (const step of steps(node)) if (!path.has(step.key)) path.set(step.key, { ...step, kind });
+    for (const [kind, steps] of ringKinds) {
+      for (const { inEach, ...step } of steps(node)) {
+        const key = inEach ? `${[...path.keys()].at(-1) ?? ""}>${step.key}` : step.key;
+        if (!path.has(key)) path.set(key, { ...step, key, kind });
+      }
+    }
     return [...path.values()];
   };
   const ringed = ringsOf(new Map(ringKinds.length > 0 ? nodes.map((node) => [node.id, pathOf(node)]) : []), ringKindColours(style));
@@ -329,6 +344,6 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
     })).filter((kind) => kind.count > 0),
     states: (style.states?.groups ?? []).map(({ name, tone }) => ({
       name, colour: TONE_COLOURS[tone], count: counted.filter((node) => style.states!.of(node) === name).length, lit: reading.states.includes(name),
-    })).filter((state) => state.count > 0 || state.lit),
+    })).filter((state) => state.count > 0 || state.lit || reading.hiddenStates.includes(state.name)),
   };
 }

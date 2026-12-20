@@ -20,10 +20,10 @@ import { useFillHeight } from "../useFillHeight";
 
 import { Drawing } from "./Drawing";
 import { Pills, StateFilter } from "./Pills";
-import { drawnGraph, type Graph, type GraphNode, type GraphReading, type GraphStyle, ringKindColours } from "./model";
+import { drawnGraph, type Graph, type GraphNode, type GraphReading, type GraphStyle, ringKindColours, type StateCount } from "./model";
 import type { GraphDrawingView } from "./renderers/renderer";
 import type { Forces } from "./scene";
-import { DEPTHS, defaultSettings, FORCE_CONTROLS, type GraphSettings, useGraphSettings } from "./settings";
+import { DEPTHS, defaultSettings, FORCE_CONTROLS, type GraphSettings, useGraphSettings, useHiddenStates } from "./settings";
 
 /** What a side panel may do: unselect its node, or select another (by its id). */
 export interface PanelActions {
@@ -49,6 +49,9 @@ export interface NetworkGraphProps {
   /** The dot (or ring) of the page the reader is at, and the dots of those they have been at: marked. */
   here?: string | null;
   visited?: string[];
+  /** The settings name the states it hides are kept under, shared with that graph (the map hides what Home hides);
+   * none: its own. */
+  hideAs?: string;
 }
 
 const NONE: string[] = [];
@@ -56,21 +59,23 @@ const NONE: string[] = [];
 /** A see-through background for what is laid over the drawing. */
 const OVER_DRAWING = { background: "color-mix(in srgb, var(--mantine-color-body) 82%, transparent)", zIndex: 1 } as const;
 
-export function NetworkGraph({ graph, style, label, settingsName, height, panel, onOpen, around, here = null, visited = NONE }: NetworkGraphProps) {
+export function NetworkGraph({ graph, style, label, settingsName, height, panel, onOpen, around, here = null, visited = NONE, hideAs }: NetworkGraphProps) {
   const [settings, changeSettings, resetSettings] = useGraphSettings(settingsName, style);
+  const [hiddenStates, hideStates] = useHiddenStates(hideAs ?? settingsName, style);
   const [search, setSearch] = useState("");
   const [states, setStates] = useState<string[]>(NONE);
   const [selected, setSelected] = useState<string | null>(null);
   const [aroundIds] = useState(around ?? null);
   const reading = useMemo<GraphReading>(() => {
     const { depth, legendFolded: _, ...kept } = settings;
-    return { ...kept, search, states, selected, here, visited, around: aroundIds && { ids: aroundIds, depth } };
-  }, [settings, search, states, selected, here, visited, aroundIds]);
+    return { ...kept, hiddenStates, search, states, selected, here, visited, around: aroundIds && { ids: aroundIds, depth } };
+  }, [settings, hiddenStates, search, states, selected, here, visited, aroundIds]);
   const [shownAs, setShownAs] = useState<"graph" | "list">("graph");
   /** The search and the selection are this visit's; every other choice is a setting, kept. */
   const change = (next: Partial<Omit<GraphReading, "states" | "here" | "visited">>) => {
-    const { search: nextSearch, selected: nextSelected, around: nextAround, ...kept } = next;
+    const { search: nextSearch, selected: nextSelected, around: nextAround, hiddenStates: nextHidden, ...kept } = next;
     if (nextSearch !== undefined) setSearch(nextSearch);
+    if (nextHidden !== undefined) hideStates(nextHidden);
     if ("selected" in next) setSelected(nextSelected ?? null);
     const depth = nextAround ? { depth: nextAround.depth } : {};
     if (Object.keys(kept).length > 0 || nextAround) changeSettings({ ...kept, ...depth });
@@ -112,7 +117,7 @@ export function NetworkGraph({ graph, style, label, settingsName, height, panel,
         <Group gap="xs" wrap="wrap">
           <TextInput size="xs" w={200} placeholder="Search" aria-label="Search the graph" leftSection={<IconSearch size={14} />}
             value={reading.search} onChange={(event) => change({ search: event.currentTarget.value })} />
-          <StateFilter states={drawn.states} small mode={reading.stateMode} onChange={setStates} onMode={(stateMode) => change({ stateMode })} />
+          <StateFilter states={drawn.states} hidden={reading.hiddenStates} small onChange={setStates} />
         </Group>
         <Group gap="xs">
           {reading.around && (
@@ -121,7 +126,7 @@ export function NetworkGraph({ graph, style, label, settingsName, height, panel,
               onChange={(value) => change({ around: { ids: reading.around!.ids, depth: Number(value) } })} />
           )}
           <KindsMenu kinds={drawn.kinds} onChange={(kinds) => change({ kinds })} />
-          <ViewMenu style={style} settings={settings} reading={reading} onChange={change} />
+          <ViewMenu style={style} settings={settings} reading={reading} states={drawn.states} onChange={change} />
           <SegmentedControl size="xs" aria-label="Shown as" value={shownAs} onChange={(value) => setShownAs(value as "graph" | "list")}
             data={[{ value: "graph", label: "Graph" }, { value: "list", label: "List" }]} />
         </Group>
@@ -133,7 +138,7 @@ export function NetworkGraph({ graph, style, label, settingsName, height, panel,
             ? (
               <>
                 <Drawing scene={drawn.scene} height={shownHeight} label={label} view={view} onSelect={(id) => change({ selected: id })} onOpen={open} />
-                <DrawingControls view={view} forces={reading.forces} onForces={(forces) => change({ forces })} onDefaults={resetSettings} />
+                <DrawingControls view={view} forces={reading.forces} onForces={(forces) => change({ forces })} onDefaults={() => { resetSettings(); if (hideAs) hideStates([]); }} />
                 {(colourBy || drawn.legend.length > 1) && (
                   <LegendCard colourBy={colourBy} folded={settings.legendFolded} onFold={() => changeSettings({ legendFolded: !settings.legendFolded })}>
                     {legend(true)}
@@ -158,14 +163,15 @@ export function NetworkGraph({ graph, style, label, settingsName, height, panel,
 /** The drawing's height before what is left of the page is measured. */
 const FILL_AT_FIRST = 480;
 
-/** The settings of how the graph looks, in a panel: the rings, every name, tiers, lone dots. Its button has a dot
- * when any is not as it first was. */
-function ViewMenu({ style, settings, reading, onChange }: {
-  style: GraphStyle; settings: GraphSettings; reading: GraphReading; onChange: (change: Partial<GraphReading>) => void;
+/** The settings of how the graph looks, in a panel: the rings, the states hidden, every name, tiers, lone dots. Its
+ * button has a dot when any is not as it first was. */
+function ViewMenu({ style, settings, reading, states, onChange }: {
+  style: GraphStyle; settings: GraphSettings; reading: GraphReading; states: StateCount[]; onChange: (change: Partial<GraphReading>) => void;
 }) {
   const first = defaultSettings(style);
-  const changed = settings.rings.join() !== first.rings.join()
+  const changed = settings.rings.join() !== first.rings.join() || reading.hiddenStates.length > 0
     || (["allNames", "tiers", "lone"] as const).some((key) => settings[key] !== first[key]);
+  const hideLabel = useId();
   const ringKinds = Object.keys(style.groupings ?? {});
   const ringColours = ringKindColours(style);
   const ringsLabel = useId();
@@ -195,6 +201,19 @@ function ViewMenu({ style, settings, reading, onChange }: {
                   </Group>}
                   onChange={(event) => onChange({ rings: switched(kind, event.currentTarget.checked) })} />
               ))}
+            </Stack>
+          )}
+          {states.length > 0 && (
+            <Stack gap={6} role="group" aria-labelledby={hideLabel}>
+              <Text id={hideLabel} size="xs" fw={600}>Hide</Text>
+              <Group gap={6}>
+                {states.map((state) => (
+                  <Chip key={state.name} size="xs" variant="light" checked={reading.hiddenStates.includes(state.name)}
+                    onChange={(hide) => onChange({ hiddenStates: hide ? [...reading.hiddenStates, state.name] : reading.hiddenStates.filter((each) => each !== state.name) })}>
+                    {state.name} ({state.count})
+                  </Chip>
+                ))}
+              </Group>
             </Stack>
           )}
           {/* Pills, the label inside each: a switch's label beside it reads as the next one's in a row. */}

@@ -123,8 +123,17 @@ function folderSteps(node: GraphNode): GroupStep[] {
   return folders.map((folder, at) => ({ key: `${under}/${folders.slice(0, at + 1).join("/")}`, name: folder, least: 2 }));
 }
 
+/** A campaign's session by its type, as a ring in the one just outside it (its folder's when folders are ringed, else
+ * its campaign's): its training sessions in one, its analysis sessions in another. Drawn round two sessions or more;
+ * a shared component, which every type uses, is in none. */
+function sessionTypeStep(node: GraphNode): GroupStep[] {
+  const type = fileData(node)?.kind === "session" ? typeOf(node) : null;
+  if (type === null || campaignStep(node).length === 0) return [];
+  return [{ key: `type:${type}`, name: `${typeLabel(type)} sessions`, least: 2, inEach: true }];
+}
+
 /** The kinds of ring Home's dots may be in, outermost first, as the reader switches them on: campaigns, the
- * folders of sessions and shared components, missions (a mission file and the launches made from it, which their
+ * folders of sessions and shared components, a campaign's sessions by type, missions (a mission file and the launches made from it, which their
  * experiments are in too; never a session or a shared component, which missions share) and launches (a launch and
  * its experiments, drawn when two of them or more are shown). A launch is in its own mission's ring (an analysis
  * in its analysis mission's), under the name it recorded when its file is gone; a launch's ring is named as the
@@ -143,6 +152,7 @@ function ringKindsOf(graph: Graph): Record<string, (node: GraphNode) => GroupSte
   return {
     campaign: campaignStep,
     folder: folderSteps,
+    sessionType: sessionTypeStep,
     mission: (node) => {
       const file = fileData(node);
       if (file) return file.kind === "mission" ? [missionStep(file.path)] : [];
@@ -160,9 +170,11 @@ function ringKindsOf(graph: Graph): Record<string, (node: GraphNode) => GroupSte
 }
 
 /** What the reader calls each kind of ring. */
-const RING_NAMES = { campaign: "Campaigns", folder: "Folders", mission: "Missions", launch: "Launches" };
-/** Each kind of ring's colour, the same in every campaign (checked apart on the neon ground, colour-blind too). */
-export const RING_KIND_COLOURS = { campaign: "#3d8bff", folder: "#ff6b5b", mission: "#2fd6b5", launch: "#e0c020" };
+const RING_NAMES = { campaign: "Campaigns", folder: "Folders", sessionType: "Session types", mission: "Missions", launch: "Launches" };
+/** Each kind of ring's colour, the same in every campaign (checked apart on the neon ground, colour-blind too). The
+ * session types' pale pearl is the one colour apart from the other four; it reads as grey, as suits a ring that only
+ * sorts (its sessions keep their own colours). */
+export const RING_KIND_COLOURS = { campaign: "#3d8bff", folder: "#ff6b5b", sessionType: "#e8e8f0", mission: "#2fd6b5", launch: "#e0c020" };
 
 /** The states a launch or an experiment may be in, grouped as the reader looks for them: by their badges' tones. */
 const STATES: { name: string; tone: StateTone }[] = [
@@ -269,6 +281,8 @@ export function mapStyle(graph: Graph): GraphStyle {
     kinds: { ...style.kinds, experiment: { ...KINDS.experiment!, shown: true } },
     name: (node) => (launchData(node) ? launchName(node.label, typeOf(node) === "analysis") : nameOf(node)),
     tiersAtFirst: true,
+    // Every kind of ring at first: the map is for seeing where a page is among the rest.
+    ringsAtFirst: Object.keys(style.groupings ?? {}),
   };
 }
 

@@ -2,8 +2,8 @@
  * shown, how dots are coloured and the colour groups hidden, the rings,
  * every name, tiers, lone dots, the forces and how far a local graph
  * reaches. Kept in local storage under `naavik.graphs.<name>`, a name each
- * graph is given (graphs given one name share them), with whether the other
- * states are dimmed or hidden and the legend folded; not kept: the search,
+ * graph is given (graphs given one name share them), with the states hidden
+ * and the legend folded; not kept: the search,
  * the states chosen and the selection, which each visit starts without. Every value is
  * checked against the graph's style and its controls when read: one not
  * offered (a kind, colouring or kind of ring the style no longer has, a force
@@ -36,7 +36,7 @@ export const FORCE_CONTROLS: { key: keyof Forces; label: string; min: number; ma
 export const GRAPH_SETTINGS_KEY = "naavik.graphs";
 
 export type GraphSettings = Pick<GraphReading, "kinds" | "colouring" | "hiddenGroups" | "rings" | "lone" | "allNames" | "tiers" | "forces"
-  | "stateMode"> & {
+  | "hiddenStates"> & {
   /** How far a local graph reaches: one of `DEPTHS`. */
   depth: number;
   /** The legend shows only its heading. */
@@ -48,8 +48,8 @@ type KeptSettings = Omit<GraphSettings, "kinds"> & { kinds: Record<string, boole
 
 /** The settings before the reader chooses: the style's first reading, the first depth. */
 export function defaultSettings(style: GraphStyle): GraphSettings {
-  const { kinds, colouring, hiddenGroups, rings, lone, allNames, tiers, forces, stateMode } = firstReading(style);
-  return { kinds, colouring, hiddenGroups, rings, lone, allNames, tiers, forces, stateMode, depth: DEPTHS[0], legendFolded: false };
+  const { kinds, colouring, hiddenGroups, rings, lone, allNames, tiers, forces, hiddenStates } = firstReading(style);
+  return { kinds, colouring, hiddenGroups, rings, lone, allNames, tiers, forces, hiddenStates, depth: DEPTHS[0], legendFolded: false };
 }
 
 /** `kept` read as settings for `style`: each value offered, else its default. */
@@ -69,13 +69,20 @@ function settingsOf(kept: unknown, style: GraphStyle): GraphSettings {
     allNames: flag("allNames"),
     tiers: flag("tiers"),
     legendFolded: flag("legendFolded"),
-    stateMode: given.stateMode === "dim" || given.stateMode === "hide" ? given.stateMode : defaults.stateMode,
+    hiddenStates: hiddenStatesOf(given, style) ?? defaults.hiddenStates,
     forces: Object.fromEntries(FORCE_CONTROLS.map(({ key, min, max }) => {
       const value = forces[key];
       return [key, typeof value === "number" && value >= min && value <= max ? value : defaults.forces[key]];
     })) as unknown as Forces,
     depth: (DEPTHS as readonly unknown[]).includes(given.depth) ? given.depth as number : defaults.depth,
   };
+}
+
+/** The groups of states hidden as `given` keeps them, each one the style has; else none known (undefined). */
+function hiddenStatesOf(given: Record<string, unknown>, style: GraphStyle): string[] | undefined {
+  const names = (style.states?.groups ?? []).map((group) => group.name);
+  const kept: unknown = given.hiddenStates;
+  return Array.isArray(kept) && kept.every((name) => names.includes(name)) ? names.filter((name) => kept.includes(name)) : undefined;
 }
 
 /** The kinds of ring switched on as `given` keeps them, each one the style has; else as kept before there were
@@ -92,6 +99,17 @@ function keptOf(settings: GraphSettings, style: GraphStyle): KeptSettings {
   return { ...settings, kinds: Object.fromEntries(Object.keys(style.kinds).map((kind) => [kind, settings.kinds.includes(kind)])) };
 }
 
+/** What is kept under `key` as stored now, else `now`: read again at each change, so that two hooks keeping one
+ * graph's settings never write over what the other has just changed before it has heard of it. */
+function keptNow(key: string, now: unknown): unknown {
+  try {
+    const text = window.localStorage.getItem(key);
+    return text === null ? now : parsed(text);
+  } catch {
+    return now;
+  }
+}
+
 function parsed(text: string | undefined): unknown {
   try {
     return text === undefined ? {} : JSON.parse(text);
@@ -102,6 +120,22 @@ function parsed(text: string | undefined): unknown {
 
 /** The settings of the graph named `name` drawn in `style`, a change to some of them, and every one put back to its
  * default. */
+/** The groups of states hidden as kept under `name`, and a change of them alone: what a graph hiding what another
+ * hides reads and writes (the map hides what Home hides), the other's other settings untouched. */
+export function useHiddenStates(name: string, style: GraphStyle): [string[], (hidden: string[]) => void] {
+  const [kept, setKept] = useLocalStorage<unknown>({
+    key: `${GRAPH_SETTINGS_KEY}.${name}`, defaultValue: {}, getInitialValueInEffect: false,
+    serialize: (value) => JSON.stringify(value), deserialize: parsed,
+  });
+  const hidden = useMemo(() => settingsOf(kept, style).hiddenStates, [kept, style]);
+  const key = `${GRAPH_SETTINGS_KEY}.${name}`;
+  const change = useCallback((given: string[]) => setKept((now: unknown) => {
+    const stored = keptNow(key, now);
+    return { ...(typeof stored === "object" && stored !== null ? stored : {}), hiddenStates: given };
+  }), [setKept, key]);
+  return [hidden, change];
+}
+
 export function useGraphSettings(name: string, style: GraphStyle):
   [GraphSettings, (change: Partial<GraphSettings>) => void, () => void] {
   const [kept, setKept, forget] = useLocalStorage<unknown>({
@@ -109,7 +143,8 @@ export function useGraphSettings(name: string, style: GraphStyle):
     serialize: (value) => JSON.stringify(value), deserialize: parsed,
   });
   const settings = useMemo(() => settingsOf(kept, style), [kept, style]);
-  const change = useCallback((given: Partial<GraphSettings>) => setKept((now: unknown) => keptOf({ ...settingsOf(now, style), ...given }, style)),
-    [setKept, style]);
+  const key = `${GRAPH_SETTINGS_KEY}.${name}`;
+  const change = useCallback((given: Partial<GraphSettings>) => setKept((now: unknown) =>
+    keptOf({ ...settingsOf(keptNow(key, now), style), ...given }, style)), [setKept, style, key]);
   return [settings, change, forget];
 }

@@ -18,6 +18,8 @@ import { pageOf } from "./pages";
 
 /** How often Home reads the graph again while it is open. */
 export const LIVE_EVERY_MS = 30_000;
+/** The name Home's graph settings are kept under (the map hides what it hides). */
+export const HOME_SETTINGS = "home";
 
 export function HomePage() {
   // Read again as launches go on (each as last observed: no host is asked); a dot already drawn keeps its place.
@@ -46,7 +48,7 @@ function HomeGraph({ graph, onOpen }: { graph: Graph; onOpen: (node: GraphNode) 
     return <Text size="sm" c="dimmed">No config files yet: make a campaign, a session or a mission from <AnchorLink to="/campaigns" size="sm">Campaigns</AnchorLink>.</Text>;
   }
   return (
-    <NetworkGraph graph={graph} style={style} label="Files and launches" settingsName="home" height="fill" onOpen={onOpen}
+    <NetworkGraph graph={graph} style={style} label="Files and launches" settingsName={HOME_SETTINGS} height="fill" onOpen={onOpen}
       panel={(node, actions) => <HomeSidePanel graph={graph} node={node} actions={actions} />} />
   );
 }

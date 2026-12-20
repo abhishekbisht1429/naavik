@@ -234,6 +234,44 @@ test("with tiers, a ring's dots lie in its tiers' order, and its own dots of ear
     }
   });
 
+test("with tiers, a ring holding rings lays them out in rows: its own dots of a tier flat, in tier order, the rings inside it below",
+  async ({ page }) => {
+    const spread = (heights: number[]) => Math.max(...heights) - Math.min(...heights);
+    const mean = (heights: number[]) => heights.reduce((sum, each) => sum + each, 0) / heights.length;
+    const missions = ["vit/m0", "vit/m1", "vit/m2"];
+    for (const adapter of await opened(page)) {
+      await lab(page, (it, name) => it.mount(name!), adapter);
+      await lab(page, (it) => it.draw("rowed"));
+      const places = await everyDot(page, "rowed");
+      const dots = await lab(page, (it) => it.dotsOf("rowed"));
+      const own = (tier: number) => dots.filter((dot) => dot.rings.length === 1 && dot.tier === tier).map((dot) => places.get(dot.id)!.top);
+      const [components, sessions] = [own(1), own(2)];
+      const rings = await Promise.all(missions.map(async (id) => (await lab(page, (it, name) => it.whereIsRing(name!), id))!));
+      const between = mean(sessions) - mean(components);
+      expect(between, `${adapter}: the shared components' row above the sessions'`).toBeGreaterThan(0);
+      expect(spread(components), `${adapter}: the shared components lie flat`).toBeLessThan(between / 2);
+      expect(spread(sessions), `${adapter}: the sessions lie flat`).toBeLessThan(between / 2);
+      expect(Math.max(...sessions), `${adapter}: the mission rings below the sessions`)
+        .toBeLessThan(Math.min(...rings.map((ring) => ring.top - ring.radius)));
+      expect(spread(rings.map((ring) => ring.top)), `${adapter}: the mission rings side by side`)
+        .toBeLessThan(Math.min(...rings.map((ring) => ring.radius)));
+      for (const mission of missions) {
+        const of = (tier: number) => dots.filter((dot) => dot.rings.at(1) === mission && dot.tier === tier).map((dot) => places.get(dot.id)!.top);
+        expect(Math.max(...of(3)), `${adapter}: ${mission}'s mission above its launches`).toBeLessThan(Math.min(...of(4)));
+        expect(Math.max(...of(4)), `${adapter}: ${mission}'s launches above their experiments`).toBeLessThan(Math.min(...of(5)));
+      }
+
+      // Without tiers, its own dots go round the rings inside it (in a drawing of its own: one keeps its dots' places).
+      await lab(page, (it, name) => it.mount(name!), adapter);
+      await lab(page, (it) => it.draw("rowedUntiered"));
+      const round = await everyDot(page, "rowedUntiered");
+      const below = await Promise.all(missions.map(async (id) => (await lab(page, (it, name) => it.whereIsRing(name!), id))!));
+      const ringsMiddle = mean(below.map((ring) => ring.top));
+      expect(dots.filter((dot) => dot.rings.length === 1).some((dot) => round.get(dot.id)!.top > ringsMiddle),
+        `${adapter}: without tiers, some of its own dots lie beside or below the rings inside it`).toBe(true);
+    }
+  });
+
 test("a ring dragged by its outline moves its dots and no others", async ({ page }) => {
   for (const adapter of await opened(page)) {
     await lab(page, (it, name) => it.mount(name!), adapter);

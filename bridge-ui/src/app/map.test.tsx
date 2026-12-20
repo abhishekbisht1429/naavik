@@ -11,7 +11,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { bridgeClient } from "../api/client";
 import { BridgeProvider } from "../api/hooks";
 import { fakeBridge, json } from "../api/testing";
-import { fakeGraphRenderer, type Graph, type GraphNode, GraphRenderersContext } from "../ui/graphs";
+import { fakeGraphRenderer, type Graph, GRAPH_SETTINGS_KEY, type GraphNode, GraphRenderersContext } from "../ui/graphs";
 import { routeTree } from "./router";
 
 beforeEach(() => localStorage.clear());
@@ -124,15 +124,16 @@ test("a state lights its dots and dims the rest; closed and opened again the map
   expect([...graphs.drawings[1]!.start.places!.keys()].sort()).toEqual(GRAPH.nodes.map((node) => node.id).sort());
 });
 
-test("on the map, Hide leaves the launches and experiments in the states chosen, and the launch a chosen experiment is of", async () => {
+test("the map hides what Home's View hides: an experiment in a state hidden goes, the rest stay", async () => {
+  localStorage.setItem(`${GRAPH_SETTINGS_KEY}.home`, JSON.stringify({ hiddenStates: ["Failed"] }));
   const { graphs } = renderAt(`/missions/${SWEEP}`);
   fireEvent.click(await button());
   await waitFor(() => expect(graphs.drawings).toHaveLength(1));
-  fireEvent.click(map().getByText("Hide"));
-  fireEvent.click(within(map().getByRole("group", { name: "States" })).getByRole("button", { name: "Failed" }));
   const ids = () => graphs.drawings.at(-1)!.scenes.at(-1)!.dots.map((dot) => dot.id);
-  await waitFor(() => expect(ids()).not.toContain(`experiment:${LAUNCH}/j/a/000`));
-  expect(ids()).toEqual(expect.arrayContaining([`file:${SWEEP}`, `file:${SMALL}`, `launch:${LAUNCH}`, `experiment:${LAUNCH}/j/a/001`]));
+  await waitFor(() => expect(ids()).toEqual(expect.arrayContaining([`file:${SWEEP}`, `file:${SMALL}`, `launch:${LAUNCH}`, `experiment:${LAUNCH}/j/a/000`])));
+  expect(ids()).not.toContain(`experiment:${LAUNCH}/j/a/001`);
+  expect(within(map().getByRole("group", { name: "States" })).queryByRole("button", { name: "Failed" })).toBeNull();
+  localStorage.clear();
 });
 
 test("Escape closes the map while a button's tooltip is open too", async () => {
@@ -156,7 +157,7 @@ test("a page that is no dot shows the launch it is of, a campaign its ring, anot
   const campaign = renderAt("/campaigns/vit");
   fireEvent.click(await button());
   await waitFor(() => expect(campaign.graphs.drawings[0]!.commands).toEqual(["focus campaign:vit []"]));
-  expect(campaign.graphs.drawings[0]!.scenes.at(-1)!.rings.map((ring) => ring.mark)).toEqual(["here"]);
+  expect(campaign.graphs.drawings[0]!.scenes.at(-1)!.rings.filter((ring) => ring.mark === "here").map((ring) => ring.id)).toEqual(["campaign:vit"]);
   cleanup();
   localStorage.clear();
 

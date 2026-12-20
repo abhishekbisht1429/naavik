@@ -173,7 +173,7 @@ describe("the model", () => {
     expect(done.states[0]!.lit).toBe(true);
   });
 
-  test("with Hide, the states chosen keep their dots and those they are under, dimmed; the rest in a state go, a dot in none stays", () => {
+  test("states hidden go, and what is drawn under one; the dot here and files stay; lit states still dim the rest", () => {
     const graph: Graph = {
       ...GRAPH,
       nodes: [...GRAPH.nodes, { id: "launch:sweep-2", kind: "launch", label: "sweep-2", data: null }, { id: "launch:sweep-1/a", kind: "launch", label: "a", data: null }],
@@ -183,16 +183,18 @@ describe("the model", () => {
     const stateOf: Record<string, string> = { "launch:sweep-1": "Done", "launch:sweep-2": "Failed", "launch:sweep-1/a": "Failed" };
     const style: GraphStyle = { ...WITH_STATES, states: { ...WITH_STATES.states!, of: (node) => stateOf[node.id] ?? null,
       under: (node) => (node.id === "launch:sweep-1/a" ? "launch:sweep-1" : null) } };
-    const reading = { ...firstReading(style), rings: [], colouring: "kind", stateMode: "hide" as const };
+    const reading = { ...firstReading(style), rings: [], colouring: "kind" };
     const files = drawnGraph(graph, style, reading).scene.dots.filter((dot) => !(dot.id in stateOf)).map((dot) => dot.id);
-    const shown = (states: string[], here: string | null = null) => drawnGraph(graph, style, { ...reading, states, here });
+    const shown = (hiddenStates: string[], here: string | null = null, states: string[] = []) =>
+      drawnGraph(graph, style, { ...reading, hiddenStates, states, here });
+    const ids = (drawn: ReturnType<typeof shown>) => drawn.scene.dots.map((dot) => dot.id).sort();
 
-    const failed = shown(["Failed"]);
-    expect(failed.scene.dots.map((dot) => dot.id).sort()).toEqual([...files, ...Object.keys(stateOf)].sort());
-    expect(failed.scene.dots.find((dot) => dot.id === "launch:sweep-1")!.dimmed).toBe(true);
-    expect(failed.states.map((state) => [state.name, state.count])).toEqual([["Done", 1], ["Failed", 2]]);
-    expect(shown(["Done"]).scene.dots.map((dot) => dot.id).sort()).toEqual([...files, "launch:sweep-1"].sort());
-    expect(shown(["Done"], "launch:sweep-2").scene.dots.map((dot) => dot.id)).toContain("launch:sweep-2");
+    expect(ids(shown(["Failed"]))).toEqual([...files, "launch:sweep-1"].sort());
+    // Done hidden: sweep-1 goes, and takes the one drawn under it, failed as that one is.
+    expect(ids(shown(["Done"]))).toEqual([...files, "launch:sweep-2"].sort());
+    expect(ids(shown(["Failed"], "launch:sweep-2"))).toContain("launch:sweep-2");
+    expect(shown(["Failed"]).states.map((state) => [state.name, state.count])).toEqual([["Done", 1], ["Failed", 2]]);
+    expect(shown([], null, ["Done"]).scene.dots.find((dot) => dot.id === "launch:sweep-2")!.dimmed).toBe(true);
     expect(shown([]).scene.dots).toHaveLength(files.length + 3);
   });
 
@@ -402,23 +404,66 @@ describe("NetworkGraph", () => {
     expect(screen.queryByRole("checkbox", { name: "Tiers" })).toBeNull();
   });
 
-  test("Hide and a folded legend are kept in this browser; the states chosen are not", async () => {
+  test("the states hidden in View and a folded legend are kept in this browser; the states lit are not", async () => {
     let fake = renderGraph({ style: WITH_STATES });
     await waitFor(() => expect(fake.drawings).toHaveLength(1));
-    fireEvent.click(screen.getByText("Hide"));
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(latest(fake).dots.find((dot) => dot.id === "launch:sweep-1")!.dimmed).toBe(false);
+    expect(screen.getByRole("button", { name: "Done" }).getAttribute("aria-pressed")).toBe("true");
+    cleanup();
+
+    fake = renderGraph({ style: WITH_STATES });
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    expect(screen.getByRole("button", { name: "Done" }).getAttribute("aria-pressed")).toBe("false");
+    await openView();
+    const hide = () => within(screen.getByRole("group", { name: "Hide" })).getByRole("checkbox", { name: /^Done/ }) as HTMLInputElement;
+    fireEvent.click(hide());
+    expect(latest(fake).dots.map((dot) => dot.id)).not.toContain("launch:sweep-1");
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();               // nothing of it to light
     fireEvent.click(screen.getByRole("button", { name: "Fold the legend" }));
     expect(screen.queryByRole("group", { name: "Colours" })).toBeNull();
     cleanup();
 
     fake = renderGraph({ style: WITH_STATES });
     await waitFor(() => expect(fake.drawings).toHaveLength(1));
-    expect((screen.getByRole("radio", { name: "Hide" }) as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByRole("button", { name: "Done" }).getAttribute("aria-pressed")).toBe("false");
+    expect(latest(fake).dots.map((dot) => dot.id)).not.toContain("launch:sweep-1");
+    await openView();
+    expect(hide().checked).toBe(true);
     expect(screen.queryByRole("group", { name: "Colours" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Unfold the legend" }));
     expect(within(screen.getByRole("region", { name: "Legend" })).getByRole("group", { name: "Colours" })).toBeTruthy();
+  });
+
+  test("View's Hide offers each state dots are in with how many; hiding one marks View changed, and Reset to defaults shows it again", async () => {
+    const fake = renderGraph({ style: WITH_STATES });
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    const launches = latest(fake).dots.filter((dot) => dot.id.startsWith("launch:")).length;
+    await openView();
+    const hide = within(screen.getByRole("group", { name: "Hide" }));
+    expect(hide.getAllByRole("checkbox").map((chip) => (chip as HTMLInputElement).labels?.[0]?.textContent)).toEqual([`Done (${launches})`]);
+    fireEvent.click(hide.getByRole("checkbox", { name: /^Done/ }));
+    expect(latest(fake).dots.some((dot) => dot.id.startsWith("launch:"))).toBe(false);
+    expect(screen.getByRole("button", { name: "View (changed)" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Forces" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reset to defaults", hidden: true }));
+    await waitFor(() => expect(latest(fake).dots.filter((dot) => dot.id.startsWith("launch:"))).toHaveLength(launches));
+    expect(screen.getByRole("button", { name: "View" })).toBeTruthy();
+  });
+
+  test("settings kept before states were hidden in View still load: hiding none, the rest as kept", async () => {
+    localStorage.setItem(`${GRAPH_SETTINGS_KEY}.files`, JSON.stringify({ stateMode: "hide", allNames: true, legendFolded: true }));
+    let fake = renderGraph({ style: WITH_STATES });
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    expect(latest(fake).dots.map((dot) => dot.id)).toContain("launch:sweep-1");
+    expect(latest(fake).dots.every((dot) => dot.named)).toBe(true);
+    expect(screen.queryByRole("group", { name: "Colours" })).toBeNull();
+    cleanup();
+
+    // A state the style does not have: as hiding none.
+    localStorage.setItem(`${GRAPH_SETTINGS_KEY}.files`, JSON.stringify({ hiddenStates: ["Done", "Gone"] }));
+    fake = renderGraph({ style: WITH_STATES });
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    expect(latest(fake).dots.map((dot) => dot.id)).toContain("launch:sweep-1");
   });
 
   test("View's button says when how the graph looks is not as it first was", async () => {

@@ -11,9 +11,9 @@ import { IconArrowsMaximize, IconMap2 } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useDomain } from "../../api/hooks";
-import { type Graph, GraphMap, type GraphNode, NetworkGraph, type Places } from "../../ui/graphs";
+import { type Graph, GraphMap, type GraphNode, NetworkGraph, type Places, useHiddenStates } from "../../ui/graphs";
 import { Loading } from "../../ui/Loading";
-import { LIVE_EVERY_MS } from "./HomePage";
+import { HOME_SETTINGS, LIVE_EVERY_MS } from "./HomePage";
 import { HomeSidePanel } from "./HomeSidePanel";
 import { mapStyle } from "./homeGraphStyle";
 import { type NodePage, pageOf } from "./pages";
@@ -68,6 +68,8 @@ function Projection({ at, visited, places, onOpen }: PageMapProps & { places: Re
 function Mapped({ graph, at, visited, places, onOpen }: PageMapProps & { graph: Graph; places: React.RefObject<Places | null> }) {
   const style = useMemo(() => mapStyle(graph), [graph]);
   const [large, setLarge] = useState(false);
+  // It hides what Home hides (Home's View, or the large view's: one choice).
+  const [hiddenStates] = useHiddenStates(HOME_SETTINGS, style);
   /** What is on the map: its dots, and the rings round them. */
   const there = useMemo(() => new Set(graph.nodes.flatMap((node) =>
     [node.id, ...(style.groupings?.campaign?.(node) ?? []).map((ring) => ring.key)])), [graph, style]);
@@ -80,7 +82,7 @@ function Mapped({ graph, at, visited, places, onOpen }: PageMapProps & { graph: 
   useEffect(() => setLarge(false), [here]);
   return (
     <>
-      <GraphMap graph={graph} style={style} label="Where this page is" here={here} visited={visited} places={places} onOpen={open}
+      <GraphMap graph={graph} style={style} label="Where this page is" here={here} visited={visited} places={places} onOpen={open} hiddenStates={hiddenStates}
         actions={(
           <Tooltip label="Larger, with the search and every filter">
             <ActionIcon size="sm" variant="subtle" c="gray.3" aria-label="Larger map" onClick={() => setLarge(true)}><IconArrowsMaximize size={15} /></ActionIcon>
@@ -88,7 +90,7 @@ function Mapped({ graph, at, visited, places, onOpen }: PageMapProps & { graph: 
         )} />
       <Modal opened={large} onClose={() => setLarge(false)} title="Map" size="90%">
         {large && (
-          <NetworkGraph graph={graph} style={style} label="The map" settingsName="map" height="65vh" here={here} visited={visited}
+          <NetworkGraph graph={graph} style={style} label="The map" settingsName="map" hideAs={HOME_SETTINGS} height="65vh" here={here} visited={visited}
             onOpen={(node) => open(node)} panel={(node, actions) => <HomeSidePanel graph={graph} node={node} actions={actions} />} />
         )}
       </Modal>

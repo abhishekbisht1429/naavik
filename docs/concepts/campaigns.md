@@ -98,8 +98,8 @@ drag anywhere else to pan, and scroll to zoom. The view follows the dots as
 they first settle (and again when they move to other rings or tiers);
 **Everything in sight** brings every dot back into view from where it is
 now. Above the graph is one row: the search and the state buttons on the
-left; **Shown**, **View** (rings, names, tiers, lone dots: a dot on it when
-any is not as it first was) and Graph | List on the right. On the graph are
+left; **Shown**, **View** (rings, states hidden, names, tiers, lone dots: a
+dot on it when any is not as it first was) and Graph | List on the right. On the graph are
 zoom, **Everything in sight** and **Forces** (top right) and the legend
 (bottom left). The graph fills what is left of the window. Hovering over a dot makes it glow, writes its name, lights its lines
 and says what it is, and nothing else dims; double-clicking opens its page.
@@ -139,21 +139,28 @@ what it runs after and what analyses it, as lines between launches; its
   name along the top. **Folders** rings each folder of sessions and shared
   components (a session and the shared components in the mirrored folder
   share one; a chain of folders holding the same files is one ring, and a
-  folder holding one file has none). **Missions** rings a mission file with
+  folder holding one file has none). **Session types** (off at first) rings
+  a campaign's training sessions in one ring and its analysis sessions in
+  another ("Training sessions", "Analysis sessions"), inside their folder's
+  ring when **Folders** is on too (a folder holding sessions of one type has
+  its ring named with it, "tuning/Training sessions"); a type with one session
+  has none, and shared components, which every type uses, are in none.
+  **Missions** rings a mission file with
   the launches made from it and their experiments (an analysis launch is in
   its own analysis mission's ring; a launch whose file is gone, in one named
   as it recorded); sessions and shared components, which missions share, are
   in none. **Launches** rings a launch with its experiments, named as the
   trail names it, once two of them or more are shown. Rings nest in that
-  order: folder and mission rings inside their campaign's, launch rings
-  inside their mission's; with an outer kind off, the inner rings take its
-  place. Missions and launches stay in their campaign's ring, in a lane of
-  their own round its folder rings (as wide as they need); shared components
+  order: folder and mission rings inside their campaign's, session type rings
+  inside their folder's, launch rings inside their mission's; with an outer
+  kind off, the inner rings take its place. Without tiers, missions and
+  launches stay in their campaign's ring, in a lane of their own round its
+  folder rings (as wide as they need); with tiers, see **Tiers**. Shared components
   every campaign uses are in none, and are kept out of them. The rings are
   soft: a dot dragged out stretches its ring and drifts back. With every
   switch off there are none. Each kind of ring has its colour, the same in
-  every campaign (campaigns blue, folders coral, missions teal, launches
-  gold), shown beside its switch in **View**. A ring too small for its name
+  every campaign (campaigns blue, folders coral, session types pearl,
+  missions teal, launches gold), shown beside its switch in **View**. A ring too small for its name
   along its edge has it written just above, but only when the ring is at least
   half as wide as the name and nothing else is written there: zoomed out, the
   small rings' names go, and come back as you zoom in. Hovering a ring's
@@ -163,9 +170,13 @@ what it runs after and what analyses it, as lines between launches; its
   pulls the dots into bands, each thing under what it is made from: shared
   components and other files at the top, then sessions, missions, launches,
   and experiments last (the project's own files, when shown, above them
-  all): inside each ring (a folder's shared components above its sessions,
-  a campaign's missions and launches below its folder rings), and across
-  the graph for dots in no ring.
+  all): inside each ring, and across the graph for dots in no ring. A ring
+  holding rings lays what it holds out in rows, top to bottom in tier order:
+  its own dots of a tier flat in a row, side by side (onto more rows when
+  there are many), and the rings inside it side by side in the row of their
+  top tier, each whole (a campaign: its shared components, then its sessions,
+  then its mission rings, each with its mission over its launches over their
+  experiments). The ring is the circle round its rows.
 - **What is shown:** the search lights the dots it matches and dims the
   rest; **Shown** chooses the kinds (the project and requirements files are
   hidden at first: every mission uses the project file, which would pull
@@ -179,12 +190,14 @@ what it runs after and what analyses it, as lines between launches; its
 - **States:** once launches or experiments are shown, buttons with how many
   are running, waiting, failed, partly failed (some experiments done, the
   others failed: its middle dot half green, half red), done and stopped. One
-  or more of them
-  chosen, those dots stay lit and the rest dim (**Dim**: no dot moves or
-  goes) or go (**Hide**: the rest close up; a launch stays, dimmed, while one
-  of its experiments is chosen). Files, the page you are on and the selected
-  dot always stay, and the counts stay those of all of them. One whose state
-  is not known is under none of them.
+  or more of them chosen, those dots stay lit and the rest dim; no dot moves
+  or goes. The counts stay those of all of them. One whose state is not known
+  is under none of them.
+- **Hide** (in **View**): a chip for each of those states, with how many are
+  in it. The states chosen are not drawn, nor what a hidden launch holds (its
+  experiments), so the failed launches and experiments you rarely need are
+  out of the way; the rest close up. A hidden state has no button to light.
+  Files, the page you are on and the selected dot always stay.
 - **Forces** sets how hard dots push apart, how long a line is, how hard
   they are pulled to the middle, how hard a dot with more lines pulls the
   rest (like gravity: **Pull of big dots**), how hard a dot is pulled to
@@ -192,7 +205,7 @@ what it runs after and what analyses it, as lines between launches; its
   (**Space between dots**: more room spreads the dots, and their rings grow
   with them); **Lay out again** replays the settling.
 - **Kept in this browser:** the kinds shown, the colouring and the colours
-  hidden, the legend folded, **Dim** or **Hide**, the rings, **All names**,
+  hidden, the legend folded, the states hidden, the rings, **All names**,
   **Tiers**, **Lone dots**, the forces and
   how far a graph around a page reaches are kept in this browser's local
   storage, so Home opens as you left it (every graph around a page shares
@@ -213,9 +226,10 @@ button with the target puts the page back in the middle.
 - A run, a comparison of runs within a launch and an analysis's results are
   shown at their launch, a campaign at its ring; a page that is none of them
   (the hosts' jobs, a comparison) at the last page before it that is.
-- The state buttons work as above, with **Dim** | **Hide** (closing the map
-  forgets both). The last button opens the map large, with the search and
-  every filter.
+- The map hides the states Home's **View** hides, and rings with every kind
+  of ring (campaigns, folders, missions, launches). The state buttons light
+  and dim as above (closing the map forgets them). The last button opens the
+  map large, with the search and every filter; its **Hide** is Home's.
 - The button or **Escape** closes it. Opened again it starts anew: only where
   the dots are is remembered. The graph is read while the map is open, not
   before.

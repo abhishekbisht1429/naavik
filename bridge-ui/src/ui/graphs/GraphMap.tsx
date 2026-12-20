@@ -14,6 +14,8 @@ import { drawnGraph, firstReading, type Graph, type GraphNode, type GraphStyle }
 import { StateFilter } from "./Pills";
 import type { GraphDrawingView, Places } from "./renderers/renderer";
 
+const NONE: string[] = [];
+
 export interface GraphMapProps {
   graph: Graph;
   style: GraphStyle;
@@ -28,19 +30,20 @@ export interface GraphMapProps {
   onOpen: (node: GraphNode, apart: boolean) => void;
   /** Buttons beside its own. */
   actions?: ReactNode;
+  /** The groups of states it hides (as another graph's View chose: `useHiddenStates`). */
+  hiddenStates?: string[];
 }
 
-export function GraphMap({ graph, style, label, here, visited, places, onOpen, actions }: GraphMapProps) {
+export function GraphMap({ graph, style, label, here, visited, places, onOpen, actions, hiddenStates = NONE }: GraphMapProps) {
   const [states, setStates] = useState<string[]>([]);
-  const [stateMode, setStateMode] = useState<"dim" | "hide">("dim");
   const view = useRef<GraphDrawingView | null>(null);
   const drawing = useMemo(() => {
     try {
-      return { drawn: drawnGraph(graph, style, { ...firstReading(style), states, stateMode, here, visited }), refused: null };
+      return { drawn: drawnGraph(graph, style, { ...firstReading(style), states, hiddenStates, here, visited }), refused: null };
     } catch (error) {
       return { drawn: null, refused: error instanceof Error ? error.message : String(error) };
     }
-  }, [graph, style, states, stateMode, here, visited]);
+  }, [graph, style, states, hiddenStates, here, visited]);
   const lines = drawing.drawn?.scene.lines;
   const near = useMemo(() => (lines ?? []).flatMap((line) =>
     (line.source === here ? [line.target] : line.target === here ? [line.source] : [])), [lines, here]);
@@ -59,7 +62,7 @@ export function GraphMap({ graph, style, label, here, visited, places, onOpen, a
   const { drawn } = drawing;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6, height: "100%" }}>
-      <StateFilter states={drawn.states} small mode={stateMode} onChange={setStates} onMode={setStateMode} />
+      <StateFilter states={drawn.states} hidden={hiddenStates} small onChange={setStates} />
       <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
         <Drawing scene={drawn.scene} height="100%" label={label} view={view} start={{ settled: true, ...(places.current ? { places: places.current } : {}) }}
           onDrawn={focus} onLeft={(left) => { places.current = left; }}

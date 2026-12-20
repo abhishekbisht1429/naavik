@@ -168,6 +168,33 @@ test("Home's rings are switched on by kind in View, and kept", async ({ page }) 
   for (const kind of ["Campaigns", "Folders", "Missions", "Launches"]) await expect(rings.getByRole("switch", { name: kind })).toBeChecked();
 });
 
+test("a state hidden in Home's View is hidden on Home and on the map, with nothing of it left to light", async ({ page }) => {
+  await page.goto(at(`/launches/${training}`));
+  await expect(page.getByRole("link", { name: "Open experiment j/small/001" })).toBeVisible();
+  await page.goto(address);
+  await page.getByRole("button", { name: /^Shown: \d+ of \d+ kinds$/ }).click();
+  await page.getByRole("checkbox", { name: /^Launches/ }).check();
+  await page.getByRole("checkbox", { name: /^Experiments/ }).check();
+  await page.keyboard.press("Escape");
+  const states = page.getByRole("group", { name: "States" });
+  await expect(states.getByRole("button", { name: "Failed", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /^View/ }).click();
+  const hide = page.getByRole("group", { name: "Hide" });
+  await hide.getByText(/^Failed \(\d+\)$/).click();
+  await expect(hide.getByRole("checkbox", { name: /^Failed/ })).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "View (changed)" })).toBeVisible();
+  await expect(states.getByRole("button", { name: "Failed", exact: true })).toHaveCount(0);
+  await shot(page, "home-hide-failed", page.getByRole("img", { name: "Files and launches" }));
+
+  await page.goto(at(`/launches/${training}`));
+  await page.getByRole("button", { name: "Map", exact: true }).click();
+  const map = page.getByRole("region", { name: "Map" });
+  await expect(map.getByRole("img", { name: "Where this page is" }).locator("canvas")).toHaveCount(1);
+  await expect(map.getByRole("group", { name: "States" }).getByRole("button").first()).toBeVisible();
+  await expect(map.getByRole("button", { name: "Failed", exact: true })).toHaveCount(0);
+});
+
 /** Where the dot whose words on hover have `words` is in `drawing`, looked for from its middle outwards. */
 async function dotSaying(page: Page, drawing: Locator, words: RegExp): Promise<{ x: number; y: number }> {
   const box = (await drawing.boundingBox())!;
