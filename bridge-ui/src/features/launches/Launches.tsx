@@ -20,7 +20,7 @@ const UNKNOWN = "Unknown state";
 const ASKING = "Loading";
 const ACTIVE = "Running or queued";
 const CAMPAIGN_GROUPS = [[true, ACTIVE], [null, UNKNOWN], [false, "Not running"]] as const;
-const STATE_ORDER = ["Running", "Launching", "Queued", ACTIVE, "Failed", "Completed", ASKING];
+const STATE_ORDER = ["Running", "Launching", "Queued", ACTIVE, "Failed", "Partly failed", "Completed", ASKING];
 
 function globalState(launch: Mission, waiting: boolean): string {
   const state = launch.state;

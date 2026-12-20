@@ -61,8 +61,9 @@ export interface GraphStyle {
   name: (node: GraphNode) => string;
   /** What a node is, one of them, as the list says it ("analysis mission"); none: its kind's name. */
   what?: (node: GraphNode) => string;
-  /** The tone of a small dot at a node's middle (a launch's state); null or none: no such dot. */
-  centreDot?: (node: GraphNode) => Tone | null;
+  /** The tone of a small dot at a node's middle (a launch's state); two: its left half's and its right half's;
+   * null or none: no such dot. */
+  centreDot?: (node: GraphNode) => Tone | readonly [Tone, Tone] | null;
   /** What hovering over a dot says, a line each (its label first). */
   says: (node: GraphNode) => string[];
   /** Whether something is wrong with a node (it is circled). */
@@ -276,7 +277,7 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
       size: 2 * Math.max(tone === null ? 0 : RADIUS.withCentreDot,
         Math.min(RADIUS.most, RADIUS.alone + RADIUS.perLine * Math.sqrt(lines.get(node.id) ?? 0))),
       colour: colourOf.get(groupOf.get(node.id)!)!, dashed: kind.dashed ?? false, wrong: style.wrong(node),
-      centreDot: tone === null ? null : TONE_COLOURS[tone],
+      centreDot: tone === null ? null : typeof tone === "string" ? TONE_COLOURS[tone] : [TONE_COLOURS[tone[0]], TONE_COLOURS[tone[1]]],
       lit: lit.has(node.id), dimmed: dimmedDot(node.id), named: reading.allNames || lit.has(node.id) || named.has(node.id),
       ...(named.has(node.id) && node.id !== reading.here && !reading.allNames && !lit.has(node.id) ? { nameGivesWay: true } : {}),
       ...(node.id === reading.here ? { mark: "here" as const } : visited.has(node.id) ? { mark: "visited" as const } : {}),

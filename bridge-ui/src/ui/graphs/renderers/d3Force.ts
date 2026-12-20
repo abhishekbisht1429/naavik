@@ -744,14 +744,19 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     context.globalCompositeOperation = "lighter";
     if (scene.centreDot) {
       const centre = Math.max(1.6, radius * 0.5);
-      context.beginPath();
-      context.arc(x, y, centre * 1.9, 0, 2 * Math.PI);
-      context.fillStyle = alpha(scene.centreDot, 0.25);
-      context.fill();
-      context.beginPath();
-      context.arc(x, y, centre, 0, 2 * Math.PI);
-      context.fillStyle = scene.centreDot;
-      context.fill();
+      // Whole, or its left half and its right half.
+      const parts = typeof scene.centreDot === "string" ? [[scene.centreDot, 0, 2 * Math.PI] as const]
+        : [[scene.centreDot[0], Math.PI / 2, Math.PI * 1.5] as const, [scene.centreDot[1], -Math.PI / 2, Math.PI / 2] as const];
+      for (const [colour, from, to] of parts) {
+        for (const [reach, opacity] of [[centre * 1.9, 0.25], [centre, 1]] as const) {
+          context.beginPath();
+          context.moveTo(x, y);
+          context.arc(x, y, reach, from, to);
+          context.closePath();
+          context.fillStyle = alpha(colour, opacity);
+          context.fill();
+        }
+      }
     }
     context.globalCompositeOperation = "source-over";
     let outer = radius + 1;

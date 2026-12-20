@@ -112,6 +112,13 @@ describe("the model", () => {
       .every((dot) => dot.centreDot === null)).toBe(true);
   });
 
+  test("a dot's small middle dot may be two halves, left and right, in the tones its style gives them", () => {
+    const halves: GraphStyle = { ...STYLE, centreDot: (each) => (each.kind === "launch" ? ["green", "red"] : null) };
+    const { scene } = drawnGraph(GRAPH, halves, { ...firstReading(halves), kinds: [...firstReading(halves).kinds, "launch"] });
+    expect(scene.dots.find((dot) => dot.id === "launch:sweep-1")!.centreDot).toEqual([TONE_COLOURS.green, TONE_COLOURS.red]);
+    expect(scene.dots.find((dot) => dot.id === "file:sweep.yaml")!.centreDot).toBeNull();
+  });
+
   test("names are written only for the lit dots, unless every name is asked for", () => {
     expect([...dotsOf().values()].filter((dot) => dot.named)).toEqual([]);
     expect([...dotsOf({ ...firstReading(STYLE), selected: "file:small.yaml" }).values()].filter((dot) => dot.named).map((dot) => dot.id))

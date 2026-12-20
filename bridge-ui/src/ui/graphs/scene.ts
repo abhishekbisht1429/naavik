@@ -16,8 +16,9 @@ export interface SceneDot {
   colour: string;
   /** Drawn with a dashed ring (something missing). */
   dashed: boolean;
-  /** The colour of a small dot at its middle (a launch's state); null: none. */
-  centreDot: string | null;
+  /** The colour of a small dot at its middle (a launch's state); two: its left half's and its right half's (a launch
+   * partly failed); null: none. */
+  centreDot: string | readonly [string, string] | null;
   /** Something is wrong with it: circled in the look's `wrong` colour. */
   wrong: boolean;
   /** Lit: matched by the search, or the one selected. Dimmed: everything else while the search lights some. */

@@ -1303,6 +1303,10 @@ experiments:
   cancelled, timeout, out of memory, node failure, preempted, ...) counts as
   still in the queue, including held, suspended, and requeued jobs;
 - `finished: ...`: none is left in the queue; the counts say how they ended;
+  the control room says it in a word: **succeeded** (every experiment done),
+  **partly failed** (some done, the others failed, ended without a record or
+  did not start; listed under its own heading, its badge red), **failed** (none
+  of them done, or a step failed), **cancelled** or **interrupted**;
 - `(setup failed)`, `(prepare-... failed)`: a step the experiments depended
   on failed, so they were cancelled;
 - `needs reconciliation: ...`: an `sbatch` had an uncertain outcome, so a

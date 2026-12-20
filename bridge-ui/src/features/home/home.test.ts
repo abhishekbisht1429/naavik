@@ -145,11 +145,23 @@ describe("Home's graph style", () => {
     const launch = GRAPH.nodes.find((each) => each.data?.type === "launch")!;
     const groupOf = (state: string | null) => states!.of({ ...launch, data: { ...launch.data, state } as GraphNode["data"] });
     const groups = { Running: ["running", "launching"], Waiting: ["pending", "submitted", "not submitted yet", "not_submitted"],
-      Failed: ["failed", "failed (exit 1)", "timeout"], Done: ["completed", "done"], Stopped: ["cancelled", "interrupted", "preempted"] };
+      Failed: ["failed", "failed (exit 1)", "timeout"], "Partly failed": ["partly_failed"], Done: ["completed", "done"],
+      Stopped: ["cancelled", "interrupted", "preempted"] };
     for (const [group, all] of Object.entries(groups)) for (const state of all) expect([state, groupOf(state)]).toEqual([state, group]);
     expect(states!.groups.map((group) => group.name)).toEqual(Object.keys(groups));
     for (const state of ["unknown", "cancel failed"]) expect([state, groupOf(state)]).toEqual([state, null]);
     expect(states!.of(GRAPH.nodes.find((each) => each.data?.type === "file")!)).toBeNull();
+  });
+
+  test("a launch with some experiments done and others failed is partly failed: its own state, after Failed, its middle half green and half red", () => {
+    const { states, centreDot } = homeGraphStyle(GRAPH);
+    const launch = GRAPH.nodes.find((each) => each.data?.type === "launch")!;
+    const partly = { ...launch, data: { ...launch.data, state: "partly_failed" } as GraphNode["data"] };
+    expect(states!.of(partly)).toBe("Partly failed");
+    const names = states!.groups.map((group) => group.name);
+    expect(names.indexOf("Partly failed")).toBe(names.indexOf("Failed") + 1);
+    expect(states!.groups.find((group) => group.name === "Partly failed")!.tone).toBe("red");
+    expect(centreDot!(partly)).toEqual(["green", "red"]);
   });
 
   test("an experiment is under its launch, kept while it is when other states are hidden; a launch is under nothing", () => {

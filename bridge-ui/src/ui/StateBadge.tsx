@@ -19,6 +19,7 @@ const COLOURS: Record<string, StateTone> = {
   staged: "yellow",
   "not submitted yet": "gray",
   failed: "red",
+  partly_failed: "red",
   timeout: "red",
   out_of_memory: "red",
   node_fail: "red",

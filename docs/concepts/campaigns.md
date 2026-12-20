@@ -163,7 +163,9 @@ what it runs after and what analyses it, as lines between launches; its
   observed, whose receipt does not name them, has none. **Lone dots** hides
   the files nothing names.
 - **States:** once launches or experiments are shown, buttons with how many
-  are running, waiting, failed, done and stopped. One or more of them
+  are running, waiting, failed, partly failed (some experiments done, the
+  others failed: its middle dot half green, half red), done and stopped. One
+  or more of them
   chosen, those dots stay lit and the rest dim (**Dim**: no dot moves or
   goes) or go (**Hide**: the rest close up; a launch stays, dimmed, while one
   of its experiments is chosen). Files, the page you are on and the selected

@@ -87,7 +87,8 @@ function crowd(): GraphScene {
       }
       for (let launch = 0; launch < 2; launch += 1) {
         const made = `${id}-l${launch}`;
-        dots.push(dot(made, "#9d6bff", { tier: 3, rings, size: 10, centreDot: "#39ff6a" }));
+        // The second launch of each mission partly failed: its middle dot half green, half red.
+        dots.push(dot(made, "#9d6bff", { tier: 3, rings, size: 10, centreDot: launch === 1 ? ["#39ff6a", "#ff3355"] : "#39ff6a" }));
         line(made, id, "launched from");
         for (let experiment = 0; experiment < 5; experiment += 1) {
           dots.push(dot(`${made}-e${experiment}`, "#9d6bff", { tier: 4, rings, size: 8 }));

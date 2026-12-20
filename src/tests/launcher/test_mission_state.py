@@ -16,7 +16,7 @@ def row(state, name="g/e/0", live=False):
 
 @pytest.mark.parametrize("rows, state", [
     ([row("done"), row("done")], "succeeded"),
-    ([row("done"), row("failed (exit 1)")], "failed"),
+    ([row("done"), row("failed (exit 1)")], "partly_failed"),
     ([row("ended without a record")], "failed"),
     ([row("failed", "setup"), row("cancelled")], "failed"),
     ([row("cancelled"), row("done")], "cancelled"),
@@ -27,6 +27,20 @@ def row(state, name="g/e/0", live=False):
     ([row("pending", live=True), row("running", live=True), row("failed")], "running"),
 ])
 def test_a_missions_state_is_its_experiments(rows, state):
+    assert mission_state(receipt(), rows) == state
+
+
+@pytest.mark.parametrize("rows, state", [
+    ([row("done"), row("failed (exit 1)"), row("cancelled")], "partly_failed"),
+    ([row("done"), row("ended without a record")], "partly_failed"),
+    ([row("done"), row("not started")], "partly_failed"),
+    ([row("failed (exit 1)"), row("failed (exit 2)")], "failed"),
+    ([row("failed (exit 1)"), row("cancelled")], "failed"),
+    ([row("done"), row("failed (exit 1)"), row("failed", "setup")], "failed"),
+    ([row("done"), row("failed", "setup")], "failed"),
+])
+def test_a_mission_with_experiments_done_and_others_failed_partly_failed(rows, state):
+    """Some done and some failed is partly failed; none done, or a failed step, is failed."""
     assert mission_state(receipt(), rows) == state
 
 

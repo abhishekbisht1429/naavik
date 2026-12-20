@@ -315,3 +315,19 @@ test("a campaign's launches in a state can be grouped by a value their experimen
   fireEvent.click(screen.getByRole("radio", { name: "File" }));
   expect(await (await section("Not running")).findByRole("button", { name: /^same \(1\)/ })).toBeTruthy();
 });
+
+test("a launch with some experiments done and others failed is partly failed: a group of its own between Failed and Completed", async () => {
+  const failed = launch("demo-20261204T100000Z-abcdef012345", { active: false, state: "failed" });
+  const partly = launch("demo-20261204T095000Z-abcdef012347", { active: false, state: "partly_failed" });
+  const completed = launch("demo-20261204T090000Z-abcdef012346", { active: false, state: "succeeded" });
+  await openLaunches({ listed: [completed, partly, failed], hosts: "answered", panel: true });
+
+  const panel = within(await screen.findByRole("region", { name: "All launches" }));
+  await panel.findByRole("button", { name: "Partly failed (1)", expanded: false });
+  const groups = panel.getAllByRole("button").map((button) => button.textContent ?? "").filter((name) => /^(Failed|Partly failed|Completed) \(/.test(name));
+  expect(groups).toEqual(["Failed (1)", "Partly failed (1)", "Completed (1)"]);
+  fireEvent.click(panel.getByRole("button", { name: "Partly failed (1)" }));
+  const group = within(panel.getByRole("region", { name: "Partly failed (1)" }));
+  fireEvent.click(group.getByRole("button", { name: /^demo \(1\)/ }));
+  expect(await group.findByRole("link", { name: partly.mission })).toBeTruthy();
+});

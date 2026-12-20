@@ -126,8 +126,11 @@ function folderSteps(node: GraphNode): GroupStep[] {
 /** The states a launch or an experiment may be in, grouped as the reader looks for them: by their badges' tones. */
 const STATES: { name: string; tone: StateTone }[] = [
   { name: "Running", tone: "blue" }, { name: "Waiting", tone: "yellow" }, { name: "Failed", tone: "red" },
-  { name: "Done", tone: "green" }, { name: "Stopped", tone: "orange" },
+  { name: "Partly failed", tone: "red" }, { name: "Done", tone: "green" }, { name: "Stopped", tone: "orange" },
 ];
+
+/** A launch with some experiments done and the others failed. */
+const PARTLY_FAILED = "partly_failed";
 
 /** A launch's or an experiment's state; null for a file, or before it was observed. */
 function stateOf(node: GraphNode): string | null {
@@ -142,6 +145,7 @@ function stateGroup(node: GraphNode): string | null {
   // Grey badges, as a state that is not known has.
   if (/^not[ _]submitted/.test(state)) return "Waiting";
   if (state === "cancelled") return "Stopped";
+  if (state === PARTLY_FAILED) return "Partly failed";
   return STATES.find((group) => group.tone === stateTone(state))?.name ?? null;
 }
 
@@ -204,7 +208,8 @@ export function homeGraphStyle(graph: Graph): GraphStyle {
     what: kindName,
     centreDot: (node) => {
       const state = stateOf(node);
-      return state === null ? null : stateTone(state);
+      // Some experiments done, the others failed: half each.
+      return state === null ? null : state === PARTLY_FAILED ? ["green", "red"] as const : stateTone(state);
     },
     states: { groups: STATES, of: stateGroup, under: (node) => { const experiment = experimentData(node); return experiment ? launchNodeId(experiment.launch) : null; } },
     says,
