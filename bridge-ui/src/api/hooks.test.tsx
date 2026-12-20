@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { expect, test } from "vitest";
 
 import { bridgeClient } from "./client";
-import { BridgeProvider, markChanged, useBridge, useDomain, usePaged, useStream } from "./hooks";
+import { BridgeProvider, markChanged, useBridge, useDomain, useDomainChange, usePaged, useStream } from "./hooks";
 import type { StreamBatch } from "./stream";
 import { type Answer, event, eventStream, fakeBridge, json, message, scriptedFetch } from "./testing";
 
@@ -175,4 +175,27 @@ test("after a change the graph the frame shows is read again at once; what pages
   missions.unmount();
   renderHook(() => useDomain("/api/v1/missions", {}), { wrapper });
   await waitFor(() => expect(times("/api/v1/missions")).toBe(2));
+});
+
+test("a change is done once the bridge answers it, not once the frame's graph is read again", async () => {
+  let graphs = 0;
+  const { fetcher } = fakeBridge((url) => {
+    if (!url.pathname.includes("/graphs/")) return json(null);
+    graphs += 1;
+    // The graph read again after the change never answers.
+    return graphs === 1 ? json({ kinds: [], relations: [], problems: [], nodes: [], edges: [] }) : new Promise<Response>(() => {});
+  });
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={queries}>
+      <BridgeProvider bridge={{ client: bridgeClient("t", fetcher), token: "t", fetcher }}>{children}</BridgeProvider>
+    </QueryClientProvider>
+  );
+  const graph = renderHook(() => useDomain("/api/v1/graphs/file-and-launch", {}), { wrapper });
+  await waitFor(() => expect(graph.result.current.data).toBeTruthy());
+  const change = renderHook(() => useDomainChange("/api/v1/config-versions/restore"), { wrapper });
+  const done: string[] = [];
+  act(() => change.result.current.mutate({ kind: "session-configs", version: "v1" }, { onSuccess: () => done.push("restored") }));
+  await waitFor(() => expect(done).toEqual(["restored"]));
+  expect(graphs).toBe(2);
 });

@@ -260,7 +260,7 @@ export const FRAME_QUERIES = ["/api/v1/graphs/file-and-launch"];
  * and what the frame shows at once. */
 export async function markChanged(queries: QueryClient): Promise<void> {
   await queries.invalidateQueries({ refetchType: "none" });
-  await Promise.all(FRAME_QUERIES.map((key) => queries.refetchQueries({ queryKey: [key], type: "active" })));
+  for (const key of FRAME_QUERIES) void queries.refetchQueries({ queryKey: [key], type: "active" });
 }
 
 // -- operations ------------------------------------------------------------------------
