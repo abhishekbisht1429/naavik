@@ -21,7 +21,7 @@ export const RENAME_CHECK_AFTER_MS = 300;
 
 /** The queries a rename changes besides the file lists (`FILE_QUERIES`, read when it is done: the session list
  * imports this module through its cards): the launches listed under the file. */
-const LAUNCH_QUERIES = ["/api/v1/missions", "/api/v1/launched-files", "/api/v1/mission-files"];
+const LAUNCH_QUERIES = ["/api/v1/missions", "/api/v1/launched-files", "/api/v1/mission-files", "/api/v1/graphs/file-and-launch"];
 
 /** The icon button (named by its tooltip) renaming the file at `path`, with its plan reviewed first; `disabled`
  * says why it cannot be renamed now; `onRenamed` is given the file's new path. */

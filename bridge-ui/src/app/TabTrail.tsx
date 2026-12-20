@@ -33,15 +33,17 @@ export function aboveOf(router: AnyRouter, href: string, places: Places): string
 }
 
 /** A page's short name: its route's, else its tab's title; of no page, the address asked for. */
-function nameOf(router: AnyRouter, href: string, places: Places): string {
+export function nameOf(router: AnyRouter, href: string, places: Places): string {
   if (kindOf(router, href) === undefined) return pageAt(href);
   const { data, match } = pageData(router, href);
   return data?.name?.(match, places) ?? titleOf(router, href);
 }
 
-export function TabTrail({ router, tab, onGo, onBegin }: {
+export function TabTrail({ router, tab, scrolled, onGo, onBegin }: {
   router: AnyRouter;
   tab: PageTab;
+  /** Its page is scrolled down. */
+  scrolled: boolean;
   /** Shows a page of the trail in its tab. */
   onGo: (href: string) => void;
   /** What the trail's first page belongs to is known. */
@@ -69,7 +71,7 @@ export function TabTrail({ router, tab, onGo, onBegin }: {
   }, [tab.id, start]);
 
   return (
-    <TrailLine at={trail.at} onGo={onGo}
+    <TrailLine at={trail.at} scrolled={scrolled} onGo={onGo}
       pages={trail.pages.map((href) => ({ href, name: nameOf(router, href, places), title: titleOf(router, href) }))} />
   );
 }

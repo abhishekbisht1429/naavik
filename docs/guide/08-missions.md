@@ -520,7 +520,7 @@ keeps its card, to see its results, but cannot be picked for another.
 
 While the launch runs, **Analyse when it ends** opens the builder on an
 analysis that runs after it, on each experiment's newest checkpoint then.
-The builder's **Back to launch** returns to this page.
+The builder's **Back to Launch …** (the launch as the trail names it) returns to this page.
 
 Then **Analyses run**: a card for each analysis launched on
 these checkpoints, the newest first. A card names its launch (linked), its

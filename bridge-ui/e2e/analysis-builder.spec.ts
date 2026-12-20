@@ -7,6 +7,8 @@
 // then launches it.
 import { expect, test } from "@playwright/test";
 
+import { launchedAt } from "../src/features/launches/launchIds";
+
 const address = process.env.BRIDGE_URL ?? "";
 const mission = process.env.MISSION ?? "";
 const sessionFile = process.env.SESSION_FILE ?? "";
@@ -38,7 +40,7 @@ test("a trained mission's checkpoint is selected on its launch page and an analy
   await expect(page.getByLabel("Checkpoints analysed")).toContainText(mission);
   const experiments = page.getByRole("table", { name: "Experiments" });
   await expect(experiments).toContainText("cpu/seeds/000 @ 2", { timeout: 60_000 });
-  await expect(page.getByRole("link", { name: `Back to launch ${mission}` })).toBeVisible();
+  await expect(page.getByRole("link", { name: `Back to Launch ${launchedAt(mission)}` })).toBeVisible();
   await page.getByRole("button", { name: "Create mission" }).click();
   // Created: its mission page in the form's place; back from it, the launch's page.
   await expect(page.getByRole("heading", { name: /^Mission · / })).toBeVisible({ timeout: 30_000 });

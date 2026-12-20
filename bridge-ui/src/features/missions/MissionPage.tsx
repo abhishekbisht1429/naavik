@@ -240,8 +240,8 @@ function MissionDetails({ file }: { file: Model<"MissionFileView"> }) {
   return (
     <Stack>
       {campaign
-        ? <BackLink to="/campaigns/$campaign" params={{ campaign: campaign.name }}>Back to campaign {campaign.name}</BackLink>
-        : <BackLink to="/missions">Back to missions</BackLink>}
+        ? <BackLink to="/campaigns/$campaign" params={{ campaign: campaign.name }} parentNamed>Back to campaign {campaign.name}</BackLink>
+        : <BackLink to="/missions" parentNamed>Back to missions</BackLink>}
       <Group gap="sm" align="baseline">
         <Title order={3}>Mission · <Code fz="inherit">{name}</Code></Title>
         {generatedFrom

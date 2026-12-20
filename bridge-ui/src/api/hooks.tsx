@@ -251,10 +251,16 @@ export function useStream<State>(
   return { state: stream.state, epoch: stream.epoch, error, dropped, ended };
 }
 
+/** What the control room's frame always shows (the trail, the map): asked for again at once when something
+ * changes, as it is never shown anew. */
+export const FRAME_QUERIES = ["/api/v1/graphs/file-and-launch"];
+
 /** Something changed what the bridge answers: every answer kept is asked
- * for again when next shown (not now: a screen refreshes what it changed). */
-export function markChanged(queries: QueryClient): Promise<void> {
-  return queries.invalidateQueries({ refetchType: "none" });
+ * for again when next shown (not now: a screen refreshes what it changed),
+ * and what the frame shows at once. */
+export async function markChanged(queries: QueryClient): Promise<void> {
+  await queries.invalidateQueries({ refetchType: "none" });
+  await Promise.all(FRAME_QUERIES.map((key) => queries.refetchQueries({ queryKey: [key], type: "active" })));
 }
 
 // -- operations ------------------------------------------------------------------------

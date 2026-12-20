@@ -181,7 +181,7 @@ test("a run of a mission links back to its experiment", async () => {
   show(DETAIL);
   fireEvent.click(await screen.findByRole("tab", { name: "Record" }));
   fireEvent.click(await screen.findByRole("link", { name: "r2" }));
-  expect((await screen.findByRole("link", { name: `Back to experiment ${NAME}` })).getAttribute("href")).toBe(`/launches/m/experiments/${NAME}`);
+  expect((await screen.findByRole("link", { name: "Back to Experiment demo/000" })).getAttribute("href")).toBe(`/launches/m/experiments/${NAME}`);
 });
 
 test("an experiment with checkpoints links to its launch's run tree, its newest selected", async () => {
@@ -220,4 +220,20 @@ test("an active experiment is cancelled by itself from its page, and a cancelled
   await screen.findByRole("button", { name: "View config" });
   expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+});
+
+test("two of its runs compared go back to it, as the trail does, and up to their launch", async () => {
+  show(DETAIL);
+  fireEvent.click(await screen.findByRole("tab", { name: "Record" }));
+  await screen.findByRole("table", { name: "Run records" });
+  for (const id of ["r1", "r2"]) fireEvent.click(screen.getByLabelText(`compare ${id}`));
+  fireEvent.click(screen.getByRole("link", { name: "Compare" }));
+  await screen.findByRole("table", { name: "Config" });
+  expect((await screen.findByRole("link", { name: "Back to Experiment demo/000" })).getAttribute("href")).toBe(`/launches/m/experiments/${NAME}`);
+  const up = screen.getByRole("link", { name: /^Up to / });
+  expect([up.textContent, up.getAttribute("href")]).toEqual(["Up to Launch m", "/launches/m"]);
+  fireEvent.click(up);
+  // The launch is on the trail, before the experiment: the trail goes back there.
+  const trail = screen.getByRole("navigation", { name: "Trail" });
+  await waitFor(() => expect(trail.querySelector("[aria-current]")?.textContent).toBe("Launch m"));
 });

@@ -197,7 +197,7 @@ function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessi
       {leave}
       {campaign
         ? <BackLink to="/campaigns/$campaign" params={{ campaign: campaign.name }} search={{ tab: "shared" }}>Back to campaign {campaign.name}</BackLink>
-        : <BackLink to="/campaigns">Back to campaigns</BackLink>}
+        : <BackLink to="/campaigns" parentNamed>Back to campaigns</BackLink>}
       <Group justify="space-between" align="end">
         <Stack gap={2}>
           <Group gap={6} wrap="nowrap">

@@ -124,3 +124,10 @@ test("a closed tab opens again with its trail, from the strip or a tab's menu", 
   fireEvent.click(await screen.findByRole("menuitem", { name: "Reopen closed tab" }));
   await waitFor(() => expect(trail()).toEqual(["Campaigns", "[Campaign vit]"]));
 });
+
+test("a page opened on its own goes back to what it belongs to, with no way up besides", async () => {
+  renderAt("/hosts/box/settings");
+  await waitFor(() => expect(trail()).toEqual(["Hosts", "Host box", "[Settings]"]));
+  expect((await screen.findByRole("link", { name: "Back to Host box" })).getAttribute("href")).toBe("/hosts/box");
+  expect(screen.queryByRole("link", { name: /^Up to / })).toBeNull();
+});

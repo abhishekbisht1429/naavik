@@ -4,9 +4,9 @@ import type { ReactNode } from "react";
 import { expect, test } from "vitest";
 
 import { bridgeClient } from "./client";
-import { BridgeProvider, useBridge, useDomain, usePaged, useStream } from "./hooks";
+import { BridgeProvider, markChanged, useBridge, useDomain, usePaged, useStream } from "./hooks";
 import type { StreamBatch } from "./stream";
-import { type Answer, event, eventStream, json, message, scriptedFetch } from "./testing";
+import { type Answer, event, eventStream, fakeBridge, json, message, scriptedFetch } from "./testing";
 
 function bridgeWith(answers: Answer[]) {
   const { fetcher, asked } = scriptedFetch(answers);
@@ -150,4 +150,29 @@ test("useStream folded another way starts over", async () => {
   expect(result.current.state).toEqual([]);
   await waitFor(() => expect(result.current.state).toEqual(["1 events"]));
   expect(asked.map((request) => request.headers.get("Last-Event-ID"))).toEqual([null, null, null]);
+});
+
+test("after a change the graph the frame shows is read again at once; what pages show, when next shown", async () => {
+  const { fetcher, asked } = fakeBridge((url) => json(url.pathname.includes("/graphs/")
+    ? { kinds: [], relations: [], problems: [], nodes: [], edges: [] }
+    : { items: [], next_cursor: null }));
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={queries}>
+      <BridgeProvider bridge={{ client: bridgeClient("t", fetcher), token: "t", fetcher }}>{children}</BridgeProvider>
+    </QueryClientProvider>
+  );
+  const times = (path: string) => asked.filter((url) => url.pathname === path).length;
+  const graph = renderHook(() => useDomain("/api/v1/graphs/file-and-launch", {}), { wrapper });
+  const missions = renderHook(() => useDomain("/api/v1/missions", {}), { wrapper });
+  await waitFor(() => expect(graph.result.current.data && missions.result.current.data).toBeTruthy());
+  expect([times("/api/v1/graphs/file-and-launch"), times("/api/v1/missions")]).toEqual([1, 1]);
+
+  await act(() => markChanged(queries));
+  expect(times("/api/v1/graphs/file-and-launch")).toBe(2);
+  expect(times("/api/v1/missions")).toBe(1);
+  expect(missions.result.current.isStale).toBe(true);
+  missions.unmount();
+  renderHook(() => useDomain("/api/v1/missions", {}), { wrapper });
+  await waitFor(() => expect(times("/api/v1/missions")).toBe(2));
 });

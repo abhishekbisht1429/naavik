@@ -96,7 +96,7 @@ export function OperationsPage() {
 export function OperationPage({ operation }: { operation: string }) {
   return (
     <Stack>
-      <BackLink to="/operations">Back to action history</BackLink>
+      <BackLink to="/operations" parentNamed>Back to action history</BackLink>
       <Title order={3} ff="monospace">
         {operation}
       </Title>

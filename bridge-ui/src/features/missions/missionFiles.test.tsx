@@ -143,7 +143,7 @@ test("a new mission file from a session file: a vary row picked from its places,
   expect(await screen.findByRole("heading", { name: "New mission" })).toBeTruthy();
   expect(screen.getByLabelText("Mission file")).toHaveProperty("value", "missions/base.yaml");
   // Not created yet, it has no mission page: back goes where it was opened from.
-  expect(screen.getByRole("link", { name: "Back to session base" }).getAttribute("href")).toBe(`/sessions/${BASE}`);
+  expect(screen.getByRole("link", { name: "Back to Session base" }).getAttribute("href")).toBe(`/sessions/${BASE}`);
   fireEvent.click(screen.getByRole("button", { name: "Add a vary row to recipe 1 in run" }));
   fireEvent.click(screen.getByRole("combobox", { name: "Vary 1 of recipe 1 in run: address" }));
   fireEvent.click(await screen.findByRole("option", { name: "session_config.rng_seed" }));
@@ -235,10 +235,10 @@ test("a new mission goes back to where it was opened from: a launch's analysis, 
     return said;
   };
   const picks = encodeURIComponent(JSON.stringify({ "cpu/seeds/000": [2] }));
-  expect(await backTo(`/missions/new?from=${BASE}&analyse=train-1&picks=${picks}`)).toEqual(["Back to launch train-1", "/launches/train-1"]);
+  expect(await backTo(`/missions/new?from=${BASE}&analyse=train-1&picks=${picks}`)).toEqual(["Back to Launch train-1", "/launches/train-1"]);
   expect(await backTo(`/missions/new?from=${BASE}&openedFrom=campaign`)).toEqual(["Back to campaign vit", "/campaigns/vit"]);
-  expect(await backTo(`/missions/new?from=${BASE}&openedFrom=mission`)).toEqual(["Back to its generated mission", `/missions/${BASE}`]);
-  expect(await backTo(`/missions/new?from=${BASE}`)).toEqual(["Back to session base", `/sessions/${BASE}`]);
+  expect(await backTo(`/missions/new?from=${BASE}&openedFrom=mission`)).toEqual(["Back to Mission base", `/missions/${BASE}`]);
+  expect(await backTo(`/missions/new?from=${BASE}`)).toEqual(["Back to Session base", `/sessions/${BASE}`]);
 });
 
 test("an opened mission file goes back to its mission page", async () => {

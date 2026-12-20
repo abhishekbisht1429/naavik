@@ -85,8 +85,8 @@ export function LaunchedFrom({ file, now = file, version, launch }: {
 function LaunchBack({ file }: { file: string | null }) {
   const { there } = useLaunchedFile(file);
   return file && there
-    ? <BackLink to="/missions/$" params={{ _splat: file }}>Back to mission {file.replace(/^.*\//, "").replace(/\.ya?ml$/, "")}</BackLink>
-    : <BackLink to="/launches">Back to launches</BackLink>;
+    ? <BackLink to="/missions/$" params={{ _splat: file }} parentNamed>Back to mission {file.replace(/^.*\//, "").replace(/\.ya?ml$/, "")}</BackLink>
+    : <BackLink to="/launches" parentNamed>Back to launches</BackLink>;
 }
 
 function MissionSection({ title, children }: { title: string; children: ReactNode }) {
@@ -341,7 +341,7 @@ function NoLaunch({ mission, error }: { mission: string; error: ApiError }) {
   if (!deletion) return <ErrorPanel error={error} />;
   return (
     <Stack>
-      <BackLink to="/launches">Back to launches</BackLink>
+      <BackLink to="/launches" parentNamed>Back to launches</BackLink>
       <Title order={3} ff="monospace" style={{ overflowWrap: "anywhere" }}>Launch: {mission}</Title>
       <Text size="sm">
         This launch was deleted:{" "}

@@ -2,6 +2,8 @@
 // mission launched on a local host (src/tests/bridge/test_bridge_e2e.py).
 import { expect, type Page, test } from "@playwright/test";
 
+import { launchedAt } from "../src/features/launches/launchIds";
+
 const address = process.env.BRIDGE_URL ?? "";
 const mission = process.env.MISSION ?? "";
 const experiment = process.env.EXPERIMENT ?? "";
@@ -92,7 +94,7 @@ test("reopening an experiment from its mission shows each Run log line once", as
   const rows = page.locator(".xterm-rows");
   await expect(rows).toContainText("hello from the experiment");
 
-  await page.getByRole("link", { name: `Back to launch ${mission}` }).click();
+  await page.getByRole("link", { name: `Back to Launch ${launchedAt(mission)}` }).click();
   await page.getByRole("link", { name: experiment }).click();
   await page.getByRole("tab", { name: "Logs" }).click();
   await expect(rows).toContainText("hello from the experiment");

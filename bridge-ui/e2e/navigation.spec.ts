@@ -105,6 +105,42 @@ test("Home's controls are one row at 1380 px wide, the legend and zoom on the dr
   await shot(page, "home-toolbar");
 });
 
+test("a page's back button goes where its trail came from, named as the trail names it", async ({ page }) => {
+  // An analysis launch opened on its own: its trail comes from the training it analyses, its mission named in its header.
+  await page.goto(at(`/launches/${analysis}`));
+  await expect(trail(page)).toHaveText("Campaign vitMission sweepLaunch 12-07 05:57Analysis 12-08 09:10");
+  await expect(page.getByRole("link", { name: /^Up to / })).toHaveCount(0);
+  await page.getByRole("link", { name: "Back to Launch 12-07 05:57" }).click();
+  await expect(page).toHaveURL(new RegExp(`/launches/${training}$`));
+  await expect(trail(page).locator("[aria-current]")).toHaveText("Launch 12-07 05:57");
+  await expect(page.getByRole("link", { name: "Open experiment j/small/001" })).toBeVisible();
+  // Before it on the trail is where it belongs.
+  await expect(page.getByRole("link", { name: "Back to Mission sweep" })).toBeVisible();
+  await shot(page, "back-to-parent");
+
+});
+
+test("the trail is a bar the page starts below, with a shadow along it only while the page is scrolled", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 420 });
+  await page.goto(at(`/launches/${training}`));
+  await expect(page.getByRole("link", { name: "Open experiment j/small/001" })).toBeVisible();
+  const bar = trail(page);
+  const content = page.locator("[data-page-content]:visible");
+  const below = (await bar.boundingBox())!.y + (await bar.boundingBox())!.height;
+  const first = (await content.locator(":scope > *").first().boundingBox())!;
+  expect(first.y - below, "the page's first line starts a little below the trail's").toBeGreaterThan(4);
+  expect(first.y - below).toBeLessThan(40);
+  expect(await content.evaluate((box) => box.scrollHeight > box.clientHeight + 100), "the page scrolls").toBe(true);
+
+  const shadow = () => bar.evaluate((nav) => getComputedStyle(nav).boxShadow);
+  const flat = await shadow();
+  await content.evaluate((box) => box.scrollTo(0, 120));
+  await expect.poll(shadow).not.toBe(flat);
+  await shot(page, "scrolled");
+  await content.evaluate((box) => box.scrollTo(0, 0));
+  await expect.poll(shadow).toBe(flat);
+});
+
 /** Where the dot whose words on hover have `words` is in `drawing`, looked for from its middle outwards. */
 async function dotSaying(page: Page, drawing: Locator, words: RegExp): Promise<{ x: number; y: number }> {
   const box = (await drawing.boundingBox())!;

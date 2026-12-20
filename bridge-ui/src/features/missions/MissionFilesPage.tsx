@@ -16,7 +16,7 @@ import type { Model } from "../../api/models";
 import { DataTable, LONG_LIST_HEIGHT, columnsOf } from "../../ui/DataTable";
 import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
-import { AnchorLink, ButtonLink } from "../../ui/links";
+import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { LoadOlder, PinnedFirst, useRecent } from "../../ui/recent";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
@@ -424,11 +424,7 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
             leftSection={<ActionGlyph action="back" />}>
             Back to its mission page
           </ButtonLink>
-        ) : back ?? (
-          <ButtonLink to="/missions" variant="subtle" size="xs" leftSection={<ActionGlyph action="back" />}>
-            Back to missions
-          </ButtonLink>
-        )}
+        ) : back ?? <BackLink to="/missions" parentNamed>Back to missions</BackLink>}
       </Group>
       <Title order={3}>{openedPath ? <>Mission · <Code fz="inherit">{openedPath}</Code></> : "New mission"}</Title>
       {baseFile && (
@@ -530,18 +526,17 @@ export function NewMissionFilePage({ from, analyse, picks, rule, experiments, af
 function OpenedFromLink({ analysed, from, openedFrom, campaigns }: {
   analysed: string | null; from: string; openedFrom: OpenedFrom; campaigns: Model<"CampaignView">[];
 }) {
-  const props = { variant: "subtle", size: "xs", leftSection: <ActionGlyph action="back" /> } as const;
   if (analysed !== null) {
-    return <ButtonLink to="/launches/$launch" params={{ launch: analysed }} {...props}>Back to launch {analysed}</ButtonLink>;
+    return <BackLink to="/launches/$launch" params={{ launch: analysed }}>Back to launch {analysed}</BackLink>;
   }
   const campaign = campaignOf(campaigns, from);
   if (openedFrom === "campaign" && campaign) {
-    return <ButtonLink to="/campaigns/$campaign" params={{ campaign: campaign.name }} {...props}>Back to campaign {campaign.name}</ButtonLink>;
+    return <BackLink to="/campaigns/$campaign" params={{ campaign: campaign.name }}>Back to campaign {campaign.name}</BackLink>;
   }
   if (openedFrom === "mission") {
-    return <ButtonLink to="/missions/$" params={{ _splat: from }} {...props}>Back to its generated mission</ButtonLink>;
+    return <BackLink to="/missions/$" params={{ _splat: from }}>Back to its generated mission</BackLink>;
   }
-  return <ButtonLink to="/sessions/$" params={{ _splat: from }} {...props}>Back to session {from.replace(/^.*\//, "").replace(/\.ya?ml$/, "")}</ButtonLink>;
+  return <BackLink to="/sessions/$" params={{ _splat: from }}>Back to session {from.replace(/^.*\//, "").replace(/\.ya?ml$/, "")}</BackLink>;
 }
 
 /** The builder on a new mission file drafted from the session file `from`,

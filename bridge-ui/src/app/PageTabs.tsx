@@ -36,7 +36,9 @@ import {
   useState,
 } from "react";
 
+import { useDomain } from "../api/hooks";
 import { PageMap } from "../features/home/PageMap";
+import { NOT_READ, placesIn } from "../features/home/places";
 import type { NodePage } from "../features/home/pages";
 import {
   activated,
@@ -56,9 +58,10 @@ import {
   trailOf,
 } from "../ui/pageTabs";
 import { TabStrip } from "../ui/TabStrip";
+import { type TrailBack, TrailBackContext } from "../ui/trailBack";
 import { LeaveDialog, UnsavedContext, useAskBeforeUnload } from "../ui/unsaved";
 import { kindOf, pageData, titleOf } from "./pageData";
-import { TabTrail } from "./TabTrail";
+import { nameOf, TabTrail } from "./TabTrail";
 
 /** Whether the routes are drawn in a tab (the page alone) or not (the
  * control room's frame, with the tabs in it). */
@@ -184,6 +187,23 @@ export function PageTabs() {
   // The address bar is the tab showing. (The tabs' own changes of it are
   // marked: they are not followed, below.)
   const active = activeTab(state);
+
+  // Whether the page showing is scrolled down: the trail above it has a shadow then.
+  const [scrolled, setScrolled] = useState(false);
+  const boxes = useRef(new Map<string, HTMLElement>());
+  useEffect(() => setScrolled((boxes.current.get(state.active)?.scrollTop ?? 0) > 0), [state.active]);
+  // Where each tab's "Back to …" goes: the page before its own on its trail, named as the trail names it (the graph as
+  // the trail last read it, not read here).
+  const trailGraph = useDomain("/api/v1/graphs/file-and-launch", {}, { enabled: false });
+  const backs = useMemo(() => {
+    const places = trailGraph.data?.nodes ? placesIn(trailGraph.data) : NOT_READ;
+    return new Map(state.tabs.map((tab): [string, TrailBack | null] => {
+      const { pages, at } = trailOf(tab);
+      const href = pages[at - 1];
+      const name = (page: string) => nameOf(outer, page, places);
+      return [tab.id, href === undefined ? null : { href, name: name(href), nameOf: name }];
+    }));
+  }, [state.tabs, trailGraph.data, outer]);
   // A tab's page replaced in its own history (its address normalized as it opens, a form giving way to what it
   // made) replaces the address too, so back goes where the page was opened from; anything else is a step.
   const ownChange = useRef(false);
@@ -320,7 +340,7 @@ export function PageTabs() {
           </ActionIcon>
         )}
       />
-      <TabTrail router={outer} tab={active} onGo={(href) => void tabOf(active).router.navigate({ href })}
+      <TabTrail router={outer} tab={active} scrolled={scrolled} onGo={(href) => void tabOf(active).router.navigate({ href })}
         onBegin={(above) => setState((state) => begun(state, active.id, above))} />
       <Box style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, position: "relative" }}>
       {state.tabs.map((tab) => {
@@ -330,12 +350,16 @@ export function PageTabs() {
             key={tab.id}
             mode={tab.id === state.active ? "visible" : "hidden"}
           >
-            <Box p="md" pb={hasMap(tab) ? 76 : "md"} style={{ flex: 1, minHeight: 0, overflow: "auto" }} data-page-content>
+            <Box p="md" pb={hasMap(tab) ? 76 : "md"} style={{ flex: 1, minHeight: 0, overflow: "auto" }} data-page-content
+              ref={(box: HTMLDivElement | null) => { if (box) boxes.current.set(tab.id, box); else boxes.current.delete(tab.id); }}
+              onScroll={(event) => { if (tab.id === state.active) setScrolled(event.currentTarget.scrollTop > 0); }}>
+              <TrailBackContext.Provider value={backs.get(tab.id) ?? null}>
               <InPageTab.Provider value>
                 <UnsavedContext.Provider value={mark}>
                   <RouterProvider router={router} />
                 </UnsavedContext.Provider>
               </InPageTab.Provider>
+              </TrailBackContext.Provider>
             </Box>
           </Activity>
         );

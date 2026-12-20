@@ -10,6 +10,7 @@ import { IconChevronRight } from "@tabler/icons-react";
 import { Fragment } from "react";
 
 import { opensHere } from "./links";
+import "./TrailLine.css";
 
 export interface TrailPage {
   href: string;
@@ -42,7 +43,8 @@ export function shownIn(names: string[], at: number, width: number): boolean[] {
   return shown;
 }
 
-export function TrailLine({ pages, at, onGo }: { pages: TrailPage[]; at: number; onGo: (href: string) => void }) {
+/** `scrolled`: the page under it is scrolled down (a shadow along its edge says so). */
+export function TrailLine({ pages, at, scrolled = false, onGo }: { pages: TrailPage[]; at: number; scrolled?: boolean; onGo: (href: string) => void }) {
   const { ref, width } = useElementSize();
   const shown = shownIn(pages.map((page) => page.name), at, width);
   // The pages shown, and each stretch of those folded.
@@ -54,7 +56,7 @@ export function TrailLine({ pages, at, onGo }: { pages: TrailPage[]; at: number;
     else parts.push({ folded: [page], index });
   });
   return (
-    <Box component="nav" aria-label="Trail" px="md" py={4} className="trail-line">
+    <Box component="nav" aria-label="Trail" px="md" py={4} className="trail-line" data-scrolled={scrolled || undefined}>
       <Group ref={ref} gap={4} wrap="nowrap" style={{ overflow: "hidden" }}>
         {parts.map((part, place) => (
           <Fragment key={part.index}>

@@ -412,7 +412,18 @@ the trail clicked is gone back to as it was left, those after it staying,
 dimmed, until another page is opened from there. A tab opened at a page starts
 with what that page belongs to: a launch under its mission and campaign, an
 experiment under its launch, and an analysis under the launch whose checkpoints
-it analyses. Pages that do not fit fold into **…**.
+it analyses. Pages that do not fit fold into **…**. The trail is a bar of its
+own with a line under it; once the page under it is scrolled, a shadow along
+that line shows the page going under it.
+
+A page's **Back to …** button goes to the page before it on the trail, named
+as the trail names it ("Back to Launch 12-17 00:26"), as clicking that page on
+the trail does. With nothing before it (a tab opened at the page, its trail
+starting at it), it goes to what the page belongs to. When the page before it
+is not what the page belongs to, an **Up to …** button beside it goes there,
+unless the page already links it (a launch's "of mission …"). A launch just
+made, or a file just renamed, moved or deleted, is in the trail, the map and
+Home at once: their graph is read again after each change.
 
 The round button at a page's bottom right corner projects the **map**: Home's
 graph, small, about the dot of the page showing
