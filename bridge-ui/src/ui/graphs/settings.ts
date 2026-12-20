@@ -2,8 +2,9 @@
  * shown, how dots are coloured and the colour groups hidden, the rings,
  * every name, tiers, lone dots, the forces and how far a local graph
  * reaches. Kept in local storage under `naavik.graphs.<name>`, a name each
- * graph is given (graphs given one name share them); not kept: the search
- * and the selection, which each visit starts without. Every value is
+ * graph is given (graphs given one name share them), with whether the other
+ * states are dimmed or hidden and the legend folded; not kept: the search,
+ * the states chosen and the selection, which each visit starts without. Every value is
  * checked against the graph's style and its controls when read: one not
  * offered (a kind, colouring or grouping the style no longer has, a force
  * outside its slider, from an older version or written by hand) reads as
@@ -33,9 +34,12 @@ export const FORCE_CONTROLS: { key: keyof Forces; label: string; min: number; ma
 /** Where a graph's settings are kept, before its name. */
 export const GRAPH_SETTINGS_KEY = "naavik.graphs";
 
-export type GraphSettings = Pick<GraphReading, "kinds" | "colouring" | "hiddenGroups" | "grouping" | "lone" | "allNames" | "tiers" | "forces"> & {
+export type GraphSettings = Pick<GraphReading, "kinds" | "colouring" | "hiddenGroups" | "grouping" | "lone" | "allNames" | "tiers" | "forces"
+  | "stateMode"> & {
   /** How far a local graph reaches: one of `DEPTHS`. */
   depth: number;
+  /** The legend shows only its heading. */
+  legendFolded: boolean;
 };
 
 /** The settings as kept: each of the style's kinds shown or not, the rest as they are. */
@@ -43,8 +47,8 @@ type KeptSettings = Omit<GraphSettings, "kinds"> & { kinds: Record<string, boole
 
 /** The settings before the reader chooses: the style's first reading, the first depth. */
 export function defaultSettings(style: GraphStyle): GraphSettings {
-  const { kinds, colouring, hiddenGroups, grouping, lone, allNames, tiers, forces } = firstReading(style);
-  return { kinds, colouring, hiddenGroups, grouping, lone, allNames, tiers, forces, depth: DEPTHS[0] };
+  const { kinds, colouring, hiddenGroups, grouping, lone, allNames, tiers, forces, stateMode } = firstReading(style);
+  return { kinds, colouring, hiddenGroups, grouping, lone, allNames, tiers, forces, stateMode, depth: DEPTHS[0], legendFolded: false };
 }
 
 /** `kept` read as settings for `style`: each value offered, else its default. */
@@ -53,7 +57,7 @@ function settingsOf(kept: unknown, style: GraphStyle): GraphSettings {
   const defaults = defaultSettings(style);
   const shown = typeof given.kinds === "object" && given.kinds !== null ? given.kinds as Record<string, unknown> : {};
   const forces = typeof given.forces === "object" && given.forces !== null ? given.forces as Record<string, unknown> : {};
-  const flag = (key: "lone" | "allNames" | "tiers") => (typeof given[key] === "boolean" ? given[key] : defaults[key]);
+  const flag = (key: "lone" | "allNames" | "tiers" | "legendFolded") => (typeof given[key] === "boolean" ? given[key] : defaults[key]);
   return {
     kinds: Object.keys(style.kinds).filter((kind) => (typeof shown[kind] === "boolean" ? shown[kind] : defaults.kinds.includes(kind))),
     colouring: typeof given.colouring === "string" && Object.keys(style.colourings).includes(given.colouring) ? given.colouring : defaults.colouring,
@@ -64,6 +68,8 @@ function settingsOf(kept: unknown, style: GraphStyle): GraphSettings {
     lone: flag("lone"),
     allNames: flag("allNames"),
     tiers: flag("tiers"),
+    legendFolded: flag("legendFolded"),
+    stateMode: given.stateMode === "dim" || given.stateMode === "hide" ? given.stateMode : defaults.stateMode,
     forces: Object.fromEntries(FORCE_CONTROLS.map(({ key, min, max }) => {
       const value = forces[key];
       return [key, typeof value === "number" && value >= min && value <= max ? value : defaults.forces[key]];

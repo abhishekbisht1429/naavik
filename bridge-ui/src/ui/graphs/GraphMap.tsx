@@ -2,7 +2,7 @@
  * middle, the dots joined to it round it, those they have been at glowing;
  * the whole graph is there, to zoom and pan to. A click on a dot goes to it,
  * at the zoom there is; the middle button goes back to the first view, and
- * the states light their dots. What the reader does to it is its own: opened
+ * the states light their dots (the rest dimmed, or hidden). What the reader does to it is its own: opened
  * again it starts anew, its dots where they were (`places`). */
 
 import { ActionIcon, Alert, Group, Tooltip } from "@mantine/core";
@@ -32,14 +32,15 @@ export interface GraphMapProps {
 
 export function GraphMap({ graph, style, label, here, visited, places, onOpen, actions }: GraphMapProps) {
   const [states, setStates] = useState<string[]>([]);
+  const [stateMode, setStateMode] = useState<"dim" | "hide">("dim");
   const view = useRef<GraphDrawingView | null>(null);
   const drawing = useMemo(() => {
     try {
-      return { drawn: drawnGraph(graph, style, { ...firstReading(style), states, here, visited }), refused: null };
+      return { drawn: drawnGraph(graph, style, { ...firstReading(style), states, stateMode, here, visited }), refused: null };
     } catch (error) {
       return { drawn: null, refused: error instanceof Error ? error.message : String(error) };
     }
-  }, [graph, style, states, here, visited]);
+  }, [graph, style, states, stateMode, here, visited]);
   const lines = drawing.drawn?.scene.lines;
   const near = useMemo(() => (lines ?? []).flatMap((line) =>
     (line.source === here ? [line.target] : line.target === here ? [line.source] : [])), [lines, here]);
@@ -58,7 +59,7 @@ export function GraphMap({ graph, style, label, here, visited, places, onOpen, a
   const { drawn } = drawing;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6, height: "100%" }}>
-      <StateFilter states={drawn.states} small onChange={setStates} />
+      <StateFilter states={drawn.states} small mode={stateMode} onChange={setStates} onMode={setStateMode} />
       <div style={{ flex: 1, minHeight: 0, position: "relative" }}>
         <Drawing scene={drawn.scene} height="100%" label={label} view={view} start={{ settled: true, ...(places.current ? { places: places.current } : {}) }}
           onDrawn={focus} onLeft={(left) => { places.current = left; }}

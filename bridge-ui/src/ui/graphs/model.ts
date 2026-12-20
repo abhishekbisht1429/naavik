@@ -68,8 +68,9 @@ export interface GraphStyle {
   /** Whether something is wrong with a node (it is circled). */
   wrong: (node: GraphNode) => boolean;
   /** The groups of states a node may be in (running, failed), in the order the reader is offered them, each with its
-   * tone, and the one a node is in (null: in none). None: no filter by state. */
-  states?: { groups: { name: string; tone: Tone }[]; of: (node: GraphNode) => string | null };
+   * tone, and the one a node is in (null: in none). None: no filter by state. `under`: the node one is drawn under (an
+   * experiment, its launch), kept while it is when the other states are hidden. */
+  states?: { groups: { name: string; tone: Tone }[]; of: (node: GraphNode) => string | null; under?: (node: GraphNode) => string | null };
   /** Tiers are on until the reader chooses. */
   tiersAtFirst?: boolean;
 }
@@ -86,8 +87,11 @@ export interface GraphReading {
   grouping: string | null;
   /** Dots whose label has this (any case) are lit, the rest dimmed; empty: none. */
   search: string;
-  /** The groups of states lit, the rest dimmed (`GraphStyle.states`); none: no filter. */
+  /** The groups of states lit, the rest dimmed or hidden (`GraphStyle.states`); none: no filter. */
   states: string[];
+  /** What becomes of the dots in no state chosen: dimmed (none moves), or hidden but for those a chosen one is
+   * `under`, dimmed. A dot in no state at all (a file) stays either way. */
+  stateMode: "dim" | "hide";
   /** The dot (shown whatever its kind) or the ring of the page the reader is at; null: of none. */
   here: string | null;
   /** The dots of the pages they have been at. */
@@ -112,7 +116,7 @@ export function firstReading(style: GraphStyle, around: GraphReading["around"] =
     colouring: Object.keys(style.colourings)[0] ?? "",
     grouping: Object.keys(style.groupings ?? {})[0] ?? null,
     hiddenGroups: [], search: "", selected: null, around, lone: true, allNames: false, tiers: style.tiersAtFirst ?? false,
-    forces: DEFAULT_FORCES, states: [], here: null, visited: [],
+    forces: DEFAULT_FORCES, states: [], stateMode: "dim", here: null, visited: [],
   };
 }
 
@@ -228,6 +232,13 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
   const always = new Set([...(reading.selected ? [reading.selected] : []), ...(reading.around?.ids ?? []), ...(reading.here ? [reading.here] : [])]);
   let kept = new Set(graph.nodes.filter((node) => always.has(node.id)
     || (kinds.has(node.kind) && !hidden.has(groupOf.get(node.id)!))).map((node) => node.id));
+  if (reading.stateMode === "hide" && reading.states.length > 0 && style.states) {
+    const { of, under } = style.states;
+    const chosen = graph.nodes.filter((node) => kept.has(node.id) && reading.states.includes(of(node) ?? ""));
+    const held = new Set([...chosen.map((node) => node.id), ...chosen.flatMap((node) => under?.(node) ?? [])]);
+    kept = new Set(graph.nodes.filter((node) => kept.has(node.id) && (always.has(node.id) || held.has(node.id) || of(node) === null))
+      .map((node) => node.id));
+  }
   let edges = graph.edges.filter((edge) => kept.has(edge.source) && kept.has(edge.target));
   if (reading.around) {
     const near = new Set(around(edges, reading.around.ids, reading.around.depth));

@@ -76,7 +76,9 @@ test("Home draws missions and sessions by their type, and launches with their ex
   await page.getByRole("checkbox", { name: "Launches (2)" }).check();
   await page.getByRole("checkbox", { name: "Experiments (5)" }).check();
   await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /^View/ }).click();
   await page.getByText("Tiers", { exact: true }).click();
+  await page.keyboard.press("Escape");
   await shot(page, "home", page.getByRole("img", { name: "Files and launches" }));
   await page.getByText("List", { exact: true }).click();
   const list = page.getByRole("table", { name: "Shown" });
@@ -85,6 +87,22 @@ test("Home draws missions and sessions by their type, and launches with their ex
   await list.getByRole("row", { name: /j\/small\/001/ }).getByRole("button", { name: "Open" }).click();
   await expect(page).toHaveURL(new RegExp(`/launches/${training}/experiments/j/small/001$`));
   await expect(trail(page).locator("[aria-current]")).toHaveText("Experiment small/001");
+});
+
+test("Home's controls are one row at 1380 px wide, the legend and zoom on the drawing, which fills the window", async ({ page }) => {
+  await page.setViewportSize({ width: 1380, height: 900 });
+  await page.goto(address);
+  const drawing = page.getByRole("img", { name: "Files and launches" });
+  await expect(drawing.locator("canvas")).toHaveCount(1);
+  const controls = (await page.getByRole("group", { name: "Graph controls" }).boundingBox())!;
+  expect(controls.height).toBeLessThan(40);
+  const box = (await drawing.boundingBox())!;
+  for (const [name, part] of [["legend", page.getByRole("region", { name: "Legend" })], ["zoom", page.getByRole("button", { name: "Zoom in" })]] as const) {
+    const at = (await part.boundingBox())!;
+    expect(at.y >= box.y && at.y + at.height <= box.y + box.height, `the ${name} is on the drawing`).toBe(true);
+  }
+  expect(900 - (box.y + box.height), "the drawing reaches the window's bottom").toBeLessThan(40);
+  await shot(page, "home-toolbar");
 });
 
 /** Where the dot whose words on hover have `words` is in `drawing`, looked for from its middle outwards. */

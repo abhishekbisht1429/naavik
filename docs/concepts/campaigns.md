@@ -96,7 +96,11 @@ and its neighbours follow; drag a ring by its outline and its group moves;
 drag anywhere else to pan, and scroll to zoom. The view follows the dots as
 they first settle (and again when they move to other rings or tiers);
 **Everything in sight** brings every dot back into view from where it is
-now. Hovering over a dot makes it glow, writes its name, lights its lines
+now. Above the graph is one row: the search and the state buttons on the
+left; **Shown**, **View** (rings, names, tiers, lone dots: a dot on it when
+any is not as it first was) and Graph | List on the right. On the graph are
+zoom, **Everything in sight** and **Forces** (top right) and the legend
+(bottom left). The graph fills what is left of the window. Hovering over a dot makes it glow, writes its name, lights its lines
 and says what it is, and nothing else dims; double-clicking opens its page.
 Selecting one opens its side panel: a file's path, campaign and problem,
 what it uses and what uses it, and its launches, with **Open**, pin,
@@ -118,8 +122,9 @@ what it runs after and what analyses it, as lines between launches; its
   analysis, mixed for one running both; sessions in pink and violet:
   training, analysis), as launches (one analysing others' checkpoints is an
   analysis launch), grey when the type is not known; or by the state of the
-  newest launch made from each file (the rings say the campaign). A colour
-  in the legend hides or shows its dots; hover and **List** say the type in
+  newest launch made from each file (the rings say the campaign), chosen at
+  the top of the legend. A colour in the legend hides or shows its dots, and
+  the legend folds to its top line; hover and **List** say the type in
   words.
 - **Dots:** every dot is a glowing neon ring, larger the more lines it has;
   a launch or an experiment has a small dot at its middle in its state's
@@ -139,7 +144,7 @@ what it runs after and what analyses it, as lines between launches; its
   them. The rings are soft: a dot dragged out stretches its ring and
   drifts back. **No rings** draws none. A ring too small for its name
   along its edge has it written just above.
-- **Tiers** (a pill, as **All names** and **Lone dots**: lit when on):
+- **Tiers** (in **View**, a pill as **All names** and **Lone dots**: lit when on):
   pulls the dots into bands, each thing under what it is made from: shared
   components and other files at the top, then sessions, missions, launches,
   and experiments last (the project's own files, when shown, above them
@@ -156,10 +161,13 @@ what it runs after and what analyses it, as lines between launches; its
   joined to it, as last observed: no host is asked, so a launch never
   observed, whose receipt does not name them, has none. **Lone dots** hides
   the files nothing names.
-- **States:** once launches or experiments are shown, a row of buttons with
-  how many are running, waiting, failed, done and stopped. One or more of
-  them chosen, those dots stay lit and the rest dim; no dot moves or goes. One
-  whose state is not known is under none of them.
+- **States:** once launches or experiments are shown, buttons with how many
+  are running, waiting, failed, done and stopped. One or more of them
+  chosen, those dots stay lit and the rest dim (**Dim**: no dot moves or
+  goes) or go (**Hide**: the rest close up; a launch stays, dimmed, while one
+  of its experiments is chosen). Files, the page you are on and the selected
+  dot always stay, and the counts stay those of all of them. One whose state
+  is not known is under none of them.
 - **Forces** sets how hard dots push apart, how long a line is, how hard
   they are pulled to the middle, how hard a dot with more lines pulls the
   rest (like gravity: **Pull of big dots**), how hard a dot is pulled to
@@ -167,7 +175,8 @@ what it runs after and what analyses it, as lines between launches; its
   (**Space between dots**: more room spreads the dots, and their rings grow
   with them); **Lay out again** replays the settling.
 - **Kept in this browser:** the kinds shown, the colouring and the colours
-  hidden, the rings, **All names**, **Tiers**, **Lone dots**, the forces and
+  hidden, the legend folded, **Dim** or **Hide**, the rings, **All names**,
+  **Tiers**, **Lone dots**, the forces and
   how far a graph around a page reaches are kept in this browser's local
   storage, so Home opens as you left it (every graph around a page shares
   one set). The search and the selection start empty on each visit.
@@ -187,8 +196,9 @@ button with the target puts the page back in the middle.
 - A run, a comparison of runs within a launch and an analysis's results are
   shown at their launch, a campaign at its ring; a page that is none of them
   (the hosts' jobs, a comparison) at the last page before it that is.
-- The state buttons work as above. The last button opens the map large, with
-  the search and every filter.
+- The state buttons work as above, with **Dim** | **Hide** (closing the map
+  forgets both). The last button opens the map large, with the search and
+  every filter.
 - The button or **Escape** closes it. Opened again it starts anew: only where
   the dots are is remembered. The graph is read while the map is open, not
   before.

@@ -166,6 +166,29 @@ describe("the model", () => {
     expect(done.states[0]!.lit).toBe(true);
   });
 
+  test("with Hide, the states chosen keep their dots and those they are under, dimmed; the rest in a state go, a dot in none stays", () => {
+    const graph: Graph = {
+      ...GRAPH,
+      nodes: [...GRAPH.nodes, { id: "launch:sweep-2", kind: "launch", label: "sweep-2", data: null }, { id: "launch:sweep-1/a", kind: "launch", label: "a", data: null }],
+      edges: [...GRAPH.edges, { source: "launch:sweep-2", target: "file:sweep.yaml", relation: "launched_from" },
+        { source: "launch:sweep-1/a", target: "launch:sweep-1", relation: "launched_from" }],
+    };
+    const stateOf: Record<string, string> = { "launch:sweep-1": "Done", "launch:sweep-2": "Failed", "launch:sweep-1/a": "Failed" };
+    const style: GraphStyle = { ...WITH_STATES, states: { ...WITH_STATES.states!, of: (node) => stateOf[node.id] ?? null,
+      under: (node) => (node.id === "launch:sweep-1/a" ? "launch:sweep-1" : null) } };
+    const reading = { ...firstReading(style), grouping: null, colouring: "kind", stateMode: "hide" as const };
+    const files = drawnGraph(graph, style, reading).scene.dots.filter((dot) => !(dot.id in stateOf)).map((dot) => dot.id);
+    const shown = (states: string[], here: string | null = null) => drawnGraph(graph, style, { ...reading, states, here });
+
+    const failed = shown(["Failed"]);
+    expect(failed.scene.dots.map((dot) => dot.id).sort()).toEqual([...files, ...Object.keys(stateOf)].sort());
+    expect(failed.scene.dots.find((dot) => dot.id === "launch:sweep-1")!.dimmed).toBe(true);
+    expect(failed.states.map((state) => [state.name, state.count])).toEqual([["Done", 1], ["Failed", 2]]);
+    expect(shown(["Done"]).scene.dots.map((dot) => dot.id).sort()).toEqual([...files, "launch:sweep-1"].sort());
+    expect(shown(["Done"], "launch:sweep-2").scene.dots.map((dot) => dot.id)).toContain("launch:sweep-2");
+    expect(shown([]).scene.dots).toHaveLength(files.length + 3);
+  });
+
   test("the page the reader is at is marked, shown whatever its kind, and named with the dots joined to it; a ring is marked too", () => {
     const { scene } = drawnGraph(GRAPH, STYLE, { ...firstReading(STYLE), here: "launch:sweep-1", visited: ["file:optimizer.yaml", "launch:sweep-1"] });
     const marks = new Map(scene.dots.map((dot) => [dot.id, dot.mark]));
@@ -242,6 +265,16 @@ function renderGraph(props: Partial<Parameters<typeof NetworkGraph>[0]> = {}, av
 
 const latest = (fake: ReturnType<typeof fakeGraphRenderer>) => fake.drawings.at(-1)!.scenes.at(-1)!;
 
+/** Opens the View panel, where the rings, every name, tiers and lone dots are chosen. */
+async function openView() {
+  fireEvent.click(screen.getByRole("button", { name: /^View/ }));
+  await screen.findByRole("checkbox", { name: "All names" });
+}
+
+/** The files' style with launches shown, each launch in a state: sweep-1 done. */
+const WITH_STATES: GraphStyle = { ...STYLE, kinds: { ...STYLE.kinds, launch: { ...STYLE.kinds.launch!, shown: true } },
+  states: { groups: [{ name: "Done", tone: "green" }, { name: "Failed", tone: "red" }], of: (node) => (node.kind === "launch" ? "Done" : null) } };
+
 describe("NetworkGraph", () => {
   test("a dot selected opens the side panel, and one double-clicked is opened", async () => {
     const onOpen = vi.fn();
@@ -286,6 +319,7 @@ describe("NetworkGraph", () => {
     const fake = renderGraph();
     await waitFor(() => expect(fake.drawings).toHaveLength(1));
     expect(latest(fake).rings.map((ring) => ring.id)).toEqual(["vit", "bert"]);
+    await openView();
     fireEvent.click(screen.getByRole("combobox", { name: "Rings" }));
     fireEvent.click(await screen.findByRole("option", { name: "Rings by folder", hidden: true }));
     expect(latest(fake).rings.map((ring) => ring.id)).toContain("tuning/deep");
@@ -307,8 +341,37 @@ describe("NetworkGraph", () => {
       launch: { name: ["launch", "Launches"], shown: false } } } });
     await waitFor(() => expect(fake.drawings).toHaveLength(1));
     expect(latest(fake).rings).toEqual([]);
+    await openView();
     expect(screen.queryByRole("combobox", { name: "Rings" })).toBeNull();
     expect(screen.queryByRole("checkbox", { name: "Tiers" })).toBeNull();
+  });
+
+  test("Hide and a folded legend are kept in this browser; the states chosen are not", async () => {
+    let fake = renderGraph({ style: WITH_STATES });
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    fireEvent.click(screen.getByText("Hide"));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(latest(fake).dots.find((dot) => dot.id === "launch:sweep-1")!.dimmed).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Fold the legend" }));
+    expect(screen.queryByRole("group", { name: "Colours" })).toBeNull();
+    cleanup();
+
+    fake = renderGraph({ style: WITH_STATES });
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    expect((screen.getByRole("radio", { name: "Hide" }) as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByRole("button", { name: "Done" }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.queryByRole("group", { name: "Colours" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Unfold the legend" }));
+    expect(within(screen.getByRole("region", { name: "Legend" })).getByRole("group", { name: "Colours" })).toBeTruthy();
+  });
+
+  test("View's button says when how the graph looks is not as it first was", async () => {
+    renderGraph();
+    await openView();
+    fireEvent.click(screen.getByRole("checkbox", { name: "All names" }));
+    expect(screen.getByRole("button", { name: "View (changed)" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: "All names" }));
+    expect(screen.getByRole("button", { name: "View" })).toBeTruthy();
   });
 
   test("the kinds shown are chosen, launches among them", async () => {
@@ -344,6 +407,7 @@ describe("NetworkGraph", () => {
   test("every choice is kept in this browser under the graph's settings name; the search and the selection are not", async () => {
     let fake = renderGraph();
     await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    await openView();
     fireEvent.click(screen.getByRole("checkbox", { name: "All names" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Tiers" }));
     fireEvent.click(screen.getByRole("combobox", { name: "Rings" }));
@@ -374,6 +438,7 @@ describe("NetworkGraph", () => {
   test("Reset to defaults puts every kept choice back", async () => {
     let fake = renderGraph();
     await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    await openView();
     fireEvent.click(screen.getByRole("checkbox", { name: "All names" }));
     fireEvent.click(screen.getByRole("combobox", { name: "Rings" }));
     fireEvent.click(await screen.findByRole("option", { name: "No rings", hidden: true }));

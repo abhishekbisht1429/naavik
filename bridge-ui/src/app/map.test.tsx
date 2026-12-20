@@ -124,6 +124,17 @@ test("a state lights its dots and dims the rest; closed and opened again the map
   expect([...graphs.drawings[1]!.start.places!.keys()].sort()).toEqual(GRAPH.nodes.map((node) => node.id).sort());
 });
 
+test("on the map, Hide leaves the launches and experiments in the states chosen, and the launch a chosen experiment is of", async () => {
+  const { graphs } = renderAt(`/missions/${SWEEP}`);
+  fireEvent.click(await button());
+  await waitFor(() => expect(graphs.drawings).toHaveLength(1));
+  fireEvent.click(map().getByText("Hide"));
+  fireEvent.click(within(map().getByRole("group", { name: "States" })).getByRole("button", { name: "Failed" }));
+  const ids = () => graphs.drawings.at(-1)!.scenes.at(-1)!.dots.map((dot) => dot.id);
+  await waitFor(() => expect(ids()).not.toContain(`experiment:${LAUNCH}/j/a/000`));
+  expect(ids()).toEqual(expect.arrayContaining([`file:${SWEEP}`, `file:${SMALL}`, `launch:${LAUNCH}`, `experiment:${LAUNCH}/j/a/001`]));
+});
+
 test("Escape closes the map while a button's tooltip is open too", async () => {
   const { graphs } = renderAt(`/launches/${LAUNCH}`);
   fireEvent.click(await button());

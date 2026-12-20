@@ -14,7 +14,7 @@ import type { Graph, GraphNode, GraphStyle, GroupStep, KindStyle } from "../../u
 import { MISSIONS_NOT_KNOWN, missionTypeOf, MIXED_MISSIONS } from "../campaigns/campaigns";
 import { experimentName, launchName } from "../launches/launchIds";
 import { typeLabel } from "../sessions/sessions";
-import { campaignRingId } from "./pages";
+import { campaignRingId, launchNodeId } from "./pages";
 
 type FileData = Model<"FileNodeData">;
 type LaunchData = Model<"LaunchNodeData">;
@@ -206,7 +206,7 @@ export function homeGraphStyle(graph: Graph): GraphStyle {
       const state = stateOf(node);
       return state === null ? null : stateTone(state);
     },
-    states: { groups: STATES, of: stateGroup },
+    states: { groups: STATES, of: stateGroup, under: (node) => { const experiment = experimentData(node); return experiment ? launchNodeId(experiment.launch) : null; } },
     says,
     wrong: (node) => Boolean(fileData(node)?.problem ?? launchData(node)?.error),
   };

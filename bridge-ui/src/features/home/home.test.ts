@@ -152,6 +152,15 @@ describe("Home's graph style", () => {
     expect(states!.of(GRAPH.nodes.find((each) => each.data?.type === "file")!)).toBeNull();
   });
 
+  test("an experiment is under its launch, kept while it is when other states are hidden; a launch is under nothing", () => {
+    const { states } = homeGraphStyle(GRAPH);
+    const experiment: GraphNode = { id: experimentNodeId("sweep-1", "main/a/000"), kind: "experiment", label: "main/a/000",
+      data: { type: "experiment", launch: "sweep-1", campaign: "vit", name: "main/a/000", values: "", state: "done" } };
+    const launch = GRAPH.nodes.find((each) => each.data?.type === "launch")!;
+    expect(states!.under!(experiment)).toBe("launch:sweep-1");
+    expect(states!.under!(launch)).toBeNull();
+  });
+
   test("a file's dot is named by its file name, a launch's by its ID", () => {
     expect(style.name(node("file:campaigns/vit/sessions/small.yaml"))).toBe("small.yaml");
     expect(style.name(node("launch:sweep-1"))).toBe("sweep-1");
