@@ -301,7 +301,8 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
   const ringed = ringsOf(new Map(ringKinds.length > 0 ? nodes.map((node) => [node.id, pathOf(node)]) : []), ringKindColours(style));
 
   const search = reading.search.trim().toLowerCase();
-  const lit = new Set(nodes.filter((node) => (search !== "" && node.label.toLowerCase().includes(search)) || node.id === reading.selected)
+  const matches = (node: GraphNode) => node.label.toLowerCase().includes(search) || style.name(node).toLowerCase().includes(search);
+  const lit = new Set(nodes.filter((node) => (search !== "" && matches(node)) || node.id === reading.selected)
     .map((node) => node.id));
   const stateOf = new Map(nodes.map((node) => [node.id, style.states?.of(node) ?? null]));
   const dimmedDot = (id: string) => id !== reading.here && id !== reading.selected

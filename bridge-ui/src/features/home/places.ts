@@ -14,12 +14,23 @@ export interface Places {
   campaignOf: (path: string) => string | null | undefined;
   /** Whether a launch analyses another's checkpoints. */
   analyses: (launch: string) => boolean | undefined;
+  /** The name a file gives itself (a mission's `name`); null: it gives none. */
+  nameOf: (path: string) => string | null | undefined;
 }
 
 /** Before the graph is read. */
-export const NOT_READ: Places = { ofLaunch: () => undefined, campaignOf: () => undefined, analyses: () => undefined };
+export const NOT_READ: Places = { ofLaunch: () => undefined, campaignOf: () => undefined, analyses: () => undefined, nameOf: () => undefined };
 /** When it cannot be. */
-export const UNKNOWN: Places = { ofLaunch: () => null, campaignOf: () => null, analyses: () => false };
+export const UNKNOWN: Places = { ofLaunch: () => null, campaignOf: () => null, analyses: () => false, nameOf: () => null };
+
+/** Whether `ask` waits for the graph: it asks something of places that only the graph knows. */
+export function waitsForGraph(ask: (places: Places) => unknown): boolean {
+  let asked = false;
+  const watched = Object.fromEntries(Object.entries(NOT_READ).map(([key, answer]) =>
+    [key, (value: string) => { asked = true; return (answer as (value: string) => unknown)(value); }])) as unknown as Places;
+  ask(watched);
+  return asked;
+}
 
 export function placesIn(graph: Graph): Places {
   const byId = new Map<string, GraphNode>(graph.nodes.map((node) => [node.id, node]));
@@ -39,5 +50,9 @@ export function placesIn(graph: Graph): Places {
     },
     // A launch made since the graph was read is not in it: not known yet.
     analyses: (launch) => (byId.has(launchNodeId(launch)) ? from(launchNodeId(launch), "analyses").length > 0 : undefined),
+    nameOf: (path) => {
+      const data = byId.get(fileNodeId(path))?.data;
+      return data?.type === "file" ? data.declared_name : null;
+    },
   };
 }

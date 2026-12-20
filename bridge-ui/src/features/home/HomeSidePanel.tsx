@@ -16,7 +16,7 @@ import { AnchorLink } from "../../ui/links";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { RenameFile } from "../configs/RenameFile";
 import { DeleteButton } from "../deletions/DeleteButton";
-import { experimentData, kindName, launchData, launchState, NOT_OBSERVED } from "./homeGraphStyle";
+import { experimentData, fileNameOf, kindName, launchData, launchState, NOT_OBSERVED } from "./homeGraphStyle";
 import { pageOf } from "./pages";
 
 /** The kinds of file that may be renamed and deleted on their own. */
@@ -38,7 +38,7 @@ export function HomeSidePanel({ graph, node, actions }: { graph: Graph; node: Gr
     <Stack gap="sm">
       <Group justify="space-between" wrap="nowrap" align="start">
         <Stack gap={0} miw={0}>
-          <Title order={5} ff="monospace" style={{ overflowWrap: "anywhere" }}>{node.label.replace(/^.*\//, "")}</Title>
+          <Title order={5} ff="monospace" style={{ overflowWrap: "anywhere" }}>{fileNameOf(node) ?? node.label.replace(/^.*\//, "")}</Title>
           <Text size="xs" c="dimmed">{kindName(node)}</Text>
         </Stack>
         <CloseButton aria-label="Close" title="Close" onClick={actions.close} style={{ flexShrink: 0 }} />
@@ -60,15 +60,18 @@ export function HomeSidePanel({ graph, node, actions }: { graph: Graph; node: Gr
   );
 }
 
-/** One file or launch the panel names, a row of its own selecting its dot: a file's name, its folder under
- * it (shortened from the start), its kind at the right; the whole path on hover and as the row's name. */
+/** One file or launch the panel names, a row of its own selecting its dot: a file's name (`fileNameOf`), its
+ * folder under it (its whole path, for a file named otherwise; shortened from the start), its kind at the right;
+ * the whole path on hover and as the row's name. */
 function Named({ node, onSelect }: { node: GraphNode; onSelect: () => void }) {
   const slash = node.data?.type === "file" ? node.label.lastIndexOf("/") : -1;
+  const declared = node.data?.type === "file" && node.data.declared_name !== null;
+  const under = declared ? node.label : slash > 0 ? node.label.slice(0, slash) : null;
   return (
     <NavLink component="button" onClick={onSelect} aria-label={node.label} title={node.label} py={4} px={6}
       style={{ borderRadius: "var(--mantine-radius-sm)" }}
-      label={<Text size="sm" ff="monospace" truncate="end">{node.label.slice(slash + 1)}</Text>}
-      description={slash > 0 && <Text size="xs" c="dimmed" ff="monospace" truncate="start">{node.label.slice(0, slash)}</Text>}
+      label={<Text size="sm" ff="monospace" truncate="end">{fileNameOf(node) ?? node.label}</Text>}
+      description={under && <Text size="xs" c="dimmed" ff="monospace" truncate="start">{under}</Text>}
       rightSection={<Text size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>{kindName(node)}</Text>} />
   );
 }

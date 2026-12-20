@@ -203,10 +203,17 @@ function stateGroup(node: GraphNode): string | null {
   return STATES.find((group) => group.tone === stateTone(state))?.name ?? null;
 }
 
-/** What is written beside a dot: a file's name (its path's last part), a launch's ID, an experiment's short name. */
+/** What a file is called: the name it gives itself (a mission's `name`), else its file's name (its path's last part);
+ * null for what is no file. */
+export function fileNameOf(node: GraphNode): string | null {
+  const file = fileData(node);
+  return file ? file.declared_name ?? node.label.slice(node.label.lastIndexOf("/") + 1) : null;
+}
+
+/** What is written beside a dot: a file's name (`fileNameOf`), a launch's ID, an experiment's short name. */
 export function nameOf(node: GraphNode): string {
   if (experimentData(node)) return experimentName(node.label);
-  return fileData(node) ? node.label.slice(node.label.lastIndexOf("/") + 1) : node.label;
+  return fileNameOf(node) ?? node.label;
 }
 
 /** The state of the newest launch made from each file, by its node id. */
@@ -227,7 +234,8 @@ export function says(node: GraphNode): string[] {
   const file = fileData(node);
   if (file) {
     const where = file.shared ? "shared by every campaign" : file.campaign ? `campaign ${file.campaign}` : "in no campaign";
-    return [node.label, `${kind} · ${where}`, ...(file.problem ? [file.problem] : [])];
+    return [node.label, ...(file.declared_name ? [`named ${file.declared_name}`] : []), `${kind} · ${where}`,
+      ...(file.problem ? [file.problem] : [])];
   }
   const launch = launchData(node);
   if (launch) {

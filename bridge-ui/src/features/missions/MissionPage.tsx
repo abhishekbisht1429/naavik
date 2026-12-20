@@ -251,7 +251,7 @@ function MissionDetails({ file }: { file: Model<"MissionFileView"> }) {
               <RenameFile path={file.path} onRenamed={(path) => void navigate({ to: "/missions/$", params: { _splat: path } })} />
               <DeleteButton targets={{ files: [file.path] }} label={fileName(file.path)}
                 onDeleted={() => void navigate({ to: "/missions" })} />
-              <LocalGraphButton around={fileNodeId(file.path)} name={fileName(file.path)} />
+              <LocalGraphButton around={fileNodeId(file.path)} name={name} />
             </>
           )}
       </Group>

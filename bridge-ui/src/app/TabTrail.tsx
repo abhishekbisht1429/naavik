@@ -8,7 +8,7 @@ import { useEffect, useMemo } from "react";
 
 import { useDomain } from "../api/hooks";
 import { LIVE_EVERY_MS } from "../features/home/HomePage";
-import { NOT_READ, type Places, placesIn, UNKNOWN } from "../features/home/places";
+import { NOT_READ, type Places, placesIn, UNKNOWN, waitsForGraph } from "../features/home/places";
 import { type PageTab, trailOf } from "../ui/pageTabs";
 import { pageAt } from "../ui/trail";
 import { TrailLine } from "../ui/TrailLine";
@@ -50,9 +50,10 @@ export function TabTrail({ router, tab, scrolled, onGo, onBegin }: {
   onBegin: (above: string[]) => void;
 }) {
   const trail = trailOf(tab);
-  // The graph is read only for a trail whose start or whose launches need it.
+  // The graph is read only for a trail whose start, launches or names need it.
   const launches = trail.pages.flatMap((href) => pageData(router, href).match.params.launch ?? []);
-  const needed = launches.length > 0 || (!trail.begun && aboveOf(router, trail.pages[0]!, NOT_READ) === undefined);
+  const needed = launches.length > 0 || (!trail.begun && aboveOf(router, trail.pages[0]!, NOT_READ) === undefined)
+    || trail.pages.some((href) => waitsForGraph((places) => nameOf(router, href, places)));
   const read = (places: Places) => launches.every((launch) => places.analyses(launch) !== undefined);
   const graph = useDomain("/api/v1/graphs/file-and-launch", {}, {
     enabled: needed,

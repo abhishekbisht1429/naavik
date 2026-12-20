@@ -103,6 +103,10 @@ dot on it when any is not as it first was) and Graph | List on the right. On the
 zoom, **Everything in sight** and **Forces** (top right) and the legend
 (bottom left). The graph fills what is left of the window. Hovering over a dot makes it glow, writes its name, lights its lines
 and says what it is, and nothing else dims; double-clicking opens its page.
+A mission is called by its mission's name (its file's `name:`), beside its
+dot, in the side panel and on the trail, with its file's path on hover and in
+the panel; any other file by its file's name. The search finds a dot by its
+path or by the name beside it.
 Selecting one opens its side panel: a file's path, campaign and problem,
 what it uses and what uses it, and its launches, with **Open**, pin,
 rename, delete and (for a file in no campaign) **Move into a campaign**; a
