@@ -417,9 +417,12 @@ own with a line under it; once the page under it is scrolled, a shadow along
 that line shows the page going under it.
 
 A page's **Back to …** button goes to the page before it on the trail, named
-as the trail names it ("Back to Launch 12-17 00:26"), as clicking that page on
+as the trail names it ("Back to Launch yesterday 00:26"), as clicking that page on
 the trail does. With nothing before it (a tab opened at the page, its trail
-starting at it), it goes to what the page belongs to. When the page before it
+starting at it), it goes to what the page belongs to. A launch is named by when
+it was made, in your zone: "today 15:07", "yesterday 00:26", its weekday within
+the week ("Mon 15:22"), else its date ("12-07 05:57"); a page open across
+midnight renames it when it is next drawn. When the page before it
 is not what the page belongs to, an **Up to …** button beside it goes there,
 unless the page already links it (a launch's "of mission …"). A launch just
 made, or a file just renamed, moved or deleted, is in the trail, the map and
