@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 
 import { firstReading, type Graph, type GraphNode } from "../../ui/graphs";
 import { homeGraphStyle, NOT_LAUNCHED } from "./homeGraphStyle";
-import { experimentNodeId, pageOf } from "./pages";
+import { launchedAt } from "../launches/launchIds";
+import { experimentNodeId, launchRingId, missionRingId, pageOf } from "./pages";
 
 /** As the bridge serves them for a repository with campaigns (`/graphs/file-and-launch`). */
 const KINDS = ["session", "fragment", "mission", "project", "requirements", "other", "missing", "campaign", "launch", "missing_launch", "experiment"];
@@ -75,7 +76,8 @@ describe("Home's graph style", () => {
   });
 
   test("dots are ringed by campaign at first, a shared component and a file in no campaign in none; else by folder too", () => {
-    expect(Object.keys(style.groupings!)).toEqual(["campaign", "folder"]);
+    expect(Object.keys(style.groupings!)).toEqual(["campaign", "folder", "mission", "launch"]);
+    expect(firstReading(style).rings).toEqual(["campaign"]);
     const { campaign, folder } = style.groupings!;
     expect(["file:campaigns/vit/missions/sweep.yaml", "file:shared-components/optimizer.yaml", "file:sessions/old.yaml", "launch:sweep-1",
       "launch:train-0"].map((id) => campaign!(node(id)).map((step) => step.name))).toEqual([["vit"], [], [], ["vit"], []]);
@@ -84,13 +86,48 @@ describe("Home's graph style", () => {
     const component = file("campaigns/vit/shared-components/tuning/deep/adam.yaml", "fragment", { campaign: "vit", subfolder: "tuning/deep" });
     const elsewhere = file("campaigns/bert/sessions/tuning/base.yaml", "session", { campaign: "bert", subfolder: "tuning" });
     const outside = file("configs/tuning/demo.yaml", "session", { subfolder: "tuning" });
-    expect(folder!(session).map((step) => step.name)).toEqual(["vit", "tuning", "deep"]);
+    expect(folder!(session).map((step) => step.name)).toEqual(["tuning", "deep"]);
     // A session and the component made for it, in mirrored folders, are in one ring; a folder of the same name elsewhere is another.
     expect(folder!(component)).toEqual(folder!(session));
-    expect(folder!(elsewhere)[1]!.key).not.toBe(folder!(session)[1]!.key);
+    expect(folder!(elsewhere)[0]!.key).not.toBe(folder!(session)[0]!.key);
     expect(folder!(outside).map((step) => step.name)).toEqual(["tuning"]);
-    expect(folder!(outside)[0]!.key).not.toBe(folder!(elsewhere)[1]!.key);
-    expect(folder!(node("launch:sweep-1")).map((step) => step.name)).toEqual(["vit"]);
+    expect(folder!(outside)[0]!.key).not.toBe(folder!(elsewhere)[0]!.key);
+    expect(folder!(node("launch:sweep-1"))).toEqual([]);
+    expect(folder!(node("file:campaigns/vit/missions/sweep.yaml"))).toEqual([]);
+  });
+
+  test("missions ring a mission file, its launches and their experiments; launches ring themselves and their experiments", () => {
+    const sweep = file("campaigns/vit/missions/sweep.yaml", "mission", { campaign: "vit" });
+    const probe = file("campaigns/vit/missions/probe.yaml", "mission", { campaign: "vit" });
+    const small = file("campaigns/vit/sessions/small.yaml", "session", { campaign: "vit" });
+    const shared = file("shared-components/optimizer.yaml", "fragment", { shared: true });
+    const made = (id: string, launched: string, now: string | null, sources: string[] = []): GraphNode => {
+      const node = launch(id, "2026-12-07T05:57:00Z", "completed", { campaign: "vit" });
+      return { ...node, data: { ...node.data, launched_file: launched, file_now: now, source_missions: sources } as GraphNode["data"] };
+    };
+    const [TRAIN, PROBE, OLD] = ["sweep-20261207T055700Z-0123456789ab", "probe-20261208T091000Z-0123456789ab", "old-20261201T080000Z-0123456789ab"];
+    const training = made(TRAIN, sweep.id.slice(5), sweep.id.slice(5));
+    // An analysis is in its own analysis mission's ring; a launch whose file is gone, under the name it recorded.
+    const analysis = made(PROBE, probe.id.slice(5), probe.id.slice(5), [TRAIN]);
+    const gone = made(OLD, "campaigns/vit/missions/old.yaml", null);
+    const experiment: GraphNode = { id: experimentNodeId(TRAIN, "a/000"), kind: "experiment", label: "a/000",
+      data: { type: "experiment", launch: TRAIN, campaign: "vit", name: "a/000", values: "", state: "done" } };
+    const { groupings, ringNames } = homeGraphStyle({ ...GRAPH, nodes: [sweep, probe, small, shared, training, analysis, gone, experiment], edges: [] });
+    expect(ringNames).toEqual({ campaign: "Campaigns", folder: "Folders", mission: "Missions", launch: "Launches" });
+    const { mission, launch: ofLaunch } = groupings!;
+    const named = (steps: { key: string; name: string }[]) => steps.map(({ key, name }) => [key, name]);
+    expect(named(mission!(sweep))).toEqual([[missionRingId("campaigns/vit/missions/sweep.yaml"), "sweep"]]);
+    expect([training, experiment].map((each) => named(mission!(each)))).toEqual([named(mission!(sweep)), named(mission!(sweep))]);
+    expect(named(mission!(analysis))).toEqual([[missionRingId("campaigns/vit/missions/probe.yaml"), "probe"]]);
+    expect(named(mission!(gone))).toEqual([[missionRingId("campaigns/vit/missions/old.yaml"), "old"]]);
+    expect([small, shared].map((each) => mission!(each))).toEqual([[], []]);
+
+    expect(named(ofLaunch!(training))).toEqual([[launchRingId(TRAIN), `Launch ${launchedAt(TRAIN)}`]]);
+    expect(named(ofLaunch!(experiment))).toEqual(named(ofLaunch!(training)));
+    expect(named(ofLaunch!(analysis))).toEqual([[launchRingId(PROBE), `Analysis ${launchedAt(PROBE)}`]]);
+    // Drawn round a launch with two experiments or more.
+    expect(ofLaunch!(training)[0]!.least).toBe(3);
+    expect([sweep, small].map((each) => ofLaunch!(each))).toEqual([[], []]);
   });
 
   test("tiers put the project's own files at the top, then shared components, sessions, missions, launches, and experiments last", () => {

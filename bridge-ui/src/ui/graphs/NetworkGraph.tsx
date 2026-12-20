@@ -11,10 +11,10 @@
  * it. A feature gives the graph, its style, its settings name and its
  * panel: nothing else. */
 
-import { ActionIcon, Alert, Box, Button, Checkbox, Chip, Group, Menu, Paper, Popover, SegmentedControl, Select, Slider, Stack, Table, Text,
-  TextInput, Tooltip, VisuallyHidden } from "@mantine/core";
+import { ActionIcon, Alert, Box, Button, Checkbox, Chip, Group, Menu, Paper, Popover, SegmentedControl, Select, Slider, Stack, Switch, Table,
+  Text, TextInput, Tooltip, VisuallyHidden } from "@mantine/core";
 import { IconAdjustments, IconChevronDown, IconChevronUp, IconEye, IconFocusCentered, IconSearch, IconZoomIn, IconZoomOut } from "@tabler/icons-react";
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import { type ReactNode, useId, useMemo, useRef, useState } from "react";
 
 import { useFillHeight } from "../useFillHeight";
 
@@ -24,9 +24,6 @@ import { drawnGraph, type Graph, type GraphNode, type GraphReading, type GraphSt
 import type { GraphDrawingView } from "./renderers/renderer";
 import type { Forces } from "./scene";
 import { DEPTHS, defaultSettings, FORCE_CONTROLS, type GraphSettings, useGraphSettings } from "./settings";
-
-/** The rings choice that draws none. */
-const NO_RINGS = "none";
 
 /** What a side panel may do: unselect its node, or select another (by its id). */
 export interface PanelActions {
@@ -167,8 +164,12 @@ function ViewMenu({ style, settings, reading, onChange }: {
   style: GraphStyle; settings: GraphSettings; reading: GraphReading; onChange: (change: Partial<GraphReading>) => void;
 }) {
   const first = defaultSettings(style);
-  const changed = (["grouping", "allNames", "tiers", "lone"] as const).some((key) => settings[key] !== first[key]);
-  const groupings = Object.keys(style.groupings ?? {});
+  const changed = settings.rings.join() !== first.rings.join()
+    || (["allNames", "tiers", "lone"] as const).some((key) => settings[key] !== first[key]);
+  const ringKinds = Object.keys(style.groupings ?? {});
+  const ringsLabel = useId();
+  // Switched on or off, the kinds on stay in the style's order (outermost first).
+  const switched = (kind: string, on: boolean) => ringKinds.filter((each) => (each === kind ? on : reading.rings.includes(each)));
   const hasTiers = Object.values(style.kinds).some((kind) => kind.tier !== undefined);
   return (
     // Kept open with its button scrolled away: it goes with it.
@@ -181,10 +182,14 @@ function ViewMenu({ style, settings, reading, onChange }: {
       </Popover.Target>
       <Popover.Dropdown>
         <Stack gap="sm">
-          {groupings.length > 0 && (
-            <Select size="xs" aria-label="Rings" allowDeselect={false} value={reading.grouping ?? NO_RINGS} comboboxProps={{ withinPortal: false }}
-              data={[...groupings.map((name) => ({ value: name, label: `Rings by ${name}` })), { value: NO_RINGS, label: "No rings" }]}
-              onChange={(value) => value && onChange({ grouping: value === NO_RINGS ? null : value })} />
+          {ringKinds.length > 0 && (
+            <Stack gap={6} role="group" aria-labelledby={ringsLabel}>
+              <Text id={ringsLabel} size="xs" fw={600}>Rings</Text>
+              {ringKinds.map((kind) => (
+                <Switch key={kind} size="xs" label={style.ringNames?.[kind] ?? kind} checked={reading.rings.includes(kind)}
+                  onChange={(event) => onChange({ rings: switched(kind, event.currentTarget.checked) })} />
+              ))}
+            </Stack>
           )}
           {/* Pills, the label inside each: a switch's label beside it reads as the next one's in a row. */}
           <Group gap={6}>

@@ -6,9 +6,10 @@
  * states are dimmed or hidden and the legend folded; not kept: the search,
  * the states chosen and the selection, which each visit starts without. Every value is
  * checked against the graph's style and its controls when read: one not
- * offered (a kind, colouring or grouping the style no longer has, a force
+ * offered (a kind, colouring or kind of ring the style no longer has, a force
  * outside its slider, from an older version or written by hand) reads as
- * its default. Kinds are kept as each one shown or not, so a kind the
+ * its default; the one kind of ring kept before ("folder") reads as it and
+ * those outside it switched on, none as none. Kinds are kept as each one shown or not, so a kind the
  * style gains later is shown or not as the style says. */
 
 import { useLocalStorage } from "@mantine/hooks";
@@ -34,7 +35,7 @@ export const FORCE_CONTROLS: { key: keyof Forces; label: string; min: number; ma
 /** Where a graph's settings are kept, before its name. */
 export const GRAPH_SETTINGS_KEY = "naavik.graphs";
 
-export type GraphSettings = Pick<GraphReading, "kinds" | "colouring" | "hiddenGroups" | "grouping" | "lone" | "allNames" | "tiers" | "forces"
+export type GraphSettings = Pick<GraphReading, "kinds" | "colouring" | "hiddenGroups" | "rings" | "lone" | "allNames" | "tiers" | "forces"
   | "stateMode"> & {
   /** How far a local graph reaches: one of `DEPTHS`. */
   depth: number;
@@ -47,8 +48,8 @@ type KeptSettings = Omit<GraphSettings, "kinds"> & { kinds: Record<string, boole
 
 /** The settings before the reader chooses: the style's first reading, the first depth. */
 export function defaultSettings(style: GraphStyle): GraphSettings {
-  const { kinds, colouring, hiddenGroups, grouping, lone, allNames, tiers, forces, stateMode } = firstReading(style);
-  return { kinds, colouring, hiddenGroups, grouping, lone, allNames, tiers, forces, stateMode, depth: DEPTHS[0], legendFolded: false };
+  const { kinds, colouring, hiddenGroups, rings, lone, allNames, tiers, forces, stateMode } = firstReading(style);
+  return { kinds, colouring, hiddenGroups, rings, lone, allNames, tiers, forces, stateMode, depth: DEPTHS[0], legendFolded: false };
 }
 
 /** `kept` read as settings for `style`: each value offered, else its default. */
@@ -63,8 +64,7 @@ function settingsOf(kept: unknown, style: GraphStyle): GraphSettings {
     colouring: typeof given.colouring === "string" && Object.keys(style.colourings).includes(given.colouring) ? given.colouring : defaults.colouring,
     hiddenGroups: Array.isArray(given.hiddenGroups) && given.hiddenGroups.every((name) => typeof name === "string")
       ? given.hiddenGroups as string[] : defaults.hiddenGroups,
-    grouping: given.grouping === null || (typeof given.grouping === "string" && Object.keys(style.groupings ?? {}).includes(given.grouping))
-      ? given.grouping as string | null : defaults.grouping,
+    rings: ringsOf(given, style) ?? defaults.rings,
     lone: flag("lone"),
     allNames: flag("allNames"),
     tiers: flag("tiers"),
@@ -76,6 +76,16 @@ function settingsOf(kept: unknown, style: GraphStyle): GraphSettings {
     })) as unknown as Forces,
     depth: (DEPTHS as readonly unknown[]).includes(given.depth) ? given.depth as number : defaults.depth,
   };
+}
+
+/** The kinds of ring switched on as `given` keeps them, each one the style has; else as kept before there were
+ * kinds (one way of ringing: it and those outside it); else none known (undefined). */
+function ringsOf(given: Record<string, unknown>, style: GraphStyle): string[] | undefined {
+  const kinds = Object.keys(style.groupings ?? {});
+  const kept: unknown = given.rings;
+  if (Array.isArray(kept)) return kept.every((kind) => kinds.includes(kind)) ? kinds.filter((kind) => kept.includes(kind)) : undefined;
+  if (given.grouping === null) return [];
+  return typeof given.grouping === "string" && kinds.includes(given.grouping) ? kinds.slice(0, kinds.indexOf(given.grouping) + 1) : undefined;
 }
 
 function keptOf(settings: GraphSettings, style: GraphStyle): KeptSettings {

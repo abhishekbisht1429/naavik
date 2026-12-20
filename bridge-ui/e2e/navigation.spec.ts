@@ -141,6 +141,33 @@ test("the trail is a bar the page starts below, with a shadow along it only whil
   await expect.poll(shadow).toBe(flat);
 });
 
+test("Home's rings are switched on by kind in View, and kept", async ({ page }) => {
+  // A launch's experiments are known here once it has been looked at.
+  for (const [launch, experiment] of [[training, "j/small/001"], [analysis, "j/probe/000"]]) {
+    await page.goto(at(`/launches/${launch}`));
+    await expect(page.getByRole("link", { name: `Open experiment ${experiment}` })).toBeVisible();
+  }
+  await page.goto(address);
+  await page.getByRole("button", { name: /^Shown: \d+ of \d+ kinds$/ }).click();
+  await page.getByRole("checkbox", { name: /^Launches/ }).check();
+  await page.getByRole("checkbox", { name: /^Experiments/ }).check();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /^View/ }).click();
+  const rings = page.getByRole("group", { name: "Rings" });
+  await expect(rings.getByRole("switch", { name: "Campaigns" })).toBeChecked();
+  for (const kind of ["Folders", "Missions", "Launches"]) {
+    await expect(rings.getByRole("switch", { name: kind })).not.toBeChecked();
+    await rings.getByRole("switch", { name: kind }).check();
+  }
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "View (changed)" })).toBeVisible();
+  await shot(page, "home-rings", page.getByRole("img", { name: "Files and launches" }));
+
+  await page.reload();
+  await page.getByRole("button", { name: /^View/ }).click();
+  for (const kind of ["Campaigns", "Folders", "Missions", "Launches"]) await expect(rings.getByRole("switch", { name: kind })).toBeChecked();
+});
+
 /** Where the dot whose words on hover have `words` is in `drawing`, looked for from its middle outwards. */
 async function dotSaying(page: Page, drawing: Locator, words: RegExp): Promise<{ x: number; y: number }> {
   const box = (await drawing.boundingBox())!;
@@ -179,7 +206,7 @@ test("the map projects from the page's corner about its dot, goes where its dots
   await middleSays(training);
   await shot(page, "map");
 
-  const failed = map.getByRole("button", { name: "Failed" });
+  const failed = map.getByRole("button", { name: "Failed", exact: true });
   await failed.click();
   await expect(failed).toHaveAttribute("aria-pressed", "true");
   await shot(page, "map-failed");

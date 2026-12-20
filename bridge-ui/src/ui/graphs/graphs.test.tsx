@@ -183,7 +183,7 @@ describe("the model", () => {
     const stateOf: Record<string, string> = { "launch:sweep-1": "Done", "launch:sweep-2": "Failed", "launch:sweep-1/a": "Failed" };
     const style: GraphStyle = { ...WITH_STATES, states: { ...WITH_STATES.states!, of: (node) => stateOf[node.id] ?? null,
       under: (node) => (node.id === "launch:sweep-1/a" ? "launch:sweep-1" : null) } };
-    const reading = { ...firstReading(style), grouping: null, colouring: "kind", stateMode: "hide" as const };
+    const reading = { ...firstReading(style), rings: [], colouring: "kind", stateMode: "hide" as const };
     const files = drawnGraph(graph, style, reading).scene.dots.filter((dot) => !(dot.id in stateOf)).map((dot) => dot.id);
     const shown = (states: string[], here: string | null = null) => drawnGraph(graph, style, { ...reading, states, here });
 
@@ -214,12 +214,12 @@ describe("the model", () => {
     expect(dots.get("file:optimizer.yaml")).toEqual([]);
     const bertAlone = drawnGraph(GRAPH, STYLE, { ...firstReading(STYLE), hiddenGroups: ["vit"] }).scene.rings;
     expect(bertAlone).toEqual([{ id: "bert", name: "bert", colour: ringColour(1), parent: null }]);
-    expect(drawnGraph(GRAPH, STYLE, { ...firstReading(STYLE), grouping: null }).scene.rings).toEqual([]);
+    expect(drawnGraph(GRAPH, STYLE, { ...firstReading(STYLE), rings: [] }).scene.rings).toEqual([]);
   });
 
   test("groups holding the same dots are one ring, and a ring inside another holds two dots or more", () => {
     const folders = (reading: Partial<ReturnType<typeof firstReading>>) => {
-      const { scene } = drawnGraph(GRAPH, STYLE, { ...firstReading(STYLE), grouping: "folder", ...reading });
+      const { scene } = drawnGraph(GRAPH, STYLE, { ...firstReading(STYLE), rings: ["campaign", "folder"], ...reading });
       return { rings: scene.rings.map((ring) => [ring.id, ring.name, ring.parent]), of: new Map(scene.dots.map((dot) => [dot.id, dot.rings])) };
     };
     // vit holds sweep, small, large and gone; tuning small, large and gone; tuning/deep small and large.
@@ -234,6 +234,32 @@ describe("the model", () => {
     const alone = folders({ around: { ids: ["file:small.yaml"], depth: 1 } });
     expect(alone.rings).toEqual([["vit", "vit", null]]);
     expect(alone.of.get("file:small.yaml")).toEqual(["vit"]);
+  });
+
+  test("each kind of ring switched on adds its rings, in the style's order; with an outer kind off the inner ones take its place", () => {
+    // Folders without their campaign: a kind of ring of their own.
+    const byKind: GraphStyle = { ...STYLE, groupings: { campaign: STYLE.groupings!.campaign!,
+      folder: (each) => STYLE.groupings!.folder!(each).slice(campaignStep(each.id).length) } };
+    const rings = (on: string[]) => drawnGraph(GRAPH, byKind, { ...firstReading(byKind), rings: on }).scene.rings
+      .map((ring) => [ring.id, ring.parent]);
+    expect(rings(["campaign"])).toEqual([["vit", null], ["bert", null]]);
+    expect(rings(["campaign", "folder"])).toEqual([["vit", null], ["tuning", "vit"], ["tuning/deep", "tuning"], ["bert", null]]);
+    expect(rings(["folder", "campaign"])).toEqual(rings(["campaign", "folder"]));
+    expect(rings(["folder"])).toEqual([["tuning", null], ["tuning/deep", "tuning"]]);
+    expect(rings([])).toEqual([]);
+  });
+
+  test("a ring is drawn round as many dots as its group asks or more, also when it is one ring with the group outside it", () => {
+    const asking = (least: number): GraphStyle => ({ ...STYLE, groupings: {
+      campaign: STYLE.groupings!.campaign!,
+      folder: (each) => STYLE.groupings!.folder!(each).slice(campaignStep(each.id).length).map((step) => ({ ...step, least })) } });
+    const ids = (least: number, kinds?: string[]) => drawnGraph(GRAPH, asking(least),
+      { ...firstReading(asking(least)), rings: ["folder"], ...(kinds ? { kinds } : {}) }).scene.rings.map((ring) => ring.id);
+    // tuning holds small, large and gone; tuning/deep small and large.
+    expect(ids(3)).toEqual(["tuning"]);
+    expect(ids(4)).toEqual([]);
+    // Without gone, tuning and tuning/deep hold the same two: one ring, drawn when either would be.
+    expect(ids(2, ["mission", "session", "fragment"])).toEqual(["tuning/deep"]);
   });
 
   test("a dot is in its kind's tier only when tiers are on", () => {
@@ -327,11 +353,9 @@ describe("NetworkGraph", () => {
     await waitFor(() => expect(fake.drawings).toHaveLength(1));
     expect(latest(fake).rings.map((ring) => ring.id)).toEqual(["vit", "bert"]);
     await openView();
-    fireEvent.click(screen.getByRole("combobox", { name: "Rings" }));
-    fireEvent.click(await screen.findByRole("option", { name: "Rings by folder", hidden: true }));
+    fireEvent.click(screen.getByRole("switch", { name: "folder" }));
     expect(latest(fake).rings.map((ring) => ring.id)).toContain("tuning/deep");
-    fireEvent.click(screen.getByRole("combobox", { name: "Rings" }));
-    fireEvent.click(await screen.findByRole("option", { name: "No rings", hidden: true }));
+    for (const kind of ["campaign", "folder"]) fireEvent.click(screen.getByRole("switch", { name: kind }));
     expect(latest(fake).rings).toEqual([]);
 
     expect(latest(fake).dots.some((dot) => dot.named)).toBe(false);
@@ -349,7 +373,7 @@ describe("NetworkGraph", () => {
     await waitFor(() => expect(fake.drawings).toHaveLength(1));
     expect(latest(fake).rings).toEqual([]);
     await openView();
-    expect(screen.queryByRole("combobox", { name: "Rings" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Rings" })).toBeNull();
     expect(screen.queryByRole("checkbox", { name: "Tiers" })).toBeNull();
   });
 
@@ -417,8 +441,7 @@ describe("NetworkGraph", () => {
     await openView();
     fireEvent.click(screen.getByRole("checkbox", { name: "All names" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Tiers" }));
-    fireEvent.click(screen.getByRole("combobox", { name: "Rings" }));
-    fireEvent.click(await screen.findByRole("option", { name: "No rings", hidden: true }));
+    fireEvent.click(screen.getByRole("switch", { name: "campaign" }));
     fireEvent.click(screen.getByRole("button", { name: "Shown: 4 of 5 kinds" }));
     fireEvent.click(await screen.findByRole("checkbox", { name: "Launches (1)" }));
     fireEvent.change(screen.getByLabelText("Search the graph"), { target: { value: "large" } });
@@ -447,8 +470,7 @@ describe("NetworkGraph", () => {
     await waitFor(() => expect(fake.drawings).toHaveLength(1));
     await openView();
     fireEvent.click(screen.getByRole("checkbox", { name: "All names" }));
-    fireEvent.click(screen.getByRole("combobox", { name: "Rings" }));
-    fireEvent.click(await screen.findByRole("option", { name: "No rings", hidden: true }));
+    fireEvent.click(screen.getByRole("switch", { name: "campaign" }));
     fireEvent.click(screen.getByRole("button", { name: "Forces" }));
     fireEvent.click(await screen.findByRole("button", { name: "Reset to defaults", hidden: true }));
     expect(latest(fake).dots.some((dot) => dot.named)).toBe(false);
@@ -483,6 +505,23 @@ describe("NetworkGraph", () => {
     await waitFor(() => expect(fake.drawings).toHaveLength(1));
     expect(latest(fake).rings.map((ring) => ring.id)).toEqual(["vit", "bert"]);
     expect(latest(fake).forces).toEqual(DEFAULT_FORCES);
+  });
+
+  test("rings kept before there were kinds of ring carry over: one way of ringing as it and the kinds outside it, none as none", async () => {
+    const kept = async (settings: object) => {
+      cleanup();
+      localStorage.setItem(`${GRAPH_SETTINGS_KEY}.files`, JSON.stringify(settings));
+      const fake = renderGraph();
+      await waitFor(() => expect(fake.drawings).toHaveLength(1));
+      await openView();
+      return ["campaign", "folder"].filter((kind) => (screen.getByRole("switch", { name: kind }) as HTMLInputElement).checked);
+    };
+    expect(await kept({ grouping: null })).toEqual([]);
+    expect(await kept({ grouping: "folder" })).toEqual(["campaign", "folder"]);
+    expect(await kept({ grouping: "campaign" })).toEqual(["campaign"]);
+    expect(await kept({ rings: ["folder"] })).toEqual(["folder"]);
+    // A kind the style does not have: as at first.
+    expect(await kept({ rings: ["folder", "no such kind"] })).toEqual(["campaign"]);
   });
 
   test("how far a local graph reaches is kept too", async () => {

@@ -35,6 +35,16 @@ export function campaignRingId(campaign: string): string {
   return `campaign:${campaign}`;
 }
 
+/** The ring of the mission file at `path` and its launches. */
+export function missionRingId(path: string): string {
+  return `mission-ring:${path}`;
+}
+
+/** The ring of a launch and its experiments. */
+export function launchRingId(launch: string): string {
+  return `launch-ring:${launch}`;
+}
+
 export function pageOf(node: GraphNode): NodePage | null {
   if (node.data?.type === "file") {
     const to = FILE_PAGES[node.kind];

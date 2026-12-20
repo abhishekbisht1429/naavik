@@ -4,8 +4,9 @@
  * sessions, missions, launches, experiments), each relation in words, dots
  * coloured by kind (a session, mission or launch by its type too: training,
  * analysis, mixed) or the state of the newest launch, a launch's or an
- * experiment's own state at its middle, rings by campaign or by folder, and
- * what a dot says on hover. */
+ * experiment's own state at its middle, rings round campaigns, folders,
+ * missions and launches (each switched on or off), and what a dot says on
+ * hover. */
 
 import type { Model } from "../../api/models";
 import { ago } from "../../ui/format";
@@ -14,7 +15,7 @@ import type { Graph, GraphNode, GraphStyle, GroupStep, KindStyle } from "../../u
 import { MISSIONS_NOT_KNOWN, missionTypeOf, MIXED_MISSIONS } from "../campaigns/campaigns";
 import { experimentName, launchName } from "../launches/launchIds";
 import { typeLabel } from "../sessions/sessions";
-import { campaignRingId, launchNodeId } from "./pages";
+import { campaignRingId, launchNodeId, launchRingId, missionRingId } from "./pages";
 
 type FileData = Model<"FileNodeData">;
 type LaunchData = Model<"LaunchNodeData">;
@@ -113,15 +114,53 @@ function campaignStep(node: GraphNode): GroupStep[] {
   return campaign === null ? [] : [{ key: campaignRingId(campaign), name: campaign }];
 }
 
-/** A node's rings by folder: its campaign's, then one per folder of its subfolder (in a campaign or out of
- * them, so mirrored folders of sessions and shared components are one ring). A launch or experiment: its
- * campaign's only. */
+/** A session's or shared component's folders, as rings: one per folder of its subfolder, under its campaign (or
+ * out of them), so mirrored folders of sessions and shared components are one ring. Drawn round two files or more. */
 function folderSteps(node: GraphNode): GroupStep[] {
-  const campaign = campaignStep(node);
+  if (node.kind !== "session" && node.kind !== "fragment") return [];
   const folders = (fileData(node)?.subfolder ?? "").split("/").filter((folder) => folder !== "");
-  const under = campaign[0]?.key ?? "outside";
-  return [...campaign, ...folders.map((folder, at) => ({ key: `${under}/${folders.slice(0, at + 1).join("/")}`, name: folder }))];
+  const under = campaignStep(node)[0]?.key ?? "outside";
+  return folders.map((folder, at) => ({ key: `${under}/${folders.slice(0, at + 1).join("/")}`, name: folder, least: 2 }));
 }
+
+/** The kinds of ring Home's dots may be in, outermost first, as the reader switches them on: campaigns, the
+ * folders of sessions and shared components, missions (a mission file and the launches made from it, which their
+ * experiments are in too; never a session or a shared component, which missions share) and launches (a launch and
+ * its experiments, drawn when two of them or more are shown). A launch is in its own mission's ring (an analysis
+ * in its analysis mission's), under the name it recorded when its file is gone; a launch's ring is named as the
+ * trail names it. */
+function ringKindsOf(graph: Graph): Record<string, (node: GraphNode) => GroupStep[]> {
+  const launches = new Map(graph.nodes.flatMap((node): [string, LaunchData][] => {
+    const launch = launchData(node);
+    return launch ? [[node.label, launch]] : [];
+  }));
+  const launchOf = (node: GraphNode): [string, LaunchData] | null => {
+    const id = launchData(node) ? node.label : experimentData(node)?.launch;
+    const launch = id === undefined ? undefined : launches.get(id);
+    return id === undefined || launch === undefined ? null : [id, launch];
+  };
+  const missionStep = (path: string): GroupStep => ({ key: missionRingId(path), name: path.replace(/^.*\//, "").replace(/\.ya?ml$/, ""), least: 2 });
+  return {
+    campaign: campaignStep,
+    folder: folderSteps,
+    mission: (node) => {
+      const file = fileData(node);
+      if (file) return file.kind === "mission" ? [missionStep(file.path)] : [];
+      const launch = launchOf(node)?.[1];
+      const path = launch ? launch.file_now ?? launch.launched_file : null;
+      return path ? [missionStep(path)] : [];
+    },
+    launch: (node) => {
+      const found = launchOf(node);
+      if (!found) return [];
+      const [id, launch] = found;
+      return [{ key: launchRingId(id), name: launchName(id, launch.source_missions.length > 0), least: 3 }];
+    },
+  };
+}
+
+/** What the reader calls each kind of ring. */
+const RING_NAMES = { campaign: "Campaigns", folder: "Folders", mission: "Missions", launch: "Launches" };
 
 /** The states a launch or an experiment may be in, grouped as the reader looks for them: by their badges' tones. */
 const STATES: { name: string; tone: StateTone }[] = [
@@ -203,7 +242,8 @@ export function homeGraphStyle(graph: Graph): GraphStyle {
     },
     colourOrders: { kind: Object.keys(KIND_COLOURS) },
     colours: { kind: KIND_COLOURS },
-    groupings: { campaign: campaignStep, folder: folderSteps },
+    groupings: ringKindsOf(graph),
+    ringNames: RING_NAMES,
     name: nameOf,
     what: kindName,
     centreDot: (node) => {

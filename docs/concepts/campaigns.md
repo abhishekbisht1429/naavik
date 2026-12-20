@@ -134,17 +134,26 @@ what it runs after and what analyses it, as lines between launches; its
   dashed ring, and one with a problem is circled in red. Only the hovered
   and the selected dots' names are written: **All names** writes every
   one.
-- **Rings:** a circle round each campaign's files and launches, its name
-  along the top (**Rings by campaign**, at first). **Rings by folder** adds
-  a ring inside it for each folder of sessions and shared components (a
-  session and the shared components in the mirrored folder share one; a
-  chain of folders holding the same files is one ring, and a folder holding
-  one file has none). Missions and launches stay in their campaign's ring,
-  in a lane of their own round its folder rings (as wide as they need);
-  shared components every campaign uses are in none, and are kept out of
-  them. The rings are soft: a dot dragged out stretches its ring and
-  drifts back. **No rings** draws none. A ring too small for its name
-  along its edge has it written just above.
+- **Rings** (in **View**, a switch for each kind; **Campaigns** on at first):
+  **Campaigns** draws a circle round each campaign's files and launches, its
+  name along the top. **Folders** rings each folder of sessions and shared
+  components (a session and the shared components in the mirrored folder
+  share one; a chain of folders holding the same files is one ring, and a
+  folder holding one file has none). **Missions** rings a mission file with
+  the launches made from it and their experiments (an analysis launch is in
+  its own analysis mission's ring; a launch whose file is gone, in one named
+  as it recorded); sessions and shared components, which missions share, are
+  in none. **Launches** rings a launch with its experiments, named as the
+  trail names it, once two of them or more are shown. Rings nest in that
+  order: folder and mission rings inside their campaign's, launch rings
+  inside their mission's; with an outer kind off, the inner rings take its
+  place. Missions and launches stay in their campaign's ring, in a lane of
+  their own round its folder rings (as wide as they need); shared components
+  every campaign uses are in none, and are kept out of them. The rings are
+  soft: a dot dragged out stretches its ring and drifts back. With every
+  switch off there are none. A ring too small for its name along its edge
+  has it written just above. Rings chosen before there were switches carry
+  over ("by folder": Campaigns and Folders; "No rings": none).
 - **Tiers** (in **View**, a pill as **All names** and **Lone dots**: lit when on):
   pulls the dots into bands, each thing under what it is made from: shared
   components and other files at the top, then sessions, missions, launches,

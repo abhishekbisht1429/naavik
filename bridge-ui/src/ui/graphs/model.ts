@@ -3,7 +3,7 @@
  * when the graph is a local one, lone dots or not), how each looks (by the
  * feature's `GraphStyle`, in the one neon look), what the search and the
  * selection light, which names are written, the rings round groups of dots
- * (by the grouping the reader chose), the tiers, and the legend and filters
+ * (of the kinds the reader switched on), the tiers, and the legend and filters
  * that say so. Pure: all of the graph logic the drawing and its controls use. */
 
 import type { Model } from "../../api/models";
@@ -35,10 +35,12 @@ export interface RelationStyle {
   dashed?: boolean;
 }
 
-/** One group a node is in: its key (unique in the graph) and its name (written on its ring). */
+/** One group a node is in: its key (unique in the graph) and its name (written on its ring). Its ring is drawn round
+ * `least` dots or more (else its dots are in the ring outside it); at first 2, or 1 for an outermost one. */
 export interface GroupStep {
   key: string;
   name: string;
+  least?: number;
 }
 
 /** How a feature's graph looks: every kind of node and relation the graph may have is styled (a graph with one
@@ -54,9 +56,12 @@ export interface GraphStyle {
   colourOrders?: Record<string, string[]>;
   /** For a colouring, the colours of groups that have one of their own (the rest by their order). */
   colours?: Record<string, Record<string, string>>;
-  /** The ways dots may be ringed, by what the reader calls each (the first used first): the groups a node is in,
-   * outermost first; none: in no ring. */
+  /** The kinds of ring dots may be in, outermost first, each switched on or off by the reader (the first on at
+   * first): the groups of that kind a node is in, outermost first; none: in no ring of it. A node's rings are those
+   * of the kinds switched on, in this order: with an outer kind off, the inner rings take its place. */
   groupings?: Record<string, (node: GraphNode) => GroupStep[]>;
+  /** What the reader calls each kind of ring ("Campaigns"); none: its key. */
+  ringNames?: Record<string, string>;
   /** What is written beside a dot (short). */
   name: (node: GraphNode) => string;
   /** What a node is, one of them, as the list says it ("analysis mission"); none: its kind's name. */
@@ -84,8 +89,8 @@ export interface GraphReading {
   colouring: string;
   /** The colour groups hidden. */
   hiddenGroups: string[];
-  /** How dots are ringed: one of the style's `groupings`; null: no rings. */
-  grouping: string | null;
+  /** The kinds of ring switched on (of the style's `groupings`); none: no rings. */
+  rings: string[];
   /** Dots whose label has this (any case) are lit, the rest dimmed; empty: none. */
   search: string;
   /** The groups of states lit, the rest dimmed or hidden (`GraphStyle.states`); none: no filter. */
@@ -110,12 +115,12 @@ export interface GraphReading {
   forces: Forces;
 }
 
-/** What the reader sees before choosing: the style's kinds shown, its first colouring and grouping. */
+/** What the reader sees before choosing: the style's kinds shown, its first colouring and its first kind of ring. */
 export function firstReading(style: GraphStyle, around: GraphReading["around"] = null): GraphReading {
   return {
     kinds: Object.entries(style.kinds).filter(([, kind]) => kind.shown).map(([name]) => name),
     colouring: Object.keys(style.colourings)[0] ?? "",
-    grouping: Object.keys(style.groupings ?? {})[0] ?? null,
+    rings: Object.keys(style.groupings ?? {}).slice(0, 1),
     hiddenGroups: [], search: "", selected: null, around, lone: true, allNames: false, tiers: style.tiersAtFirst ?? false,
     forces: DEFAULT_FORCES, states: [], stateMode: "dim", here: null, visited: [],
   };
@@ -191,8 +196,8 @@ function checkStyled(graph: Graph, style: GraphStyle): void {
 
 /** The rings round the dots' groups (`paths`: each dot's groups, outermost first), and each dot's rings.
  * A group holding the same dots as the one just inside it is one ring with it, their names joined with
- * "/" (a chain of folders is one ring). Then a ring inside another is drawn only when it holds two dots or
- * more (else its dots are its parent's); an outermost one always. `colours`: the outermost groups'. */
+ * "/" (a chain of folders is one ring). Then a ring is drawn only round its group's `least` dots or more (else its
+ * dots are its parent's): two for one inside another, one for an outermost one. `colours`: the outermost groups'. */
 function ringsOf(paths: Map<string, GroupStep[]>, colours: Map<string, string>): { rings: SceneRing[]; of: Map<string, string[]> } {
   const total = new Map<string, number>();
   for (const path of paths.values()) for (const step of path) total.set(step.key, (total.get(step.key) ?? 0) + 1);
@@ -203,12 +208,17 @@ function ringsOf(paths: Map<string, GroupStep[]>, colours: Map<string, string>):
     const joined: GroupStep[] = [];
     path.forEach((step, at) => {
       const outer = path[at - 1];
-      if (outer && total.get(outer.key) === total.get(step.key)) joined.push({ key: step.key, name: `${joined.pop()!.name}/${step.name}` });
+      if (outer && total.get(outer.key) === total.get(step.key)) {
+        // One ring for both, drawn where either would be.
+        const was = joined.pop()!;
+        const least = was.least === undefined || step.least === undefined ? undefined : Math.min(was.least, step.least);
+        joined.push({ key: step.key, name: `${was.name}/${step.name}`, ...(least === undefined ? {} : { least }) });
+      }
       else joined.push(step);
     });
     const mine: string[] = [];
     joined.forEach((step, at) => {
-      if (at > 0 && total.get(step.key)! < 2) return;
+      if (total.get(step.key)! < (step.least ?? (at > 0 ? 2 : 1))) return;
       if (!rings.has(step.key)) {
         rings.set(step.key, { id: step.key, name: step.name, parent: mine.at(-1) ?? null, colour: colours.get(path[0]!.key)! });
       }
@@ -254,10 +264,16 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
   const lines = new Map<string, number>();
   for (const edge of edges) for (const end of [edge.source, edge.target]) lines.set(end, (lines.get(end) ?? 0) + 1);
 
-  const grouping = reading.grouping === null ? undefined : style.groupings?.[reading.grouping];
+  const ringKinds = Object.entries(style.groupings ?? {}).filter(([kind]) => reading.rings.includes(kind)).map(([, steps]) => steps);
+  // A node's groups of every kind switched on, outermost first (a group a kind repeats, once).
+  const pathOf = (node: GraphNode) => {
+    const path = new Map<string, GroupStep>();
+    for (const steps of ringKinds) for (const step of steps(node)) if (!path.has(step.key)) path.set(step.key, step);
+    return [...path.values()];
+  };
   // An outermost ring keeps its colour whatever is shown: by the order the whole graph first has it.
-  const outermost = [...new Set(graph.nodes.flatMap((node) => grouping?.(node)[0]?.key ?? []))];
-  const ringed = ringsOf(new Map(grouping ? nodes.map((node) => [node.id, grouping(node)]) : []),
+  const outermost = [...new Set(graph.nodes.flatMap((node) => pathOf(node)[0]?.key ?? []))];
+  const ringed = ringsOf(new Map(ringKinds.length > 0 ? nodes.map((node) => [node.id, pathOf(node)]) : []),
     new Map(outermost.map((key, slot) => [key, ringColour(slot)])));
 
   const search = reading.search.trim().toLowerCase();
