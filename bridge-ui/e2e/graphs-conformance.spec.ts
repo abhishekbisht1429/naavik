@@ -50,7 +50,7 @@ interface Lab {
   namesWritten: () => { text: string; of: "dot" | "ring"; id: string; curved: boolean; left: number; right: number; top: number; bottom: number }[];
   forces: Record<string, number>;
   dispose: () => number;
-  drawing: { view: Record<string, (...args: unknown[]) => void> };
+  drawing: { view: Record<string, (...args: unknown[]) => void>; places: () => Map<string, { x: number; y: number }> };
 }
 
 /** The drawing's size in the lab page. */
@@ -413,6 +413,45 @@ test("tiers switched on move the dots onto circles in the same drawing", async (
     expect(unevenness(launches.map((ring) => apart(ring, circles.get("vit/m0")!))), `${adapter}: vit/m0's launch rings round it`).toBeLessThan(0.1);
   }
 });
+
+test("with tiers, tiers or rings switched on in one drawing move the dots once: never away from where they come to rest",
+  async ({ page }) => {
+    for (const adapter of await opened(page)) {
+      await lab(page, (it, name) => it.mount(name!), adapter);
+      if (!(await lab(page, (it) => it.available))) continue;
+      for (const [before, after] of [["rowedUntiered", "rowed"], ["crowdedCampaignUnringed", "crowdedCampaign"]] as const) {
+        await lab(page, (it, name) => it.draw(name!), before);
+        await allSettled(page, before);
+        // Every dot's place in the layout (not on screen: the view may follow them) each frame, from the change till
+        // 30 frames in a row move none.
+        const frames = await page.evaluate((name) => new Promise<[number, number][][]>((resolve) => {
+          const it = (window as unknown as { lab: Lab }).lab;
+          it.draw(name);
+          const ids = it.dotsOf(name).map((dot) => dot.id);
+          const found: [number, number][][] = [];
+          let still = 0;
+          const frame = () => {
+            const places = it.drawing.places();
+            const now = ids.map((id) => { const at = places.get(id); return [at?.x ?? 0, at?.y ?? 0] as [number, number]; });
+            const was = found.at(-1);
+            const moved = was ? Math.max(...now.map(([x, y], at) => Math.hypot(x - was[at]![0], y - was[at]![1]))) : Infinity;
+            found.push(now);
+            still = moved < 0.001 ? still + 1 : 0;
+            if (still >= 30 || found.length > 1500) resolve(found);
+            else requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        }), after);
+        expect(frames.length, `${adapter}: ${after} comes to rest`).toBeLessThan(1500);
+        const rest = frames.at(-1)!;
+        const off = frames.map((places) => places.reduce((sum, [x, y], at) => sum + Math.hypot(x - rest[at]![0], y - rest[at]![1]), 0) / places.length);
+        let lowest = Infinity;
+        let back = 0;
+        for (const each of off) { lowest = Math.min(lowest, each); back = Math.max(back, each - lowest); }
+        expect(back, `${adapter}: ${after}'s dots head away from their rest by ${back.toFixed(1)} px on average after coming nearer`).toBeLessThan(1);
+      }
+    }
+  });
 
 test("a ring dragged by its outline moves its dots and no others", async ({ page }) => {
   for (const adapter of await opened(page)) {

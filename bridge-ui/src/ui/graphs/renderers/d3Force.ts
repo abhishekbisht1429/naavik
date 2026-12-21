@@ -100,9 +100,11 @@ const RING_MARGIN = [22, 20, 16] as const;
 const RINGS_APART = 14;
 /** Between a ring's inner rings and the lane round them. */
 const LANE_GAP = 10;
-/** How a tiered dot is brought to its place: moved `step` of the way there each step while the heat is above
- * `until`, then pulled there with at least `hold` heat, so it stays as the layout cools. */
-const PLACING = { step: 0.3, until: 0.1, hold: 0.3 } as const;
+/** How a tiered dot is brought to its place: moved `step` of the way there each step (at the default pull to its
+ * tier; in proportion to it otherwise), its own speed dropped, at every heat until the layout rests. One motion,
+ * which lines and pushes never bend: let go to a softer pull as the layout cooled, they swung it out and back (a
+ * second motion a second after the first). */
+const PLACING = { step: 0.3 } as const;
 /** With tiers (`circlesOf`): how much of a turn a circle's pieces may take together (`fill`); how many close circles a
  * crowded tier may take (`tried`), each one past the first counted as `extraCircle` more of the scope's radius (one
  * circle reads far more plainly than staggered ones, so a tier takes another only to save a good deal of room), and
@@ -492,22 +494,17 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     return { middles, round: { x: 0, y: 0, r } };
   }
 
-  /** With tiers, brings each tiered dot to its place (`arrangeTiers`, worked out when first asked): moved toward it
-   * while the layout is hot, then pulled there and held as it cools (`PLACING`), so lines and pushes do not bend its
-   * circles. */
+  /** With tiers, brings each tiered dot to its place (`arrangeTiers`, worked out when first asked) and holds it there
+   * until the layout rests (`PLACING`), so lines and pushes do not bend its circles. */
   function tierForce(strength: number) {
-    return (heat: number) => {
+    const step = Math.min(1, (PLACING.step * strength) / DEFAULT_FORCES.pullToTier);
+    return () => {
       if (strength === 0 || !dots.some((dot) => dot.scene.tier !== null)) return;
-      const moving = heat > PLACING.until;
-      const pull = strength * 0.4 * Math.max(heat, PLACING.hold);
       for (const [dot, at] of tierLayout().places) {
-        if (moving) {
-          dot.x! += (at.x - dot.x!) * PLACING.step;
-          dot.y! += (at.y - dot.y!) * PLACING.step;
-        } else {
-          dot.vx! += (at.x - dot.x!) * pull;
-          dot.vy! += (at.y - dot.y!) * pull;
-        }
+        dot.x! += (at.x - dot.x!) * step;
+        dot.y! += (at.y - dot.y!) * step;
+        dot.vx = 0;
+        dot.vy = 0;
       }
     };
   }
