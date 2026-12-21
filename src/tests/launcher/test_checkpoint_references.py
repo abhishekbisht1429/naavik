@@ -15,6 +15,7 @@ import yaml
 from naavik.components.builtin.model import TrainedModel, TrainedModelConfig
 from naavik.components.json_schema import CHECKPOINT_KEYWORD, json_schema
 from naavik.launcher.compile.compiler import compile_plan
+from naavik.launcher.compile.data import CHECKPOINT_KEY_FILES, CONTENT_KEY_AT_LAUNCH, CheckpointContent, resolve_upload_contents
 from naavik.launcher.compile.render import plan_files
 from naavik.launcher.config.schema import parse_profiles
 from naavik.launcher.errors import PlanError
@@ -172,6 +173,28 @@ def test_a_checkpoint_held_on_another_host_is_copied_where_the_run_starts(tmp_pa
     assert imported(task) == task.checkpoints[0]["checkpoint"] == expected
     assert task.checkpoints[0]["copied_from"] == {"host": BIGRED, "checkpoint": checkpoint("short/base/000", 2000).path}
     assert [artifact.location for artifact in uploads(compiled)] == [expected]
+
+
+def launched(compiled):
+    """The plan as the launch has it once it has read each checkpoint copy's content where it is held."""
+    def contents(copies):
+        return {copy.location: CheckpointContent({name: f"{at}{name}" for name in CHECKPOINT_KEY_FILES}, 3, 10)
+                for at, copy in enumerate(copies)}
+    return resolve_upload_contents(compiled.plan, lambda local: pytest.fail("no copy from this machine"), contents)
+
+
+def test_a_launch_names_the_copy_of_a_checkpoint_held_elsewhere_by_its_content_key_where_the_task_records_it(tmp_path):
+    [task] = launched(compile_with(tmp_path, port=HeldElsewhere())).tasks
+    assert CONTENT_KEY_AT_LAUNCH not in imported(task)
+    assert task.checkpoints[0]["checkpoint"] == imported(task)
+
+
+def test_a_launch_names_each_varied_copy_by_its_content_key(tmp_path):
+    manifest = mission(vary=[{"path": "import_components.backbone.checkpoint",
+                              "values": [reference(), reference("short/base/000", 1000)]}])
+    plan = launched(compile_with(tmp_path, manifest, HeldElsewhere()))
+    assert CONTENT_KEY_AT_LAUNCH not in json.dumps(plan.as_json())
+    assert [task.checkpoints[0]["checkpoint"] for task in plan.tasks] == [imported(task) for task in plan.tasks]
 
 
 # What the receipt says -----------------------------------------------------------------------------

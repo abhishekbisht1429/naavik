@@ -873,10 +873,10 @@ def resolve_upload_contents(plan: ExecutionPlan, content_of: Callable[[str], Con
     HpcError when the plan has some and it is None). Each copy's key, file
     count and size go in its artifact, and a copy whose place holds
     `CONTENT_KEY_AT_LAUNCH` moves to its key wherever the compiler placed it
-    (experiment configs, whose hashes follow, their sources, and the
-    preflight's paths). Copies of different content into one destination are
-    refused (HpcError). HpcError too when the plan still names
-    `CONTENT_KEY_AT_LAUNCH` after."""
+    (anywhere in the plan: a task's config, whose hash follows, its source,
+    the checkpoints it took by reference; the preflight's paths). Copies of
+    different content into one destination are refused (HpcError). HpcError
+    too when the plan still names `CONTENT_KEY_AT_LAUNCH` after."""
     unchecked = [artifact for artifact in plan.artifacts if artifact.kind == "upload" and artifact.key is None]
     if not unchecked:
         return plan
@@ -938,15 +938,24 @@ def resolve_upload_contents(plan: ExecutionPlan, content_of: Callable[[str], Con
             return {name: moved_in(item) for name, item in value.items()}
         if isinstance(value, (list, tuple)):
             return type(value)(moved_in(item) for item in value)
+        if dataclasses.is_dataclass(value) and not isinstance(value, type):
+            # A record in the plan (a job node, its context): each of its fields.
+            return dataclasses.replace(value, **{item.name: moved_in(getattr(value, item.name))
+                                                 for item in dataclasses.fields(value) if item.init})
         return value
 
     tasks = []
     for task in plan.tasks:
-        config = moved_in(task.config)
-        tasks.append(dataclasses.replace(task, config=config, config_hash=hash_value(config),
-                                         source=moved_in(task.source)))
-    resolved_plan = dataclasses.replace(plan, tasks=tuple(tasks), artifacts=tuple(artifacts),
-                                        preflight=moved_in(plan.preflight))
+        # Every field: the placeholder may be wherever a task holds a path (its
+        # config, source, checkpoints taken by reference, the settings it fixes).
+        moved_task = {item.name: moved_in(getattr(task, item.name)) for item in dataclasses.fields(task)
+                      if item.name != "config_hash"}
+        tasks.append(dataclasses.replace(task, **moved_task, config_hash=hash_value(moved_task["config"])))
+    # Every other field of the plan too (the preflight's paths, and any field
+    # that comes to hold one); its tasks and copies are rebuilt above.
+    moved_plan = {item.name: moved_in(getattr(plan, item.name)) for item in dataclasses.fields(plan)
+                  if item.name not in ("tasks", "artifacts")}
+    resolved_plan = dataclasses.replace(plan, **moved_plan, tasks=tuple(tasks), artifacts=tuple(artifacts))
     if left := unresolved_places(resolved_plan):
         raise HpcError(f"the mission still names {CONTENT_KEY_AT_LAUNCH} after its uploads were checked, "
                        f"at {', '.join(left)}")
