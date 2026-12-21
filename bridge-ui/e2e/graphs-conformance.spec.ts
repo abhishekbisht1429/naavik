@@ -455,6 +455,23 @@ test("with tiers as circles and no rings, the graph is one set of circles round 
     }
   });
 
+test("with tiers as circles, a launch made straight from a session lies on the circle just past the sessions, with the missions, ringed or not",
+  async ({ page }) => {
+    for (const adapter of await opened(page)) {
+      for (const scene of ["ownLaunchCircles", "ownLaunchUnringedCircles"]) {
+        await lab(page, (it, name) => it.mount(name!), adapter);
+        await lab(page, (it, name) => it.draw(name!), scene);
+        const places = await allSettled(page, scene);
+        const dots = await lab(page, (it, name) => it.dotsOf(name!), scene);
+        const middle = middleOf(dots.filter((dot) => dot.tier === 2).map((dot) => places.get(dot.id)!));
+        const missions = dots.filter((dot) => dot.tier === 3).map((dot) => apart(places.get(dot.id)!, middle));
+        const mean = missions.reduce((sum, each) => sum + each, 0) / missions.length;
+        const own = apart(places.get("vit/session-9.yaml/l")!, middle);
+        expect(Math.abs(own - mean) / mean, `${adapter}: ${scene}'s own launch as far out as the missions`).toBeLessThan(0.15);
+      }
+    }
+  });
+
 test("with tiers as circles, no ring overlaps another unless it is inside it, in a crowded campaign", async ({ page }) => {
   for (const adapter of await opened(page)) {
     await lab(page, (it, name) => it.mount(name!), adapter);

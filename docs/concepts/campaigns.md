@@ -194,7 +194,10 @@ what it runs after and what analyses it, as lines between launches; its
   **Rows**, as above, or **Circles**: inside each ring its first tier is in
   the middle and each next tier on a circle round it, further out (a mission
   in the middle of its launch rings, each launch in the middle of its
-  experiments); the rings inside a ring stand whole on the circle of their
+  experiments); one hanging from a tier two or more up (a session file
+  launched on its own: its launch hangs from the session) goes on the circle
+  just past it, beside the missions, not a circle out; the rings inside a
+  ring stand whole on the circle of their
   top tier, and the dots in no ring go round the graph's middle the same way,
   so with every ring off the whole graph is one set of circles round one
   middle. Which way round each dot goes follows what hangs under it: each

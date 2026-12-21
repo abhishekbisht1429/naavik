@@ -585,8 +585,10 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
   }
 
   /** A scope's pieces on circles round its middle, by tier (tiers as circles): the first tier's one piece in the
-   * middle (several: on the smallest circle round it they fit), each next tier on a circle further out, a tier
-   * gap past the last; which way round each goes from its slice of the hierarchy (`radialOrder`: its parent's slice,
+   * middle (several: on the smallest circle round it they fit); each other piece on the circle just past its parents'
+   * (the pieces above it it links to: one hanging from a tier two or more up, as a launch made straight from a
+   * session, does not leave a circle empty between), one with none on its tier's; each circle a gap past the last.
+   * Which way round each goes from its slice of the hierarchy (`radialOrder`: its parent's slice,
    * as large as what hangs under it), turned as far as its parent was, then spread apart round its circle as little
    * as they need. A tier crowding its circle goes round on two or more close circles, each piece on the next in
    * turn, only as many as save a good deal of room (`CIRCLES.extraCircle`); its pieces are spread round in one order,
@@ -596,7 +598,13 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     graph: boolean): { middles: Map<Piece, Spot>; round: { x: number; y: number; r: number } } {
     const tiers = [...new Set(pieces.map((piece) => piece.tier))].sort((a, b) => a - b);
     const idOf = (piece: Piece) => `${piece.dot ? "dot" : "ring"} ${piece.key}`;
-    const levelOf = new Map(pieces.map((piece) => [piece, tiers.indexOf(piece.tier)]));
+    // Each piece's circle (its level), past its parents' (`above`: on lower tiers, so placed first).
+    const levelOf = new Map<Piece, number>();
+    for (const piece of [...pieces].sort((a, b) => a.tier - b.tier)) {
+      const ups = [...above.get(piece)!];
+      levelOf.set(piece, ups.length === 0 ? tiers.indexOf(piece.tier) : 1 + Math.max(...ups.map((up) => levelOf.get(up)!)));
+    }
+    const levels = Math.max(...levelOf.values()) + 1;
     const links = [...above].flatMap(([down, ups]) => [...ups].map((up) => [idOf(up), idOf(down)] as const));
     const { angle, parentOf } = radialOrder(pieces.map((piece) => ({ id: idOf(piece), level: levelOf.get(piece)! + 1 })), links);
     const byId = new Map(pieces.map((piece) => [idOf(piece), piece]));
@@ -607,7 +615,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     const within = (turn: number) => turn - TURN * Math.floor((turn + Math.PI / 2) / TURN);
     let outer = 0;
     const signed = (turn: number) => turn - TURN * Math.round(turn / TURN);
-    tiers.forEach((_, level) => {
+    for (let level = 0; level < levels; level += 1) {
       // Round its circle, a tier goes family by family (by where each parent was placed: parents turned unevenly would
       // otherwise mix their children), each child by its turn from its parent's.
       const ideal = new Map(pieces.filter((piece) => levelOf.get(piece) === level).map((piece) => {
@@ -621,12 +629,13 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
       }));
       const here = [...ideal.keys()].sort((a, b) => ideal.get(a)!.family - ideal.get(b)!.family
         || ideal.get(a)!.turn - ideal.get(b)!.turn || a.key.localeCompare(b.key));
+      if (here.length === 0) continue;
       const thick = Math.max(...here.map((piece) => piece.size));
       if (level === 0 && here.length === 1) {
         middles.set(here[0]!, { x: 0, y: 0 });
         turned.set(here[0]!, ideal.get(here[0]!)!.turn);
         outer = thick / 2;
-        return;
+        continue;
       }
       const least = level === 0 ? 0 : outer + gap + thick / 2;
       const step = thick + ROW_GAP;
@@ -647,7 +656,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
         turned.set(piece, turns[at]!);
       });
       outer = edge;
-    });
+    }
     const r = Math.max(...[...middles].map(([piece, at]) => Math.hypot(at.x, at.y)
       + (piece.ring ? laidOut.get(piece.ring)!.r : piece.size / 2)));
     return { middles, round: { x: 0, y: 0, r } };

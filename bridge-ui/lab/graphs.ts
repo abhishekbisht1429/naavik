@@ -160,6 +160,22 @@ function rowed(): GraphScene {
   return { dots, lines, rings, look: NEON_LOOK, forces: DEFAULT_FORCES };
 }
 
+/** `rowed` with a session file launched on its own: its launch, in its file's ring (which the session is not in), hangs
+ * from the session, two tiers up. */
+function ownLaunch(): GraphScene {
+  const scene = rowed();
+  const own = "vit/session-9.yaml";
+  const launch = `${own}/l`;
+  return {
+    ...scene,
+    rings: [...scene.rings, { id: own, name: "session 9", colour: "#2fd6b5", parent: "vit" }],
+    dots: [...scene.dots, dot(launch, "#ffa100", { tier: 4, size: 10, rings: ["vit", own] }),
+      ...[0, 1].map((at) => dot(`${launch}/e${at}`, "#ffeecc", { tier: 5, size: 8, rings: ["vit", own] }))],
+    lines: [...scene.lines, { source: launch, target: "session-9", says: "launched from", dashed: true, dimmed: false },
+      ...[0, 1].map((at) => ({ source: `${launch}/e${at}`, target: launch, says: "of", dashed: false, dimmed: false }))],
+  };
+}
+
 /** The same campaign with tiers off. */
 function rowedUntiered(): GraphScene {
   const scene = rowed();
@@ -319,8 +335,10 @@ const SCENES: Record<string, () => GraphScene> = {
   campaignHereCircles: inCircles(campaignHere),
   crowdedCampaignUnringed: unringed(crowdedCampaign), crowdedCampaignUnringedCircles: inCircles(unringed(crowdedCampaign)),
 };
-/** Scenes drawn on asking (`draw`) but not among `scenes`, which the laws draw every one of: large ones, to look at. */
+/** Scenes drawn on asking (`draw`) but not among `scenes`, which a law draws every one of: large ones, to look at, and
+ * ones only a law of their own draws. */
 const PROBES: Record<string, () => GraphScene> = {
+  ownLaunchCircles: inCircles(ownLaunch), ownLaunchUnringedCircles: inCircles(unringed(ownLaunch)),
   realCampaign, realCampaignCircles: inCircles(realCampaign),
   realCampaignUntyped, realCampaignUntypedCircles: inCircles(realCampaignUntyped),
 };
