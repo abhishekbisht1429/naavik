@@ -8,7 +8,8 @@
 
 import type { Model } from "../../api/models";
 import { dotColour, NEON_LOOK, ringColour, type Tone, TONE_COLOURS } from "./look";
-import { DEFAULT_FORCES, type Forces, type GraphLayout, type GraphScene, type SceneDot, type SceneLine, type SceneRing } from "./scene";
+import { DEFAULT_FORCES, type Forces, type GraphLayout, type GraphScene, type SceneDot, type SceneLine, type SceneRing,
+  type TiersAs } from "./scene";
 
 export type Graph = Model<"GraphView">;
 export type GraphNode = Model<"GraphNodeView">;
@@ -126,6 +127,8 @@ export interface GraphReading {
   tiers: boolean;
   /** How the graph is laid out; the disk's bands are always the tiers. */
   layout: GraphLayout;
+  /** In the plane, with tiers: in rows, or on circles round each ring's middle. */
+  tiersAs: TiersAs;
   forces: Forces;
 }
 
@@ -137,6 +140,7 @@ export function firstReading(style: GraphStyle, around: GraphReading["around"] =
     colouring: Object.keys(style.colourings)[0] ?? "",
     rings: style.ringsAtFirst?.filter((kind) => kind in (style.groupings ?? {})) ?? Object.keys(style.groupings ?? {}).slice(0, 1),
     hiddenGroups: [], search: "", selected: null, around, lone: true, allNames: false, tiers: style.tiersAtFirst ?? false, layout: "plane",
+    tiersAs: "rows",
     forces: DEFAULT_FORCES, states: [], hiddenStates: [], here: null, visited: [],
   };
 }
@@ -335,7 +339,7 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
 
   const counted = graph.nodes.filter((node) => kinds.has(node.kind));
   return {
-    scene: { dots, lines: sceneLines, look: NEON_LOOK, forces: reading.forces,
+    scene: { dots, lines: sceneLines, look: NEON_LOOK, forces: reading.forces, ...(reading.tiers ? { tiersAs: reading.tiersAs } : {}),
       rings: ringed.rings.map((ring) => (ring.id === reading.here ? { ...ring, mark: "here" as const } : ring)) },
     nodes,
     legend: groups.map((group) => ({

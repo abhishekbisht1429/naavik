@@ -3,7 +3,8 @@
  * rest dimmed or hidden), how far a local graph reaches, the kinds shown,
  * **View** (the rings, every name or only the hovered one's, tiers, lone
  * dots, and for a graph with tiers its layout: Plane, the dots settling under
- * forces, or Disk, a Poincaré disk with the tiers as bands round the middle)
+ * forces, the tiers in rows or on circles round each ring's middle, or Disk, a
+ * Poincaré disk with the tiers as bands round the middle)
  * and Graph | List. On the drawing: zoom, everything in sight and the
  * forces (the plane's) at its top right, and at its bottom left the legend (how dots are
  * coloured, each colour hiding or showing its dots), which folds. The
@@ -24,7 +25,7 @@ import { Drawing } from "./Drawing";
 import { Pills, StateFilter } from "./Pills";
 import { drawnGraph, type Graph, type GraphNode, type GraphReading, type GraphStyle, ringKindColours, type StateCount } from "./model";
 import type { GraphDrawingView } from "./renderers/renderer";
-import type { Forces, GraphLayout } from "./scene";
+import type { Forces, GraphLayout, TiersAs } from "./scene";
 import { DEPTHS, defaultSettings, FORCE_CONTROLS, type GraphSettings, useGraphSettings, useHiddenStates } from "./settings";
 
 /** What a side panel may do: unselect its node, or select another (by its id). */
@@ -167,14 +168,15 @@ export function NetworkGraph({ graph, style, label, settingsName, height, panel,
 /** The drawing's height before what is left of the page is measured. */
 const FILL_AT_FIRST = 480;
 
-/** The settings of how the graph looks, in a panel: the rings, the states hidden, every name, tiers, lone dots. Its
+/** The settings of how the graph looks, in a panel: the rings, the states hidden, every name, tiers (in rows or circles),
+ * lone dots. Its
  * button has a dot when any is not as it first was. */
 function ViewMenu({ style, settings, reading, states, onChange }: {
   style: GraphStyle; settings: GraphSettings; reading: GraphReading; states: StateCount[]; onChange: (change: Partial<GraphReading>) => void;
 }) {
   const first = defaultSettings(style);
   const changed = settings.rings.join() !== first.rings.join() || reading.hiddenStates.length > 0
-    || (["allNames", "tiers", "lone", "layout"] as const).some((key) => settings[key] !== first[key]);
+    || (["allNames", "tiers", "lone", "layout", "tiersAs"] as const).some((key) => settings[key] !== first[key]);
   const hideLabel = useId();
   const ringKinds = Object.keys(style.groupings ?? {});
   const ringColours = ringKindColours(style);
@@ -241,6 +243,16 @@ function ViewMenu({ style, settings, reading, states, onChange }: {
             )}
             <Chip size="xs" variant="light" checked={reading.lone} onChange={(checked) => onChange({ lone: checked })}>Lone dots</Chip>
           </Group>
+          {hasTiers && reading.tiers && reading.layout === "plane" && (
+            <Stack gap={6}>
+              <Text size="xs" fw={600}>Tiers as</Text>
+              <SegmentedControl size="xs" aria-label="Tiers as" value={reading.tiersAs} onChange={(value) => onChange({ tiersAs: value as TiersAs })}
+                data={[{ value: "rows", label: "Rows" }, { value: "circles", label: "Circles" }]} />
+              {reading.tiersAs === "circles" && (
+                <Text size="xs" c="dimmed">Each ring's first tier in its middle, the next ones on circles round it.</Text>
+              )}
+            </Stack>
+          )}
         </Stack>
       </Popover.Dropdown>
     </Popover>
@@ -313,7 +325,7 @@ function DrawingControls({ view, layout, forces, onForces, onDefaults }: {
               </Stack>
             ))}
             {plane && <Button size="xs" variant="light" onClick={() => view.current?.relayout()}>Lay out again</Button>}
-            <Tooltip label="Puts back the kinds shown, colours, rings, names, tiers, lone dots, layout and forces as they first were" multiline w={220}>
+            <Tooltip label="Puts back the kinds shown, colours, rings, names, tiers (and rows or circles), lone dots, layout and forces as they first were" multiline w={220}>
               <Button size="xs" variant="subtle" onClick={onDefaults}>Reset to defaults</Button>
             </Tooltip>
           </Stack>

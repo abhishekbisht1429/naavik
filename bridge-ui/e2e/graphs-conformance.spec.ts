@@ -361,6 +361,168 @@ test("with tiers, a graph lands the same way each time", async ({ page }) => {
   }
 });
 
+/** The middle of the circle nearest `points` (least squares; three points: the circle through them). */
+function middleOf(points: At[]): At {
+  const n = points.length;
+  const [mx, my] = [points.reduce((sum, at) => sum + at.left, 0) / n, points.reduce((sum, at) => sum + at.top, 0) / n];
+  let [suu, svv, suv, suuu, svvv, suvv, svuu] = [0, 0, 0, 0, 0, 0, 0];
+  for (const at of points) {
+    const [u, v] = [at.left - mx, at.top - my];
+    suu += u * u; svv += v * v; suv += u * v; suuu += u * u * u; svvv += v * v * v; suvv += u * v * v; svuu += v * u * u;
+  }
+  const det = suu * svv - suv * suv;
+  const [b1, b2] = [(suuu + suvv) / 2, (svvv + svuu) / 2];
+  return { left: mx + (b1 * svv - b2 * suv) / det, top: my + (suu * b2 - suv * b1) / det };
+}
+
+/** How far apart the nearest and furthest of `distances` are, as a share of their mean. */
+const unevenness = (distances: number[]) =>
+  (Math.max(...distances) - Math.min(...distances)) / (distances.reduce((sum, each) => sum + each, 0) / distances.length);
+
+test("with tiers as circles, what a ring holds goes round its first tier: a lone one in the middle, the next tier at one distance from it",
+  async ({ page }) => {
+    for (const adapter of await opened(page)) {
+      await lab(page, (it, name) => it.mount(name!), adapter);
+      await lab(page, (it) => it.draw("rowedCircles"));
+      const places = await allSettled(page, "rowedCircles");
+      const dots = await lab(page, (it) => it.dotsOf("rowedCircles"));
+      for (const mission of ["vit/m0", "vit/m1", "vit/m2"]) {
+        const launches = await Promise.all(["l0", "l1"].map(async (each) => (await lab(page, (it, name) => it.whereIsRing(name!), `${mission}/${each}`))!));
+        expect(unevenness(launches.map((ring) => apart(ring, places.get(mission)!))), `${adapter}: ${mission}'s launch rings at one distance from it`)
+          .toBeLessThan(0.1);
+        for (const launch of ["l0", "l1"].map((each) => `${mission}/${each}`)) {
+          const experiments = dots.filter((dot) => dot.tier === 5 && dot.rings.at(-1) === launch).map((dot) => places.get(dot.id)!);
+          expect(unevenness(experiments.map((at) => apart(at, places.get(launch)!))), `${adapter}: ${launch}'s experiments at one distance from it`)
+            .toBeLessThan(0.15);
+        }
+      }
+    }
+  });
+
+test("with tiers as circles, a ring's tiers lie on circles round one middle, each further out than the one before", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    await lab(page, (it, name) => it.mount(name!), adapter);
+    await lab(page, (it) => it.draw("rowedCircles"));
+    const places = await allSettled(page, "rowedCircles");
+    const dots = await lab(page, (it) => it.dotsOf("rowedCircles"));
+    const own = (tier: number) => dots.filter((dot) => dot.rings.length === 1 && dot.tier === tier).map((dot) => places.get(dot.id)!);
+    const components = own(1);
+    const middle = middleOf(components);
+    const out = (points: At[]) => points.map((at) => apart(at, middle));
+    const missions = ["vit/m0", "vit/m1", "vit/m2"].map((id) => places.get(id)!);
+    expect(Math.max(...out(components)), `${adapter}: every shared component nearer the middle than every session`)
+      .toBeLessThan(Math.min(...out(own(2))));
+    expect(Math.max(...out(own(2))), `${adapter}: every session nearer the middle than every mission`).toBeLessThan(Math.min(...out(missions)));
+    expect(unevenness(out(missions)), `${adapter}: the missions at one distance from the middle`).toBeLessThan(0.1);
+  }
+});
+
+test("with tiers as circles and no rings, the graph is one set of circles round one middle, each launch's experiments together",
+  async ({ page }) => {
+    for (const adapter of await opened(page)) {
+      await lab(page, (it, name) => it.mount(name!), adapter);
+      await lab(page, (it) => it.draw("manyExperimentsCircles"));
+      const places = await allSettled(page, "manyExperimentsCircles");
+      const dots = await lab(page, (it) => it.dotsOf("manyExperimentsCircles"));
+      const of = (tier: number) => dots.filter((dot) => dot.tier === tier).map((dot) => dot.id);
+      const middle = middleOf(of(3).map((id) => places.get(id)!));
+      const out = (ids: string[]) => ids.map((id) => apart(places.get(id)!, middle));
+      expect(Math.max(...out(of(3))), `${adapter}: every mission nearer the middle than every launch`).toBeLessThan(Math.min(...out(of(4))));
+      expect(Math.max(...out(of(4))), `${adapter}: every launch nearer the middle than every experiment`).toBeLessThan(Math.min(...out(of(5))));
+      // Round the middle, a launch's experiments lie together: two launches' overlap by less than one experiment's share of
+      // the turn (where the close circles of a crowded tier meet, neighbours a circle apart may swap by a hair).
+      const turn = (id: string) => Math.atan2(places.get(id)!.top - middle.top, places.get(id)!.left - middle.left);
+      const wrap = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
+      const families = new Map<string, string[]>();
+      for (const id of of(5)) {
+        const launch = id.split("/").slice(0, 2).join("/");
+        families.set(launch, [...(families.get(launch) ?? []), id]);
+      }
+      // Each family's middle turn, and how far its experiments go either side of it.
+      const arcs = [...families].map(([launch, ids]) => {
+        const at = Math.atan2(ids.reduce((sum, id) => sum + Math.sin(turn(id)), 0), ids.reduce((sum, id) => sum + Math.cos(turn(id)), 0));
+        const off = ids.map((id) => wrap(turn(id) - at));
+        return { launch, at, lo: Math.min(...off), hi: Math.max(...off) };
+      });
+      const share = (2 * Math.PI) / of(5).length;
+      arcs.forEach((one, index) => {
+        for (const other of arcs.slice(index + 1)) {
+          const between = wrap(other.at - one.at);
+          const overlap = between > 0 ? one.hi - (between + other.lo) : between + other.hi - one.lo;
+          expect(overlap, `${adapter}: ${one.launch}'s and ${other.launch}'s experiments apart round the middle`).toBeLessThan(share);
+        }
+      });
+    }
+  });
+
+test("with tiers as circles, no ring overlaps another unless it is inside it, in a crowded campaign", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    await lab(page, (it, name) => it.mount(name!), adapter);
+    await lab(page, (it) => it.draw("crowdedCampaignCircles"));
+    await allSettled(page, "crowdedCampaignCircles");
+    const dots = await lab(page, (it) => it.dotsOf("crowdedCampaignCircles"));
+    const parent = new Map(dots.flatMap((dot) => dot.rings.map((ring, at) => [ring, dot.rings[at - 1] ?? null] as const)));
+    const holds = (outer: string, ring: string) => {
+      for (let up = parent.get(ring); up; up = parent.get(up)) if (up === outer) return true;
+      return false;
+    };
+    const ids = [...parent.keys()];
+    const rings = new Map(await Promise.all(ids.map(async (id) => [id, (await lab(page, (it, name) => it.whereIsRing(name!), id))!] as const)));
+    ids.forEach((one, at) => {
+      for (const other of ids.slice(at + 1)) {
+        if (holds(one, other) || holds(other, one)) continue;
+        const [a, b] = [rings.get(one)!, rings.get(other)!];
+        expect(apart(a, b), `${adapter}: ${one} and ${other} do not overlap`).toBeGreaterThanOrEqual(a.radius + b.radius - 1);
+      }
+    });
+  }
+});
+
+test("with tiers as circles, a graph lands the same way each time", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    const drawn = async () => {
+      await lab(page, (it, name) => it.mount(name!), adapter);
+      await lab(page, (it) => it.draw("crowdedCampaignCircles"));
+      return allSettled(page, "crowdedCampaignCircles");
+    };
+    const first = await drawn();
+    const second = await drawn();
+    for (const [id, at] of first) expect(apart(at, second.get(id)!), `${adapter}: ${id} where it was`).toBeLessThan(1);
+  }
+});
+
+test("with tiers as circles, a dot dragged off its circle comes back to it", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    await lab(page, (it, name) => it.mount(name!), adapter);
+    await lab(page, (it) => it.draw("rowedCircles"));
+    const before = await allSettled(page, "rowedCircles");
+    const [launch, dragged] = ["vit/m1/l0", "vit/m1/l0/e1"];
+    const box = (await drawing(page).boundingBox())!;
+    const from = before.get(dragged)!;
+    await page.mouse.move(box.x + from.left, box.y + from.top);
+    await page.mouse.down();
+    await page.mouse.move(box.x + from.left + 40, box.y + from.top + 30, { steps: 8 });
+    await page.mouse.up();
+    const after = await allSettled(page, "rowedCircles");
+    const siblings = ["vit/m1/l0/e0", "vit/m1/l0/e2"].map((id) => apart(after.get(id)!, after.get(launch)!));
+    expect(unevenness([...siblings, apart(after.get(dragged)!, after.get(launch)!)]), `${adapter}: ${dragged} back at its siblings' distance from ${launch}`)
+      .toBeLessThan(0.15);
+  }
+});
+
+test("tiers drawn in rows, then as circles, move onto circles in the same drawing", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    await lab(page, (it, name) => it.mount(name!), adapter);
+    await lab(page, (it) => it.draw("rowed"));
+    const rows = await allSettled(page, "rowed");
+    await lab(page, (it) => it.draw("rowedCircles"));
+    const circles = await allSettled(page, "rowedCircles");
+    expect([...rows].filter(([id, at]) => apart(at, circles.get(id)!) > 10).length, `${adapter}: the dots moved`).toBeGreaterThan(rows.size / 2);
+    const launches = await Promise.all(["l0", "l1"].map(async (each) => (await lab(page, (it, name) => it.whereIsRing(name!), `vit/m0/${each}`))!));
+    expect(unevenness(launches.map((ring) => apart(ring, circles.get("vit/m0")!))), `${adapter}: vit/m0's launch rings round it`).toBeLessThan(0.1);
+  }
+});
+
 test("a ring dragged by its outline moves its dots and no others", async ({ page }) => {
   for (const adapter of await opened(page)) {
     await lab(page, (it, name) => it.mount(name!), adapter);

@@ -236,8 +236,20 @@ function campaignHere(): GraphScene {
   return { ...scene, dots: scene.dots.map((each) => (each.id === "vision/m3" ? { ...each, mark: "here" as const } : each)) };
 }
 
+/** `make`'s scene with its tiers as circles. */
+const inCircles = (make: () => GraphScene) => (): GraphScene => ({ ...make(), tiersAs: "circles" });
+/** `make`'s scene with no rings (every kind of ring switched off). */
+const unringed = (make: () => GraphScene) => (): GraphScene => {
+  const scene = make();
+  return { ...scene, rings: [], dots: scene.dots.map((each) => ({ ...each, rings: [] })) };
+};
+
 const SCENES: Record<string, () => GraphScene> = {
   files, searched, ringed, tiered, crowd, nested, rowed, rowedUntiered, crowdedCampaign, manyExperiments, campaignHere,
+  tieredCircles: inCircles(tiered), crowdCircles: inCircles(crowd), rowedCircles: inCircles(rowed),
+  crowdedCampaignCircles: inCircles(crowdedCampaign), manyExperimentsCircles: inCircles(manyExperiments),
+  campaignHereCircles: inCircles(campaignHere),
+  crowdedCampaignUnringed: unringed(crowdedCampaign), crowdedCampaignUnringedCircles: inCircles(unringed(crowdedCampaign)),
 };
 const lab = document.getElementById("lab") as HTMLElement;
 
@@ -281,6 +293,14 @@ const handle = {
   /** A scene's dots, each with the rings it is in (outermost first) and its tier. */
   dotsOf(name: string): { id: string; rings: string[]; tier: number | null }[] {
     return SCENES[name]!().dots.map((dot) => ({ id: dot.id, rings: dot.rings, tier: dot.tier }));
+  },
+  /** A scene's lines, each its two ends. */
+  linesOf(name: string): [string, string][] {
+    return SCENES[name]!().lines.map((line) => [line.source, line.target]);
+  },
+  /** A scene's rings, each with the ring it is inside. */
+  ringsOf(name: string): { id: string; parent: string | null }[] {
+    return SCENES[name]!().rings.map((ring) => ({ id: ring.id, parent: ring.parent }));
   },
   whereIs(id: string): DotAt | null {
     return handle.drawing!.whereIs(id);

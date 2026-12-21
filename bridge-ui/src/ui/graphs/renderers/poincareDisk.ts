@@ -3,10 +3,10 @@
  * towards the edge, all still in sight.
  *
  * The layout (`diskLayout`) is the same each time for a scene. A dot's tier gives its band: its hyperbolic distance
- * from the middle, the deepest near the edge. The dots hang from a tree, each from a parent in a tier above (the one
- * sharing the most rings with it, then the one with the fewest children so far), each subtree given a slice of its
- * parent's turn by its size. A dot's children are ordered by where their other parents are; one with several parents
- * is drawn towards them within its slice; the dots of a band keep apart. A dot of no tier is a band below its
+ * from the middle, the deepest near the edge. Which way round a dot goes is the plane's circles' order
+ * (`hierarchy.ts`): the dots hang from a tree, each from a parent in a tier above (the one sharing the most rings
+ * with it), each subtree given a slice of its parent's turn by its size, children ordered by where their other
+ * parents are; the dots of a band keep apart. A dot of no tier is a band below its
  * nearest one of a tier. Lines are geodesics (arcs meeting the edge square on); a ring is a sector: the bands its dots
  * are in, across the turns they cover.
  *
@@ -17,6 +17,7 @@
  * ring) of the page the reader is at in the middle. */
 import { canvasDrawn } from "../../canvas";
 import type { GraphScene, SceneDot, SceneLook, SceneRing } from "../scene";
+import { radialOrder, spreadRound } from "./hierarchy";
 import { alpha, lessMotion, NAME_FONT, overDrawing, paintNeonDot, ringStyle, TOUCH } from "./neon";
 import type { DrawingStart, GraphDrawing, GraphRenderer, NameAt, Places } from "./renderer";
 
@@ -25,10 +26,6 @@ export interface Z { x: number; y: number }
 
 /** How near the edge the deepest band lies with the middle at the root, by how many bands there are. */
 const EDGE = [0.6, 0.85, 0.93, 0.96, 0.97] as const;
-/** A subtree's slice of its parent's turn grows with its size to this power. */
-const WEIGHT_POWER = 0.8;
-/** How far a dot with several parents is drawn towards them, within its slice. */
-const PULL = 0.6;
 /** The least hyperbolic distance between the dots of a band (as room allows). */
 const SPACING = 0.3;
 /** A dot in the middle is this much its size in the scene. */
@@ -120,101 +117,16 @@ export function diskLayout(scene: GraphScene): DiskLayout {
   }
   for (const id of ids) if (!level.has(id)) level.set(id, 1);
 
-  const parents = new Map<string, string[]>(ids.map((id) => [id, []]));
-  const children = new Map<string, string[]>(ids.map((id) => [id, []]));
-  for (const id of ids) {
-    for (const other of joined.get(id)!) {
-      if (level.get(other)! < level.get(id)! && !parents.get(id)!.includes(other)) {
-        parents.get(id)!.push(other);
-        children.get(other)!.push(id);
-      }
-    }
-  }
-  const order = [...ids].sort((p, q) => level.get(p)! - level.get(q)! || byName(p, q));
-  const shared = (p: SceneDot, q: SceneDot) => {
+  // Which way round each dot goes: its slice of the hierarchy, each dot hanging from the parent sharing the most
+  // rings with it.
+  const shared = (child: string, parent: string) => {
+    const [p, q] = [byId.get(parent)!.rings, byId.get(child)!.rings];
     let n = 0;
-    while (n < p.rings.length && n < q.rings.length && p.rings[n] === q.rings[n]) n += 1;
+    while (n < p.length && n < q.length && p[n] === q[n]) n += 1;
     return n;
   };
-  // The tree: each dot hangs from the parent sharing the most rings with it, then the one with the fewest so far.
-  const parentOf = new Map<string, string>();
-  const kids = new Map<string, string[]>(ids.map((id) => [id, []]));
-  for (const id of order) {
-    const options = parents.get(id)!;
-    if (options.length === 0) continue;
-    const dot = byId.get(id)!;
-    const best = [...options].sort((p, q) => shared(byId.get(q)!, dot) - shared(byId.get(p)!, dot)
-      || kids.get(p)!.length - kids.get(q)!.length || byName(p, q))[0]!;
-    parentOf.set(id, best);
-    kids.get(best)!.push(id);
-  }
-  const size = new Map<string, number>();
-  for (const id of [...order].reverse()) size.set(id, 1 + kids.get(id)!.reduce((sum, kid) => sum + size.get(kid)!, 0));
-  const weight = (id: string) => size.get(id)! ** WEIGHT_POWER;
-
-  // The roots in a chain, each next to the one it shares the most below with (by size alone when there are many).
-  const roots = order.filter((id) => !parentOf.has(id));
-  const rootOrder: string[] = [];
-  if (roots.length > 60) rootOrder.push(...[...roots].sort((p, q) => size.get(q)! - size.get(p)! || byName(p, q)));
-  else {
-    const below = new Map<string, Set<string>>();
-    for (const id of [...order].reverse()) {
-      const all = new Set<string>();
-      for (const child of children.get(id)!) { all.add(child); for (const each of below.get(child)!) all.add(each); }
-      below.set(id, all);
-    }
-    const left = new Set(roots);
-    let last: string | null = null;
-    while (left.size > 0) {
-      let pick = "";
-      let score = -1;
-      for (const id of [...left].sort(byName)) {
-        let common = 0;
-        if (last !== null) for (const each of below.get(id)!) if (below.get(last)!.has(each)) common += 1;
-        const value = common * 1e6 + size.get(id)!;
-        if (value > score) { score = value; pick = id; }
-      }
-      rootOrder.push(pick);
-      left.delete(pick);
-      last = pick;
-    }
-  }
-
-  const slice = new Map<string, [number, number]>();
-  const angle = new Map<string, number>();
-  const split = (shared: string[], lo: number, hi: number) => {
-    const total = shared.reduce((sum, id) => sum + weight(id), 0);
-    let at = lo;
-    for (const id of shared) {
-      const span = ((hi - lo) * weight(id)) / total;
-      slice.set(id, [at, at + span]);
-      angle.set(id, at + span / 2);
-      at += span;
-    }
-  };
-  // The first root at the top.
-  split(rootOrder, -Math.PI / 2, (3 * Math.PI) / 2);
-  /** Where a dot's parents placed so far are, as a turn from `from` (-pi..pi); 0 for none. */
-  const towards = (id: string, from: number, without: string | null) => {
-    const others = parents.get(id)!.filter((p) => p !== without && angle.has(p));
-    if (others.length === 0) return 0;
-    const sx = others.reduce((sum, p) => sum + Math.cos(angle.get(p)! - from), 0);
-    const sy = others.reduce((sum, p) => sum + Math.sin(angle.get(p)! - from), 0);
-    return Math.atan2(sy, sx);
-  };
-  for (const id of order) {
-    const own = kids.get(id)!;
-    if (own.length === 0) continue;
-    const centre = angle.get(id)!;
-    const key = new Map(own.map((kid) => [kid, towards(kid, centre, id)]));
-    split([...own].sort((p, q) => key.get(p)! - key.get(q)! || byName(p, q)), ...slice.get(id)!);
-    for (const kid of own) {
-      if (parents.get(kid)!.length < 2) continue;
-      const [lo, hi] = slice.get(kid)!;
-      const middle = angle.get(kid)!;
-      angle.set(kid, middle + PULL * Math.max(lo - middle, Math.min(hi - middle, towards(kid, middle, null))));
-    }
-  }
+  const { angle, order } = radialOrder(ids.map((id) => ({ id, level: level.get(id)! })),
+    scene.lines.map((line) => [line.source, line.target] as const), shared);
 
   const deepest = Math.max(1, ...level.values());
   const step = (2 * Math.atanh(EDGE[Math.min(deepest, EDGE.length) - 1]!)) / deepest;
@@ -224,21 +136,7 @@ export function diskLayout(scene: GraphScene): DiskLayout {
     const n = onIt.length;
     if (n < 2) continue;
     const gap = Math.min((0.85 * TURN) / n, SPACING / Math.sinh(band * step));
-    const turns = onIt.map((id) => angle.get(id)!);
-    for (let pass = 0; pass < 200; pass += 1) {
-      let pushed = false;
-      for (let i = 0; i < n; i += 1) {
-        const j = (i + 1) % n;
-        const apart = turns[j]! - turns[i]! + (j === 0 ? TURN : 0);
-        if (apart < gap - 1e-9) {
-          const push = (gap - apart) / 2;
-          turns[i] = turns[i]! - push;
-          turns[j] = turns[j]! + push;
-          pushed = true;
-        }
-      }
-      if (!pushed) break;
-    }
+    const turns = spreadRound(onIt.map((id) => angle.get(id)!), () => gap);
     onIt.forEach((id, i) => angle.set(id, turns[i]!));
   }
 

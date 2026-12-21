@@ -670,3 +670,48 @@ describe("the Disk layout", () => {
     expect(asked).toEqual(["plane"]);
   });
 });
+
+describe("tiers as circles", () => {
+  function renderFiles() {
+    const fake = fakeGraphRenderer();
+    render(
+      <MantineProvider>
+        <GraphRenderersContext.Provider value={() => fake.load()}>
+          <NetworkGraph graph={GRAPH} style={STYLE} label="Files" settingsName="files" height={400} />
+        </GraphRenderersContext.Provider>
+      </MantineProvider>,
+    );
+    return fake;
+  }
+  const lastScene = (fake: ReturnType<typeof fakeGraphRenderer>) => fake.drawings.at(-1)!.scenes.at(-1)!;
+
+  test("with tiers on in the plane, View lays them on circles round each ring's middle, and that is kept", async () => {
+    const fake = renderFiles();
+    await waitFor(() => expect(fake.drawings.at(-1)?.scenes.length).toBeGreaterThan(0));
+    await openView();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Tiers" }));
+    await waitFor(() => expect(lastScene(fake).tiersAs).toBe("rows"));
+    fireEvent.click(await screen.findByRole("radio", { name: "Circles" }));
+    await waitFor(() => expect(lastScene(fake).tiersAs).toBe("circles"));
+    expect(JSON.parse(localStorage.getItem(`${GRAPH_SETTINGS_KEY}.files`)!).tiersAs).toBe("circles");
+    fireEvent.click(screen.getByRole("radio", { name: "Rows" }));
+    await waitFor(() => expect(lastScene(fake).tiersAs).toBe("rows"));
+  });
+
+  test("rows or circles is offered only with tiers on, in the plane", async () => {
+    renderFiles();
+    await openView();
+    expect(screen.queryByRole("radio", { name: "Circles" }), "tiers off").toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Tiers" }));
+    expect(await screen.findByRole("radio", { name: "Circles" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Disk" }));
+    await waitFor(() => expect(screen.queryByRole("radio", { name: "Circles" }), "in the disk").toBeNull());
+  });
+
+  test("a way kept that is not one is read as rows", async () => {
+    localStorage.setItem(`${GRAPH_SETTINGS_KEY}.files`, JSON.stringify({ tiers: true, tiersAs: "spirals" }));
+    const fake = renderFiles();
+    await waitFor(() => expect(fake.drawings.at(-1)?.scenes.length).toBeGreaterThan(0));
+    expect(lastScene(fake).tiersAs).toBe("rows");
+  });
+});

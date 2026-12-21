@@ -185,6 +185,21 @@ what it runs after and what analyses it, as lines between launches; its
   overlap. The places are worked out once for what is shown, so the same
   graph lands the same way each time; a dot dragged away goes back to its
   place.
+- **Tiers as** (in **View**, while **Tiers** is on in the **Plane**):
+  **Rows**, as above, or **Circles**: inside each ring its first tier is in
+  the middle and each next tier on a circle round it, further out (a mission
+  in the middle of its launch rings, each launch in the middle of its
+  experiments); the rings inside a ring stand whole on the circle of their
+  top tier, and the dots in no ring go round the graph's middle the same way,
+  so with every ring off the whole graph is one set of circles round one
+  middle. Which way round each dot goes follows what hangs under it: each
+  branch takes a slice of its parent's turn as large as how much hangs under
+  it, beside what it shares the most with, so lines cross less; a tier too
+  crowded for its circle goes round on a few close circles. A dot is held
+  firmly on its circle but only gently at its place round it, so the forces
+  slide dots along their circles; one dragged away comes back to its circle.
+  The circles step out evenly (unlike the **Disk**, they do not crowd
+  towards an edge), and the graph lands the same way each time.
 - **Layout** (in **View**, for a graph with tiers): **Plane**, the dots
   settling under the forces, as above; or **Disk**, the graph in a
   Poincaré disk (the hyperbolic plane drawn in a circle). Each tier is a
@@ -231,7 +246,7 @@ what it runs after and what analyses it, as lines between launches; its
   with them); **Lay out again** replays the settling.
 - **Kept in this browser:** the kinds shown, the colouring and the colours
   hidden, the legend folded, the states hidden, the rings, **All names**,
-  **Tiers**, the layout, **Lone dots**, the forces and
+  **Tiers** (and rows or circles), the layout, **Lone dots**, the forces and
   how far a graph around a page reaches are kept in this browser's local
   storage, so Home opens as you left it (every graph around a page shares
   one set). The search and the selection start empty on each visit.
