@@ -33,6 +33,7 @@ import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomTransform } from "d3-zoom";
 
 import { canvasDrawn } from "../../canvas";
+import { LINE_DASHES } from "../look";
 import { DEFAULT_FORCES, type Forces, type GraphScene, type SceneDot, type SceneLine, type SceneLook, type SceneRing } from "../scene";
 import { type Box, type NameAsked, placeNames } from "../names";
 import { alpha, lessMotion, NAME_FONT, overDrawing, paintNeonDot, RING_STYLES, TOUCH } from "./neon";
@@ -855,11 +856,16 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     const [sx, sy] = [ax + ux * start, ay + uy * start];
     const [tx, ty] = [bx - ux * end, by - uy * end];
     context.save();
-    const colour = lit && hovered ? hovered.scene.colour : look!.line;
-    context.strokeStyle = alpha(colour, line.scene.dimmed ? 0.06 : lit ? 0.9 : 0.28);
+    // A relation of its own colour shows it faintly; lit, the hovered dot's.
+    const colour = lit && hovered ? hovered.scene.colour : line.scene.colour ?? look!.line;
+    context.strokeStyle = alpha(colour, line.scene.dimmed ? 0.06 : lit ? 0.9 : line.scene.colour ? 0.55 : 0.28);
     context.fillStyle = context.strokeStyle;
     context.lineWidth = lit ? 1.6 : 1;
-    if (line.scene.dashed) context.setLineDash([4, 4]);
+    if (line.scene.dashed) {
+      const pattern = line.scene.pattern ?? "dashed";
+      context.setLineDash(LINE_DASHES[pattern]);
+      if (pattern !== "dashed") context.lineCap = "round";
+    }
     context.beginPath();
     context.moveTo(sx, sy);
     context.lineTo(tx, ty);

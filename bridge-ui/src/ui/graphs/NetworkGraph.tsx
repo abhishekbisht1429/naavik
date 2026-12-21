@@ -20,7 +20,8 @@ import { useFillHeight } from "../useFillHeight";
 
 import { Drawing } from "./Drawing";
 import { Pills, StateFilter } from "./Pills";
-import { drawnGraph, type Graph, type GraphNode, type GraphReading, type GraphStyle, ringKindColours, type StateCount } from "./model";
+import { LINE_DASHES, NEON_LOOK } from "./look";
+import { drawnGraph, type Graph, type GraphNode, type GraphReading, type GraphStyle, type LineKind, ringKindColours, type StateCount } from "./model";
 import type { GraphDrawingView } from "./renderers/renderer";
 import type { Forces } from "./scene";
 import { DEPTHS, defaultSettings, FORCE_CONTROLS, type GraphSettings, useGraphSettings, useHiddenStates } from "./settings";
@@ -141,9 +142,10 @@ export function NetworkGraph({ graph, style, label, settingsName, height, panel,
                   onSelect={(id) => change({ selected: id })} onOpen={open} />
                 <DrawingControls view={view} forces={reading.forces} onForces={(forces) => change({ forces })}
                   onDefaults={() => { resetSettings(); if (hideAs) hideStates([]); }} />
-                {(colourBy || drawn.legend.length > 1) && (
+                {(colourBy || drawn.legend.length > 1 || drawn.lineKinds.length > 0) && (
                   <LegendCard colourBy={colourBy} folded={settings.legendFolded} onFold={() => changeSettings({ legendFolded: !settings.legendFolded })}>
                     {legend(true)}
+                    {drawn.lineKinds.length > 0 && <LineKey kinds={drawn.lineKinds} />}
                   </LegendCard>
                 )}
               </>
@@ -236,6 +238,24 @@ function ViewMenu({ style, settings, reading, states, onChange }: {
 }
 
 /** The legend at the drawing's bottom left: how dots are coloured, and the colours, which fold away. */
+/** The relations drawn other than plain: a short line drawn as each is, and what it says. */
+function LineKey({ kinds }: { kinds: LineKind[] }) {
+  return (
+    <Stack gap={2} mt={6} role="list" aria-label="Lines">
+      {kinds.map((kind) => (
+        <Group key={kind.says} gap={6} wrap="nowrap" role="listitem" aria-label={kind.says}>
+          <svg width={26} height={8} aria-hidden data-line-pattern={kind.pattern ?? "solid"} data-line-colour={kind.colour ?? NEON_LOOK.line}>
+            <line x1={2} y1={4} x2={24} y2={4} stroke={kind.colour ?? NEON_LOOK.line} strokeWidth={1.5}
+              strokeLinecap={kind.pattern && kind.pattern !== "dashed" ? "round" : "butt"}
+              strokeDasharray={kind.pattern ? LINE_DASHES[kind.pattern].join(" ") : undefined} />
+          </svg>
+          <Text size="xs">{kind.says}</Text>
+        </Group>
+      ))}
+    </Stack>
+  );
+}
+
 function LegendCard({ colourBy, folded, onFold, children }: { colourBy: ReactNode; folded: boolean; onFold: () => void; children: ReactNode }) {
   return (
     <Paper withBorder p={6} radius="sm" aria-label="Legend" role="region"

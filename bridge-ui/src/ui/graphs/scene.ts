@@ -39,12 +39,19 @@ export interface SceneDot {
   rings: string[];
 }
 
+/** How a line is drawn other than solid: dashes, dots, or dashes and dots in turn. */
+export type LinePattern = "dashed" | "dotted" | "dashDotted";
+
 export interface SceneLine {
   source: string;
   target: string;
   /** What hovering over it says: the relation, in words. */
   says: string;
+  /** Not solid: in `pattern`, else dashes. */
   dashed: boolean;
+  pattern?: LinePattern;
+  /** Its relation's colour, faint until lit; none: the look's line colour. */
+  colour?: string;
   dimmed: boolean;
 }
 

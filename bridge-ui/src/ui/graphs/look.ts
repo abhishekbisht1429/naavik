@@ -2,7 +2,7 @@
  * drawn as glowing neon rings, faint lines, neon rings round groups. One
  * look, so a graph reads the same on every page and in every theme. */
 
-import type { SceneLook } from "./scene";
+import type { LinePattern, SceneLook } from "./scene";
 
 export const NEON_LOOK: SceneLook = {
   background: "#05060b",
@@ -37,3 +37,6 @@ export function dotColour(slot: number): string {
 export function ringColour(slot: number): string {
   return RING_COLOURS[slot % RING_COLOURS.length]!;
 }
+
+/** Each line pattern's dashes and gaps, in screen pixels (dots drawn with round ends), on the canvas and in the key. */
+export const LINE_DASHES: Record<LinePattern, number[]> = { dashed: [6, 4], dotted: [1, 3], dashDotted: [8, 3.5, 0.5, 3.5] };

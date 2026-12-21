@@ -55,10 +55,12 @@ export const RELATIONS: GraphStyle["relations"] = {
   runs: { says: "runs" },
   uses_project: { says: "uses as its project file" },
   installs: { says: "installs" },
-  launched_from: { says: "launched from", dashed: true },
+  // Three relations between launches and what they came from, each its own pattern and its own colour: launches'
+  // orange dashes, analyses' blue dots, training's teal dashes and dots.
+  launched_from: { says: "launched from", pattern: "dashed", colour: KIND_COLOURS.Launches! },
   runs_after: { says: "runs after" },
-  analyses: { says: "analyses the checkpoints of", dashed: true },
-  trained_from: { says: "was trained from the checkpoints of", dashed: true },
+  analyses: { says: "analyses the checkpoints of", pattern: "dotted", colour: KIND_COLOURS["Analysis missions"]! },
+  trained_from: { says: "was trained from the checkpoints of", pattern: "dashDotted", colour: KIND_COLOURS["Training missions"]! },
   experiment_of: { says: "is an experiment of" },
 };
 

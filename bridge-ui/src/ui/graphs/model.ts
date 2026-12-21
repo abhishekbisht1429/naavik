@@ -8,7 +8,7 @@
 
 import type { Model } from "../../api/models";
 import { dotColour, NEON_LOOK, ringColour, type Tone, TONE_COLOURS } from "./look";
-import { DEFAULT_FORCES, type Forces, type GraphScene, type SceneDot, type SceneLine, type SceneRing } from "./scene";
+import { DEFAULT_FORCES, type Forces, type GraphScene, type LinePattern, type SceneDot, type SceneLine, type SceneRing } from "./scene";
 
 export type Graph = Model<"GraphView">;
 export type GraphNode = Model<"GraphNodeView">;
@@ -65,6 +65,10 @@ export interface RelationStyle {
   /** The relation in words, as a line says on hover: "runs", "launched from". */
   says: string;
   dashed?: boolean;
+  /** Its lines' pattern and colour, so relations not solid are told apart by both (the legend's key shows them);
+   * none: dashes when `dashed`, and the graph's line colour. */
+  pattern?: LinePattern;
+  colour?: string;
 }
 
 /** A group a node is in, with the kind of ring it is. */
@@ -202,11 +206,20 @@ export interface StateCount {
 /** The dots joined to the one the reader is at have their names written when they are no more than this. */
 const NAMED_ROUND_HERE = 8;
 
+/** A relation's lines as the legend's key shows them: in words, pattern (null: solid) and colour (null: the graph's). */
+export interface LineKind {
+  says: string;
+  pattern: LinePattern | null;
+  colour: string | null;
+}
+
 export interface DrawnGraph {
   scene: GraphScene;
   /** The dots' nodes, in the graph's order. */
   nodes: GraphNode[];
   legend: LegendGroup[];
+  /** The relations drawn with a pattern or a colour of their own, once each, as the legend's key shows them. */
+  lineKinds: LineKind[];
   kinds: KindCount[];
   /** The groups of states its nodes are in. */
   states: StateCount[];
@@ -367,16 +380,24 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
     };
   });
   const dimmed = new Set(dots.filter((dot) => dot.dimmed).map((dot) => dot.id));
-  const sceneLines: SceneLine[] = edges.map((edge) => ({
-    source: edge.source, target: edge.target, says: style.relations[edge.relation]!.says,
-    dashed: style.relations[edge.relation]!.dashed ?? false, dimmed: dimmed.has(edge.source) || dimmed.has(edge.target),
-  }));
+  const sceneLines: SceneLine[] = edges.map((edge) => {
+    const relation = style.relations[edge.relation]!;
+    return {
+      source: edge.source, target: edge.target, says: relation.says,
+      dashed: (relation.dashed ?? false) || relation.pattern !== undefined, dimmed: dimmed.has(edge.source) || dimmed.has(edge.target),
+      ...(relation.pattern ? { pattern: relation.pattern } : {}), ...(relation.colour ? { colour: relation.colour } : {}),
+    };
+  });
+  const lineKinds = [...new Map(sceneLines.filter((line) => line.dashed || line.colour)
+    .map((line) => [line.says, { says: line.says, pattern: line.pattern ?? (line.dashed ? "dashed" as const : null), colour: line.colour ?? null }]))
+    .values()];
 
   const counted = graph.nodes.filter((node) => kinds.has(node.kind));
   return {
     scene: { dots, lines: sceneLines, look: NEON_LOOK, forces: reading.forces,
       rings: ringed.rings.map((ring) => (ring.id === reading.here ? { ...ring, mark: "here" as const } : ring)) },
     nodes,
+    lineKinds,
     legend: groups.map((group) => ({
       name: group, colour: colourOf.get(group)!, hidden: hidden.has(group),
       count: counted.filter((node) => groupOf.get(node.id) === group).length,

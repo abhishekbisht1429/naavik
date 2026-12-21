@@ -143,6 +143,13 @@ what it runs after and what analyses it, as lines between launches; its
   dashed ring, and one with a problem is circled in red. Only the hovered
   and the selected dots' names are written: **All names** writes every
   one.
+- **Lines:** grey and solid, as a file includes, runs or installs another
+  and a launch runs after another; the three that say where a launch came
+  from each have a pattern and a colour of their own, so they are told
+  apart at a glance: **launched from** (a launch to its file) in orange
+  dashes, **analyses the checkpoints of** in blue dots, **was trained from
+  the checkpoints of** in teal dashes and dots. The legend draws each beside
+  its words; hover still says them on the line.
 - **Rings** (in **View**, a switch for each kind; **Campaigns** on at first):
   **Campaigns** draws a circle round each campaign's files and launches, its
   name along the top. **Folders** rings each folder of sessions and shared

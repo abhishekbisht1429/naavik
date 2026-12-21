@@ -11,7 +11,7 @@ export { GraphMap, type GraphMapProps } from "./GraphMap";
 export type { Tone } from "./look";
 export type { Places } from "./renderers/renderer";
 export { around, drawnGraph, firstReading, type Graph, type GraphEdge, type GraphNode, type GraphReading, type GraphStyle, type GroupStep,
-  type KindStyle, type RelationStyle } from "./model";
+  type KindStyle, type LineKind, type RelationStyle } from "./model";
 export { GraphRenderersContext } from "./renderers/registry";
 export { DEPTHS, GRAPH_SETTINGS_KEY, useHiddenStates } from "./settings";
 export { type FakeGraphDrawing, fakeGraphRenderer } from "./renderers/fake";
