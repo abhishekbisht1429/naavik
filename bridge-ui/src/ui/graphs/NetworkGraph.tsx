@@ -199,7 +199,9 @@ function ViewMenu({ style, settings, reading, states, onChange }: {
                 <Switch key={kind} size="xs" checked={reading.rings.includes(kind)}
                   // Its kind's colour beside its name: View is the rings' key.
                   label={<Group gap={6} wrap="nowrap" component="span">
-                    <ColorSwatch component="span" size={10} color={ringColours.get(kind)!} aria-hidden data-ring-colour={ringColours.get(kind)} />
+                    {(style.ringSwatches?.[kind] ?? [ringColours.get(kind)!]).map((colour) => (
+                      <ColorSwatch key={colour} component="span" size={10} color={colour} aria-hidden data-ring-colour={colour} />
+                    ))}
                     {style.ringNames?.[kind] ?? kind}
                   </Group>}
                   onChange={(event) => onChange({ rings: switched(kind, event.currentTarget.checked) })} />

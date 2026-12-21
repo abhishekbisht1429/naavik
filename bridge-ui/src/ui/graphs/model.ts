@@ -71,11 +71,13 @@ export interface RelationStyle {
 type KindStep = GroupStep & { kind: string };
 
 /** One group a node is in: its key (unique in the graph) and its name (written on its ring). Its ring is drawn round
- * `least` dots or more (else its dots are in the ring outside it); at first 2, or 1 for an outermost one. */
+ * `least` dots or more (else its dots are in the ring outside it); at first 2, or 1 for an outermost one. Its ring is
+ * in `colour` (the dot it is about's, say); none: its kind's (`GraphStyle.ringColours`). */
 export interface GroupStep {
   key: string;
   name: string;
   least?: number;
+  colour?: string;
 }
 
 /** How a feature's graph looks: every kind of node and relation the graph may have is styled (a graph with one
@@ -97,9 +99,11 @@ export interface GraphStyle {
   groupings?: Record<string, (node: GraphNode) => GroupStep[]>;
   /** What the reader calls each kind of ring ("Campaigns"); none: its key. */
   ringNames?: Record<string, string>;
-  /** Each kind of ring's colour, the same in every group; a kind without one takes `RING_COLOURS` by its place in
-   * `groupings`. */
+  /** Each kind of ring's colour, the same in every group but those giving their own (`GroupStep.colour`); a kind
+   * without one takes `RING_COLOURS` by its place in `groupings`. */
   ringColours?: Record<string, string>;
+  /** The colours a kind's rings take when its groups give their own, as View's key shows them; none: its kind's. */
+  ringSwatches?: Record<string, string[]>;
   /** What is written beside a dot (short). */
   name: (node: GraphNode) => string;
   /** What a node is, one of them, as the list says it ("analysis mission"); none: its kind's name. */
@@ -255,7 +259,8 @@ function ringsOf(paths: Map<string, KindStep[]>, colourOf: ReadonlyMap<string, s
         // One ring for both, drawn where either would be.
         const was = joined.pop()!;
         const least = was.least === undefined || step.least === undefined ? undefined : Math.min(was.least, step.least);
-        joined.push({ key: step.key, name: `${was.name}/${step.name}`, kind: step.kind, ...(least === undefined ? {} : { least }) });
+        joined.push({ key: step.key, name: `${was.name}/${step.name}`, kind: step.kind, ...(least === undefined ? {} : { least }),
+          ...(step.colour === undefined ? {} : { colour: step.colour }) });
       }
       else joined.push(step);
     });
@@ -263,7 +268,7 @@ function ringsOf(paths: Map<string, KindStep[]>, colourOf: ReadonlyMap<string, s
     joined.forEach((step, at) => {
       if (total.get(step.key)! < (step.least ?? (at > 0 ? 2 : 1))) return;
       if (!rings.has(step.key)) {
-        rings.set(step.key, { id: step.key, name: step.name, parent: mine.at(-1) ?? null, colour: colourOf.get(step.kind)! });
+        rings.set(step.key, { id: step.key, name: step.name, parent: mine.at(-1) ?? null, colour: step.colour ?? colourOf.get(step.kind)! });
       }
       mine.push(step.key);
     });

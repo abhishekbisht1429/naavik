@@ -38,11 +38,13 @@ export const KINDS: Record<string, KindStyle> = {
   campaign: { name: ["campaign file", "Campaign files"], shown: false, tier: 0 },
 };
 
-/** The colour of each kind (Colour by kind), in the legend's order: a family of hues for missions, one for sessions
- * and one for launches, its types clearly different shades. Any two are told apart (OKLab, ×100: 19 or more to
- * normal sight, 8 or more to colour-blind sight, the rest's grey aside): measure again when changing one. */
+/** The colour of each kind (Colour by kind), in the legend's order: a family of hues for missions (training teal,
+ * analysis blue, mixed a deep sea-green), one for sessions and one for launches, its types clearly different shades.
+ * Any two are told apart (OKLab, ×100: 19 or more to normal sight, 8 or more to colour-blind sight, the rest's grey
+ * aside; the dataviz validator, all pairs, on the neon ground): measure again when changing one. A mission's or a
+ * launch's ring is in its dot's colour. */
 const KIND_COLOURS: Record<string, string> = {
-  "Training missions": "#00e5ff", "Analysis missions": "#3399ff", "Mixed missions": "#00b386",
+  "Training missions": "#2fd6b5", "Analysis missions": "#3399ff", "Mixed missions": "#1c8f6e",
   "Training sessions": "#ff2bd6", "Analysis sessions": "#9500ff",
   "Shared components": "#a3ff12",
   Launches: "#ffa100", "Analysis launches": "#c26100", Experiments: "#ffeecc",
@@ -150,7 +152,24 @@ function ringKindsOf(graph: Graph): Record<string, (node: GraphNode) => GroupSte
     const path = launch.file_now ?? launch.launched_file;
     if (path) recorded.set(path, missionNameOf(id));
   }
-  const missionStep = (path: string): GroupStep => ({ key: missionRingId(path), name: missionName(path, declared.get(path), recorded.get(path)), least: 2 });
+  // A mission's ring is in its mission's colour: its dot's, else (its file gone) the type its launches give.
+  const colours = new Map(graph.nodes.flatMap((node): [string, string | undefined][] => {
+    const file = fileData(node);
+    return file?.kind === "mission" ? [[file.path, KIND_COLOURS[kindGroup(node)]]] : [];
+  }));
+  const launchedTypes = new Map<string, Set<boolean>>();
+  for (const launch of launches.values()) {
+    const path = launch.file_now ?? launch.launched_file;
+    if (path && !colours.has(path)) launchedTypes.set(path, (launchedTypes.get(path) ?? new Set()).add(launch.source_missions.length > 0));
+  }
+  for (const [path, analyses] of launchedTypes) {
+    colours.set(path, KIND_COLOURS[analyses.size > 1 ? "Mixed missions" : analyses.has(true) ? "Analysis missions" : "Training missions"]);
+  }
+  const missionStep = (path: string): GroupStep => {
+    const colour = colours.get(path);
+    return { key: missionRingId(path), name: missionName(path, declared.get(path), recorded.get(path)), least: 2,
+      ...(colour === undefined ? {} : { colour }) };
+  };
   return {
     campaign: campaignStep,
     folder: folderSteps,
@@ -165,15 +184,25 @@ function ringKindsOf(graph: Graph): Record<string, (node: GraphNode) => GroupSte
       const found = launchOf(node);
       if (!found) return [];
       const [id, launch] = found;
-      return [{ key: launchRingId(id), name: launchName(id, launch.source_missions.length > 0), least: 3 }];
+      const analysis = launch.source_missions.length > 0;
+      return [{ key: launchRingId(id), name: launchName(id, analysis), least: 3,
+        colour: KIND_COLOURS[analysis ? "Analysis launches" : "Launches"]! }];
     },
   };
 }
 
 /** What the reader calls each kind of ring. */
 const RING_NAMES = { campaign: "Campaigns", folder: "Folders", mission: "Missions", launch: "Launches" };
-/** Each kind of ring's colour, the same in every campaign (checked apart on the neon ground, colour-blind too). */
-export const RING_KIND_COLOURS = { campaign: "#3d8bff", folder: "#ff6b5b", mission: "#2fd6b5", launch: "#e0c020" };
+/** Each kind of ring's colour, the same in every campaign: campaigns a pale pearl frame, folders orchid (sessions'
+ * family); a mission's or a launch's ring takes its dot's colour (`RING_SWATCHES`), else these (checked apart on the
+ * neon ground, colour-blind too, with every colour a ring takes). */
+export const RING_KIND_COLOURS = { campaign: "#e8e8f0", folder: "#cd74b9", mission: KIND_COLOURS["Training missions"]!,
+  launch: KIND_COLOURS.Launches! };
+/** The colours mission and launch rings take, their dots' (View's key). */
+const RING_SWATCHES = {
+  mission: ["Training missions", "Analysis missions", "Mixed missions"].map((group) => KIND_COLOURS[group]!),
+  launch: ["Launches", "Analysis launches"].map((group) => KIND_COLOURS[group]!),
+};
 
 /** The states a launch or an experiment may be in, grouped as the reader looks for them: by their badges' tones. */
 const STATES: { name: string; tone: StateTone }[] = [
@@ -248,6 +277,7 @@ export function homeGraphStyle(graph: Graph): GraphStyle {
     groupings: ringKindsOf(graph),
     ringNames: RING_NAMES,
     ringColours: RING_KIND_COLOURS,
+    ringSwatches: RING_SWATCHES,
     name: nameOf,
     what: kindName,
     centreDot: (node) => {

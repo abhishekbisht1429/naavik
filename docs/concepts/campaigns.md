@@ -123,8 +123,8 @@ what it runs after and what analyses it, as lines between launches; its
 **Launch dependencies** still say which of their jobs it waited for.
 
 - **Colours:** by kind at first, the same in every repository: missions
-  and sessions by their type too (missions in blues and greens: training,
-  analysis, mixed for one running both; sessions in pink and violet:
+  and sessions by their type too (missions in teal, blue and green: training
+  teal, analysis blue, a deep sea-green for one running both; sessions in pink and violet:
   training, analysis), as launches (one analysing others' checkpoints is an
   analysis launch), grey when the type is not known. A colour in the legend
   hides or shows its dots, and
@@ -163,9 +163,11 @@ what it runs after and what analyses it, as lines between launches; its
   folder rings (as wide as they need); with tiers, see **Tiers**. Shared components
   every campaign uses are in none, and are kept out of them. The rings are
   soft: a dot dragged out stretches its ring and drifts back. With every
-  switch off there are none. Each kind of ring has its colour, the same in
-  every campaign (campaigns blue, folders coral, missions teal, launches
-  gold), shown beside its switch in **View**. A ring
+  switch off there are none. A mission's ring is in its mission's colour
+  (training teal, analysis blue, mixed sea-green; one whose file is gone, as
+  its launches' type gives) and a launch's in its launch's (orange, darker for
+  an analysis launch); campaigns are a pale pearl frame and folders orchid.
+  **View** shows each kind's colours beside its switch. A ring
   inside another is drawn thinner and fainter, its name in smaller, lighter
   type, so the outer rings read first. A ring's name is written along its
   edge, and only when it fits there: zoomed out, the small rings' names go,
