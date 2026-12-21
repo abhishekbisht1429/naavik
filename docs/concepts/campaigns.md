@@ -178,7 +178,8 @@ what it runs after and what analyses it, as lines between launches; its
   launches stay in their campaign's ring, in a lane of their own round its
   folder rings (as wide as they need); with tiers, see **Tiers**. Shared components
   every campaign uses are in none, and are kept out of them. The rings are
-  soft: a dot dragged out stretches its ring and drifts back. With every
+  soft: a dot dragged out stretches its ring and drifts back; a ring dragged
+  into another, with tiers too, pushes it aside, and both go back when let go. With every
   switch off there are none. A mission's ring is in its mission's colour
   (training teal, analysis blue, mixed sea-green; one whose file is gone, as
   its launches' type gives) and a launch's in its launch's (slate violet, plum

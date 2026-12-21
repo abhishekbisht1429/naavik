@@ -109,8 +109,10 @@ const LANE_GAP = 10;
 /** How a tiered dot is brought to its place: moved `step` of the way there each step (at the default pull to its
  * tier; in proportion to it otherwise), its own speed dropped, at every heat until the layout rests. One motion,
  * which lines and pushes never bend: let go to a softer pull as the layout cooled, they swung it out and back (a
- * second motion a second after the first). */
-const PLACING = { step: 0.3 } as const;
+ * second motion a second after the first). But while the reader holds a dot or a ring, pulled there (`pull` of the
+ * way, times the strength and the heat, at least `hold` heat) keeping its speed: what the held one pushes gives way
+ * (rings kept apart, dots not on one another) and comes back when it is let go. */
+const PLACING = { step: 0.3, pull: 0.4, hold: 0.3 } as const;
 /** How far clear of a ring's edge a line bent round it goes, in screen pixels. */
 const ROUTE_MARGIN = 4;
 /** With tiers (`circlesOf`): how much of a turn a circle's pieces may take together (`fill`); how many close circles a
@@ -187,6 +189,8 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
   let arcNames: Box[] = [];
   /** The view follows the dots until the reader (or a control) moves it: all of them, or what it was put on (`focus`). */
   let following = true;
+  /** The reader holds a dot or a ring (dragging it). */
+  let holding = false;
   let followed: { id: string; near: string[] } | null = null;
   let frame = 0;
   /** The glide the view is in (its frame); 0: none. */
@@ -512,12 +516,19 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
   }
 
   /** With tiers, brings each tiered dot to its place (`arrangeTiers`, worked out when first asked) and holds it there
-   * until the layout rests (`PLACING`), so lines and pushes do not bend its circles. */
+   * until the layout rests (`PLACING`), so lines and pushes do not bend its circles; while the reader holds a dot or a
+   * ring, only pulls it there, so what is pushed gives way. */
   function tierForce(strength: number) {
     const step = Math.min(1, (PLACING.step * strength) / DEFAULT_FORCES.pullToTier);
-    return () => {
+    return (heat: number) => {
       if (strength === 0 || !dots.some((dot) => dot.scene.tier !== null)) return;
+      const pull = strength * PLACING.pull * Math.max(heat, PLACING.hold);
       for (const [dot, at] of tierLayout().places) {
+        if (holding) {
+          dot.vx! += (at.x - dot.x!) * pull;
+          dot.vy! += (at.y - dot.y!) * pull;
+          continue;
+        }
         dot.x! += (at.x - dot.x!) * step;
         dot.y! += (at.y - dot.y!) * step;
         dot.vx = 0;
@@ -745,6 +756,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     })
     .on("start", (event) => {
       following = false;
+      holding = true;
       say(null);
       canvas.style.cursor = "grabbing";
       if (!event.active) simulation.alphaTarget(0.25).restart();
@@ -756,6 +768,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
       for (const [dot, [x, y]] of held.from) { dot.fx = x + wx - held.at[0]; dot.fy = y + wy - held.at[1]; }
     })
     .on("end", (event) => {
+      holding = false;
       if (!event.active) simulation.alphaTarget(0);
       for (const dot of event.subject?.from.keys() ?? []) { dot.fx = null; dot.fy = null; }
       canvas.style.cursor = "grab";

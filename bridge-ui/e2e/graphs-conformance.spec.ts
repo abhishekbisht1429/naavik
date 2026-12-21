@@ -419,6 +419,34 @@ test("with tiers, a dot dragged off its circle comes back to it", async ({ page 
   }
 });
 
+test("with tiers, a ring dragged into another pushes it aside, and both go back when let go", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    await lab(page, (it, name) => it.mount(name!), adapter);
+    await lab(page, (it) => it.draw("rowed"));
+    const before = await allSettled(page, "rowed");
+    const [held, other] = [(await lab(page, (it) => it.whereIsRing("vit/m0")))!, (await lab(page, (it) => it.whereIsRing("vit/m1")))!];
+    // Held by its outline where it is clearest of dots, then carried most of the way to the other's middle.
+    const dots = [...before.values()];
+    const rim = Array.from({ length: 36 }, (_, at) => (at * Math.PI) / 18)
+      .map((turn) => ({ left: held.left + Math.cos(turn) * held.radius, top: held.top + Math.sin(turn) * held.radius }))
+      .map((at) => ({ at, clear: Math.min(...dots.map((dot) => apart(dot, at))) }))
+      .sort((a, b) => b.clear - a.clear)[0]!.at;
+    const box = (await drawing(page).boundingBox())!;
+    const [dx, dy] = [(other.left - held.left) * 0.6, (other.top - held.top) * 0.6];
+    await page.mouse.move(box.x + rim.left, box.y + rim.top);
+    await page.mouse.down();
+    await page.mouse.move(box.x + rim.left + dx, box.y + rim.top + dy, { steps: 10 });
+    await page.waitForTimeout(800);
+    const pushed = apart((await lab(page, (it) => it.whereIs("vit/m1")))!, before.get("vit/m1")!);
+    expect(pushed, `${adapter}: the ring dragged into vit/m1 pushes it aside`).toBeGreaterThan(10);
+    await page.mouse.up();
+    const after = await allSettled(page, "rowed");
+    for (const id of ["vit/m0", "vit/m1", "vit/m2", "vit/m1/l0/e1", "session-0"]) {
+      expect(apart(after.get(id)!, before.get(id)!), `${adapter}: ${id} back where it was`).toBeLessThan(6);
+    }
+  }
+});
+
 test("tiers switched on move the dots onto circles in the same drawing", async ({ page }) => {
   for (const adapter of await opened(page)) {
     await lab(page, (it, name) => it.mount(name!), adapter);
