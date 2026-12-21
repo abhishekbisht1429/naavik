@@ -11,7 +11,8 @@ export interface SceneDot {
   label: string;
   /** What is written beside it (short): when `named`, and while it is hovered. */
   name: string;
-  /** Its diameter in pixels at the first zoom, as drawn: larger with more lines. */
+  /** Its diameter in pixels at the first zoom, as drawn: larger the more lies under it (or, of a kind with no tier, the
+   * more lines it has). */
   size: number;
   colour: string;
   /** Drawn with a dashed ring (something missing). */

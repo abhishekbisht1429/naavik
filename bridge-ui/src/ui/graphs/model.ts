@@ -15,9 +15,41 @@ export type Graph = Model<"GraphView">;
 export type GraphNode = Model<"GraphNodeView">;
 export type GraphEdge = Model<"GraphEdgeView">;
 
-/** A dot's radius with no lines, how much its lines add (by their square root: its area grows with them), and the most;
- * a dot with a small dot at its middle at least `withCentreDot`, so that dot's colour can be seen. */
+/** A dot of a kind with no tier: its radius with no lines, how much its lines add (by their square root: its area grows
+ * with them), and the most; any dot with a small dot at its middle at least `withCentreDot`, so that dot's colour can
+ * be seen. */
 const RADIUS = { alone: 3, perLine: 1.5, most: 11, withCentreDot: 5.5 } as const;
+/** A dot of a kind with a tier: its radius with nothing under it, how much each doubling of what lies under it adds
+ * (`under`), and the most. */
+const UNDER = { least: 4, perDoubling: 1.5, most: 20 } as const;
+
+/** How many dots lie under each dot of a kind with a tier (`tierOf`): those of later tiers it reaches by lines going
+ * down the tiers, each counted once (a session several missions run is under each of them), among `nodes` and the
+ * `edges` between them. Every kind's tier counts, tiers drawn or not. */
+function under(nodes: readonly GraphNode[], edges: readonly GraphEdge[], tierOf: (node: GraphNode) => number | undefined): Map<string, number> {
+  const tier = new Map(nodes.flatMap((node) => {
+    const own = tierOf(node);
+    return own === undefined ? [] : [[node.id, own] as const];
+  }));
+  const down = new Map<string, string[]>([...tier.keys()].map((id) => [id, []]));
+  for (const edge of edges) {
+    const [one, other] = [tier.get(edge.source), tier.get(edge.target)];
+    if (one === undefined || other === undefined || one === other) continue;
+    const [up, below] = one < other ? [edge.source, edge.target] : [edge.target, edge.source];
+    down.get(up)!.push(below);
+  }
+  // From the last tier up, so what lies under each dot below is known.
+  const beneath = new Map<string, ReadonlySet<string>>();
+  const nothing: ReadonlySet<string> = new Set();
+  for (const id of [...tier.keys()].sort((a, b) => tier.get(b)! - tier.get(a)!)) {
+    const below = down.get(id)!;
+    if (below.length === 0) { beneath.set(id, nothing); continue; }
+    const all = new Set<string>();
+    for (const each of below) { all.add(each); for (const deeper of beneath.get(each)!) all.add(deeper); }
+    beneath.set(id, all);
+  }
+  return new Map([...beneath].map(([id, all]) => [id, all.size]));
+}
 
 export interface KindStyle {
   /** What the filters and the list call this kind of node, one and many: ["mission", "Missions"]. */
@@ -290,6 +322,14 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
   const nodes = graph.nodes.filter((node) => kept.has(node.id));
   const lines = new Map<string, number>();
   for (const edge of edges) for (const end of [edge.source, edge.target]) lines.set(end, (lines.get(end) ?? 0) + 1);
+  // A dot's size: how much lies under it in what is shown (its kind's tier, whether tiers are drawn or not); one of a
+  // kind with no tier, how many lines it has.
+  const beneath = under(nodes, edges, (node) => style.kinds[node.kind]!.tier);
+  const radiusOf = (id: string) => {
+    const count = beneath.get(id);
+    return count === undefined ? Math.min(RADIUS.most, RADIUS.alone + RADIUS.perLine * Math.sqrt(lines.get(id) ?? 0))
+      : Math.min(UNDER.most, UNDER.least + UNDER.perDoubling * Math.log2(1 + count));
+  };
 
   const ringKinds = Object.entries(style.groupings ?? {}).filter(([kind]) => reading.rings.includes(kind));
   // A node's groups of every kind switched on, outermost first (a group a kind repeats, once; one in each ring
@@ -321,8 +361,7 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
     const tone = style.centreDot?.(node) ?? null;
     return {
       id: node.id, label: node.label, name: style.name(node),
-      size: 2 * Math.max(tone === null ? 0 : RADIUS.withCentreDot,
-        Math.min(RADIUS.most, RADIUS.alone + RADIUS.perLine * Math.sqrt(lines.get(node.id) ?? 0))),
+      size: 2 * Math.max(tone === null ? 0 : RADIUS.withCentreDot, radiusOf(node.id)),
       colour: colourOf.get(groupOf.get(node.id)!)!, dashed: kind.dashed ?? false, wrong: style.wrong(node),
       centreDot: tone === null ? null : typeof tone === "string" ? TONE_COLOURS[tone] : [TONE_COLOURS[tone[0]], TONE_COLOURS[tone[1]]],
       lit: lit.has(node.id), dimmed: dimmedDot(node.id), named: reading.allNames || lit.has(node.id) || named.has(node.id),

@@ -131,7 +131,12 @@ what it runs after and what analyses it, as lines between launches; its
   the top of the legend. A colour in the legend hides or shows its dots, and
   the legend folds to its top line; hover and **List** say the type in
   words.
-- **Dots:** every dot is a glowing neon ring, larger the more lines it has;
+- **Dots:** every dot is a glowing neon ring, larger the more lies under it:
+  the dots of later tiers it reaches down its lines, each counted once
+  (a shared component used by many sessions, a mission over many launches
+  and their experiments), on a log scale to a most, the same with **Tiers**
+  on or off and in the **Disk**; it counts only what is shown, and a kind
+  with no tier is larger the more lines it has instead;
   a launch or an experiment has a small dot at its middle in its state's
   colour, as its state's badge (green completed, blue running, yellow waiting, red failed,
   orange interrupted, grey cancelled or unknown); a missing file has a

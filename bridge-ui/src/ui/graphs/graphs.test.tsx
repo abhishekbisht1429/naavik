@@ -91,17 +91,54 @@ describe("the model", () => {
       firstReading(STYLE))).toThrow("the graph's style has no kind requirements, relation installs");
   });
 
-  test("a dot is larger the more lines it has, to a most; dashed as its kind says; circled when something is wrong with it", () => {
+  test("a dot of a kind with a tier is larger the more lies under it, to a most; dashed as its kind says; circled when something is wrong with it", () => {
     const dots = dotsOf();
-    expect(dots.get("file:lone.yaml")!.size).toBe(6);
+    expect(dots.get("file:lone.yaml")!.size).toBe(8);
+    // The mission over two sessions and the file one of them includes; that session over the file; the file over nothing.
+    expect(dots.get("file:sweep.yaml")!.size).toBeGreaterThan(dots.get("file:small.yaml")!.size);
     expect(dots.get("file:small.yaml")!.size).toBeGreaterThan(dots.get("file:optimizer.yaml")!.size);
-    expect(launches().get("file:sweep.yaml")!.size).toBeGreaterThan(launches().get("file:small.yaml")!.size);
+    expect(dots.get("file:optimizer.yaml")!.size).toBe(dots.get("file:lone.yaml")!.size);
+    // The launch (tier 0 here) over the mission and all under it.
+    expect(launches().get("launch:sweep-1")!.size).toBeGreaterThan(launches().get("file:sweep.yaml")!.size);
     expect(dots.get("file:sweep.yaml")).toMatchObject({ dashed: false, wrong: false, name: "sweep", says: ["sweep.yaml", "mission"] });
     expect(dots.get("file:gone.yaml")).toMatchObject({ dashed: true, wrong: true });
-    const star: Graph = { ...GRAPH, edges: Array.from({ length: 400 }, () => GRAPH.edges[0]!) };
-    const most = drawnGraph(star, STYLE, firstReading(STYLE)).scene.dots.find((dot) => dot.id === "file:sweep.yaml")!.size;
-    expect(most).toBe(drawnGraph({ ...star, edges: [...star.edges, ...star.edges] }, STYLE, firstReading(STYLE)).scene.dots
-      .find((dot) => dot.id === "file:sweep.yaml")!.size);
+    const sizeOver = (count: number) => {
+      const sessions = Array.from({ length: count }, (_, at) => ({ id: `file:s${at}.yaml`, kind: "session", label: `s${at}.yaml`, data: null }));
+      const wide: Graph = { ...GRAPH, nodes: [...GRAPH.nodes, ...sessions],
+        edges: sessions.map((session) => ({ source: "file:sweep.yaml", target: session.id, relation: "runs" })) };
+      // No rings: the style's rings know only the graph's own nodes.
+      return drawnGraph(wide, STYLE, { ...firstReading(STYLE), rings: [] }).scene.dots.find((dot) => dot.id === "file:sweep.yaml")!.size;
+    };
+    expect(sizeOver(20)).toBeGreaterThan(sizeOver(10));
+    expect(sizeOver(4000)).toBe(sizeOver(8000));
+  });
+
+  test("a dot is never smaller than one under it it reaches, and what lies under it is counted once, as shown, tiers on or off", () => {
+    const withLaunches = launches();
+    const reaches: [string, string][] = [["launch:sweep-1", "file:sweep.yaml"], ["file:sweep.yaml", "file:small.yaml"],
+      ["file:sweep.yaml", "file:optimizer.yaml"], ["file:small.yaml", "file:optimizer.yaml"]];
+    for (const [up, below] of reaches) expect(withLaunches.get(up)!.size, `${up} over ${below}`).toBeGreaterThanOrEqual(withLaunches.get(below)!.size);
+    // Both sessions including the file: it is under the mission once.
+    const twice: Graph = { ...GRAPH, edges: [...GRAPH.edges, { source: "file:large.yaml", target: "file:optimizer.yaml", relation: "includes" }] };
+    expect(drawnGraph(twice, STYLE, firstReading(STYLE)).scene.dots.find((dot) => dot.id === "file:sweep.yaml")!.size)
+      .toBe(dotsOf().get("file:sweep.yaml")!.size);
+    // Sessions hidden: the mission has nothing under it in sight.
+    const noSessions = { ...firstReading(STYLE), kinds: firstReading(STYLE).kinds.filter((kind) => kind !== "session") };
+    expect(dotsOf(noSessions).get("file:sweep.yaml")!.size).toBe(dotsOf().get("file:lone.yaml")!.size);
+    const sizes = (tiers: boolean) => [...dotsOf({ ...firstReading(STYLE), tiers }).values()].map((dot) => [dot.id, dot.size]);
+    expect(sizes(true)).toEqual(sizes(false));
+  });
+
+  test("a dot of a kind with no tier is larger the more lines it has, to a most", () => {
+    const gone = (extra: number) => {
+      const edges = Array.from({ length: extra }, (_, at) => ({ source: `file:s${at}.yaml`, target: "file:gone.yaml", relation: "includes" }));
+      const sessions = Array.from({ length: extra }, (_, at) => ({ id: `file:s${at}.yaml`, kind: "session", label: `s${at}.yaml`, data: null }));
+      const graph: Graph = { ...GRAPH, nodes: [...GRAPH.nodes, ...sessions], edges: [...GRAPH.edges, ...edges] };
+      return drawnGraph(graph, STYLE, { ...firstReading(STYLE), rings: [] }).scene.dots.find((dot) => dot.id === "file:gone.yaml")!.size;
+    };
+    expect(gone(0)).toBe(9);
+    expect(gone(3)).toBeGreaterThan(gone(0));
+    expect(gone(400)).toBe(gone(800));
   });
 
   test("a dot has a small dot at its middle in the tone its style gives it, else none", () => {
