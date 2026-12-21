@@ -1,7 +1,7 @@
 /** The control room's theme: the colours it adds, and the colour of each
  * category of component, wherever one is shown. */
 
-import { Alert, createTheme, type MantineColorsTuple } from "@mantine/core";
+import { Alert, createTheme, type MantineColorsTuple, Popover } from "@mantine/core";
 
 /** What is shared: yellower than the orange of what is needed. */
 const gold: MantineColorsTuple = ["#fff9e0", "#fff0b8", "#ffe485", "#ffd84d", "#ffce1f", "#f5bf00", "#e3b000", "#d9a400", "#a67d00", "#735700"];
@@ -11,6 +11,9 @@ export const THEME = createTheme({
   components: {
     // The hue of a message, for its line and tint on a dark page (theme.css).
     Alert: Alert.extend({ vars: (_theme, props) => ({ root: { "--alert-hue": `var(--mantine-color-${props.color ?? "blue"}-5)` } as Record<string, string> }) }),
+    // A panel or menu closes on a press anywhere outside it, heard on its way down: a graph's canvas (d3 pan and drag)
+    // keeps its presses to itself, so heard on the way up, a press on the graph would leave the panel open.
+    Popover: Popover.extend({ defaultProps: { clickOutsideCapture: true } }),
   },
 });
 
