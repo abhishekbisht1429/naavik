@@ -110,18 +110,4 @@ export interface GraphScene {
   rings: SceneRing[];
   look: SceneLook;
   forces: Forces;
-  /** With tiers, where the reader put dots and rings round their circles (`KeptTurns`); none: each where its tier's
-   * layout puts it. */
-  kept?: KeptTurns;
 }
-
-/** Dots and rings the reader put elsewhere round their circles with tiers, by id: each one's turn (radians, as
- * `Math.atan2` gives it) round the middle of what holds it (its ring, or the graph). The layout puts each there on its
- * tier's circle, the others round it making room. */
-export interface KeptTurns {
-  dots: Record<string, number>;
-  rings: Record<string, number>;
-}
-
-/** Nothing put elsewhere. */
-export const NOTHING_KEPT: KeptTurns = { dots: {}, rings: {} };

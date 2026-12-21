@@ -376,8 +376,6 @@ const handle = {
   /** Where the dots of the drawing before this one were. */
   places: undefined as Places | undefined,
   opened: [] as string[],
-  /** With tiers, where the reader put dots and rings round their circles in any drawing (`onKeep`), as a scene keeps it. */
-  kept: { dots: {} as Record<string, number>, rings: {} as Record<string, number> },
   /** `again`: with the dots where the last drawing left them; `settled`: its first scene drawn settled. */
   async mount(adapter: string, again?: string, settled?: string) {
     handle.places = handle.drawing?.places();
@@ -395,15 +393,10 @@ const handle = {
     drawing.onHover((id) => handle.hovered.push(id));
     drawing.onSelect((id, apart) => { handle.selected.push(id); if (apart) handle.apart.push(id); });
     drawing.onOpen((id) => handle.opened.push(id));
-    drawing.onKeep((what, turn) => { if ("dot" in what) handle.kept.dots[what.dot] = turn; else handle.kept.rings[what.ring] = turn; });
     handle.drawing = drawing;
   },
   draw(name: string) {
     handle.drawing!.draw(sceneOf(name));
-  },
-  /** `name` drawn with the dots and rings put elsewhere round their circles so far (`kept`), as an app draws it again. */
-  drawKept(name: string) {
-    handle.drawing!.draw({ ...sceneOf(name), kept: handle.kept });
   },
   /** A scene's dots, each with the rings it is in (outermost first) and its tier. */
   dotsOf(name: string): { id: string; rings: string[]; tier: number | null }[] {

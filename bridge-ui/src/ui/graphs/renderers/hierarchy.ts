@@ -138,10 +138,8 @@ export function radialOrder(items: RadialItem[], links: readonly (readonly [stri
 }
 
 /** Turns for things in order round a circle, each as near its `ideal` turn as the rest let it, neighbours at least
- * `gap(one, next)` apart (all the gaps together within a turn). One `anchored` stays at its turn, its neighbours
- * making all the room (two anchored side by side share it). */
-export function spreadRound(ideal: number[], gap: (one: number, next: number) => number,
-  anchored: (one: number) => boolean = () => false): number[] {
+ * `gap(one, next)` apart (all the gaps together within a turn). */
+export function spreadRound(ideal: number[], gap: (one: number, next: number) => number): number[] {
   const n = ideal.length;
   const turns = [...ideal];
   if (n < 2) return turns;
@@ -152,11 +150,9 @@ export function spreadRound(ideal: number[], gap: (one: number, next: number) =>
       const apart = turns[j]! - turns[i]! + (j === 0 ? TURN : 0);
       const least = gap(i, j);
       if (apart < least - 1e-9) {
-        const [still, other] = [anchored(i), anchored(j)];
-        const push = least - apart;
-        const back = still === other ? push / 2 : still ? 0 : push;
-        turns[i] = turns[i]! - back;
-        turns[j] = turns[j]! + (push - back);
+        const push = (least - apart) / 2;
+        turns[i] = turns[i]! - push;
+        turns[j] = turns[j]! + push;
         pushed = true;
       }
     }

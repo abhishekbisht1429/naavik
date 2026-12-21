@@ -106,16 +106,13 @@ const RING_MARGIN = [22, 20, 16] as const;
 const RINGS_APART = 14;
 /** Between a ring's inner rings and the lane round them. */
 const LANE_GAP = 10;
-/** How far round its circle (on the screen) a dot or a ring must be dropped from its place to be kept where it was
- * dropped (`keepWhereDropped`): less is a slip of the hand. */
-const KEEP_LEAST = 12;
 /** How a tiered dot is brought to its place: moved `step` of the way there each step (at the default pull to its
  * tier; in proportion to it otherwise), its own speed dropped, at every heat until the layout rests. One motion,
  * which lines and pushes never bend: let go to a softer pull as the layout cooled, they swung it out and back (a
  * second motion a second after the first). But while the reader holds a dot or a ring, pulled there (`pull` of the
  * way, times the strength and the heat, at least `hold` heat) keeping its speed: what the held one pushes gives way
  * (rings kept apart, dots not on one another) and comes back when it is let go. */
-const PLACING = { step: 0.3, pull: 0.1, hold: 0.3 } as const;
+const PLACING = { step: 0.3, pull: 0.4, hold: 0.3 } as const;
 /** How far clear of a ring's edge a line bent round it goes, in screen pixels. */
 const ROUTE_MARGIN = 4;
 /** With tiers (`circlesOf`): how much of a turn a circle's pieces may take together (`fill`); how many close circles a
@@ -167,7 +164,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
   const context = canvas.getContext("2d")!;
 
   const listeners = { hover: new Set<(id: string | null) => void>(), select: new Set<(id: string | null, apart: boolean) => void>(),
-    open: new Set<(id: string) => void>(), keep: new Set<(what: { dot: string } | { ring: string }, turn: number) => void>() };
+    open: new Set<(id: string) => void>() };
   const tell = <T extends unknown[]>(set: Set<(...values: T) => void>, ...values: T) => { for (const listener of set) listener(...values); };
 
   let look: SceneLook | null = null;
@@ -194,8 +191,6 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
   let following = true;
   /** The reader holds a dot or a ring (dragging it). */
   let holding = false;
-  /** With tiers, the dots and rings the reader put elsewhere round their circles: each one's turn (`KeptTurns`). */
-  let kept = { dots: new Map<string, number>(), rings: new Map<string, number>() };
   let followed: { id: string; near: string[] } | null = null;
   let frame = 0;
   /** The glide the view is in (its frame); 0: none. */
@@ -477,9 +472,6 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
       // Round its circle, a tier goes family by family (by where each parent was placed: parents turned unevenly would
       // otherwise mix their children), each child by its turn from its parent's.
       const ideal = new Map(pieces.filter((piece) => levelOf.get(piece) === level).map((piece) => {
-        // Put there by the reader: there, its family or not.
-        const put = piece.dot ? kept.dots.get(piece.dot.id) : kept.rings.get(piece.ring!.scene.id);
-        if (put !== undefined) return [piece, { family: within(put), turn: within(put) }] as const;
         const parent = parentOf.get(idOf(piece));
         if (parent === undefined) {
           const own = within(angle.get(idOf(piece))!);
@@ -510,9 +502,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
       const { count, first, edge } = best!;
       // In one order round, each neighbour a share of the room two on one circle need (on the inner circle, the
       // least room), so each piece is as far from the next on its own circle as they need.
-      const put = (piece: Piece) => (piece.dot ? kept.dots.has(piece.dot.id) : kept.rings.has(piece.ring!.scene.id));
-      const turns = spreadRound(here.map((piece) => ideal.get(piece)!.turn), (one, other) => turnFor(here[one]!, here[other]!, first) / count,
-        (at) => put(here[at]!));
+      const turns = spreadRound(here.map((piece) => ideal.get(piece)!.turn), (one, other) => turnFor(here[one]!, here[other]!, first) / count);
       here.forEach((piece, at) => {
         const r = first + (at % count) * step;
         middles.set(piece, { x: r * Math.cos(turns[at]!), y: r * Math.sin(turns[at]!) });
@@ -523,32 +513,6 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     const r = Math.max(...[...middles].map(([piece, at]) => Math.hypot(at.x, at.y)
       + (piece.ring ? laidOut.get(piece.ring)!.r : piece.size / 2)));
     return { middles, round: { x: 0, y: 0, r } };
-  }
-
-  /** With tiers, a dot or a ring the reader dropped somewhere else round its circle is kept there (`kept`): the layout
-   * is made again with it there, the others round it making room. Dropped about where it was (`KEEP_LEAST` on the
-   * screen), or only off its circle, nothing is kept: it goes back. */
-  function keepWhereDropped(held: Held): void {
-    if ((forces?.pullToTier ?? 0) === 0 || !dots.some((dot) => dot.scene.tier !== null)) return;
-    const laid = tierLayout();
-    const { dot, ring } = held;
-    const was = dot ? laid.places.get(dot) : ring ? laid.middles.get(ring) : undefined;
-    if (!was) return;
-    // What holds it: its own ring (a dot), its parent (a ring), else the graph, whose middle is the origin.
-    const holderId = dot ? dot.scene.rings.at(-1) : ring!.scene.parent ?? undefined;
-    const holder = holderId === undefined ? null : ringById.get(holderId) ?? null;
-    const middle = holder === null ? { x: 0, y: 0 } : laid.middles.get(holder);
-    if (!middle) return;
-    const now = dot ? { x: dot.x ?? 0, y: dot.y ?? 0 } : { x: ring!.x, y: ring!.y };
-    const radius = Math.hypot(was.x - middle.x, was.y - middle.y);
-    const before = Math.atan2(was.y - middle.y, was.x - middle.x);
-    const turn = Math.atan2(now.y - middle.y, now.x - middle.x);
-    const by = turn - before - TURN * Math.round((turn - before) / TURN);
-    if (radius < 1 || radius * Math.abs(by) * view.k < KEEP_LEAST) return;
-    if (dot) kept.dots.set(dot.id, turn);
-    else kept.rings.set(ring!.scene.id, turn);
-    tierLaid = null;
-    tell(listeners.keep, dot ? { dot: dot.id } : { ring: ring!.scene.id }, turn);
   }
 
   /** With tiers, brings each tiered dot to its place (`arrangeTiers`, worked out when first asked) and holds it there
@@ -805,7 +769,6 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     })
     .on("end", (event) => {
       holding = false;
-      if (event.subject) keepWhereDropped(event.subject);
       if (!event.active) simulation.alphaTarget(0);
       for (const dot of event.subject?.from.keys() ?? []) { dot.fx = null; dot.fy = null; }
       canvas.style.cursor = "grab";
@@ -1079,10 +1042,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     lines = nextLines;
     rings = [...nextRings.values()].filter((ring) => ring.dots.length > 0);
     ringById = new Map(rings.map((ring) => [ring.scene.id, ring]));
-    const nextKept = { dots: new Map(Object.entries(scene.kept?.dots ?? {})), rings: new Map(Object.entries(scene.kept?.rings ?? {})) };
-    const keptChanged = !sameTurns(kept.dots, nextKept.dots) || !sameTurns(kept.rings, nextKept.rings);
-    kept = nextKept;
-    const changed = nextShape !== shape || keptChanged;
+    const changed = nextShape !== shape;
     const first = shape === "";
     // Dots moving to other rings or tiers move far: the view follows them again (but not when dots are only
     // shown or hidden, so a reader looking closely at some keeps looking).
@@ -1140,7 +1100,6 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     onHover: (listener) => { listeners.hover.add(listener); return () => { listeners.hover.delete(listener); }; },
     onSelect: (listener) => { listeners.select.add(listener); return () => { listeners.select.delete(listener); }; },
     onOpen: (listener) => { listeners.open.add(listener); return () => { listeners.open.delete(listener); }; },
-    onKeep: (listener) => { listeners.keep.add(listener); return () => { listeners.keep.delete(listener); }; },
     resize: () => schedule(),
     dispose: () => {
       disposed = true;
@@ -1157,8 +1116,3 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
 }
 
 export const d3Force: GraphRenderer = { name: "d3", available: canvasDrawn, mount };
-
-/** Whether two sets of turns are the same, id by id. */
-function sameTurns(one: ReadonlyMap<string, number>, other: ReadonlyMap<string, number>): boolean {
-  return one.size === other.size && [...one].every(([id, turn]) => Math.abs((other.get(id) ?? NaN) - turn) < 1e-9);
-}

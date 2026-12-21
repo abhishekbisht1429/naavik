@@ -89,15 +89,6 @@ export function NetworkGraph({ graph, style, label, settingsName, height, panel,
     }
   }, [graph, style, reading]);
   const byId = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node])), [graph]);
-  // A dot or ring dropped elsewhere round its circle (tiers), added to those kept so far (the last told, not the last
-  // drawn: two told before the graph is drawn again are both kept).
-  const keptNow = useRef(reading.kept);
-  keptNow.current = reading.kept;
-  const keep = (what: { dot: string } | { ring: string }, turn: number) => {
-    const now = keptNow.current;
-    keptNow.current = "dot" in what ? { ...now, dots: { ...now.dots, [what.dot]: turn } } : { ...now, rings: { ...now.rings, [what.ring]: turn } };
-    change({ kept: keptNow.current });
-  };
   const selectedNode = selected === null ? undefined : byId.get(selected);
   const view = useRef<GraphDrawingView | null>(null);
   const row = useRef<HTMLDivElement | null>(null);
@@ -148,8 +139,7 @@ export function NetworkGraph({ graph, style, label, settingsName, height, panel,
             ? (
               <>
                 <Drawing scene={drawn.scene} height={shownHeight} label={label} view={view}
-                  onSelect={(id) => change({ selected: id })} onOpen={open}
-                  onKeep={keep} />
+                  onSelect={(id) => change({ selected: id })} onOpen={open} />
                 <DrawingControls view={view} forces={reading.forces} onForces={(forces) => change({ forces })}
                   onDefaults={() => { resetSettings(); if (hideAs) hideStates([]); }} />
                 {(colourBy || drawn.legend.length > 1 || drawn.lineKinds.length > 0) && (
