@@ -137,9 +137,11 @@ what it runs after and what analyses it, as lines between launches; its
   and their experiments), on a log scale to a most, the same with **Tiers**
   on or off; it counts only what is shown, and a kind
   with no tier is larger the more lines it has instead;
-  a launch or an experiment has a small dot at its middle in its state's
+  a launch has a small dot at its middle in its state's
   colour, as its state's badge (green completed, blue running, yellow waiting, red failed,
-  orange interrupted, grey cancelled or unknown); a launch or an experiment
+  orange interrupted, grey cancelled or unknown), and an experiment's ring is
+  all in its state's colour (cream before it was first observed; the
+  legend's **Experiments** swatch shows the colours they take); a launch or an experiment
   running has an arc turning round it in the running blue, still seen
   zoomed out, where running dots close together share one arc round them
   all (standing still where the system asks for less motion); a missing file has a
@@ -149,7 +151,7 @@ what it runs after and what analyses it, as lines between launches; its
 - **Lines:** grey and solid, as a file includes, runs or installs another
   and a launch runs after another; the three that say where a launch came
   from each have a pattern and a colour of their own, so they are told
-  apart at a glance: **launched from** (a launch to its file) in orange
+  apart at a glance: **launched from** (a launch to its file) in violet
   dashes, **analyses the checkpoints of** in blue dots, **was trained from
   the checkpoints of** in teal dashes and dots. The legend draws each beside
   its words; hover still says them on the line.
@@ -179,8 +181,8 @@ what it runs after and what analyses it, as lines between launches; its
   soft: a dot dragged out stretches its ring and drifts back. With every
   switch off there are none. A mission's ring is in its mission's colour
   (training teal, analysis blue, mixed sea-green; one whose file is gone, as
-  its launches' type gives) and a launch's in its launch's (orange, darker for
-  an analysis launch); campaigns are a pale pearl frame and folders orchid.
+  its launches' type gives) and a launch's in its launch's (slate violet, plum
+  for an analysis launch: apart from every state's colour its experiments take); campaigns are a pale pearl frame and folders orchid.
   **View** shows each kind's colours beside its switch. A ring
   inside another is drawn thinner and fainter, its name in smaller, lighter
   type, so the outer rings read first. A ring's name is written along its

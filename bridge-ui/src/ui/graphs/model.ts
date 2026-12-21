@@ -100,6 +100,9 @@ export interface GraphStyle {
   colourOrders?: Record<string, string[]>;
   /** For a colouring, the colours of groups that have one of their own (the rest by their order). */
   colours?: Record<string, Record<string, string>>;
+  /** For a colouring, the tone a dot takes of its own instead of its group's colour (an experiment its state's);
+   * null: its group's. The legend shows the colours its group's dots take. */
+  ownTones?: Record<string, (node: GraphNode) => Tone | null>;
   /** The kinds of ring dots may be in, outermost first, each switched on or off by the reader (the first on at
    * first): the groups of that kind a node is in, outermost first; none: in no ring of it. A node's rings are those
    * of the kinds switched on, in this order: with an outer kind off, the inner rings take its place. */
@@ -184,6 +187,9 @@ export function firstReading(style: GraphStyle, around: GraphReading["around"] =
 export interface LegendGroup {
   name: string;
   colour: string;
+  /** When some of its dots take a tone of their own: every colour its dots take, its own colour among them only
+   * when a dot has it. */
+  colours?: string[];
   /** Its nodes of the kinds shown. */
   count: number;
   hidden: boolean;
@@ -309,6 +315,11 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
   const groups = [...new Set([...(style.colourOrders?.[reading.colouring] ?? []), ...graph.nodes.map((node) => groupOf.get(node.id)!)])];
   const own = style.colours?.[reading.colouring] ?? {};
   const colourOf = new Map(groups.map((group, slot) => [group, own[group] ?? dotColour(slot)]));
+  const ownTone = style.ownTones?.[reading.colouring];
+  const colourOfNode = (node: GraphNode) => {
+    const tone = ownTone?.(node) ?? null;
+    return tone === null ? colourOf.get(groupOf.get(node.id)!)! : TONE_COLOURS[tone];
+  };
 
   const kinds = new Set(reading.kinds);
   const hidden = new Set(reading.hiddenGroups);
@@ -373,7 +384,7 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
     return {
       id: node.id, label: node.label, name: style.name(node),
       size: 2 * Math.max(tone === null ? 0 : RADIUS.withCentreDot, radiusOf(node.id)),
-      colour: colourOf.get(groupOf.get(node.id)!)!, dashed: kind.dashed ?? false, wrong: style.wrong(node),
+      colour: colourOfNode(node), dashed: kind.dashed ?? false, wrong: style.wrong(node),
       centreDot: tone === null ? null : typeof tone === "string" ? TONE_COLOURS[tone] : [TONE_COLOURS[tone[0]], TONE_COLOURS[tone[1]]],
       lit: lit.has(node.id), dimmed: dimmedDot(node.id), named: reading.allNames || lit.has(node.id) || named.has(node.id),
       ...(named.has(node.id) && node.id !== reading.here && !reading.allNames && !lit.has(node.id) ? { nameGivesWay: true } : {}),
@@ -401,10 +412,15 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
       rings: ringed.rings.map((ring) => (ring.id === reading.here ? { ...ring, mark: "here" as const } : ring)) },
     nodes,
     lineKinds,
-    legend: groups.map((group) => ({
-      name: group, colour: colourOf.get(group)!, hidden: hidden.has(group),
-      count: counted.filter((node) => groupOf.get(node.id) === group).length,
-    })).filter((group) => group.count > 0 || group.hidden),
+    legend: groups.map((group) => {
+      const its = counted.filter((node) => groupOf.get(node.id) === group);
+      const toned = ownTone !== undefined && its.some((node) => ownTone(node) !== null);
+      return {
+        name: group, colour: colourOf.get(group)!, hidden: hidden.has(group), count: its.length,
+        // In the tones' order, its own colour last: the same order in every graph.
+        ...(toned ? { colours: [...Object.values(TONE_COLOURS), colourOf.get(group)!].filter((colour) => its.some((node) => colourOfNode(node) === colour)) } : {}),
+      };
+    }).filter((group) => group.count > 0 || group.hidden),
     kinds: graph.kinds.map((kind) => ({
       kind, name: style.kinds[kind]!.name[1], count: graph.nodes.filter((node) => node.kind === kind).length, shown: kinds.has(kind),
     })).filter((kind) => kind.count > 0),

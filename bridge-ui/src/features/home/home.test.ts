@@ -163,11 +163,12 @@ describe("Home's graph style", () => {
     expect(style.says(nodes[7]![0])).toContain("analysis launch");
   });
 
-  test("an experiment has its state at its middle, its launch's campaign's ring, and opens its page", () => {
+  test("an experiment is its state's colour, has its launch's campaign's ring, and opens its page", () => {
     const experiment = (name: string, state: string | null): GraphNode => ({ id: experimentNodeId("sweep-1", name), kind: "experiment", label: name,
       data: { type: "experiment", launch: "sweep-1", campaign: "vit", name, values: "lr=0.1", state } });
     const failed = experiment("main/a/000", "failed (exit 1)");
-    expect([style.centreDot!(failed), style.centreDot!(experiment("main/a/001", null))]).toEqual(["red", null]);
+    expect([style.ownTones!.kind!(failed), style.ownTones!.kind!(experiment("main/a/001", null))]).toEqual(["red", null]);
+    expect([style.centreDot!(failed), style.centreDot!(experiment("main/a/001", null))]).toEqual([null, null]);
     expect([style.name(failed), style.groupings!.campaign!(failed).map((step) => step.name)]).toEqual(["a/000", ["vit"]]);
     expect(style.says(failed)).toEqual(["main/a/000", "experiment of sweep-1", "failed (exit 1)", "lr=0.1"]);
     expect(pageOf(failed)).toEqual({ to: "/launches/$launch/experiments/$", params: { launch: "sweep-1", _splat: "main/a/000" } });

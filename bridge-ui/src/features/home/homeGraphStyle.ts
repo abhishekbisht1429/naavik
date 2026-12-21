@@ -42,12 +42,15 @@ export const KINDS: Record<string, KindStyle> = {
  * analysis blue, mixed a deep sea-green), one for sessions and one for launches, its types clearly different shades.
  * Any two are told apart (OKLab, ×100: 19 or more to normal sight, 8 or more to colour-blind sight, the rest's grey
  * aside; the dataviz validator, all pairs, on the neon ground): measure again when changing one. A mission's or a
- * launch's ring is in its dot's colour. */
+ * launch's ring is in its dot's colour. An experiment takes its state's colour (`ownTones`; this one only before it
+ * was observed), so the launches, whose rings hold experiments, are a slate violet and a plum: the only shades 15 or
+ * more apart, to normal sight, from every state's colour and every other kind's (6 or more colour-blind), and from
+ * each other. */
 const KIND_COLOURS: Record<string, string> = {
   "Training missions": "#2fd6b5", "Analysis missions": "#3399ff", "Mixed missions": "#1c8f6e",
   "Training sessions": "#ff2bd6", "Analysis sessions": "#9500ff",
   "Shared components": "#a3ff12",
-  Launches: "#ffa100", "Analysis launches": "#c26100", Experiments: "#ffeecc",
+  Launches: "#7569ab", "Analysis launches": "#8a2288", Experiments: "#ffeecc",
 };
 
 export const RELATIONS: GraphStyle["relations"] = {
@@ -56,7 +59,7 @@ export const RELATIONS: GraphStyle["relations"] = {
   uses_project: { says: "uses as its project file" },
   installs: { says: "installs" },
   // Three relations between launches and what they came from, each its own pattern and its own colour: launches'
-  // orange dashes, analyses' blue dots, training's teal dashes and dots.
+  // violet dashes, analyses' blue dots, training's teal dashes and dots.
   launched_from: { says: "launched from", pattern: "dashed", colour: KIND_COLOURS.Launches! },
   runs_after: { says: "runs after" },
   analyses: { says: "analyses the checkpoints of", pattern: "dotted", colour: KIND_COLOURS["Analysis missions"]! },
@@ -215,6 +218,12 @@ const STATES: { name: string; tone: StateTone }[] = [
 /** A launch with some experiments done and the others failed. */
 const PARTLY_FAILED = "partly_failed";
 
+/** The tone of a launch's or an experiment's state; null for a file, or before it was observed. */
+function toneOf(node: GraphNode): StateTone | null {
+  const state = stateOf(node);
+  return state === null ? null : stateTone(state);
+}
+
 /** A launch's or an experiment's state; null for a file, or before it was observed. */
 function stateOf(node: GraphNode): string | null {
   const launch = launchData(node);
@@ -282,7 +291,10 @@ export function homeGraphStyle(graph: Graph): GraphStyle {
     ringSwatches: RING_SWATCHES,
     name: nameOf,
     what: kindName,
+    // An experiment is its state's colour all over; a launch says its state at its middle (it has its kind's colour).
+    ownTones: { kind: (node) => (experimentData(node) ? toneOf(node) : null) },
     centreDot: (node) => {
+      if (experimentData(node)) return null;
       const state = stateOf(node);
       // Some experiments done, the others failed: half each.
       return state === null ? null : state === PARTLY_FAILED ? ["green", "red"] as const : stateTone(state);
