@@ -220,8 +220,12 @@ what it runs after and what analyses it, as lines between launches; its
   from here, each joined to the file it was launched from (where it is
   now), to the launch it runs after and to those whose checkpoints it
   analyses. **Experiments** among them shows each launch's experiments,
-  joined to it, as last observed: no host is asked, so a launch never
-  observed, whose receipt does not name them, has none. **Lone dots** hides
+  joined to it, as last observed; while the graph is shown (Home, the map,
+  a page's own graph) the bridge asks each host about its launches not yet
+  ended, as a launches view does, and the graph is read again as each host
+  answers, so a launch that ended is drawn so without its page being opened
+  (a launch never observed, whose receipt does not name its experiments,
+  has none until its host answers). **Lone dots** hides
   the files nothing names.
 - **States:** once launches or experiments are shown, buttons with how many
   are running, waiting, failed, partly failed (some experiments done, the

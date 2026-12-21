@@ -10,12 +10,12 @@ import { ActionIcon, Modal, Tooltip } from "@mantine/core";
 import { IconArrowsMaximize, IconMap2 } from "@tabler/icons-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { useDomain } from "../../api/hooks";
 import { type Graph, GraphMap, type GraphNode, NetworkGraph, type Places, useHiddenStates } from "../../ui/graphs";
 import { Loading } from "../../ui/Loading";
-import { HOME_SETTINGS, LIVE_EVERY_MS } from "./HomePage";
+import { HOME_SETTINGS } from "./HomePage";
 import { HomeSidePanel } from "./HomeSidePanel";
 import { mapStyle } from "./homeGraphStyle";
+import { useLiveGraph } from "./liveGraph";
 import { type NodePage, pageOf } from "./pages";
 import "./PageMap.css";
 
@@ -61,7 +61,7 @@ export function PageMap({ at, visited, onOpen }: PageMapProps) {
 }
 
 function Projection({ at, visited, places, onOpen }: PageMapProps & { places: React.RefObject<Places | null> }) {
-  const graph = useDomain("/api/v1/graphs/file-and-launch", {}, { refetchInterval: LIVE_EVERY_MS });
+  const graph = useLiveGraph();
   return <Loading query={graph}>{(data) => <Mapped graph={data} at={at} visited={visited} places={places} onOpen={onOpen} />}</Loading>;
 }
 

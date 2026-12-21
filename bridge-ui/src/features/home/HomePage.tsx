@@ -8,23 +8,22 @@ import { Group, Stack, Text, Title } from "@mantine/core";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useMemo } from "react";
 
-import { useDomain } from "../../api/hooks";
 import { Loading } from "../../ui/Loading";
 import { AnchorLink } from "../../ui/links";
 import { type Graph, type GraphNode, NetworkGraph } from "../../ui/graphs";
 import { homeGraphStyle, launchData } from "./homeGraphStyle";
+import { useLiveGraph } from "./liveGraph";
+import { useDomain } from "../../api/hooks";
 import { HomeSidePanel } from "./HomeSidePanel";
 import { type NodePage, pageOf } from "./pages";
 import { useOpenInTab } from "../../ui/openInTab";
 
-/** How often Home reads the graph again while it is open. */
-export const LIVE_EVERY_MS = 30_000;
 /** The name Home's graph settings are kept under (the map hides what it hides). */
 export const HOME_SETTINGS = "home";
 
 export function HomePage() {
-  // Read again as launches go on (each as last observed: no host is asked); a dot already drawn keeps its place.
-  const graph = useDomain("/api/v1/graphs/file-and-launch", {}, { refetchInterval: LIVE_EVERY_MS });
+  // Read again as launches go on, their hosts asked meanwhile; a dot already drawn keeps its place.
+  const graph = useLiveGraph();
   const navigate = useNavigate();
   const router = useRouter();
   const openInTab = useOpenInTab();

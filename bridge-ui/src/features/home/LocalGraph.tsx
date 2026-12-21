@@ -7,17 +7,16 @@ import { ActionIcon, Modal, Text, Tooltip } from "@mantine/core";
 import { useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 
-import { useDomain } from "../../api/hooks";
 import { ActionGlyph } from "../../ui/actionIcons";
 import { type Graph, type GraphNode, NetworkGraph } from "../../ui/graphs";
 import { Loading } from "../../ui/Loading";
 import { HomeSidePanel } from "./HomeSidePanel";
-import { LIVE_EVERY_MS } from "./HomePage";
 import { localGraphStyle } from "./homeGraphStyle";
+import { useLiveGraph } from "./liveGraph";
 import { pageOf } from "./pages";
 
 export function LocalGraph({ around, label, height = 360 }: { around: string; label: string; height?: number | string }) {
-  const graph = useDomain("/api/v1/graphs/file-and-launch", {}, { refetchInterval: LIVE_EVERY_MS });
+  const graph = useLiveGraph();
   return <Loading query={graph}>{(data) => <Around graph={data} around={around} label={label} height={height} />}</Loading>;
 }
 

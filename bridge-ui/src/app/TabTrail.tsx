@@ -7,7 +7,7 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { useEffect, useMemo } from "react";
 
 import { useDomain } from "../api/hooks";
-import { LIVE_EVERY_MS } from "../features/home/HomePage";
+import { LIVE_EVERY_MS } from "../features/home/liveGraph";
 import { NOT_READ, type Places, placesIn, UNKNOWN, waitsForGraph } from "../features/home/places";
 import { type PageTab, trailOf } from "../ui/pageTabs";
 import { pageAt } from "../ui/trail";

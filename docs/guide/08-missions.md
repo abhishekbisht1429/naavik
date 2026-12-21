@@ -300,7 +300,8 @@ made from that are no longer in the repository; and, under **New from a
 session file**, its session files. The **All launches** window (on the right
 edge) and page (`/launches`) list every launch. Each launch shows at once as
 last observed (see `--live` below); while a launches view is open (these,
-a campaign's **Launches** tab, a mission's launches), the bridge asks every
+a campaign's **Launches** tab, a mission's launches, or a graph with launches:
+Home's, the map, a page's own), the bridge asks every
 host at once about its launches that are not final, every 10 seconds (a host
 that cannot be read: after 1, 2, 5, then every 10 minutes), and each launch is
 shown afresh as its host answers; until then it says how long ago it was
