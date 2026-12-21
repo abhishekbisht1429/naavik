@@ -75,8 +75,8 @@ describe("Home's graph style", () => {
       .toEqual(["running", NOT_LAUNCHED, "completed"]);
   });
 
-  test("the map rings with every kind at first, Home with campaigns only", () => {
-    expect(firstReading(mapStyle(GRAPH)).rings).toEqual(Object.keys(style.groupings!));
+  test("the map rings with every kind but session types at first, Home with campaigns only", () => {
+    expect(firstReading(mapStyle(GRAPH)).rings).toEqual(Object.keys(style.groupings!).filter((kind) => kind !== "sessionType"));
     expect(firstReading(style).rings).toEqual(["campaign"]);
   });
 

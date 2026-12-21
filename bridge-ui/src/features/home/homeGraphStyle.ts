@@ -290,8 +290,9 @@ export function mapStyle(graph: Graph): GraphStyle {
     kinds: { ...style.kinds, experiment: { ...KINDS.experiment!, shown: true } },
     name: (node) => (launchData(node) ? launchName(node.label, typeOf(node) === "analysis") : nameOf(node)),
     tiersAtFirst: true,
-    // Every kind of ring at first: the map is for seeing where a page is among the rest.
-    ringsAtFirst: Object.keys(style.groupings ?? {}),
+    // Every kind of ring at first (the map is for seeing where a page is among the rest) but session types: their
+    // sessions' colours tell them apart already, and a type's ring makes its sessions one block on their tier's circle.
+    ringsAtFirst: Object.keys(style.groupings ?? {}).filter((kind) => kind !== "sessionType"),
   };
 }
 
