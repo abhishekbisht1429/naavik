@@ -403,7 +403,11 @@ of its own (or the tab already at that page). Each tab keeps its own back
 and forward, and a tab left keeps what it had: unsaved changes, scroll, the
 canvas's view. The address bar is the tab showing. A tab with unsaved
 changes has a dot, and leaving its page or closing it asks first; a tab's
-menu (right click) closes the others or all. A tab closed comes back with
+menu (right click) closes the others or all. **Pin** in that menu moves a
+tab to a row of pinned tabs above the others: it holds its page (a link
+from it opens in a tab of its own), has a pin in place of its × (a click
+unpins it), is closed from its menu, and is left open by closing the others
+or all. A tab closed comes back with
 **Reopen closed tab** (at the end of the tabs, or in that menu): the last ten
 are remembered, without changes that were not saved. The open tabs are kept
 in this browser.

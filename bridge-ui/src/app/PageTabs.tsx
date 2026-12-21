@@ -13,11 +13,12 @@
  * canvas; a hidden tab's polling pauses. The address bar is the tab
  * showing; the open tabs are kept per browser (`pageTabs`), with the trail
  * of pages each went through (`TabTrail`, the line under them) and the tabs
- * closed last, which open again. Over the page, at its corner, is the map of
+ * closed last, which open again. A tab pinned goes to the row of pinned tabs, above the others, and holds its
+ * page: a link from it to another opens in a tab of its own. Over the page, at its corner, is the map of
  * where it is (`PageMap`); not over Home, which is that map. */
 
 import { ActionIcon, Box, Menu, Text } from "@mantine/core";
-import { IconArrowBackUp } from "@tabler/icons-react";
+import { IconArrowBackUp, IconPinned } from "@tabler/icons-react";
 import {
   type AnyRouter,
   createMemoryHistory,
@@ -51,6 +52,7 @@ import {
   navigated,
   opened,
   type PageTab,
+  pinnedAs,
   type PageTabState,
   readTabs,
   reopened,
@@ -58,7 +60,7 @@ import {
   trailOf,
 } from "../ui/pageTabs";
 import { OpenInTabContext } from "../ui/openInTab";
-import { TabStrip } from "../ui/TabStrip";
+import { type StripTab, TabStrip } from "../ui/TabStrip";
 import { type TrailBack, TrailBackContext } from "../ui/trailBack";
 import { LeaveDialog, UnsavedContext, useAskBeforeUnload } from "../ui/unsaved";
 import { kindOf, pageData, titleOf } from "./pageData";
@@ -308,6 +310,39 @@ export function PageTabs() {
   const openInTab = useCallback((href: string) => setState((state) => opened(state, href)), []);
   const last = state.closed?.at(-1);
   const reopens = last && `Reopen ${titleOf(outer, last.tab.href)}`;
+  const select = (id: string) => setState((state) => activated(state, id));
+  const pin = (id: string, pinned: boolean) => setState((state) => pinnedAs(state, id, pinned));
+  // A pinned tab is closed from its menu: in place of its × is its pin, which unpins it.
+  const stripTab = (tab: PageTab): StripTab => {
+    const title = titleOf(outer, tab.href);
+    return {
+      id: tab.id,
+      title,
+      mark: unsaved.has(tab.id) && (
+        <Text c="orange" size="sm" aria-label="unsaved changes" title="unsaved changes">●</Text>
+      ),
+      ...(tab.pinned ? {
+        closable: false,
+        extra: (
+          <ActionIcon size="xs" variant="subtle" color="gray" aria-label={`Unpin ${title}`} title="Unpin" onClick={() => pin(tab.id, false)}>
+            <IconPinned size={12} />
+          </ActionIcon>
+        ),
+      } : {}),
+    };
+  };
+  const menu = (id: string) => {
+    const pinned = state.tabs.find((tab) => tab.id === id)?.pinned ?? false;
+    return (
+      <>
+        <Menu.Item onClick={() => pin(id, !pinned)}>{pinned ? "Unpin" : "Pin"}</Menu.Item>
+        {pinned && <Menu.Item onClick={() => close(id)}>Close</Menu.Item>}
+        <Menu.Item onClick={() => setState((state) => closedOthers(state, id))}>Close others</Menu.Item>
+        <Menu.Item onClick={() => setState((state) => closedAll(state))}>Close all</Menu.Item>
+        <Menu.Item onClick={reopen} disabled={!last}>Reopen closed tab</Menu.Item>
+      </>
+    );
+  };
   return (
     <Box
       style={{
@@ -317,25 +352,19 @@ export function PageTabs() {
         minHeight: 0,
       }}
     >
+      {state.tabs.some((tab) => tab.pinned) && (
+        <Box style={{ background: "var(--mantine-color-default-hover)" }}>
+          <TabStrip label="Pinned pages" tabs={state.tabs.filter((tab) => tab.pinned).map(stripTab)} active={state.active}
+            onSelect={select} onClose={close} menu={menu} />
+        </Box>
+      )}
       <TabStrip
         label="Pages"
-        tabs={state.tabs.map((tab) => ({
-          id: tab.id,
-          title: titleOf(outer, tab.href),
-          mark: unsaved.has(tab.id) && (
-            <Text c="orange" size="sm" aria-label="unsaved changes" title="unsaved changes">●</Text>
-          ),
-        }))}
+        tabs={state.tabs.filter((tab) => !tab.pinned).map(stripTab)}
         active={state.active}
-        onSelect={(id) => setState((state) => activated(state, id))}
+        onSelect={select}
         onClose={close}
-        menu={(id) => (
-          <>
-            <Menu.Item onClick={() => setState((state) => closedOthers(state, id))}>Close others</Menu.Item>
-            <Menu.Item onClick={() => setState((state) => closedAll(state))}>Close all</Menu.Item>
-            <Menu.Item onClick={reopen} disabled={!last}>Reopen closed tab</Menu.Item>
-          </>
-        )}
+        menu={menu}
         actions={reopens && (
           <ActionIcon size="sm" variant="subtle" color="gray" aria-label="Reopen closed tab" title={reopens} onClick={reopen}>
             <IconArrowBackUp size={14} />

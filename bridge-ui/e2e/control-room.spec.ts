@@ -142,6 +142,26 @@ test("an overflowing tab strip leaves its close control clear of the scrollbar",
   expect(hit).toBe("Close Comparisons");
 });
 
+test("a tab pinned stays in a row of its own above the others, after a reload too", async ({ page }) => {
+  await page.goto(address);
+  await page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Comparisons" }).click();
+  const strip = page.getByRole("tablist", { name: "Pages", exact: true });                     // not "Pinned pages"
+  await strip.getByRole("tab", { name: "Comparisons" }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Pin" }).click();
+  const pinned = page.getByRole("tablist", { name: "Pinned pages" });
+  const rows = async () => [(await pinned.boundingBox())!, (await strip.boundingBox())!];
+  await expect(pinned.getByRole("tab")).toHaveText(["Comparisons"]);
+  await expect(strip.getByRole("tab")).toHaveText(["Home"]);
+  const [above, below] = await rows();
+  expect(above.y + above.height).toBeLessThanOrEqual(below.y + 1);
+  await page.reload();
+  await expect(pinned.getByRole("tab")).toHaveText(["Comparisons"]);
+  await expect(strip.getByRole("tab")).toHaveText(["Home"]);
+  await pinned.getByRole("button", { name: "Unpin Comparisons" }).click();
+  await expect(pinned).toHaveCount(0);
+  await expect(strip.getByRole("tab")).toHaveText(["Comparisons", "Home"]);
+});
+
 test("a page of the UI can be reloaded, the token kept for this tab", async ({ page }) => {
   await page.goto(address);
   await page.goto(new URL("/launches", address).toString());
