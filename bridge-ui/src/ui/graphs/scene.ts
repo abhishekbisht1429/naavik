@@ -27,7 +27,7 @@ export interface SceneDot {
   dimmed: boolean;
   /** The dot of the page the reader is at (a light goes out from it), or of one they have been at (it glows). */
   mark?: "here" | "visited";
-  /** At work now (a launch running): an arc turns round it, in its middle's colour. */
+  /** At work now (a launch running): it glows, pulsing, in its middle's colour (else its own). */
   busy?: boolean;
   /** Its name is written beside it (all names asked for, or lit). */
   named: boolean;

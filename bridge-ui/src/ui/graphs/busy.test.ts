@@ -1,5 +1,5 @@
-/** A node the style says is at work (a launch running) is a busy dot in the scene, which the renderer turns an arc
- * round; no other is. */
+/** A node the style says is at work (a launch running) is a busy dot in the scene, which the renderer makes glow;
+ * no other is. */
 
 import { expect, test } from "vitest";
 

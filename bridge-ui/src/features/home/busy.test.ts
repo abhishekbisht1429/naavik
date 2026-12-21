@@ -1,5 +1,4 @@
-/** Home's dots at work: a launch or an experiment running has an arc turning round it; one waiting, done or failed,
- * and a file, do not. */
+/** Home's dots at work: a launch or an experiment running glows; one waiting, done or failed, and a file, do not. */
 
 import { expect, test } from "vitest";
 

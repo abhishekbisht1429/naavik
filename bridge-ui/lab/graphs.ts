@@ -181,10 +181,10 @@ function ownLaunch(): GraphScene {
 /** Dots at work (a launch running and three of its experiments, one dimmed by a search) among two that are not. */
 function busy(): GraphScene {
   return {
-    dots: [dot("mission", "#2fd6b5", { size: 20 }), dot("run", "#ffa100", { size: 10, centreDot: "#4da3ff", busy: true }),
-      dot("over", "#ffa100", { size: 10, centreDot: "#39ff6a" }),
-      dot("run/000", "#ffeecc", { size: 8, centreDot: "#4da3ff", busy: true, dimmed: true }),
-      dot("run/001", "#ffeecc", { size: 8, centreDot: "#4da3ff", busy: true }), dot("run/002", "#ffeecc", { size: 8, centreDot: "#4da3ff", busy: true })],
+    dots: [dot("mission", "#2fd6b5", { size: 20 }), dot("run", "#7569ab", { size: 10, centreDot: "#4da3ff", busy: true }),
+      dot("over", "#7569ab", { size: 10, centreDot: "#39ff6a" }),
+      dot("run/000", "#4da3ff", { size: 8, busy: true, dimmed: true }),
+      dot("run/001", "#4da3ff", { size: 8, busy: true }), dot("run/002", "#4da3ff", { size: 8, busy: true })],
     lines: [
       { source: "run", target: "mission", says: "launched from", dashed: true, dimmed: false },
       { source: "over", target: "mission", says: "launched from", dashed: true, dimmed: false },

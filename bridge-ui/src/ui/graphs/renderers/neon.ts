@@ -119,9 +119,8 @@ export interface OverDrawing {
   say: (lines: string[] | null, x?: number, y?: number) => void;
   /** Shows the light at (x, y) in `colour`; null: none. */
   pulseAt: (at: { x: number; y: number; colour: string } | null) => void;
-  /** A turning arc round each of these dots (`id`'s, at (x, y), `radius` across on the screen), in its `colour`; faint
-   * round a dimmed one; none round one out of sight. Dots whose arcs would overlap (close together, zoomed out) have one
-   * arc round them all. */
+  /** A glow pulsing round each of these dots (`id`'s, at (x, y), `radius` across on the screen), in its `colour`, its
+   * middle clear; faint round a dimmed one; none round one out of sight. */
   busyAt: (dots: BusyDot[]) => void;
   /** The look they are said and lit in. */
   setLook: (look: SceneLook | null) => void;
@@ -131,46 +130,26 @@ export interface OverDrawing {
 /** A dot at work, where the drawing shows it. */
 export interface BusyDot { id: string; x: number; y: number; radius: number; colour: string; dimmed: boolean }
 
-/** How long a busy dot's arc takes to turn once. */
-const BUSY_TURN_MS = 1400;
-/** The least radius of a busy dot's arc on the screen, so it is seen zoomed out. */
-const BUSY_LEAST_RADIUS = 9;
+/** How long a busy dot's glow takes to brighten (and as long to fade): slower than the light going out from the dot
+ * the reader is at, and in place where that one spreads. */
+const BUSY_BREATH_MS = 1400;
+/** The least radius of a busy dot's glow on the screen, so it is seen zoomed out. */
+const BUSY_LEAST_RADIUS = 16;
 
-/** The arcs round busy dots: each dot's own, those that would overlap made one round them all (and again, till none
- * overlaps). */
-function busyArcs(dots: BusyDot[]): { ids: string[]; x: number; y: number; radius: number; colour: string; dimmed: boolean }[] {
-  let arcs = dots.map((dot) => ({ ids: [dot.id], x: dot.x, y: dot.y, radius: Math.max(dot.radius + 5, BUSY_LEAST_RADIUS),
-    colour: dot.colour, dimmed: dot.dimmed }));
-  for (let round = 0; round < 8; round += 1) {
-    // Each arc's group: those it overlaps, and theirs.
-    const group = arcs.map((_, at) => at);
-    const head = (at: number): number => (group[at] === at ? at : (group[at] = head(group[at]!)));
-    arcs.forEach((one, at) => arcs.forEach((other, next) => {
-      if (next > at && Math.hypot(one.x - other.x, one.y - other.y) < one.radius + other.radius) group[head(next)] = head(at);
-    }));
-    const groups = new Map<number, typeof arcs>();
-    arcs.forEach((arc, at) => groups.set(head(at), [...(groups.get(head(at)) ?? []), arc]));
-    if (groups.size === arcs.length) break;
-    arcs = [...groups.values()].map((members) => {
-      if (members.length === 1) return members[0]!;
-      const x = members.reduce((sum, arc) => sum + arc.x, 0) / members.length;
-      const y = members.reduce((sum, arc) => sum + arc.y, 0) / members.length;
-      return { ids: members.flatMap((arc) => arc.ids), x, y, colour: members[0]!.colour, dimmed: members.every((arc) => arc.dimmed),
-        radius: Math.max(...members.map((arc) => Math.hypot(arc.x - x, arc.y - y) + arc.radius)) };
-    });
-  }
-  return arcs;
-}
-
-/** An arc turning round a busy dot: two opposite quarters of a circle (still where less motion is asked). */
-function busyArc(): HTMLElement {
-  const arc = document.createElement("div");
-  arc.style.cssText = "position: absolute; pointer-events: none; display: none; border-radius: 50%; box-sizing: border-box; "
-    + "border: 2px solid transparent";
+/** A glow round a busy dot: `glow` placed and faded for a dimmed dot, its `light` brightening and fading, a little
+ * wider when bright (lit, not moving, where less motion is asked). Every glow pulses in step. */
+function busyGlow(): { glow: HTMLElement; light: HTMLElement } {
+  const glow = document.createElement("div");
+  glow.style.cssText = "position: absolute; pointer-events: none; display: none";
+  const light = document.createElement("div");
+  light.style.cssText = "position: absolute; inset: 0; border-radius: 50%; opacity: 0.75; mix-blend-mode: screen";
+  glow.append(light);
   if (!lessMotion()) {
-    arc.animate([{ transform: "rotate(0turn)" }, { transform: "rotate(1turn)" }], { duration: BUSY_TURN_MS, iterations: Infinity });
+    const breath = light.animate([{ opacity: 0.2, transform: "scale(0.85)" }, { opacity: 1, transform: "scale(1.1)" }],
+      { duration: BUSY_BREATH_MS, iterations: Infinity, direction: "alternate", easing: "ease-in-out" });
+    breath.startTime = 0;
   }
-  return arc;
+  return { glow, light };
 }
 
 export function overDrawing(element: HTMLElement): OverDrawing {
@@ -185,7 +164,7 @@ export function overDrawing(element: HTMLElement): OverDrawing {
       { duration: PULSE_MS, iterations: Infinity, easing: "ease-out" });
   }
   element.append(pulse, words);
-  const arcs: HTMLElement[] = [];
+  const glows: { glow: HTMLElement; light: HTMLElement }[] = [];
   let look: SceneLook | null = null;
   return {
     say(lines, x = 0, y = 0) {
@@ -213,21 +192,27 @@ export function overDrawing(element: HTMLElement): OverDrawing {
     },
     busyAt(dots) {
       const [width, height] = [element.clientWidth, element.clientHeight];
-      const shown = busyArcs(dots.filter((dot) => dot.x >= 0 && dot.x <= width && dot.y >= 0 && dot.y <= height));
-      while (arcs.length < shown.length) { const arc = busyArc(); arcs.push(arc); pulse.after(arc); }
-      arcs.forEach((arc, at) => {
-        const round = shown[at];
-        arc.style.display = round ? "block" : "none";
-        if (!round) { delete arc.dataset.busyOf; return; }
-        arc.dataset.busyOf = round.ids.join(" ");
-        arc.style.left = `${round.x - round.radius}px`;
-        arc.style.top = `${round.y - round.radius}px`;
-        arc.style.width = arc.style.height = `${2 * round.radius}px`;
-        arc.style.borderTopColor = arc.style.borderBottomColor = round.colour;
-        arc.style.opacity = round.dimmed ? "0.15" : "0.95";
+      const shown = dots.filter((dot) => dot.x >= 0 && dot.x <= width && dot.y >= 0 && dot.y <= height);
+      while (glows.length < shown.length) { const glow = busyGlow(); glows.push(glow); pulse.after(glow.glow); }
+      glows.forEach(({ glow, light }, at) => {
+        const dot = shown[at];
+        glow.style.display = dot ? "block" : "none";
+        if (!dot) { delete glow.dataset.busyOf; return; }
+        glow.dataset.busyOf = dot.id;
+        const radius = Math.max(dot.radius + 14, dot.radius * 2.4, BUSY_LEAST_RADIUS);
+        glow.style.left = `${dot.x - radius}px`;
+        glow.style.top = `${dot.y - radius}px`;
+        glow.style.width = glow.style.height = `${2 * radius}px`;
+        glow.style.opacity = dot.dimmed ? "0.15" : "1";
+        // Clear over the dot (its own colours read), brightest just outside it, gone at the edge.
+        const clear = Math.round((100 * dot.radius) / radius);
+        const background = `radial-gradient(circle closest-side, ${alpha(dot.colour, 0)} ${Math.max(0, clear - 10)}%, `
+          + `${alpha(dot.colour, 0.95)} ${clear + 4}%, ${alpha(dot.colour, 0.5)} ${Math.round((clear + 104) / 3)}%, `
+          + `${alpha(dot.colour, 0.14)} 78%, ${alpha(dot.colour, 0)} 100%)`;
+        if (light.dataset.background !== background) { light.dataset.background = background; light.style.background = background; }
       });
     },
     setLook(next) { look = next; },
-    remove() { pulse.remove(); words.remove(); for (const arc of arcs) arc.remove(); },
+    remove() { pulse.remove(); words.remove(); for (const { glow } of glows) glow.remove(); },
   };
 }

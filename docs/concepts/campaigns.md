@@ -142,9 +142,9 @@ what it runs after and what analyses it, as lines between launches; its
   orange interrupted, grey cancelled or unknown), and an experiment's ring is
   all in its state's colour (cream before it was first observed; the
   legend's **Experiments** swatch shows the colours they take); a launch or an experiment
-  running has an arc turning round it in the running blue, still seen
-  zoomed out, where running dots close together share one arc round them
-  all (standing still where the system asks for less motion); a missing file has a
+  running glows in the running blue, the glow brightening and fading in
+  place, still seen zoomed out (lit and steady where the system asks for
+  less motion); a missing file has a
   dashed ring, and one with a problem is circled in red. Only the hovered
   and the selected dots' names are written: **All names** writes every
   one.

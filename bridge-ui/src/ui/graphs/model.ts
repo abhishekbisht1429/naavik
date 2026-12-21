@@ -123,7 +123,7 @@ export interface GraphStyle {
   centreDot?: (node: GraphNode) => Tone | readonly [Tone, Tone] | null;
   /** What hovering over a dot says, a line each (its label first). */
   says: (node: GraphNode) => string[];
-  /** Whether a node is at work now (a launch running): an arc turns round its dot. None: none is. */
+  /** Whether a node is at work now (a launch running): its dot glows, pulsing. None: none is. */
   busy?: (node: GraphNode) => boolean;
   /** Whether something is wrong with a node (it is circled). */
   wrong: (node: GraphNode) => boolean;
