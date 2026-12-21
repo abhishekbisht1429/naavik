@@ -178,16 +178,19 @@ function ownLaunch(): GraphScene {
 
 /** `rowed` with the launches of a mission file that is gone: its dot (a missing file, in no campaign) outside the
  * campaign's ring, its ring in it standing for a mission with nothing above it there. */
-/** Two dots at work (a launch running and its experiment, dimmed by a search) among two that are not. */
+/** Dots at work (a launch running and three of its experiments, one dimmed by a search) among two that are not. */
 function busy(): GraphScene {
   return {
     dots: [dot("mission", "#2fd6b5", { size: 20 }), dot("run", "#ffa100", { size: 10, centreDot: "#4da3ff", busy: true }),
       dot("over", "#ffa100", { size: 10, centreDot: "#39ff6a" }),
-      dot("run/000", "#ffeecc", { size: 8, centreDot: "#4da3ff", busy: true, dimmed: true })],
+      dot("run/000", "#ffeecc", { size: 8, centreDot: "#4da3ff", busy: true, dimmed: true }),
+      dot("run/001", "#ffeecc", { size: 8, centreDot: "#4da3ff", busy: true }), dot("run/002", "#ffeecc", { size: 8, centreDot: "#4da3ff", busy: true })],
     lines: [
       { source: "run", target: "mission", says: "launched from", dashed: true, dimmed: false },
       { source: "over", target: "mission", says: "launched from", dashed: true, dimmed: false },
       { source: "run/000", target: "run", says: "is an experiment of", dashed: false, dimmed: true },
+      { source: "run/001", target: "run", says: "is an experiment of", dashed: false, dimmed: false },
+      { source: "run/002", target: "run", says: "is an experiment of", dashed: false, dimmed: false },
     ],
     rings: [], look: NEON_LOOK, forces: DEFAULT_FORCES,
   };

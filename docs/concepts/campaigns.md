@@ -141,7 +141,8 @@ what it runs after and what analyses it, as lines between launches; its
   colour, as its state's badge (green completed, blue running, yellow waiting, red failed,
   orange interrupted, grey cancelled or unknown); a launch or an experiment
   running has an arc turning round it in the running blue, still seen
-  zoomed out (standing still where the system asks for less motion); a missing file has a
+  zoomed out, where running dots close together share one arc round them
+  all (standing still where the system asks for less motion); a missing file has a
   dashed ring, and one with a problem is circled in red. Only the hovered
   and the selected dots' names are written: **All names** writes every
   one.

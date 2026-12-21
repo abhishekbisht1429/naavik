@@ -647,7 +647,7 @@ test("hovering a ring says its name", async ({ page }) => {
   }
 });
 
-test("a dot at work has an arc turning round it, on it and seen zoomed out, faint when it is dimmed; no other dot has one", async ({ page }) => {
+test("a dot at work has an arc turning round it, seen zoomed out, faint when it is dimmed; close ones share one; no other dot has one", async ({ page }) => {
   for (const adapter of await opened(page)) {
     await lab(page, (it, name) => it.mount(name!), adapter);
     await lab(page, (it) => it.draw("busy"));
@@ -656,23 +656,35 @@ test("a dot at work has an arc turning round it, on it and seen zoomed out, fain
       .map((element) => {
         const box = element.getBoundingClientRect();
         const around = element.parentElement!.getBoundingClientRect();
-        return { of: element.getAttribute("data-busy-of")!, left: box.left - around.left + box.width / 2,
+        return { of: element.getAttribute("data-busy-of")!.split(" "), left: box.left - around.left + box.width / 2,
           top: box.top - around.top + box.height / 2, across: (element as HTMLElement).offsetWidth,
           opacity: Number(getComputedStyle(element).opacity),
           turning: element.getAnimations().some((animation) => animation.playState === "running") };
       }));
     for (const zoomed of [false, true]) {
-      if (zoomed) await lab(page, (it) => it.drawing.view.zoomBy!(0.2));
+      // Far out: the drawing fits the few dots close, so twice a fifth (the busy dots a few pixels apart).
+      if (zoomed) await lab(page, (it) => { it.drawing.view.zoomBy!(0.2); it.drawing.view.zoomBy!(0.2); });
       const places = await everyDot(page, "busy");
-      await expect.poll(async () => (await arcs()).map((arc) => arc.of).sort(), `${adapter}: arcs round the busy dots only`)
-        .toEqual(["run", "run/000"]);
-      for (const arc of await arcs()) {
-        expect(apart(arc, places.get(arc.of)!), `${adapter}: ${arc.of}'s arc on it (zoomed out: ${zoomed})`).toBeLessThan(1.5);
-        expect(arc.across, `${adapter}: ${arc.of}'s arc seen (zoomed out: ${zoomed})`).toBeGreaterThanOrEqual(18);
-        expect(arc.turning, `${adapter}: ${arc.of}'s arc turns`).toBe(true);
+      await expect.poll(async () => (await arcs()).flatMap((arc) => arc.of).sort(), `${adapter}: arcs round the busy dots only, each in one`)
+        .toEqual(["run", "run/000", "run/001", "run/002"]);
+      const shown = await arcs();
+      // Zoomed out, the four close together: arcs that would overlap are one.
+      if (zoomed) expect(shown.length, `${adapter}: close busy dots share an arc zoomed out`).toBeLessThan(4);
+      for (const arc of shown) {
+        for (const id of arc.of) {
+          expect(apart(arc, places.get(id)!), `${adapter}: ${id} inside its arc (zoomed out: ${zoomed})`).toBeLessThan(arc.across / 2);
+        }
+        if (arc.of.length === 1) expect(apart(arc, places.get(arc.of[0]!)!), `${adapter}: ${arc.of[0]}'s own arc on it`).toBeLessThan(1.5);
+        expect(arc.across, `${adapter}: ${arc.of.join(", ")}'s arc seen (zoomed out: ${zoomed})`).toBeGreaterThanOrEqual(18);
+        expect(arc.turning, `${adapter}: ${arc.of.join(", ")}'s arc turns`).toBe(true);
+        for (const other of shown) {
+          if (other !== arc) expect(apart(arc, other), `${adapter}: arcs apart`).toBeGreaterThanOrEqual((arc.across + other.across) / 2 - 1);
+        }
       }
-      const [run, dimmed] = ["run", "run/000"].map(async (id) => (await arcs()).find((arc) => arc.of === id)!.opacity);
-      expect(await dimmed, `${adapter}: a dimmed dot's arc is faint`).toBeLessThan((await run) / 2);
+      if (zoomed) continue;
+      // Apart at first: the dimmed dot's own arc faint.
+      const [run, dimmed] = ["run", "run/000"].map((id) => shown.find((arc) => arc.of.length === 1 && arc.of[0] === id)!);
+      expect(dimmed!.opacity, `${adapter}: a dimmed dot's arc is faint`).toBeLessThan(run!.opacity / 2);
     }
   }
 });

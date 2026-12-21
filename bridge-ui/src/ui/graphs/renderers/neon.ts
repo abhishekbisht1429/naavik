@@ -120,7 +120,8 @@ export interface OverDrawing {
   /** Shows the light at (x, y) in `colour`; null: none. */
   pulseAt: (at: { x: number; y: number; colour: string } | null) => void;
   /** A turning arc round each of these dots (`id`'s, at (x, y), `radius` across on the screen), in its `colour`; faint
-   * round a dimmed one; none round one out of sight. */
+   * round a dimmed one; none round one out of sight. Dots whose arcs would overlap (close together, zoomed out) have one
+   * arc round them all. */
   busyAt: (dots: BusyDot[]) => void;
   /** The look they are said and lit in. */
   setLook: (look: SceneLook | null) => void;
@@ -134,6 +135,32 @@ export interface BusyDot { id: string; x: number; y: number; radius: number; col
 const BUSY_TURN_MS = 1400;
 /** The least radius of a busy dot's arc on the screen, so it is seen zoomed out. */
 const BUSY_LEAST_RADIUS = 9;
+
+/** The arcs round busy dots: each dot's own, those that would overlap made one round them all (and again, till none
+ * overlaps). */
+function busyArcs(dots: BusyDot[]): { ids: string[]; x: number; y: number; radius: number; colour: string; dimmed: boolean }[] {
+  let arcs = dots.map((dot) => ({ ids: [dot.id], x: dot.x, y: dot.y, radius: Math.max(dot.radius + 5, BUSY_LEAST_RADIUS),
+    colour: dot.colour, dimmed: dot.dimmed }));
+  for (let round = 0; round < 8; round += 1) {
+    // Each arc's group: those it overlaps, and theirs.
+    const group = arcs.map((_, at) => at);
+    const head = (at: number): number => (group[at] === at ? at : (group[at] = head(group[at]!)));
+    arcs.forEach((one, at) => arcs.forEach((other, next) => {
+      if (next > at && Math.hypot(one.x - other.x, one.y - other.y) < one.radius + other.radius) group[head(next)] = head(at);
+    }));
+    const groups = new Map<number, typeof arcs>();
+    arcs.forEach((arc, at) => groups.set(head(at), [...(groups.get(head(at)) ?? []), arc]));
+    if (groups.size === arcs.length) break;
+    arcs = [...groups.values()].map((members) => {
+      if (members.length === 1) return members[0]!;
+      const x = members.reduce((sum, arc) => sum + arc.x, 0) / members.length;
+      const y = members.reduce((sum, arc) => sum + arc.y, 0) / members.length;
+      return { ids: members.flatMap((arc) => arc.ids), x, y, colour: members[0]!.colour, dimmed: members.every((arc) => arc.dimmed),
+        radius: Math.max(...members.map((arc) => Math.hypot(arc.x - x, arc.y - y) + arc.radius)) };
+    });
+  }
+  return arcs;
+}
 
 /** An arc turning round a busy dot: two opposite quarters of a circle (still where less motion is asked). */
 function busyArc(): HTMLElement {
@@ -186,19 +213,18 @@ export function overDrawing(element: HTMLElement): OverDrawing {
     },
     busyAt(dots) {
       const [width, height] = [element.clientWidth, element.clientHeight];
-      const shown = dots.filter((dot) => dot.x >= 0 && dot.x <= width && dot.y >= 0 && dot.y <= height);
+      const shown = busyArcs(dots.filter((dot) => dot.x >= 0 && dot.x <= width && dot.y >= 0 && dot.y <= height));
       while (arcs.length < shown.length) { const arc = busyArc(); arcs.push(arc); pulse.after(arc); }
       arcs.forEach((arc, at) => {
-        const dot = shown[at];
-        arc.style.display = dot ? "block" : "none";
-        if (!dot) { delete arc.dataset.busyOf; return; }
-        const radius = Math.max(dot.radius + 5, BUSY_LEAST_RADIUS);
-        arc.dataset.busyOf = dot.id;
-        arc.style.left = `${dot.x - radius}px`;
-        arc.style.top = `${dot.y - radius}px`;
-        arc.style.width = arc.style.height = `${2 * radius}px`;
-        arc.style.borderTopColor = arc.style.borderBottomColor = dot.colour;
-        arc.style.opacity = dot.dimmed ? "0.15" : "0.95";
+        const round = shown[at];
+        arc.style.display = round ? "block" : "none";
+        if (!round) { delete arc.dataset.busyOf; return; }
+        arc.dataset.busyOf = round.ids.join(" ");
+        arc.style.left = `${round.x - round.radius}px`;
+        arc.style.top = `${round.y - round.radius}px`;
+        arc.style.width = arc.style.height = `${2 * round.radius}px`;
+        arc.style.borderTopColor = arc.style.borderBottomColor = round.colour;
+        arc.style.opacity = round.dimmed ? "0.15" : "0.95";
       });
     },
     setLook(next) { look = next; },
