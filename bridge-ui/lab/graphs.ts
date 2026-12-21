@@ -3,7 +3,7 @@
  * adapter through (`e2e/graphs-conformance.spec.ts`). */
 
 import type { DotAt, GraphDrawing, NameAt, RingAt, Places } from "../src/ui/graphs/renderers/renderer";
-import { DISK_ADAPTER, GRAPH_ADAPTERS } from "../src/ui/graphs/renderers/registry";
+import { GRAPH_ADAPTERS } from "../src/ui/graphs/renderers/registry";
 import { NEON_LOOK } from "../src/ui/graphs/look";
 import { DEFAULT_FORCES, type GraphScene, type SceneDot } from "../src/ui/graphs/scene";
 
@@ -260,17 +260,15 @@ function realCampaign(): GraphScene {
   const pick = steady(11);
   const dots: SceneDot[] = [];
   const lines: GraphScene["lines"] = [];
-  const rings: GraphScene["rings"] = [{ id: "icml", name: "ICML", colour: "#3d8bff", parent: null },
-    { id: "icml>training", name: "Training sessions", colour: "#e8e8f0", parent: "icml" },
-    { id: "icml>analysis", name: "Analysis sessions", colour: "#e8e8f0", parent: "icml" }];
+  const rings: GraphScene["rings"] = [{ id: "icml", name: "ICML", colour: "#3d8bff", parent: null }];
   const line = (source: string, target: string, says: string, dashed = false) => lines.push({ source, target, says, dashed, dimmed: false });
   for (let at = 0; at < 25; at += 1) dots.push(dot(`component-${at}`, "#a3ff12", { tier: 1, rings: ["icml"] }));
   for (let at = 0; at < 20; at += 1) {
-    dots.push(dot(`training-${at}`, "#ff2bd6", { tier: 2, rings: ["icml", "icml>training"] }));
+    dots.push(dot(`training-${at}`, "#ff2bd6", { tier: 2, rings: ["icml"] }));
     for (let count = pick(2, 5); count > 0; count -= 1) line(`training-${at}`, `component-${pick(0, 24)}`, "includes");
   }
   for (let at = 0; at < 8; at += 1) {
-    dots.push(dot(`analysis-${at}`, "#9d40ff", { tier: 2, rings: ["icml", "icml>analysis"] }));
+    dots.push(dot(`analysis-${at}`, "#9d40ff", { tier: 2, rings: ["icml"] }));
     for (let count = pick(1, 3); count > 0; count -= 1) line(`analysis-${at}`, `component-${pick(0, 24)}`, "includes");
   }
   const trainingLaunches: string[] = [];
@@ -312,35 +310,20 @@ function realCampaign(): GraphScene {
   return { dots, lines, rings, look: NEON_LOOK, forces: DEFAULT_FORCES };
 }
 
-/** `make`'s scene with its tiers as circles. */
-const inCircles = (make: () => GraphScene) => (): GraphScene => ({ ...make(), tiersAs: "circles" });
 /** `make`'s scene with no rings (every kind of ring switched off). */
 const unringed = (make: () => GraphScene) => (): GraphScene => {
   const scene = make();
   return { ...scene, rings: [], dots: scene.dots.map((each) => ({ ...each, rings: [] })) };
 };
-/** `make`'s scene with the rings `ids` switched off (their dots kept, in the rings round them). */
-const withoutRings = (make: () => GraphScene, ids: string[]) => (): GraphScene => {
-  const scene = make();
-  const gone = new Set(ids);
-  return { ...scene, rings: scene.rings.filter((ring) => !gone.has(ring.id)),
-    dots: scene.dots.map((each) => ({ ...each, rings: each.rings.filter((id) => !gone.has(id)) })) };
-};
-const realCampaignUntyped = withoutRings(realCampaign, ["icml>training", "icml>analysis"]);
 
 const SCENES: Record<string, () => GraphScene> = {
   files, searched, ringed, tiered, crowd, nested, rowed, rowedUntiered, crowdedCampaign, manyExperiments, campaignHere,
-  tieredCircles: inCircles(tiered), crowdCircles: inCircles(crowd), rowedCircles: inCircles(rowed),
-  crowdedCampaignCircles: inCircles(crowdedCampaign), manyExperimentsCircles: inCircles(manyExperiments),
-  campaignHereCircles: inCircles(campaignHere),
-  crowdedCampaignUnringed: unringed(crowdedCampaign), crowdedCampaignUnringedCircles: inCircles(unringed(crowdedCampaign)),
+  crowdedCampaignUnringed: unringed(crowdedCampaign),
 };
 /** Scenes drawn on asking (`draw`) but not among `scenes`, which a law draws every one of: large ones, to look at, and
  * ones only a law of their own draws. */
 const PROBES: Record<string, () => GraphScene> = {
-  ownLaunchCircles: inCircles(ownLaunch), ownLaunchUnringedCircles: inCircles(unringed(ownLaunch)),
-  realCampaign, realCampaignCircles: inCircles(realCampaign),
-  realCampaignUntyped, realCampaignUntypedCircles: inCircles(realCampaignUntyped),
+  ownLaunch, ownLaunchUnringed: unringed(ownLaunch), realCampaign,
 };
 const sceneOf = (name: string): GraphScene => (SCENES[name] ?? PROBES[name]!)();
 const lab = document.getElementById("lab") as HTMLElement;
@@ -362,8 +345,7 @@ const handle = {
   /** `again`: with the dots where the last drawing left them; `settled`: its first scene drawn settled. */
   async mount(adapter: string, again?: string, settled?: string) {
     handle.places = handle.drawing?.places();
-    // The plane's adapters, and the disk's (`disk`: its own laws, `e2e/graphs-disk.spec.ts`).
-    const renderer = await (adapter === "disk" ? DISK_ADAPTER : GRAPH_ADAPTERS[adapter]!)();
+    const renderer = await GRAPH_ADAPTERS[adapter]!();
     handle.available = renderer.available();
     const element = document.createElement("div");
     element.style.cssText = "width: 600px; height: 400px";

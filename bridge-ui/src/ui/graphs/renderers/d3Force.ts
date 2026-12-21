@@ -2,10 +2,11 @@
  * as springs, dots pushing each other apart and colliding, every dot
  * pulling the rest in proportion to its lines like gravity, rings pulling
  * their dots together and pushing each other and outsiders apart, tiers
- * pulling dots into bands) and are drawn on a canvas: each dot a glowing
+ * holding dots on their circles) and are drawn on a canvas: each dot a glowing
  * neon ring (a small dot at its middle when the scene gives one), faint
  * lines with arrows from rim to rim, rings round groups (the smallest
- * circle round their dots, `d3-hierarchy`) with their names along an arc. The
+ * circle round their dots, `d3-hierarchy`; with tiers, round the middle of
+ * what they hold) with their names along an arc. The
  * reader pans from anywhere and zooms at the pointer (d3-zoom), drags a dot
  * (its neighbours follow) or a ring by its outline (its group moves); a
  * hovered dot glows, says its name and lights its lines, and nothing dims.
@@ -14,12 +15,10 @@
  * space). A ring holding both dots of its own and rings keeps its own dots
  * in a lane round its inner rings. With tiers, where each tiered dot goes is
  * worked out once for a scene, not left to the forces: each ring's (and the
- * graph's) dots and inner rings by tier, innermost ring first, so no ring
- * overlaps another, either in rows (a family under its parent, rows lying
- * flat) or on circles round the ring's middle (its first tier in the middle,
- * the hierarchy's branches going out round it); the forces bring the dots
- * there and hold them (on circles, firmly on their circle and gently round
- * it, so they may slide along it). Inner rings are drawn
+ * graph's) dots and inner rings by tier, innermost ring first, on circles
+ * round the ring's middle (its first tier in the middle, the hierarchy's
+ * branches going out round it), so no ring overlaps another; the forces
+ * bring the dots there and hold them. Inner rings are drawn
  * thinner, their names smaller, and a ring's name only along its arc. The
  * pulls holding a dot to its ring and band keep holding as the layout
  * cools, as the pushes do. The only file that knows d3. A dot keeps its
@@ -34,8 +33,7 @@ import { select } from "d3-selection";
 import { zoom, zoomIdentity, type ZoomTransform } from "d3-zoom";
 
 import { canvasDrawn } from "../../canvas";
-import { DEFAULT_FORCES, type Forces, type GraphScene, type SceneDot, type SceneLine, type SceneLook, type SceneRing,
-  type TiersAs } from "../scene";
+import { DEFAULT_FORCES, type Forces, type GraphScene, type SceneDot, type SceneLine, type SceneLook, type SceneRing } from "../scene";
 import { type Box, type NameAsked, placeNames } from "../names";
 import { alpha, lessMotion, NAME_FONT, overDrawing, paintNeonDot, RING_STYLES, TOUCH } from "./neon";
 import { radialOrder, spreadRound } from "./hierarchy";
@@ -102,22 +100,15 @@ const RING_MARGIN = [22, 20, 16] as const;
 const RINGS_APART = 14;
 /** Between a ring's inner rings and the lane round them. */
 const LANE_GAP = 10;
-/** With tiers (`arrangeTiers`): between the rows of one tier; between tiers, and between a dot and its family's
- * block under it, in a ring and among the dots in no ring (further apart there, where lines run across the graph). */
-const ROW_GAP = 10;
-const TIER_GAP = { ring: 30, graph: 70 } as const;
-const FAMILY_GAP = { ring: 14, graph: 40 } as const;
-/** How a tier's row is ordered (sweeps down and up the rows), and how many rows a ring's rows may wrap into. */
-const SWEEPS = 4;
-const WRAPS_TRIED = 12;
 /** How a tiered dot is brought to its place: moved `step` of the way there each step while the heat is above
  * `until`, then pulled there with at least `hold` heat, so it stays as the layout cools. */
 const PLACING = { step: 0.3, until: 0.1, hold: 0.3 } as const;
-/** With tiers as circles: how much of a turn a circle's pieces may take together (`fill`); how many close circles a
+/** With tiers (`circlesOf`): how much of a turn a circle's pieces may take together (`fill`); how many close circles a
  * crowded tier may take (`tried`), each one past the first counted as `extraCircle` more of the scope's radius (one
- * circle reads far more plainly than staggered ones, so a tier takes another only to save a good deal of room); and
- * between one tier's circle and the next, in a ring and among the dots in no ring. */
-const CIRCLES = { fill: 0.85, tried: 6, extraCircle: 0.25, gap: { ring: 14, graph: 60 } } as const;
+ * circle reads far more plainly than staggered ones, so a tier takes another only to save a good deal of room), and
+ * the room between them past the thickest piece (`step`); and between one tier's circle and the next, in a ring and
+ * among the dots in no ring. */
+const CIRCLES = { fill: 0.85, tried: 6, extraCircle: 0.25, step: 10, gap: { ring: 14, graph: 60 } } as const;
 const TURN = 2 * Math.PI;
 /** The least heat the pulls holding a dot to its ring and its band act with: they keep holding as the layout cools. */
 const HOLD = 0.05;
@@ -149,65 +140,6 @@ function chance(text: string): number {
 function ringMargin(depth: number): number {
   return RING_MARGIN[Math.min(depth, RING_MARGIN.length - 1)]!;
 }
-
-/** Things `widths` wide, in order, in rows wrapping at `width`: as many rows as wrapping there makes, balanced so
- * each is about as wide as the rest (a last row is not left with one). Each row: the things' positions in `widths`. */
-function wrapped(widths: number[], width: number): number[][] {
-  let count = 1;
-  let used = 0;
-  for (const each of widths) {
-    if (used > 0 && used + each > width) {
-      count += 1;
-      used = 0;
-    }
-    used += each;
-  }
-  const share = widths.reduce((sum, each) => sum + each, 0) / count;
-  const rows: number[][] = Array.from({ length: count }, () => []);
-  let before = 0;
-  widths.forEach((each, at) => {
-    rows[Math.min(count - 1, Math.floor((before + each / 2) / share))]!.push(at);
-    before += each;
-  });
-  return rows.filter((row) => row.length > 0);
-}
-
-/** The left edges of things side by side in order, the row centred on 0. */
-function centred(things: { width: number }[]): number[] {
-  let left = -things.reduce((sum, thing) => sum + thing.width, 0) / 2;
-  return things.map((thing) => {
-    const here = left;
-    left += thing.width;
-    return here;
-  });
-}
-
-/** The left edges of things side by side in order, none overlapping, each as near its `ideal` (where its middle
- * would be) as the rest let it: neighbours pressing on each other move together, to the mean of where they would be. */
-function sideBySide(things: { width: number; ideal: number }[]): number[] {
-  // Each group: the things it runs over, its width, and the sum (and count) of where each would put its left edge.
-  const groups: { first: number; last: number; width: number; sum: number; count: number }[] = [];
-  const leftOf = (group: { sum: number; count: number }) => group.sum / group.count;
-  things.forEach((thing, at) => {
-    let group = { first: at, last: at, width: thing.width, sum: thing.ideal - thing.width / 2, count: 1 };
-    for (let before = groups.at(-1); before && leftOf(before) + before.width > leftOf(group); before = groups.at(-1)) {
-      groups.pop();
-      group = { first: before.first, last: group.last, width: before.width + group.width,
-        sum: before.sum + group.sum - group.count * before.width, count: before.count + group.count };
-    }
-    groups.push(group);
-  });
-  const lefts: number[] = [];
-  for (const group of groups) {
-    let left = leftOf(group);
-    for (let at = group.first; at <= group.last; at += 1) {
-      lefts[at] = left;
-      left += things[at]!.width;
-    }
-  }
-  return lefts;
-}
-
 
 function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
   const position = element.style.position;
@@ -256,11 +188,11 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
   // -- rings ---------------------------------------------------------------------------------
 
   /** Each ring the smallest circle round its own dots, the rings inside it and its lane, plus its margin:
-   * innermost first. With tiers as circles, a ring laid out by tier is instead round the middle of its hierarchy (where
+   * innermost first. With tiers, a ring laid out by tier is instead round the middle of its hierarchy (where
    * `arrangeTiers` put it, moved as far as its dots are on the whole from their places), so its first tier stays in
    * its middle and its circles round it. */
   function enclose(): void {
-    const laid = tiersAs === "circles" && (forces?.pullToTier ?? 0) > 0 ? tierLayout() : null;
+    const laid = (forces?.pullToTier ?? 0) > 0 ? tierLayout() : null;
     for (const ring of [...rings].sort((a, b) => b.depth - a.depth)) {
       ring.lane = laneOf(ring);
       if (laid && onHierarchy(ring, laid)) continue;
@@ -393,44 +325,35 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
   }
 
   /** With tiers, where each tiered dot and each ring laid out by tier goes (`arrangeTiers`): worked out once for a
-   * scene and its forces, not from where the dots are, so rows and rings settle and a graph lands the same way each
+   * scene and its forces, not from where the dots are, so circles and rings settle and a graph lands the same way each
    * time; null until asked (`tierLayout`). */
   let tierLaid: Laid | null = null;
   function tierLayout(): Laid {
     tierLaid ??= arrangeTiers(dots.filter((dot) => dot.scene.rings.length === 0), rings.filter((ring) => ring.depth === 0), null);
     return tierLaid;
   }
-  /** How the scene lays its tiers out. */
-  let tiersAs: TiersAs = "rows";
 
-  /** The top tier of `ring`'s dots: the row it lies in, in the ring round it; null when none has a tier. */
+  /** The top tier of `ring`'s dots: the circle it lies on, in the ring round it; null when none has a tier. */
   function topTier(ring: Ring): number | null {
     const tiers = ring.dots.flatMap((dot) => (dot.scene.tier === null ? [] : [dot.scene.tier]));
     return tiers.length === 0 ? null : Math.min(...tiers);
   }
 
-  /** One thing a scope lays out in its rows: a tiered dot of its own, or a ring just inside it (laid out already). */
+  /** One thing a scope lays out on its circles: a tiered dot of its own, or a ring just inside it (laid out already). */
   interface Piece {
     dot: Dot | null;
     ring: Ring | null;
     tier: number;
-    /** The room it takes across (and down). */
+    /** The room it takes across. */
     size: number;
     key: string;
   }
 
-  /** What a scope holds, laid out by tier: a ring's own tiered dots and its inner rings (each laid out first, so its
-   * size is known, and standing whole in the row, or on the circle, of its top tier), or the graph's dots in no ring
-   * and its outermost rings (`depth` null). Gives each dot's place from the middle of the ring round them all, and
-   * that ring's radius (its margin added; none for the graph). On circles: `circlesOf`. In rows, each tier's row,
-   * top to bottom:
-   * - in order: by id, then sweeps down and up the rows, each by where what it links to stands (fewer crossings);
-   * - a family (the dots linked to one piece above and to nothing below, as a launch's experiments) in a block under
-   *   that piece, about the square root of twice its count wide, the piece's place as wide as its block;
-   * - side by side, each as near the middle of what it links to above as the rest let it;
-   * - in a ring, or the graph holding rings, wrapping into balanced rows at the width that makes the ring round them
-   *   smallest.
-   * That ring is the smallest circle round them all, so no ring overlaps another. Also each ring's middle. */
+  /** What a scope holds, laid out by tier on circles (`circlesOf`): a ring's own tiered dots and its inner rings (each
+   * laid out first, so its size is known, and standing whole on the circle of its top tier), or the graph's dots in no
+   * ring and its outermost rings (`depth` null). Gives each dot's place and each ring's middle from the middle of the
+   * scope, and the radius of the ring round them all there (its margin added; none for the graph), so no ring
+   * overlaps another. */
   function arrangeTiers(own: Dot[], inner: Ring[], depth: number | null): Laid {
     const laidOut = new Map(inner.map((ring) => [ring, arrangeTiers(ring.own, ring.inner, ring.depth)] as const));
     const pieces: Piece[] = [
@@ -445,106 +368,13 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     const pieceOf = new Map<Dot, Piece>();
     for (const piece of pieces) for (const dot of piece.dot ? [piece.dot] : piece.ring!.dots) pieceOf.set(dot, piece);
     const above = new Map(pieces.map((piece) => [piece, new Set<Piece>()]));
-    const below = new Map(pieces.map((piece) => [piece, new Set<Piece>()]));
     for (const line of lines) {
       const [one, other] = [pieceOf.get(line.source), pieceOf.get(line.target)];
       if (!one || !other || one.tier === other.tier) continue;
       const [up, down] = one.tier < other.tier ? [one, other] : [other, one];
       above.get(down)!.add(up);
-      below.get(up)!.add(down);
     }
-    if (tiersAs === "circles") return placed(circlesOf(pieces, above, laidOut, depth === null), laidOut, depth);
-    const families = new Map<Piece, Piece[]>();
-    for (const piece of pieces) {
-      const up = above.get(piece)!;
-      if (piece.dot === null || below.get(piece)!.size > 0 || up.size !== 1) continue;
-      const [parent] = up;
-      families.set(parent!, [...(families.get(parent!) ?? []), piece]);
-    }
-    const inFamily = new Set([...families.values()].flat());
-    const blocks = new Map([...families].map(([parent, family]) => {
-      family.sort((a, b) => a.key.localeCompare(b.key));
-      const slot = family.reduce((sum, each) => sum + each.size, 0) / family.length;
-      const columns = Math.min(family.length, Math.ceil(Math.sqrt(2 * family.length)));
-      return [parent, { family, slot, columns, width: (columns + 0.5) * slot, height: Math.ceil(family.length / columns) * slot }] as const;
-    }));
-    const widthOf = (piece: Piece) => Math.max(piece.size, blocks.get(piece)?.width ?? 0);
-    const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
-
-    // The order of each row: where each piece stands in it (`along`), the rows sorted again and again.
-    const rows = [...new Set(pieces.map((piece) => piece.tier))].sort((a, b) => a - b)
-      .map((tier) => pieces.filter((piece) => piece.tier === tier && !inFamily.has(piece)).sort((a, b) => a.key.localeCompare(b.key)))
-      .filter((row) => row.length > 0);
-    const along = new Map<Piece, number>();
-    const measure = (row: Piece[]) => {
-      let left = -row.reduce((sum, piece) => sum + widthOf(piece), 0) / 2;
-      for (const piece of row) {
-        along.set(piece, left + widthOf(piece) / 2);
-        left += widthOf(piece);
-      }
-    };
-    const sortBy = (row: Piece[], linked: Map<Piece, Set<Piece>>) => {
-      const at = new Map(row.map((piece) => {
-        const others = [...linked.get(piece)!].filter((other) => along.has(other)).map((other) => along.get(other)!);
-        return [piece, others.length > 0 ? mean(others) : along.get(piece)!] as const;
-      }));
-      row.sort((a, b) => at.get(a)! - at.get(b)! || a.key.localeCompare(b.key));
-      measure(row);
-    };
-    rows.forEach(measure);
-    for (let sweep = 0; sweep < SWEEPS; sweep += 1) {
-      for (let at = 1; at < rows.length; at += 1) sortBy(rows[at]!, above);
-      for (let at = rows.length - 2; at >= 0; at -= 1) sortBy(rows[at]!, below);
-    }
-
-    // Each piece's middle with the rows wrapping at `width`, and the smallest circle round them.
-    const graph = depth === null;
-    const [tierGap, familyGap] = graph ? [TIER_GAP.graph, FAMILY_GAP.graph] : [TIER_GAP.ring, FAMILY_GAP.ring];
-    const arrange = (width: number) => {
-      const middles = new Map<Piece, Spot>();
-      let top = 0;
-      rows.forEach((row, rowAt) => {
-        const parts = wrapped(row.map(widthOf), width);
-        parts.forEach((part, partAt) => {
-          if (rowAt > 0 || partAt > 0) top += partAt === 0 ? tierGap : ROW_GAP;
-          const here = part.map((at) => row[at]!);
-          const things = here.map((piece) => {
-            const linked = [...above.get(piece)!].filter((other) => middles.has(other)).map((other) => middles.get(other)!.x);
-            return { width: widthOf(piece), ideal: linked.length > 0 ? mean(linked) : along.get(piece)! };
-          });
-          const lefts = parts.length > 1 ? centred(things) : sideBySide(things);
-          const tall = Math.max(...here.map((piece) => piece.size));
-          let under = 0;
-          here.forEach((piece, at) => {
-            const x = lefts[at]! + widthOf(piece) / 2;
-            middles.set(piece, { x, y: top + tall / 2 });
-            const block = blocks.get(piece);
-            if (!block) return;
-            under = Math.max(under, block.height);
-            block.family.forEach((member, count) => {
-              const line = Math.floor(count / block.columns);
-              const inLine = Math.min(block.columns, block.family.length - line * block.columns);
-              middles.set(member, { x: x + ((count % block.columns) - (inLine - 1) / 2) * block.slot,
-                y: top + tall + familyGap + (line + 0.5) * block.slot });
-            });
-          });
-          top += tall + (under > 0 ? familyGap + under : 0);
-        });
-      });
-      const round = packEnclose([...middles].map(([piece, at]) => ({ x: at.x, y: at.y,
-        r: piece.ring ? laidOut.get(piece.ring)!.r : piece.size / 2 })))!;
-      return { middles, round };
-    };
-    let best = arrange(Infinity);
-    if (!graph || inner.length > 0) {
-      const widest = Math.max(...rows.flat().map(widthOf));
-      const full = Math.max(...rows.map((row) => row.reduce((sum, piece) => sum + widthOf(piece), 0)));
-      for (let count = 2; count <= WRAPS_TRIED; count += 1) {
-        const tried = arrange(Math.max(widest, (full / count) * 1.02));
-        if (tried.round.r < best.round.r) best = tried;
-      }
-    }
-    return placed(best, laidOut, depth);
+    return placed(circlesOf(pieces, above, laidOut, depth === null), laidOut, depth);
   }
 
   /** Each dot's place from its piece's middle (`middles`, in the scope's own frame), from the middle of the circle
@@ -584,7 +414,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     return 2 * Math.asin(Math.min(1, (one.size + other.size) / 4 / r));
   }
 
-  /** A scope's pieces on circles round its middle, by tier (tiers as circles): the first tier's one piece in the
+  /** A scope's pieces on circles round its middle, by tier: the first tier's one piece in the
    * middle (several: on the smallest circle round it they fit); each other piece on the circle just past its parents'
    * (the pieces above it it links to: one hanging from a tier two or more up, as a launch made straight from a
    * session, does not leave a circle empty between), one with none on its tier's; each circle a gap past the last.
@@ -638,7 +468,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
         continue;
       }
       const least = level === 0 ? 0 : outer + gap + thick / 2;
-      const step = thick + ROW_GAP;
+      const step = thick + CIRCLES.step;
       let best: { count: number; first: number; edge: number; cost: number } | null = null;
       for (let count = 1; count <= Math.min(CIRCLES.tried, here.length); count += 1) {
         const first = Math.max(least, roomRound(here, count));
@@ -664,7 +494,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
 
   /** With tiers, brings each tiered dot to its place (`arrangeTiers`, worked out when first asked): moved toward it
    * while the layout is hot, then pulled there and held as it cools (`PLACING`), so lines and pushes do not bend its
-   * rows or circles. */
+   * circles. */
   function tierForce(strength: number) {
     return (heat: number) => {
       if (strength === 0 || !dots.some((dot) => dot.scene.tier !== null)) return;
@@ -717,10 +547,10 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     overlap.radius((dot) => roomOf(dot));
     apartForce.strength(-given.repel);
     gravity.strength((dot) => given.pullOfBigDots * dot.lines);
-    // A tiered dot in no ring has its place (`arrangeTiers`, about the middle): not pulled to the middle's height, and
-    // on a circle, not to the middle at all (its circle would shrink).
+    // A tiered dot in no ring has its place on a circle (`arrangeTiers`, round the middle): not pulled to the middle
+    // (its circle would shrink).
     const placedFree = (dot: Dot) => dot.scene.tier !== null && dot.scene.rings.length === 0;
-    middleX.strength((dot) => (tiersAs === "circles" && placedFree(dot) ? 0 : given.centre * 0.08));
+    middleX.strength((dot) => (placedFree(dot) ? 0 : given.centre * 0.08));
     middleY.strength((dot) => (placedFree(dot) ? 0 : given.centre * 0.08));
     simulation.force("rings", ringForce(given.pullToRing));
     simulation.force("tiers", tierForce(given.pullToTier));
@@ -1113,7 +943,6 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
 
   function draw(scene: GraphScene): void {
     look = scene.look;
-    const nextTiersAs = scene.tiersAs ?? "rows";
     over.setLook(look);
     const old = byId;
     const nextDots = scene.dots.map((sceneDot) => {
@@ -1147,7 +976,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     const placedBefore = nextDots.every((dot) => dot.x !== undefined);
     for (const dot of unplaced) if (dot.x === undefined) place(dot, nextLines, ringDots);
 
-    const nextShape = JSON.stringify([nextTiersAs, nextDots.map((dot) => [dot.id, dot.scene.rings, dot.scene.tier]),
+    const nextShape = JSON.stringify([nextDots.map((dot) => [dot.id, dot.scene.rings, dot.scene.tier]),
       nextLines.map((line) => [line.source.id, line.target.id]), scene.rings.map((ring) => [ring.id, ring.parent])]);
     dots = nextDots;
     lines = nextLines;
@@ -1157,11 +986,10 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     const first = shape === "";
     // Dots moving to other rings or tiers move far: the view follows them again (but not when dots are only
     // shown or hidden, so a reader looking closely at some keeps looking).
-    if (nextDots.some((dot) => old.get(dot.id) === dot && dot.moved) || (nextTiersAs !== tiersAs && dots.some((dot) => dot.scene.tier !== null))) {
+    if (nextDots.some((dot) => old.get(dot.id) === dot && dot.moved)) {
       following = true;
       followed = null;
     }
-    tiersAs = nextTiersAs;
     shape = nextShape;
     simulation.nodes(dots);
     linkForce.links(lines);

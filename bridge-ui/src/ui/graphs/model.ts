@@ -8,8 +8,7 @@
 
 import type { Model } from "../../api/models";
 import { dotColour, NEON_LOOK, ringColour, type Tone, TONE_COLOURS } from "./look";
-import { DEFAULT_FORCES, type Forces, type GraphLayout, type GraphScene, type SceneDot, type SceneLine, type SceneRing,
-  type TiersAs } from "./scene";
+import { DEFAULT_FORCES, type Forces, type GraphScene, type SceneDot, type SceneLine, type SceneRing } from "./scene";
 
 export type Graph = Model<"GraphView">;
 export type GraphNode = Model<"GraphNodeView">;
@@ -72,14 +71,11 @@ export interface RelationStyle {
 type KindStep = GroupStep & { kind: string };
 
 /** One group a node is in: its key (unique in the graph) and its name (written on its ring). Its ring is drawn round
- * `least` dots or more (else its dots are in the ring outside it); at first 2, or 1 for an outermost one. With
- * `inEach`, its key is unique only within the ring just outside it, whichever kinds of ring are on: one group in
- * each (a campaign's training sessions, or a folder's when folders are ringed too). */
+ * `least` dots or more (else its dots are in the ring outside it); at first 2, or 1 for an outermost one. */
 export interface GroupStep {
   key: string;
   name: string;
   least?: number;
-  inEach?: boolean;
 }
 
 /** How a feature's graph looks: every kind of node and relation the graph may have is styled (a graph with one
@@ -155,12 +151,8 @@ export interface GraphReading {
   lone: boolean;
   /** Every dot's name written beside it (else only the lit and the hovered). */
   allNames: boolean;
-  /** Dots pulled into bands by kind (the style's `tier`s). */
+  /** Dots laid out by kind (the style's `tier`s) on circles round each ring's middle. */
   tiers: boolean;
-  /** How the graph is laid out; the disk's bands are always the tiers. */
-  layout: GraphLayout;
-  /** In the plane, with tiers: in rows, or on circles round each ring's middle. */
-  tiersAs: TiersAs;
   forces: Forces;
 }
 
@@ -171,8 +163,7 @@ export function firstReading(style: GraphStyle, around: GraphReading["around"] =
     kinds: Object.entries(style.kinds).filter(([, kind]) => kind.shown).map(([name]) => name),
     colouring: Object.keys(style.colourings)[0] ?? "",
     rings: style.ringsAtFirst?.filter((kind) => kind in (style.groupings ?? {})) ?? Object.keys(style.groupings ?? {}).slice(0, 1),
-    hiddenGroups: [], search: "", selected: null, around, lone: true, allNames: false, tiers: style.tiersAtFirst ?? false, layout: "plane",
-    tiersAs: "rows",
+    hiddenGroups: [], search: "", selected: null, around, lone: true, allNames: false, tiers: style.tiersAtFirst ?? false,
     forces: DEFAULT_FORCES, states: [], hiddenStates: [], here: null, visited: [],
   };
 }
@@ -332,15 +323,11 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
   };
 
   const ringKinds = Object.entries(style.groupings ?? {}).filter(([kind]) => reading.rings.includes(kind));
-  // A node's groups of every kind switched on, outermost first (a group a kind repeats, once; one in each ring
-  // outside it, keyed within that ring).
+  // A node's groups of every kind switched on, outermost first (a group a kind repeats, once).
   const pathOf = (node: GraphNode) => {
     const path = new Map<string, KindStep>();
     for (const [kind, steps] of ringKinds) {
-      for (const { inEach, ...step } of steps(node)) {
-        const key = inEach ? `${[...path.keys()].at(-1) ?? ""}>${step.key}` : step.key;
-        if (!path.has(key)) path.set(key, { ...step, key, kind });
-      }
+      for (const step of steps(node)) if (!path.has(step.key)) path.set(step.key, { ...step, kind });
     }
     return [...path.values()];
   };
@@ -367,7 +354,7 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
       lit: lit.has(node.id), dimmed: dimmedDot(node.id), named: reading.allNames || lit.has(node.id) || named.has(node.id),
       ...(named.has(node.id) && node.id !== reading.here && !reading.allNames && !lit.has(node.id) ? { nameGivesWay: true } : {}),
       ...(node.id === reading.here ? { mark: "here" as const } : visited.has(node.id) ? { mark: "visited" as const } : {}),
-      says: style.says(node), tier: reading.tiers || reading.layout === "disk" ? kind.tier ?? null : null, rings: ringed.of.get(node.id) ?? [],
+      says: style.says(node), tier: reading.tiers ? kind.tier ?? null : null, rings: ringed.of.get(node.id) ?? [],
     };
   });
   const dimmed = new Set(dots.filter((dot) => dot.dimmed).map((dot) => dot.id));
@@ -378,7 +365,7 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
 
   const counted = graph.nodes.filter((node) => kinds.has(node.kind));
   return {
-    scene: { dots, lines: sceneLines, look: NEON_LOOK, forces: reading.forces, ...(reading.tiers ? { tiersAs: reading.tiersAs } : {}),
+    scene: { dots, lines: sceneLines, look: NEON_LOOK, forces: reading.forces,
       rings: ringed.rings.map((ring) => (ring.id === reading.here ? { ...ring, mark: "here" as const } : ring)) },
     nodes,
     legend: groups.map((group) => ({

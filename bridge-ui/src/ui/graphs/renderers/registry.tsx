@@ -4,7 +4,6 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 
-import type { GraphLayout } from "../scene";
 import type { GraphRenderer } from "./renderer";
 
 /** Every adapter, by the library it wraps: the first is the one graphs are drawn with; the conformance suite
@@ -13,23 +12,16 @@ export const GRAPH_ADAPTERS: Record<string, () => Promise<GraphRenderer>> = {
   d3: () => import("./d3Force").then((loaded) => loaded.d3Force),
 };
 
-/** The Disk layout's adapter (`poincareDisk.ts`): it keeps laws of its own (`e2e/graphs-disk.spec.ts`), not the plane's. */
-export const DISK_ADAPTER = () => import("./poincareDisk").then((loaded) => loaded.poincareDisk);
+export const GraphRenderersContext = createContext<() => Promise<GraphRenderer>>(Object.values(GRAPH_ADAPTERS)[0]!);
 
-/** The renderer drawing a layout: the disk's, or the first adapter's. */
-export const rendererFor = (layout: GraphLayout): Promise<GraphRenderer> =>
-  (layout === "disk" ? DISK_ADAPTER() : Object.values(GRAPH_ADAPTERS)[0]!());
-
-export const GraphRenderersContext = createContext<(layout: GraphLayout) => Promise<GraphRenderer>>(rendererFor);
-
-/** The graph renderer of `layout` once loaded (null until then). */
-export function useGraphRenderer(layout: GraphLayout = "plane"): GraphRenderer | null {
+/** The graph renderer once loaded (null until then). */
+export function useGraphRenderer(): GraphRenderer | null {
   const load = useContext(GraphRenderersContext);
   const [loaded, setLoaded] = useState<GraphRenderer | null>(null);
   useEffect(() => {
     let current = true;
-    void load(layout).then((renderer) => current && setLoaded(() => renderer));
+    void load().then((renderer) => current && setLoaded(() => renderer));
     return () => { current = false; };
-  }, [load, layout]);
+  }, [load]);
   return loaded;
 }

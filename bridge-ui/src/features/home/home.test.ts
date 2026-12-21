@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
-import { drawnGraph, firstReading, type Graph, type GraphNode } from "../../ui/graphs";
-import { homeGraphStyle, mapStyle, NOT_LAUNCHED, RING_KIND_COLOURS } from "./homeGraphStyle";
+import { firstReading, type Graph, type GraphNode } from "../../ui/graphs";
+import { homeGraphStyle, mapStyle, RING_KIND_COLOURS } from "./homeGraphStyle";
 import { launchedAt } from "../launches/launchIds";
 import { experimentNodeId, launchRingId, missionRingId, pageOf } from "./pages";
 
@@ -63,25 +63,21 @@ describe("Home's graph style", () => {
     expect(firstReading(style).kinds.sort()).toEqual(["fragment", "missing", "mission", "other", "session"]);
   });
 
-  test("dots are coloured by kind at first, each its own colour in every repository, else by the state of the newest launch (the rings say "
-    + "the campaign)", () => {
-    expect(Object.keys(style.colourings)).toEqual(["kind", "newest launch"]);
+  test("dots are coloured by kind, each its own colour in every repository", () => {
+    expect(Object.keys(style.colourings)).toEqual(["kind"]);
     const colours = Object.values(style.colours!.kind!);
     expect(new Set(colours).size).toBe(colours.length);
     const { kind } = style.colourings;
     expect(kind!(node("file:shared-components/optimizer.yaml"))).toBe("Shared components");
-    const newest = style.colourings["newest launch"]!;
-    expect(["file:campaigns/vit/missions/sweep.yaml", "file:campaigns/vit/sessions/small.yaml", "launch:sweep-1"].map((id) => newest(node(id))))
-      .toEqual(["running", NOT_LAUNCHED, "completed"]);
   });
 
-  test("the map rings with every kind but session types at first, Home with campaigns only", () => {
-    expect(firstReading(mapStyle(GRAPH)).rings).toEqual(Object.keys(style.groupings!).filter((kind) => kind !== "sessionType"));
+  test("the map rings with every kind at first, Home with campaigns only", () => {
+    expect(firstReading(mapStyle(GRAPH)).rings).toEqual(Object.keys(style.groupings!));
     expect(firstReading(style).rings).toEqual(["campaign"]);
   });
 
   test("dots are ringed by campaign at first, a shared component and a file in no campaign in none; else by folder too", () => {
-    expect(Object.keys(style.groupings!)).toEqual(["campaign", "folder", "sessionType", "mission", "launch"]);
+    expect(Object.keys(style.groupings!)).toEqual(["campaign", "folder", "mission", "launch"]);
     expect(firstReading(style).rings).toEqual(["campaign"]);
     const { campaign, folder } = style.groupings!;
     expect(["file:campaigns/vit/missions/sweep.yaml", "file:shared-components/optimizer.yaml", "file:sessions/old.yaml", "launch:sweep-1",
@@ -118,7 +114,7 @@ describe("Home's graph style", () => {
     const experiment: GraphNode = { id: experimentNodeId(TRAIN, "a/000"), kind: "experiment", label: "a/000",
       data: { type: "experiment", launch: TRAIN, campaign: "vit", name: "a/000", values: "", state: "done" } };
     const { groupings, ringNames } = homeGraphStyle({ ...GRAPH, nodes: [sweep, probe, small, shared, training, analysis, gone, experiment], edges: [] });
-    expect(ringNames).toEqual({ campaign: "Campaigns", folder: "Folders", sessionType: "Session types", mission: "Missions", launch: "Launches" });
+    expect(ringNames).toEqual({ campaign: "Campaigns", folder: "Folders", mission: "Missions", launch: "Launches" });
     const { mission, launch: ofLaunch } = groupings!;
     const named = (steps: { key: string; name: string }[]) => steps.map(({ key, name }) => [key, name]);
     expect(named(mission!(sweep))).toEqual([[missionRingId("campaigns/vit/missions/sweep.yaml"), "sweep"]]);
@@ -133,38 +129,6 @@ describe("Home's graph style", () => {
     // Drawn round a launch with two experiments or more.
     expect(ofLaunch!(training)[0]!.least).toBe(3);
     expect([sweep, small].map((each) => ofLaunch!(each))).toEqual([[], []]);
-  });
-
-  test("session types ring a campaign's training sessions and its analysis sessions, in their folder's ring when folders are ringed too", () => {
-    const session = (name: string, type: string, subfolder = "", campaign: string | null = "vit"): GraphNode => {
-      const made = file(`campaigns/vit/sessions/${subfolder}${subfolder ? "/" : ""}${name}.yaml`, "session", { campaign, subfolder });
-      return { ...made, data: { ...made.data, session_type: type } as GraphNode["data"] };
-    };
-    const nodes = [session("train-a", "training", "tuning"), session("train-b", "training", "tuning"), session("probe-a", "analysis", "tuning"),
-      session("train-c", "training"), session("probe-b", "analysis"), session("lone", "training", "", null),
-      file("shared-components/optimizer.yaml", "fragment", { shared: true })];
-    const graph: Graph = { ...GRAPH, nodes, edges: [] };
-    const sessions = homeGraphStyle(graph);
-    /** Each ring's name with the sessions in it, and the ring it is in. */
-    const ringed = (rings: string[]) => {
-      const { scene } = drawnGraph(graph, sessions, { ...firstReading(sessions), rings });
-      const names = new Map(scene.rings.map((ring) => [ring.id, ring.name]));
-      return scene.rings.map((ring) => [ring.name, ring.parent === null ? null : names.get(ring.parent),
-        scene.dots.filter((dot) => dot.rings.includes(ring.id)).map((dot) => dot.id.replace(/^.*\//, "").replace(".yaml", "")).sort()]);
-    };
-    expect(firstReading(sessions).rings).not.toContain("sessionType");
-    expect(ringed(["campaign", "sessionType"])).toEqual([
-      ["vit", null, ["probe-a", "probe-b", "train-a", "train-b", "train-c"]],
-      ["Training sessions", "vit", ["train-a", "train-b", "train-c"]],
-      ["Analysis sessions", "vit", ["probe-a", "probe-b"]],
-    ]);
-    // In a folder holding both, its training sessions are ringed; one session alone is not.
-    expect(ringed(["campaign", "folder", "sessionType"])).toEqual([
-      ["vit", null, ["probe-a", "probe-b", "train-a", "train-b", "train-c"]],
-      ["tuning", "vit", ["probe-a", "train-a", "train-b"]],
-      ["Training sessions", "tuning", ["train-a", "train-b"]],
-    ]);
-    expect(sessions.ringColours!.sessionType).toBe(RING_KIND_COLOURS.sessionType);
   });
 
   test("tiers put the project's own files at the top, then shared components, sessions, missions, launches, and experiments last", () => {

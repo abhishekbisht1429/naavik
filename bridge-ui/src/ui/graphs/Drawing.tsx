@@ -8,12 +8,10 @@ import { type RefObject, useEffect, useRef } from "react";
 import { NEON_LOOK } from "./look";
 import { useGraphRenderer } from "./renderers/registry";
 import type { DrawingStart, GraphDrawing, GraphDrawingView, Places } from "./renderers/renderer";
-import type { Forces, GraphLayout, GraphScene } from "./scene";
+import type { Forces, GraphScene } from "./scene";
 
-export function Drawing({ scene, layout = "plane", height, label, view, start, onDrawn, onLeft, onSelect, onOpen }: {
+export function Drawing({ scene, height, label, view, start, onDrawn, onLeft, onSelect, onOpen }: {
   scene: GraphScene;
-  /** How it is laid out: which renderer draws it. */
-  layout?: GraphLayout;
   height: number | string;
   label: string;
   view: RefObject<GraphDrawingView | null>;
@@ -28,7 +26,7 @@ export function Drawing({ scene, layout = "plane", height, label, view, start, o
   /** Called when a dot is double-clicked. */
   onOpen?: (id: string) => void;
 }) {
-  const renderer = useGraphRenderer(layout);
+  const renderer = useGraphRenderer();
   const element = useRef<HTMLDivElement>(null);
   const drawing = useRef<GraphDrawing | null>(null);
   const shown = useRef(scene);

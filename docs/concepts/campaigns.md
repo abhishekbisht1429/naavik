@@ -126,16 +126,15 @@ what it runs after and what analyses it, as lines between launches; its
   and sessions by their type too (missions in blues and greens: training,
   analysis, mixed for one running both; sessions in pink and violet:
   training, analysis), as launches (one analysing others' checkpoints is an
-  analysis launch), grey when the type is not known; or by the state of the
-  newest launch made from each file (the rings say the campaign), chosen at
-  the top of the legend. A colour in the legend hides or shows its dots, and
+  analysis launch), grey when the type is not known. A colour in the legend
+  hides or shows its dots, and
   the legend folds to its top line; hover and **List** say the type in
   words.
 - **Dots:** every dot is a glowing neon ring, larger the more lies under it:
   the dots of later tiers it reaches down its lines, each counted once
   (a shared component used by many sessions, a mission over many launches
   and their experiments), on a log scale to a most, the same with **Tiers**
-  on or off and in the **Disk**; it counts only what is shown, and a kind
+  on or off; it counts only what is shown, and a kind
   with no tier is larger the more lines it has instead;
   a launch or an experiment has a small dot at its middle in its state's
   colour, as its state's badge (green completed, blue running, yellow waiting, red failed,
@@ -148,83 +147,49 @@ what it runs after and what analyses it, as lines between launches; its
   name along the top. **Folders** rings each folder of sessions and shared
   components (a session and the shared components in the mirrored folder
   share one; a chain of folders holding the same files is one ring, and a
-  folder holding one file has none). **Session types** (off at first) rings
-  a campaign's training sessions in one ring and its analysis sessions in
-  another ("Training sessions", "Analysis sessions"), inside their folder's
-  ring when **Folders** is on too (a folder holding sessions of one type has
-  its ring named with it, "tuning/Training sessions"); a type with one session
-  has none, and shared components, which every type uses, are in none.
+  folder holding one file has none).
   **Missions** rings a mission file with
   the launches made from it and their experiments (an analysis launch is in
   its own analysis mission's ring; a launch whose file is gone, in one named
   as it recorded); sessions and shared components, which missions share, are
   in none. **Launches** rings a launch with its experiments, named as the
   trail names it, once two of them or more are shown. Rings nest in that
-  order: folder and mission rings inside their campaign's, session type rings
-  inside their folder's, launch rings inside their mission's; with an outer
+  order: folder and mission rings inside their campaign's, launch rings
+  inside their mission's; with an outer
   kind off, the inner rings take its place. Without tiers, missions and
   launches stay in their campaign's ring, in a lane of their own round its
   folder rings (as wide as they need); with tiers, see **Tiers**. Shared components
   every campaign uses are in none, and are kept out of them. The rings are
   soft: a dot dragged out stretches its ring and drifts back. With every
   switch off there are none. Each kind of ring has its colour, the same in
-  every campaign (campaigns blue, folders coral, session types pearl,
-  missions teal, launches gold), shown beside its switch in **View**. A ring
+  every campaign (campaigns blue, folders coral, missions teal, launches
+  gold), shown beside its switch in **View**. A ring
   inside another is drawn thinner and fainter, its name in smaller, lighter
   type, so the outer rings read first. A ring's name is written along its
   edge, and only when it fits there: zoomed out, the small rings' names go,
   and come back as you zoom in. Hovering a ring's outline says its name. Rings chosen before there were switches carry
   over ("by folder": Campaigns and Folders; "No rings": none).
 - **Tiers** (in **View**, a pill as **All names** and **Lone dots**: lit when on):
-  lays the dots out in rows, each thing under what it is made from: shared
-  components and other files at the top, then sessions, missions, launches,
-  and experiments last (the project's own files, when shown, above them
-  all): inside each ring, and across the graph for dots in no ring. The rings
-  inside a ring stand whole in the row of their top tier (a campaign: its
-  shared components, then its sessions, then its mission rings, each with its
-  mission over its launches over their experiments). A row is ordered so its
-  lines cross as little as they can, each dot as near what it is joined to
-  above as the rest let it; a launch's experiments sit together in a block
-  under it, however many. Inside a ring the rows wrap so the ring stays as
-  small as it can; the ring is the circle round its rows, so no two rings
-  overlap. The places are worked out once for what is shown, so the same
-  graph lands the same way each time; a dot dragged away goes back to its
-  place.
-- **Tiers as** (in **View**, while **Tiers** is on in the **Plane**):
-  **Rows**, as above, or **Circles**: inside each ring its first tier is in
-  the middle and each next tier on a circle round it, further out (a mission
-  in the middle of its launch rings, each launch in the middle of its
-  experiments); one hanging from a tier two or more up (a session file
-  launched on its own: its launch hangs from the session) goes on the circle
-  just past it, beside the missions, not a circle out; the rings inside a
-  ring stand whole on the circle of their
-  top tier, and the dots in no ring go round the graph's middle the same way,
-  so with every ring off the whole graph is one set of circles round one
-  middle. Which way round each dot goes follows what hangs under it: each
-  branch takes a slice of its parent's turn as large as how much hangs under
-  it, beside what it shares the most with, so lines cross less; a tier too
-  crowded for its circle goes round on a few close circles. A dot is held
-  firmly on its circle but only gently at its place round it, so the forces
-  slide dots along their circles; one dragged away comes back to its circle.
-  The circles step out evenly (unlike the **Disk**, they do not crowd
-  towards an edge), and the graph lands the same way each time.
-- **Layout** (in **View**, for a graph with tiers): **Plane**, the dots
-  settling under the forces, as above; or **Disk**, the graph in a
-  Poincaré disk (the hyperbolic plane drawn in a circle). Each tier is a
-  band round the middle, the top tier nearest it and experiments near the
-  edge, and every band has room for however many dots it holds. The dot in
-  the middle is large and the rest shrink towards the edge, all still in
-  sight; names are written where there is room, near the middle. Click a
-  dot to bring it to the middle (it is selected, as on the plane), drag the
-  empty disk to move the middle with the pointer, and use the wheel or the
-  zoom buttons to magnify; **Everything in sight** goes back to the first
-  view. Lines bend in towards the middle: one joining far branches (a
-  shared component, a session several missions run) shows how far apart
-  they are. A ring is a sector of the disk: the bands its dots are in,
-  across the turns they cover, one inside another. The disk's bands are
-  always the tiers (**Tiers** is greyed while it is chosen), it has no
-  forces, and it opens with the page you are on in the middle; it is laid
-  out the same way each time.
+  lays the dots out on circles by what they are made from: shared components
+  and other files first, then sessions, missions, launches, and experiments
+  last (the project's own files, when shown, before them all). Inside each
+  ring its first tier is in the middle and each next tier on a circle round
+  it, further out (a campaign: its shared components in the middle, its
+  sessions round them, its mission rings round those; a mission in the middle
+  of its launch rings, each launch in the middle of its experiments); one
+  hanging from a tier two or more up (a session file launched on its own: its
+  launch hangs from the session) goes on the circle just past it, beside the
+  missions, not a circle out. The rings inside a ring stand whole on the
+  circle of their top tier, and the dots in no ring go round the graph's
+  middle the same way, so with every ring off the whole graph is one set of
+  circles round one middle. Which way round each dot goes follows what hangs
+  under it: each branch takes a slice of its parent's turn as large as how
+  much hangs under it, beside what it shares the most with, so lines cross
+  less; a launch's experiments sit together, however many, and a tier too
+  crowded for its circle goes round on a few close circles. Each ring is
+  round the middle of what it holds, so no two rings overlap. The places are
+  worked out once for what is shown, so the same graph lands the same way
+  each time; a dot dragged away goes back to its place.
 - **What is shown:** the search lights the dots it matches and dims the
   rest; **Shown** chooses the kinds (the project and requirements files are
   hidden at first: every mission uses the project file, which would pull

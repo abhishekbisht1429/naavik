@@ -667,49 +667,9 @@ test("only the graph renderer's adapter knows its drawing library, and pages use
   expect(libraries).toEqual(["d3-drag", "d3-force", "d3-hierarchy", "d3-selection", "d3-zoom"].map((name) => `./renderers/d3Force.ts imports ${name}`));
 });
 
-describe("the Disk layout", () => {
-  /** Draws the files' graph with a renderer for each layout, saying which layouts were asked for. */
-  function renderLaidOut() {
-    const fake = fakeGraphRenderer();
-    const asked: string[] = [];
-    const load = (layout: string) => { asked.push(layout); return fake.load(); };
-    render(
-      <MantineProvider>
-        <GraphRenderersContext.Provider value={load}>
-          <NetworkGraph graph={GRAPH} style={STYLE} label="Files" settingsName="files" height={400} />
-        </GraphRenderersContext.Provider>
-      </MantineProvider>,
-    );
-    return { fake, asked };
-  }
-
-  test("its bands are the tiers: in the disk a dot is in its kind's tier, tiers on or off", () => {
-    const dots = new Map(drawnGraph(GRAPH, STYLE, { ...firstReading(STYLE), tiers: false, layout: "disk" }).scene.dots.map((dot) => [dot.id, dot]));
-    expect([dots.get("file:sweep.yaml")!.tier, dots.get("file:small.yaml")!.tier]).toEqual([1, 2]);
-  });
-
-  test("a graph with tiers is drawn on the plane at first; chosen in View, in the disk, and that is kept", async () => {
-    const { fake, asked } = renderLaidOut();
-    await waitFor(() => expect(fake.drawings).toHaveLength(1));
-    expect(asked).toEqual(["plane"]);
-    await openView();
-    fireEvent.click(screen.getByRole("radio", { name: "Disk" }));
-    await waitFor(() => expect(asked).toContain("disk"));
-    expect(JSON.parse(localStorage.getItem(`${GRAPH_SETTINGS_KEY}.files`)!).layout).toBe("disk");
-    // The disk's bands are always the tiers.
-    expect(screen.getByRole("checkbox", { name: "Tiers" })).toHaveProperty("disabled", true);
-  });
-
-  test("a layout kept that is not one is read as the plane", async () => {
-    localStorage.setItem(`${GRAPH_SETTINGS_KEY}.files`, JSON.stringify({ layout: "sphere" }));
-    const { fake, asked } = renderLaidOut();
-    await waitFor(() => expect(fake.drawings).toHaveLength(1));
-    expect(asked).toEqual(["plane"]);
-  });
-});
-
-describe("tiers as circles", () => {
-  function renderFiles() {
+describe("settings kept by an older version", () => {
+  test("a layout or a way of drawing tiers kept from before is left out: the rest is read as kept, and View offers neither", async () => {
+    localStorage.setItem(`${GRAPH_SETTINGS_KEY}.files`, JSON.stringify({ tiers: true, layout: "disk", tiersAs: "rows" }));
     const fake = fakeGraphRenderer();
     render(
       <MantineProvider>
@@ -718,37 +678,11 @@ describe("tiers as circles", () => {
         </GraphRenderersContext.Provider>
       </MantineProvider>,
     );
-    return fake;
-  }
-  const lastScene = (fake: ReturnType<typeof fakeGraphRenderer>) => fake.drawings.at(-1)!.scenes.at(-1)!;
-
-  test("with tiers on in the plane, View lays them on circles round each ring's middle, and that is kept", async () => {
-    const fake = renderFiles();
     await waitFor(() => expect(fake.drawings.at(-1)?.scenes.length).toBeGreaterThan(0));
+    const dots = new Map(fake.drawings.at(-1)!.scenes.at(-1)!.dots.map((dot) => [dot.id, dot]));
+    expect([dots.get("file:sweep.yaml")!.tier, dots.get("file:small.yaml")!.tier], "tiers kept on").toEqual([1, 2]);
     await openView();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Tiers" }));
-    await waitFor(() => expect(lastScene(fake).tiersAs).toBe("rows"));
-    fireEvent.click(await screen.findByRole("radio", { name: "Circles" }));
-    await waitFor(() => expect(lastScene(fake).tiersAs).toBe("circles"));
-    expect(JSON.parse(localStorage.getItem(`${GRAPH_SETTINGS_KEY}.files`)!).tiersAs).toBe("circles");
-    fireEvent.click(screen.getByRole("radio", { name: "Rows" }));
-    await waitFor(() => expect(lastScene(fake).tiersAs).toBe("rows"));
-  });
-
-  test("rows or circles is offered only with tiers on, in the plane", async () => {
-    renderFiles();
-    await openView();
-    expect(screen.queryByRole("radio", { name: "Circles" }), "tiers off").toBeNull();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Tiers" }));
-    expect(await screen.findByRole("radio", { name: "Circles" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("radio", { name: "Disk" }));
-    await waitFor(() => expect(screen.queryByRole("radio", { name: "Circles" }), "in the disk").toBeNull());
-  });
-
-  test("a way kept that is not one is read as rows", async () => {
-    localStorage.setItem(`${GRAPH_SETTINGS_KEY}.files`, JSON.stringify({ tiers: true, tiersAs: "spirals" }));
-    const fake = renderFiles();
-    await waitFor(() => expect(fake.drawings.at(-1)?.scenes.length).toBeGreaterThan(0));
-    expect(lastScene(fake).tiersAs).toBe("rows");
+    expect(screen.getByRole("checkbox", { name: "Tiers" })).toHaveProperty("checked", true);
+    expect(["Disk", "Rows", "Circles"].filter((name) => screen.queryByRole("radio", { name }))).toEqual([]);
   });
 });
