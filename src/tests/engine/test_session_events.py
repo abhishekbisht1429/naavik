@@ -126,10 +126,12 @@ def test_a_stopped_worker_with_more_unsent_events_than_a_pipe_holds_exits_and_se
     importlib.reload(module) if module is not None else importlib.import_module(EMITTING)
     count = 20_000
     config = session(tmp_path, max_iterations=1,
-                     stall_then_emit_step={"seconds": 4.0, "count": count})
+                     stall_then_emit_step={"seconds": 14.0, "count": count})
     config["session_config"]["components_package"] = EMITTING
+    # The heartbeat also covers the worker's start (spawn, imports, building the session: ~2 s idle, over 4 s
+    # under the parallel suite), so it is well past that, and the stall well past it.
     engine_config = _EngineConfig(mode="new", session_configs=(config,),
-                                  heartbeat_timeout=2.0, process_timeout_on_join=60.0)
+                                  heartbeat_timeout=10.0, process_timeout_on_join=60.0)
 
     started = time.monotonic()
     with pytest.raises(TimeoutError):
