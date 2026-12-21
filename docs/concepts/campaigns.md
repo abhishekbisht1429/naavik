@@ -149,9 +149,11 @@ what it runs after and what analyses it, as lines between launches; its
   share one; a chain of folders holding the same files is one ring, and a
   folder holding one file has none).
   **Missions** rings a mission file with
-  the launches made from it and their experiments (an analysis launch is in
+  the launches made from it and their experiments, named as the mission is
+  (its `name`, as its dot is, not its file's: a mission drafted from a
+  session keeps that session's file name); an analysis launch is in
   its own analysis mission's ring; a launch whose file is gone, in one named
-  as it recorded); sessions and shared components, which missions share, are
+  as its newest launch recorded. Sessions and shared components, which missions share, are
   in none. **Launches** rings a launch with its experiments, named as the
   trail names it, once two of them or more are shown. Rings nest in that
   order: folder and mission rings inside their campaign's, launch rings

@@ -33,12 +33,9 @@ import { plural, resourcesText, totalExperiments } from "./describe";
 import { groupsText, type HostGroup, hostGroups, hostName } from "./hostGroups";
 import { JobTree, SessionLink } from "./JobTree";
 import { GeneratedBadge } from "./launchedFiles";
+import { missionName } from "./missionName";
 import { type CodeFrom, JobHostChoices, LaunchChoices, useLaunchChoices } from "./LaunchChoices";
 import { experimentColumns, Problems } from "./MissionFilesPage";
-
-function nameOf(path: string): string {
-  return path.slice(path.lastIndexOf("/") + 1).replace(/\.ya?ml$/, "");
-}
 
 /** A heading with what it is about: `note` shown under it, `more` on its ⓘ. */
 function Heading({ order, title, note, more, toned = false, children }: {
@@ -232,7 +229,7 @@ function HostLaunch({ path, mission, group, split, asked, codeFrom, previewButto
 function MissionDetails({ file }: { file: Model<"MissionFileView"> }) {
   const campaigns = useDomain("/api/v1/campaigns", {});
   const campaign = campaignOf(campaigns.data ?? [], file.path);
-  const name = typeof file.mission.name === "string" && file.mission.name ? file.mission.name : nameOf(file.path);
+  const name = missionName(file.path, typeof file.mission.name === "string" ? file.mission.name : null);
   const note = typeof file.mission.note === "string" ? file.mission.note : null;
   const generatedFrom = file.generated_from ?? null;
   const queries = useQueryClient();

@@ -16,10 +16,11 @@ import { RenameFile } from "../configs/RenameFile";
 import { DeleteButton } from "../deletions/DeleteButton";
 import { Dot, FileRow, fileName, LIST_WIDTH } from "../components/SharedFile";
 import { GeneratedBadge, type LaunchedFile } from "./launchedFiles";
+import { missionName } from "./missionName";
 
 /** A mission's name: the one its file gives (`name`, what its launches are named by), else its file's name. */
 export function missionNameOf(path: string, files: readonly Model<"ConfigFileView">[]): string {
-  return files.find((file) => file.path === path)?.declared_name ?? fileName(path);
+  return missionName(path, files.find((file) => file.path === path)?.declared_name);
 }
 
 /** How many sessions show before "Show more". */

@@ -9,6 +9,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { ActionGlyph, actionIcons } from "../../ui/actionIcons";
 import type { Tone } from "../../ui/theme";
 import { GeneratedBadge } from "../missions/launchedFiles";
+import { useMissionName } from "../missions/missionName";
 import { DeleteButton } from "../deletions/DeleteButton";
 import { GoneFile } from "../deletions/GoneFile";
 import { LocalGraphButton } from "../home/LocalGraph";
@@ -23,6 +24,7 @@ import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { comparisonSearch } from "../comparisons/search";
 import { AnnotationBar } from "../annotations/Annotations";
 import { LaunchChain } from "./Chain";
+import { missionNameOf } from "./launchIds";
 import { ExtendForm } from "./Extend";
 import { Output } from "../experiments/stages";
 import { LaunchProgress } from "./Launch";
@@ -81,11 +83,13 @@ export function LaunchedFrom({ file, now = file, version, launch }: {
   return <Text size="sm" c="dimmed">launched from <Code fz="sm">{file}</Code>{ran}</Text>;
 }
 
-/** Back to the mission file a launch was made from, or (none recorded, or gone) to every launch. */
-function LaunchBack({ file }: { file: string | null }) {
+/** Back to the mission file a launch was made from (called by its mission's name, `missionName`; `recorded`: the
+ * name the launch recorded), or (none recorded, or gone) to every launch. */
+function LaunchBack({ file, recorded }: { file: string | null; recorded: string }) {
   const { there } = useLaunchedFile(file);
+  const name = useMissionName(file, recorded);
   return file && there
-    ? <BackLink to="/missions/$" params={{ _splat: file }} parentNamed>Back to mission {file.replace(/^.*\//, "").replace(/\.ya?ml$/, "")}</BackLink>
+    ? <BackLink to="/missions/$" params={{ _splat: file }} parentNamed>Back to mission {name}</BackLink>
     : <BackLink to="/launches" parentNamed>Back to launches</BackLink>;
 }
 
@@ -227,7 +231,7 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
   return (
     <Stack ref={content}>
       <Stack gap="xs">
-        <LaunchBack file={data.mission.file_now ?? data.mission.launched_file ?? null} />
+        <LaunchBack file={data.mission.file_now ?? data.mission.launched_file ?? null} recorded={missionNameOf(data.mission.mission)} />
         <Group gap="sm" align="baseline">
           <Title order={3} ff="monospace" style={{ overflowWrap: "anywhere" }}>Launch: {data.mission.mission}</Title>
           <StateBadge state={data.mission.state ?? data.mission.status} />
@@ -363,7 +367,7 @@ export function LaunchPage({ mission, openSetup, analyseExperiment }: { mission:
   if (!status.error && !slow) return <Loading query={status}>{() => null}</Loading>;
   return (
     <Stack>
-      <LaunchBack file={null} />
+      <LaunchBack file={null} recorded="" />
       <Title order={3} ff="monospace" style={{ overflowWrap: "anywhere" }}>Launch: {mission}</Title>
       {status.error
         ? <ErrorPanel error={status.error} title="Could not read status from the host" />

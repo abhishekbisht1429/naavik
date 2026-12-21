@@ -12,7 +12,8 @@ import { ago } from "../../ui/format";
 import { type StateTone, stateTone } from "../../ui/StateBadge";
 import type { Graph, GraphNode, GraphStyle, GroupStep, KindStyle } from "../../ui/graphs";
 import { MISSIONS_NOT_KNOWN, missionTypeOf, MIXED_MISSIONS } from "../campaigns/campaigns";
-import { experimentName, launchName } from "../launches/launchIds";
+import { experimentName, launchName, missionNameOf } from "../launches/launchIds";
+import { missionName } from "../missions/missionName";
 import { typeLabel } from "../sessions/sessions";
 import { campaignRingId, launchNodeId, launchRingId, missionRingId } from "./pages";
 
@@ -126,8 +127,8 @@ function folderSteps(node: GraphNode): GroupStep[] {
  * folders of sessions and shared components, missions (a mission file and the launches made from it, which their
  * experiments are in too; never a session or a shared component, which missions share) and launches (a launch and
  * its experiments, drawn when two of them or more are shown). A launch is in its own mission's ring (an analysis
- * in its analysis mission's), under the name it recorded when its file is gone; a launch's ring is named as the
- * trail names it. */
+ * in its analysis mission's), under the name it recorded when its file is gone; a mission's ring is named as the
+ * mission is (`missionName`), a launch's as the trail names it. */
 function ringKindsOf(graph: Graph): Record<string, (node: GraphNode) => GroupStep[]> {
   const launches = new Map(graph.nodes.flatMap((node): [string, LaunchData][] => {
     const launch = launchData(node);
@@ -138,7 +139,18 @@ function ringKindsOf(graph: Graph): Record<string, (node: GraphNode) => GroupSte
     const launch = id === undefined ? undefined : launches.get(id);
     return id === undefined || launch === undefined ? null : [id, launch];
   };
-  const missionStep = (path: string): GroupStep => ({ key: missionRingId(path), name: path.replace(/^.*\//, "").replace(/\.ya?ml$/, ""), least: 2 });
+  // A mission's ring is called as the mission is (`missionName`): its file's `name`, else (its file gone) the name
+  // its newest launch recorded, else its file's name.
+  const declared = new Map(graph.nodes.flatMap((node): [string, string | null][] => {
+    const file = fileData(node);
+    return file?.kind === "mission" ? [[file.path, file.declared_name]] : [];
+  }));
+  const recorded = new Map<string, string>();
+  for (const [id, launch] of [...launches].sort(([, a], [, b]) => (a.created ?? "").localeCompare(b.created ?? ""))) {
+    const path = launch.file_now ?? launch.launched_file;
+    if (path) recorded.set(path, missionNameOf(id));
+  }
+  const missionStep = (path: string): GroupStep => ({ key: missionRingId(path), name: missionName(path, declared.get(path), recorded.get(path)), least: 2 });
   return {
     campaign: campaignStep,
     folder: folderSteps,

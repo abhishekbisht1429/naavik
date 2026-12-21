@@ -34,6 +34,7 @@ import { KeptStore } from "../ui/kept";
 import { campaignRingId, experimentNodeId, fileNodeId, launchNodeId } from "../features/home/pages";
 import type { Places } from "../features/home/places";
 import { experimentName, launchName } from "../features/launches/launchIds";
+import { missionName } from "../features/missions/missionName";
 import type { PageLink, PageMatch } from "./pageData";
 import { InPageTab } from "./PageTabs";
 import { NotFound, Shell } from "./Shell";
@@ -47,8 +48,8 @@ const root = createRootRoute({ component: Root, notFoundComponent: NotFound, sta
 
 /** A file's name without its folder and ending. */
 const fileName = (path = "") => path.replace(/^.*\//, "").replace(/\.ya?ml$/, "");
-/** A mission page's name: its mission's (the file's `name`), else its file's. */
-const missionName = ({ params }: PageMatch, places: Places) => `Mission ${places.nameOf(params._splat ?? "") ?? fileName(params._splat)}`;
+/** A mission page's name: its mission's (`missionName`: the file's `name`, else its file's). */
+const missionPage = ({ params }: PageMatch, places: Places) => `Mission ${missionName(params._splat ?? "", places.nameOf(params._splat ?? ""))}`;
 
 /** The dot a page is on the map (`RouteTitle.dot`): its launch's, or its file's. */
 const launchDot = ({ params }: PageMatch) => launchNodeId(params.launch ?? "");
@@ -450,7 +451,7 @@ const newMission = createRoute({
 
 const mission = createRoute({
   getParentRoute: () => missions,
-  path: "$", staticData: { title: ({ params }) => `Mission · ${params._splat}`, kind: "mission", name: missionName, above: itsCampaign, dot: fileDot },
+  path: "$", staticData: { title: ({ params }) => `Mission · ${params._splat}`, kind: "mission", name: missionPage, above: itsCampaign, dot: fileDot },
   // `edit`: the builder, on the file; else the mission's page.
   validateSearch: (search: Record<string, unknown>): { edit?: true } =>
     search.edit === true || search.edit === "true" ? { edit: true } : {},
@@ -482,7 +483,7 @@ const earlierNewMission = createRoute({
 });
 
 const earlierMissionFile = createRoute({
-  getParentRoute: () => earlierMissionFiles, path: "$", staticData: { title: ({ params }) => `Mission · ${params._splat}`, kind: "mission", name: missionName, above: itsCampaign, dot: fileDot },
+  getParentRoute: () => earlierMissionFiles, path: "$", staticData: { title: ({ params }) => `Mission · ${params._splat}`, kind: "mission", name: missionPage, above: itsCampaign, dot: fileDot },
   beforeLoad: ({ params }) => {
     throw redirect({ to: "/missions/$", params: { _splat: params._splat ?? "" } });
   },
