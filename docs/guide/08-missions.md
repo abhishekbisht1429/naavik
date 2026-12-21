@@ -351,6 +351,11 @@ its mission page does. **Create mission** writes a new mission file; for
 one already written it is **Save mission** (**Save mission as** under
 another path); an existing one keeps its comments and the text of what you
 did not change, and is written over only when it is as you opened it.
+A new mission's file follows its name until it is first written (a mission
+drafted from a session starts with that session's name); once written, its
+file keeps its path. Saved with a name its file does not have, while the file
+still has its earlier name or its base session's, it offers **Rename the
+file…** (the rename, reviewed, follows its launches) or **Keep its name**.
 **Back to its mission page** (**Back to missions** for a file not saved yet)
 leaves the editor.
 

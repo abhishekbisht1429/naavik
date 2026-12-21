@@ -20,6 +20,8 @@ import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { LoadOlder, PinnedFirst, useRecent } from "../../ui/recent";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
+import { RenameFileDialog } from "../configs/RenameFile";
+import { fileName } from "../components/SharedFile";
 import type { Schema } from "../configs/session";
 import { ChooseCheckpoint, ReferenceNote } from "../checkpoints/CheckpointPicker";
 import { isCheckpointField } from "../checkpoints/references";
@@ -445,6 +447,11 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
   // What blocks only launching it (its commit) is the mission page's to say.
   const problems = (preview.data?.problems ?? []).filter((problem) => !launchOnly(problem));
   const save = useDomainChange("/api/v1/mission-files");
+  // A saved file still named after the mission's earlier name, or after its base session (a draft from a session is
+  // saved under that session's name): renaming it to the mission's name is offered (`renameTo`), till declined.
+  const [renameTo, setRenameTo] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [keptName, setKeptName] = useState<string | null>(null);
   const unsaved = !saved || saved.path !== path || JSON.stringify(saved.mission) !== JSON.stringify(mission);
   const unplaced = problems.filter((problem) => !problem.location?.path?.length);
   const navigate = useNavigate();
@@ -460,6 +467,12 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
             return;
           }
           setSaved({ path: written.path, sha256: written.sha256, mission });
+          const nameNow = String(mission.name ?? "").trim();
+          const before = String(saved?.mission.name ?? "").trim();
+          const stem = fileName(written.path);
+          const afterOldName = before !== nameNow && stem === before;
+          const afterSession = baseFile !== null && stem === fileName(baseFile);
+          setRenameTo(nameNow && stem !== nameNow && keptName !== written.path && (afterOldName || afterSession) ? nameNow : null);
         },
       },
     );
@@ -508,6 +521,26 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
           <AnchorLink to="/missions/$" params={{ _splat: saved.path }} size="sm">its mission page</AnchorLink>,
           {" "}with the host and the code it runs.
         </Text>
+      )}
+      {saved && !unsaved && renameTo && (
+        <Alert color="blue" variant="light" title="Its file has another name" aria-label="Rename its file">
+          <Text size="sm">
+            The mission is called <Code>{renameTo}</Code>, its file <Code>{fileName(saved.path)}</Code>
+            {baseFile !== null && fileName(saved.path) === fileName(baseFile) ? " (its base session's name)" : " (its earlier name)"}.
+            Rename the file to match?
+          </Text>
+          <Group gap="xs" mt="xs">
+            <Button size="xs" onClick={() => setRenaming(true)}>Rename the file…</Button>
+            <Button size="xs" variant="default" onClick={() => { setKeptName(saved.path); setRenameTo(null); }}>Keep its name</Button>
+          </Group>
+        </Alert>
+      )}
+      {saved && renameTo && (
+        <RenameFileDialog path={saved.path} name={renameTo} opened={renaming} onClose={() => setRenaming(false)}
+          onRenamed={(renamed) => {
+            setRenameTo(null);
+            void navigate({ to: "/missions/$", params: { _splat: renamed }, search: { edit: true }, replace: true });
+          }} />
       )}
       {/* What the mission makes, apart from the form that says it. */}
       <Paper component="section" withBorder p="md" radius="md" aria-label="Preview" data-tone="primary">

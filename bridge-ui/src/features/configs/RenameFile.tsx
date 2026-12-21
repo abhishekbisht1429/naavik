@@ -36,15 +36,27 @@ export function RenameFile({ path, disabled = null, onRenamed }: {
           <ActionGlyph action="rename" size={16} />
         </ActionIcon>
       </Tooltip>
-      <Modal opened={open} onClose={() => setOpen(false)} title={`Rename ${fileName(path)}`} size="lg">
-        {open && <RenameReview path={path} onClose={() => setOpen(false)} onRenamed={onRenamed} />}
-      </Modal>
+      <RenameFileDialog path={path} opened={open} onClose={() => setOpen(false)} {...(onRenamed ? { onRenamed } : {})} />
     </>
   );
 }
 
-function RenameReview({ path, onClose, onRenamed }: { path: string; onClose: () => void; onRenamed?: (path: string) => void }) {
-  const [name, setName] = useState(fileName(path));
+/** The rename of the file at `path` in a dialog, reviewed before it is done: its new name starting as `name` (as the
+ * mission builder offers its mission's name), else as it is. */
+export function RenameFileDialog({ path, name, opened, onClose, onRenamed }: {
+  path: string; name?: string; opened: boolean; onClose: () => void; onRenamed?: (path: string) => void;
+}) {
+  return (
+    <Modal opened={opened} onClose={onClose} title={`Rename ${fileName(path)}`} size="lg">
+      {opened && <RenameReview path={path} initial={name ?? fileName(path)} onClose={onClose} onRenamed={onRenamed} />}
+    </Modal>
+  );
+}
+
+function RenameReview({ path, initial, onClose, onRenamed }: {
+  path: string; initial: string; onClose: () => void; onRenamed?: (path: string) => void | undefined;
+}) {
+  const [name, setName] = useState(initial);
   const settled = useDebounced(name, RENAME_CHECK_AFTER_MS);
   const asked = settled.trim() !== "" && settled !== fileName(path);
   const plan = useDomainPost("/api/v1/file-renames/plan", asked ? { path, name: settled } : null);
