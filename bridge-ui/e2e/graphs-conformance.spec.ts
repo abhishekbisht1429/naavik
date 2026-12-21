@@ -50,6 +50,9 @@ interface Lab {
   namesWritten: () => { text: string; of: "dot" | "ring"; id: string; curved: boolean; left: number; right: number; top: number; bottom: number }[];
   forces: Record<string, number>;
   dispose: () => number;
+  ringsOf: (scene: string) => { id: string; parent: string | null }[];
+  linesDrawn: () => { source: string; target: string; points: At[] }[];
+  lineSays: (scene: string, source: string, target: string) => string | null;
   drawing: { view: Record<string, (...args: unknown[]) => void>; places: () => Map<string, { x: number; y: number }> };
 }
 
@@ -670,6 +673,57 @@ test("a dot at work has an arc turning round it, on it and seen zoomed out, fain
       }
       const [run, dimmed] = ["run", "run/000"].map(async (id) => (await arcs()).find((arc) => arc.of === id)!.opacity);
       expect(await dimmed, `${adapter}: a dimmed dot's arc is faint`).toBeLessThan((await run) / 2);
+    }
+  }
+});
+
+/** How far the way through `points` goes into the circle round `middle` (0: it keeps out). */
+function into(points: At[], middle: At, radius: number): number {
+  let least = Infinity;
+  for (let at = 1; at < points.length; at++) {
+    const [p, q] = [points[at - 1]!, points[at]!];
+    const length = (q.left - p.left) ** 2 + (q.top - p.top) ** 2 || 1;
+    const along = Math.max(0, Math.min(1, ((middle.left - p.left) * (q.left - p.left) + (middle.top - p.top) * (q.top - p.top)) / length));
+    least = Math.min(least, Math.hypot(p.left + along * (q.left - p.left) - middle.left, p.top + along * (q.top - p.top) - middle.top));
+  }
+  return Math.max(0, radius - least);
+}
+
+test("a line keeps out of each ring that holds neither of its ends, bent round it; hovered on its bend, it says what it is", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    // Scenes whose straight lines went into such rings (rowed 4, crowdedCampaign 10, ownLaunch 3, goneMission 6), and
+    // one whose lines pass between rings (nested).
+    for (const scene of ["rowed", "crowdedCampaign", "ownLaunch", "goneMission", "nested"]) {
+      await lab(page, (it, name) => it.mount(name!), adapter);
+      await lab(page, (it, name) => it.draw(name!), scene);
+      await allSettled(page, scene);
+      const dots = new Map((await lab(page, (it, name) => it.dotsOf(name!), scene)).map((dot) => [dot.id, dot.rings]));
+      const rings = (await lab(page, (it, name) => it.ringsOf(name!).map((ring) => [ring.id, it.whereIsRing(ring.id)] as const), scene))
+        .flatMap(([id, at]) => (at ? [{ id, ...at }] : []));
+      const lines = await lab(page, (it) => it.linesDrawn());
+      expect(lines.length, `${adapter}: ${scene}'s lines drawn`).toBeGreaterThan(0);
+      for (const line of lines) {
+        const [a, b] = [line.points[0]!, line.points.at(-1)!];
+        for (const ring of rings) {
+          if (dots.get(line.source)!.includes(ring.id) || dots.get(line.target)!.includes(ring.id)) continue;
+          if (apart(a, ring) <= ring.radius || apart(b, ring) <= ring.radius) continue;     // an end inside: no way round
+          expect(into(line.points, ring, ring.radius), `${adapter}: ${scene}: ${line.source} -> ${line.target} into ${ring.id}`)
+            .toBeLessThan(1);
+        }
+      }
+      if (scene !== "crowdedCampaign") continue;
+      const bent = lines.find((line) => line.points.length > 4)!;
+      expect(bent, `${adapter}: a line bent in ${scene}`).toBeDefined();
+      const bend = bent.points[Math.floor(bent.points.length / 2)]!;
+      const box = (await drawing(page).boundingBox())!;
+      await page.mouse.move(box.x + bend.left, box.y + bend.top);
+      // The words shown beside the pointer: the line's, not the ring's it goes round.
+      const said = () => drawing(page).evaluate((element) => [...element.children]
+        .filter((child) => child instanceof HTMLDivElement && child.style.display === "block" && child.dataset.busyOf === undefined)
+        .map((child) => child.textContent));
+      const says = await lab(page, (it, name, source, target) => it.lineSays(name!, source!, target!), scene, bent.source, bent.target);
+      await expect.poll(said, `${adapter}: hovering ${bent.source} -> ${bent.target} on its bend says it`).toEqual([says]);
+      expect(await lab(page, (it) => it.hovered.at(-1) ?? null), `${adapter}: no dot hovered there`).toBeNull();
     }
   }
 });

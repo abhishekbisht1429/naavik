@@ -63,6 +63,7 @@ export function fakeGraphRenderer(available = true): { load: () => Promise<Graph
         places: () => new Map([...places].map(([id, at]) => [id, { x: at.left, y: at.top }])),
         whereIsRing: (id): RingAt | null => (ringsShown.has(id) ? { left: 0, top: 0, radius: 100 } : null),
         namesWritten: () => [],                       // it writes nothing
+        linesDrawn: () => [],                         // nor draws
         onHover: on(listeners.hover),
         onSelect: on(listeners.select),
         onOpen: on(listeners.open),

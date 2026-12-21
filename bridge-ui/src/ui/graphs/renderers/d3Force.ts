@@ -34,6 +34,7 @@ import { zoom, zoomIdentity, type ZoomTransform } from "d3-zoom";
 
 import { canvasDrawn } from "../../canvas";
 import { LINE_DASHES } from "../look";
+import { apartFrom, type Point, routeRound } from "./routes";
 import { DEFAULT_FORCES, type Forces, type GraphScene, type SceneDot, type SceneLine, type SceneLook, type SceneRing } from "../scene";
 import { type Box, type NameAsked, placeNames } from "../names";
 import { alpha, lessMotion, NAME_FONT, overDrawing, paintNeonDot, RING_STYLES, TOUCH } from "./neon";
@@ -55,6 +56,10 @@ interface Line extends SimulationLinkDatum<Dot> {
   source: Dot;
   target: Dot;
   scene: SceneLine;
+  /** The way it was last drawn, middle to middle on the screen, bent round the rings holding neither end; and its
+   * ends then (`drawnFrom`), so a painting with nothing moved (a hover) does not work it out again. */
+  drawn?: Point[];
+  drawnFrom?: readonly [number, number, number, number];
 }
 
 /** The lane round a ring's inner rings that its own dots keep to: its middle, its edges' distances from it, and
@@ -106,6 +111,8 @@ const LANE_GAP = 10;
  * which lines and pushes never bend: let go to a softer pull as the layout cooled, they swung it out and back (a
  * second motion a second after the first). */
 const PLACING = { step: 0.3 } as const;
+/** How far clear of a ring's edge a line bent round it goes, in screen pixels. */
+const ROUTE_MARGIN = 4;
 /** With tiers (`circlesOf`): how much of a turn a circle's pieces may take together (`fill`); how many close circles a
  * crowded tier may take (`tried`), each one past the first counted as `extraCircle` more of the scope's radius (one
  * circle reads far more plainly than staggered ones, so a tier takes another only to save a good deal of room), and
@@ -172,6 +179,8 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
   let view: ZoomTransform = zoomIdentity;
   let hovered: Dot | null = null;
   let hoveredLine: Line | null = null;
+  /** The rings as the last painting had them on the screen (the lines were bent round these). */
+  let circlesDrawn: { id: string; x: number; y: number; r: number }[] = [];
   /** What the last frame wrote: every name, and where. */
   let written: NameAt[] = [];
   /** This frame's ring names written along their arcs (the room they take). */
@@ -667,13 +676,10 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     return null;
   }
 
+  /** The line the pointer is on, along the way it was last drawn. */
   function lineAt(x: number, y: number): Line | null {
-    const [wx, wy] = view.invert([x, y]);
     for (const line of lines) {
-      const [ax, ay, bx, by] = [line.source.x ?? 0, line.source.y ?? 0, line.target.x ?? 0, line.target.y ?? 0];
-      const length = (bx - ax) ** 2 + (by - ay) ** 2 || 1;
-      const along = Math.max(0, Math.min(1, ((wx - ax) * (bx - ax) + (wy - ay) * (by - ay)) / length));
-      if (Math.hypot(ax + along * (bx - ax) - wx, ay + along * (by - ay) - wy) <= TOUCH / view.k) return line;
+      if (line.drawn && apartFrom(line.drawn, { x, y }) <= TOUCH) return line;
     }
     return null;
   }
@@ -779,7 +785,28 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     arcNames = [];
     for (const ring of [...rings].sort((a, b) => a.depth - b.depth)) paintRing(ring);
     const lit = hovered;
-    for (const line of lines) paintLine(line, lit !== null && (line.source === lit || line.target === lit) || line === hoveredLine);
+    const circles = rings.map((ring) => { const [x, y] = view.apply([ring.x, ring.y]); return { id: ring.scene.id, x, y, r: ring.r * view.k }; });
+    const ringsStill = circles.length === circlesDrawn.length && circles.every((circle, at) => {
+      const before = circlesDrawn[at]!;
+      return circle.id === before.id && circle.x === before.x && circle.y === before.y && circle.r === before.r;
+    });
+    circlesDrawn = circles;
+    for (const line of lines) {
+      const [ax, ay] = view.apply([line.source.x ?? 0, line.source.y ?? 0]);
+      const [bx, by] = view.apply([line.target.x ?? 0, line.target.y ?? 0]);
+      const from = line.drawnFrom;
+      if (ringsStill && line.drawn && from && from[0] === ax && from[1] === ay && from[2] === bx && from[3] === by) {
+        paintLine(line, lit !== null && (line.source === lit || line.target === lit) || line === hoveredLine);
+        continue;
+      }
+      line.drawnFrom = [ax, ay, bx, by];
+      // The rings it could go into (in its box), but those holding either end.
+      const [left, right, top, bottom] = [Math.min(ax, bx), Math.max(ax, bx), Math.min(ay, by), Math.max(ay, by)];
+      const near = circles.filter((circle) => circle.x + circle.r > left && circle.x - circle.r < right && circle.y + circle.r > top
+        && circle.y - circle.r < bottom && !line.source.scene.rings.includes(circle.id) && !line.target.scene.rings.includes(circle.id));
+      line.drawn = routeRound({ x: ax, y: ay }, { x: bx, y: by }, near, ROUTE_MARGIN);
+      paintLine(line, lit !== null && (line.source === lit || line.target === lit) || line === hoveredLine);
+    }
     for (const dot of dots) paintDot(dot);
     paintNames();
     const here = dots.find((dot) => dot.scene.mark === "here");
@@ -850,17 +877,20 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
   }
 
   function paintLine(line: Line, lit: boolean): void {
-    const [ax, ay] = view.apply([line.source.x ?? 0, line.source.y ?? 0]);
-    const [bx, by] = view.apply([line.target.x ?? 0, line.target.y ?? 0]);
-    const length = Math.hypot(bx - ax, by - ay);
-    if (length < 1) return;
-    const [ux, uy] = [(bx - ax) / length, (by - ay) / length];
-    // From rim to rim: no line through a dot's ring.
+    const way = line.drawn!;
+    const [a, b] = [way[0]!, way.at(-1)!];
+    // From rim to rim: no line through a dot's ring; bent, its first and last legs must reach past them.
     const start = Math.max(1.5, line.source.r * view.k) + 1;
     const end = Math.max(1.5, line.target.r * view.k) + 2;
-    if (length < start + end + 2) return;
-    const [sx, sy] = [ax + ux * start, ay + uy * start];
-    const [tx, ty] = [bx - ux * end, by - uy * end];
+    const leg = (from: Point, to: Point) => Math.hypot(to.x - from.x, to.y - from.y);
+    const straight = way.length === 2 || leg(a, way[1]!) < start + 1 || leg(way.at(-2)!, b) < end + 1;
+    const [first, last] = straight ? [b, a] : [way[1]!, way.at(-2)!];
+    const [firstLength, lastLength] = [leg(a, first), leg(last, b)];
+    if (firstLength < 1 || (straight && firstLength < start + end + 2)) return;
+    const [vx, vy] = [(first.x - a.x) / firstLength, (first.y - a.y) / firstLength];
+    const [ux, uy] = [(b.x - last.x) / lastLength, (b.y - last.y) / lastLength];
+    const [sx, sy] = [a.x + vx * start, a.y + vy * start];
+    const [tx, ty] = [b.x - ux * end, b.y - uy * end];
     context.save();
     // A relation of its own colour shows it faintly; lit, the hovered dot's.
     const colour = lit && hovered ? hovered.scene.colour : line.scene.colour ?? look!.line;
@@ -874,6 +904,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     }
     context.beginPath();
     context.moveTo(sx, sy);
+    if (!straight) for (const point of way.slice(1, -1)) context.lineTo(point.x, point.y);
     context.lineTo(tx, ty);
     context.stroke();
     const head = Math.max(3, Math.min(7, 5 * view.k));
@@ -1044,6 +1075,8 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     },
     places: () => new Map(dots.flatMap((dot) => (dot.x === undefined ? [] : [[dot.id, { x: dot.x, y: dot.y! }] as const]))),
     namesWritten: () => written.map((name) => ({ ...name })),
+    linesDrawn: () => lines.flatMap((line) => line.drawn ? [{ source: line.source.id, target: line.target.id,
+      points: line.drawn.map((point) => ({ left: point.x, top: point.y })) }] : []),
     whereIsRing: (id) => {
       const ring = ringById.get(id);
       if (!ring) return null;

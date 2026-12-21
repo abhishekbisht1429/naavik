@@ -403,6 +403,10 @@ const handle = {
   linesOf(name: string): [string, string][] {
     return sceneOf(name).lines.map((line) => [line.source, line.target]);
   },
+  /** What a scene's line from `source` to `target` says. */
+  lineSays(name: string, source: string, target: string): string | null {
+    return sceneOf(name).lines.find((line) => line.source === source && line.target === target)?.says ?? null;
+  },
   /** A scene's rings, each with the ring it is inside. */
   ringsOf(name: string): { id: string; parent: string | null }[] {
     return sceneOf(name).rings.map((ring) => ({ id: ring.id, parent: ring.parent }));
@@ -412,6 +416,10 @@ const handle = {
   },
   whereIsRing(id: string): RingAt | null {
     return handle.drawing!.whereIsRing(id);
+  },
+  /** The lines the drawing drew last, and the ways they took. */
+  linesDrawn() {
+    return handle.drawing!.linesDrawn();
   },
   /** The names the drawing wrote last, and where. */
   namesWritten(): NameAt[] {

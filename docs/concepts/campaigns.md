@@ -152,6 +152,9 @@ what it runs after and what analyses it, as lines between launches; its
   dashes, **analyses the checkpoints of** in blue dots, **was trained from
   the checkpoints of** in teal dashes and dots. The legend draws each beside
   its words; hover still says them on the line.
+  A line keeps out of a ring that holds neither of its ends: it goes round
+  its edge instead of through it (it still crosses a ring an end of it is
+  in).
 - **Rings** (in **View**, a switch for each kind; **Campaigns** on at first):
   **Campaigns** draws a circle round each campaign's files and launches, its
   name along the top. **Folders** rings each folder of sessions and shared

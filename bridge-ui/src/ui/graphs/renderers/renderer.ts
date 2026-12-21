@@ -24,6 +24,14 @@ export interface RingAt extends DotAt {
 }
 
 /** A name written on the drawing (a dot's, or a ring's) and the box it takes, in pixels from its top left corner. */
+/** A line as it was last drawn, the way it takes (bent round the rings holding neither end), from its source's
+ * middle to its target's, in pixels from the drawing's top left corner. */
+export interface LineAt {
+  source: string;
+  target: string;
+  points: DotAt[];
+}
+
 export interface NameAt {
   text: string;
   /** Whose: a dot's or a ring's, and its id. */
@@ -77,6 +85,8 @@ export interface GraphDrawing {
   places: () => Places;
   /** The names written when it was last drawn, and where. */
   namesWritten: () => NameAt[];
+  /** The lines when it was last drawn, and the ways they took. */
+  linesDrawn: () => LineAt[];
   /** Called with the dot the pointer is over, and with null when it leaves it. */
   onHover: (listener: (id: string | null) => void) => () => void;
   /** Called when a dot is clicked (its id), or the empty drawing (null); `apart`: with Cmd or Ctrl held. */
