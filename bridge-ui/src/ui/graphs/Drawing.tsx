@@ -10,7 +10,7 @@ import { useGraphRenderer } from "./renderers/registry";
 import type { DrawingStart, GraphDrawing, GraphDrawingView, Places } from "./renderers/renderer";
 import type { Forces, GraphScene } from "./scene";
 
-export function Drawing({ scene, height, label, view, start, onDrawn, onLeft, onSelect, onOpen }: {
+export function Drawing({ scene, height, label, view, start, onDrawn, onLeft, onSelect, onOpen, onKeep }: {
   scene: GraphScene;
   height: number | string;
   label: string;
@@ -25,14 +25,16 @@ export function Drawing({ scene, height, label, view, start, onDrawn, onLeft, on
   onSelect: (id: string | null, apart: boolean) => void;
   /** Called when a dot is double-clicked. */
   onOpen?: (id: string) => void;
+  /** Called when, with tiers, a dot or a ring is dropped somewhere else round its circle. */
+  onKeep?: (what: { dot: string } | { ring: string }, turn: number) => void;
 }) {
   const renderer = useGraphRenderer();
   const element = useRef<HTMLDivElement>(null);
   const drawing = useRef<GraphDrawing | null>(null);
   const shown = useRef(scene);
   shown.current = scene;
-  const told = useRef({ start, onDrawn, onLeft, onSelect, onOpen });
-  told.current = { start, onDrawn, onLeft, onSelect, onOpen };
+  const told = useRef({ start, onDrawn, onLeft, onSelect, onOpen, onKeep });
+  told.current = { start, onDrawn, onLeft, onSelect, onOpen, onKeep };
   const drawable = renderer !== null && renderer.available();
   const forces = useRef(scene.forces);
 
@@ -42,7 +44,8 @@ export function Drawing({ scene, height, label, view, start, onDrawn, onLeft, on
     drawing.current = drawn;
     view.current = drawn.view;
     forces.current = shown.current.forces;
-    const left = [drawn.onSelect((id, apart) => told.current.onSelect(id, apart)), drawn.onOpen((id) => told.current.onOpen?.(id))];
+    const left = [drawn.onSelect((id, apart) => told.current.onSelect(id, apart)), drawn.onOpen((id) => told.current.onOpen?.(id)),
+      drawn.onKeep((what, turn) => told.current.onKeep?.(what, turn))];
     drawn.draw(shown.current);
     told.current.onDrawn?.();
     const resized = new ResizeObserver(() => drawn.resize());

@@ -93,6 +93,9 @@ export interface GraphDrawing {
   onSelect: (listener: (id: string | null, apart: boolean) => void) => () => void;
   /** Called when a dot is double-clicked. */
   onOpen: (listener: (id: string) => void) => () => void;
+  /** Called when, with tiers, the reader drops a dot or a ring somewhere else round its circle (it stays there, the
+   * others round it making room): what it is and its turn round the middle of what holds it, for the scene's `kept`. */
+  onKeep: (listener: (what: { dot: string } | { ring: string }, turn: number) => void) => () => void;
   /** Draws again at the element's size. */
   resize: () => void;
   /** Leaves the element as it was. */

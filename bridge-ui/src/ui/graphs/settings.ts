@@ -1,7 +1,7 @@
 /** A graph's settings, as the reader set them in this browser: the kinds
  * shown, how dots are coloured and the colour groups hidden, the rings,
- * every name, tiers, lone dots, the forces and how far a local graph
- * reaches. Kept in local storage under `naavik.graphs.<name>`, a name each
+ * every name, tiers (and where the reader put dots and rings round their
+ * circles), lone dots, the forces and how far a local graph reaches. Kept in local storage under `naavik.graphs.<name>`, a name each
  * graph is given (graphs given one name share them), with the states hidden
  * and the legend folded; not kept: the search,
  * the states chosen and the selection, which each visit starts without. Every value is
@@ -16,7 +16,7 @@ import { useLocalStorage } from "@mantine/hooks";
 import { useCallback, useMemo } from "react";
 
 import { firstReading, type GraphReading, type GraphStyle } from "./model";
-import type { Forces } from "./scene";
+import type { Forces, KeptTurns } from "./scene";
 
 /** How far a local graph may reach, in lines: the first at first. */
 export const DEPTHS = [1, 2, 3] as const;
@@ -36,7 +36,7 @@ export const FORCE_CONTROLS: { key: keyof Forces; label: string; min: number; ma
 export const GRAPH_SETTINGS_KEY = "naavik.graphs";
 
 export type GraphSettings = Pick<GraphReading, "kinds" | "colouring" | "hiddenGroups" | "rings" | "lone" | "allNames" | "tiers"
-  | "forces" | "hiddenStates"> & {
+  | "forces" | "hiddenStates" | "kept"> & {
   /** How far a local graph reaches: one of `DEPTHS`. */
   depth: number;
   /** The legend shows only its heading. */
@@ -48,8 +48,8 @@ type KeptSettings = Omit<GraphSettings, "kinds"> & { kinds: Record<string, boole
 
 /** The settings before the reader chooses: the style's first reading, the first depth. */
 export function defaultSettings(style: GraphStyle): GraphSettings {
-  const { kinds, colouring, hiddenGroups, rings, lone, allNames, tiers, forces, hiddenStates } = firstReading(style);
-  return { kinds, colouring, hiddenGroups, rings, lone, allNames, tiers, forces, hiddenStates, depth: DEPTHS[0],
+  const { kinds, colouring, hiddenGroups, rings, lone, allNames, tiers, forces, hiddenStates, kept } = firstReading(style);
+  return { kinds, colouring, hiddenGroups, rings, lone, allNames, tiers, forces, hiddenStates, kept, depth: DEPTHS[0],
     legendFolded: false };
 }
 
@@ -76,7 +76,19 @@ function settingsOf(kept: unknown, style: GraphStyle): GraphSettings {
       return [key, typeof value === "number" && value >= min && value <= max ? value : defaults.forces[key]];
     })) as unknown as Forces,
     depth: (DEPTHS as readonly unknown[]).includes(given.depth) ? given.depth as number : defaults.depth,
+    kept: keptTurnsOf(given.kept) ?? defaults.kept,
   };
+}
+
+/** Where the reader put dots and rings round their circles as `given` keeps them: each a finite turn; else none
+ * known (undefined). */
+function keptTurnsOf(given: unknown): KeptTurns | undefined {
+  if (typeof given !== "object" || given === null) return undefined;
+  const turns = (of: unknown) => (typeof of === "object" && of !== null
+    ? Object.fromEntries(Object.entries(of).filter(([, turn]) => typeof turn === "number" && Number.isFinite(turn))) as Record<string, number>
+    : {});
+  const { dots, rings } = given as Record<string, unknown>;
+  return { dots: turns(dots), rings: turns(rings) };
 }
 
 /** The groups of states hidden as `given` keeps them, each one the style has; else none known (undefined). */

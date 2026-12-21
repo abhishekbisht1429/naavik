@@ -22,6 +22,8 @@ export interface FakeGraphDrawing {
   select: (id: string | null, apart?: boolean) => void;
   /** As if the reader double-clicked the dot `id`. */
   open: (id: string) => void;
+  /** As if the reader, with tiers, dropped a dot or a ring at `turn` round its circle. */
+  keep: (what: { dot: string } | { ring: string }, turn: number) => void;
 }
 
 /** A renderer that draws nothing (`available` false: as a browser without a canvas), and its drawings in the order
@@ -33,7 +35,7 @@ export function fakeGraphRenderer(available = true): { load: () => Promise<Graph
     available: () => available,
     mount: (_element, start = {}): GraphDrawing => {
       const listeners = { hover: new Set<(id: string | null) => void>(), select: new Set<(id: string | null, apart: boolean) => void>(),
-        open: new Set<(id: string) => void>() };
+        open: new Set<(id: string) => void>(), keep: new Set<(what: { dot: string } | { ring: string }, turn: number) => void>() };
       const places = new Map<string, DotAt>();
       let shown = new Set<string>();
       let ringsShown = new Set<string>();
@@ -42,6 +44,7 @@ export function fakeGraphRenderer(available = true): { load: () => Promise<Graph
         hover: (id) => { for (const listener of listeners.hover) listener(id); },
         select: (id, apart = false) => { for (const listener of listeners.select) listener(id, apart); },
         open: (id) => { for (const listener of listeners.open) listener(id); },
+        keep: (what, turn) => { for (const listener of listeners.keep) listener(what, turn); },
       };
       drawings.push(fake);
       const on = <L>(set: Set<L>) => (listener: L) => { set.add(listener); return () => { set.delete(listener); }; };
@@ -67,6 +70,7 @@ export function fakeGraphRenderer(available = true): { load: () => Promise<Graph
         onHover: on(listeners.hover),
         onSelect: on(listeners.select),
         onOpen: on(listeners.open),
+        onKeep: on(listeners.keep),
         resize: () => {},
         dispose: () => { fake.disposed = true; },
       };

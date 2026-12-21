@@ -8,7 +8,8 @@
 
 import type { Model } from "../../api/models";
 import { dotColour, NEON_LOOK, ringColour, type Tone, TONE_COLOURS } from "./look";
-import { DEFAULT_FORCES, type Forces, type GraphScene, type LinePattern, type SceneDot, type SceneLine, type SceneRing } from "./scene";
+import { DEFAULT_FORCES, type Forces, type GraphScene, type KeptTurns, type LinePattern, NOTHING_KEPT, type SceneDot, type SceneLine,
+  type SceneRing } from "./scene";
 
 export type Graph = Model<"GraphView">;
 export type GraphNode = Model<"GraphNodeView">;
@@ -169,6 +170,8 @@ export interface GraphReading {
   allNames: boolean;
   /** Dots laid out by kind (the style's `tier`s) on circles round each ring's middle. */
   tiers: boolean;
+  /** With tiers, the dots and rings the reader put elsewhere round their circles. */
+  kept: KeptTurns;
   forces: Forces;
 }
 
@@ -180,7 +183,7 @@ export function firstReading(style: GraphStyle, around: GraphReading["around"] =
     colouring: Object.keys(style.colourings)[0] ?? "",
     rings: style.ringsAtFirst?.filter((kind) => kind in (style.groupings ?? {})) ?? Object.keys(style.groupings ?? {}).slice(0, 1),
     hiddenGroups: [], search: "", selected: null, around, lone: true, allNames: false, tiers: style.tiersAtFirst ?? false,
-    forces: DEFAULT_FORCES, states: [], hiddenStates: [], here: null, visited: [],
+    forces: DEFAULT_FORCES, states: [], hiddenStates: [], here: null, visited: [], kept: NOTHING_KEPT,
   };
 }
 
@@ -409,6 +412,7 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
   const counted = graph.nodes.filter((node) => kinds.has(node.kind));
   return {
     scene: { dots, lines: sceneLines, look: NEON_LOOK, forces: reading.forces,
+      ...(reading.tiers && (Object.keys(reading.kept.dots).length > 0 || Object.keys(reading.kept.rings).length > 0) ? { kept: reading.kept } : {}),
       rings: ringed.rings.map((ring) => (ring.id === reading.here ? { ...ring, mark: "here" as const } : ring)) },
     nodes,
     lineKinds,

@@ -179,7 +179,8 @@ what it runs after and what analyses it, as lines between launches; its
   folder rings (as wide as they need); with tiers, see **Tiers**. Shared components
   every campaign uses are in none, and are kept out of them. The rings are
   soft: a dot dragged out stretches its ring and drifts back; a ring dragged
-  into another, with tiers too, pushes it aside, and both go back when let go. With every
+  into another, with tiers too, pushes it aside (with tiers, see **Tiers** for
+  where it goes when let go). With every
   switch off there are none. A mission's ring is in its mission's colour
   (training teal, analysis blue, mixed sea-green; one whose file is gone, as
   its launches' type gives) and a launch's in its launch's (slate violet, plum
@@ -212,7 +213,12 @@ what it runs after and what analyses it, as lines between launches; its
   crowded for its circle goes round on a few close circles. Each ring is
   round the middle of what it holds, so no two rings overlap. The places are
   worked out once for what is shown, so the same graph lands the same way
-  each time; a dot dragged away goes back to its place.
+  each time. A dot or a ring dragged round its circle and dropped elsewhere
+  stays there, those beside it moving round to make room (a launch's
+  experiments, a campaign's mission rings: put in the order you want); one
+  dragged only off its circle, or dropped about where it was, goes back to its
+  place. Where you put them is kept with the graph's other choices;
+  **Reset to defaults** (under **Forces**) lays it out afresh.
 - **What is shown:** the search lights the dots it matches and dims the
   rest; **Shown** chooses the kinds (the project and requirements files are
   hidden at first: every mission uses the project file, which would pull
@@ -246,7 +252,8 @@ what it runs after and what analyses it, as lines between launches; its
   with them); **Lay out again** replays the settling.
 - **Kept in this browser:** the kinds shown, the colouring and the colours
   hidden, the legend folded, the states hidden, the rings, **All names**,
-  **Tiers** (and rows or circles), the layout, **Lone dots**, the forces and
+  **Tiers** (and where you put dots and rings round their circles), the
+  layout, **Lone dots**, the forces and
   how far a graph around a page reaches are kept in this browser's local
   storage, so Home opens as you left it (every graph around a page shares
   one set). The search and the selection start empty on each visit.

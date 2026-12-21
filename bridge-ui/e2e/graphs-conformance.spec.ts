@@ -419,31 +419,74 @@ test("with tiers, a dot dragged off its circle comes back to it", async ({ page 
   }
 });
 
-test("with tiers, a ring dragged into another pushes it aside, and both go back when let go", async ({ page }) => {
+/** With tiers, `vit/m0`'s ring of `rowed` held by its outline (where it is clearest of dots) and carried most of the way
+ * to `vit/m1`'s middle: how far `vit/m1` was pushed while held, and the ring's middle as it was let go. */
+async function dragRingInto(page: Page, before: Map<string, At>): Promise<{ pushed: number; dropped: At }> {
+  const [held, other] = [(await lab(page, (it) => it.whereIsRing("vit/m0")))!, (await lab(page, (it) => it.whereIsRing("vit/m1")))!];
+  const dots = [...before.values()];
+  const rim = Array.from({ length: 36 }, (_, at) => (at * Math.PI) / 18)
+    .map((turn) => ({ left: held.left + Math.cos(turn) * held.radius, top: held.top + Math.sin(turn) * held.radius }))
+    .map((at) => ({ at, clear: Math.min(...dots.map((dot) => apart(dot, at))) }))
+    .sort((a, b) => b.clear - a.clear)[0]!.at;
+  const box = (await drawing(page).boundingBox())!;
+  const [dx, dy] = [(other.left - held.left) * 0.6, (other.top - held.top) * 0.6];
+  await page.mouse.move(box.x + rim.left, box.y + rim.top);
+  await page.mouse.down();
+  await page.mouse.move(box.x + rim.left + dx, box.y + rim.top + dy, { steps: 10 });
+  await page.waitForTimeout(800);
+  const pushed = apart((await lab(page, (it) => it.whereIs("vit/m1")))!, before.get("vit/m1")!);
+  const dropped = (await lab(page, (it) => it.whereIsRing("vit/m0")))!;
+  await page.mouse.up();
+  return { pushed, dropped };
+}
+
+/** Where `id`'s ring is round the middle of `vit`'s: its turn and its distance. */
+async function roundVit(page: Page, id: string): Promise<{ turn: number; distance: number }> {
+  const [ring, vit] = [(await lab(page, (it, name) => it.whereIsRing(name!), id))!, (await lab(page, (it) => it.whereIsRing("vit")))!];
+  return { turn: Math.atan2(ring.top - vit.top, ring.left - vit.left), distance: apart(ring, vit) };
+}
+const turnBetween = (one: number, other: number) => Math.abs(one - other - 2 * Math.PI * Math.round((one - other) / (2 * Math.PI)));
+
+test("with tiers, a ring dragged into another pushes it aside; let go, it stays where it was put round its circle, the others making room", async ({ page }) => {
   for (const adapter of await opened(page)) {
     await lab(page, (it, name) => it.mount(name!), adapter);
     await lab(page, (it) => it.draw("rowed"));
     const before = await allSettled(page, "rowed");
-    const [held, other] = [(await lab(page, (it) => it.whereIsRing("vit/m0")))!, (await lab(page, (it) => it.whereIsRing("vit/m1")))!];
-    // Held by its outline where it is clearest of dots, then carried most of the way to the other's middle.
-    const dots = [...before.values()];
-    const rim = Array.from({ length: 36 }, (_, at) => (at * Math.PI) / 18)
-      .map((turn) => ({ left: held.left + Math.cos(turn) * held.radius, top: held.top + Math.sin(turn) * held.radius }))
-      .map((at) => ({ at, clear: Math.min(...dots.map((dot) => apart(dot, at))) }))
-      .sort((a, b) => b.clear - a.clear)[0]!.at;
-    const box = (await drawing(page).boundingBox())!;
-    const [dx, dy] = [(other.left - held.left) * 0.6, (other.top - held.top) * 0.6];
-    await page.mouse.move(box.x + rim.left, box.y + rim.top);
-    await page.mouse.down();
-    await page.mouse.move(box.x + rim.left + dx, box.y + rim.top + dy, { steps: 10 });
-    await page.waitForTimeout(800);
-    const pushed = apart((await lab(page, (it) => it.whereIs("vit/m1")))!, before.get("vit/m1")!);
+    const was = await roundVit(page, "vit/m0");
+    const { pushed, dropped } = await dragRingInto(page, before);
     expect(pushed, `${adapter}: the ring dragged into vit/m1 pushes it aside`).toBeGreaterThan(10);
-    await page.mouse.up();
-    const after = await allSettled(page, "rowed");
-    for (const id of ["vit/m0", "vit/m1", "vit/m2", "vit/m1/l0/e1", "session-0"]) {
-      expect(apart(after.get(id)!, before.get(id)!), `${adapter}: ${id} back where it was`).toBeLessThan(6);
+    await allSettled(page, "rowed");
+    const vit = (await lab(page, (it) => it.whereIsRing("vit")))!;
+    const put = Math.atan2(dropped.top - vit.top, dropped.left - vit.left);
+    const now = await roundVit(page, "vit/m0");
+    expect(turnBetween(now.turn, put), `${adapter}: vit/m0 stays about where it was put round its circle`).toBeLessThan(Math.PI / 7);
+    expect(Math.abs(now.distance - was.distance), `${adapter}: vit/m0 still on its tier's circle`).toBeLessThan(12);
+    expect(await lab(page, (it) => Object.keys(it.kept.rings)), `${adapter}: the drop is told, to be kept`).toEqual(["vit/m0"]);
+    const rings = await Promise.all(["vit/m0", "vit/m1", "vit/m2"].map(async (id) => [id, (await lab(page, (it, name) => it.whereIsRing(name!), id))!] as const));
+    for (const [id, ring] of rings) for (const [otherId, other] of rings) {
+      if (id < otherId) expect(apart(ring, other), `${adapter}: ${id} and ${otherId} apart`).toBeGreaterThanOrEqual(ring.radius + other.radius - 1);
     }
+  }
+});
+
+test("with tiers, a ring put elsewhere round its circle is there again in a new drawing of the scene kept so", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    await lab(page, (it, name) => it.mount(name!), adapter);
+    await lab(page, (it) => it.draw("rowed"));
+    const before = await allSettled(page, "rowed");
+    await dragRingInto(page, before);
+    await allSettled(page, "rowed");
+    const put = await roundVit(page, "vit/m0");
+    // A new drawing (nothing placed): the scene with what was kept, as a graph is drawn again after a reload.
+    await lab(page, (it, name) => it.mount(name!), adapter);
+    await lab(page, (it) => it.drawKept("rowed"));
+    await allSettled(page, "rowed");
+    expect(turnBetween((await roundVit(page, "vit/m0")).turn, put.turn), `${adapter}: vit/m0 where it was put`).toBeLessThan(Math.PI / 18);
+    // Without it, where its tier's layout puts it.
+    await lab(page, (it, name) => it.mount(name!), adapter);
+    await lab(page, (it) => it.draw("rowed"));
+    await allSettled(page, "rowed");
+    expect(turnBetween((await roundVit(page, "vit/m0")).turn, put.turn), `${adapter}: drawn without it, elsewhere`).toBeGreaterThan(Math.PI / 7);
   }
 });
 
