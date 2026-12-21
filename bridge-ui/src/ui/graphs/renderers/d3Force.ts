@@ -89,9 +89,12 @@ interface Spot {
   y: number;
 }
 
-/** Where a tiered dot goes; with tiers as circles, also the middle of the circle it lies on. */
-interface Place extends Spot {
-  around?: Spot;
+/** A scope laid out by tier (`arrangeTiers`): where each tiered dot goes and where each ring's middle goes, from the
+ * middle of the scope's own ring, and that ring's radius. */
+interface Laid {
+  places: Map<Dot, Spot>;
+  middles: Map<Ring, Spot>;
+  r: number;
 }
 
 /** Room between a ring and what it holds, by depth (outermost first), and between two rings. */
@@ -111,10 +114,10 @@ const WRAPS_TRIED = 12;
  * `until`, then pulled there with at least `hold` heat, so it stays as the layout cools. */
 const PLACING = { step: 0.3, until: 0.1, hold: 0.3 } as const;
 /** With tiers as circles: how much of a turn a circle's pieces may take together (`fill`); how many close circles a
- * crowded tier may take (`tried`, the count keeping the ring round them smallest); the pull back to a dot's turn
- * round its circle, as a share of the pull back to its circle (`angleShare`: links and pushes slide dots round
- * their circles); and between one tier's circle and the next, in a ring and among the dots in no ring. */
-const CIRCLES = { fill: 0.85, tried: 6, angleShare: 0.25, gap: { ring: 14, graph: 60 } } as const;
+ * crowded tier may take (`tried`), each one past the first counted as `extraCircle` more of the scope's radius (one
+ * circle reads far more plainly than staggered ones, so a tier takes another only to save a good deal of room); and
+ * between one tier's circle and the next, in a ring and among the dots in no ring. */
+const CIRCLES = { fill: 0.85, tried: 6, extraCircle: 0.25, gap: { ring: 14, graph: 60 } } as const;
 const TURN = 2 * Math.PI;
 /** The least heat the pulls holding a dot to its ring and its band act with: they keep holding as the layout cools. */
 const HOLD = 0.05;
@@ -253,10 +256,14 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
   // -- rings ---------------------------------------------------------------------------------
 
   /** Each ring the smallest circle round its own dots, the rings inside it and its lane, plus its margin:
-   * innermost first. */
+   * innermost first. With tiers as circles, a ring laid out by tier is instead round the middle of its hierarchy (where
+   * `arrangeTiers` put it, moved as far as its dots are on the whole from their places), so its first tier stays in
+   * its middle and its circles round it. */
   function enclose(): void {
+    const laid = tiersAs === "circles" && (forces?.pullToTier ?? 0) > 0 ? tierLayout() : null;
     for (const ring of [...rings].sort((a, b) => b.depth - a.depth)) {
       ring.lane = laneOf(ring);
+      if (laid && onHierarchy(ring, laid)) continue;
       const circles = [...ring.own.map((dot) => ({ x: dot.x ?? 0, y: dot.y ?? 0, r: roomOf(dot) })),
         ...ring.inner.map((each) => ({ x: each.x, y: each.y, r: each.r })),
         ...(ring.lane ? [{ x: ring.lane.x, y: ring.lane.y, r: ring.lane.outer }] : [])];
@@ -265,6 +272,26 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
       ring.y = round?.y ?? 0;
       ring.r = (round?.r ?? 0) + ringMargin(ring.depth);
     }
+  }
+
+  /** Centres `ring` on the middle `laid` gives it, moved by how far its placed dots are from their places on the
+   * whole, with a radius reaching round its own dots and its inner rings (already enclosed), its margin added; false
+   * (and nothing changed) when `laid` has no middle for it or none of its dots has a place. */
+  function onHierarchy(ring: Ring, laid: Laid): boolean {
+    const middle = laid.middles.get(ring);
+    const placed = ring.dots.filter((dot) => laid.places.has(dot));
+    if (!middle || placed.length === 0) return false;
+    const off = placed.reduce((sum, dot) => {
+      const at = laid.places.get(dot)!;
+      return { x: sum.x + ((dot.x ?? 0) - at.x) / placed.length, y: sum.y + ((dot.y ?? 0) - at.y) / placed.length };
+    }, { x: 0, y: 0 });
+    const x = middle.x + off.x;
+    const y = middle.y + off.y;
+    ring.x = x;
+    ring.y = y;
+    ring.r = Math.max(0, ...ring.own.map((dot) => Math.hypot((dot.x ?? 0) - x, (dot.y ?? 0) - y) + roomOf(dot)),
+      ...ring.inner.map((each) => Math.hypot(each.x - x, each.y - y) + each.r)) + ringMargin(ring.depth);
+    return true;
   }
 
   /** The lane round `ring`'s inner rings (already enclosed) that its own dots keep to, as many rows wide as they
@@ -365,9 +392,14 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     return ring.inner.length > 0 && ring.dots.some((dot) => dot.scene.tier !== null);
   }
 
-  /** With tiers, where each tiered dot goes (`arrangeTiers`): worked out once for a scene and its forces, not from
-   * where the dots are, so rows and rings settle and a graph lands the same way each time; null until asked. */
-  let tierPlaces: Map<Dot, Place> | null = null;
+  /** With tiers, where each tiered dot and each ring laid out by tier goes (`arrangeTiers`): worked out once for a
+   * scene and its forces, not from where the dots are, so rows and rings settle and a graph lands the same way each
+   * time; null until asked (`tierLayout`). */
+  let tierLaid: Laid | null = null;
+  function tierLayout(): Laid {
+    tierLaid ??= arrangeTiers(dots.filter((dot) => dot.scene.rings.length === 0), rings.filter((ring) => ring.depth === 0), null);
+    return tierLaid;
+  }
   /** How the scene lays its tiers out. */
   let tiersAs: TiersAs = "rows";
 
@@ -398,8 +430,8 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
    * - side by side, each as near the middle of what it links to above as the rest let it;
    * - in a ring, or the graph holding rings, wrapping into balanced rows at the width that makes the ring round them
    *   smallest.
-   * That ring is the smallest circle round them all, so no ring overlaps another. */
-  function arrangeTiers(own: Dot[], inner: Ring[], depth: number | null): { places: Map<Dot, Place>; r: number } {
+   * That ring is the smallest circle round them all, so no ring overlaps another. Also each ring's middle. */
+  function arrangeTiers(own: Dot[], inner: Ring[], depth: number | null): Laid {
     const laidOut = new Map(inner.map((ring) => [ring, arrangeTiers(ring.own, ring.inner, ring.depth)] as const));
     const pieces: Piece[] = [
       ...own.flatMap((dot) => (dot.scene.tier === null ? [] : [{ dot, ring: null, tier: dot.scene.tier, size: 2 * roomOf(dot), key: dot.id }])),
@@ -409,7 +441,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
         return tier === null || places.size === 0 ? [] : [{ dot: null, ring, tier, size: 2 * r + RINGS_APART, key: ring.scene.id }];
       }),
     ];
-    if (pieces.length === 0) return { places: new Map(), r: 0 };
+    if (pieces.length === 0) return { places: new Map(), middles: new Map(), r: 0 };
     const pieceOf = new Map<Dot, Piece>();
     for (const piece of pieces) for (const dot of piece.dot ? [piece.dot] : piece.ring!.dots) pieceOf.set(dot, piece);
     const above = new Map(pieces.map((piece) => [piece, new Set<Piece>()]));
@@ -516,22 +548,24 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
   }
 
   /** Each dot's place from its piece's middle (`middles`, in the scope's own frame), from the middle of the circle
-   * `round` them all; a ring's dots where it laid them out, round its middle. And that circle's radius, its margin
-   * added (none for the graph). */
-  function placed({ middles, round }: { middles: Map<Piece, Place>; round: { x: number; y: number; r: number } },
-    laidOut: Map<Ring, { places: Map<Dot, Place>; r: number }>, depth: number | null): { places: Map<Dot, Place>; r: number } {
-    const places = new Map<Dot, Place>();
+   * `round` them all; a ring's middle there, and its dots and rings where it laid them out, round its middle. And that
+   * circle's radius, its margin added (none for the graph). */
+  function placed({ middles, round }: { middles: Map<Piece, Spot>; round: { x: number; y: number; r: number } },
+    laidOut: Map<Ring, Laid>, depth: number | null): Laid {
+    const places = new Map<Dot, Spot>();
+    const ringMiddles = new Map<Ring, Spot>();
     const moved = (at: Spot, by: Spot) => ({ x: at.x + by.x, y: at.y + by.y });
     for (const [piece, at] of middles) {
       const here = { x: at.x - round.x, y: at.y - round.y };
-      if (piece.dot) places.set(piece.dot, at.around ? { ...here, around: { x: at.around.x - round.x, y: at.around.y - round.y } } : here);
+      if (piece.dot) places.set(piece.dot, here);
       else {
-        for (const [dot, inside] of laidOut.get(piece.ring!)!.places) {
-          places.set(dot, inside.around ? { ...moved(inside, here), around: moved(inside.around, here) } : moved(inside, here));
-        }
+        const inside = laidOut.get(piece.ring!)!;
+        ringMiddles.set(piece.ring!, here);
+        for (const [dot, spot] of inside.places) places.set(dot, moved(spot, here));
+        for (const [ring, spot] of inside.middles) ringMiddles.set(ring, moved(spot, here));
       }
     }
-    return { places, r: round.r + (depth === null ? 0 : ringMargin(depth)) };
+    return { places, middles: ringMiddles, r: round.r + (depth === null ? 0 : ringMargin(depth)) };
   }
 
   /** The least radius the first of `count` close circles may have for `pieces` in order round them, each on the next
@@ -555,10 +589,11 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
    * gap past the last; which way round each goes from its slice of the hierarchy (`radialOrder`: its parent's slice,
    * as large as what hangs under it), turned as far as its parent was, then spread apart round its circle as little
    * as they need. A tier crowding its circle goes round on two or more close circles, each piece on the next in
-   * turn, as many as keep the scope's edge nearest; its pieces are spread round in one order, so a family stays
-   * together. Each piece's middle, and the circle round them all. */
-  function circlesOf(pieces: Piece[], above: Map<Piece, Set<Piece>>, laidOut: Map<Ring, { places: Map<Dot, Place>; r: number }>,
-    graph: boolean): { middles: Map<Piece, Place>; round: { x: number; y: number; r: number } } {
+   * turn, only as many as save a good deal of room (`CIRCLES.extraCircle`); its pieces are spread round in one order,
+   * so a family stays together. Each piece's middle, and the circle round them all about the scope's middle (not the
+   * smallest round them: the first tier stays in the middle of its ring). */
+  function circlesOf(pieces: Piece[], above: Map<Piece, Set<Piece>>, laidOut: Map<Ring, Laid>,
+    graph: boolean): { middles: Map<Piece, Spot>; round: { x: number; y: number; r: number } } {
     const tiers = [...new Set(pieces.map((piece) => piece.tier))].sort((a, b) => a - b);
     const idOf = (piece: Piece) => `${piece.dot ? "dot" : "ring"} ${piece.key}`;
     const levelOf = new Map(pieces.map((piece) => [piece, tiers.indexOf(piece.tier)]));
@@ -566,77 +601,74 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     const { angle, parentOf } = radialOrder(pieces.map((piece) => ({ id: idOf(piece), level: levelOf.get(piece)! + 1 })), links);
     const byId = new Map(pieces.map((piece) => [idOf(piece), piece]));
     const gap = graph ? CIRCLES.gap.graph : CIRCLES.gap.ring;
-    const origin = { x: 0, y: 0 };
-    const middles = new Map<Piece, Place>();
+    const middles = new Map<Piece, Spot>();
     /** Each piece's turn as placed. */
     const turned = new Map<Piece, number>();
     const within = (turn: number) => turn - TURN * Math.floor((turn + Math.PI / 2) / TURN);
     let outer = 0;
+    const signed = (turn: number) => turn - TURN * Math.round(turn / TURN);
     tiers.forEach((_, level) => {
+      // Round its circle, a tier goes family by family (by where each parent was placed: parents turned unevenly would
+      // otherwise mix their children), each child by its turn from its parent's.
       const ideal = new Map(pieces.filter((piece) => levelOf.get(piece) === level).map((piece) => {
         const parent = parentOf.get(idOf(piece));
-        const by = parent === undefined ? 0 : turned.get(byId.get(parent)!)! - angle.get(parent)!;
-        return [piece, within(angle.get(idOf(piece))! + by)] as const;
+        if (parent === undefined) {
+          const own = within(angle.get(idOf(piece))!);
+          return [piece, { family: own, turn: own }] as const;
+        }
+        const family = within(turned.get(byId.get(parent)!)!);
+        return [piece, { family, turn: family + signed(angle.get(idOf(piece))! - angle.get(parent)!) }] as const;
       }));
-      const here = [...ideal.keys()].sort((a, b) => ideal.get(a)! - ideal.get(b)! || a.key.localeCompare(b.key));
+      const here = [...ideal.keys()].sort((a, b) => ideal.get(a)!.family - ideal.get(b)!.family
+        || ideal.get(a)!.turn - ideal.get(b)!.turn || a.key.localeCompare(b.key));
       const thick = Math.max(...here.map((piece) => piece.size));
       if (level === 0 && here.length === 1) {
-        middles.set(here[0]!, { x: 0, y: 0, around: origin });
-        turned.set(here[0]!, ideal.get(here[0]!)!);
+        middles.set(here[0]!, { x: 0, y: 0 });
+        turned.set(here[0]!, ideal.get(here[0]!)!.turn);
         outer = thick / 2;
         return;
       }
       const least = level === 0 ? 0 : outer + gap + thick / 2;
       const step = thick + ROW_GAP;
-      let best: { count: number; first: number; edge: number } | null = null;
+      let best: { count: number; first: number; edge: number; cost: number } | null = null;
       for (let count = 1; count <= Math.min(CIRCLES.tried, here.length); count += 1) {
         const first = Math.max(least, roomRound(here, count));
         const edge = first + (count - 1) * step + thick / 2;
-        if (best === null || edge < best.edge - 1e-6) best = { count, first, edge };
+        const cost = edge * (1 + CIRCLES.extraCircle * (count - 1));
+        if (best === null || cost < best.cost - 1e-6) best = { count, first, edge, cost };
       }
       const { count, first, edge } = best!;
       // In one order round, each neighbour a share of the room two on one circle need (on the inner circle, the
       // least room), so each piece is as far from the next on its own circle as they need.
-      const turns = spreadRound(here.map((piece) => ideal.get(piece)!), (one, other) => turnFor(here[one]!, here[other]!, first) / count);
+      const turns = spreadRound(here.map((piece) => ideal.get(piece)!.turn), (one, other) => turnFor(here[one]!, here[other]!, first) / count);
       here.forEach((piece, at) => {
         const r = first + (at % count) * step;
-        middles.set(piece, { x: r * Math.cos(turns[at]!), y: r * Math.sin(turns[at]!), around: origin });
+        middles.set(piece, { x: r * Math.cos(turns[at]!), y: r * Math.sin(turns[at]!) });
         turned.set(piece, turns[at]!);
       });
       outer = edge;
     });
-    const round = packEnclose([...middles].map(([piece, at]) => ({ x: at.x, y: at.y,
-      r: piece.ring ? laidOut.get(piece.ring)!.r : piece.size / 2 })))!;
-    return { middles, round };
+    const r = Math.max(...[...middles].map(([piece, at]) => Math.hypot(at.x, at.y)
+      + (piece.ring ? laidOut.get(piece.ring)!.r : piece.size / 2)));
+    return { middles, round: { x: 0, y: 0, r } };
   }
 
   /** With tiers, brings each tiered dot to its place (`arrangeTiers`, worked out when first asked): moved toward it
    * while the layout is hot, then pulled there and held as it cools (`PLACING`), so lines and pushes do not bend its
-   * rows. On a circle, held firmly on the circle and gently at its turn round it (`CIRCLES.angleShare`). */
+   * rows or circles. */
   function tierForce(strength: number) {
     return (heat: number) => {
       if (strength === 0 || !dots.some((dot) => dot.scene.tier !== null)) return;
-      tierPlaces ??= arrangeTiers(dots.filter((dot) => dot.scene.rings.length === 0), rings.filter((ring) => ring.depth === 0), null).places;
       const moving = heat > PLACING.until;
       const pull = strength * 0.4 * Math.max(heat, PLACING.hold);
-      for (const [dot, at] of tierPlaces) {
+      for (const [dot, at] of tierLayout().places) {
         if (moving) {
           dot.x! += (at.x - dot.x!) * PLACING.step;
           dot.y! += (at.y - dot.y!) * PLACING.step;
-          continue;
-        }
-        // On a circle: pulled to the circle along the line from its middle, and gently round it to its turn.
-        const around = at.around;
-        const out = around && Math.hypot(dot.x! - around.x, dot.y! - around.y);
-        const want = around && Math.hypot(at.x - around.x, at.y - around.y);
-        if (!around || !out || !want || out < 1e-6 || want < 1e-6) {
+        } else {
           dot.vx! += (at.x - dot.x!) * pull;
           dot.vy! += (at.y - dot.y!) * pull;
-          continue;
         }
-        const onCircle = { x: around.x + ((dot.x! - around.x) / out) * want, y: around.y + ((dot.y! - around.y) / out) * want };
-        dot.vx! += (onCircle.x - dot.x!) * pull + (at.x - onCircle.x) * pull * CIRCLES.angleShare;
-        dot.vy! += (onCircle.y - dot.y!) * pull + (at.y - onCircle.y) * pull * CIRCLES.angleShare;
       }
     };
   }
@@ -669,7 +701,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
 
   function applyForces(given: Forces): void {
     // The tiered layout is made with the room each dot keeps (the forces' space): made again.
-    tierPlaces = null;
+    tierLaid = null;
     forces = given;
     space = given.space;
     linkForce.distance((line) => given.lineLength + roomOf(line.source) + roomOf(line.target));

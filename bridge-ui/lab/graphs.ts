@@ -236,6 +236,66 @@ function campaignHere(): GraphScene {
   return { ...scene, dots: scene.dots.map((each) => (each.id === "vision/m3" ? { ...each, mark: "here" as const } : each)) };
 }
 
+/** A campaign as a real one draws with tiers and its rings of every kind: 25 shared components, a ring of 20 training
+ * sessions (each including two to five of them) and one of 8 analysis sessions, four training mission rings (each
+ * running three to six training sessions, over one to three launch rings of two to five experiments) and five small
+ * analysis missions (each running an analysis session, its one launch analysing a training launch's checkpoints). */
+function realCampaign(): GraphScene {
+  const pick = steady(11);
+  const dots: SceneDot[] = [];
+  const lines: GraphScene["lines"] = [];
+  const rings: GraphScene["rings"] = [{ id: "icml", name: "ICML", colour: "#3d8bff", parent: null },
+    { id: "icml>training", name: "Training sessions", colour: "#e8e8f0", parent: "icml" },
+    { id: "icml>analysis", name: "Analysis sessions", colour: "#e8e8f0", parent: "icml" }];
+  const line = (source: string, target: string, says: string, dashed = false) => lines.push({ source, target, says, dashed, dimmed: false });
+  for (let at = 0; at < 25; at += 1) dots.push(dot(`component-${at}`, "#a3ff12", { tier: 1, rings: ["icml"] }));
+  for (let at = 0; at < 20; at += 1) {
+    dots.push(dot(`training-${at}`, "#ff2bd6", { tier: 2, rings: ["icml", "icml>training"] }));
+    for (let count = pick(2, 5); count > 0; count -= 1) line(`training-${at}`, `component-${pick(0, 24)}`, "includes");
+  }
+  for (let at = 0; at < 8; at += 1) {
+    dots.push(dot(`analysis-${at}`, "#9d40ff", { tier: 2, rings: ["icml", "icml>analysis"] }));
+    for (let count = pick(1, 3); count > 0; count -= 1) line(`analysis-${at}`, `component-${pick(0, 24)}`, "includes");
+  }
+  const trainingLaunches: string[] = [];
+  for (let mission = 0; mission < 4; mission += 1) {
+    const m = `icml/m${mission}`;
+    rings.push({ id: m, name: `training mission ${mission}`, colour: "#2fd6b5", parent: "icml" });
+    dots.push(dot(m, "#00e5ff", { tier: 3, size: 18, rings: ["icml", m] }));
+    for (let count = pick(3, 6); count > 0; count -= 1) line(m, `training-${pick(0, 19)}`, "runs");
+    for (let launch = pick(1, 3); launch > 0; launch -= 1) {
+      const l = `${m}/l${launch}`;
+      trainingLaunches.push(l);
+      rings.push({ id: l, name: `Launch Thu 1${launch}:0${mission}`, colour: "#e0c020", parent: m });
+      dots.push(dot(l, "#ffa100", { tier: 4, size: 10, rings: ["icml", m, l], centreDot: "#39ff6a" }));
+      line(l, m, "launched from", true);
+      for (let experiment = pick(2, 5); experiment > 0; experiment -= 1) {
+        dots.push(dot(`${l}/e${experiment}`, "#ffeecc", { tier: 5, size: 8, rings: ["icml", m, l] }));
+        line(`${l}/e${experiment}`, l, "of");
+      }
+    }
+  }
+  for (let mission = 0; mission < 5; mission += 1) {
+    const m = `icml/a${mission}`;
+    rings.push({ id: m, name: `analysis mission ${mission}`, colour: "#2fd6b5", parent: "icml" });
+    dots.push(dot(m, "#3d8bff", { tier: 3, size: 14, rings: ["icml", m] }));
+    line(m, `analysis-${pick(0, 7)}`, "runs");
+    dots.push(dot(`${m}/l`, "#ffa100", { tier: 4, size: 10, rings: ["icml", m], centreDot: "#39ff6a" }));
+    line(`${m}/l`, m, "launched from", true);
+    dots.push(dot(`${m}/l/e`, "#ffeecc", { tier: 5, size: 8, rings: ["icml", m] }));
+    line(`${m}/l/e`, `${m}/l`, "of");
+    line(`${m}/l`, trainingLaunches[pick(0, trainingLaunches.length - 1)]!, "analyses the checkpoints of", true);
+  }
+  // A session file launched on its own: its launch is in its file's ring, which the session's dot is not in.
+  const own = "icml/training-3.yaml";
+  rings.push({ id: own, name: "training session 3", colour: "#2fd6b5", parent: "icml" });
+  dots.push(dot(`${own}/l`, "#ffa100", { tier: 4, size: 10, rings: ["icml", own], centreDot: "#39ff6a" }));
+  line(`${own}/l`, "training-3", "launched from", true);
+  dots.push(dot(`${own}/l/e`, "#ffeecc", { tier: 5, size: 8, rings: ["icml", own] }));
+  line(`${own}/l/e`, `${own}/l`, "of");
+  return { dots, lines, rings, look: NEON_LOOK, forces: DEFAULT_FORCES };
+}
+
 /** `make`'s scene with its tiers as circles. */
 const inCircles = (make: () => GraphScene) => (): GraphScene => ({ ...make(), tiersAs: "circles" });
 /** `make`'s scene with no rings (every kind of ring switched off). */
@@ -243,6 +303,14 @@ const unringed = (make: () => GraphScene) => (): GraphScene => {
   const scene = make();
   return { ...scene, rings: [], dots: scene.dots.map((each) => ({ ...each, rings: [] })) };
 };
+/** `make`'s scene with the rings `ids` switched off (their dots kept, in the rings round them). */
+const withoutRings = (make: () => GraphScene, ids: string[]) => (): GraphScene => {
+  const scene = make();
+  const gone = new Set(ids);
+  return { ...scene, rings: scene.rings.filter((ring) => !gone.has(ring.id)),
+    dots: scene.dots.map((each) => ({ ...each, rings: each.rings.filter((id) => !gone.has(id)) })) };
+};
+const realCampaignUntyped = withoutRings(realCampaign, ["icml>training", "icml>analysis"]);
 
 const SCENES: Record<string, () => GraphScene> = {
   files, searched, ringed, tiered, crowd, nested, rowed, rowedUntiered, crowdedCampaign, manyExperiments, campaignHere,
@@ -251,6 +319,12 @@ const SCENES: Record<string, () => GraphScene> = {
   campaignHereCircles: inCircles(campaignHere),
   crowdedCampaignUnringed: unringed(crowdedCampaign), crowdedCampaignUnringedCircles: inCircles(unringed(crowdedCampaign)),
 };
+/** Scenes drawn on asking (`draw`) but not among `scenes`, which the laws draw every one of: large ones, to look at. */
+const PROBES: Record<string, () => GraphScene> = {
+  realCampaign, realCampaignCircles: inCircles(realCampaign),
+  realCampaignUntyped, realCampaignUntypedCircles: inCircles(realCampaignUntyped),
+};
+const sceneOf = (name: string): GraphScene => (SCENES[name] ?? PROBES[name]!)();
 const lab = document.getElementById("lab") as HTMLElement;
 
 /** What the spec drives. */
@@ -288,19 +362,19 @@ const handle = {
     handle.drawing = drawing;
   },
   draw(name: string) {
-    handle.drawing!.draw(SCENES[name]!());
+    handle.drawing!.draw(sceneOf(name));
   },
   /** A scene's dots, each with the rings it is in (outermost first) and its tier. */
   dotsOf(name: string): { id: string; rings: string[]; tier: number | null }[] {
-    return SCENES[name]!().dots.map((dot) => ({ id: dot.id, rings: dot.rings, tier: dot.tier }));
+    return sceneOf(name).dots.map((dot) => ({ id: dot.id, rings: dot.rings, tier: dot.tier }));
   },
   /** A scene's lines, each its two ends. */
   linesOf(name: string): [string, string][] {
-    return SCENES[name]!().lines.map((line) => [line.source, line.target]);
+    return sceneOf(name).lines.map((line) => [line.source, line.target]);
   },
   /** A scene's rings, each with the ring it is inside. */
   ringsOf(name: string): { id: string; parent: string | null }[] {
-    return SCENES[name]!().rings.map((ring) => ({ id: ring.id, parent: ring.parent }));
+    return sceneOf(name).rings.map((ring) => ({ id: ring.id, parent: ring.parent }));
   },
   whereIs(id: string): DotAt | null {
     return handle.drawing!.whereIs(id);
