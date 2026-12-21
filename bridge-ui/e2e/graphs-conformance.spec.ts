@@ -419,6 +419,41 @@ test("with tiers, a dot dragged off its circle comes back to it", async ({ page 
   }
 });
 
+test("with tiers, a dot let go glides back to its place: never a jump, never past it, most of the way in no less than half a second", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    await lab(page, (it, name) => it.mount(name!), adapter);
+    await lab(page, (it) => it.draw("rowed"));
+    const dragged = "vit/m1/l0/e1";
+    const home = (await allSettled(page, "rowed")).get(dragged)!;
+    const box = (await drawing(page).boundingBox())!;
+    await page.mouse.move(box.x + home.left, box.y + home.top);
+    await page.mouse.down();
+    await page.mouse.move(box.x + home.left + 80, box.y + home.top + 60, { steps: 8 });
+    await page.waitForTimeout(600);
+    // Where it is every frame from the moment it is let go, for 2.5 s.
+    const watching = page.evaluate((id) => new Promise<[number, At][]>((resolve) => {
+      const seen: [number, At][] = [];
+      const began = performance.now();
+      const look = () => {
+        seen.push([performance.now() - began, (window as unknown as { lab: Lab }).lab.whereIs(id)!]);
+        if (performance.now() - began < 2500) requestAnimationFrame(look); else resolve(seen);
+      };
+      requestAnimationFrame(look);
+    }), dragged);
+    await page.mouse.up();
+    const off = (await watching).map(([when, at]) => [when, apart(at, home)] as const);
+    const from = off[0]![1];
+    expect(from, `${adapter}: ${dragged} was carried off`).toBeGreaterThan(60);
+    const steps = off.slice(1).map(([, now], at) => off[at]![1] - now);
+    expect(Math.max(...steps) / from, `${adapter}: no frame takes it more than a share of the way`).toBeLessThan(0.08);
+    expect(Math.min(...steps), `${adapter}: it only ever comes nearer (never past its place and back)`).toBeGreaterThan(-0.5);
+    const mostly = off.find(([, now]) => now <= from * 0.1)?.[0];
+    expect(mostly, `${adapter}: most of the way back, in time`).toBeDefined();
+    expect(mostly!, `${adapter}: most of the way back, not at once`).toBeGreaterThan(450);
+    expect(off.at(-1)![1], `${adapter}: back at its place`).toBeLessThan(2);
+  }
+});
+
 test("with tiers, a ring dragged into another pushes it aside, and both go back when let go", async ({ page }) => {
   for (const adapter of await opened(page)) {
     await lab(page, (it, name) => it.mount(name!), adapter);

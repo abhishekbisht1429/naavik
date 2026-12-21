@@ -212,7 +212,8 @@ what it runs after and what analyses it, as lines between launches; its
   crowded for its circle goes round on a few close circles. Each ring is
   round the middle of what it holds, so no two rings overlap. The places are
   worked out once for what is shown, so the same graph lands the same way
-  each time; a dot dragged away goes back to its place.
+  each time; a dot or a ring dragged away and let go glides back to its place
+  (most of the way in under a second, slowing as it comes in).
 - **What is shown:** the search lights the dots it matches and dims the
   rest; **Shown** chooses the kinds (the project and requirements files are
   hidden at first: every mission uses the project file, which would pull

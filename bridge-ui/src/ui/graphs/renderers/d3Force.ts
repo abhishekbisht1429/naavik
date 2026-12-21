@@ -106,13 +106,15 @@ const RING_MARGIN = [22, 20, 16] as const;
 const RINGS_APART = 14;
 /** Between a ring's inner rings and the lane round them. */
 const LANE_GAP = 10;
-/** How a tiered dot is brought to its place: moved `step` of the way there each step (at the default pull to its
- * tier; in proportion to it otherwise), its own speed dropped, at every heat until the layout rests. One motion,
- * which lines and pushes never bend: let go to a softer pull as the layout cooled, they swung it out and back (a
- * second motion a second after the first). But while the reader holds a dot or a ring, pulled there (`pull` of the
- * way, times the strength and the heat, at least `hold` heat) keeping its speed: what the held one pushes gives way
- * (rings kept apart, dots not on one another) and comes back when it is let go. */
-const PLACING = { step: 0.3, pull: 0.4, hold: 0.3 } as const;
+/** How a tiered dot is brought to its place: it glides there, as a critically damped spring of `rate` (per step, at the
+ * default pull to its tier; in proportion to it otherwise) would take it: from rest, quickening, then slowing as it
+ * comes in, never past it (about 0.7 s to come most of the way, wherever it was let go or the tiers switched on; a
+ * fixed share of the way each step made it jump back). Its own speed in the layout is dropped each step, at every
+ * heat until the layout rests: one motion, which lines and pushes never bend (let go to a softer pull keeping that
+ * speed, they swung it out and back, a second motion a second after the first). But while the reader holds a dot or
+ * a ring, pulled there (`pull` of the way, times the strength and the heat, at least `hold` heat) keeping its speed:
+ * what the held one pushes gives way (rings kept apart, dots not on one another) and comes back when it is let go. */
+const PLACING = { rate: 0.09, pull: 0.4, hold: 0.3 } as const;
 /** How far clear of a ring's edge a line bent round it goes, in screen pixels. */
 const ROUTE_MARGIN = 4;
 /** With tiers (`circlesOf`): how much of a turn a circle's pieces may take together (`fill`); how many close circles a
@@ -191,6 +193,9 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
   let following = true;
   /** The reader holds a dot or a ring (dragging it). */
   let holding = false;
+  /** With tiers, each tiered dot's speed gliding to its place (`tierForce`): none at first, and none again when the
+   * reader takes hold of a dot or a ring, so all set off from rest when it is let go. */
+  let homing = new WeakMap<Dot, { x: number; y: number }>();
   let followed: { id: string; near: string[] } | null = null;
   let frame = 0;
   /** The glide the view is in (its frame); 0: none. */
@@ -515,11 +520,12 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     return { middles, round: { x: 0, y: 0, r } };
   }
 
-  /** With tiers, brings each tiered dot to its place (`arrangeTiers`, worked out when first asked) and holds it there
+  /** With tiers, glides each tiered dot to its place (`arrangeTiers`, worked out when first asked) and holds it there
    * until the layout rests (`PLACING`), so lines and pushes do not bend its circles; while the reader holds a dot or a
    * ring, only pulls it there, so what is pushed gives way. */
   function tierForce(strength: number) {
-    const step = Math.min(1, (PLACING.step * strength) / DEFAULT_FORCES.pullToTier);
+    const rate = (PLACING.rate * strength) / DEFAULT_FORCES.pullToTier;
+    const fade = Math.exp(-rate);
     return (heat: number) => {
       if (strength === 0 || !dots.some((dot) => dot.scene.tier !== null)) return;
       const pull = strength * PLACING.pull * Math.max(heat, PLACING.hold);
@@ -529,13 +535,21 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
           dot.vy! += (at.y - dot.y!) * pull;
           continue;
         }
-        dot.x! += (at.x - dot.x!) * step;
-        dot.y! += (at.y - dot.y!) * step;
+        // One step of the spring, exactly: `off` from its place at `speed`, a step on (A + Bt)e^(-rate t), B the kick.
+        const speed = homing.get(dot) ?? { x: 0, y: 0 };
+        const off = { x: dot.x! - at.x, y: dot.y! - at.y };
+        const kick = { x: speed.x + rate * off.x, y: speed.y + rate * off.y };
+        homing.set(dot, { x: (speed.x - rate * kick.x) * fade, y: (speed.y - rate * kick.y) * fade });
+        dot.x = at.x + (off.x + kick.x) * fade;
+        dot.y = at.y + (off.y + kick.y) * fade;
         dot.vx = 0;
         dot.vy = 0;
       }
     };
   }
+
+  /** How fast a tiered dot glides to its place (`tierForce`), per step. */
+  const homingOf = (dot: Dot) => { const speed = homing.get(dot); return speed ? Math.hypot(speed.x, speed.y) : 0; };
 
   /** Slows every dot together as the layout ends, and ends it once they are at rest (`ENDING`). */
   function endingForce() {
@@ -544,7 +558,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
       const through = heat <= 0 ? 1 : Math.min(1, Math.max(0, Math.log(ENDING.from / heat) / span));
       simulation.velocityDecay(FRICTION + (1 - FRICTION) * through);
       const resting = heat < ENDING.from && simulation.alphaTarget() === 0
-        && dots.every((dot) => Math.hypot(dot.vx ?? 0, dot.vy ?? 0) < ENDING.rest);
+        && dots.every((dot) => Math.hypot(dot.vx ?? 0, dot.vy ?? 0) < ENDING.rest && homingOf(dot) < ENDING.rest);
       if (resting) simulation.alpha(0);
     };
   }
@@ -757,6 +771,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     .on("start", (event) => {
       following = false;
       holding = true;
+      homing = new WeakMap();
       say(null);
       canvas.style.cursor = "grabbing";
       if (!event.active) simulation.alphaTarget(0.25).restart();
