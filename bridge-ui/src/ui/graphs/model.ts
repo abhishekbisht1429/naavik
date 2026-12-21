@@ -78,6 +78,9 @@ export interface GroupStep {
   name: string;
   least?: number;
   colour?: string;
+  /** With tiers, the tier its ring stands for (`SceneRing.tier`): a mission's ring, the missions', also when its
+   * mission's dot is not in it (gone, or in no ring of its own). */
+  tier?: number;
 }
 
 /** How a feature's graph looks: every kind of node and relation the graph may have is styled (a graph with one
@@ -245,7 +248,7 @@ function checkStyled(graph: Graph, style: GraphStyle): void {
  * "/" (a chain of folders is one ring). Then a ring is drawn only round its group's `least` dots or more (else its
  * dots are its parent's): two for one inside another, one for an outermost one. A ring's colour is its kind's (`colourOf`; a
  * joined ring's, the inner kind's). */
-function ringsOf(paths: Map<string, KindStep[]>, colourOf: ReadonlyMap<string, string>): { rings: SceneRing[]; of: Map<string, string[]> } {
+function ringsOf(paths: Map<string, KindStep[]>, colourOf: ReadonlyMap<string, string>, tiers: boolean): { rings: SceneRing[]; of: Map<string, string[]> } {
   const total = new Map<string, number>();
   for (const path of paths.values()) for (const step of path) total.set(step.key, (total.get(step.key) ?? 0) + 1);
   const rings = new Map<string, SceneRing>();
@@ -260,7 +263,7 @@ function ringsOf(paths: Map<string, KindStep[]>, colourOf: ReadonlyMap<string, s
         const was = joined.pop()!;
         const least = was.least === undefined || step.least === undefined ? undefined : Math.min(was.least, step.least);
         joined.push({ key: step.key, name: `${was.name}/${step.name}`, kind: step.kind, ...(least === undefined ? {} : { least }),
-          ...(step.colour === undefined ? {} : { colour: step.colour }) });
+          ...(step.colour === undefined ? {} : { colour: step.colour }), ...(step.tier === undefined ? {} : { tier: step.tier }) });
       }
       else joined.push(step);
     });
@@ -268,7 +271,8 @@ function ringsOf(paths: Map<string, KindStep[]>, colourOf: ReadonlyMap<string, s
     joined.forEach((step, at) => {
       if (total.get(step.key)! < (step.least ?? (at > 0 ? 2 : 1))) return;
       if (!rings.has(step.key)) {
-        rings.set(step.key, { id: step.key, name: step.name, parent: mine.at(-1) ?? null, colour: step.colour ?? colourOf.get(step.kind)! });
+        rings.set(step.key, { id: step.key, name: step.name, parent: mine.at(-1) ?? null, colour: step.colour ?? colourOf.get(step.kind)!,
+          ...(tiers && step.tier !== undefined ? { tier: step.tier } : {}) });
       }
       mine.push(step.key);
     });
@@ -336,7 +340,7 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
     }
     return [...path.values()];
   };
-  const ringed = ringsOf(new Map(ringKinds.length > 0 ? nodes.map((node) => [node.id, pathOf(node)]) : []), ringKindColours(style));
+  const ringed = ringsOf(new Map(ringKinds.length > 0 ? nodes.map((node) => [node.id, pathOf(node)]) : []), ringKindColours(style), reading.tiers);
 
   const search = reading.search.trim().toLowerCase();
   const matches = (node: GraphNode) => node.label.toLowerCase().includes(search) || style.name(node).toLowerCase().includes(search);

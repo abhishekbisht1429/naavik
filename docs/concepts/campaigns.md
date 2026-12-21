@@ -183,7 +183,9 @@ what it runs after and what analyses it, as lines between launches; its
   of its launch rings, each launch in the middle of its experiments); one
   hanging from a tier two or more up (a session file launched on its own: its
   launch hangs from the session) goes on the circle just past it, beside the
-  missions, not a circle out. The rings inside a ring stand whole on the
+  missions, not a circle out; a mission's ring whose file is gone (nothing
+  above it in its campaign) stands with the other missions' rings, as does
+  anything with nothing above it on its tier's circle. The rings inside a ring stand whole on the
   circle of their top tier, and the dots in no ring go round the graph's
   middle the same way, so with every ring off the whole graph is one set of
   circles round one middle. Which way round each dot goes follows what hangs

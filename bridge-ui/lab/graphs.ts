@@ -176,6 +176,22 @@ function ownLaunch(): GraphScene {
   };
 }
 
+/** `rowed` with the launches of a mission file that is gone: its dot (a missing file, in no campaign) outside the
+ * campaign's ring, its ring in it standing for a mission with nothing above it there. */
+function goneMission(): GraphScene {
+  const scene = rowed();
+  const ring = "vit/gone.yaml";
+  const launch = `${ring}/l`;
+  return {
+    ...scene,
+    rings: [...scene.rings, { id: ring, name: "gone", colour: "#2fd6b5", parent: "vit", tier: 3 }],
+    dots: [...scene.dots, dot("gone.yaml", "#8a8f98", { tier: 1, dashed: true }), dot(launch, "#ffa100", { tier: 4, size: 10, rings: ["vit", ring] }),
+      ...[0, 1].map((at) => dot(`${launch}/e${at}`, "#ffeecc", { tier: 5, size: 8, rings: ["vit", ring] }))],
+    lines: [...scene.lines, { source: launch, target: "gone.yaml", says: "launched from", dashed: true, dimmed: false },
+      ...[0, 1].map((at) => ({ source: `${launch}/e${at}`, target: launch, says: "of", dashed: false, dimmed: false }))],
+  };
+}
+
 /** The same campaign with tiers off. */
 function rowedUntiered(): GraphScene {
   const scene = rowed();
@@ -323,7 +339,7 @@ const SCENES: Record<string, () => GraphScene> = {
 /** Scenes drawn on asking (`draw`) but not among `scenes`, which a law draws every one of: large ones, to look at, and
  * ones only a law of their own draws. */
 const PROBES: Record<string, () => GraphScene> = {
-  ownLaunch, ownLaunchUnringed: unringed(ownLaunch), realCampaign,
+  ownLaunch, ownLaunchUnringed: unringed(ownLaunch), goneMission, realCampaign,
 };
 const sceneOf = (name: string): GraphScene => (SCENES[name] ?? PROBES[name]!)();
 const lab = document.getElementById("lab") as HTMLElement;

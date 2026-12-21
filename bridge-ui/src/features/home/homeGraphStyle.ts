@@ -168,7 +168,7 @@ function ringKindsOf(graph: Graph): Record<string, (node: GraphNode) => GroupSte
   const missionStep = (path: string): GroupStep => {
     const colour = colours.get(path);
     return { key: missionRingId(path), name: missionName(path, declared.get(path), recorded.get(path)), least: 2,
-      ...(colour === undefined ? {} : { colour }) };
+      tier: KINDS.mission!.tier!, ...(colour === undefined ? {} : { colour }) };
   };
   return {
     campaign: campaignStep,
@@ -185,7 +185,7 @@ function ringKindsOf(graph: Graph): Record<string, (node: GraphNode) => GroupSte
       if (!found) return [];
       const [id, launch] = found;
       const analysis = launch.source_missions.length > 0;
-      return [{ key: launchRingId(id), name: launchName(id, analysis), least: 3,
+      return [{ key: launchRingId(id), name: launchName(id, analysis), least: 3, tier: KINDS.launch!.tier!,
         colour: KIND_COLOURS[analysis ? "Analysis launches" : "Launches"]! }];
     },
   };

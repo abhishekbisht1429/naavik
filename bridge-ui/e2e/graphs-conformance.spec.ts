@@ -346,6 +346,21 @@ test("with tiers, a launch made straight from a session lies on the circle just 
     }
   });
 
+test("with tiers, a mission's ring with nothing above it in its campaign (its file gone) lies with the missions, not past them",
+  async ({ page }) => {
+    for (const adapter of await opened(page)) {
+      await lab(page, (it, name) => it.mount(name!), adapter);
+      await lab(page, (it) => it.draw("goneMission"));
+      const places = await allSettled(page, "goneMission");
+      const dots = await lab(page, (it) => it.dotsOf("goneMission"));
+      const middle = middleOf(dots.filter((dot) => dot.tier === 2).map((dot) => places.get(dot.id)!));
+      const missions = dots.filter((dot) => dot.tier === 3).map((dot) => apart(places.get(dot.id)!, middle));
+      const mean = missions.reduce((sum, each) => sum + each, 0) / missions.length;
+      const gone = apart((await lab(page, (it) => it.whereIsRing("vit/gone.yaml")))!, middle);
+      expect(Math.abs(gone - mean) / mean, `${adapter}: the gone mission's ring as far out as the missions`).toBeLessThan(0.15);
+    }
+  });
+
 test("with tiers, no ring overlaps another unless it is inside it, in a crowded campaign", async ({ page }) => {
   for (const adapter of await opened(page)) {
     await lab(page, (it, name) => it.mount(name!), adapter);

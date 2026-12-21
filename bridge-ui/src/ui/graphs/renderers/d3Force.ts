@@ -338,7 +338,8 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
   /** The top tier of `ring`'s dots: the circle it lies on, in the ring round it; null when none has a tier. */
   function topTier(ring: Ring): number | null {
     const tiers = ring.dots.flatMap((dot) => (dot.scene.tier === null ? [] : [dot.scene.tier]));
-    return tiers.length === 0 ? null : Math.min(...tiers);
+    // A ring standing for a tier (a mission's, its mission's dot gone) is on that tier's circle, not its dots'.
+    return tiers.length === 0 ? null : Math.min(ring.scene.tier ?? Infinity, ...tiers);
   }
 
   /** One thing a scope lays out on its circles: a tiered dot of its own, or a ring just inside it (laid out already). */
@@ -430,11 +431,17 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     graph: boolean): { middles: Map<Piece, Spot>; round: { x: number; y: number; r: number } } {
     const tiers = [...new Set(pieces.map((piece) => piece.tier))].sort((a, b) => a - b);
     const idOf = (piece: Piece) => `${piece.dot ? "dot" : "ring"} ${piece.key}`;
-    // Each piece's circle (its level), past its parents' (`above`: on lower tiers, so placed first).
+    // Each piece's circle (its level), past its parents' (`above`: on lower tiers, so placed first). One with none
+    // is on the circle its tier's others are on (the first of them), else its tier's own.
     const levelOf = new Map<Piece, number>();
-    for (const piece of [...pieces].sort((a, b) => a.tier - b.tier)) {
-      const ups = [...above.get(piece)!];
-      levelOf.set(piece, ups.length === 0 ? tiers.indexOf(piece.tier) : 1 + Math.max(...ups.map((up) => levelOf.get(up)!)));
+    for (const tier of tiers) {
+      const ofTier = pieces.filter((piece) => piece.tier === tier);
+      for (const piece of ofTier) {
+        const ups = [...above.get(piece)!];
+        if (ups.length > 0) levelOf.set(piece, 1 + Math.max(...ups.map((up) => levelOf.get(up)!)));
+      }
+      const others = ofTier.flatMap((piece) => (levelOf.has(piece) ? [levelOf.get(piece)!] : []));
+      for (const piece of ofTier) if (!levelOf.has(piece)) levelOf.set(piece, others.length > 0 ? Math.min(...others) : tiers.indexOf(tier));
     }
     const levels = Math.max(...levelOf.values()) + 1;
     const links = [...above].flatMap(([down, ups]) => [...ups].map((up) => [idOf(up), idOf(down)] as const));

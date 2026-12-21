@@ -56,6 +56,9 @@ export interface SceneRing {
   colour: string;
   /** The ring it is inside; null: an outermost one. */
   parent: string | null;
+  /** With tiers, the tier it stands for (a mission's ring: the missions', also with its mission's dot not in it); its
+   * ring stands on that tier's circle. None: its dots' top tier. */
+  tier?: number;
   /** The ring of the page the reader is at: it glows. */
   mark?: "here";
 }
