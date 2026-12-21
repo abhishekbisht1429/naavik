@@ -164,23 +164,27 @@ what it runs after and what analyses it, as lines between launches; its
   soft: a dot dragged out stretches its ring and drifts back. With every
   switch off there are none. Each kind of ring has its colour, the same in
   every campaign (campaigns blue, folders coral, session types pearl,
-  missions teal, launches gold), shown beside its switch in **View**. A ring too small for its name
-  along its edge has it written just above, but only when the ring is at least
-  half as wide as the name and nothing else is written there: zoomed out, the
-  small rings' names go, and come back as you zoom in. Hovering a ring's
-  outline says its name. Rings chosen before there were switches carry
+  missions teal, launches gold), shown beside its switch in **View**. A ring
+  inside another is drawn thinner and fainter, its name in smaller, lighter
+  type, so the outer rings read first. A ring's name is written along its
+  edge, and only when it fits there: zoomed out, the small rings' names go,
+  and come back as you zoom in. Hovering a ring's outline says its name. Rings chosen before there were switches carry
   over ("by folder": Campaigns and Folders; "No rings": none).
 - **Tiers** (in **View**, a pill as **All names** and **Lone dots**: lit when on):
-  pulls the dots into bands, each thing under what it is made from: shared
+  lays the dots out in rows, each thing under what it is made from: shared
   components and other files at the top, then sessions, missions, launches,
   and experiments last (the project's own files, when shown, above them
-  all): inside each ring, and across the graph for dots in no ring. A ring
-  holding rings lays what it holds out in rows, top to bottom in tier order:
-  its own dots of a tier flat in a row, side by side (onto more rows when
-  there are many), and the rings inside it side by side in the row of their
-  top tier, each whole (a campaign: its shared components, then its sessions,
-  then its mission rings, each with its mission over its launches over their
-  experiments). The ring is the circle round its rows.
+  all): inside each ring, and across the graph for dots in no ring. The rings
+  inside a ring stand whole in the row of their top tier (a campaign: its
+  shared components, then its sessions, then its mission rings, each with its
+  mission over its launches over their experiments). A row is ordered so its
+  lines cross as little as they can, each dot as near what it is joined to
+  above as the rest let it; a launch's experiments sit together in a block
+  under it, however many. Inside a ring the rows wrap so the ring stays as
+  small as it can; the ring is the circle round its rows, so no two rings
+  overlap. The places are worked out once for what is shown, so the same
+  graph lands the same way each time; a dot dragged away goes back to its
+  place.
 - **What is shown:** the search lights the dots it matches and dims the
   rest; **Shown** chooses the kinds (the project and requirements files are
   hidden at first: every mission uses the project file, which would pull

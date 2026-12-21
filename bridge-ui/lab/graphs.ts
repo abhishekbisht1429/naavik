@@ -166,7 +166,73 @@ function rowedUntiered(): GraphScene {
   return { ...scene, dots: scene.dots.map((each) => ({ ...each, tier: null })) };
 }
 
-const SCENES: Record<string, () => GraphScene> = { files, searched, ringed, tiered, crowd, nested, rowed, rowedUntiered };
+/** The same numbers each time (a linear congruential generator from `seed`). */
+function steady(seed: number): (least: number, most: number) => number {
+  let state = seed;
+  return (least, most) => {
+    state = (state * 1103515245 + 12345) % 2147483648;
+    return least + Math.floor((state / 2147483648) * (most - least + 1));
+  };
+}
+
+/** A crowded campaign as Home draws it with tiers and every kind of ring on: 24 shared components, 44 sessions each
+ * including one to three of them, and 12 mission rings, each with its mission running one to three sessions over one
+ * to four launch rings of two to eight experiments. */
+function crowdedCampaign(): GraphScene {
+  const pick = steady(7);
+  const dots: SceneDot[] = [];
+  const lines: GraphScene["lines"] = [];
+  const rings: GraphScene["rings"] = [{ id: "vision", name: "vision", colour: "#3d8bff", parent: null }];
+  const line = (source: string, target: string, says: string) => lines.push({ source, target, says, dashed: false, dimmed: false });
+  for (let at = 0; at < 24; at += 1) dots.push(dot(`component-${at}`, "#a3ff12", { tier: 1, rings: ["vision"] }));
+  for (let at = 0; at < 44; at += 1) {
+    dots.push(dot(`session-${at}`, "#ff2bd6", { tier: 2, rings: ["vision"] }));
+    for (let count = pick(1, 3); count > 0; count -= 1) line(`session-${at}`, `component-${pick(0, 23)}`, "includes");
+  }
+  for (let mission = 0; mission < 12; mission += 1) {
+    const m = `vision/m${mission}`;
+    rings.push({ id: m, name: `mission ${mission}`, colour: "#2fd6b5", parent: "vision" });
+    dots.push(dot(m, "#00e5ff", { tier: 3, size: 18, rings: ["vision", m] }));
+    for (let count = pick(1, 3); count > 0; count -= 1) line(m, `session-${pick(0, 43)}`, "runs");
+    for (let launch = pick(1, 4); launch > 0; launch -= 1) {
+      const l = `${m}/l${launch}`;
+      rings.push({ id: l, name: `Launch today 19:2${launch}`, colour: "#e0c020", parent: m });
+      dots.push(dot(l, "#ffa100", { tier: 4, size: 10, rings: ["vision", m, l] }));
+      line(l, m, "launched from");
+      for (let experiment = pick(2, 8); experiment > 0; experiment -= 1) {
+        dots.push(dot(`${l}/e${experiment}`, "#ffeecc", { tier: 5, size: 8, rings: ["vision", m, l] }));
+        line(`${l}/e${experiment}`, l, "of");
+      }
+    }
+  }
+  return { dots, lines, rings, look: NEON_LOOK, forces: DEFAULT_FORCES };
+}
+
+/** Many experiments with tiers on and no rings: three missions, ten launches each, 282 experiments in families of one
+ * to thirty. */
+function manyExperiments(): GraphScene {
+  const sizes = [2, 3, 30, 5, 12, 8, 1, 20, 6, 4, 16, 2, 9, 25, 3, 7, 10, 2, 14, 5, 18, 4, 6, 11, 3, 22, 8, 5, 9, 12];
+  const dots: SceneDot[] = [];
+  const lines: GraphScene["lines"] = [];
+  for (let mission = 0; mission < 3; mission += 1) {
+    const m = `m${mission}`;
+    dots.push(dot(m, "#00e5ff", { tier: 3, size: 18 }));
+    for (let launch = 0; launch < 10; launch += 1) {
+      const l = `${m}/l${launch}`;
+      dots.push(dot(l, "#ffa100", { tier: 4, size: 10 }));
+      lines.push({ source: l, target: m, says: "launched from", dashed: false, dimmed: false });
+      for (let experiment = 0; experiment < sizes[mission * 10 + launch]!; experiment += 1) {
+        dots.push(dot(`${l}/e${experiment}`, "#ffeecc", { tier: 5, size: 8 }));
+        lines.push({ source: `${l}/e${experiment}`, target: l, says: "of", dashed: false, dimmed: false });
+      }
+    }
+  }
+  return { dots, lines, rings: [], look: NEON_LOOK, forces: DEFAULT_FORCES };
+}
+
+const SCENES: Record<string, () => GraphScene> = {
+  files, searched, ringed, tiered, crowd, nested, rowed, rowedUntiered, crowdedCampaign, manyExperiments,
+};
 const lab = document.getElementById("lab") as HTMLElement;
 
 /** What the spec drives. */

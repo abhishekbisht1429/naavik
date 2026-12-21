@@ -38,9 +38,3 @@ export function placeNames<T>(asked: readonly NameAsked<T>[], taken: readonly Bo
   }
   return written;
 }
-
-/** Whether a ring `radius` across (on the drawing) may have its name `width` wide written above it: the name is at
- * most twice as wide as the ring, so it is plainly the ring's; zoomed out, rings shrink and their names go. */
-export function nameFitsAbove(width: number, radius: number): boolean {
-  return width <= 4 * radius;
-}

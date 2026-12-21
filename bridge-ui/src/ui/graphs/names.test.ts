@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { type Box, nameFitsAbove, placeNames } from "./names";
+import { type Box, placeNames } from "./names";
 
 const box = (left: number, top: number, width = 40, height = 10): Box => ({ left, right: left + width, top, bottom: top + height });
 
@@ -20,9 +20,4 @@ test("a place past the drawing's edge is not free", () => {
   expect(placeNames([{ of: "out", places: [box(280, 0)], givesWay: true }], [], drawing)).toEqual([]);
   expect(placeNames([{ of: "below", places: [box(10, 195)], givesWay: true }], [], drawing)).toEqual([]);
   expect(placeNames([{ of: "in", places: [box(-5, 0), box(5, 0)], givesWay: true }], [], drawing).map(({ at }) => at.left)).toEqual([5]);
-});
-
-test("a ring's name is written above it only on a ring at least half as wide as the name", () => {
-  expect(nameFitsAbove(100, 25)).toBe(true);
-  expect(nameFitsAbove(100, 24)).toBe(false);
 });
