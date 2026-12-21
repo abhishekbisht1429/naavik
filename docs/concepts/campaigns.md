@@ -139,7 +139,9 @@ what it runs after and what analyses it, as lines between launches; its
   with no tier is larger the more lines it has instead;
   a launch or an experiment has a small dot at its middle in its state's
   colour, as its state's badge (green completed, blue running, yellow waiting, red failed,
-  orange interrupted, grey cancelled or unknown); a missing file has a
+  orange interrupted, grey cancelled or unknown); a launch or an experiment
+  running has an arc turning round it in the running blue, still seen
+  zoomed out (standing still where the system asks for less motion); a missing file has a
   dashed ring, and one with a problem is circled in red. Only the hovered
   and the selected dots' names are written: **All names** writes every
   one.

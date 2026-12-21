@@ -120,6 +120,8 @@ export interface GraphStyle {
   centreDot?: (node: GraphNode) => Tone | readonly [Tone, Tone] | null;
   /** What hovering over a dot says, a line each (its label first). */
   says: (node: GraphNode) => string[];
+  /** Whether a node is at work now (a launch running): an arc turns round its dot. None: none is. */
+  busy?: (node: GraphNode) => boolean;
   /** Whether something is wrong with a node (it is circled). */
   wrong: (node: GraphNode) => boolean;
   /** The groups of states a node may be in (running, failed), in the order the reader is offered them, each with its
@@ -377,6 +379,7 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
       ...(named.has(node.id) && node.id !== reading.here && !reading.allNames && !lit.has(node.id) ? { nameGivesWay: true } : {}),
       ...(node.id === reading.here ? { mark: "here" as const } : visited.has(node.id) ? { mark: "visited" as const } : {}),
       says: style.says(node), tier: reading.tiers ? kind.tier ?? null : null, rings: ringed.of.get(node.id) ?? [],
+      ...(style.busy?.(node) ? { busy: true } : {}),
     };
   });
   const dimmed = new Set(dots.filter((dot) => dot.dimmed).map((dot) => dot.id));

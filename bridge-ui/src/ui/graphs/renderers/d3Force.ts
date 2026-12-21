@@ -787,6 +787,12 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
       const [x, y] = view.apply([here.x ?? 0, here.y ?? 0]);
       over.pulseAt({ x, y, colour: here.scene.colour });
     } else over.pulseAt(null);
+    over.busyAt(dots.filter((dot) => dot.scene.busy).map((dot) => {
+      const [x, y] = view.apply([dot.x ?? 0, dot.y ?? 0]);
+      const { centreDot } = dot.scene;
+      return { id: dot.id, x, y, radius: Math.max(1.5, dot.r * view.k), dimmed: dot.scene.dimmed,
+        colour: typeof centreDot === "string" ? centreDot : centreDot?.[0] ?? dot.scene.colour };
+    }));
   }
 
   function paintRing(ring: Ring): void {

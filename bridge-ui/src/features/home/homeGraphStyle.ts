@@ -287,6 +287,7 @@ export function homeGraphStyle(graph: Graph): GraphStyle {
       // Some experiments done, the others failed: half each.
       return state === null ? null : state === PARTLY_FAILED ? ["green", "red"] as const : stateTone(state);
     },
+    busy: (node) => stateGroup(node) === "Running",
     states: { groups: STATES, of: stateGroup, under: (node) => { const experiment = experimentData(node); return experiment ? launchNodeId(experiment.launch) : null; } },
     says,
     wrong: (node) => Boolean(fileData(node)?.problem ?? launchData(node)?.error),
