@@ -8,7 +8,7 @@
 
 import type { Model } from "../../api/models";
 import { dotColour, NEON_LOOK, ringColour, type Tone, TONE_COLOURS } from "./look";
-import { DEFAULT_FORCES, type Forces, type GraphScene, type SceneDot, type SceneLine, type SceneRing } from "./scene";
+import { DEFAULT_FORCES, type Forces, type GraphLayout, type GraphScene, type SceneDot, type SceneLine, type SceneRing } from "./scene";
 
 export type Graph = Model<"GraphView">;
 export type GraphNode = Model<"GraphNodeView">;
@@ -124,6 +124,8 @@ export interface GraphReading {
   allNames: boolean;
   /** Dots pulled into bands by kind (the style's `tier`s). */
   tiers: boolean;
+  /** How the graph is laid out; the disk's bands are always the tiers. */
+  layout: GraphLayout;
   forces: Forces;
 }
 
@@ -134,7 +136,7 @@ export function firstReading(style: GraphStyle, around: GraphReading["around"] =
     kinds: Object.entries(style.kinds).filter(([, kind]) => kind.shown).map(([name]) => name),
     colouring: Object.keys(style.colourings)[0] ?? "",
     rings: style.ringsAtFirst?.filter((kind) => kind in (style.groupings ?? {})) ?? Object.keys(style.groupings ?? {}).slice(0, 1),
-    hiddenGroups: [], search: "", selected: null, around, lone: true, allNames: false, tiers: style.tiersAtFirst ?? false,
+    hiddenGroups: [], search: "", selected: null, around, lone: true, allNames: false, tiers: style.tiersAtFirst ?? false, layout: "plane",
     forces: DEFAULT_FORCES, states: [], hiddenStates: [], here: null, visited: [],
   };
 }
@@ -322,7 +324,7 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
       lit: lit.has(node.id), dimmed: dimmedDot(node.id), named: reading.allNames || lit.has(node.id) || named.has(node.id),
       ...(named.has(node.id) && node.id !== reading.here && !reading.allNames && !lit.has(node.id) ? { nameGivesWay: true } : {}),
       ...(node.id === reading.here ? { mark: "here" as const } : visited.has(node.id) ? { mark: "visited" as const } : {}),
-      says: style.says(node), tier: reading.tiers ? kind.tier ?? null : null, rings: ringed.of.get(node.id) ?? [],
+      says: style.says(node), tier: reading.tiers || reading.layout === "disk" ? kind.tier ?? null : null, rings: ringed.of.get(node.id) ?? [],
     };
   });
   const dimmed = new Set(dots.filter((dot) => dot.dimmed).map((dot) => dot.id));

@@ -98,7 +98,7 @@ drag anywhere else to pan, and scroll to zoom. The view follows the dots as
 they first settle (and again when they move to other rings or tiers);
 **Everything in sight** brings every dot back into view from where it is
 now. Above the graph is one row: the search and the state buttons on the
-left; **Shown**, **View** (rings, states hidden, names, tiers, lone dots: a
+left; **Shown**, **View** (rings, states hidden, names, tiers, layout, lone dots: a
 dot on it when any is not as it first was) and Graph | List on the right. On the graph are
 zoom, **Everything in sight** and **Forces** (top right) and the legend
 (bottom left). The graph fills what is left of the window. Hovering over a dot makes it glow, writes its name, lights its lines
@@ -185,6 +185,23 @@ what it runs after and what analyses it, as lines between launches; its
   overlap. The places are worked out once for what is shown, so the same
   graph lands the same way each time; a dot dragged away goes back to its
   place.
+- **Layout** (in **View**, for a graph with tiers): **Plane**, the dots
+  settling under the forces, as above; or **Disk**, the graph in a
+  Poincaré disk (the hyperbolic plane drawn in a circle). Each tier is a
+  band round the middle, the top tier nearest it and experiments near the
+  edge, and every band has room for however many dots it holds. The dot in
+  the middle is large and the rest shrink towards the edge, all still in
+  sight; names are written where there is room, near the middle. Click a
+  dot to bring it to the middle (it is selected, as on the plane), drag the
+  empty disk to move the middle with the pointer, and use the wheel or the
+  zoom buttons to magnify; **Everything in sight** goes back to the first
+  view. Lines bend in towards the middle: one joining far branches (a
+  shared component, a session several missions run) shows how far apart
+  they are. A ring is a sector of the disk: the bands its dots are in,
+  across the turns they cover, one inside another. The disk's bands are
+  always the tiers (**Tiers** is greyed while it is chosen), it has no
+  forces, and it opens with the page you are on in the middle; it is laid
+  out the same way each time.
 - **What is shown:** the search lights the dots it matches and dims the
   rest; **Shown** chooses the kinds (the project and requirements files are
   hidden at first: every mission uses the project file, which would pull
@@ -214,11 +231,11 @@ what it runs after and what analyses it, as lines between launches; its
   with them); **Lay out again** replays the settling.
 - **Kept in this browser:** the kinds shown, the colouring and the colours
   hidden, the legend folded, the states hidden, the rings, **All names**,
-  **Tiers**, **Lone dots**, the forces and
+  **Tiers**, the layout, **Lone dots**, the forces and
   how far a graph around a page reaches are kept in this browser's local
   storage, so Home opens as you left it (every graph around a page shares
   one set). The search and the selection start empty on each visit.
-  **Reset to defaults**, under **Forces**, puts every kept choice back.
+  **Reset to defaults**, under **Forces** (**Settings** in the disk), puts every kept choice back.
 - **List** shows the same dots as a table.
 
 ### The map: where a page is

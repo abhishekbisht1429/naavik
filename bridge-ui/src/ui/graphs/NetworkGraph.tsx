@@ -2,8 +2,10 @@
  * above it: the search (matches lit, the rest dimmed), the states lit (the
  * rest dimmed or hidden), how far a local graph reaches, the kinds shown,
  * **View** (the rings, every name or only the hovered one's, tiers, lone
- * dots) and Graph | List. On the drawing: zoom, everything in sight and the
- * forces at its top right, and at its bottom left the legend (how dots are
+ * dots, and for a graph with tiers its layout: Plane, the dots settling under
+ * forces, or Disk, a Poincaré disk with the tiers as bands round the middle)
+ * and Graph | List. On the drawing: zoom, everything in sight and the
+ * forces (the plane's) at its top right, and at its bottom left the legend (how dots are
  * coloured, each colour hiding or showing its dots), which folds. The
  * choices are kept in this browser under the graph's settings name
  * (`settings.ts`); the search, the states lit and the selection are not.
@@ -22,7 +24,7 @@ import { Drawing } from "./Drawing";
 import { Pills, StateFilter } from "./Pills";
 import { drawnGraph, type Graph, type GraphNode, type GraphReading, type GraphStyle, ringKindColours, type StateCount } from "./model";
 import type { GraphDrawingView } from "./renderers/renderer";
-import type { Forces } from "./scene";
+import type { Forces, GraphLayout } from "./scene";
 import { DEPTHS, defaultSettings, FORCE_CONTROLS, type GraphSettings, useGraphSettings, useHiddenStates } from "./settings";
 
 /** What a side panel may do: unselect its node, or select another (by its id). */
@@ -137,8 +139,10 @@ export function NetworkGraph({ graph, style, label, settingsName, height, panel,
           {shownAs === "graph"
             ? (
               <>
-                <Drawing scene={drawn.scene} height={shownHeight} label={label} view={view} onSelect={(id) => change({ selected: id })} onOpen={open} />
-                <DrawingControls view={view} forces={reading.forces} onForces={(forces) => change({ forces })} onDefaults={() => { resetSettings(); if (hideAs) hideStates([]); }} />
+                <Drawing scene={drawn.scene} layout={reading.layout} height={shownHeight} label={label} view={view}
+                  onSelect={(id) => change({ selected: id })} onOpen={open} />
+                <DrawingControls view={view} layout={reading.layout} forces={reading.forces} onForces={(forces) => change({ forces })}
+                  onDefaults={() => { resetSettings(); if (hideAs) hideStates([]); }} />
                 {(colourBy || drawn.legend.length > 1) && (
                   <LegendCard colourBy={colourBy} folded={settings.legendFolded} onFold={() => changeSettings({ legendFolded: !settings.legendFolded })}>
                     {legend(true)}
@@ -170,7 +174,7 @@ function ViewMenu({ style, settings, reading, states, onChange }: {
 }) {
   const first = defaultSettings(style);
   const changed = settings.rings.join() !== first.rings.join() || reading.hiddenStates.length > 0
-    || (["allNames", "tiers", "lone"] as const).some((key) => settings[key] !== first[key]);
+    || (["allNames", "tiers", "lone", "layout"] as const).some((key) => settings[key] !== first[key]);
   const hideLabel = useId();
   const ringKinds = Object.keys(style.groupings ?? {});
   const ringColours = ringKindColours(style);
@@ -216,10 +220,25 @@ function ViewMenu({ style, settings, reading, states, onChange }: {
               </Group>
             </Stack>
           )}
+          {hasTiers && (
+            <Stack gap={6}>
+              <Text size="xs" fw={600}>Layout</Text>
+              <SegmentedControl size="xs" aria-label="Layout" value={reading.layout} onChange={(value) => onChange({ layout: value as GraphLayout })}
+                data={[{ value: "plane", label: "Plane" }, { value: "disk", label: "Disk" }]} />
+              {reading.layout === "disk" && (
+                <Text size="xs" c="dimmed">The tiers as bands round the middle, in a Poincaré disk: a click brings a dot to the middle,
+                  dragging moves it.</Text>
+              )}
+            </Stack>
+          )}
           {/* Pills, the label inside each: a switch's label beside it reads as the next one's in a row. */}
           <Group gap={6}>
             <Chip size="xs" variant="light" checked={reading.allNames} onChange={(checked) => onChange({ allNames: checked })}>All names</Chip>
-            {hasTiers && <Chip size="xs" variant="light" checked={reading.tiers} onChange={(checked) => onChange({ tiers: checked })}>Tiers</Chip>}
+            {hasTiers && (
+              // The disk's bands are always the tiers.
+              <Chip size="xs" variant="light" checked={reading.tiers || reading.layout === "disk"} disabled={reading.layout === "disk"}
+                onChange={(checked) => onChange({ tiers: checked })}>Tiers</Chip>
+            )}
             <Chip size="xs" variant="light" checked={reading.lone} onChange={(checked) => onChange({ lone: checked })}>Lone dots</Chip>
           </Group>
         </Stack>
@@ -268,9 +287,11 @@ function KindsMenu({ kinds, onChange }: { kinds: { kind: string; name: string; c
 }
 
 /** Zoom, everything in sight and the forces, at the drawing's top right. */
-function DrawingControls({ view, forces, onForces, onDefaults }: {
-  view: React.RefObject<GraphDrawingView | null>; forces: Forces; onForces: (forces: Forces) => void; onDefaults: () => void;
+function DrawingControls({ view, layout, forces, onForces, onDefaults }: {
+  view: React.RefObject<GraphDrawingView | null>; layout: GraphLayout; forces: Forces; onForces: (forces: Forces) => void; onDefaults: () => void;
 }) {
+  // The disk has no forces: only its defaults to go back to.
+  const plane = layout === "plane";
   return (
     <Group gap={2} wrap="nowrap" p={2} style={{ ...OVER_DRAWING, position: "absolute", top: 6, right: 6, borderRadius: "var(--mantine-radius-sm)" }}>
       <Tooltip label="Zoom in"><ActionIcon size="sm" variant="subtle" aria-label="Zoom in" onClick={() => view.current?.zoomBy(1.4)}><IconZoomIn size={15} /></ActionIcon></Tooltip>
@@ -278,19 +299,21 @@ function DrawingControls({ view, forces, onForces, onDefaults }: {
       <Tooltip label="Everything in sight"><ActionIcon size="sm" variant="subtle" aria-label="Everything in sight" onClick={() => view.current?.reset()}><IconFocusCentered size={15} /></ActionIcon></Tooltip>
       <Popover position="bottom-end" width={260}>
         <Popover.Target>
-          <Tooltip label="Forces"><ActionIcon size="sm" variant="subtle" aria-label="Forces"><IconAdjustments size={15} /></ActionIcon></Tooltip>
+          <Tooltip label={plane ? "Forces" : "Settings"}>
+            <ActionIcon size="sm" variant="subtle" aria-label={plane ? "Forces" : "Settings"}><IconAdjustments size={15} /></ActionIcon>
+          </Tooltip>
         </Popover.Target>
         <Popover.Dropdown>
           <Stack gap="xs">
-            {FORCE_CONTROLS.map((control) => (
+            {plane && FORCE_CONTROLS.map((control) => (
               <Stack key={control.key} gap={2}>
                 <Text size="xs">{control.label}</Text>
                 <Slider size="xs" min={control.min} max={control.max} step={control.step} value={forces[control.key]} aria-label={control.label}
                   onChangeEnd={(value) => onForces({ ...forces, [control.key]: value })} />
               </Stack>
             ))}
-            <Button size="xs" variant="light" onClick={() => view.current?.relayout()}>Lay out again</Button>
-            <Tooltip label="Puts back the kinds shown, colours, rings, names, tiers, lone dots and forces as they first were" multiline w={220}>
+            {plane && <Button size="xs" variant="light" onClick={() => view.current?.relayout()}>Lay out again</Button>}
+            <Tooltip label="Puts back the kinds shown, colours, rings, names, tiers, lone dots, layout and forces as they first were" multiline w={220}>
               <Button size="xs" variant="subtle" onClick={onDefaults}>Reset to defaults</Button>
             </Tooltip>
           </Stack>

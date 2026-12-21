@@ -3,7 +3,7 @@
  * adapter through (`e2e/graphs-conformance.spec.ts`). */
 
 import type { DotAt, GraphDrawing, NameAt, RingAt, Places } from "../src/ui/graphs/renderers/renderer";
-import { GRAPH_ADAPTERS } from "../src/ui/graphs/renderers/registry";
+import { DISK_ADAPTER, GRAPH_ADAPTERS } from "../src/ui/graphs/renderers/registry";
 import { NEON_LOOK } from "../src/ui/graphs/look";
 import { DEFAULT_FORCES, type GraphScene, type SceneDot } from "../src/ui/graphs/scene";
 
@@ -230,8 +230,14 @@ function manyExperiments(): GraphScene {
   return { dots, lines, rings: [], look: NEON_LOOK, forces: DEFAULT_FORCES };
 }
 
+/** The crowded campaign seen from one mission's page: its dot is the page the reader is at. */
+function campaignHere(): GraphScene {
+  const scene = crowdedCampaign();
+  return { ...scene, dots: scene.dots.map((each) => (each.id === "vision/m3" ? { ...each, mark: "here" as const } : each)) };
+}
+
 const SCENES: Record<string, () => GraphScene> = {
-  files, searched, ringed, tiered, crowd, nested, rowed, rowedUntiered, crowdedCampaign, manyExperiments,
+  files, searched, ringed, tiered, crowd, nested, rowed, rowedUntiered, crowdedCampaign, manyExperiments, campaignHere,
 };
 const lab = document.getElementById("lab") as HTMLElement;
 
@@ -252,7 +258,8 @@ const handle = {
   /** `again`: with the dots where the last drawing left them; `settled`: its first scene drawn settled. */
   async mount(adapter: string, again?: string, settled?: string) {
     handle.places = handle.drawing?.places();
-    const renderer = await GRAPH_ADAPTERS[adapter]!();
+    // The plane's adapters, and the disk's (`disk`: its own laws, `e2e/graphs-disk.spec.ts`).
+    const renderer = await (adapter === "disk" ? DISK_ADAPTER : GRAPH_ADAPTERS[adapter]!)();
     handle.available = renderer.available();
     const element = document.createElement("div");
     element.style.cssText = "width: 600px; height: 400px";

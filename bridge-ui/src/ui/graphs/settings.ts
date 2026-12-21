@@ -35,7 +35,7 @@ export const FORCE_CONTROLS: { key: keyof Forces; label: string; min: number; ma
 /** Where a graph's settings are kept, before its name. */
 export const GRAPH_SETTINGS_KEY = "naavik.graphs";
 
-export type GraphSettings = Pick<GraphReading, "kinds" | "colouring" | "hiddenGroups" | "rings" | "lone" | "allNames" | "tiers" | "forces"
+export type GraphSettings = Pick<GraphReading, "kinds" | "colouring" | "hiddenGroups" | "rings" | "lone" | "allNames" | "tiers" | "layout" | "forces"
   | "hiddenStates"> & {
   /** How far a local graph reaches: one of `DEPTHS`. */
   depth: number;
@@ -48,8 +48,8 @@ type KeptSettings = Omit<GraphSettings, "kinds"> & { kinds: Record<string, boole
 
 /** The settings before the reader chooses: the style's first reading, the first depth. */
 export function defaultSettings(style: GraphStyle): GraphSettings {
-  const { kinds, colouring, hiddenGroups, rings, lone, allNames, tiers, forces, hiddenStates } = firstReading(style);
-  return { kinds, colouring, hiddenGroups, rings, lone, allNames, tiers, forces, hiddenStates, depth: DEPTHS[0], legendFolded: false };
+  const { kinds, colouring, hiddenGroups, rings, lone, allNames, tiers, layout, forces, hiddenStates } = firstReading(style);
+  return { kinds, colouring, hiddenGroups, rings, lone, allNames, tiers, layout, forces, hiddenStates, depth: DEPTHS[0], legendFolded: false };
 }
 
 /** `kept` read as settings for `style`: each value offered, else its default. */
@@ -68,6 +68,7 @@ function settingsOf(kept: unknown, style: GraphStyle): GraphSettings {
     lone: flag("lone"),
     allNames: flag("allNames"),
     tiers: flag("tiers"),
+    layout: given.layout === "plane" || given.layout === "disk" ? given.layout : defaults.layout,
     legendFolded: flag("legendFolded"),
     hiddenStates: hiddenStatesOf(given, style) ?? defaults.hiddenStates,
     forces: Object.fromEntries(FORCE_CONTROLS.map(({ key, min, max }) => {

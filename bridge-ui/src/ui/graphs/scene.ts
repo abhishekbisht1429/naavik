@@ -91,6 +91,10 @@ export interface Forces {
 
 export const DEFAULT_FORCES: Forces = { repel: 120, lineLength: 40, centre: 0.3, pullOfBigDots: 8, pullToRing: 0.5, pullToTier: 0.5, space: 6 };
 
+/** How a graph is laid out: `plane`, its dots settling under forces (tiers as rows, when on); `disk`, in a Poincaré
+ * disk (tiers as bands round the middle; a click brings a dot to the middle). */
+export type GraphLayout = "plane" | "disk";
+
 export interface GraphScene {
   dots: SceneDot[];
   lines: SceneLine[];

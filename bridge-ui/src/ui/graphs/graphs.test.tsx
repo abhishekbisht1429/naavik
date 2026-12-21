@@ -629,3 +629,44 @@ test("only the graph renderer's adapter knows its drawing library, and pages use
     .flatMap(([path, text]) => [...new Set(imports(text).filter(library).map((name) => name.split("/")[0]))].map((name) => `${path} imports ${name}`));
   expect(libraries).toEqual(["d3-drag", "d3-force", "d3-hierarchy", "d3-selection", "d3-zoom"].map((name) => `./renderers/d3Force.ts imports ${name}`));
 });
+
+describe("the Disk layout", () => {
+  /** Draws the files' graph with a renderer for each layout, saying which layouts were asked for. */
+  function renderLaidOut() {
+    const fake = fakeGraphRenderer();
+    const asked: string[] = [];
+    const load = (layout: string) => { asked.push(layout); return fake.load(); };
+    render(
+      <MantineProvider>
+        <GraphRenderersContext.Provider value={load}>
+          <NetworkGraph graph={GRAPH} style={STYLE} label="Files" settingsName="files" height={400} />
+        </GraphRenderersContext.Provider>
+      </MantineProvider>,
+    );
+    return { fake, asked };
+  }
+
+  test("its bands are the tiers: in the disk a dot is in its kind's tier, tiers on or off", () => {
+    const dots = new Map(drawnGraph(GRAPH, STYLE, { ...firstReading(STYLE), tiers: false, layout: "disk" }).scene.dots.map((dot) => [dot.id, dot]));
+    expect([dots.get("file:sweep.yaml")!.tier, dots.get("file:small.yaml")!.tier]).toEqual([1, 2]);
+  });
+
+  test("a graph with tiers is drawn on the plane at first; chosen in View, in the disk, and that is kept", async () => {
+    const { fake, asked } = renderLaidOut();
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    expect(asked).toEqual(["plane"]);
+    await openView();
+    fireEvent.click(screen.getByRole("radio", { name: "Disk" }));
+    await waitFor(() => expect(asked).toContain("disk"));
+    expect(JSON.parse(localStorage.getItem(`${GRAPH_SETTINGS_KEY}.files`)!).layout).toBe("disk");
+    // The disk's bands are always the tiers.
+    expect(screen.getByRole("checkbox", { name: "Tiers" })).toHaveProperty("disabled", true);
+  });
+
+  test("a layout kept that is not one is read as the plane", async () => {
+    localStorage.setItem(`${GRAPH_SETTINGS_KEY}.files`, JSON.stringify({ layout: "sphere" }));
+    const { fake, asked } = renderLaidOut();
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    expect(asked).toEqual(["plane"]);
+  });
+});
