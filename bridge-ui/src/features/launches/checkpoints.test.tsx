@@ -634,9 +634,16 @@ test("charts: one keeps its own picks while the tree's change, duplicated, moved
   const table = await within(accChart()[0]!).findByRole("table", { name: "acc: table" });
   const charts = () => within(screen.getByRole("region", { name: "Charts" })).getAllByRole("region").map((chart) => chart.getAttribute("aria-label"))
     .filter((label) => !label!.startsWith("Overview: "));
+  // The item of the menu just opened: not one of another chart's menu still closing.
   const menu = async (chart: HTMLElement, item: string) => {
-    fireEvent.click(within(chart).getByRole("button", { name: /^More for / }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: item, hidden: true }));
+    const more = within(chart).getByRole("button", { name: /^More for / });
+    fireEvent.click(more);
+    const dropdown = await waitFor(() => {
+      const opened = more.getAttribute("aria-expanded") === "true" && document.getElementById(more.getAttribute("aria-controls") ?? "");
+      if (!opened) throw new Error(`${more.getAttribute("aria-label")}: not open yet`);
+      return opened;
+    });
+    fireEvent.click(await within(dropdown).findByRole("menuitem", { name: item, hidden: true }));
   };
   await menu(accChart()[0]!, "Freeze to this selection");
   fireEvent.click(screen.getByRole("treeitem", { name: /^lr 1, / }));                            // the tree: lr 1's picks cleared
