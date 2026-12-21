@@ -17,12 +17,16 @@ import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { RenameFile } from "../configs/RenameFile";
 import { DeleteButton } from "../deletions/DeleteButton";
 import { experimentData, fileNameOf, kindName, launchData, launchState, NOT_OBSERVED } from "./homeGraphStyle";
-import { pageOf } from "./pages";
+import { type NodePage, pageOf } from "./pages";
 
 /** The kinds of file that may be renamed and deleted on their own. */
 const OWN_FILES = new Set(["mission", "session", "fragment", "other"]);
 
-export function HomeSidePanel({ graph, node, actions }: { graph: Graph; node: GraphNode; actions: PanelActions }) {
+export function HomeSidePanel({ graph, node, actions, open }: {
+  graph: Graph; node: GraphNode; actions: PanelActions;
+  /** How its Open opens the node's page; none: where it is. */
+  open?: (page: NodePage) => void;
+}) {
   const byId = new Map(graph.nodes.map((each) => [each.id, each]));
   const out = graph.edges.filter((edge) => edge.source === node.id);
   const into = graph.edges.filter((edge) => edge.target === node.id);
@@ -47,7 +51,7 @@ export function HomeSidePanel({ graph, node, actions }: { graph: Graph; node: Gr
       {node.data?.type === "launch" && <LaunchFacts node={node} />}
       {node.data?.type === "experiment" && <ExperimentFacts node={node} />}
       {node.data === null && <Text size="sm" c="dimmed">Its receipt is not on this machine: nothing more is known of it here.</Text>}
-      <Actions node={node} />
+      <Actions node={node} {...(open ? { open } : {})} />
       {named(out.filter((edge) => !apart(edge)).map((edge) => edge.target),
         node.data?.type === "launch" ? "Runs after or analyses" : "Uses")}
       {named(into.filter((edge) => !apart(edge)).map((edge) => edge.source),
@@ -121,7 +125,7 @@ function ExperimentFacts({ node }: { node: GraphNode }) {
   );
 }
 
-function Actions({ node }: { node: GraphNode }) {
+function Actions({ node, open }: { node: GraphNode; open?: (page: NodePage) => void }) {
   const navigate = useNavigate();
   const pins = usePinnedFiles();
   const page = pageOf(node);
@@ -129,7 +133,7 @@ function Actions({ node }: { node: GraphNode }) {
   const launch = launchData(node);
   return (
     <Group gap="xs">
-      {page && <Button size="xs" variant="light" onClick={() => void navigate(page)}>Open</Button>}
+      {page && <Button size="xs" variant="light" onClick={() => (open ? open(page) : void navigate(page))}>Open</Button>}
       {file && OWN_FILES.has(node.kind) && (
         <>
           <PinFile path={file.path} pins={pins} />

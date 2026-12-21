@@ -5,7 +5,7 @@
  * (`HomeSidePanel`); double-clicking it opens its page. */
 
 import { Group, Stack, Text, Title } from "@mantine/core";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useMemo } from "react";
 
 import { useDomain } from "../../api/hooks";
@@ -14,7 +14,8 @@ import { AnchorLink } from "../../ui/links";
 import { type Graph, type GraphNode, NetworkGraph } from "../../ui/graphs";
 import { homeGraphStyle, launchData } from "./homeGraphStyle";
 import { HomeSidePanel } from "./HomeSidePanel";
-import { pageOf } from "./pages";
+import { type NodePage, pageOf } from "./pages";
+import { useOpenInTab } from "../../ui/openInTab";
 
 /** How often Home reads the graph again while it is open. */
 export const LIVE_EVERY_MS = 30_000;
@@ -25,9 +26,16 @@ export function HomePage() {
   // Read again as launches go on (each as last observed: no host is asked); a dot already drawn keeps its place.
   const graph = useDomain("/api/v1/graphs/file-and-launch", {}, { refetchInterval: LIVE_EVERY_MS });
   const navigate = useNavigate();
+  const router = useRouter();
+  const openInTab = useOpenInTab();
+  // Home stays where it is: a page opened from it is in a tab of its own (outside the tabs, where it is).
+  const openPage = (page: NodePage) => {
+    if (openInTab) openInTab(router.buildLocation(page as never).href);
+    else void navigate(page);
+  };
   const open = (node: GraphNode) => {
     const page = pageOf(node);
-    if (page) void navigate(page);
+    if (page) openPage(page);
   };
   return (
     <Stack gap="sm" p="md">
@@ -36,20 +44,20 @@ export function HomePage() {
         {graph.data && <Counts graph={graph.data} />}
       </Group>
       <Loading query={graph}>
-        {(data) => <HomeGraph graph={data} onOpen={open} />}
+        {(data) => <HomeGraph graph={data} onOpen={open} openPage={openPage} />}
       </Loading>
     </Stack>
   );
 }
 
-function HomeGraph({ graph, onOpen }: { graph: Graph; onOpen: (node: GraphNode) => void }) {
+function HomeGraph({ graph, onOpen, openPage }: { graph: Graph; onOpen: (node: GraphNode) => void; openPage: (page: NodePage) => void }) {
   const style = useMemo(() => homeGraphStyle(graph), [graph]);
   if (graph.nodes.length === 0) {
     return <Text size="sm" c="dimmed">No config files yet: make a campaign, a session or a mission from <AnchorLink to="/campaigns" size="sm">Campaigns</AnchorLink>.</Text>;
   }
   return (
     <NetworkGraph graph={graph} style={style} label="Files and launches" settingsName={HOME_SETTINGS} height="fill" onOpen={onOpen}
-      panel={(node, actions) => <HomeSidePanel graph={graph} node={node} actions={actions} />} />
+      panel={(node, actions) => <HomeSidePanel graph={graph} node={node} actions={actions} open={openPage} />} />
   );
 }
 

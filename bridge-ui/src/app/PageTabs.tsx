@@ -57,6 +57,7 @@ import {
   saveTabs,
   trailOf,
 } from "../ui/pageTabs";
+import { OpenInTabContext } from "../ui/openInTab";
 import { TabStrip } from "../ui/TabStrip";
 import { type TrailBack, TrailBackContext } from "../ui/trailBack";
 import { LeaveDialog, UnsavedContext, useAskBeforeUnload } from "../ui/unsaved";
@@ -304,6 +305,7 @@ export function PageTabs() {
     if (next.active !== state.active) setState(next);
     else void tabOf(active).router.navigate({ href });
   };
+  const openInTab = useCallback((href: string) => setState((state) => opened(state, href)), []);
   const last = state.closed?.at(-1);
   const reopens = last && `Reopen ${titleOf(outer, last.tab.href)}`;
   return (
@@ -355,9 +357,11 @@ export function PageTabs() {
               onScroll={(event) => { if (tab.id === state.active) setScrolled(event.currentTarget.scrollTop > 0); }}>
               <TrailBackContext.Provider value={backs.get(tab.id) ?? null}>
               <InPageTab.Provider value>
+                <OpenInTabContext.Provider value={openInTab}>
                 <UnsavedContext.Provider value={mark}>
                   <RouterProvider router={router} />
                 </UnsavedContext.Provider>
+                </OpenInTabContext.Provider>
               </InPageTab.Provider>
               </TrailBackContext.Provider>
             </Box>

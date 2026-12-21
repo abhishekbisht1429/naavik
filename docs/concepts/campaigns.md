@@ -102,7 +102,8 @@ left; **Shown**, **View** (rings, states hidden, names, tiers, layout, lone dots
 dot on it when any is not as it first was) and Graph | List on the right. On the graph are
 zoom, **Everything in sight** and **Forces** (top right) and the legend
 (bottom left). The graph fills what is left of the window. Hovering over a dot makes it glow, writes its name, lights its lines
-and says what it is, and nothing else dims; double-clicking opens its page.
+and says what it is, and nothing else dims; double-clicking opens its page
+in a tab of its own (Home stays in its tab), as its panel's **Open** does.
 A mission is called by its mission's name (its file's `name:`), beside its
 dot, in the side panel and on the trail, with its file's path on hover and in
 the panel; any other file by its file's name. The search finds a dot by its
