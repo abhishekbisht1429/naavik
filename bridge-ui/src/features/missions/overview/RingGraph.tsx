@@ -140,6 +140,11 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
             <feGaussianBlur stdDeviation="1.6" result="blur" />
             <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
           </filter>
+          {/* For links: over the whole drawing (a straight line's own box may have no height or width: a filter of it draws nothing). */}
+          <filter id="mo-line" filterUnits="userSpaceOnUse" x={0} y={0} width={width} height={height}>
+            <feGaussianBlur stdDeviation="1.6" result="blur" />
+            <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+          </filter>
         </defs>
         {layout.rings.map((radius, index) => {
           const [bx, by] = [layout.cx + radius * Math.cos((208 * Math.PI) / 180), layout.cy + radius * Math.sin((208 * Math.PI) / 180)];
@@ -175,7 +180,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
               onMouseLeave={() => setHover(null)}>
               <path d={shape.d} fill="none" stroke="transparent" strokeWidth={10} />
               <path d={shape.d} fill="none" stroke={stroke} strokeOpacity={opacity} strokeWidth={width} strokeDasharray={dash}
-                filter={hot ? "url(#mo-thin)" : undefined} />
+                filter={hot ? "url(#mo-line)" : undefined} />
               {link.better !== null && link.better !== undefined && scored && (
                 <path d={arrowhead(shape.tip)} fill={stroke} fillOpacity={dim ? 0.1 : hot || link.kind !== "setting" ? 1 : 0.55} />
               )}

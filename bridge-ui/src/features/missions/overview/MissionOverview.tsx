@@ -4,10 +4,12 @@
  * the one selected beside it. Hovering a launch lights its configurations. */
 
 import { useNavigate } from "@tanstack/react-router";
+import { SegmentedControl } from "@mantine/core";
 import { keepPreviousData } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 
 import { useDomain } from "../../../api/hooks";
+import { useKept } from "../../../ui/kept";
 import { Loading } from "../../../ui/Loading";
 import { missionKindColour } from "../../home/homeGraphStyle";
 import "./overview.css";
@@ -15,6 +17,7 @@ import {
   configurationNames, launchNumbers as numbersOf, type Overview, type OverviewAsked, overviewQuery,
 } from "./overview";
 import { OverviewHeader } from "./OverviewHeader";
+import { ConfigurationTree } from "./ConfigurationTree";
 import { RingGraph } from "./RingGraph";
 import { SelectedConfiguration } from "./SelectedConfiguration";
 import { Timeline } from "./Timeline";
@@ -50,6 +53,8 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
   const [chosen, setChosen] = useState<number | null>(null);
   const [hoveredLaunch, setHoveredLaunch] = useState<string | null>(null);
   const [comparing, setComparing] = useState(false);
+  // The configurations as the mission ring or as a tree: kept per mission file.
+  const [view, setView] = useKept<"graph" | "tree">(`missionOverview:view:${file}`, "graph");
   const fallback = overview.best ?? overview.configurations.findIndex((configuration) => configuration.experiments.length > 0);
   const selected = chosen !== null && chosen < overview.configurations.length ? chosen : fallback >= 0 ? fallback : null;
   const lit = useMemo(() => {
@@ -96,15 +101,24 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
       <div className="mo-middle">
         <section className="mo-panel" aria-label="Configurations">
           <div className="mo-panel-head">
-            <span className="mo-title">Configurations · mission ring</span>
-            <span className="mo-note">
-              ring n: level n (1 as written, then n − 1 settings changed from its own starting dot)
+            <span className="mo-title">Configurations · {view === "tree" ? "tree" : "mission ring"}</span>
+            <span className="mo-note" style={{ flex: 1, textAlign: "right" }}>
+              {view === "tree"
+                ? "a column per setting they differ in · a leaf per configuration · drag a heading to split by it earlier or later"
+                : "ring n: level n (1 as written, then n − 1 settings changed from its own starting dot)"}
               {hoveredLaunch ? ` · launch #${numbers.get(hoveredLaunch)} lit` : ""}
               {overview.path_note ? ` · ${overview.path_note}` : ""}
             </span>
+            <SegmentedControl size="xs" value={view} onChange={(value) => setView(value as "graph" | "tree")} aria-label="Configurations as"
+              data={[{ value: "graph", label: "Graph" }, { value: "tree", label: "Tree" }]} />
           </div>
-          <RingGraph overview={overview} names={names} launchNumbers={numbers} mission={name} colour={missionKindColour("training")}
-            selected={selected} onSelect={select} lit={lit} onMiddle={onOpenFile} />
+          {view === "tree" ? (
+            <ConfigurationTree overview={overview} mission={name} colour={missionKindColour("training")} names={names}
+              launchNumbers={numbers} selected={selected} onSelect={select} lit={lit} />
+          ) : (
+            <RingGraph overview={overview} names={names} launchNumbers={numbers} mission={name} colour={missionKindColour("training")}
+              selected={selected} onSelect={select} lit={lit} onMiddle={onOpenFile} />
+          )}
         </section>
         {selected !== null && (
           <SelectedConfiguration overview={overview} index={selected} names={names} launchNumbers={numbers} file={file}

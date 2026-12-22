@@ -140,3 +140,24 @@ test("the mission file and its launches are tabs of their own", async () => {
   expect(await screen.findByRole("region", { name: "Launches" })).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Mission summary" })).toBeNull();
 });
+
+test("the configurations as a tree: a leaf per configuration, a click selects it, a recipe added splits by it", async () => {
+  renderAt(`/missions/${PATH}`);
+
+  fireEvent.click(await screen.findByRole("radio", { name: "Tree" }));
+  const tree = within(await screen.findByRole("img", { name: "Configurations as a tree" }));
+  for (const name of ["A0", "A1", "B0", "B1"]) expect(tree.getByRole("button", { name: new RegExp(`^${name} `) })).toBeTruthy();
+  expect(tree.getByRole("button", { name: /^B1 / }).getAttribute("aria-pressed")).toBe("true");
+  expect(tree.getByRole("button", { name: /^Level session file/ })).toBeTruthy();
+
+  fireEvent.click(tree.getByRole("button", { name: /^A0 / }));
+  expect(within(screen.getByRole("region", { name: "The selected configuration" })).getByText("A0 · selected")).toBeTruthy();
+
+  const recipe = tree.getByRole("button", { name: "Split by recipe too" });
+  fireEvent.pointerDown(recipe, { button: 0, clientX: 10 });
+  fireEvent.pointerUp(recipe, { button: 0, clientX: 10 });
+  expect(await tree.findByRole("button", { name: /^Level recipe/ })).toBeTruthy();
+  expect(tree.queryByRole("button", { name: "Split by recipe too" })).toBeNull();
+  fireEvent.click(tree.getByRole("button", { name: "Split no more by recipe" }));
+  expect(await tree.findByRole("button", { name: "Split by recipe too" })).toBeTruthy();
+});
