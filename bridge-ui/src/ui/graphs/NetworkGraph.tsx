@@ -22,6 +22,7 @@ import { Drawing } from "./Drawing";
 import { Pills, StateFilter } from "./Pills";
 import { LINE_DASHES, NEON_LOOK } from "./look";
 import { drawnGraph, type Graph, type GraphNode, type GraphReading, type GraphStyle, type LineKind, ringKindColours, type StateCount } from "./model";
+import { lessMotion } from "./renderers/neon";
 import type { GraphDrawingView } from "./renderers/renderer";
 import type { Forces } from "./scene";
 import { DEPTHS, defaultSettings, FORCE_CONTROLS, type GraphSettings, useGraphSettings, useHiddenStates } from "./settings";
@@ -45,6 +46,9 @@ export interface NetworkGraphProps {
   panel?: (node: GraphNode, actions: PanelActions) => ReactNode;
   /** Called when a dot (or a row of the list) is opened. */
   onOpen?: (node: GraphNode) => void;
+  /** The dot or ring a node opened from the drawing is zoomed into first (Home: a mission's ring), then opened; null:
+   * opened at once. Never when the reader asked for less motion. */
+  zoomInto?: (node: GraphNode) => string | null;
   /** A local graph: only the dots up to a depth (1 at first, the reader may change it) from these. */
   around?: string[];
   /** The dot (or ring) of the page the reader is at, and the dots of those they have been at: marked. */
@@ -62,10 +66,13 @@ export interface NetworkGraphProps {
 
 const NONE: string[] = [];
 
+/** How long the view glides into what is zoomed into before opening it (the renderer's glide). */
+const ZOOM_INTO_MS = 450;
+
 /** A see-through background for what is laid over the drawing. */
 const OVER_DRAWING = { background: "color-mix(in srgb, var(--mantine-color-body) 82%, transparent)", zIndex: 1 } as const;
 
-export function NetworkGraph({ graph, style, label, settingsName, height, panel, onOpen, around, here = null, visited = NONE, hideAs,
+export function NetworkGraph({ graph, style, label, settingsName, height, panel, onOpen, zoomInto, around, here = null, visited = NONE, hideAs,
   spotlight = null, controls }: NetworkGraphProps) {
   const [settings, changeSettings, resetSettings] = useGraphSettings(settingsName, style);
   const [hiddenStates, hideStates] = useHiddenStates(hideAs ?? settingsName, style);
@@ -102,6 +109,14 @@ export function NetworkGraph({ graph, style, label, settingsName, height, panel,
   const filled = useFillHeight(row, height === "fill");
   const shownHeight = height === "fill" ? filled ?? FILL_AT_FIRST : height;
   const open = (id: string) => { const node = byId.get(id); if (node) onOpen?.(node); };
+  // Opened from the drawing: zoomed into first, where asked (the view glides there), then opened.
+  const openFromDrawing = (id: string) => {
+    const node = byId.get(id);
+    const into = node && zoomInto ? zoomInto(node) : null;
+    if (!node || into === null || !view.current || lessMotion()) { open(id); return; }
+    view.current.focus(into, []);
+    window.setTimeout(() => onOpen?.(node), ZOOM_INTO_MS);
+  };
   // A graph its style does not cover is a mistake in the control room, said where the graph would be.
   if (drawing.refused !== null) {
     return <Alert color="red" title="This graph cannot be drawn" role="alert">{drawing.refused}</Alert>;
@@ -147,7 +162,7 @@ export function NetworkGraph({ graph, style, label, settingsName, height, panel,
             ? (
               <>
                 <Drawing scene={drawn.scene} height={shownHeight} label={label} view={view}
-                  onSelect={(id) => change({ selected: id })} onOpen={open} />
+                  onSelect={(id) => change({ selected: id })} onOpen={openFromDrawing} />
                 <DrawingControls view={view} forces={reading.forces} onForces={(forces) => change({ forces })}
                   onDefaults={() => { resetSettings(); if (hideAs) hideStates([]); }} />
                 {(colourBy || drawn.legend.length > 1 || drawn.lineKinds.length > 0) && (

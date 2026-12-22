@@ -15,7 +15,7 @@ import { homeGraphStyle, launchData } from "./homeGraphStyle";
 import { useLiveGraph } from "./liveGraph";
 import { useDomain } from "../../api/hooks";
 import { HomeSidePanel } from "./HomeSidePanel";
-import { type NodePage, pageOf } from "./pages";
+import { missionRingId, type NodePage, pageOf } from "./pages";
 import { useOpenInTab } from "../../ui/openInTab";
 import { type LitTag, tagsByNode, useSpotlight, useTags } from "./tags";
 import { TagsMenu } from "./TagsPanel";
@@ -70,6 +70,7 @@ function HomeGraph({ graph, onOpen, openPage }: { graph: Graph; onOpen: (node: G
   }
   return (
     <NetworkGraph graph={graph} style={style} label="Files and launches" settingsName={HOME_SETTINGS} height="fill" onOpen={onOpen}
+      zoomInto={missionZoom}
       spotlight={spotlight} controls={<TagsMenu lit={shownLit} onLit={setLit} onIsolate={setIsolated} />}
       panel={(node, actions) => <HomeSidePanel graph={graph} node={node} actions={actions} open={openPage} tags={tags} />} />
   );
@@ -92,4 +93,10 @@ function Counts({ graph }: { graph: Graph }) {
       {problems > 0 && <Text size="sm" c="red">{plural(problems, "file with a problem", "files with problems")}</Text>}
     </Group>
   );
+}
+
+/** A mission file opened from the drawing: its ring (it and its launches) zoomed into first, then its page. */
+function missionZoom(node: GraphNode): string | null {
+  const page = pageOf(node);
+  return page?.to === "/missions/$" ? missionRingId(page.params._splat) : null;
 }
