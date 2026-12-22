@@ -93,7 +93,8 @@ class ResumePlan:
 def prepare_resume(mission: str, *, receipts_dir: Path | None, selection: HostSelection,
                    report: Reporter, changes, experiments: Sequence[str] | None = None,
                    include_failed: bool = False, checkpoints: Sequence[str] = (),
-                   restart: bool = False, extension: Sequence[str] = ()) -> ResumePlan:
+                   restart: bool = False, extension: Sequence[str] = (),
+                   checked: dict | None = None) -> ResumePlan:
     """Which experiments of a launched mission can resume, from which
     checkpoint, as which attempt (`changes`: a `services.resume.
     ResourceChanges`; `experiments` None: every one that can; `checkpoints`:
@@ -102,7 +103,8 @@ def prepare_resume(mission: str, *, receipts_dir: Path | None, selection: HostSe
     each from its newest checkpoint, by the engine's extension rules.
     Experiments named need only their own jobs, and the steps before them,
     to have ended; with none named, every job of the launch. Checks the
-    host; submits nothing."""
+    host (`checked`: the preflight facts an earlier prepare of the same
+    action went by, `services.resume.check_cluster`); submits nothing."""
     from naavik.launcher.scheduler import get_scheduler
     from naavik.launcher.services import resume as resuming
     from naavik.launcher.services.status import fetch_batches, missing_files, task_rows
@@ -175,11 +177,12 @@ def prepare_resume(mission: str, *, receipts_dir: Path | None, selection: HostSe
     attempt = resuming.build_attempt(plan, data, chosen, resuming.plan_dialect(plan), changes, overrides)
     attempt.skipped = skipped
     report.progress("checking the mission's source, environment, and task entry point on the host")
-    resuming.check_cluster(plan, filesystem, executor, restart=bool(restarted), extend=bool(overrides))
+    checked = resuming.check_cluster(plan, filesystem, executor, restart=bool(restarted),
+                                     extend=bool(overrides), checked=checked, host=str(host))
     again = functools.partial(prepare_resume, mission, receipts_dir=receipts_dir, selection=selection,
                               changes=changes, experiments=experiments,
                               include_failed=include_failed, checkpoints=checkpoints,
-                              restart=restart, extension=extension)
+                              restart=restart, extension=extension, checked=checked)
     others_active = {row.name: index[row.name][0] for row in rows if row.name in index and row.in_queue}
     return ResumePlan(path, data, host, bundle, ports, attempt, chosen, skipped, others_active,
                       again=lambda report: again(report=report))

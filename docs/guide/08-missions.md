@@ -1634,6 +1634,15 @@ resume ran, a job ended, a checkpoint appeared) it does nothing and says
 what changed (`... changed since this was prepared (no longer: ...; now
 also: ...)`); run it again to see what it would do now.
 
+`resume` (a retry too) and `extend` check that the host can still run the
+launch. Importing the project's components there can take minutes on a shared
+filesystem, so what the last check that passed found is kept with the launch
+(`preflight.json`, or the setup step's record) and used again while the
+environment is complete, the staged source has no changed or missing file, and
+the data paths exist; otherwise, or when the source cannot be read within 30
+seconds, the full check runs. An environment naavik does
+not manage is always checked in full, once per resume.
+
 Every log line written by naavik on the host starts with `[hpc ...]` (`[hpc
 setup ...]`, `[hpc prepare ...]`) and a UTC time. An experiment's log opens
 with its name, varied values, commit, host, and GPUs, and closes with

@@ -30,6 +30,7 @@ from naavik.launcher.ports import SubmissionFailed, SubmissionUncertain
 from naavik.launcher.remote import preflight
 from naavik.launcher.remote.lease import KeyMismatch, check_marker
 from naavik.launcher.scheduler import get_scheduler, scheduler_of, script_path
+from naavik.launcher.services import checked_facts
 from naavik.launcher.services.checkpoints import (
     FoundCheckpoint,
     find_checkpoints,
@@ -412,9 +413,47 @@ def restart_without_checkpoint(candidates: list[Candidate]) -> list[Candidate]:
     return restarted
 
 
+#: Full preflights running now, by host and launch: they are slow, and each
+#: click of Retry would start another beside the first.
+_PREFLIGHTS = checked_facts.SharedCalls()
+
+
+def _preflight_problems(plan: dict, facts: dict, *, restart: bool, extend: bool) -> list[str]:
+    problems = preflight.compare(facts, plan["preflight"], f"{plan['batch_dir']}/source")
+    capabilities = facts.get("capabilities") or []
+    if "resume" not in capabilities:
+        problems.append("the mission's naavik.hpc predates resume (its task entry "
+                        "point has no --resume); launch a new mission with a newer framework")
+    elif extend and "extend" not in capabilities:
+        problems.append("the mission's framework predates extending a finished experiment "
+                        "(--extend); launch a new mission with a newer framework to extend it")
+    elif restart and "restart" not in capabilities:
+        problems.append("the mission's framework predates restarting an experiment without a "
+                        "checkpoint (--restart); resume only experiments with checkpoints, or "
+                        "launch a new mission with a newer framework")
+    return problems
+
+
+def _full_preflight(plan: dict, executor) -> dict:
+    """The facts, asked of the mission's environment itself."""
+    group = next(node for node in plan["nodes"] if node["kind"] == "task_set")
+    context = context_from_json(group["context"])
+    result = executor.run([context.interpreter, "-m", task_module(plan["protocol_version"]),
+                           "--preflight", f"{plan['batch_dir']}/plan.json"], context)
+    try:
+        return json.loads(result.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        raise ResumeError(f"the environment cannot run {task_module(plan['protocol_version'])} "
+                          f"(exit {result.status}): {result.stderr.strip()[-2000:]}") from None
+
+
 def check_cluster(plan: dict, filesystem, executor, *, restart: bool = False,
-                  extend: bool = False) -> None:
-    """The source, the environment, and a remote side that can resume."""
+                  extend: bool = False, checked: dict | None = None, host: str | None = None) -> dict:
+    """The source, the environment, and a remote side that can resume; the
+    facts it went by. Facts found before are enough while the source is as
+    it was staged: `checked` (this action's own, when it is prepared again)
+    or those kept with the launch. A full preflight is run when there are
+    none, or they would refuse."""
     batch_dir = plan["batch_dir"]
     if not filesystem.exists(f"{batch_dir}/source"):
         raise ResumeError(f"the mission's source checkout {batch_dir}/source is gone; launch a new mission")
@@ -427,30 +466,16 @@ def check_cluster(plan: dict, filesystem, executor, *, restart: bool = False,
         if not ready:
             raise ResumeError(f"the mission's environment {environment['location']} is no longer "
                               "ready (deleted or purged); launch a new mission")
-    group = next(node for node in plan["nodes"] if node["kind"] == "task_set")
-    context = context_from_json(group["context"])
-    result = executor.run([context.interpreter, "-m", task_module(plan["protocol_version"]),
-                           "--preflight", f"{batch_dir}/plan.json"], context)
-    try:
-        facts = json.loads(result.stdout.strip().splitlines()[-1])
-    except (ValueError, IndexError):
-        raise ResumeError(f"the environment cannot run {task_module(plan['protocol_version'])} "
-                          f"(exit {result.status}): {result.stderr.strip()[-2000:]}") from None
-    problems = preflight.compare(facts, plan["preflight"], f"{batch_dir}/source")
-    capabilities = facts.get("capabilities") or []
-    if "resume" not in capabilities:
-        problems.append("the mission's naavik.hpc predates resume (its task entry "
-                        "point has no --resume); launch a new mission with a newer framework")
-    elif extend and "extend" not in capabilities:
-        problems.append("the mission's framework predates extending a finished experiment "
-                        "(--extend); launch a new mission with a newer framework to extend it")
-    elif restart and "restart" not in capabilities:
-        problems.append("the mission's framework predates restarting an experiment without a "
-                        "checkpoint (--restart); resume only experiments with checkpoints, or "
-                        "launch a new mission with a newer framework")
-    if problems:
+    known = checked or checked_facts.kept(filesystem, plan)
+    known = checked_facts.still_true(known, plan, executor) if known else None
+    if known and not _preflight_problems(plan, known, restart=restart, extend=extend):
+        return known
+    facts = _PREFLIGHTS.call((host, batch_dir), lambda: _full_preflight(plan, executor))
+    if problems := _preflight_problems(plan, facts, restart=restart, extend=extend):
         raise ResumeError("the host cannot resume this launch:\n"
                           + "\n".join(f"- {problem}" for problem in problems))
+    checked_facts.keep(filesystem, plan, facts)
+    return facts
 
 
 # Rendering ---------------------------------------------------------------------------

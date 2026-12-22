@@ -38,6 +38,7 @@ from naavik.launcher.ports.targets import Target, this_machine
 from naavik.launcher.remote import preflight
 from naavik.launcher.scheduler import get_scheduler, scheduler_of, script_path
 from naavik.launcher.actions.cancellation import Cancellation, OperationCancelled, check
+from naavik.launcher.services import checked_facts
 from naavik.launcher.services import receipt as receipts
 from naavik.launcher.services.artifacts import DataPreparer, DataUploader, EnvironmentCache
 from naavik.launcher.services.login_step import LoginSubmitter, NodeSubmitter, login_log
@@ -332,7 +333,7 @@ def _submit(plan, manifest_raw, receipt, environment, preparer, uploader, stager
         # bootstrap's preflight); one that is ready already, here.
         if env_ready:
             progress("preflight: checking the environment against the plan")
-            run_preflight(plan, executor)
+            checked_facts.keep(filesystem, plan.as_json(), run_preflight(plan, executor))
         for node_id in skipped:
             if receipt.node(node_id)["status"] == "pending":
                 receipt.node_skipped(node_id)
