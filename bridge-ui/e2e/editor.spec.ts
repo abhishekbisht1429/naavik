@@ -94,6 +94,8 @@ test("a session file is edited, checked, launched and its mission followed", asy
   await expect(page.getByLabel("Generated from")).toContainText(sessionFile);
   // (The launch page, kept open in its tab, has the badge too, hidden.)
   await expect(page.getByText("generated", { exact: true }).locator("visible=true")).toHaveCount(1);
+  // Launched, its launches are a tab of their own.
+  await page.getByRole("tab", { name: "Launches" }).click({ timeout: 30_000 });
   await expect(page.getByRole("link", { name: mission!, exact: true })).toBeVisible({ timeout: 30_000 });
 });
 

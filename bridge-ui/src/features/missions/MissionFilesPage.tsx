@@ -33,6 +33,7 @@ import { LaunchesInShort, useLaunchedFiles } from "./launchedFiles";
 import { MissionCard, missionNameOf } from "./MissionCard";
 import { AdvancedFields, JobFields, MissionFields, RecipeSessions, ResourceFields } from "./MissionParts";
 import {
+  type AgainRecipe, withAgainRecipe,
   addressKey,
   addressLabel,
   addressOfRow,
@@ -735,13 +736,14 @@ function FromMission({ origin, runsAfter, onRunsAfter, onRemove }: {
   );
 }
 
-export function MissionFilePage({ path }: { path: string }) {
+/** The builder on the mission file at `path`; `again`: with that recipe added (not saved until the reader saves). */
+export function MissionFilePage({ path, again }: { path: string; again?: AgainRecipe }) {
   const file = useDomain("/api/v1/mission-files/{path}", { params: { path: { path } } }, { refetchOnWindowFocus: false });
   return (
     <Loading query={file}>
       {(data) => data.generated_from
         ? <GeneratedNotEdited session={data.generated_from} />
-        : <Builder key={path} initial={data.mission} path={data.path} sha256={data.sha256} />}
+        : <Builder key={path} initial={again ? withAgainRecipe(data.mission, again) : data.mission} path={data.path} sha256={data.sha256} />}
     </Loading>
   );
 }

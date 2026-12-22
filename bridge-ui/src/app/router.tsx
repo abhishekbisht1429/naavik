@@ -18,9 +18,9 @@ import { ExperimentPage } from "../features/experiments/ExperimentPage";
 import { HomePage } from "../features/home/HomePage";
 import { HostPage, HostsPage } from "../features/hosts/HostsPage";
 import { MissionFilePage, MissionFilesPage, NewMissionFilePage, type OpenedFrom } from "../features/missions/MissionFilesPage";
-import { MissionPage } from "../features/missions/MissionPage";
+import { MissionPage, type MissionTab } from "../features/missions/MissionPage";
 import { annotationFilters, AnnotationsPage } from "../features/annotations/AnnotationsPage";
-import { type CheckpointRule, type Picks, picksOrNull, ruleOrNull } from "../features/missions/draft";
+import { type AgainRecipe, againOrNull, type CheckpointRule, type Picks, picksOrNull, ruleOrNull } from "../features/missions/draft";
 import { launchFilters } from "../features/launches/filters";
 import { LaunchPage } from "../features/launches/LaunchPage";
 import { AnalysisResultsPage } from "../features/launches/AnalysisResultsPage";
@@ -452,16 +452,25 @@ const newMission = createRoute({
 const mission = createRoute({
   getParentRoute: () => missions,
   path: "$", staticData: { title: ({ params }) => `Mission · ${params._splat}`, kind: "mission", name: missionPage, above: itsCampaign, dot: fileDot },
-  // `edit`: the builder, on the file; else the mission's page.
-  validateSearch: (search: Record<string, unknown>): { edit?: true } =>
-    search.edit === true || search.edit === "true" ? { edit: true } : {},
+  // `edit`: the builder, on the file (`again`: with that recipe added, the mission overview's Launch again with...);
+  // else the mission's page.
+  validateSearch: (search: Record<string, unknown>): { edit?: true; again?: AgainRecipe; tab?: MissionTab } => {
+    if (!(search.edit === true || search.edit === "true")) {
+      return search.tab === "overview" || search.tab === "launches" || search.tab === "file" ? { tab: search.tab } : {};
+    }
+    const again = againOrNull(search.again);
+    return again ? { edit: true, again } : { edit: true };
+  },
   beforeLoad: ({ params, location }) => {
     const path = params._splat ?? "";
     if (!isMissionFilePath(path)) throw redirect({ href: `/launches/${path}${location.searchStr}${location.hash ? `#${location.hash}` : ""}` });
   },
   component: function Mission() {
     const path = mission.useParams()._splat ?? "";
-    return mission.useSearch().edit ? <MissionFilePage key={path} path={path} /> : <MissionPage key={path} path={path} />;
+    const { edit, again, tab } = mission.useSearch();
+    const navigate = mission.useNavigate();
+    return edit ? <MissionFilePage key={`${path}${again ? JSON.stringify(again) : ""}`} path={path} again={again} />
+      : <MissionPage key={path} path={path} tab={tab} onTab={(next) => void navigate({ search: { tab: next }, replace: true })} />;
   },
 });
 

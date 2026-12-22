@@ -1,0 +1,286 @@
+/** A mission's launches at once (`/missions/overview`), as the overview
+ * draws it: names for its configurations and launches, its settings in
+ * short, the words on each link, the colour of a score, the best so far.
+ * Pure: everything the overview's figures say, worked out from the answer. */
+
+import type { Model } from "../../../api/models";
+
+export type Overview = Model<"MissionOverviewView">;
+export type OverviewConfiguration = Model<"OverviewConfigurationView">;
+export type OverviewLink = Model<"OverviewLinkView">;
+export type OverviewLaunch = Model<"OverviewLaunchView">;
+export type OverviewExperiment = Model<"OverviewExperimentView">;
+export type OverviewFact = Model<"OverviewFactView">;
+export type OverviewValue = Model<"ComparedValueView">;
+export type OverviewOutcome = Model<"OverviewOutcomeView">;
+
+/** How a run's points are read, as the outcome picker offers them. */
+export const READINGS = [
+  { value: "mean_last_n", label: "mean of last 5" },
+  { value: "last", label: "last" },
+  { value: "best", label: "best" },
+] as const;
+
+export function readingText(reading: string): string {
+  return READINGS.find((item) => item.value === reading)?.label ?? reading;
+}
+
+/** What the overview is asked: the outcome (none: the bridge picks one) and the launches (none: all). */
+export interface OverviewAsked {
+  metric?: string;
+  higherIsBetter?: boolean;
+  reading?: string;
+  launches?: string[];
+}
+
+export function overviewQuery(file: string, asked: OverviewAsked) {
+  return {
+    file,
+    ...(asked.metric ? { metric: `${asked.metric}:${asked.higherIsBetter === false ? "min" : "max"}` } : {}),
+    ...(asked.reading ? { reading: asked.reading } : {}),
+    ...(asked.launches?.length ? { launch: asked.launches } : {}),
+  };
+}
+
+// -- names --------------------------------------------------------------------------------------
+
+/** A letter per starting point (A, B, ... Z, AA ...). */
+export function startLetter(index: number): string {
+  let text = "";
+  let left = index;
+  do {
+    text = String.fromCharCode(65 + (left % 26)) + text;
+    left = Math.floor(left / 26) - 1;
+  } while (left >= 0);
+  return text;
+}
+
+/** Each configuration's name: its starting point's letter, 0 for the starting point's own, then the others of
+ * that starting point by level, then as first met (A0, A1, ... B0 ...). */
+export function configurationNames(overview: Pick<Overview, "configurations" | "starts">): string[] {
+  const names: string[] = new Array(overview.configurations.length).fill("");
+  overview.starts.forEach((start, startIndex) => {
+    const mine = overview.configurations.flatMap((configuration, index) => (configuration.start === startIndex ? [index] : []));
+    mine.sort((a, b) => (a === start.configuration ? -1 : b === start.configuration ? 1 : 0)
+      || overview.configurations[a]!.level - overview.configurations[b]!.level || a - b);
+    mine.forEach((index, position) => { names[index] = `${startLetter(startIndex)}${position}`; });
+  });
+  return names;
+}
+
+/** Each launch's number, from 1 in the order launched. */
+export function launchNumbers(overview: Pick<Overview, "launches">): Map<string, number> {
+  return new Map(overview.launches.map((launch, index) => [launch.launch, index + 1]));
+}
+
+/** A session file's name without its folders. */
+export function fileShort(path: string): string {
+  return path.split("/").pop() ?? path;
+}
+
+/** Each starting point's name: its file's, with its version when the file has several. */
+export function startNames(overview: Pick<Overview, "starts">): string[] {
+  const versions = new Map<string, number>();
+  for (const start of overview.starts) versions.set(start.session_file, (versions.get(start.session_file) ?? 0) + 1);
+  return overview.starts.map((start) => (versions.get(start.session_file)! > 1
+    ? `${fileShort(start.session_file)} v${start.version}` : fileShort(start.session_file)));
+}
+
+/** Each setting's short name: the last part of its path, longer where two would read alike (`optimizer.lr`). */
+export function settingNames(facts: readonly Pick<OverviewFact, "component" | "path">[]): string[] {
+  const tail = (fact: Pick<OverviewFact, "component" | "path">, parts: number) => {
+    const words = [...(fact.component ? [fact.component] : []), ...fact.path];
+    return words.slice(Math.max(0, words.length - parts)).join(".");
+  };
+  const parts = facts.map(() => 1);
+  for (let round = 0; round < 6; round += 1) {
+    const seen = new Map<string, number[]>();
+    facts.forEach((fact, index) => {
+      const name = tail(fact, parts[index]!);
+      seen.set(name, [...(seen.get(name) ?? []), index]);
+    });
+    const clashing = [...seen.values()].filter((indices) => indices.length > 1).flat();
+    if (!clashing.length) break;
+    for (const index of clashing) parts[index]! += 1;
+  }
+  return facts.map((fact, index) => tail(fact, parts[index]!));
+}
+
+/** A value in short: numbers as written briefly (3e-4, 2000, 0.05), lists and maps as JSON. */
+export function valueText(value: unknown, present = true): string {
+  if (!present) return "(none)";
+  if (typeof value === "number") {
+    if (Number.isInteger(value)) return String(value);
+    const magnitude = Math.abs(value);
+    if (magnitude !== 0 && (magnitude < 1e-2 || magnitude >= 1e5)) {
+      const [mantissa, exponent] = value.toExponential().split("e");
+      return `${Number(Number(mantissa).toPrecision(3))}e${Number(exponent)}`;
+    }
+    return String(Number(value.toPrecision(4)));
+  }
+  if (typeof value === "string") return value;
+  if (value === null || value === undefined) return "null";
+  return JSON.stringify(value);
+}
+
+// -- scores -------------------------------------------------------------------------------------
+
+/** How scores are written: digits enough for the largest of `values` (0.761, 76.1, 761). */
+export function scoreFormat(values: readonly number[]): (value: number) => string {
+  const largest = Math.max(0, ...values.map((value) => Math.abs(value)));
+  const digits = largest >= 100 ? 0 : largest >= 10 ? 1 : largest >= 1 ? 2 : 3;
+  return (value) => value.toFixed(digits);
+}
+
+/** The colours scores are drawn in, worst to best: one ramp (violet, magenta, orange, yellow). */
+export const SCORE_RAMP = ["#7c3aed", "#d9468f", "#f2734a", "#f5b13d", "#fde68a"] as const;
+/** A configuration with no score. */
+export const NO_SCORE = "#4b5573";
+
+/** The colour of `value` among scores from `worst` to `best` (lower may be better: `worst` above `best`). */
+export function scoreColour(value: number | null | undefined, worst: number, best: number): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return NO_SCORE;
+  const share = best === worst ? 1 : Math.min(1, Math.max(0, (value - worst) / (best - worst)));
+  const place = share * (SCORE_RAMP.length - 1);
+  const low = Math.floor(place);
+  const high = Math.min(SCORE_RAMP.length - 1, low + 1);
+  return mix(SCORE_RAMP[low]!, SCORE_RAMP[high]!, place - low);
+}
+
+function mix(a: string, b: string, share: number): string {
+  const parts = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+  const [from, to] = [parts(a), parts(b)];
+  return `#${from.map((value, index) => Math.round(value + (to[index]! - value) * share).toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** The worst and the best score of the configurations (null: none has one). */
+export function scoreRange(overview: Pick<Overview, "configurations" | "outcome">): { worst: number; best: number } | null {
+  const scores = overview.configurations.flatMap((configuration) => (configuration.score ? [configuration.score.mean] : []));
+  if (!scores.length) return null;
+  const [low, high] = [Math.min(...scores), Math.max(...scores)];
+  return overview.outcome?.higher_is_better === false ? { worst: high, best: low } : { worst: low, best: high };
+}
+
+/** Whether `value` is better than `than` by the outcome. */
+export function isBetter(outcome: OverviewOutcome | null | undefined, value: number, than: number): boolean {
+  return outcome?.higher_is_better === false ? value < than : value > than;
+}
+
+// -- links --------------------------------------------------------------------------------------
+
+/** A link's two ends as drawn: toward the better when its verdict names one, else outward (to the higher level). */
+export function linkEnds(link: OverviewLink, configurations: readonly OverviewConfiguration[]): { from: number; to: number } {
+  if (link.better !== null && link.better !== undefined) return { from: link.better === link.a ? link.b : link.a, to: link.better };
+  const [a, b] = [configurations[link.a]!, configurations[link.b]!];
+  return a.level > b.level ? { from: link.b, to: link.a } : { from: link.a, to: link.b };
+}
+
+/** What changes along a link from `from` to `to`, named: each setting with its value at `to`, and the session file
+ * (by the one setting that tells the files apart, else by the files' names). */
+export function linkChanges(overview: Pick<Overview, "facts" | "configurations" | "starts">, link: OverviewLink,
+  from: number, to: number, names: readonly string[] = settingNames(overview.facts)): string[] {
+  const at = (fact: number) => {
+    const value = overview.facts[fact]!.values[to]!;
+    return `${names[fact]} → ${valueText(value.value, value.present)}`;
+  };
+  const file = !link.file.length ? []
+    : link.file.length === 1 ? [at(link.file[0]!)]
+      : [`${startNames(overview)[overview.configurations[from]!.start]} → ${startNames(overview)[overview.configurations[to]!.start]}`];
+  return [...file, ...link.settings.map(at)];
+}
+
+/** What a link's verdict says beside its changes: the gain toward `to` (`+3.1`), about equal (`≈`), one run a side
+ * (`+3.1 · 1 run`), or nothing when not known. */
+export function verdictText(link: OverviewLink, to: number, format: (value: number) => string): string {
+  if (link.difference === null || link.difference === undefined || link.verdict === "unknown") return "";
+  const towards = link.b === to ? link.difference : -link.difference;
+  const signed = `${towards >= 0 ? "+" : "−"}${format(Math.abs(towards))}`;
+  if (link.verdict === "about") return "≈";
+  if (link.verdict === "one_run") return `${signed} · 1 run`;
+  return signed;
+}
+
+/** The link's kind as the legend says it. */
+export function linkKindText(kind: string): string {
+  return kind === "file" ? "the session file" : kind === "several" ? "several at once" : "one setting";
+}
+
+// -- the selected configuration -----------------------------------------------------------------
+
+export interface Difference {
+  fact: number;
+  name: string;
+  address: string;
+  written: OverviewValue;
+  value: OverviewValue;
+}
+
+/** The settings `configuration` changed from its session file as written: each with the file's value and its own. */
+export function differences(overview: Pick<Overview, "facts" | "starts" | "configurations">, index: number,
+  names: readonly string[] = settingNames(overview.facts)): Difference[] {
+  const configuration = overview.configurations[index]!;
+  const start = overview.starts[configuration.start]!;
+  return configuration.changes.map((fact) => ({
+    fact, name: names[fact]!, address: overview.facts[fact]!.address,
+    written: start.written[fact]!, value: overview.facts[fact]!.values[index]!,
+  }));
+}
+
+/** An origin in a word or two (`vary`, `override`, `session file`, ...). */
+export function originText(origin: { kind: string } | null | undefined): string {
+  if (!origin) return "not known";
+  return { session: "session file", include: "included file", launch: "at launch", checkpoint: "checkpoint" }[origin.kind]
+    ?? origin.kind;
+}
+
+/** How many of the experiments are in each state (`finished`, `running`, `failed`, ...; unknown as `null`). */
+export function stateCounts(experiments: readonly Pick<OverviewExperiment, "state">[]): Map<string | null, number> {
+  const counts = new Map<string | null, number>();
+  for (const experiment of experiments) counts.set(experiment.state ?? null, (counts.get(experiment.state ?? null) ?? 0) + 1);
+  return counts;
+}
+
+// -- the best so far ----------------------------------------------------------------------------
+
+export interface BestSoFar {
+  /** The best configuration's score over the runs of this launch and those before; null: none yet. */
+  value: number | null;
+  configuration: number | null;
+  /** How much better than before this launch (null: no better, or the first). */
+  gain: number | null;
+}
+
+/** After each launch (in order), the best configuration's score over the finished runs of it and those before. */
+export function bestSoFar(overview: Pick<Overview, "launches" | "experiments" | "outcome">): BestSoFar[] {
+  const found: BestSoFar[] = [];
+  const sums = new Map<number, { total: number; n: number }>();
+  let before: number | null = null;
+  for (const launch of overview.launches) {
+    for (const experiment of overview.experiments) {
+      if (experiment.launch !== launch.launch || experiment.value === null || experiment.value === undefined) continue;
+      if (experiment.state !== "finished" && experiment.state !== null && experiment.state !== undefined) continue;
+      const sum = sums.get(experiment.configuration) ?? { total: 0, n: 0 };
+      sums.set(experiment.configuration, { total: sum.total + experiment.value, n: sum.n + 1 });
+    }
+    let best: { value: number; configuration: number } | null = null;
+    for (const [configuration, { total, n }] of sums) {
+      const value = total / n;
+      if (best === null || isBetter(overview.outcome, value, best.value)) best = { value, configuration };
+    }
+    const value = best?.value ?? null;
+    const gain = value !== null && before !== null && isBetter(overview.outcome, value, before) ? Math.abs(value - before) : null;
+    found.push({ value, configuration: best?.configuration ?? null, gain });
+    if (value !== null) before = value;
+  }
+  return found;
+}
+
+/** The settings its launch varied, named (`lr × warmup`), those its session files tell apart as the session file;
+ * "nothing varied" for none. */
+export function variedText(overview: Pick<Overview, "facts">, launch: OverviewLaunch,
+  names: readonly string[] = settingNames(overview.facts)): string {
+  const own = launch.varied.filter((fact) => overview.facts[fact]?.common !== false).map((fact) => names[fact]!);
+  const file = launch.varied.some((fact) => overview.facts[fact]?.common === false) ? ["session file"] : [];
+  const varied = [...file, ...own];
+  return varied.length ? `varied ${varied.join(" × ")}` : "nothing varied";
+}

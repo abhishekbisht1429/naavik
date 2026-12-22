@@ -84,7 +84,7 @@ function renderAt(path: string, answer: Answer) {
 }
 
 test("a mission's page says what its file runs, links its campaign and opens the builder to edit it", async () => {
-  renderAt(`/missions/${PATH}`, missionAnswers(LAUNCHES));
+  renderAt(`/missions/${PATH}?tab=file`, missionAnswers(LAUNCHES));
 
   expect(await screen.findByRole("heading", { name: "Mission · sweep" })).toBeTruthy();
   expect(screen.getByText("learning rates for the small model")).toBeTruthy();
@@ -114,12 +114,13 @@ test("a mission's page says what its file runs, links its campaign and opens the
 });
 
 test("a mission's page is its summary, then, apart, a new launch and its launches", async () => {
-  renderAt(`/missions/${PATH}`, missionAnswers(LAUNCHES));
+  renderAt(`/missions/${PATH}?tab=file`, missionAnswers(LAUNCHES));
 
+  // Launched, its file and launching it are one tab, its launches another.
   const summary = await screen.findByRole("region", { name: "Mission summary" });
   const regions = screen.getAllByRole("region").map((region) => region.getAttribute("aria-label"));
   expect(regions.filter((name) => ["Mission summary", "New launch", "Launches"].includes(name!)))
-    .toEqual(["Mission summary", "New launch", "Launches"]);
+    .toEqual(["Mission summary", "New launch"]);
   expect(screen.getByRole("separator")).toBeTruthy();
   // Each part says what it is: a short note, and more on its ⓘ.
   const parts = within(summary);
@@ -130,11 +131,14 @@ test("a mission's page is its summary, then, apart, a new launch and its launche
   expect(parts.getByLabelText("About Jobs")).toBeTruthy();
   expect(within(parts.getByLabelText("Job train")).getByRole("heading", { name: "train" })).toBeTruthy();
   // A panel says what it is on its ⓘ.
-  for (const panel of ["Mission summary", "New launch", "Launches"]) expect(screen.getByLabelText(`About ${panel}`)).toBeTruthy();
+  for (const panel of ["Mission summary", "New launch"]) expect(screen.getByLabelText(`About ${panel}`)).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab", { name: "Launches" }));
+  expect(await screen.findByRole("region", { name: "Launches" })).toBeTruthy();
+  expect(screen.getByLabelText("About Launches")).toBeTruthy();
 });
 
 test("a mission's summary tags the file's version now, and lists the versions its launches ran", async () => {
-  const bridge = renderAt(`/missions/${PATH}`, missionAnswers(LAUNCHES));
+  const bridge = renderAt(`/missions/${PATH}?tab=file`, missionAnswers(LAUNCHES));
 
   const version = within(await screen.findByLabelText("Mission file version"));
   expect(await version.findByText("v2 · current file")).toBeTruthy();
@@ -148,13 +152,13 @@ test("a mission's summary tags the file's version now, and lists the versions it
 });
 
 test("a file edited since its last launch is tagged as not launched yet", async () => {
-  renderAt(`/missions/${PATH}`, missionAnswers(LAUNCHES, () => undefined, { ...FILE, version: "v-edited" }));
+  renderAt(`/missions/${PATH}?tab=file`, missionAnswers(LAUNCHES, () => undefined, { ...FILE, version: "v-edited" }));
 
   expect(await within(await screen.findByLabelText("Mission file version")).findByText("not launched yet (edited since v2)")).toBeTruthy();
 });
 
 test("a mission's launches say the version of its file each ran, and whether that is the file now", async () => {
-  renderAt(`/missions/${PATH}`, missionAnswers(LAUNCHES));
+  renderAt(`/missions/${PATH}?tab=launches`, missionAnswers(LAUNCHES));
 
   const table = await screen.findByRole("table", { name: "Launches" });
   const row = (id: string) => within(within(table).getByRole("link", { name: id }).closest("tr")!);
@@ -171,7 +175,7 @@ test("a mission's launches come by their last attempt, and each says how many it
     attempt: 2, kind: "resume", created: "2026-12-04T09:00:00Z", submitted_from: null, status: "submitted", error: null,
     tasks: {}, resources: {}, overrides: [],
   };
-  renderAt(`/missions/${PATH}`, missionAnswers([LAUNCHES[0]!, LAUNCHES[1]!, { ...LAUNCHES[2]!, attempts: [resumed] }]));
+  renderAt(`/missions/${PATH}?tab=launches`, missionAnswers([LAUNCHES[0]!, LAUNCHES[1]!, { ...LAUNCHES[2]!, attempts: [resumed] }]));
 
   const table = await screen.findByRole("table", { name: "Launches" });
   const links = within(table).getAllByRole("link").map((link) => link.textContent);
@@ -196,7 +200,7 @@ test("a mission never launched says so", async () => {
 });
 
 test("two launches' files are compared, the older first", async () => {
-  const bridge = renderAt(`/missions/${PATH}`, missionAnswers(LAUNCHES, (url) => {
+  const bridge = renderAt(`/missions/${PATH}?tab=launches`, missionAnswers(LAUNCHES, (url) => {
     if (url.pathname === "/api/v1/missions/sweep-old/mission-file/difference") {
       return json({
         left: { launch: "sweep-old", path: PATH, commit: "c1", version: "v-old", text: "a\n", problem: null },
@@ -219,7 +223,7 @@ test("two launches' files are compared, the older first", async () => {
 });
 
 test("one launch's file is compared with the file now, or shown as it ran it", async () => {
-  const bridge = renderAt(`/missions/${PATH}`, missionAnswers(LAUNCHES, (url) => {
+  const bridge = renderAt(`/missions/${PATH}?tab=launches`, missionAnswers(LAUNCHES, (url) => {
     if (url.pathname === "/api/v1/missions/sweep-new/mission-file/difference") {
       const side = { path: PATH, commit: null, version: "v-now", text: "a\n", problem: null };
       return json({ left: { ...side, launch: "sweep-new", commit: "c2" }, right: { ...side, launch: null }, same: true, difference: "" });
@@ -391,7 +395,7 @@ function generatedAnswers(launches: Model<"Mission">[], more: Answer = () => und
 }
 
 test("a generated mission file's page says its session file, edits that and launches it by itself", async () => {
-  renderAt(`/missions/${SESSION_FILE}`, generatedAnswers([launch("small-1", "2026-12-03T09:00:00Z", "v-session", { launched_file: SESSION_FILE })]));
+  renderAt(`/missions/${SESSION_FILE}?tab=file`, generatedAnswers([launch("small-1", "2026-12-03T09:00:00Z", "v-session", { launched_file: SESSION_FILE })]));
 
   expect(await screen.findByText("generated")).toBeTruthy();
   const from = screen.getByLabelText("Generated from");
@@ -406,6 +410,7 @@ test("a generated mission file's page says its session file, edits that and laun
   const launchIt = within(screen.getByRole("region", { name: "New launch" }));
   expect(await launchIt.findByRole("button", { name: "Launch" })).toBeTruthy();
   expect(launchIt.queryByLabelText("What Launch makes")).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: "Launches" }));
   expect(await screen.findByRole("link", { name: "small-1" })).toBeTruthy();
 });
 
@@ -419,7 +424,7 @@ test("a generated mission file is not opened in the builder: its page says to ed
 });
 
 test("the file a generated mission's launch ran is the mission file it generated, then its session file as it was", async () => {
-  renderAt(`/missions/${SESSION_FILE}`, generatedAnswers([launch("small-1", "2026-12-03T09:00:00Z", "v-session", { launched_file: SESSION_FILE })], (url) => {
+  renderAt(`/missions/${SESSION_FILE}?tab=launches`, generatedAnswers([launch("small-1", "2026-12-03T09:00:00Z", "v-session", { launched_file: SESSION_FILE })], (url) => {
     if (url.pathname === "/api/v1/missions/small-1/mission-file") {
       return json({ launch: "small-1", path: SESSION_FILE, commit: "c1", version: "v-session", text: "sessions: []\n", problem: null,
         generated_from: SESSION_FILE, generated_mission_file: "name: small\njobs:\n  run: {}\n" });
@@ -440,7 +445,7 @@ test("a job's recipes are a tree: each varied setting with its values, the combi
     vary: [{ component: "data_manager", path: "batch_size", values: [256, 512] },
       { component: "optimizer", path: "optimizer.kwargs.lr", values: [0.005, 0.001, 0.0001] }],
   }] } } };
-  renderAt(`/missions/${PATH}`, missionAnswers(LAUNCHES, undefined, { ...FILE, mission: sweep }));
+  renderAt(`/missions/${PATH}?tab=file`, missionAnswers(LAUNCHES, undefined, { ...FILE, mission: sweep }));
 
   const job = within(await screen.findByLabelText("Job job_0"));
   expect(job.getByLabelText("Experiments of job_0").textContent).toBe("· 1 recipe · 6 experiments");

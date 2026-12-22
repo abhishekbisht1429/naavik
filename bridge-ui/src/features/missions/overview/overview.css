@@ -1,0 +1,188 @@
+/* The mission overview: dark neon panels, as every graph of the app looks (`ui/graphs/look.ts`), in every theme. */
+
+.mission-overview {
+  --mo-ground: #05060b;
+  --mo-panel: #0a0e18;
+  --mo-edge: rgba(92, 225, 255, 0.16);
+  --mo-title: #5ce1ff;
+  --mo-text: #c8d3f5;
+  --mo-dim: #7f8bb0;
+  --mo-faint: #4b5573;
+  --mo-best: #fde89a;
+  --mo-path: #5ce1ff;
+  background: var(--mo-ground);
+  color: var(--mo-text);
+  border-radius: 10px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mission-overview .mo-panel {
+  background: var(--mo-panel);
+  border: 1px solid var(--mo-edge);
+  border-radius: 8px;
+  padding: 12px 14px;
+  min-width: 0;
+}
+
+.mission-overview .mo-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.mission-overview .mo-title {
+  color: var(--mo-title);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.mission-overview .mo-note {
+  color: var(--mo-dim);
+  font-size: 11px;
+  text-align: right;
+}
+
+.mission-overview .mo-mono {
+  font-family: var(--mantine-font-family-monospace);
+}
+
+.mission-overview .mo-dim {
+  color: var(--mo-dim);
+}
+
+.mission-overview .mo-file {
+  color: #2fd6b5;
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 20px;
+  font-weight: 700;
+  word-break: break-all;
+}
+
+.mission-overview .mo-picker {
+  border: 1px solid rgba(92, 225, 255, 0.28);
+  border-radius: 6px;
+  background: #0a0e18;
+  color: var(--mo-text);
+  padding: 6px 12px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.mission-overview .mo-picker b {
+  color: #fff;
+}
+
+.mission-overview .mo-picker:hover,
+.mission-overview .mo-picker[data-open] {
+  border-color: rgba(92, 225, 255, 0.6);
+}
+
+.mission-overview .mo-middle {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr);
+  gap: 12px;
+}
+
+@media (max-width: 1100px) {
+  .mission-overview .mo-middle {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.mission-overview .mo-switch {
+  display: inline-flex;
+  border: 1px solid rgba(92, 225, 255, 0.28);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.mission-overview .mo-switch button {
+  background: transparent;
+  color: var(--mo-dim);
+  border: 0;
+  padding: 3px 12px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.mission-overview .mo-switch button[aria-pressed="true"] {
+  background: rgba(253, 232, 154, 0.12);
+  color: var(--mo-best);
+  font-weight: 700;
+}
+
+.mission-overview .mo-button {
+  border: 1px solid rgba(92, 225, 255, 0.45);
+  border-radius: 6px;
+  background: rgba(92, 225, 255, 0.06);
+  color: #a5ecff;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mission-overview .mo-button:hover {
+  background: rgba(92, 225, 255, 0.14);
+}
+
+.mission-overview .mo-button[data-active] {
+  background: rgba(253, 232, 154, 0.16);
+  border-color: var(--mo-best);
+  color: var(--mo-best);
+}
+
+.mission-overview .mo-badge {
+  display: inline-block;
+  border: 1px solid rgba(143, 180, 255, 0.55);
+  border-radius: 10px;
+  padding: 0 9px;
+  font-size: 10.5px;
+  color: #a9c3ff;
+  white-space: nowrap;
+}
+
+.mission-overview .mo-rows {
+  display: grid;
+  gap: 2px 12px;
+  font-size: 12.5px;
+  align-items: center;
+}
+
+.mission-overview svg text {
+  user-select: none;
+}
+
+.mission-overview .mo-dot {
+  cursor: pointer;
+}
+
+.mission-overview .mo-dot:focus-visible {
+  outline: none;
+}
+
+.mission-overview .mo-dot:focus-visible circle.mo-dot-ring {
+  stroke: #fff;
+  stroke-width: 2.5;
+}
+
+.mission-overview .mo-launch {
+  cursor: pointer;
+}
+
+.mission-overview .mo-tooltip {
+  background: #121629;
+  border: 1px solid rgba(92, 225, 255, 0.35);
+  color: var(--mo-text);
+  font-size: 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  max-width: 340px;
+}

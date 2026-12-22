@@ -1,0 +1,316 @@
+/** The mission ring: every configuration of the mission's launches, on the
+ * ring of its level round what every session file shares (the middle), at
+ * the angle of the configuration it grew from; each linked to those it
+ * differs from least, the arrow toward the better, the path to the best
+ * glowing. Hovering a dot says what it is; clicking selects it. */
+
+import { useElementSize } from "@mantine/hooks";
+import { type ReactNode, useMemo, useState } from "react";
+
+import {
+  linkChanges, linkEnds, type Overview, scoreColour, scoreFormat, scoreRange, settingNames, startNames, valueText,
+  verdictText,
+} from "./overview";
+import { arrowhead, linkShape, placeLabels, ringLayout } from "./ringLayout";
+
+/** Each link kind's colour; the path's; and a link whose ends have no score. */
+export const LINK_COLOURS = { setting: "#8fb4ff", file: "#c9a2ff", several: "#f5b76b", path: "#5ce1ff", unscored: "#4b5573" } as const;
+/** Each starting point's colour (its file's), in order, round again past them. */
+export const START_COLOURS = ["#8fb4ff", "#c9a2ff", "#6ee7c8", "#f5b76b", "#ff8fb1", "#a3e635"] as const;
+
+export function startColour(start: number): string {
+  return START_COLOURS[start % START_COLOURS.length]!;
+}
+
+const BACKGROUND = "#05060b";
+const DIM = "#7f8bb0";
+const MONO = "var(--mantine-font-family-monospace)";
+/** A label's letters' width, in pixels (monospace at 9.5px). */
+const LETTER = 5.9;
+
+interface Hover {
+  x: number;
+  y: number;
+  lines: ReactNode[];
+}
+
+export interface RingGraphProps {
+  overview: Overview;
+  /** Each configuration's name (A0, A1, ...). */
+  names: readonly string[];
+  /** Each launch's number. */
+  launchNumbers: ReadonlyMap<string, number>;
+  /** The mission's name, written on its ring, and its kind's colour. */
+  mission: string;
+  colour: string;
+  selected: number | null;
+  onSelect: (index: number) => void;
+  /** The configurations lit (a launch hovered): the rest fade; null: all shown. */
+  lit: ReadonlySet<number> | null;
+  /** Clicking the middle. */
+  onMiddle?: () => void;
+}
+
+export function RingGraph({ overview, names, launchNumbers, mission, colour, selected, onSelect, lit, onMiddle }: RingGraphProps) {
+  const { ref, width: measured } = useElementSize();
+  const width = Math.max(420, measured || 760);
+  const height = Math.round(Math.min(780, Math.max(520, width * 0.86)));
+  const [hover, setHover] = useState<Hover | null>(null);
+  const [hovered, setHovered] = useState<number | null>(null);
+
+  const configurations = overview.configurations;
+  const levels = configurations.map((configuration) => configuration.level);
+  const settings = useMemo(() => settingNames(overview.facts), [overview.facts]);
+  const files = useMemo(() => startNames(overview), [overview]);
+  const layout = useMemo(() => {
+    const signature = configurations.map((configuration) => configuration.changes
+      .map((fact) => `${String(fact).padStart(4, "0")}=${JSON.stringify(overview.facts[fact]?.values[0]?.value ?? null)}`).join("|"));
+    const runs = configurations.map((configuration) => configuration.experiments.length);
+    return ringLayout(configurations.map((configuration, index) => ({
+      level: configuration.level, parent: configuration.parent ?? null, start: configuration.start, runs: runs[index]!,
+    })), width, height, (a, b) => signature[a]!.localeCompare(signature[b]!) || a - b);
+  }, [configurations, overview.facts, width, height]);
+  const range = scoreRange(overview);
+  const format = scoreFormat(configurations.flatMap((configuration) => (configuration.score ? [configuration.score.mean] : [])));
+  const onPath = new Set(overview.path_links);
+  const shared = overview.shared.length + overview.facts.filter((_, index) => overview.facts[index]!.common).length;
+
+  const faded = (index: number) => lit !== null && !lit.has(index);
+  const links = overview.links.map((link, index) => {
+    const { from, to } = linkEnds(link, configurations);
+    const shape = linkShape(layout, from, to, levels);
+    const scored = !!configurations[link.a]!.score && !!configurations[link.b]!.score;
+    const hot = onPath.has(index);
+    const colour = hot ? LINK_COLOURS.path : !scored ? LINK_COLOURS.unscored : LINK_COLOURS[link.kind as "setting" | "file" | "several"] ?? LINK_COLOURS.setting;
+    const words = [...linkChanges(overview, link, from, to, settings)].join(" + ");
+    const verdict = scored ? verdictText(link, to, format) : "";
+    const text = verdict ? `${words} ${verdict}` : words;
+    const named = hot || link.kind !== "setting" || hovered === link.a || hovered === link.b || selected === link.a || selected === link.b;
+    return { link, index, from, to, shape, scored, hot, colour, text, named, dim: faded(link.a) || faded(link.b) };
+  });
+  const labelled = links.filter((item) => item.named && item.text)
+    .sort((a, b) => Number(b.hot) - Number(a.hot));
+  const best = overview.best ?? null;
+  // What is written by each dot: its name under it, a starting point's file under that, ★ best over the best.
+  const written = configurations.flatMap((configuration, index) => {
+    const dot = layout.dots[index]!;
+    const name = `${names[index]} ${configuration.launches.map((launch) => `#${launchNumbers.get(launch) ?? "?"}`).join(" ")}`;
+    const boxes = [{ x: dot.x - (name.length * 6) / 2, y: dot.y + dot.r + 5, width: name.length * 6, height: 13 }];
+    if (overview.starts[configuration.start]?.configuration === index) {
+      const file = files[configuration.start] ?? "";
+      boxes.push({ x: dot.x - (file.length * 7) / 2, y: dot.y + dot.r + 19, width: file.length * 7, height: 14 });
+    }
+    if (best === index) boxes.push({ x: dot.x - 26, y: dot.y - dot.r - 24, width: 52, height: 14 });
+    return boxes;
+  });
+  const boxes = placeLabels(labelled.map((item) => ({ middle: item.shape.middle, width: item.text.length * LETTER + 12, height: 15 })),
+    layout.dots, written);
+
+  const say = (event: React.MouseEvent, lines: ReactNode[]) => {
+    const box = (event.currentTarget as Element).closest("svg")!.getBoundingClientRect();
+    setHover({ x: event.clientX - box.left + 14, y: event.clientY - box.top + 10, lines });
+  };
+  const dotLines = (index: number): ReactNode[] => {
+    const configuration = configurations[index]!;
+    const changes = configuration.changes.map((fact) => {
+      const value = overview.facts[fact]!.values[index]!;
+      return `${settings[fact]} → ${valueText(value.value, value.present)}`;
+    });
+    const score = configuration.score;
+    return [
+      <b key="name">{names[index]} · {files[configuration.start]}{configuration.level > 1 ? ` · level ${configuration.level}` : " as written"}</b>,
+      configuration.experiments.length === 0 ? "no experiment ran it"
+        : score ? `${overview.outcome?.tag ?? "score"} ${format(score.mean)}${score.std !== null && score.std !== undefined ? ` ±${format(score.std)}` : ""} over ${score.n} finished run${score.n === 1 ? "" : "s"}`
+          : "no finished run with the outcome",
+      ...(configuration.so_far ? [`running: ${format(configuration.so_far.mean)} so far (${configuration.so_far.n})`] : []),
+      ...(configuration.failed ? [`${configuration.failed} failed`] : []),
+      ...(configuration.unread ? [`${configuration.unread} not here: fetch to read`] : []),
+      ...(changes.length ? [`changes: ${changes.join(", ")}`] : []),
+      ...(configuration.launches.length ? [`launches ${configuration.launches.map((launch) => `#${launchNumbers.get(launch) ?? "?"}`).join(" ")}`] : []),
+    ];
+  };
+
+  return (
+    <div ref={ref} style={{ position: "relative", width: "100%" }}>
+      <svg width={width} height={height} role="img" aria-label="Configurations on the mission ring" style={{ display: "block" }}
+        onMouseLeave={() => { setHover(null); setHovered(null); }}>
+        <defs>
+          <filter id="mo-glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3" /></filter>
+          <filter id="mo-thin" x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="1.6" result="blur" />
+            <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+          </filter>
+        </defs>
+        {layout.rings.map((radius, index) => {
+          const [bx, by] = [layout.cx + radius * Math.cos((208 * Math.PI) / 180), layout.cy + radius * Math.sin((208 * Math.PI) / 180)];
+          return (
+            <g key={`ring-${index}`} aria-label={`Level ${index + 1}`}>
+              <circle cx={layout.cx} cy={layout.cy} r={radius} fill="none" stroke={colour} strokeOpacity={0.17} strokeDasharray="2 5" />
+              <circle cx={bx} cy={by} r={8} fill="#0a0e18" stroke={colour} strokeOpacity={0.5} />
+              <text x={bx} y={by + 3.5} fontSize={10} fill={colour} textAnchor="middle" fontWeight={700}>{index + 1}</text>
+            </g>
+          );
+        })}
+        <circle cx={layout.cx} cy={layout.cy} r={layout.outer} fill="none" stroke={colour} strokeWidth={2.5} strokeOpacity={0.85} filter="url(#mo-thin)" />
+        <rect x={layout.cx - (mission.length * 7.2 + 20) / 2} y={layout.cy - layout.outer - 9} width={mission.length * 7.2 + 20} height={18} rx={9} fill={BACKGROUND} />
+        <text x={layout.cx} y={layout.cy - layout.outer + 4} fontSize={12} fill={colour} textAnchor="middle" fontWeight={700} fontFamily={MONO}>{mission}</text>
+        {overview.starts.map((start, index) => {
+          const dot = layout.dots[start.configuration]!;
+          return <line key={`spoke-${index}`} x1={layout.cx} y1={layout.cy} x2={dot.x} y2={dot.y} stroke={colour} strokeOpacity={0.45} strokeDasharray="2 3" />;
+        })}
+        <g aria-label={`Shared by every session file: ${shared} settings`} role="button" tabIndex={0} className="mo-dot"
+          onClick={onMiddle} onKeyDown={(event) => { if (event.key === "Enter") onMiddle?.(); }}
+          onMouseMove={(event) => say(event, middleLines(overview, settings, files))} onMouseLeave={() => setHover(null)}>
+          <circle cx={layout.cx} cy={layout.cy} r={layout.middle} fill={colour} fillOpacity={0.1} stroke={colour} strokeWidth={2} filter="url(#mo-thin)" />
+          <text x={layout.cx} y={layout.cy - 1} fontSize={10.5} fill={colour} textAnchor="middle" fontWeight={700}>shared</text>
+          <text x={layout.cx} y={layout.cy + 12} fontSize={10} fill={colour} textAnchor="middle" fontFamily={MONO}>{shared}</text>
+        </g>
+        {links.map(({ link, index, shape, colour: stroke, hot, scored, dim }) => {
+          const width = hot ? 2.3 : link.kind === "setting" || !scored ? 1.2 : 1.7;
+          const opacity = dim ? 0.08 : hot ? 0.95 : !scored ? 0.4 : link.kind === "setting" ? 0.45 : 0.8;
+          const dash = link.kind === "several" ? "6 4" : !scored ? "2 3" : link.verdict === "one_run" ? "4 3" : undefined;
+          return (
+            <g key={`link-${index}`} aria-label={`Link ${names[link.a]} – ${names[link.b]}`} data-kind={link.kind} data-path={hot || undefined}
+              onMouseMove={(event) => say(event, [<b key="t">{names[link.a]} – {names[link.b]}</b>, linkSays(link, names, format, overview.outcome?.tag)])}
+              onMouseLeave={() => setHover(null)}>
+              <path d={shape.d} fill="none" stroke="transparent" strokeWidth={10} />
+              <path d={shape.d} fill="none" stroke={stroke} strokeOpacity={opacity} strokeWidth={width} strokeDasharray={dash}
+                filter={hot ? "url(#mo-thin)" : undefined} />
+              {link.better !== null && link.better !== undefined && scored && (
+                <path d={arrowhead(shape.tip)} fill={stroke} fillOpacity={dim ? 0.1 : hot || link.kind !== "setting" ? 1 : 0.55} />
+              )}
+            </g>
+          );
+        })}
+        {configurations.map((configuration, index) => {
+          const dot = layout.dots[index]!;
+          const ring = startColour(configuration.start);
+          const hollow = configuration.experiments.length === 0;
+          const score = configuration.score?.mean;
+          const fill = range ? scoreColour(score, range.worst, range.best) : scoreColour(score, 0, 1);
+          const isStart = overview.starts[configuration.start]?.configuration === index;
+          const launches = configuration.launches.map((launch) => `#${launchNumbers.get(launch) ?? "?"}`).join(" ");
+          const dim = faded(index);
+          return (
+            <g key={`dot-${index}`} className="mo-dot" role="button" tabIndex={0} opacity={dim ? 0.18 : 1}
+              aria-label={`${names[index]}${score !== undefined ? ` ${format(score)}` : hollow ? " no experiment" : " no score"}`}
+              aria-pressed={selected === index} data-level={configuration.level} data-x={dot.x.toFixed(1)} data-y={dot.y.toFixed(1)}
+              onClick={() => onSelect(index)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onSelect(index); }}
+              onMouseEnter={() => setHovered(index)} onMouseMove={(event) => say(event, dotLines(index))}
+              onMouseLeave={() => { setHover(null); setHovered(null); }}>
+              {hollow ? (
+                <circle className="mo-dot-ring" cx={dot.x} cy={dot.y} r={dot.r} fill="#090b14" stroke={ring} strokeWidth={1.6} strokeDasharray="3 3" />
+              ) : score === undefined ? (
+                <>
+                  <circle cx={dot.x} cy={dot.y} r={dot.r + 5} fill="none" stroke={ring} strokeWidth={1.2} strokeOpacity={0.4} />
+                  <circle className="mo-dot-ring" cx={dot.x} cy={dot.y} r={dot.r} fill="#090b14" stroke="#4b5573" strokeWidth={2} />
+                  <text x={dot.x} y={dot.y + 4} fontSize={12} fill={DIM} textAnchor="middle" fontWeight={700} fontFamily={MONO}>–</text>
+                </>
+              ) : (
+                <>
+                  <circle cx={dot.x} cy={dot.y} r={dot.r + 9} fill={fill} fillOpacity={0.3} filter="url(#mo-glow)" />
+                  <circle cx={dot.x} cy={dot.y} r={dot.r + 5} fill="none" stroke={ring} strokeWidth={1.2} strokeOpacity={0.6} />
+                  <circle className="mo-dot-ring" cx={dot.x} cy={dot.y} r={dot.r} fill="#090b14" stroke={fill} strokeWidth={2.3} />
+                  <text x={dot.x} y={dot.y + 4} fontSize={Math.max(8, Math.min(11.5, dot.r * 0.75))} fill="#fff" textAnchor="middle" fontWeight={700}
+                    fontFamily={MONO}>{short(format(score))}</text>
+                </>
+              )}
+              {selected === index && <circle cx={dot.x} cy={dot.y} r={dot.r + 10} fill="none" stroke="#fff" strokeWidth={1.6} strokeOpacity={0.85} />}
+              <text x={dot.x} y={dot.y + dot.r + 15} fontSize={10} fill={score === undefined ? "#5f6a8c" : DIM} textAnchor="middle" fontFamily={MONO}>
+                {names[index]}{launches ? ` ${launches}` : ""}{hollow ? " · not run" : ""}
+              </text>
+              {isStart && (
+                <text x={dot.x} y={dot.y + dot.r + 29} fontSize={11} fill={ring} textAnchor="middle" fontWeight={700} fontFamily={MONO}>
+                  {files[configuration.start]}
+                </text>
+              )}
+              {best === index && (
+                <text x={dot.x} y={dot.y - dot.r - 12} fontSize={11.5} fill="#fde89a" textAnchor="middle" fontWeight={700}>★ best</text>
+              )}
+            </g>
+          );
+        })}
+        {labelled.map((item, position) => {
+          const box = boxes[position]!;
+          const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+          const { middle } = item.shape;
+          // Moved well off its link: a thin line back to it.
+          const far = Math.hypot(x - middle.x, y - middle.y) > 24;
+          return (
+            <g key={`label-${item.index}`} pointerEvents="none" opacity={item.dim ? 0.1 : 1} aria-label={`Label ${item.text}`}>
+              {far && <line x1={middle.x} y1={middle.y} x2={Math.max(box.x, Math.min(middle.x, box.x + box.width))}
+                y2={Math.max(box.y, Math.min(middle.y, box.y + box.height))} stroke={item.colour} strokeOpacity={0.45} strokeWidth={0.8} />}
+              <rect x={box.x} y={box.y} width={box.width} height={box.height} rx={7} fill={BACKGROUND} fillOpacity={0.94} stroke={item.colour} strokeOpacity={0.5} />
+              <text x={box.x + box.width / 2} y={box.y + box.height / 2 + 3.4} fontSize={9.5} fill={item.colour} textAnchor="middle" fontFamily={MONO} fontWeight={700}>
+                {item.text}
+              </text>
+            </g>
+          );
+        })}
+        <Legend x={18} y={height - 20} />
+        {overview.starts.length > 1 && overview.starts.map((_, index) => (
+          <g key={`file-${index}`}>
+            <circle cx={width - 150} cy={height - 20 - (overview.starts.length - 1 - index) * 18} r={6} fill="none" stroke={startColour(index)} strokeWidth={1.6} />
+            <text x={width - 138} y={height - 16 - (overview.starts.length - 1 - index) * 18} fontSize={11} fill={startColour(index)} fontFamily={MONO}>{files[index]}</text>
+          </g>
+        ))}
+      </svg>
+      {hover && (
+        <div className="mo-tooltip" role="tooltip" style={{ position: "absolute", left: Math.min(hover.x, width - 300), top: hover.y, pointerEvents: "none" }}>
+          {hover.lines.map((line, index) => <div key={index}>{line}</div>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A score without its leading zero (`.761`), to fit in a dot. */
+function short(text: string): string {
+  return text.replace(/^(-?)0\./, "$1.");
+}
+
+function linkSays(link: Overview["links"][number], names: readonly string[], format: (value: number) => string, tag?: string): string {
+  if (link.verdict === "unknown" || link.difference === null || link.difference === undefined) return "no verdict: a side has no finished run";
+  const better = link.better === null || link.better === undefined ? null : names[link.better];
+  const at = link.step !== null && link.step !== undefined ? ` at step ${link.step}, the step both reached` : "";
+  const difference = `${format(Math.abs(link.difference))}${link.noise !== null && link.noise !== undefined ? ` ±${format(link.noise)}` : ""}`;
+  if (link.verdict === "about") return `about equal${at}: ${difference} apart, within twice its noise`;
+  if (link.verdict === "one_run") return `${better} better by ${difference}${at} (${tag ?? "score"}; one run a side: no noise to judge by)`;
+  return `${better} better by ${difference}${at}`;
+}
+
+function middleLines(overview: Overview, settings: readonly string[], files: readonly string[]): ReactNode[] {
+  const shown = [
+    ...overview.shared.map((fact) => `${fact.address} = ${valueText(fact.value, fact.present)}`),
+    ...overview.facts.flatMap((fact, index) => (fact.common
+      ? [`${settings[index]} = ${valueText(overview.starts[0]?.written[index]?.value, overview.starts[0]?.written[index]?.present ?? true)} (some recipes change it)`]
+      : [])),
+  ];
+  return [
+    <b key="t">What every session file shares ({shown.length})</b>,
+    `session file${files.length > 1 ? "s" : ""}: ${files.join(", ")}`,
+    ...shown.slice(0, 14),
+    ...(shown.length > 14 ? [`… and ${shown.length - 14} more`] : []),
+  ];
+}
+
+function Legend({ x, y }: { x: number; y: number }) {
+  const rows: [string, string | undefined, string][] = [
+    [LINK_COLOURS.setting, undefined, "one setting"],
+    [LINK_COLOURS.file, undefined, "the session file"],
+    [LINK_COLOURS.several, "6 4", "several at once"],
+    [LINK_COLOURS.unscored, "2 3", "no score: no head"],
+    [LINK_COLOURS.path, undefined, "the path to the best"],
+  ];
+  const top = y - (rows.length - 1) * 16;
+  return (
+    <g aria-label="Legend">
+      {rows.map(([colour, dash, text], index) => (
+        <g key={text}>
+          <line x1={x} y1={top + index * 16} x2={x + 28} y2={top + index * 16} stroke={colour} strokeWidth={1.8} strokeDasharray={dash} />
+          <text x={x + 36} y={top + index * 16 + 4} fontSize={11} fill={DIM}>{text}</text>
+        </g>
+      ))}
+    </g>
+  );
+}

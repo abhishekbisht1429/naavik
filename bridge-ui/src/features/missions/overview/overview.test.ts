@@ -1,0 +1,90 @@
+import { expect, test } from "vitest";
+
+import {
+  bestSoFar, configurationNames, differences, linkChanges, linkEnds, overviewQuery, scoreColour, SCORE_RAMP, settingNames,
+  startNames, valueText, variedText, verdictText,
+} from "./overview";
+import { overviewAnswer } from "./overviewTesting";
+
+test("a configuration is named by its session file's letter, its own as written first", () => {
+  const overview = overviewAnswer();
+
+  expect(configurationNames(overview)).toEqual(["A0", "A1", "B0", "B1"]);
+  expect(startNames(overview)).toEqual(["train.yaml", "attn.yaml"]);
+  const edited = overviewAnswer({ starts: [overview.starts[0]!, { ...overview.starts[0]!, version: 2, configuration: 2 }] });
+  expect(startNames(edited)).toEqual(["train.yaml v1", "train.yaml v2"]);
+});
+
+test("settings are named by the end of their path, longer only where two would read alike", () => {
+  expect(settingNames([
+    { component: "optimizer", path: ["optimizer", "kwargs", "lr"] },
+    { component: "scheduler", path: ["scheduler", "kwargs", "lr"] },
+    { component: null, path: ["session_config", "max_iterations"] },
+  ])).toEqual(["optimizer.kwargs.lr", "scheduler.kwargs.lr", "max_iterations"]);
+});
+
+test("values are written briefly", () => {
+  expect(valueText(0.0003)).toBe("3e-4");
+  expect(valueText(2000)).toBe("2000");
+  expect(valueText(0.05)).toBe("0.05");
+  expect(valueText(["head.*"])).toBe('["head.*"]');
+  expect(valueText(1, false)).toBe("(none)");
+});
+
+test("a link points at the better end and says what changes toward it, and by how much", () => {
+  const overview = overviewAnswer();
+  const [setting, file] = [overview.links[0]!, overview.links[1]!];
+
+  expect(linkEnds(setting, overview.configurations)).toEqual({ from: 0, to: 1 });
+  expect(linkChanges(overview, setting, 0, 1)).toEqual(["lr → 3e-4"]);
+  expect(linkChanges(overview, file, 0, 2)).toEqual(['frozen → ["head.*"]']);
+  const format = (value: number) => value.toFixed(3);
+  expect(verdictText(setting, 1, format)).toBe("+0.030");
+  expect(verdictText(setting, 0, format)).toBe("−0.030");
+  expect(verdictText({ ...setting, verdict: "about" }, 1, format)).toBe("≈");
+  expect(verdictText({ ...setting, verdict: "one_run" }, 1, format)).toBe("+0.030 · 1 run");
+  expect(verdictText({ ...setting, verdict: "unknown", difference: null }, 1, format)).toBe("");
+  // Worse toward b: the arrow turns round.
+  expect(linkEnds({ ...setting, difference: -0.03, better: 0 }, overview.configurations)).toEqual({ from: 1, to: 0 });
+});
+
+test("a configuration's differences are each setting it changed from its session file as written", () => {
+  const overview = overviewAnswer();
+
+  const changed = differences(overview, 3);
+  expect(changed.map((item) => [item.name, valueText(item.written.value), valueText(item.value.value), item.value.origin?.kind]))
+    .toEqual([["lr", "1e-3", "3e-4", "vary"]]);
+  expect(differences(overview, 2)).toEqual([]);
+});
+
+test("the best so far steps up by launch, with its gain", () => {
+  const overview = overviewAnswer();
+
+  const steps = bestSoFar(overview);
+  expect(steps.map((step) => step.configuration)).toEqual([1, 3]);
+  expect(steps[0]!.gain).toBeNull();
+  expect(steps[1]!.gain).toBeCloseTo(0.02, 6);
+  // Lower is better: the best is the lowest.
+  const lower = bestSoFar({ ...overview, outcome: { ...overview.outcome!, higher_is_better: false } });
+  expect(lower.map((step) => step.configuration)).toEqual([0, 0]);
+});
+
+test("a launch says what it varied, the session files' own setting as the session file", () => {
+  const overview = overviewAnswer();
+
+  expect(variedText(overview, overview.launches[0]!)).toBe("varied lr");
+  expect(variedText(overview, { ...overview.launches[0]!, varied: [1, 0] })).toBe("varied session file × lr");
+  expect(variedText(overview, { ...overview.launches[0]!, varied: [] })).toBe("nothing varied");
+});
+
+test("scores colour from the worst to the best end of the ramp", () => {
+  expect(scoreColour(0.7, 0.7, 0.75)).toBe(SCORE_RAMP[0]);
+  expect(scoreColour(0.75, 0.7, 0.75)).toBe(SCORE_RAMP.at(-1));
+});
+
+test("the overview is asked its outcome and launches", () => {
+  const query = overviewQuery("m.yaml", { metric: "train/loss", higherIsBetter: false, reading: "best", launches: ["a", "b"] });
+
+  expect(query).toMatchObject({ file: "m.yaml", metric: "train/loss:min", reading: "best", launch: ["a", "b"] });
+  expect(overviewQuery("m.yaml", { reading: "last", launches: [] })).not.toHaveProperty("metric");
+});

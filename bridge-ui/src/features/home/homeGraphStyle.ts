@@ -203,6 +203,10 @@ const RING_NAMES = { campaign: "Campaigns", folder: "Folders", mission: "Mission
  * neon ground, colour-blind too, with every colour a ring takes). */
 export const RING_KIND_COLOURS = { campaign: "#e8e8f0", folder: "#cd74b9", mission: KIND_COLOURS["Training missions"]!,
   launch: KIND_COLOURS.Launches! };
+/** A mission's colour by its kind, as its dot and ring are drawn (the mission page's ring too). */
+export function missionKindColour(kind: "training" | "analysis" | "mixed"): string {
+  return KIND_COLOURS[{ training: "Training missions", analysis: "Analysis missions", mixed: "Mixed missions" }[kind]]!;
+}
 /** The colours mission and launch rings take, their dots' (View's key). */
 const RING_SWATCHES = {
   mission: ["Training missions", "Analysis missions", "Mixed missions"].map((group) => KIND_COLOURS[group]!),

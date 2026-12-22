@@ -1,0 +1,116 @@
+/** A mission's launches at once (the mission page's Overview): the header
+ * with the outcome and launches picked for the whole page, how the mission
+ * went (a column per launch), the configurations on the mission ring with
+ * the one selected beside it. Hovering a launch lights its configurations. */
+
+import { useNavigate } from "@tanstack/react-router";
+import { keepPreviousData } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+
+import { useDomain } from "../../../api/hooks";
+import { Loading } from "../../../ui/Loading";
+import { missionKindColour } from "../../home/homeGraphStyle";
+import "./overview.css";
+import {
+  configurationNames, launchNumbers as numbersOf, type Overview, type OverviewAsked, overviewQuery,
+} from "./overview";
+import { OverviewHeader } from "./OverviewHeader";
+import { RingGraph } from "./RingGraph";
+import { SelectedConfiguration } from "./SelectedConfiguration";
+import { Timeline } from "./Timeline";
+
+export function MissionOverview({ file, name, onOpenFile }: { file: string; name: string; onOpenFile?: () => void }) {
+  const [asked, setAsked] = useState<OverviewAsked>({});
+  const query = useMemo(() => overviewQuery(file, asked), [file, asked]);
+  const overview = useDomain("/api/v1/missions/overview", { params: { query } },
+    { refetchOnWindowFocus: false, placeholderData: keepPreviousData });
+  const [allLaunches, setAllLaunches] = useState<string[]>([]);
+  useEffect(() => {
+    if (overview.data && !asked.launches?.length) setAllLaunches(overview.data.launches.map((launch) => launch.launch));
+  }, [overview.data, asked.launches]);
+  return (
+    <div className="mission-overview" aria-label="Mission overview" aria-busy={overview.isFetching || undefined}>
+      <Loading query={overview}>
+        {(data) => data.launches.length === 0 && !asked.launches?.length
+          ? <span className="mo-dim">No launch of this mission yet: launch it from the Mission file tab.</span>
+          : <Drawn overview={data} file={file} name={name} asked={asked} onAsk={setAsked} allLaunches={allLaunches} onOpenFile={onOpenFile} />}
+      </Loading>
+    </div>
+  );
+}
+
+function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: {
+  overview: Overview; file: string; name: string; asked: OverviewAsked; onAsk: (asked: OverviewAsked) => void;
+  allLaunches: string[]; onOpenFile?: () => void;
+}) {
+  const navigate = useNavigate();
+  const names = useMemo(() => configurationNames(overview), [overview]);
+  const numbers = useMemo(() => numbersOf({ launches: allLaunches.length ? allLaunches.map((launch) => ({ launch })) as Overview["launches"] : overview.launches }),
+    [allLaunches, overview.launches]);
+  const [chosen, setChosen] = useState<number | null>(null);
+  const [hoveredLaunch, setHoveredLaunch] = useState<string | null>(null);
+  const [comparing, setComparing] = useState(false);
+  const fallback = overview.best ?? overview.configurations.findIndex((configuration) => configuration.experiments.length > 0);
+  const selected = chosen !== null && chosen < overview.configurations.length ? chosen : fallback >= 0 ? fallback : null;
+  const lit = useMemo(() => {
+    if (hoveredLaunch === null) return null;
+    return new Set(overview.configurations.flatMap((configuration, index) => (configuration.launches.includes(hoveredLaunch) ? [index] : [])));
+  }, [hoveredLaunch, overview.configurations]);
+
+  const select = (index: number) => {
+    if (comparing && selected !== null && index !== selected) {
+      setComparing(false);
+      const runs = overview.experiments.filter((experiment) => experiment.configuration === selected || experiment.configuration === index);
+      const missions = [...new Set(runs.map((run) => run.launch))];
+      const outcome = overview.outcome;
+      void navigate({
+        to: "/comparisons",
+        search: {
+          mission: missions, run: [], seed_groups: true,
+          metric: outcome ? [`${outcome.tag}:${outcome.higher_is_better ? "max" : "min"}`] : [],
+          experiment: runs.map((run) => `${run.launch}/${run.name}`),
+        },
+      });
+      return;
+    }
+    setChosen(index);
+  };
+
+  return (
+    <>
+      <OverviewHeader overview={overview} file={file} asked={asked} onAsk={onAsk} allLaunches={allLaunches} launchNumbers={numbers} />
+      {overview.problems.length > 0 && (
+        <details className="mo-dim" style={{ fontSize: 12 }}>
+          <summary>{overview.problems.length} note{overview.problems.length === 1 ? "" : "s"} on what is drawn</summary>
+          <ul style={{ margin: "4px 0" }}>{overview.problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>
+        </details>
+      )}
+      <section className="mo-panel" aria-label="How the mission went">
+        <div className="mo-panel-head">
+          <span className="mo-title">How the mission went</span>
+          <span className="mo-note">a dot per experiment at its outcome · ◇ running · × failed · the line: best so far · ⟳ the code changed</span>
+        </div>
+        <Timeline overview={overview} launchNumbers={numbers} hoveredLaunch={hoveredLaunch} onHoverLaunch={setHoveredLaunch}
+          onSelectConfiguration={select} />
+      </section>
+      <div className="mo-middle">
+        <section className="mo-panel" aria-label="Configurations">
+          <div className="mo-panel-head">
+            <span className="mo-title">Configurations · mission ring</span>
+            <span className="mo-note">
+              ring n: level n (1 as written, then n − 1 settings changed from its own starting dot)
+              {hoveredLaunch ? ` · launch #${numbers.get(hoveredLaunch)} lit` : ""}
+              {overview.path_note ? ` · ${overview.path_note}` : ""}
+            </span>
+          </div>
+          <RingGraph overview={overview} names={names} launchNumbers={numbers} mission={name} colour={missionKindColour("training")}
+            selected={selected} onSelect={select} lit={lit} onMiddle={onOpenFile} />
+        </section>
+        {selected !== null && (
+          <SelectedConfiguration overview={overview} index={selected} names={names} launchNumbers={numbers} file={file}
+            comparing={comparing} onCompare={() => setComparing((on) => !on)} />
+        )}
+      </div>
+    </>
+  );
+}

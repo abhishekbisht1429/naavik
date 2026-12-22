@@ -63,6 +63,37 @@ export function withRecipeAdded(mission: Mission, job: string): Mission {
   ]);
 }
 
+/** A recipe to add to a job, as the mission overview's Launch again with... asks: its name (made free among the job's),
+ * its session file, and the values it sets. */
+export interface AgainRecipe {
+  job: string;
+  name: string;
+  config_file?: string;
+  overrides: OverrideRow[];
+}
+
+/** `again` added to its job (made when the mission has none of that name), last. */
+export function withAgainRecipe(mission: Mission, again: AgainRecipe): Mission {
+  return withRecipes(mission, again.job, (recipes) => [
+    ...recipes,
+    {
+      name: freeName(recipes.map((recipe) => String(recipe.name ?? "")), again.name),
+      ...(again.config_file ? { config_file: again.config_file } : {}),
+      overrides: again.overrides.map((row) => ({ ...row })),
+    },
+  ]);
+}
+
+/** `value` as an `AgainRecipe` when it is one (an address's search), else null. */
+export function againOrNull(value: unknown): AgainRecipe | null {
+  if (!isRecord(value) || typeof value.job !== "string" || typeof value.name !== "string" || !Array.isArray(value.overrides)) return null;
+  if (!value.overrides.every((row) => isRecord(row) && typeof row.path === "string")) return null;
+  return {
+    job: value.job, name: value.name, overrides: value.overrides as OverrideRow[],
+    ...(typeof value.config_file === "string" ? { config_file: value.config_file } : {}),
+  };
+}
+
 export function withRecipeRemoved(mission: Mission, job: string, index: number): Mission {
   return withRecipes(mission, job, (recipes) => recipes.filter((_, at) => at !== index));
 }
