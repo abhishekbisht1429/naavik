@@ -29,9 +29,9 @@ export interface SceneDot {
   mark?: "here" | "visited";
   /** At work now (a launch running): it glows, pulsing, in its middle's colour (else its own). */
   busy?: boolean;
-  /** The colours of its tags, in the tags' order: a hexagon round it, its outline shared out equally among them from
-   * its top corner clockwise. None or empty: no hexagon. */
-  tags?: readonly string[];
+  /** While tags are lit (a spotlight with colours): the colours of the lit tags it is in, in the order lit (a glow
+   * round it, outside its ring; none: in none of them), and no dot glows in its own colour. None while no tag is lit. */
+  glow?: readonly string[];
   /** Its name is written beside it (all names asked for, or lit). */
   named: boolean;
   /** Its name is left out where it would be written over another name or a dot that has one. */

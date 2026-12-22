@@ -17,7 +17,7 @@ import { useDomain } from "../../api/hooks";
 import { HomeSidePanel } from "./HomeSidePanel";
 import { type NodePage, pageOf } from "./pages";
 import { useOpenInTab } from "../../ui/openInTab";
-import { TagPills, tagsByNode, useSpotlight, useTags } from "./tags";
+import { type LitTag, TagPills, tagsByNode, useSpotlight, useTagPalette, useTags } from "./tags";
 
 /** The name Home's graph settings are kept under (the map hides what it hides). */
 export const HOME_SETTINGS = "home";
@@ -54,16 +54,17 @@ function HomeGraph({ graph, onOpen, openPage }: { graph: Graph; onOpen: (node: G
   const tags = useTags();
   const byNode = useMemo(() => tagsByNode(tags), [tags]);
   const style = useMemo(() => homeGraphStyle(graph, byNode), [graph, byNode]);
-  // The tags lit (this visit's, as the states are): what they select lit, the rest dimmed.
-  const [lit, setLit] = useState<string[]>([]);
-  const shownLit = lit.filter((name) => tags.some((tag) => tag.name === name));
+  const palette = useTagPalette();
+  // The tags lit (this visit's, as the states are), each in its glow's colour: what they select lit, the rest dimmed.
+  const [lit, setLit] = useState<LitTag[]>([]);
+  const shownLit = useMemo(() => lit.filter((each) => tags.some((tag) => tag.name === each.name)), [lit, tags]);
   const spotlight = useSpotlight(graph, shownLit);
   if (graph.nodes.length === 0) {
     return <Text size="sm" c="dimmed">No config files yet: make a campaign, a session or a mission from <AnchorLink to="/campaigns" size="sm">Campaigns</AnchorLink>.</Text>;
   }
   return (
     <NetworkGraph graph={graph} style={style} label="Files and launches" settingsName={HOME_SETTINGS} height="fill" onOpen={onOpen}
-      spotlight={spotlight} controls={<TagPills tags={tags} lit={shownLit} onChange={setLit} />}
+      spotlight={spotlight} controls={<TagPills tags={tags} lit={shownLit} palette={palette} onChange={setLit} />}
       panel={(node, actions) => <HomeSidePanel graph={graph} node={node} actions={actions} open={openPage} tags={tags} />} />
   );
 }

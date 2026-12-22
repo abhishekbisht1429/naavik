@@ -53,9 +53,9 @@ export interface NetworkGraphProps {
   /** The settings name the states it hides are kept under, shared with that graph (the map hides what Home hides);
    * none: its own. */
   hideAs?: string;
-  /** The dots lit by what the page picked in its own `controls` (Home: a tag's selection), the rest dimmed; null or
-   * none: none picked. */
-  spotlight?: readonly string[] | null;
+  /** The dots lit by what the page picked in its own `controls` (Home: lit tags' selections), each with the colours
+   * of the glow round it, the rest dimmed; null or none: none picked (`GraphReading.spotlight`). */
+  spotlight?: ReadonlyMap<string, readonly string[]> | null;
   /** The page's own controls, after the search and the states (Home's tags). */
   controls?: ReactNode;
 }

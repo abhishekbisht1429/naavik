@@ -275,14 +275,13 @@ export function says(node: GraphNode): string[] {
   return [node.label, kind];
 }
 
-/** A tag as the graph shows it: its name (on hover) and colour (its hexagon). */
+/** A tag as the graph shows it: its name (said on hover). */
 export interface ShownTag {
   name: string;
-  colour: string;
 }
 
-/** Home's style for `graph` (its rings read the graph's launches); `tags`: each node's tags, by its id (a hexagon
- * round its dot, said on hover). */
+/** Home's style for `graph` (its rings read the graph's launches); `tags`: each node's tags, by its id (said on
+ * hover). */
 export function homeGraphStyle(graph: Graph, tags: ReadonlyMap<string, readonly ShownTag[]> = new Map()): GraphStyle {
   const tagged = (node: GraphNode) => tags.get(node.id) ?? [];
   return {
@@ -313,7 +312,6 @@ export function homeGraphStyle(graph: Graph, tags: ReadonlyMap<string, readonly 
       const own = tagged(node);
       return own.length === 0 ? says(node) : [...says(node), `tags: ${own.map((tag) => tag.name).join(", ")}`];
     },
-    tags: (node) => tagged(node).map((tag) => tag.colour),
     wrong: (node) => Boolean(fileData(node)?.problem ?? launchData(node)?.error),
   };
 }

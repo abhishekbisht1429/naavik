@@ -32,16 +32,14 @@ export interface LineAt {
   points: DotAt[];
 }
 
-/** A tagged dot's hexagon as last drawn: where its middle is, its corners' distance from it, its tags' colours in the
- * order its outline shares them out. */
-export interface HexagonAt {
+/** A dot's glow as last drawn (its lit tags'): where the dot's middle is, the dot's radius, and the colours its glow is
+ * shared out in, clockwise from the top. */
+export interface GlowAt {
   id: string;
   left: number;
   top: number;
   radius: number;
   colours: string[];
-  /** Drawn dimmed, with its dot. */
-  dimmed: boolean;
 }
 
 export interface NameAt {
@@ -99,8 +97,8 @@ export interface GraphDrawing {
   namesWritten: () => NameAt[];
   /** The lines when it was last drawn, and the ways they took. */
   linesDrawn: () => LineAt[];
-  /** The tagged dots' hexagons when it was last drawn. */
-  hexagonsDrawn: () => HexagonAt[];
+  /** The glows round dots in lit tags when it was last drawn. */
+  glowsDrawn: () => GlowAt[];
   /** Called with the dot the pointer is over, and with null when it leaves it. */
   onHover: (listener: (id: string | null) => void) => () => void;
   /** Called when a dot is clicked (its id), or the empty drawing (null); `apart`: with Cmd or Ctrl held. */

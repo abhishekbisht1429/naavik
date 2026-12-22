@@ -1,5 +1,5 @@
-/** Home's tags: each dot's tags in Home's style (their colours, said on hover); the tags' pills; a dot's tags in its
- * side panel, put on and taken off there (`/tags/members`). */
+/** Home's tags: each dot's tags said on hover; the tags lit, each in a colour of its own; the tags' pills; a dot's
+ * tags in its side panel, put on and taken off there (`/tags/members`); what the tags lit light, with their glows. */
 
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -12,7 +12,7 @@ import { BridgeProvider } from "../../api/hooks";
 import { fakeBridge, json } from "../../api/testing";
 import type { Graph, GraphNode } from "../../ui/graphs";
 import { homeGraphStyle } from "./homeGraphStyle";
-import { NodeTags, type Tag, TagPills, tagsByNode, useSpotlight } from "./tags";
+import { lightTag, type LitTag, NodeTags, type Tag, TagPills, tagsByNode, useSpotlight } from "./tags";
 
 afterEach(cleanup);
 
@@ -22,32 +22,51 @@ const FILE: GraphNode = {
     runs_session_types: null, declared_name: null, campaign: null, shared: false, subfolder: "" },
 };
 const GRAPH = { kinds: ["session"], relations: [], problems: [], nodes: [FILE], edges: [] } as Graph;
+const [LIME, VIOLET, ORANGE, SKY] = ["#8cf834", "#d972f8", "#f87f02", "#50d0f2"];
+const PALETTE = [LIME, VIOLET, ORANGE, SKY];
 const TAGS: Tag[] = [
-  { name: "baseline", colour: "#f7aafe", description: "", members: [FILE.id], gone: [] },
-  { name: "ablation", colour: "#7df9ff", description: "", members: [FILE.id, "launch:gone"], gone: [] },
-  { name: "later", colour: "#a86b02", description: "", members: [], gone: [] },
+  { name: "baseline", colour: LIME, description: "", members: [FILE.id], gone: [] },
+  { name: "ablation", colour: VIOLET, description: "", members: [FILE.id, "launch:gone"], gone: [] },
+  { name: "later", colour: ORANGE, description: "", members: [], gone: [] },
 ];
 
-test("Home's style gives a dot its tags' colours in their order and says them on hover", () => {
-  const style = homeGraphStyle(GRAPH, tagsByNode(TAGS));
-  expect(style.tags!(FILE)).toEqual(["#f7aafe", "#7df9ff"]);
-  expect(style.says(FILE).at(-1)).toBe("tags: baseline, ablation");
-  const untagged = homeGraphStyle(GRAPH);
-  expect(untagged.tags!(FILE)).toEqual([]);
-  expect(untagged.says(FILE).some((line) => line.startsWith("tags:"))).toBe(false);
+test("Home's style says a dot's tags on hover", () => {
+  expect(homeGraphStyle(GRAPH, tagsByNode(TAGS)).says(FILE).at(-1)).toBe("tags: baseline, ablation");
+  expect(homeGraphStyle(GRAPH).says(FILE).some((line) => line.startsWith("tags:"))).toBe(false);
 });
 
-test("a pill per tag, with how many it is on; a click lights it, another stops", () => {
+test("a tag lit takes its own colour when free, else the first free; one turned off recolours none; no more than the colours", () => {
+  const lit = (...tags: [string, string][]) => tags.reduce<LitTag[] | null>(
+    (sofar, [name, colour]) => sofar && lightTag(sofar, { name, colour }, PALETTE), []);
+  expect(lit(["a", ORANGE], ["b", ORANGE], ["c", LIME])).toEqual([
+    { name: "a", colour: ORANGE }, { name: "b", colour: LIME }, { name: "c", colour: VIOLET }]);
+  const without = lit(["a", ORANGE], ["b", ORANGE])!.filter((tag) => tag.name !== "a");
+  expect(without).toEqual([{ name: "b", colour: LIME }]);
+  expect(lightTag(without, { name: "a", colour: ORANGE }, PALETTE)).toEqual([...without, { name: "a", colour: ORANGE }]);
+  expect(lit(["a", "#123456"])).toEqual([{ name: "a", colour: LIME }]);
+  const full = lit(["a", SKY], ["b", SKY], ["c", SKY], ["d", SKY])!;
+  expect(new Set(full.map((tag) => tag.colour))).toEqual(new Set(PALETTE));
+  expect(lightTag(full, { name: "e", colour: SKY }, PALETTE)).toBeNull();
+  expect(lightTag(full, { name: "b", colour: SKY }, PALETTE)).toEqual(full);
+});
+
+test("a pill per tag, with how many it is on; a click lights it in a colour of its own, another stops; none past four", () => {
   const changed = vi.fn();
-  render(<MantineProvider><TagPills tags={TAGS} lit={["ablation"]} onChange={changed} /></MantineProvider>);
+  render(<MantineProvider><TagPills tags={TAGS} lit={[{ name: "ablation", colour: LIME }]} palette={PALETTE} onChange={changed} /></MantineProvider>);
   expect(screen.getByRole("button", { name: "ablation" }).getAttribute("aria-pressed")).toBe("true");
   expect(screen.getByText("baseline · 1")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "baseline" }));
-  expect(changed).toHaveBeenLastCalledWith(["ablation", "baseline"]);
+  expect(changed).toHaveBeenLastCalledWith([{ name: "ablation", colour: LIME }, { name: "baseline", colour: VIOLET }]);
   fireEvent.click(screen.getByRole("button", { name: "ablation" }));
   expect(changed).toHaveBeenLastCalledWith([]);
   cleanup();
-  render(<MantineProvider><TagPills tags={[]} lit={[]} onChange={changed} /></MantineProvider>);
+  changed.mockClear();
+  const four = ["w", "x", "y", "z"].map((name, at) => ({ name, colour: PALETTE[at]! }));
+  render(<MantineProvider><TagPills tags={TAGS} lit={four} palette={PALETTE} onChange={changed} /></MantineProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "later" }));
+  expect(changed).not.toHaveBeenCalled();
+  cleanup();
+  render(<MantineProvider><TagPills tags={[]} lit={[]} palette={PALETTE} onChange={changed} /></MantineProvider>);
   expect(screen.queryByRole("group", { name: "Tags" })).toBeNull();
 });
 
@@ -75,7 +94,7 @@ test("a dot's side panel lists its tags, takes one off and puts another on", asy
     .toEqual({ name: "best", nodes: [FILE.id], present: true }));
 });
 
-test("lighting a tag lights what it selects and the launch of each experiment in it; another lit keeps those lit while it is read", async () => {
+test("lighting a tag lights what it selects in its colour and the launch of each experiment in it unglowing; another lit keeps those lit while it is read", async () => {
   const experiment: GraphNode = { id: "experiment:run-1/j/r/000", kind: "experiment", label: "000",
     data: { type: "experiment", launch: "run-1", state: "done", values: null, campaign: null } as never };
   const graph = { ...GRAPH, nodes: [FILE, experiment] } as Graph;
@@ -90,16 +109,18 @@ test("lighting a tag lights what it selects and the launch of each experiment in
       <BridgeProvider bridge={{ client: bridgeClient("t", bridge.fetcher), token: "t", fetcher: bridge.fetcher }}>{children}</BridgeProvider>
     </QueryClientProvider>
   );
-  const { result, rerender } = renderHook(({ names }) => useSpotlight(graph, names), { wrapper, initialProps: { names: [] as string[] } });
+  const { result, rerender } = renderHook(({ lit }) => useSpotlight(graph, lit), { wrapper, initialProps: { lit: [] as LitTag[] } });
   expect(result.current).toBeNull();
-  rerender({ names: ["baseline"] });
+  const baseline = { name: "baseline", colour: SKY };
+  rerender({ lit: [baseline] });
   expect(result.current).toBeNull();
-  await waitFor(() => expect(result.current).toEqual([experiment.id, "launch:run-1"]));
-  rerender({ names: ["baseline", "ablation"] });
+  const first = new Map([[experiment.id, [SKY]], ["launch:run-1", []]]);
+  await waitFor(() => expect(result.current).toEqual(first));
+  rerender({ lit: [baseline, { name: "ablation", colour: LIME }] });
   await waitFor(() => expect(bridge.asked.some((url) => url.searchParams.get("name") === "ablation")).toBe(true));
-  expect(result.current).toEqual([experiment.id, "launch:run-1"]);
-  answerLater(json({ items: [{ node: FILE.id, direct: true }] }));
-  await waitFor(() => expect(result.current).toEqual([experiment.id, FILE.id, "launch:run-1"]));
-  rerender({ names: [] });
+  expect(result.current).toEqual(first);
+  answerLater(json({ items: [{ node: FILE.id, direct: true }, { node: experiment.id, direct: false }] }));
+  await waitFor(() => expect(result.current).toEqual(new Map([[experiment.id, [SKY, LIME]], [FILE.id, [LIME]], ["launch:run-1", []]])));
+  rerender({ lit: [] });
   expect(result.current).toBeNull();
 });

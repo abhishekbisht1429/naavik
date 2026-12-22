@@ -125,8 +125,6 @@ export interface GraphStyle {
   says: (node: GraphNode) => string[];
   /** Whether a node is at work now (a launch running): its dot glows, pulsing. None: none is. */
   busy?: (node: GraphNode) => boolean;
-  /** The colours of a node's tags, in the tags' order (a hexagon round its dot); none or empty: none. */
-  tags?: (node: GraphNode) => readonly string[];
   /** Whether something is wrong with a node (it is circled). */
   wrong: (node: GraphNode) => boolean;
   /** The groups of states a node may be in (running, failed), in the order the reader is offered them, each with its
@@ -154,8 +152,10 @@ export interface GraphReading {
   /** The groups of states lit, the rest dimmed (`GraphStyle.states`); none: no filter. A dot in no state (a file) is
    * never dimmed by it. */
   states: string[];
-  /** The dots lit by what the page picked (a tag's selection), the rest dimmed; null: none picked. */
-  spotlight: readonly string[] | null;
+  /** The dots lit by what the page picked (lit tags' selections), each with the colours of the glow round it (its lit
+   * tags', in the order lit; none: lit, but not in one), the rest dimmed; while there is one, no dot glows in its own
+   * colour. Null: none picked. */
+  spotlight: ReadonlyMap<string, readonly string[]> | null;
   /** The groups of states hidden: their dots are not drawn, nor those drawn `under` one (a launch hidden takes its
    * experiments); the page the reader is at, the dot selected and a local graph's own dots stay. */
   hiddenStates: string[];
@@ -377,7 +377,7 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
   const lit = new Set(nodes.filter((node) => (search !== "" && matches(node)) || node.id === reading.selected)
     .map((node) => node.id));
   const stateOf = new Map(nodes.map((node) => [node.id, style.states?.of(node) ?? null]));
-  const spotlight = reading.spotlight === null ? null : new Set(reading.spotlight);
+  const spotlight = reading.spotlight;
   const dimmedDot = (id: string) => id !== reading.here && id !== reading.selected
     && ((search !== "" && !lit.has(id)) || (reading.states.length > 0 && !reading.states.includes(stateOf.get(id) ?? ""))
       || (spotlight !== null && !spotlight.has(id)));
@@ -397,7 +397,7 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
       ...(node.id === reading.here ? { mark: "here" as const } : visited.has(node.id) ? { mark: "visited" as const } : {}),
       says: style.says(node), tier: reading.tiers ? kind.tier ?? null : null, rings: ringed.of.get(node.id) ?? [],
       ...(style.busy?.(node) ? { busy: true } : {}),
-      ...(style.tags?.(node).length ? { tags: [...style.tags(node)] } : {}),
+      ...(spotlight !== null ? { glow: [...(spotlight.get(node.id) ?? [])] } : {}),
     };
   });
   const dimmed = new Set(dots.filter((dot) => dot.dimmed).map((dot) => dot.id));

@@ -64,7 +64,7 @@ export function fakeGraphRenderer(available = true): { load: () => Promise<Graph
         whereIsRing: (id): RingAt | null => (ringsShown.has(id) ? { left: 0, top: 0, radius: 100 } : null),
         namesWritten: () => [],                       // it writes nothing
         linesDrawn: () => [],                         // nor draws
-        hexagonsDrawn: () => [],
+        glowsDrawn: () => [],
         onHover: on(listeners.hover),
         onSelect: on(listeners.select),
         onOpen: on(listeners.open),

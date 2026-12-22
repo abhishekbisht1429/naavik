@@ -61,9 +61,10 @@ this.
 
 ## On Home
 
-Home's graph draws a hexagon round each tagged dot, in its tags' colours,
-and has a button for each tag that lights what the tag selects and dims the
-rest. A dot's side panel puts tags on it and takes them off
+Home's graph has a button for each tag that lights what the tag selects and
+dims the rest. Up to four tags can be lit at once, each glowing round what it
+selects in a colour of its own. A dot's side panel puts tags on it and takes
+them off
 ([Home's graph](campaigns.md#home-the-repository-as-a-graph)).
 
 ## Commands and routes

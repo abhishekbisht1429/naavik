@@ -1,6 +1,6 @@
-/** The checkout's tags on Home (`/tags`): each dot's tags (a hexagon round it, in their colours), the tags' pills
- * that light what a tag selects (`/tags/members`) and dim the rest, and a dot's tags in its side panel, added and
- * taken off there. The tags are read once and shared; a change reads them again. */
+/** The checkout's tags on Home (`/tags`): the tags lit, each in a colour of its own (at most as many as there are tag
+ * colours), lighting what each selects (`/tags/members`) with a glow in its colour and dimming the rest, and a dot's
+ * tags in its side panel, added and taken off there. The tags are read once and shared; a change reads them again. */
 
 import { Autocomplete, Badge, CloseButton, Group, Stack, Text } from "@mantine/core";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
@@ -21,10 +21,30 @@ const TAGGABLE = new Set(["file", "launch", "experiment"]);
 
 /** Every tag of the checkout, in the order made (none while they are read). */
 export function useTags(): Tag[] {
-  const listed = useDomain(LIST, {}, { staleTime: 30_000 });
-  return listed.data?.items ?? NO_TAGS;
+  return useDomain(LIST, {}, { staleTime: 30_000 }).data?.items ?? NO_TAGS;
 }
 const NO_TAGS: Tag[] = [];
+
+/** The colours a tag may have, the glows of the tags lit, in the order new tags take them (none while read). */
+export function useTagPalette(): string[] {
+  const palette = useDomain(LIST, {}, { staleTime: 30_000 }).data?.palette;
+  return useMemo(() => palette?.map((each) => each.colour) ?? [], [palette]);
+}
+
+/** A tag lit, in the colour of its glow, taken when it was lit and kept while it is. */
+export interface LitTag {
+  name: string;
+  colour: string;
+}
+
+/** `lit` with `tag` lit too, last: in its own colour when no lit tag has it, else in the first of `palette` none has,
+ * so turning one off never recolours another; null when every colour is taken. */
+export function lightTag(lit: readonly LitTag[], tag: Pick<Tag, "name" | "colour">, palette: readonly string[]): LitTag[] | null {
+  if (lit.some((each) => each.name === tag.name)) return [...lit];
+  const taken = new Set(lit.map((each) => each.colour));
+  const colour = palette.includes(tag.colour) && !taken.has(tag.colour) ? tag.colour : palette.find((each) => !taken.has(each));
+  return colour === undefined ? null : [...lit, { name: tag.name, colour }];
+}
 
 /** Each node's tags, by its id, in the tags' order. */
 export function tagsByNode(tags: Tag[]): Map<string, Tag[]> {
@@ -33,31 +53,35 @@ export function tagsByNode(tags: Tag[]): Map<string, Tag[]> {
   return found;
 }
 
-/** What the tags `names` light together: what each selects (`/tags/members`), and the launch of each experiment
- * among them (where it is); null while none is named. While a tag just named is read, what was lit stays (none at
- * first), so the graph does not light up all over in between. */
-export function useSpotlight(graph: Graph, names: string[]): string[] | null {
+/** What the tags `lit` light together (`GraphReading.spotlight`): what each selects (`/tags/members`), with the
+ * colours of the lit tags it is in, in the order lit, and the launch of each experiment among them (where it is), with
+ * none of its own; null while none is lit. While a tag just lit is read, what was lit stays (none at first), so the
+ * graph does not light up all over in between. */
+export function useSpotlight(graph: Graph, lit: readonly LitTag[]): ReadonlyMap<string, readonly string[]> | null {
   const { client } = useBridge();
   const selections = useQueries({
-    queries: names.map((name) => ({ queryKey: [MEMBERS, { params: { query: { name } } }],
+    queries: lit.map(({ name }) => ({ queryKey: [MEMBERS, { params: { query: { name } } }],
       queryFn: () => get(client, MEMBERS, { params: { query: { name } } }) })),
   });
   const byId = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node])), [graph]);
   const ready = selections.every((selection) => selection.data);
-  const nodes = ready ? selections.flatMap((selection) => selection.data!.items.map((item) => item.node)) : null;
-  const key = nodes?.join("\n") ?? null;
-  const last = useRef<string[] | null>(null);
+  const key = ready ? JSON.stringify(lit.map((tag, at) => [tag.colour, selections[at]!.data!.items.map((item) => item.node)])) : null;
+  const last = useRef<ReadonlyMap<string, readonly string[]> | null>(null);
   const spotlight = useMemo(() => {
-    if (names.length === 0) return null;
+    if (lit.length === 0) return null;
     if (key === null) return last.current;
-    const lit = new Set(key === "" ? [] : key.split("\n"));
-    for (const id of [...lit]) {
+    const glows = new Map<string, string[]>();
+    for (const [colour, nodes] of JSON.parse(key) as [string, string[]][]) {
+      for (const id of nodes) glows.set(id, [...(glows.get(id) ?? []), colour]);
+    }
+    for (const id of [...glows.keys()]) {
       const node = byId.get(id);
       const experiment = node ? experimentData(node) : null;
-      if (experiment) lit.add(launchNodeId(experiment.launch));
+      const launch = experiment ? launchNodeId(experiment.launch) : null;
+      if (launch !== null && !glows.has(launch)) glows.set(launch, []);
     }
-    return [...lit];
-  }, [key, byId, names.length]);
+    return glows;
+  }, [key, byId, lit.length]);
   last.current = spotlight;
   return spotlight;
 }
@@ -76,15 +100,24 @@ export function useTagChange() {
   };
 }
 
-/** A pill per tag (its colour, how many it is on): a click lights what it selects and dims the rest; nothing when
- * the checkout has no tags. */
-export function TagPills({ tags, lit, onChange }: { tags: Tag[]; lit: string[]; onChange: (lit: string[]) => void }) {
+/** A pill per tag (how many it is on; lit: in its glow's colour): a click lights what it selects, in a colour of its
+ * own (`lightTag`), and dims the rest; nothing when the checkout has no tags. */
+export function TagPills({ tags, lit, palette, onChange }: { tags: Tag[]; lit: readonly LitTag[]; palette: readonly string[];
+  onChange: (lit: LitTag[]) => void }) {
   if (tags.length === 0) return null;
+  const litAs = new Map(lit.map((each) => [each.name, each.colour]));
+  const full = lit.length >= palette.length;
+  const toggle = (name: string) => {
+    const tag = tags.find((each) => each.name === name);
+    const next = litAs.has(name) ? lit.filter((each) => each.name !== name) : tag ? lightTag(lit, tag, palette) : null;
+    if (next) onChange(next);
+  };
   return (
-    <Pills label="Tags" small onToggle={(name) => onChange(lit.includes(name) ? lit.filter((each) => each !== name) : [...lit, name])}
-      pills={tags.map((tag) => ({ name: tag.name, colour: tag.colour, count: tag.members.length, on: lit.includes(tag.name),
-        faded: lit.length > 0 && !lit.includes(tag.name),
-        hint: lit.includes(tag.name) ? `Stop lighting ${tag.name}` : `Light what ${tag.name} selects, dim the rest` }))} />
+    <Pills label="Tags" small onToggle={toggle}
+      pills={tags.map((tag) => ({ name: tag.name, colour: litAs.get(tag.name) ?? tag.colour, count: tag.members.length,
+        on: litAs.has(tag.name), faded: lit.length > 0 && !litAs.has(tag.name),
+        hint: litAs.has(tag.name) ? `Stop lighting ${tag.name}` : full ? `${palette.length} tags are lit: turn one off to light ${tag.name}`
+          : `Light what ${tag.name} selects, dim the rest` }))} />
   );
 }
 
