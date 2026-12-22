@@ -9,7 +9,7 @@ import { BridgeProvider } from "../../../api/hooks";
 import type { Model } from "../../../api/models";
 import { fakeBridge, json, liveEventStream } from "../../../api/testing";
 import { routeTree } from "../../../app/router";
-import { analysedAnswer, FIRST, overviewAnswer, SECOND } from "./overviewTesting";
+import { analysedAnswer, analysisMissionAnswer, FIRST, overviewAnswer, PROBE_1, PROBE_2, PROBES_FILE, SECOND } from "./overviewTesting";
 
 afterEach(cleanup);
 
@@ -264,4 +264,105 @@ test("training vs analysis: a dot per configuration analysed, the best by the an
   expect(pairs.getByLabelText("Best by the analysis").textContent).toBe("A1: best by probe/acc, 2nd by val/acc");
   fireEvent.click(pairs.getByRole("button", { name: /^B0: / }));
   expect(within(screen.getByRole("region", { name: "The selected configuration" })).getByText("B0 · selected")).toBeTruthy();
+});
+
+// -- an analysis mission's own page --------------------------------------------------------------------
+
+const PROBE_MISSION = { name: "probes", base: { config_file: "configs/probe.yaml" }, jobs: { eval: { recipes: [{ name: "probe" }] } } };
+
+/** The analysis mission `probes.yaml`'s page: its overview as `overview` answers, what it recorded as `recorded`. */
+function renderProbes(overview: (url: URL) => Model<"MissionOverviewView"> = () => analysisMissionAnswer(),
+  recorded: (url: URL) => Model<"RecordedView"> = () => ({ warnings: [], quantities: [] })) {
+  const file: Model<"MissionFileView"> = { path: PROBES_FILE, sha256: "p", text: "name: probes\n", mission: PROBE_MISSION, version: "v1", generated_from: null };
+  const bridge = fakeBridge((url) => {
+    if (url.pathname === "/api/v1/meta") return json(META);
+    if (url.pathname === `/api/v1/mission-files/${PROBES_FILE}`) return json(file);
+    if (url.pathname === "/api/v1/launch-states/events") return liveEventStream().response;
+    if (url.pathname === "/api/v1/campaigns") return json([]);
+    if (url.pathname === "/api/v1/hosts") return json({ warnings: [], items: [] });
+    if (url.pathname === "/api/v1/missions/overview/recorded") return json(recorded(url));
+    if (url.pathname === "/api/v1/missions/overview") return json(overview(url));
+    if (url.pathname === "/api/v1/missions") {
+      return json({ items: [PROBE_2, PROBE_1].map((id) => ({ ...launch(id, "2026-12-10T09:00:00Z"), launched_file: PROBES_FILE, file_now: PROBES_FILE,
+        source_missions: [FIRST] })), next_cursor: null, unreachable_hosts: [] });
+    }
+    return undefined;
+  });
+  const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [`/missions/${PROBES_FILE}`] }) });
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <MantineProvider env="test">
+      <QueryClientProvider client={queries}>
+        <BridgeProvider bridge={{ client: bridgeClient("t", bridge.fetcher), token: "t", fetcher: bridge.fetcher }}>
+          <RouterProvider router={router} />
+        </BridgeProvider>
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+  return { ...bridge, router };
+}
+
+test("an analysis mission's page: its configurations on the training it read, what each launch read, the best selected", async () => {
+  const { router } = renderProbes();
+
+  expect((await screen.findByLabelText("The mission in short")).textContent)
+    .toMatch(/analysis mission · 2 launches \(#1 reads sweep\.yaml #1, #2 reads sweep\.yaml #2\) · 16 experiments \(16 done\) · 4 analysis configurations · .* · 4 of sweep\.yaml's 6 configurations read/);
+  const ring = within(await screen.findByRole("img", { name: /mission ring/i }));
+  for (const name of ["A0", "A1", "A2", "A3"]) expect(ring.getByRole("button", { name: new RegExp(`^${name} `) })).toBeTruthy();
+  expect(ring.getByText("train.yaml × probe.yaml")).toBeTruthy();
+  expect(screen.getByText(/^Analysis configurations · mission ring/)).toBeTruthy();
+
+  const selected = within(screen.getByRole("region", { name: "The selected configuration" }));
+  expect(selected.getByText("A3 · selected")).toBeTruthy();
+  expect(selected.getByLabelText("Its score").textContent).toBe("0.700");
+  const changed = selected.getByLabelText("Its settings changed").textContent!;
+  expect(changed).toMatch(/source lr1e-3 → 3e-4/);
+  expect(changed).toMatch(/depth \(its own\)6 → 12/);
+  const experiments = selected.getByLabelText("Its experiments").textContent!;
+  expect(experiments).toMatch(/probes #2eval\/probe\/012–015 ← sweep\.yaml #2/);
+  expect(experiments).toMatch(/probes\/lr\/000, 001 · 10k–20k/);
+  expect(selected.getByRole("img", { name: "probe/acc of A3 along training" })).toBeTruthy();
+
+  fireEvent.click(selected.getByRole("button", { name: "Open in sweep.yaml" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/missions/${PATH}`));
+});
+
+test("an analysis mission is scored by what its analyses recorded, at each configuration's latest checkpoint or its best", async () => {
+  const bridge = renderProbes((url) => {
+    const [quantity, way] = (url.searchParams.get("quantity") ?? "probe/acc:max").split(":");
+    const base = analysisMissionAnswer();
+    return { ...base, outcome: { ...base.outcome!, tag: quantity!, higher_is_better: way !== "min",
+      reading: url.searchParams.get("checkpoint") === "best" ? "best" : "last" } };
+  });
+
+  fireEvent.click(await screen.findByRole("button", { name: "Outcome" }));
+  const recorded = within(await screen.findByRole("group", { name: "What its analyses recorded" }));
+  expect((await recorded.findByRole("button", { name: "probe/acc" })).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(recorded.getByRole("button", { name: "probe/loss" }));
+  await waitFor(() => expect(overviewAsked(bridge.asked).some((url) => url.searchParams.get("quantity") === "probe/loss:min")).toBe(true));
+  expect(overviewAsked(bridge.asked).at(-1)!.searchParams.get("checkpoint")).toBe("latest");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Outcome" }).textContent)
+    .toMatch(/probe\/loss · mean · lower is better · at the latest checkpoint/));
+
+  fireEvent.click(await screen.findByRole("radio", { name: "best" }));
+  await waitFor(() => expect(overviewAsked(bridge.asked).at(-1)!.searchParams.get("checkpoint")).toBe("best"));
+});
+
+test("what an analysis mission's analyses recorded, of the configuration selected: every quantity along training", async () => {
+  const bridge = renderProbes(undefined, () => ({ warnings: [], quantities: [
+    { name: "probe/acc", kind: "scalar", role: "sample", fields: ["mean", "min", "max"], entries: 0, field: "mean",
+      points: [[10000, 0.65], [20000, 0.7]], grid: [], iterations: [10000, 20000], problem: null },
+    { name: "feature_norm", kind: "tensor", role: "sample", fields: ["mean"], entries: 12, field: "mean",
+      points: [[10000, 2], [20000, 3]], grid: [["layer 0", [1, 2]], ["layer 11", [3, 4]]], iterations: [10000, 20000], problem: null },
+  ] }));
+
+  const recorded = within(await screen.findByRole("group", { name: "What A3's analyses recorded" }));
+  const asked = bridge.asked.find((url) => url.pathname === "/api/v1/missions/overview/recorded")!;
+  expect(asked.searchParams.get("file")).toBe(PROBES_FILE);
+  expect(asked.searchParams.getAll("experiment")).toEqual(analysisMissionAnswer().configurations[3]!.experiments);
+  const acc = within(recorded.getByLabelText("probe/acc recorded"));
+  expect(acc.getByText("outcome")).toBeTruthy();
+  expect(acc.getByLabelText("probe/acc at the latest checkpoint").textContent).toBe("0.700");
+  expect(recorded.getByRole("img", { name: "feature_norm: 2 entries at 2 checkpoints" })).toBeTruthy();
+  expect(within(recorded.getByLabelText("feature_norm recorded")).getByText(/12 entries → one, or their mean/)).toBeTruthy();
 });

@@ -14,7 +14,7 @@ import {
 import { arrowhead, linkShape, placeLabels, ringLayout } from "./ringLayout";
 
 /** Each link kind's colour; the path's; and a link whose ends have no score. */
-export const LINK_COLOURS = { setting: "#8fb4ff", file: "#c9a2ff", several: "#f5b76b", path: "#5ce1ff", unscored: "#4b5573" } as const;
+export const LINK_COLOURS = { setting: "#8fb4ff", file: "#c9a2ff", several: "#f5b76b", path: "#5ce1ff", unscored: "#4b5573", own: "#5b8cff" } as const;
 /** Each starting point's colour (its file's), in order, round again past them. */
 export const START_COLOURS = ["#8fb4ff", "#c9a2ff", "#6ee7c8", "#f5b76b", "#ff8fb1", "#a3e635"] as const;
 
@@ -82,7 +82,10 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
     const shape = linkShape(layout, from, to, levels);
     const scored = !!configurations[link.a]!.score && !!configurations[link.b]!.score;
     const hot = onPath.has(index);
-    const colour = hot ? LINK_COLOURS.path : !scored ? LINK_COLOURS.unscored : LINK_COLOURS[link.kind as "setting" | "file" | "several"] ?? LINK_COLOURS.setting;
+    // An analysis mission's link of its own settings alone: their colour.
+    const own = link.kind === "setting" && link.settings.every((fact) => overview.facts[fact]?.source === false) && overview.kind === "analysis";
+    const colour = hot ? LINK_COLOURS.path : !scored ? LINK_COLOURS.unscored : own ? LINK_COLOURS.own
+      : LINK_COLOURS[link.kind as "setting" | "file" | "several"] ?? LINK_COLOURS.setting;
     const words = [...linkChanges(overview, link, from, to, settings)].join(" + ");
     const verdict = scored ? verdictText(link, to, format) : "";
     const text = verdict ? `${words} ${verdict}` : words;
@@ -223,7 +226,8 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
               )}
               {selected === index && <circle cx={dot.x} cy={dot.y} r={dot.r + 10} fill="none" stroke="#fff" strokeWidth={1.6} strokeOpacity={0.85} />}
               <text x={dot.x} y={dot.y + dot.r + 15} fontSize={10} fill={score === undefined ? "#5f6a8c" : DIM} textAnchor="middle" fontFamily={MONO}>
-                {names[index]}{launches ? ` ${launches}` : ""}{hollow ? " · not run" : score === undefined && by.analysis ? " · not analysed" : ""}
+                {names[index]}{launches ? ` ${launches}` : ""}{hollow ? (overview.kind === "analysis" ? " · not analysed" : " · not run")
+                  : score === undefined && by.analysis ? ` · ${by.unscored}` : ""}
               </text>
               {isStart && (
                 <text x={dot.x} y={dot.y + dot.r + 29} fontSize={11} fill={ring} textAnchor="middle" fontWeight={700} fontFamily={MONO}>
@@ -253,11 +257,12 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
             </g>
           );
         })}
-        <Legend x={18} y={height - 20} unscored={by.unscored} />
+        <Legend x={18} y={height - 20} unscored={by.unscored} analysisMission={overview.kind === "analysis"} />
         {overview.starts.length > 1 && overview.starts.map((_, index) => (
           <g key={`file-${index}`}>
-            <circle cx={width - 150} cy={height - 20 - (overview.starts.length - 1 - index) * 18} r={6} fill="none" stroke={startColour(index)} strokeWidth={1.6} />
-            <text x={width - 138} y={height - 16 - (overview.starts.length - 1 - index) * 18} fontSize={11} fill={startColour(index)} fontFamily={MONO}>{files[index]}</text>
+            <circle cx={width - 20} cy={height - 20 - (overview.starts.length - 1 - index) * 18} r={6} fill="none" stroke={startColour(index)} strokeWidth={1.6} />
+            <text x={width - 32} y={height - 16 - (overview.starts.length - 1 - index) * 18} fontSize={11} fill={startColour(index)} fontFamily={MONO}
+              textAnchor="end">{files[index]}</text>
           </g>
         ))}
       </svg>
@@ -300,14 +305,20 @@ function middleLines(overview: Overview, settings: readonly string[], files: rea
   ];
 }
 
-function Legend({ x, y, unscored }: { x: number; y: number; unscored: string }) {
-  const rows: [string, string | undefined, string][] = [
+function Legend({ x, y, unscored, analysisMission }: { x: number; y: number; unscored: string; analysisMission: boolean }) {
+  const rows: [string, string | undefined, string][] = analysisMission ? [
+    [LINK_COLOURS.setting, undefined, "a source setting"],
+    [LINK_COLOURS.file, undefined, "the other session file"],
+    [LINK_COLOURS.own, undefined, "its own setting"],
+  ] : [
     [LINK_COLOURS.setting, undefined, "one setting"],
     [LINK_COLOURS.file, undefined, "the session file"],
+  ];
+  rows.push(
     [LINK_COLOURS.several, "6 4", "several at once"],
     [LINK_COLOURS.unscored, "2 3", `${unscored}: no head`],
     [LINK_COLOURS.path, undefined, "the path to the best"],
-  ];
+  );
   const top = y - (rows.length - 1) * 16;
   return (
     <g aria-label="Legend">

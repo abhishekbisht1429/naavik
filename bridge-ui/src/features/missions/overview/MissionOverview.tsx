@@ -22,10 +22,12 @@ import { OverviewHeader } from "./OverviewHeader";
 import { ConfigurationTree } from "./ConfigurationTree";
 import { EveryExperiment } from "./EveryExperiment";
 import { RingGraph } from "./RingGraph";
+import { SelectedAnalysis } from "./SelectedAnalysis";
 import { SelectedConfiguration } from "./SelectedConfiguration";
 import { SettingEffects } from "./SettingEffects";
 import { Timeline } from "./Timeline";
 import { TrainingVsAnalysis } from "./TrainingVsAnalysis";
+import { WhatItRecorded } from "./WhatItRecorded";
 
 export function MissionOverview({ file, name, onOpenFile }: { file: string; name: string; onOpenFile?: () => void }) {
   const [asked, setAsked] = useState<OverviewAsked>({});
@@ -47,10 +49,11 @@ export function MissionOverview({ file, name, onOpenFile }: { file: string; name
   );
 }
 
-type Bottom = "effects" | "experiments" | "analysis";
+type Bottom = "effects" | "experiments" | "analysis" | "recorded";
 
 const BOTTOM_TITLES: Record<Bottom, string> = {
   effects: "What each setting does", experiments: "Every experiment across the settings", analysis: "Training vs analysis",
+  recorded: "What its analyses recorded",
 };
 
 function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: {
@@ -66,10 +69,13 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
   const [comparing, setComparing] = useState(false);
   // The configurations as the mission ring or as a tree: kept per mission file.
   const [view, setView] = useKept<"graph" | "tree">(`missionOverview:view:${file}`, "graph");
-  const [kept, setBottom] = useKept<Bottom>(`missionOverview:bottom:${file}`, "effects");
-  // Training vs analysis only while something is analysed.
+  // An analysis mission's own page: its configurations on the training it read, what its analyses recorded.
+  const analysisMission = overview.kind === "analysis";
+  const colour = missionKindColour(analysisMission ? "analysis" : "training");
+  const [kept, setBottom] = useKept<Bottom>(`missionOverview:bottom:${file}`, analysisMission ? "recorded" : "effects");
+  // Training vs analysis only while something is analysed; what its analyses recorded only of an analysis mission.
   const analysed = overview.analysed.length > 0;
-  const bottom: Bottom = kept === "analysis" && !analysed ? "effects" : kept;
+  const bottom: Bottom = (kept === "analysis" && !analysed) || (kept === "recorded" && !analysisMission) ? "effects" : kept;
   const fallback = overview.best ?? overview.configurations.findIndex((configuration) => configuration.experiments.length > 0);
   const selected = chosen !== null && chosen < overview.configurations.length ? chosen : fallback >= 0 ? fallback : null;
   const lit = useMemo(() => {
@@ -116,10 +122,11 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
       <div className="mo-middle">
         <section className="mo-panel" aria-label="Configurations">
           <div className="mo-panel-head">
-            <span className="mo-title">Configurations · {view === "tree" ? "tree" : "mission ring"}</span>
+            <span className="mo-title">{analysisMission ? "Analysis configurations" : "Configurations"} · {view === "tree" ? "tree" : "mission ring"}</span>
             <span className="mo-note" style={{ flex: 1, textAlign: "right" }}>
               {view === "tree"
                 ? "a column per setting they differ in · a leaf per configuration · drag a heading to split by it earlier or later"
+                : analysisMission ? "on the training configurations it read · its own changes further out"
                 : overview.analysis
                   ? `coloured by an analysis of their checkpoints · the structure as with ${overview.outcome?.tag ?? "their runs"}`
                   : "ring n: level n (1 as written, then n − 1 settings changed from its own starting dot)"}
@@ -130,32 +137,41 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
               data={[{ value: "graph", label: "Graph" }, { value: "tree", label: "Tree" }]} />
           </div>
           {view === "tree" ? (
-            <ConfigurationTree overview={overview} mission={name} colour={missionKindColour("training")} names={names}
+            <ConfigurationTree overview={overview} mission={name} colour={colour} names={names}
               launchNumbers={numbers} selected={selected} onSelect={select} lit={lit} />
           ) : (
-            <RingGraph overview={overview} names={names} launchNumbers={numbers} mission={name} colour={missionKindColour("training")}
+            <RingGraph overview={overview} names={names} launchNumbers={numbers} mission={name} colour={colour}
               selected={selected} onSelect={select} lit={lit} onMiddle={onOpenFile} />
           )}
         </section>
-        {selected !== null && (
+        {selected !== null && (analysisMission ? (
+          <SelectedAnalysis overview={overview} index={selected} names={names} launchNumbers={numbers} file={file}
+            comparing={comparing} onCompare={() => setComparing((on) => !on)} />
+        ) : (
           <SelectedConfiguration overview={overview} index={selected} names={names} launchNumbers={numbers} file={file}
             comparing={comparing} onCompare={() => setComparing((on) => !on)} />
-        )}
+        ))}
       </div>
       <section className="mo-panel" aria-label="The settings">
         <div className="mo-panel-head">
           <span className="mo-title">{BOTTOM_TITLES[bottom]}</span>
           <span className="mo-note" style={{ flex: 1, textAlign: "right" }}>
-            {bottom === "experiments"
+            {bottom === "recorded"
+              ? `${selected !== null ? names[selected] : "the selected"} · every quantity, not only the outcome`
+              : bottom === "experiments"
               ? "a line per experiment · drag along an axis to keep a part of it, click it to let go"
               : bottom === "analysis" ? "does the analysis agree with the runs' own outcome? · a dot clicked selects it"
                 : "a dot per configuration · a line joins two that differ only in that setting (the rest held equal)"}
           </span>
           <SegmentedControl size="xs" value={bottom} onChange={(value) => setBottom(value as Bottom)} aria-label="The settings as"
-            data={[{ value: "effects", label: "What each setting does" }, { value: "experiments", label: "Every experiment" },
+            data={[...(analysisMission ? [{ value: "recorded", label: "What its analyses recorded" }] : []),
+              { value: "effects", label: "What each setting does" }, { value: "experiments", label: "Every experiment" },
               ...(analysed ? [{ value: "analysis", label: "Training vs analysis" }] : [])]} />
         </div>
-        {bottom === "analysis" ? (
+        {bottom === "recorded" ? (
+          <WhatItRecorded file={file} name={selected !== null ? names[selected]! : "it"} outcome={overview.outcome?.tag ?? null}
+            experiments={selected !== null ? overview.configurations[selected]!.experiments : []} />
+        ) : bottom === "analysis" ? (
           <TrainingVsAnalysis overview={overview} names={names} selected={selected} onSelect={select} lit={lit} />
         ) : bottom === "experiments" ? (
           <EveryExperiment overview={overview} mission={name} names={names} launchNumbers={numbers} selected={selected}

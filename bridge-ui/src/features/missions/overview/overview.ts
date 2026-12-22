@@ -33,6 +33,18 @@ export interface OverviewAsked {
   launches?: string[];
   /** Score by an outcome from analyses of the launches' checkpoints instead. */
   analysis?: AnalysisAsked;
+  /** Of an analysis mission: what its analyses recorded to score by. */
+  recorded?: RecordedAsked;
+}
+
+/** An analysis mission's outcome: a quantity its analyses recorded, read as `field` of `part`, at each
+ * configuration's latest checkpoint analysed or its best. */
+export interface RecordedAsked {
+  quantity: string;
+  field?: string | null;
+  part?: string | null;
+  checkpoint: "latest" | "best";
+  higherIsBetter: boolean;
 }
 
 export function overviewQuery(file: string, asked: OverviewAsked) {
@@ -42,6 +54,10 @@ export function overviewQuery(file: string, asked: OverviewAsked) {
     ...(asked.reading ? { reading: asked.reading } : {}),
     ...(asked.launches?.length ? { launch: asked.launches } : {}),
     ...analysisQuery(asked.analysis),
+    ...(asked.recorded ? {
+      quantity: `${asked.recorded.quantity}:${asked.recorded.higherIsBetter ? "max" : "min"}`, checkpoint: asked.recorded.checkpoint,
+      ...(asked.recorded.field ? { field: asked.recorded.field } : {}), ...(asked.recorded.part ? { part: asked.recorded.part } : {}),
+    } : {}),
   };
 }
 
@@ -111,16 +127,30 @@ export function fileShort(path: string): string {
 /** Each starting point's name: its file's, with its version when the file has several. */
 export function startNames(overview: Pick<Overview, "starts">): string[] {
   const versions = new Map<string, number>();
-  for (const start of overview.starts) versions.set(start.session_file, (versions.get(start.session_file) ?? 0) + 1);
-  return overview.starts.map((start) => (versions.get(start.session_file)! > 1
-    ? `${fileShort(start.session_file)} v${start.version}` : fileShort(start.session_file)));
+  const sources = new Map<string, number>();
+  for (const start of overview.starts) {
+    versions.set(start.session_file, (versions.get(start.session_file) ?? 0) + 1);
+    if (start.source_file) sources.set(start.source_file, (sources.get(start.source_file) ?? 0) + 1);
+  }
+  const name = (file: string, version: number, count: number) => (count > 1 && version > 1 ? `${fileShort(file)} v${version}` : fileShort(file));
+  return overview.starts.map((start) => {
+    // An analysis mission's: the training's file it read × its own.
+    if (start.source_file) {
+      const source = name(start.source_file, start.source_version ?? 1, new Set(overview.starts.filter((each) => each.source_file === start.source_file)
+        .map((each) => each.source_version)).size);
+      return `${source} × ${name(start.session_file, start.version, new Set(overview.starts.filter((each) => each.session_file === start.session_file)
+        .map((each) => each.version)).size)}`;
+    }
+    return versions.get(start.session_file)! > 1 ? `${fileShort(start.session_file)} v${start.version}` : fileShort(start.session_file);
+  });
 }
 
 /** Each setting's short name: the last part of its path, longer where two would read alike (`optimizer.lr`). */
-export function settingNames(facts: readonly Pick<OverviewFact, "component" | "path">[]): string[] {
-  const tail = (fact: Pick<OverviewFact, "component" | "path">, parts: number) => {
+export function settingNames(facts: readonly (Pick<OverviewFact, "component" | "path"> & { source?: boolean })[]): string[] {
+  // An analysis mission's settings of the training it read: `source lr`.
+  const tail = (fact: Pick<OverviewFact, "component" | "path"> & { source?: boolean }, parts: number) => {
     const words = [...(fact.component ? [fact.component] : []), ...fact.path];
-    return words.slice(Math.max(0, words.length - parts)).join(".");
+    return `${fact.source ? "source " : ""}${words.slice(Math.max(0, words.length - parts)).join(".")}`;
   };
   const parts = facts.map(() => 1);
   for (let round = 0; round < 6; round += 1) {
@@ -332,6 +362,13 @@ export function scoredBy(overview: Overview): { tag: string; unscored: string; o
     return {
       tag: `${analysis.quantity}${analysis.part ? ` [${analysis.part}]` : ""}`, unscored: "not analysed", analysis: true,
       over: (n) => `over ${n} training run${n === 1 ? "" : "s"}, each at its ${at} checkpoint analysed`,
+    };
+  }
+  if (overview.kind === "analysis") {
+    const at = overview.outcome?.reading === "best" ? "best" : "latest";
+    return {
+      tag: `${overview.outcome?.tag ?? "score"}${overview.outcome_part ? ` [${overview.outcome_part}]` : ""}`, unscored: "not read", analysis: true,
+      over: (n) => `over ${n} training run${n === 1 ? "" : "s"} read, each at its ${at} checkpoint analysed`,
     };
   }
   return {

@@ -20,7 +20,10 @@ router = APIRouter(tags=["missions"])
 
 class OverviewOutcomeView(ApiModel):
     """What runs are scored by: a metric, how its points are read (`last`,
-    `best`, `mean_last_n`: the mean of its last `last_n`), which way is better."""
+    `best`, `mean_last_n`: the mean of its last `last_n`), which way is better.
+    Of an analysis mission: a quantity its analyses recorded (read as
+    `MissionOverviewView.outcome_field` of `outcome_part`), a run's points
+    its checkpoints analysed (`last`: the latest, `best`)."""
 
     tag: str
     reading: str
@@ -57,6 +60,15 @@ class OverviewLaunchView(ApiModel):
     problems: list[str]
 
 
+class OverviewSourceView(ApiModel):
+    """The training experiment an analysis read: its launch, its name, the checkpoint's iteration."""
+
+    experiment: str
+    launch: str
+    name: str
+    iteration: int
+
+
 class OverviewExperimentView(ApiModel):
     """An experiment placed: its configuration, seed, how its run stands
     (`finished`, `running`, `stopped`, `queued`, `failed`; null: not known)
@@ -70,6 +82,8 @@ class OverviewExperimentView(ApiModel):
     state: str | None
     value: float | None
     last_step: int | None
+    #: Of an analysis experiment: the training experiment whose checkpoint it analysed (null: not known here).
+    source: OverviewSourceView | None = None
 
 
 class OverviewFactView(ApiModel):
@@ -82,6 +96,8 @@ class OverviewFactView(ApiModel):
     address: str
     common: bool
     values: list[ComparedValueView]
+    #: A setting of the training the analyses read (an analysis mission's), not of their own.
+    source: bool = False
 
 
 class SharedFactView(ApiModel):
@@ -94,6 +110,7 @@ class SharedFactView(ApiModel):
     present: bool
     default: bool
     origin: OriginView | None
+    source: bool = False
 
 
 class OverviewStartView(ApiModel):
@@ -106,6 +123,9 @@ class OverviewStartView(ApiModel):
     version: int
     configuration: int
     written: list[ComparedValueView]
+    #: Of an analysis mission: the training's session file the analyses read, and its version.
+    source_file: str | None = None
+    source_version: int | None = None
 
 
 class OverviewConfigurationView(ApiModel):
@@ -211,6 +231,25 @@ class OverviewAnalysisOutcomeView(ApiModel):
     higher_is_better: bool
 
 
+class OverviewQuantityView(ApiModel):
+    """What an analysis mission's analyses recorded: a quantity, its kind (`scalar`, `family`, `tensor`,
+    `summary`) and entries, its role and the fields it may be read as (the first by default)."""
+
+    name: str
+    kind: str
+    entries: list[str]
+    role: str
+    fields: list[str]
+
+
+class OverviewTrainedView(ApiModel):
+    """A training launch an analysis mission read: the file it was launched from, its number among that file's."""
+
+    launch: str
+    file: str | None
+    number: int
+
+
 class MissionOverviewView(Reported):
     """A mission's launches at once (`comparison.overview.mission_overview`)."""
 
@@ -244,6 +283,17 @@ class MissionOverviewView(Reported):
     analysis: OverviewAnalysisOutcomeView | None
     #: Each configuration's score by `outcome` (the runs' own), whatever they are scored by.
     training_scores: list[SpreadView | None]
+    #: `training`; or `analysis`: an analysis mission's, its configurations on the training configurations it read.
+    kind: str = "training"
+    #: Of an analysis mission: what its analyses recorded; the training launches it read.
+    quantities: list[OverviewQuantityView] = []
+    trained: list[OverviewTrainedView] = []
+    #: Of an analysis mission: [how many of the training's configurations it read, of how many].
+    training_read: tuple[int, int] | None = None
+    #: Of an analysis mission: how its analyses are read, `field` (its quantity's first, else null) of `part`
+    #: (a family's key, a tensor's label; null: their mean).
+    outcome_field: str | None = None
+    outcome_part: str | None = None
 
     @classmethod
     def of(cls, file: str, found, warnings: list[str]) -> "MissionOverviewView":
@@ -270,10 +320,16 @@ class MissionOverviewView(Reported):
         for index, experiment in enumerate(graph.experiments):
             launch, name = parts_of(experiment)
             run = scored.runs[index] if scored is not None else None
+            reading, last_step = (None, None) if run is None else (run.value, run.last_step)
+            if found.kind == "analysis":
+                reading, last_step = found.experiment_values.get(experiment, (None, None))
+            source = found.sources.get(experiment)
             experiments.append(OverviewExperimentView(
                 experiment=experiment, launch=launch, name=name, configuration=graph.node_of(experiment),
-                seed=graph.seeds[index], state=found.states.get(experiment),
-                value=None if run is None else run.value, last_step=None if run is None else run.last_step))
+                seed=graph.seeds[index], state=found.states.get(experiment), value=reading, last_step=last_step,
+                source=None if source is None else OverviewSourceView(
+                    experiment=source[0], launch=parts_of(source[0])[0], name=parts_of(source[0])[1],
+                    iteration=source[1])))
         configurations = []
         for index, node in enumerate(graph.nodes):
             score = scored.nodes[index] if scored is not None else None
@@ -298,16 +354,19 @@ class MissionOverviewView(Reported):
         return cls(
             file=file, launches=launches, experiments=experiments,
             facts=[OverviewFactView(component=fact.component, path=list(fact.path), address=fact.address,
-                                    common=graph.common[index], values=[value(item) for item in fact.values])
+                                    common=graph.common[index], values=[value(item) for item in fact.values],
+                                    source=bool(graph.sources and graph.sources[index]))
                    for index, fact in enumerate(graph.facts)],
             shared=[SharedFactView(component=fact.component, path=list(fact.path), address=fact.address,
                                    value=fact.values[0].value, present=fact.values[0].present,
                                    default=fact.values[0].default,
                                    origin=None if fact.values[0].origin is None else
-                                   OriginView.model_validate(fact.values[0].origin, from_attributes=True))
-                    for fact in graph.shared if fact.values],
+                                   OriginView.model_validate(fact.values[0].origin, from_attributes=True),
+                                   source=bool(graph.shared_sources and graph.shared_sources[index]))
+                    for index, fact in enumerate(graph.shared) if fact.values],
             starts=[OverviewStartView(session_file=start.session_file, commit=start.commit, version=start.version,
-                                      configuration=start.node, written=[value(item) for item in start.written])
+                                      configuration=start.node, written=[value(item) for item in start.written],
+                                      source_file=start.source, source_version=start.source_version)
                     for start in graph.starts],
             configurations=configurations, links=links, tags=list(found.tags),
             outcome=None if outcome is None else OverviewOutcomeView(
@@ -319,6 +378,11 @@ class MissionOverviewView(Reported):
             path_improves=True if scored is None else scored.path_improves,
             path_note=None if scored is None else scored.path_note,
             defaults_filled=graph.defaults_filled, problems=list(found.problems), warnings=warnings,
+            kind=found.kind, outcome_field=found.field, outcome_part=found.part,
+            quantities=[OverviewQuantityView(name=each.name, kind=each.kind, entries=list(each.entries), role=each.role,
+                                             fields=list(each.fields)) for each in found.quantities],
+            trained=[OverviewTrainedView(launch=launch, file=file, number=number) for launch, file, number in found.trained],
+            training_read=found.training_read,
             **_analyses(found, spread))
 
 
@@ -416,9 +480,69 @@ def mission_overview(request: Request,
     views = list_missions(**listing.arguments, observed=True, launched_file=file, repository=root).views
     if launch:
         views = [view for view in views if view.batch_id in set(launch)]
+    if views and all(view.source_missions for view in views):
+        # An analysis mission: its configurations on the training configurations it read.
+        from naavik.comparison.analysed import analysis_overview
+
+        name, _, way = (quantity or "").rpartition(":") if (quantity or "").endswith((":max", ":min")) else (quantity, "", "")
+        try:
+            found = analysis_overview(views, fetched=str(fetch_destination(root)),
+                                      training_views=list_missions(**listing.arguments).views,
+                                      quantity=name or None, field=field, part=part, checkpoint=checkpoint,
+                                      higher_is_better=None if not way else way == "max")
+        except ValueError as error:
+            raise ApiError(422, "invalid", str(error)) from None
+        return MissionOverviewView.of(file, found, listing.warnings)
     ours = {view.batch_id for view in views}
     analysing = [view for view in list_missions(**listing.arguments).views
                  if ours & set(view.source_missions)]
     found = overview(views, fetched=str(fetch_destination(root)), outcome=outcome, reading=reading,
                      analysing=analysing, analysis=asked)
     return MissionOverviewView.of(file, found, listing.warnings)
+
+
+class RecordedQuantityView(ApiModel):
+    """What analyses recorded of one quantity (`comparison.analysed.RecordedQuantity`): its value at each checkpoint
+    analysed (`points`: [iteration, value]); of a family or tensor, each entry's (its first 16) at each of
+    `iterations` (`grid`: [entry, [value or null]])."""
+
+    name: str
+    kind: str
+    role: str
+    fields: list[str]
+    entries: int
+    field: str | None
+    points: list[tuple[int, float]]
+    grid: list[tuple[str, list[float | None]]]
+    iterations: list[int]
+    problem: str | None
+
+
+class RecordedView(Reported):
+    """Everything some of an analysis mission's experiments recorded, a quantity each, the most analysed first."""
+
+    quantities: list[RecordedQuantityView]
+
+
+@domain_route(router, "/missions/overview/recorded", RecordedView)
+def mission_recorded(request: Request,
+                     file: str = Query(..., description="The analysis mission file, from the repository's root."),
+                     experiment: list[str] = Query([], description="Its analysis experiments (repeatable; "
+                                                                   "`experiment:<launch>/<name>`), say those of a "
+                                                                   "configuration of its overview."),
+                     listing: Reading = Depends()):
+    """What the analysis experiments asked recorded: every quantity, its value
+    at each checkpoint they analysed (over them), and a family's or tensor's
+    entries at each; read where they ran or from fetched copies."""
+    from naavik.bridge.api.v1.configs import _root
+    from naavik.comparison.analysed import recorded
+    from naavik.launcher.actions.experiments import fetch_destination
+    from naavik.launcher.actions.listing import list_missions
+
+    root = _root(request)
+    views = list_missions(**listing.arguments, launched_file=file, repository=root).views
+    found = recorded(views, experiment, fetched=str(fetch_destination(root)))
+    return RecordedView(quantities=[RecordedQuantityView(
+        name=item.name, kind=item.kind, role=item.role, fields=list(item.fields), entries=item.entries, field=item.field,
+        points=list(item.points), grid=[(entry, list(values)) for entry, values in item.grid],
+        iterations=list(item.iterations), problem=item.problem) for item in found], warnings=listing.warnings)

@@ -10,7 +10,7 @@ import { useCallback } from "react";
 import { OperationAction } from "../operations/OperationAction";
 
 const COMPARED_PATHS: readonly unknown[] = ["/api/v1/comparisons/summary", "/api/v1/presentation/curves", "/api/v1/presentation/across",
-  "/api/v1/missions/overview"];
+  "/api/v1/missions/overview", "/api/v1/missions/overview/recorded"];
 
 /** Asks the comparison (its summary and curves) and the mission overview again, once a fetch has
  * brought what it reads. */

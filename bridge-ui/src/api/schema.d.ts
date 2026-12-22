@@ -50,6 +50,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/missions/overview/recorded": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mission Recorded
+         * @description What the analysis experiments asked recorded: every quantity, its value
+         *     at each checkpoint they analysed (over them), and a family's or tensor's
+         *     entries at each; read where they ran or from fetched copies.
+         */
+        get: operations["mission_recorded_api_v1_missions_overview_recorded_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/missions": {
         parameters: {
             query?: never;
@@ -6269,6 +6291,30 @@ export interface components {
             analysis: components["schemas"]["OverviewAnalysisOutcomeView"] | null;
             /** Training Scores */
             training_scores: (components["schemas"]["SpreadView"] | null)[];
+            /**
+             * Kind
+             * @default training
+             */
+            kind: string;
+            /**
+             * Quantities
+             * @default []
+             */
+            quantities: components["schemas"]["OverviewQuantityView"][];
+            /**
+             * Trained
+             * @default []
+             */
+            trained: components["schemas"]["OverviewTrainedView"][];
+            /** Training Read */
+            training_read: [
+                number,
+                number
+            ] | null;
+            /** Outcome Field */
+            outcome_field: string | null;
+            /** Outcome Part */
+            outcome_part: string | null;
         };
         /**
          * MissionRunList
@@ -6799,6 +6845,7 @@ export interface components {
             value: number | null;
             /** Last Step */
             last_step: number | null;
+            source: components["schemas"]["OverviewSourceView"] | null;
         };
         /**
          * OverviewFactView
@@ -6817,6 +6864,11 @@ export interface components {
             common: boolean;
             /** Values */
             values: components["schemas"]["ComparedValueView"][];
+            /**
+             * Source
+             * @default false
+             */
+            source: boolean;
         };
         /**
          * OverviewLaunchView
@@ -6890,6 +6942,9 @@ export interface components {
          * OverviewOutcomeView
          * @description What runs are scored by: a metric, how its points are read (`last`,
          *     `best`, `mean_last_n`: the mean of its last `last_n`), which way is better.
+         *     Of an analysis mission: a quantity its analyses recorded (read as
+         *     `MissionOverviewView.outcome_field` of `outcome_part`), a run's points
+         *     its checkpoints analysed (`last`: the latest, `best`).
          */
         OverviewOutcomeView: {
             /** Tag */
@@ -6900,6 +6955,37 @@ export interface components {
             higher_is_better: boolean;
             /** Last N */
             last_n: number;
+        };
+        /**
+         * OverviewQuantityView
+         * @description What an analysis mission's analyses recorded: a quantity, its kind (`scalar`, `family`, `tensor`,
+         *     `summary`) and entries, its role and the fields it may be read as (the first by default).
+         */
+        OverviewQuantityView: {
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string;
+            /** Entries */
+            entries: string[];
+            /** Role */
+            role: string;
+            /** Fields */
+            fields: string[];
+        };
+        /**
+         * OverviewSourceView
+         * @description The training experiment an analysis read: its launch, its name, the checkpoint's iteration.
+         */
+        OverviewSourceView: {
+            /** Experiment */
+            experiment: string;
+            /** Launch */
+            launch: string;
+            /** Name */
+            name: string;
+            /** Iteration */
+            iteration: number;
         };
         /**
          * OverviewStartView
@@ -6918,6 +7004,22 @@ export interface components {
             configuration: number;
             /** Written */
             written: components["schemas"]["ComparedValueView"][];
+            /** Source File */
+            source_file: string | null;
+            /** Source Version */
+            source_version: number | null;
+        };
+        /**
+         * OverviewTrainedView
+         * @description A training launch an analysis mission read: the file it was launched from, its number among that file's.
+         */
+        OverviewTrainedView: {
+            /** Launch */
+            launch: string;
+            /** File */
+            file: string | null;
+            /** Number */
+            number: number;
         };
         /** Page[OperationView] */
         Page_OperationView_: {
@@ -7260,6 +7362,40 @@ export interface components {
             views: string[];
         };
         /**
+         * RecordedQuantityView
+         * @description What analyses recorded of one quantity (`comparison.analysed.RecordedQuantity`): its value at each checkpoint
+         *     analysed (`points`: [iteration, value]); of a family or tensor, each entry's (its first 16) at each of
+         *     `iterations` (`grid`: [entry, [value or null]]).
+         */
+        RecordedQuantityView: {
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string;
+            /** Role */
+            role: string;
+            /** Fields */
+            fields: string[];
+            /** Entries */
+            entries: number;
+            /** Field */
+            field: string | null;
+            /** Points */
+            points: [
+                number,
+                number
+            ][];
+            /** Grid */
+            grid: [
+                string,
+                (number | null)[]
+            ][];
+            /** Iterations */
+            iterations: number[];
+            /** Problem */
+            problem: string | null;
+        };
+        /**
          * RecordedValueView
          * @description A recorded tensor, table or picture as a view draws it (`presentation.RecordedValue`).
          */
@@ -7294,6 +7430,19 @@ export interface components {
             picture: components["schemas"]["ValuePictureView"] | null;
             /** Notes */
             notes: string[];
+        };
+        /**
+         * RecordedView
+         * @description Everything some of an analysis mission's experiments recorded, a quantity each, the most analysed first.
+         */
+        RecordedView: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Quantities */
+            quantities: components["schemas"]["RecordedQuantityView"][];
         };
         /**
          * ReferenceView
@@ -8159,6 +8308,11 @@ export interface components {
             /** Default */
             default: boolean;
             origin: components["schemas"]["OriginView"] | null;
+            /**
+             * Source
+             * @default false
+             */
+            source: boolean;
         };
         /**
          * SharedFileMove
@@ -8793,6 +8947,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MissionOverviewView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    mission_recorded_api_v1_missions_overview_recorded_get: {
+        parameters: {
+            query: {
+                /** @description The analysis mission file, from the repository's root. */
+                file: string;
+                /** @description Its analysis experiments (repeatable; `experiment:<launch>/<name>`), say those of a configuration of its overview. */
+                experiment?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordedView"];
                 };
             };
             /** @description an error, in the one shape */

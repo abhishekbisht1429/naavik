@@ -15,7 +15,7 @@ export const SECOND = "sweep-20261205T090000Z-000000000002";
 function runs(launch: string, configuration: number, name: string, mean: number): OverviewExperiment[] {
   return [1, 2].map((seed, index) => ({
     experiment: `experiment:${launch}/${name}/00${index}`, launch, name: `${name}/00${index}`, configuration, seed,
-    state: "finished", value: mean + (index ? 0.001 : -0.001), last_step: 1950,
+    state: "finished", value: mean + (index ? 0.001 : -0.001), last_step: 1950, source: null,
   }));
 }
 
@@ -45,15 +45,17 @@ export function overviewAnswer(change: Partial<Overview> = {}): Overview {
     experiments,
     facts: [
       { component: "optimizer", path: ["optimizer", "kwargs", "lr"], address: "optimizer: optimizer.kwargs.lr", common: true,
-        values: [value(0.001), value(0.0003, "vary"), value(0.001), value(0.0003, "vary")] },
+        values: [value(0.001), value(0.0003, "vary"), value(0.001), value(0.0003, "vary")], source: false },
       { component: "fine_tuned_model", path: ["frozen"], address: "fine_tuned_model: frozen", common: false,
-        values: [value([]), value([]), value(["head.*"]), value(["head.*"])] },
+        values: [value([]), value([]), value(["head.*"]), value(["head.*"])], source: false },
     ],
     shared: [{ component: null, path: ["session_config", "max_iterations"], address: "session_config.max_iterations", value: 10,
-      present: true, default: false, origin: null }],
+      present: true, default: false, origin: null, source: false }],
     starts: [
-      { session_file: "configs/train.yaml", commit: "c1", version: 1, configuration: 0, written: [value(0.001), value([])] },
-      { session_file: "configs/attn.yaml", commit: "c2", version: 1, configuration: 2, written: [value(0.001), value(["head.*"])] },
+      { session_file: "configs/train.yaml", commit: "c1", version: 1, configuration: 0, written: [value(0.001), value([])],
+        source_file: null, source_version: null },
+      { session_file: "configs/attn.yaml", commit: "c2", version: 1, configuration: 2, written: [value(0.001), value(["head.*"])],
+        source_file: null, source_version: null },
     ],
     configurations: [
       configuration(0, 0, 1, 0.7, FIRST), configuration(1, 0, 2, 0.73, FIRST),
@@ -74,6 +76,11 @@ export function overviewAnswer(change: Partial<Overview> = {}): Overview {
     analysed: [],
     analysis: null,
     training_scores: [spread(0.7), spread(0.73), spread(0.71), spread(0.75)],
+    kind: "training",
+    quantities: [],
+    trained: [], training_read: null,
+    outcome_field: null,
+    outcome_part: null,
     ...change,
   };
 }
@@ -97,6 +104,72 @@ export function analysedAnswer(change: Partial<Overview> = {}): Overview {
       reads: { [PROBE_1]: [FIRST], [PROBE_2]: [SECOND] }, quantity: "probe/acc", problems: [] }],
     analysis_entries: [entry({ "probe.depth": 1 }, 3), entry({ "probe.depth": 2 }, 1)],
     analysed: [along(1, 0, [0.5, 0.66]), along(2, 0, [0.52, 0.6]), along(3, 0, [0.55, 0.62]), along(3, 1, [0.4, 0.45])],
+    ...change,
+  });
+}
+
+export const PROBES_FILE = "campaigns/vit/missions/probes.yaml";
+
+/** An analysis mission's overview (`probes.yaml`, #1 PROBE_1 read FIRST, #2 PROBE_2 read SECOND): its configurations
+ * on the training's, `source lr` and its own `depth`; A0 as written (0.60), A1 lr 3e-4 (0.64), A2 depth 12 (0.66),
+ * A3 both (0.70, the best); each analysed at checkpoints 10k and 20k of two training runs. */
+export function analysisMissionAnswer(change: Partial<Overview> = {}): Overview {
+  const plan = [
+    { configuration: 0, launch: PROBE_1, trained: FIRST, run: "probes/base", mean: 0.6 },
+    { configuration: 1, launch: PROBE_1, trained: FIRST, run: "probes/lr", mean: 0.64 },
+    { configuration: 2, launch: PROBE_2, trained: SECOND, run: "probes/base", mean: 0.66 },
+    { configuration: 3, launch: PROBE_2, trained: SECOND, run: "probes/lr", mean: 0.7 },
+  ];
+  let number = 0;
+  const experiments: OverviewExperiment[] = plan.flatMap((item) => [0, 1].flatMap((seed) => [10000, 20000].map((iteration) => {
+    const name = `eval/probe/${String(number++).padStart(3, "0")}`;
+    const run = `${item.run}/00${seed}`;
+    return {
+      experiment: `experiment:${item.launch}/${name}`, launch: item.launch, name, configuration: item.configuration, seed: 0,
+      state: "finished", value: item.mean - (iteration === 10000 ? 0.05 : 0) + seed * 0.002, last_step: iteration,
+      source: { experiment: `experiment:${item.trained}/${run}`, launch: item.trained, name: run, iteration },
+    };
+  })));
+  const of = (configuration: number) => experiments.filter((experiment) => experiment.configuration === configuration);
+  const configuration = (index: number, level: number, changes: number[], parent: number | null, mean: number) => ({
+    experiments: of(index).map((experiment) => experiment.experiment), launches: [plan[index]!.launch], start: 0, level, changes, parent,
+    score: { mean, std: 0.001, n: 2 }, so_far: null, failed: 0, unread: 0,
+  });
+  return overviewAnswer({
+    file: PROBES_FILE, kind: "analysis",
+    launches: [
+      { launch: PROBE_1, created: "2026-12-10T09:00:00Z", commit: "c3", commit_changed: false, mission_file_version: "v1", state: "done",
+        experiment_states: { done: 8 }, host: "cluster", here: true, experiments: of(0).concat(of(1)).map((e) => e.experiment), varied: [0], problems: [] },
+      { launch: PROBE_2, created: "2026-12-12T09:00:00Z", commit: "c3", commit_changed: false, mission_file_version: "v1", state: "done",
+        experiment_states: { done: 8 }, host: "cluster", here: true, experiments: of(2).concat(of(3)).map((e) => e.experiment), varied: [0, 1], problems: [] },
+    ],
+    experiments,
+    facts: [
+      { component: "optimizer", path: ["optimizer", "kwargs", "lr"], address: "optimizer: optimizer.kwargs.lr", common: true, source: true,
+        values: [value(0.001), value(0.0003, "vary"), value(0.001), value(0.0003, "vary")] },
+      { component: null, path: ["probe", "depth"], address: "probe.depth", common: true, source: false,
+        values: [value(6), value(6), value(12, "vary"), value(12, "vary")] },
+    ],
+    starts: [{ session_file: "configs/probe.yaml", commit: "c3", version: 1, configuration: 0, written: [value(0.001), value(6)],
+      source_file: "configs/train.yaml", source_version: 1 }],
+    configurations: [configuration(0, 1, [], null, 0.6), configuration(1, 2, [0], 0, 0.64), configuration(2, 2, [1], 0, 0.66),
+      configuration(3, 3, [0, 1], 1, 0.7)],
+    links: [
+      { a: 0, b: 1, settings: [0], file: [], steps: 1, kind: "setting", verdict: "better", difference: 0.04, noise: 0.002, step: null, better: 1 },
+      { a: 0, b: 2, settings: [1], file: [], steps: 1, kind: "setting", verdict: "better", difference: 0.06, noise: 0.002, step: null, better: 2 },
+      { a: 1, b: 3, settings: [1], file: [], steps: 1, kind: "setting", verdict: "better", difference: 0.06, noise: 0.002, step: null, better: 3 },
+      { a: 2, b: 3, settings: [0], file: [], steps: 1, kind: "setting", verdict: "better", difference: 0.04, noise: 0.002, step: null, better: 3 },
+    ],
+    tags: ["probe/acc", "probe/loss"],
+    quantities: [
+      { name: "probe/acc", kind: "scalar", entries: [], role: "sample", fields: ["mean", "min", "max"] },
+      { name: "probe/loss", kind: "scalar", entries: [], role: "progress", fields: ["last", "mean", "min", "max"] },
+    ],
+    outcome: { tag: "probe/acc", reading: "last", higher_is_better: true, last_n: 5 },
+    outcome_field: "mean", outcome_part: null,
+    best: 3, path: [0, 1, 3], path_links: [0, 2],
+    trained: [{ launch: FIRST, file: "campaigns/vit/missions/sweep.yaml", number: 1 }, { launch: SECOND, file: "campaigns/vit/missions/sweep.yaml", number: 2 }],
+    training_scores: [null, null, null, null], training_read: [4, 6],
     ...change,
   });
 }

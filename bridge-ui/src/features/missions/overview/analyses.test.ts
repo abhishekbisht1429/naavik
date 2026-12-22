@@ -1,10 +1,11 @@
 import { expect, test } from "vitest";
 
 import {
-  askingEntry, bestByAnalysis, entryText, ordinal, ownText, readsText, spanText, stepText, trainingVsAnalysis, valueAt,
+  alongCheckpoints, askingEntry, bestByAnalysis, entryText, iterationSpan, launchReads, namesText, ordinal, ownText, readsText,
+  spanText, stepText, trainingVsAnalysis, valueAt,
 } from "./analyses";
 import { analysisQuery, overviewQuery, scoreRange, scoring } from "./overview";
-import { analysedAnswer, FIRST, PROBE_1, PROBE_2, SECOND } from "./overviewTesting";
+import { analysedAnswer, analysisMissionAnswer, FIRST, PROBE_1, PROBE_2, SECOND } from "./overviewTesting";
 
 test("an outcome from analyses is asked by its mission file, quantity, own settings and checkpoint", () => {
   const asked = askingEntry(analysedAnswer().analysis_entries[1]!);
@@ -58,4 +59,16 @@ test("an analysis scoring the page sets which way is better", () => {
   expect(scoring(overview)).toEqual({ tag: "probe/loss", higher_is_better: false });
   expect(scoreRange(overview)).toEqual({ worst: 0.75, best: 0.7 });
   expect(scoring(analysedAnswer())).toEqual({ tag: "val/acc", higher_is_better: true });
+});
+
+test("an analysis mission's experiments are named in short, its values along training averaged by checkpoint", () => {
+  expect(namesText(["eval/probe/012", "eval/probe/013", "eval/probe/014", "eval/probe/015", "eval/probe/020"])).toBe("eval/probe/012–015, 020");
+  expect(namesText(["a/b/002", "a/b/003"])).toBe("a/b/002, 003");
+  expect(namesText(["x/one", "y/two"])).toBe("x/one · y/two");
+  const overview = analysisMissionAnswer();
+  expect(alongCheckpoints(overview, 3).map((point) => [point.iteration, point.n])).toEqual([[10000, 2], [20000, 2]]);
+  expect(alongCheckpoints(overview, 3)[1]!.mean).toBeCloseTo(0.701);
+  expect(launchReads(overview)).toEqual(new Map([[PROBE_1, "sweep.yaml #1"], [PROBE_2, "sweep.yaml #2"]]));
+  expect(iterationSpan([20000, 10000, 40000])).toBe("10k–40k");
+  expect(iterationSpan([500])).toBe("at 500");
 });

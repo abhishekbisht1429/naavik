@@ -289,3 +289,25 @@
   padding: 4px 0;
   font-size: 12.5px;
 }
+
+.mission-overview .mo-experiments-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  padding: 3px 0;
+  font-size: 12.5px;
+}
+
+.mission-overview .mo-button[data-tone="go"] {
+  border-color: rgba(52, 211, 153, 0.6);
+  color: #6ee7b7;
+}
+
+.mission-overview .mo-recorded {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 96px;
+  align-items: center;
+  gap: 18px;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(92, 225, 255, 0.07);
+}

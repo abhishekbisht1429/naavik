@@ -30,7 +30,7 @@ from typing import Any, Mapping, Sequence
 
 from naavik.comparison.config import (
     SEEDS, ConfigComparison, Fact, Value, _as_written_key, config_comparison, same_configuration)
-from naavik.comparison.effective import LAUNCH, EffectiveConfig, written_session_files
+from naavik.comparison.effective import CHECKPOINT, LAUNCH, EffectiveConfig, written_session_files
 
 #: How a run's points of the outcome's metric are read (`reporting`'s fields):
 #: its last point, its best, the mean of its last `Outcome.last_n`.
@@ -68,6 +68,9 @@ class Start:
     node: int
     #: Each of `ConfigurationGraph.facts`' values as the file writes it.
     written: tuple[Value, ...]
+    #: Of an analysis graph (`analysed.analysis_graph`): the training's session file the analyses read, and its version.
+    source: str | None = None
+    source_version: int | None = None
 
 
 @dataclass(frozen=True)
@@ -133,6 +136,11 @@ class ConfigurationGraph:
     #: Whether every component's defaults are filled in (`config_comparison`).
     defaults_filled: bool = False
     problems: tuple[str, ...] = ()
+    #: Of `facts`, whether each is a setting of the training the analyses read (an analysis graph,
+    #: `analysed.analysis_graph`); empty: none is.
+    sources: tuple[bool, ...] = ()
+    #: Of `shared`, the same.
+    shared_sources: tuple[bool, ...] = ()
 
     def node_of(self, experiment: str) -> int:
         """The configuration of `experiment`."""
@@ -147,10 +155,13 @@ class ConfigurationGraph:
         return found
 
 
-def configuration_graph(configs: Sequence[EffectiveConfig], *, defaults="catalog") -> ConfigurationGraph:
+def configuration_graph(configs: Sequence[EffectiveConfig], *, defaults="catalog",
+                        apart_checkpoints: bool = False) -> ConfigurationGraph:
     """The configurations `configs` (experiments, the first launched first)
     ran, placed by the settings each changed from its session file as
-    written and linked as the module says. `defaults`: as `config_comparison`'s."""
+    written and linked as the module says. `defaults`: as `config_comparison`'s.
+    `apart_checkpoints`: the checkpoint each one was given (a `from_mission`'s)
+    does not tell configurations apart (analyses: what each analysed is its own matter)."""
     import numpy as np
 
     configs = list(configs)
@@ -165,7 +176,9 @@ def configuration_graph(configs: Sequence[EffectiveConfig], *, defaults="catalog
     placed = [config for config in configs if config.experiment in position]
     experiment_columns = [position[config.experiment] for config in placed]
 
-    every = [fact for fact in (*found.varying, *found.shared)]
+    every = [fact for fact in (*found.varying, *found.shared)
+             if not (apart_checkpoints and any(value.origin is not None and value.origin.kind == CHECKPOINT
+                                               for value in fact.values))]
     seed_fact = next((fact for fact in every if (fact.component, fact.path) in SEEDS), None)
     facts = [fact for fact in every if (fact.component, fact.path) not in SEEDS]
 
@@ -194,7 +207,7 @@ def configuration_graph(configs: Sequence[EffectiveConfig], *, defaults="catalog
     sliced = ConfigComparison(
         experiments=tuple(config.experiment for config in placed), components=(),
         varying=tuple(Fact(fact.component, fact.path, tuple(fact.values[column] for column in experiment_columns))
-                      for fact in (*found.varying, *found.shared)), shared=())
+                      for fact in every), shared=())
     groups = same_configuration(sliced)
     member_column = {config.experiment: column for config, column in zip(placed, experiment_columns)}
 
@@ -279,6 +292,39 @@ def configuration_graph(configs: Sequence[EffectiveConfig], *, defaults="catalog
     start_of = np.array([node["start"] for node in raw_nodes], dtype=np.int64)
     level = np.array([1 + len(node["changes"]) for node in raw_nodes], dtype=np.int64)
 
+    links, parents = _linked(matrix, written_matrix, launch_filled, hollow, start_of, level, start_node)
+
+    nodes = tuple(Configuration(node["experiments"], node["start"], int(level[index]),
+                                tuple(renumber[change] for change in node["changes"] if change in renumber),
+                                parents[index])
+                  for index, node in enumerate(raw_nodes))
+    versions: dict[str, int] = {}
+    starts = []
+    for index, (_, written) in enumerate(starts_found):
+        if written is None:
+            starts.append(Start(session_file="(not known)", commit=None, version=1, node=start_node[index],
+                                written=tuple(facts[old].values[written_columns[index]] for old in varying_index)))
+            continue
+        versions[written.session_file] = versions.get(written.session_file, 0) + 1
+        starts.append(Start(written.session_file, written.commit, versions[written.session_file], start_node[index],
+                            tuple(facts[old].values[written_columns[index]] for old in varying_index)))
+    common = tuple(len({key(start.written[index]) for start in starts}) <= 1 for index in range(width))
+    seeds = tuple(None if seed_fact is None or not seed_fact.values[member_column[config.experiment]].present
+                  else seed_fact.values[member_column[config.experiment]].value for config in placed)
+    return ConfigurationGraph(
+        experiments=tuple(config.experiment for config in placed), seeds=seeds, facts=tuple(kept), common=common,
+        shared=tuple(shared), starts=tuple(starts), nodes=nodes, links=links,
+        defaults_filled=found.defaults_filled, problems=tuple(problems))
+
+
+def _linked(matrix, written_matrix, launch_filled, hollow, start_of, level, start_node: Mapping[int, int]):
+    """Each node's links to those it differs from least, and its parent (`ConfigurationGraph`): `matrix` each
+    node's value of every fact (codes, a row each), `written_matrix` its starting point's as written,
+    `launch_filled` where a launch filled a value in, `hollow` the nodes no experiment ran, `start_of` and
+    `level` each one's, `start_node` each starting point's node."""
+    import numpy as np
+
+    count = len(matrix)
     links: dict[tuple[int, int], Link] = {}
     parents: list[int | None] = []
     for x in range(count):
@@ -304,28 +350,7 @@ def configuration_graph(configs: Sequence[EffectiveConfig], *, defaults="catalog
             parents.append(start_node.get(int(start_of[x])))
             continue
         parents.append(int(min(below, key=lambda y: (steps[y], -level[y], y))))
-
-    nodes = tuple(Configuration(node["experiments"], node["start"], int(level[index]),
-                                tuple(renumber[change] for change in node["changes"] if change in renumber),
-                                parents[index])
-                  for index, node in enumerate(raw_nodes))
-    versions: dict[str, int] = {}
-    starts = []
-    for index, (_, written) in enumerate(starts_found):
-        if written is None:
-            starts.append(Start(session_file="(not known)", commit=None, version=1, node=start_node[index],
-                                written=tuple(facts[old].values[written_columns[index]] for old in varying_index)))
-            continue
-        versions[written.session_file] = versions.get(written.session_file, 0) + 1
-        starts.append(Start(written.session_file, written.commit, versions[written.session_file], start_node[index],
-                            tuple(facts[old].values[written_columns[index]] for old in varying_index)))
-    common = tuple(len({key(start.written[index]) for start in starts}) <= 1 for index in range(width))
-    seeds = tuple(None if seed_fact is None or not seed_fact.values[member_column[config.experiment]].present
-                  else seed_fact.values[member_column[config.experiment]].value for config in placed)
-    return ConfigurationGraph(
-        experiments=tuple(config.experiment for config in placed), seeds=seeds, facts=tuple(kept), common=common,
-        shared=tuple(shared), starts=tuple(starts), nodes=nodes, links=tuple(links[pair] for pair in sorted(links)),
-        defaults_filled=found.defaults_filled, problems=tuple(problems))
+    return tuple(links[pair] for pair in sorted(links)), parents
 
 
 # -- the outcome -----------------------------------------------------------------------------
@@ -661,6 +686,23 @@ class MissionOverview:
     analysis: Any = None
     #: The configurations scored by `outcome` (as `scored` when no analysis outcome is asked).
     training_scored: Scored | None = None
+    #: `training`, or `analysis`: the launches' own analyses (`analysed.analysis_overview`), their configurations
+    #: placed on the training configurations they read.
+    kind: str = "training"
+    #: Of an analysis overview: each analysis experiment's value of the outcome at its checkpoint, and the checkpoint.
+    experiment_values: Mapping[str, tuple[float | None, int | None]] = field(default_factory=dict)
+    #: Of an analysis overview: each analysis experiment's training experiment and the checkpoint it analysed.
+    sources: Mapping[str, tuple[str, int]] = field(default_factory=dict)
+    #: Of an analysis overview: the training launches read, each with the file it was launched from and its number
+    #: among that file's launches (the first 1).
+    trained: tuple[tuple[str, str | None, int], ...] = ()
+    #: Of an analysis mission: (how many of the training's configurations it read, of how many).
+    training_read: tuple[int, int] | None = None
+    #: Of an analysis overview: the quantity scored, the field read (None: its first), its entry (None: their mean).
+    field: str | None = None
+    part: str | None = None
+    #: Of an analysis overview: what its analyses recorded (`presentation.AnalysisQuantity`), the most analyses first.
+    quantities: tuple = ()
 
 
 def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None = None,

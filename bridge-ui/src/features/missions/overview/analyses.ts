@@ -87,9 +87,13 @@ export function stepText(iteration: number): string {
 
 /** The checkpoints a configuration's analyses span: `10k–40k`, or one. */
 export function spanText(item: AnalysedAlong): string {
-  if (!item.points.length) return "";
-  const first = item.points[0]!.iteration;
-  const last = item.points[item.points.length - 1]!.iteration;
+  return iterationSpan(item.points.map((point) => point.iteration));
+}
+
+/** Iterations in short: from the first to the last (`10k–40k`), or `at 20k`; none: nothing. */
+export function iterationSpan(iterations: readonly number[]): string {
+  if (!iterations.length) return "";
+  const [first, last] = [Math.min(...iterations), Math.max(...iterations)];
   return first === last ? `at ${stepText(first)}` : `${stepText(first)}–${stepText(last)}`;
 }
 
@@ -146,4 +150,67 @@ export function ordinal(rank: number): string {
 /** The format for an entry's values over every configuration analysed by it. */
 export function analysedFormat(overview: Overview, entry: number): (value: number) => string {
   return scoreFormat(overview.analysed.flatMap((item) => (item.entry === entry ? item.points.map((point) => point.value.mean) : [])));
+}
+
+// -- an analysis mission's own page ---------------------------------------------------------------------
+
+/** What each of an analysis mission's launches read: `batch.yaml #1, #2` (the training's file, its launches'
+ * numbers there), by launch. */
+export function launchReads(overview: Overview): Map<string, string> {
+  const trained = new Map(overview.trained.map((item) => [item.launch, item]));
+  const read = new Map<string, Set<string>>();
+  for (const experiment of overview.experiments) {
+    if (!experiment.source) continue;
+    read.set(experiment.launch, (read.get(experiment.launch) ?? new Set()).add(experiment.source.launch));
+  }
+  const said = new Map<string, string>();
+  for (const [launch, launches] of read) {
+    const byFile = new Map<string, number[]>();
+    for (const each of launches) {
+      const item = trained.get(each);
+      const file = fileShort(item?.file ?? "a training");
+      byFile.set(file, [...(byFile.get(file) ?? []), item?.number ?? 0]);
+    }
+    said.set(launch, [...byFile].map(([file, numbers]) => `${file} ${numbers.sort((a, b) => a - b).map((number) => `#${number || "?"}`).join(", ")}`).join(" · "));
+  }
+  return said;
+}
+
+/** A configuration's values along training: at each checkpoint, the mean of its analysis experiments' values. */
+export function alongCheckpoints(overview: Overview, configuration: number): { iteration: number; mean: number; n: number }[] {
+  const at = new Map<number, number[]>();
+  for (const experiment of overview.experiments) {
+    if (experiment.configuration !== configuration || experiment.value === null || experiment.value === undefined) continue;
+    const iteration = experiment.source?.iteration ?? experiment.last_step;
+    if (iteration === null || iteration === undefined) continue;
+    at.set(iteration, [...(at.get(iteration) ?? []), experiment.value]);
+  }
+  return [...at].sort(([a], [b]) => a - b)
+    .map(([iteration, values]) => ({ iteration, mean: values.reduce((sum, value) => sum + value, 0) / values.length, n: values.length }));
+}
+
+/** Names in short: `probe/000–003, 006` (three or more consecutive numbers as a range). */
+export function namesText(names: readonly string[]): string {
+  const parsed = names.map((name) => {
+    const match = /^(.*\/)(\d+)$/.exec(name);
+    return match ? { stem: match[1]!, number: Number(match[2]), width: match[2]!.length } : { stem: name, number: NaN, width: 0 };
+  });
+  const byStem = new Map<string, { number: number; width: number }[]>();
+  for (const item of parsed) byStem.set(item.stem, [...(byStem.get(item.stem) ?? []), item]);
+  return [...byStem].map(([stem, items]) => {
+    if (items.some((item) => Number.isNaN(item.number))) return stem;
+    const sorted = [...new Set(items.map((item) => item.number))].sort((a, b) => a - b);
+    const width = items[0]!.width;
+    const pad = (number: number) => String(number).padStart(width, "0");
+    const runs: string[] = [];
+    for (let index = 0; index < sorted.length;) {
+      let end = index;
+      while (end + 1 < sorted.length && sorted[end + 1] === sorted[end]! + 1) end += 1;
+      // Three or more in a row as a range; two as two (`002, 003`), as one reads them.
+      runs.push(end > index + 1 ? `${pad(sorted[index]!)}–${pad(sorted[end]!)}`
+        : end === index + 1 ? `${pad(sorted[index]!)}, ${pad(sorted[end]!)}` : pad(sorted[index]!));
+      index = end + 1;
+    }
+    return `${stem}${runs.join(", ")}`;
+  }).join(" · ");
 }

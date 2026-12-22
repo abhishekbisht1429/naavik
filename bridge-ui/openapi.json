@@ -228,6 +228,66 @@
         }
       }
     },
+    "/api/v1/missions/overview/recorded": {
+      "get": {
+        "tags": [
+          "missions"
+        ],
+        "summary": "Mission Recorded",
+        "description": "What the analysis experiments asked recorded: every quantity, its value\nat each checkpoint they analysed (over them), and a family's or tensor's\nentries at each; read where they ran or from fetched copies.",
+        "operationId": "mission_recorded_api_v1_missions_overview_recorded_get",
+        "parameters": [
+          {
+            "name": "file",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The analysis mission file, from the repository's root.",
+              "title": "File"
+            },
+            "description": "The analysis mission file, from the repository's root."
+          },
+          {
+            "name": "experiment",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Its analysis experiments (repeatable; `experiment:<launch>/<name>`), say those of a configuration of its overview.",
+              "default": [],
+              "title": "Experiment"
+            },
+            "description": "Its analysis experiments (repeatable; `experiment:<launch>/<name>`), say those of a configuration of its overview."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordedView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/missions": {
       "get": {
         "tags": [
@@ -19504,6 +19564,70 @@
             },
             "type": "array",
             "title": "Training Scores"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "default": "training"
+          },
+          "quantities": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewQuantityView"
+            },
+            "type": "array",
+            "title": "Quantities",
+            "default": []
+          },
+          "trained": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewTrainedView"
+            },
+            "type": "array",
+            "title": "Trained",
+            "default": []
+          },
+          "training_read": {
+            "anyOf": [
+              {
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array",
+                "maxItems": 2,
+                "minItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Training Read"
+          },
+          "outcome_field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Field"
+          },
+          "outcome_part": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Part"
           }
         },
         "type": "object",
@@ -19530,7 +19654,13 @@
           "analysis_entries",
           "analysed",
           "analysis",
-          "training_scores"
+          "training_scores",
+          "kind",
+          "quantities",
+          "trained",
+          "training_read",
+          "outcome_field",
+          "outcome_part"
         ],
         "title": "MissionOverviewView",
         "description": "A mission's launches at once (`comparison.overview.mission_overview`)."
@@ -20904,6 +21034,16 @@
               }
             ],
             "title": "Last Step"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OverviewSourceView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -20915,7 +21055,8 @@
           "seed",
           "state",
           "value",
-          "last_step"
+          "last_step",
+          "source"
         ],
         "title": "OverviewExperimentView",
         "description": "An experiment placed: its configuration, seed, how its run stands\n(`finished`, `running`, `stopped`, `queued`, `failed`; null: not known)\nand its reading of the outcome (null: none, or not read here)."
@@ -20954,6 +21095,11 @@
             },
             "type": "array",
             "title": "Values"
+          },
+          "source": {
+            "type": "boolean",
+            "title": "Source",
+            "default": false
           }
         },
         "type": "object",
@@ -20962,7 +21108,8 @@
           "path",
           "address",
           "common",
-          "values"
+          "values",
+          "source"
         ],
         "title": "OverviewFactView",
         "description": "A setting whose value differs between configurations or starting\npoints, each configuration's value (`configurations`' order); `common`:\nevery session file writes the same value (a recipe changed it)."
@@ -21216,7 +21363,76 @@
           "last_n"
         ],
         "title": "OverviewOutcomeView",
-        "description": "What runs are scored by: a metric, how its points are read (`last`,\n`best`, `mean_last_n`: the mean of its last `last_n`), which way is better."
+        "description": "What runs are scored by: a metric, how its points are read (`last`,\n`best`, `mean_last_n`: the mean of its last `last_n`), which way is better.\nOf an analysis mission: a quantity its analyses recorded (read as\n`MissionOverviewView.outcome_field` of `outcome_part`), a run's points\nits checkpoints analysed (`last`: the latest, `best`)."
+      },
+      "OverviewQuantityView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "entries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Entries"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fields"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "entries",
+          "role",
+          "fields"
+        ],
+        "title": "OverviewQuantityView",
+        "description": "What an analysis mission's analyses recorded: a quantity, its kind (`scalar`, `family`, `tensor`,\n`summary`) and entries, its role and the fields it may be read as (the first by default)."
+      },
+      "OverviewSourceView": {
+        "properties": {
+          "experiment": {
+            "type": "string",
+            "title": "Experiment"
+          },
+          "launch": {
+            "type": "string",
+            "title": "Launch"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "iteration": {
+            "type": "integer",
+            "title": "Iteration"
+          }
+        },
+        "type": "object",
+        "required": [
+          "experiment",
+          "launch",
+          "name",
+          "iteration"
+        ],
+        "title": "OverviewSourceView",
+        "description": "The training experiment an analysis read: its launch, its name, the checkpoint's iteration."
       },
       "OverviewStartView": {
         "properties": {
@@ -21249,6 +21465,28 @@
             },
             "type": "array",
             "title": "Written"
+          },
+          "source_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source File"
+          },
+          "source_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Version"
           }
         },
         "type": "object",
@@ -21257,10 +21495,43 @@
           "commit",
           "version",
           "configuration",
-          "written"
+          "written",
+          "source_file",
+          "source_version"
         ],
         "title": "OverviewStartView",
         "description": "A starting point: a session file as written at a commit (one per\nversion of it: `version`, from 1); its configuration; each of `facts`'\nvalues as the file writes it."
+      },
+      "OverviewTrainedView": {
+        "properties": {
+          "launch": {
+            "type": "string",
+            "title": "Launch"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File"
+          },
+          "number": {
+            "type": "integer",
+            "title": "Number"
+          }
+        },
+        "type": "object",
+        "required": [
+          "launch",
+          "file",
+          "number"
+        ],
+        "title": "OverviewTrainedView",
+        "description": "A training launch an analysis mission read: the file it was launched from, its number among that file's."
       },
       "Page_OperationView_": {
         "properties": {
@@ -22231,6 +22502,121 @@
         "title": "QuantityView",
         "description": "Something the sessions recorded (`presentation.Quantity`)."
       },
+      "RecordedQuantityView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fields"
+          },
+          "entries": {
+            "type": "integer",
+            "title": "Entries"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "points": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "title": "Points"
+          },
+          "grid": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "title": "Grid"
+          },
+          "iterations": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Iterations"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "role",
+          "fields",
+          "entries",
+          "field",
+          "points",
+          "grid",
+          "iterations",
+          "problem"
+        ],
+        "title": "RecordedQuantityView",
+        "description": "What analyses recorded of one quantity (`comparison.analysed.RecordedQuantity`): its value at each checkpoint\nanalysed (`points`: [iteration, value]); of a family or tensor, each entry's (its first 16) at each of\n`iterations` (`grid`: [entry, [value or null]])."
+      },
       "RecordedValueView": {
         "properties": {
           "quantity": {
@@ -22400,6 +22786,32 @@
         ],
         "title": "RecordedValueView",
         "description": "A recorded tensor, table or picture as a view draws it (`presentation.RecordedValue`)."
+      },
+      "RecordedView": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "quantities": {
+            "items": {
+              "$ref": "#/components/schemas/RecordedQuantityView"
+            },
+            "type": "array",
+            "title": "Quantities"
+          }
+        },
+        "type": "object",
+        "required": [
+          "warnings",
+          "quantities"
+        ],
+        "title": "RecordedView",
+        "description": "Everything some of an analysis mission's experiments recorded, a quantity each, the most analysed first."
       },
       "ReferenceView": {
         "properties": {
@@ -24506,6 +24918,11 @@
                 "type": "null"
               }
             ]
+          },
+          "source": {
+            "type": "boolean",
+            "title": "Source",
+            "default": false
           }
         },
         "type": "object",
@@ -24516,7 +24933,8 @@
           "value",
           "present",
           "default",
-          "origin"
+          "origin",
+          "source"
         ],
         "title": "SharedFactView",
         "description": "A setting every configuration and session file shares, and its value."

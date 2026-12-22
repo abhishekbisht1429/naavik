@@ -119,6 +119,12 @@ class Analyses:
     problems: tuple[str, ...] = ()
 
 
+def quantity_order(quantity) -> tuple:
+    """The order analyses' quantities are offered in, the first an outcome by default: those with one value per
+    analysis (no entries to pick from) first, then those the most analyses recorded, then by name."""
+    return (bool(quantity.entries), -quantity.analyses, quantity.name)
+
+
 def is_analysis(config: EffectiveConfig) -> bool:
     """Whether `config` runs an analysis session (`session_type: analysis`)."""
     session = config.session if isinstance(config.session, dict) else {}
@@ -198,7 +204,7 @@ def analyses_of(graph: ConfigurationGraph, launches: Sequence[str], views: Seque
                         combos.setdefault(_key(own), (own, set()))[1].add(graph.node_of(experiment))
                     if not run.analysed_with:
                         combos.setdefault(_key(()), ((), set()))[1].add(graph.node_of(experiment))
-                quantities = sorted(found.quantities, key=lambda quantity: (-quantity.analyses, quantity.name))
+                quantities = sorted(found.quantities, key=quantity_order)
                 order = sorted(combos, key=lambda key: (-len(combos[key][1]), key))
                 index_of: dict[tuple[str, str], int] = {}
                 for quantity in quantities:
@@ -267,3 +273,344 @@ def _placed(graph, cells, seeds, placed, experiment_node, entry_of: Mapping[str,
     for (experiment, checkpoint), values in sorted(of_run.items(), key=lambda item: item[0][1]):
         runs.setdefault(experiment, []).append((checkpoint, statistics.fmean(values)))
     return made, runs
+
+
+# -- an analysis mission's own page -----------------------------------------------------------------
+
+
+def analysis_graph(training: ConfigurationGraph, own: ConfigurationGraph, read: Mapping[str, str]) -> ConfigurationGraph:
+    """The analysis configurations: each of the analyses' own configurations (`own`, theirs apart from what
+    they analysed: `configuration_graph(..., apart_checkpoints=True)`) on each training configuration it read
+    (of `training`; `read`: each analysis experiment's training experiment). A starting point is a pair: a
+    training session file as written and an analysis session file as written (and one for each training
+    starting point no analysis read: not analysed, no experiment); its level the training's and its own
+    changes; linked to those it differs from least, the training's settings (`sources`) and its own alike."""
+    import numpy as np
+
+    from naavik.comparison.config import Fact, _as_written_key
+    from naavik.comparison.effective import LAUNCH
+    from naavik.comparison.overview import Configuration, Start, _linked
+
+    problems = list(training.problems) + list(own.problems)
+    placed = set(training.experiments)
+    pairs: dict[tuple[int, int], list[str]] = {}
+    unplaced = []
+    for experiment in own.experiments:
+        trained = read.get(experiment)
+        if trained is None or trained not in placed:
+            unplaced.append(experiment)
+            continue
+        pairs.setdefault((training.node_of(trained), own.node_of(experiment)), []).append(experiment)
+    if unplaced:
+        problems.append(f"{len(unplaced)} analysis experiment{'s are' if len(unplaced) > 1 else ' is'} not placed: "
+                        "what it analysed is not known here (its run not here, or not run)")
+    if not own.starts:
+        return ConfigurationGraph(experiments=(), seeds=(), facts=(), common=(), shared=(), starts=(), nodes=(),
+                                  links=(), problems=tuple(problems))
+    keys = list(pairs)
+    start_keys = sorted({(training.nodes[t].start, own.nodes[o].start) for t, o in keys})
+    read_starts = {start for start, _ in start_keys}
+    start_keys += [(index, 0) for index in range(len(training.starts)) if index not in read_starts]
+    start_keys.sort()
+    start_node = {}
+    for index, (t_start, o_start) in enumerate(start_keys):
+        key = (training.starts[t_start].node, own.starts[o_start].node)
+        if key not in pairs:
+            pairs[key] = []
+            keys.append(key)
+        start_node[index] = keys.index(key)
+    start_index = {key: index for index, key in enumerate(start_keys)}
+    width = len(training.facts)
+
+    def values_of(facts, side):
+        return [Fact(fact.component, fact.path, tuple(fact.values[key[side]] for key in keys)) for fact in facts]
+
+    every = values_of(training.facts, 0) + values_of(own.facts, 1)
+    of_training = [True] * width + [False] * len(own.facts)
+    written = [training.starts[t].written + own.starts[o].written for t, o in start_keys]
+    node_start = [start_index[(training.nodes[t].start, own.nodes[o].start)] for t, o in keys]
+    kept = [index for index, fact in enumerate(every)
+            if len({_as_written_key(value) for value in fact.values}
+                   | {_as_written_key(values[index]) for values in written}) > 1]
+    renumber = {old: new for new, old in enumerate(kept)}
+    facts = [every[index] for index in kept]
+    dropped = [index for index in range(len(every)) if index not in renumber]
+    shared = values_of(training.shared, 0) + values_of(own.shared, 1) + [every[index] for index in dropped]
+    shared_sources = [True] * len(training.shared) + [False] * len(own.shared) + [of_training[index] for index in dropped]
+
+    codes: dict[str, int] = {}
+
+    def code(value) -> int:
+        return codes.setdefault(_as_written_key(value), len(codes))
+
+    def filled(value) -> bool:
+        return value.present and value.origin is not None and value.origin.kind == LAUNCH and value.origin.as_written is None
+
+    count, columns = len(keys), len(facts)
+    matrix = np.array([[code(fact.values[node]) for fact in facts] for node in range(count)], dtype=np.int64).reshape(count, columns)
+    written_matrix = np.array([[code(written[node_start[node]][index]) for index in kept] for node in range(count)],
+                              dtype=np.int64).reshape(count, columns)
+    launch_filled = np.array([[filled(fact.values[node]) for fact in facts] for node in range(count)], dtype=bool).reshape(count, columns)
+    hollow = np.array([not pairs[key] for key in keys], dtype=bool)
+    start_of = np.array(node_start, dtype=np.int64)
+    level = np.array([training.nodes[t].level + own.nodes[o].level - 1 for t, o in keys], dtype=np.int64)
+    links, parents = _linked(matrix, written_matrix, launch_filled, hollow, start_of, level, start_node)
+
+    nodes = tuple(Configuration(
+        experiments=tuple(pairs[(t, o)]), start=node_start[index], level=int(level[index]),
+        changes=tuple(renumber[change] for change in (*training.nodes[t].changes, *(width + each for each in own.nodes[o].changes))
+                      if change in renumber),
+        parent=parents[index]) for index, (t, o) in enumerate(keys))
+    starts = tuple(Start(
+        session_file=own.starts[o].session_file, commit=own.starts[o].commit, version=own.starts[o].version,
+        node=start_node[index], written=tuple(written[index][old] for old in kept),
+        source=training.starts[t].session_file, source_version=training.starts[t].version)
+        for index, (t, o) in enumerate(start_keys))
+    common = tuple(len({_as_written_key(start.written[index]) for start in starts}) <= 1 for index in range(columns))
+    experiments = tuple(experiment for experiment in own.experiments if experiment not in set(unplaced))
+    seed_of = dict(zip(own.experiments, own.seeds))
+    return ConfigurationGraph(
+        experiments=experiments, seeds=tuple(seed_of[experiment] for experiment in experiments), facts=tuple(facts),
+        common=common, shared=tuple(shared), starts=starts, nodes=nodes, links=links,
+        defaults_filled=training.defaults_filled and own.defaults_filled, problems=tuple(problems),
+        sources=tuple(of_training[index] for index in kept), shared_sources=tuple(shared_sources))
+
+
+def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence = (), quantity: str | None = None,
+                      field: str | None = None, part: str | None = None, checkpoint: str = "latest",
+                      higher_is_better: bool | None = None, defaults="catalog"):
+    """The overview of an analysis mission's launches `views` (`BatchView`s): their analysis configurations
+    placed on the training configurations they read (`analysis_graph`; the training launches among
+    `training_views`), scored by `quantity` (None: the one most analyses recorded) read as `field` of `part`,
+    at each configuration's `checkpoint` (`latest` analysed, or `best`): a run per training run read, its
+    values along the checkpoints analysed (over the analysis's own seeds and repeats). What each analysed is
+    known from its run's record: an analysis whose run is not here (fetch it) is not placed."""
+    from naavik.comparison import parts_of
+    from naavik.comparison.effective import effective_configs
+    from naavik.comparison.overview import (
+        LaunchFacts, MissionOverview, Outcome, _commit, _receipts_dir, _varied, configuration_graph, run_state, scored)
+    from naavik.launcher.actions.file_and_launch_graph import experiment_node
+    from naavik.launcher.errors import HpcError
+    from naavik.launcher.services.receipt import recorded_experiments
+    from naavik.launcher.services.status import is_task
+    from naavik.presentation import PresentationError, Selection, analysis_quantities, analysis_values
+    from naavik.presentation.selecting import settings_of
+    from naavik.reporting.events import Point
+    from naavik.reporting.sessions import ReportError
+    from naavik.reporting.sources import NotFetched, mission_sources
+
+    if checkpoint not in CHECKPOINTS:
+        raise ValueError(f"an analysis outcome's checkpoint is one of {', '.join(CHECKPOINTS)}; got {checkpoint!r}")
+    order = lambda view: (view.created is None, view.created or datetime.min, view.batch_id)  # noqa: E731
+    views = sorted((view for view in views if view.receipt_path is not None), key=order)
+    problems: list[str] = []
+    of_launch = {view.batch_id: tuple(experiment_node(view.batch_id, name) for name in recorded_experiments(view.receipt))
+                 for view in views}
+    configs = []
+    for view in views:
+        try:
+            configs += effective_configs(of_launch[view.batch_id], receipts_dir=_receipts_dir(view))
+        except HpcError as error:
+            problems.append(f"{view.batch_id} is not placed: {error}")
+    own = configuration_graph(configs, defaults=defaults, apart_checkpoints=True)
+
+    here, receipts, notes = set(), [], {}
+    for view in views:
+        try:
+            mission_sources([view.receipt_path], fetched=fetched)
+            here.add(view.batch_id)
+            receipts.append(str(view.receipt_path))
+        except NotFetched:
+            pass
+        except ReportError as error:
+            notes[view.batch_id] = [f"its runs cannot be read: {error}"]
+    selection = Selection(launches=tuple(receipts), fetched=fetched)
+    read: dict[str, str] = {}
+    checkpoints: dict[str, int] = {}
+    quantities = []
+    if receipts:
+        try:
+            for analysed in settings_of(selection)[2]:
+                if analysed.launch is None or analysed.experiment is None:
+                    continue
+                experiment = experiment_node(analysed.launch, analysed.experiment)
+                read[experiment] = experiment_node(*analysed.trained)
+                checkpoints[experiment] = analysed.checkpoint
+            quantities = sorted(analysis_quantities(selection).quantities, key=quantity_order)
+        except PresentationError as error:
+            problems.append(f"the analyses cannot be read: {error}")
+
+    trained_ids = sorted({parts_of(value)[0] for value in read.values()})
+    by_id = {view.batch_id: view for view in training_views if view.receipt_path is not None}
+    numbers: dict[str, int] = {}
+    for file in {by_id[launch].launched_file for launch in trained_ids if launch in by_id}:
+        for number, view in enumerate(sorted((view for view in by_id.values() if view.launched_file == file), key=order), 1):
+            numbers[view.batch_id] = number
+    trained = tuple((launch, by_id[launch].launched_file if launch in by_id else None, numbers.get(launch, 0))
+                    for launch in trained_ids)
+    t_configs = []
+    # Every launch of the training files read, so the training configurations it did not read stand too.
+    files = {by_id[launch].launched_file for launch in trained_ids if launch in by_id} - {None}
+    placed = [launch for launch, view in by_id.items() if launch in trained_ids or view.launched_file in files]
+    for launch in [launch for launch in trained_ids if launch not in by_id]:
+        problems.append(f"{launch}, whose checkpoints were analysed, is not known here: its configurations are not placed")
+    for launch in sorted(placed, key=lambda launch: order(by_id[launch])):
+        view = by_id[launch]
+        try:
+            t_configs += effective_configs([experiment_node(launch, name) for name in recorded_experiments(view.receipt)],
+                                           receipts_dir=_receipts_dir(view))
+        except HpcError as error:
+            problems.append(f"{launch} is not placed: {error}")
+    training = configuration_graph([config for config in t_configs if not is_analysis(config)], defaults=defaults)
+    graph = analysis_graph(training, own, read)
+    known = set(training.experiments)
+    training_read = (len({training.node_of(trained) for trained in read.values() if trained in known}), len(training.nodes))
+
+    tags = tuple(each.name for each in quantities)
+    name = quantity if quantity in tags else (tags[0] if tags else None)
+    outcome = runs = None
+    values: dict[str, tuple[float | None, int | None]] = {}
+    if name is not None:
+        wanted = next(each for each in quantities if each.name == name)
+        outcome = Outcome(name, reading="last" if checkpoint == "latest" else "best",
+                          higher_is_better=higher_is_better if higher_is_better is not None
+                          else not any(word in name.lower() for word in ("loss", "err", "perplexity")))
+        try:
+            found = analysis_values(selection, name, field=field, entry=part)
+        except PresentationError as error:
+            problems.append(f"its {name} cannot be read: {error}")
+            found = None
+        runs = _analysis_runs(graph, [] if found is None else found.cells, read, experiment_node, values, Point)
+        values = {experiment: (value, checkpoints.get(experiment)) for experiment, (value, _) in values.items()}
+        field = field or (wanted.fields[0] if wanted.fields else None)
+
+    states: dict[str, str | None] = {}
+    launches = []
+    for view in views:
+        rows = {row.name: row.state for row in view.rows or () if is_task(row, view.receipt)}
+        for experiment in of_launch[view.batch_id]:
+            states[experiment] = run_state(rows.get(experiment.split("/", 1)[1]))
+        launches.append(LaunchFacts(
+            launch=view.batch_id, created=view.created, commit=_commit(view.receipt),
+            mission_file_version=view.mission_file_version, state=view.state, experiment_states=view.experiment_states,
+            host=None if view.host is None else view.host.host, here=view.batch_id in here,
+            experiments=of_launch[view.batch_id], varied=_varied(graph, of_launch[view.batch_id]),
+            problems=tuple(notes.get(view.batch_id, ()))))
+    shown = None if outcome is None else scored(graph, runs or {}, outcome)
+    return MissionOverview(
+        launches=tuple(launches), graph=graph, tags=tags, outcome=outcome, scored=shown, states=states,
+        problems=tuple(problems) + graph.problems, kind="analysis", experiment_values=values, training_read=training_read,
+        sources={experiment: (read[experiment], checkpoints[experiment]) for experiment in graph.experiments
+                 if experiment in read},
+        trained=trained, field=field, part=part, quantities=tuple(quantities))
+
+
+def _analysis_runs(graph, cells, read, experiment_node, values: dict, Point) -> dict:
+    """A run per training run each configuration read: its values along the checkpoints analysed (each over the
+    analysis sessions of it: their entries' mean, then theirs), as one of its analysis experiments (the one of its
+    latest checkpoint); its other analysis experiments with no points (read, not scored). `values`: each analysis
+    experiment's value at its checkpoint, filled."""
+    placed = set(graph.experiments)
+    by_session: dict[tuple, list[float]] = {}
+    for cell in cells:
+        if cell.value is None or not math.isfinite(cell.value):
+            continue
+        experiment = experiment_node(cell.analysis_launch, cell.analysis_experiment)
+        if experiment not in placed:
+            continue
+        by_session.setdefault((experiment, cell.session_id, cell.checkpoint), []).append(cell.value)
+    of_experiment: dict[str, list[float]] = {}
+    curve: dict[tuple[int, str], dict[int, list[float]]] = {}
+    newest: dict[tuple[int, str], tuple[int, str]] = {}
+    for (experiment, _, checkpoint), found in by_session.items():
+        value = statistics.fmean(found)
+        of_experiment.setdefault(experiment, []).append(value)
+        key = (graph.node_of(experiment), read[experiment])
+        curve.setdefault(key, {}).setdefault(checkpoint, []).append(value)
+        newest[key] = max(newest.get(key, (checkpoint, experiment)), (checkpoint, experiment))
+    for experiment, found in of_experiment.items():
+        values[experiment] = (statistics.fmean(found), None)
+    runs = {experiment: Run(experiment, FINISHED, ()) for experiment in of_experiment}
+    for key, along in curve.items():
+        stands = newest[key][1]
+        runs[stands] = Run(stands, FINISHED, tuple(Point(step=checkpoint, value=statistics.fmean(found), wall_time=0.0)
+                                                   for checkpoint, found in sorted(along.items())))
+    return runs
+
+
+@dataclass(frozen=True)
+class RecordedQuantity:
+    """What analyses recorded of one quantity, over some of their experiments: its kind, role and fields, its value
+    (`field`: its role's first; a family's or tensor's entries: their mean) at each checkpoint analysed, and for
+    one with entries each entry's (the first `ENTRIES_SHOWN`) at each checkpoint."""
+
+    name: str
+    kind: str
+    role: str
+    fields: tuple[str, ...]
+    entries: int
+    field: str | None
+    #: (the checkpoint's training iteration, the value: over the analyses of it).
+    points: tuple[tuple[int, float], ...]
+    #: Of a quantity with entries: (its entry, its value at each of `iterations`; None: none there).
+    grid: tuple[tuple[str, tuple[float | None, ...]], ...] = ()
+    iterations: tuple[int, ...] = ()
+    problem: str | None = None
+
+
+#: The entries of a family or tensor `recorded` gives at each checkpoint (the first of them).
+ENTRIES_SHOWN = 16
+
+
+def recorded(views: Sequence, experiments: Sequence[str], *, fetched: str) -> tuple[RecordedQuantity, ...]:
+    """Everything the analysis experiments `experiments` of the launches `views` recorded, a quantity each
+    (`RecordedQuantity`), the quantities the most analyses recorded first. Read where they ran or from their copies
+    in `fetched`; nothing when none is here."""
+    from naavik.launcher.actions.file_and_launch_graph import experiment_node
+    from naavik.presentation import PresentationError, Selection, analysis_quantities, analysis_values
+    from naavik.reporting.sessions import ReportError
+    from naavik.reporting.sources import NotFetched, mission_sources
+
+    wanted = set(experiments)
+    receipts = []
+    for view in views:
+        if view.receipt_path is None:
+            continue
+        try:
+            mission_sources([view.receipt_path], fetched=fetched)
+            receipts.append(str(view.receipt_path))
+        except (NotFetched, ReportError):
+            continue
+    if not receipts:
+        return ()
+    selection = Selection(launches=tuple(receipts), fetched=fetched)
+    try:
+        quantities = sorted(analysis_quantities(selection).quantities, key=quantity_order)
+    except PresentationError:
+        return ()
+    made = []
+    for quantity in quantities:
+        field = quantity.fields[0] if quantity.fields else None
+        try:
+            cells = analysis_values(selection, quantity.name, field=field).cells
+        except PresentationError as error:
+            made.append(RecordedQuantity(quantity.name, quantity.kind, quantity.role, tuple(quantity.fields),
+                                         len(quantity.entries), field, (), problem=str(error)))
+            continue
+        by_entry: dict[tuple, dict[str, list[float]]] = {}       # (entry, checkpoint) -> session -> values
+        for cell in cells:
+            if cell.value is None or not math.isfinite(cell.value):
+                continue
+            if experiment_node(cell.analysis_launch, cell.analysis_experiment) not in wanted:
+                continue
+            by_entry.setdefault((cell.entry, cell.checkpoint), {}).setdefault(cell.session_id, []).append(cell.value)
+        at: dict[tuple, float] = {key: statistics.fmean(statistics.fmean(values) for values in sessions.values())
+                                  for key, sessions in by_entry.items()}
+        iterations = tuple(sorted({checkpoint for _, checkpoint in at}))
+        points = tuple((iteration, statistics.fmean(value for (_, checkpoint), value in at.items() if checkpoint == iteration))
+                       for iteration in iterations)
+        labels = [entry for entry in dict.fromkeys(entry for entry, _ in at) if entry is not None][:ENTRIES_SHOWN]
+        grid = tuple((str(entry), tuple(at.get((entry, iteration)) for iteration in iterations)) for entry in labels)
+        made.append(RecordedQuantity(quantity.name, quantity.kind, quantity.role, tuple(quantity.fields),
+                                     len(quantity.entries), field, points, grid, iterations))
+    return tuple(made)

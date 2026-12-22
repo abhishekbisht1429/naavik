@@ -11,6 +11,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useCurves } from "../../../api/presentation";
 import { CurvesFigure, useFigurePreferences } from "../../../ui/figures";
 import { comparisonQuery } from "../../comparisons/search";
+import { CHECKPOINT_COLOURS, CheckpointChart } from "./CheckpointChart";
 import {
   type AnalysedAlong, analysedFormat, analysedOf, analysisLaunchNumbers, entryText, ownText, readsText, spanText, stepText,
   valueAt,
@@ -198,9 +199,6 @@ function RunCurves({ tag, launches, runs, label }: { tag: string; launches: stri
   );
 }
 
-/** The colours of a configuration's analyses along training: the one scoring the page first. */
-const ANALYSED_COLOURS = ["#f5b76b", "#5b8cff", "#c9a2ff", "#5ce1ff"] as const;
-
 /** Its values along training, an analysis configuration each (of the quantity each analysis mission shows): the one
  * scoring the page solid and first, the others dashed; each named at its end. */
 function AnalysedCurves({ overview, along }: { overview: Overview; along: AnalysedAlong[] }) {
@@ -208,48 +206,17 @@ function AnalysedCurves({ overview, along }: { overview: Overview; along: Analys
   const ordered = [...along].sort((a, b) => Number(b.entry === asked) - Number(a.entry === asked) || a.entry - b.entry);
   const quantity = overview.analysis_entries[ordered[0]!.entry]?.quantity ?? "";
   const files = [...new Set(ordered.map((item) => fileShort(overview.analysis_entries[item.entry]?.file ?? "")))];
-  const points = ordered.flatMap((item) => item.points);
-  const [width, height, left, right, top, bottom] = [320, 210, 40, 58, 10, 18];
-  const xs = points.map((point) => point.iteration);
-  const ys = points.map((point) => point.value.mean);
-  const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
-  const [y0, y1] = [Math.min(...ys), Math.max(...ys)];
-  const pad = (y1 - y0 || Math.abs(y1) || 1) * 0.12;
-  const [low, high] = [y0 - pad, y1 + pad];
-  const x = (iteration: number) => left + (x1 === x0 ? 0.5 : (iteration - x0) / (x1 - x0)) * (width - left - right);
-  const y = (value: number) => top + (1 - (value - low) / (high - low)) * (height - top - bottom);
-  const format = analysedFormat(overview, ordered[0]!.entry);
-  const ticks = [high - pad, (high + low) / 2, low + pad];
-  const steps = [...new Set(xs)].sort((a, b) => a - b);
-  const shownSteps = steps.length > 5 ? [steps[0]!, steps[Math.floor(steps.length / 2)]!, steps[steps.length - 1]!] : steps;
+  const lines = ordered.map((item, order) => {
+    const entry = overview.analysis_entries[item.entry];
+    return {
+      key: item.entry, label: entry ? ownText(entry.settings) : "", colour: CHECKPOINT_COLOURS[order % CHECKPOINT_COLOURS.length]!,
+      dashed: order > 0, points: item.points.map((point) => ({ iteration: point.iteration, value: point.value.mean })),
+    };
+  });
   return (
     <div aria-label={`${quantity} at its checkpoints`}>
       <div className="mo-dim" style={{ fontSize: 11.5, marginBottom: 2 }}>{quantity} at its checkpoints ({files.join(", ")})</div>
-      <svg viewBox={`0 0 ${width} ${height}`} width="100%" style={{ display: "block", background: "#070a12", borderRadius: 4, border: "1px solid rgba(92, 225, 255, 0.12)" }}>
-        {ticks.map((tick) => (
-          <g key={tick}>
-            <line x1={left} x2={width - right} y1={y(tick)} y2={y(tick)} stroke="#1a2236" strokeWidth={1} />
-            <text x={left - 5} y={y(tick) + 3} fontSize={9} fill="#7f8bb0" textAnchor="end" fontFamily="var(--mantine-font-family-monospace)">{format(tick)}</text>
-          </g>
-        ))}
-        {shownSteps.map((step) => (
-          <text key={step} x={x(step)} y={height - 5} fontSize={9} fill="#7f8bb0" textAnchor="middle" fontFamily="var(--mantine-font-family-monospace)">{stepText(step)}</text>
-        ))}
-        {ordered.map((item, order) => {
-          const colour = ANALYSED_COLOURS[order % ANALYSED_COLOURS.length]!;
-          const entry = overview.analysis_entries[item.entry];
-          const last = item.points[item.points.length - 1]!;
-          const path = item.points.map((point, at) => `${at ? "L" : "M"}${x(point.iteration).toFixed(1)},${y(point.value.mean).toFixed(1)}`).join(" ");
-          return (
-            <g key={item.entry} aria-label={`${entry ? entryText(entry) : "an analysis"} along training`}>
-              <path d={path} fill="none" stroke={colour} strokeWidth={2} strokeDasharray={order ? "4 3" : undefined} />
-              {item.points.map((point) => <circle key={point.iteration} cx={x(point.iteration)} cy={y(point.value.mean)} r={2.6} fill={colour} />)}
-              <text x={x(last.iteration) + 6} y={y(last.value.mean) + 3} fontSize={9.5} fill={colour} fontWeight={700}
-                fontFamily="var(--mantine-font-family-monospace)">{entry ? ownText(entry.settings) : ""}</text>
-            </g>
-          );
-        })}
-      </svg>
+      <CheckpointChart lines={lines} format={analysedFormat(overview, ordered[0]!.entry)} label={`${quantity} along training`} />
     </div>
   );
 }

@@ -10,7 +10,7 @@ import { useMemo, useState } from "react";
 
 import { FetchMetrics } from "../../comparisons/FetchMetrics";
 import { useTags } from "../../home/tags";
-import { analysisOutcomeText, askingEntry, entryText, ownText, readsText } from "./analyses";
+import { analysisOutcomeText, askingEntry, entryText, higherIsBetter, launchReads, ownText, readsText } from "./analyses";
 import { fileShort, type Overview, type OverviewAsked, READINGS, readingText, stateCounts } from "./overview";
 
 export interface HeaderProps {
@@ -37,18 +37,22 @@ export function OverviewHeader({ overview, file, asked, onAsk, allLaunches, laun
       <div style={{ minWidth: 0 }}>
         <div className="mo-file">{file}</div>
         <div className="mo-dim" style={{ fontSize: 12.5 }} aria-label="The mission in short">
-          {overview.launches.length} launch{overview.launches.length === 1 ? "" : "es"} · {overview.experiments.length} experiments
+          {overview.kind === "analysis" ? `analysis mission · ${readsInShort(overview, launchNumbers)}` : `${overview.launches.length} launch${overview.launches.length === 1 ? "" : "es"}`}
+          {" · "}{overview.experiments.length} experiments
           {states.length || unknown ? ` (${[...states, ...(unknown ? [`${unknown} state not known`] : [])].join(", ")})` : ""}
-          {" · "}{overview.configurations.filter((configuration) => configuration.experiments.length).length} configurations
+          {" · "}{overview.configurations.filter((configuration) => configuration.experiments.length).length} {overview.kind === "analysis" ? "analysis " : ""}configurations
           {" · "}{changed.length ? `code changed at ${changed.join(", ")}` : "the same code throughout"}
           {versions.length > 1 ? ` · mission file in ${versions.length} versions` : ""}
+          {overview.training_read && ` · ${trainingReadText(overview, overview.training_read)}`}
           {overview.analyses.length > 0 && ` · analysed by ${overview.analyses.map((mission) => `${fileShort(mission.file ?? "an analysis mission")} (${mission.launches.length} launch${mission.launches.length === 1 ? "" : "es"})`).join(", ")}`}
         </div>
         {notHere.length > 0 && <FetchAll launches={notHere.map((launch) => launch.launch)} launchNumbers={launchNumbers} />}
       </div>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
         <LaunchesPicker asked={asked} onAsk={onAsk} allLaunches={allLaunches} />
-        <OutcomePicker overview={overview} asked={asked} onAsk={onAsk} launchNumbers={launchNumbers} />
+        {overview.kind === "analysis"
+          ? <RecordedPicker overview={overview} asked={asked} onAsk={onAsk} />
+          : <OutcomePicker overview={overview} asked={asked} onAsk={onAsk} launchNumbers={launchNumbers} />}
       </div>
     </header>
   );
@@ -249,6 +253,91 @@ function OutcomePicker({ overview, asked, onAsk, launchNumbers }: Pick<HeaderPro
             ) : null}
           </div>
           <Text size="xs" c="dimmed">The whole page follows it: each configuration's score and colour, every arrowhead, the best and the path. Nothing moves.</Text>
+        </Stack>
+      </Popover.Dropdown>
+    </Popover>
+  );
+}
+
+/** An analysis mission's launches in short: `2 launches (#1 reads batch.yaml #1, #2 reads batch.yaml #2)`. */
+function readsInShort(overview: Overview, launchNumbers: ReadonlyMap<string, number>): string {
+  const reads = launchReads(overview);
+  const count = `${overview.launches.length} launch${overview.launches.length === 1 ? "" : "es"}`;
+  const said = overview.launches.flatMap((launch) => (reads.has(launch.launch) ? [`#${launchNumbers.get(launch.launch) ?? "?"} reads ${reads.get(launch.launch)}`] : []));
+  return said.length ? `${count} (${said.join(", ")})` : count;
+}
+
+/** How many of the training's configurations an analysis mission read: `6 of batch.yaml's 9 configurations read`. */
+function trainingReadText(overview: Overview, [read, of]: readonly [number, number]): string {
+  const files = [...new Set(overview.trained.flatMap((item) => (item.file ? [fileShort(item.file)] : [])))];
+  return `${read} of ${files.length === 1 ? `${files[0]}'s` : "the training's"} ${of} configuration${of === 1 ? "" : "s"} read`;
+}
+
+/** An analysis mission's outcome: a quantity its analyses recorded, read as one of its fields (of one entry, or
+ * their mean), at each configuration's latest checkpoint analysed or its best; and which way is better. */
+function RecordedPicker({ overview, asked, onAsk }: Pick<HeaderProps, "overview" | "asked" | "onAsk">) {
+  const [opened, setOpened] = useState(false);
+  const outcome = overview.outcome;
+  if (!outcome) {
+    return <span className="mo-picker" aria-label="Outcome">Outcome <b>none</b>: no analysis read here recorded anything</span>;
+  }
+  const quantity = overview.quantities.find((each) => each.name === outcome.tag);
+  const checkpoint = outcome.reading === "best" ? "best" : "latest";
+  const field = overview.outcome_field ?? quantity?.fields[0] ?? "mean";
+  const now = { quantity: outcome.tag, field: overview.outcome_field, part: overview.outcome_part, checkpoint, higherIsBetter: outcome.higher_is_better } as const;
+  const ask = (change: Partial<NonNullable<OverviewAsked["recorded"]>>) => onAsk({ ...asked, recorded: { ...now, ...change } });
+  const shown = [`${outcome.tag}${overview.outcome_part ? ` [${overview.outcome_part}]` : ""}`, field,
+    outcome.higher_is_better ? "higher is better" : "lower is better", `at the ${checkpoint} checkpoint`].join(" · ");
+  return (
+    <Popover opened={opened} onChange={setOpened} position="bottom-end" withinPortal width={520}>
+      <Popover.Target>
+        <button type="button" className="mo-picker" data-open={opened || undefined} onClick={() => setOpened((open) => !open)}
+          aria-label="Outcome">
+          Outcome <b>{shown}</b> {opened ? "▴" : "▾"}
+        </button>
+      </Popover.Target>
+      <Popover.Dropdown className="mo-outcomes">
+        <Stack gap={10} aria-label="The outcome">
+          <div role="group" aria-label="What its analyses recorded">
+            <div className="mo-title">What its analyses recorded</div>
+            <div className="mo-entries">
+              {overview.quantities.map((each) => (
+                <button key={each.name} type="button" className="mo-entry" aria-pressed={each.name === outcome.tag} aria-label={each.name}
+                  onClick={() => ask({ quantity: each.name, field: null, part: null, higherIsBetter: higherIsBetter(each.name) })}>
+                  <span className="mo-mono">{each.name === outcome.tag ? "✓ " : "\u2002 "}{each.name}</span>
+                  <span className="mo-dim">{each.kind}{each.entries.length ? ` · ${each.entries.length} ${each.kind === "family" ? "keys" : "entries"}` : ""}</span>
+                  <span className="mo-dim">{each.role === "progress" ? "progress (last)" : "over its samples"}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="mo-outcome-how">
+            {quantity && quantity.fields.length > 1 && (
+              <div>
+                <Text size="xs" c="dimmed">Reading</Text>
+                <SegmentedControl size="xs" value={field} aria-label="Each analysis read as"
+                  data={quantity.fields.map((each) => ({ value: each, label: each }))} onChange={(each) => ask({ field: each })} />
+              </div>
+            )}
+            {quantity && quantity.entries.length > 0 && (
+              <Select size="xs" label="Entry" w={170} value={overview.outcome_part ?? ""} allowDeselect={false} comboboxProps={{ withinPortal: false }}
+                data={[{ value: "", label: "their mean" }, ...quantity.entries.map((part) => ({ value: part, label: part }))]}
+                onChange={(part) => ask({ part: part || null })} />
+            )}
+            <div>
+              <Text size="xs" c="dimmed">Checkpoint</Text>
+              <SegmentedControl size="xs" value={checkpoint} aria-label="At each configuration's"
+                data={[{ value: "latest", label: "latest" }, { value: "best", label: "best" }]}
+                onChange={(each) => ask({ checkpoint: each as "latest" | "best" })} />
+            </div>
+            <div>
+              <Text size="xs" c="dimmed">Better</Text>
+              <SegmentedControl size="xs" value={outcome.higher_is_better ? "higher" : "lower"} aria-label="Better"
+                data={[{ value: "higher", label: "higher" }, { value: "lower", label: "lower" }]}
+                onChange={(each) => ask({ higherIsBetter: each === "higher" })} />
+            </div>
+          </div>
+          <Text size="xs" c="dimmed">On the graph: one quantity at a time. Changing it recolours and relabels; nothing moves.</Text>
         </Stack>
       </Popover.Dropdown>
     </Popover>

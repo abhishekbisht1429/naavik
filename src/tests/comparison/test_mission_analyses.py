@@ -13,13 +13,13 @@ import pytest
 import yaml
 
 from naavik import events
-from naavik.comparison.analysed import AnalysisAsked
-from naavik.comparison.overview import mission_overview
+from naavik.comparison.analysed import AnalysisAsked, analysis_graph, analysis_overview
+from naavik.comparison.overview import configuration_graph, mission_overview
 from naavik.components.builtin.observability import SessionMetrics
 from naavik.launcher.ports.targets import this_machine
 from naavik.launcher.services.batches import load_receipts
 from naavik.session.session_events import SESSION_EVENTS_FILE
-from tests.comparison.launches import launched, recipe
+from tests.comparison.launches import launched, recipe, session
 from tests.comparison.test_mission_overview import LR, fetch
 
 INTO = {"component": "trained_model", "path": ["model_checkpoint_path"]}
@@ -206,3 +206,167 @@ def test_the_bridge_scores_a_missions_overview_by_an_outcome_from_analyses(analy
         params = {"file": "batch.yaml", "analysis": "probe.yaml", "quantity": "acc", **refused}
         assert api.get("/api/v1/missions/overview",
                        params={key: value for key, value in params.items() if value is not None}).status_code == 422
+
+
+# -- an analysis mission's own page ----------------------------------------------------------------
+
+ITERATIONS = {"path": "session_config.max_iterations"}
+OWN_SEED = {"path": "session_config.rng_seed"}
+
+
+def probes(tmp_path, receipts, sweep):
+    """An analysis mission over `sweep`'s checkpoints, its own setting `max_iterations` as written (10) and 20, its own
+    seeds 1..4: each a training run (000, 001 alike) at a checkpoint (10 the first two, 20 the others)."""
+    config = session()
+    config["sessions"][0]["session_type"] = "analysis"
+    launch = launched(tmp_path, recipe("probe", overrides=[], vary=[{**ITERATIONS, "values": [10, 20]},
+                                                                    {**OWN_SEED, "values": [1, 2, 3, 4]}]),
+                      config=config, folder="probes", receipts=receipts)
+    path = receipts / f"{launch.launch}.json"
+    receipt = json.loads(path.read_text())
+    path.write_text(json.dumps({**receipt, "source_missions": [sweep.launch]}))
+    return launch
+
+
+def analysed_run(fetched, launch, task, trained, experiment, checkpoint, acc):
+    """`launch`'s analysis `task` (`probes`' order: its own settings), fetched: it analysed `trained`'s `experiment`
+    at `checkpoint`, recording `acc`."""
+    index = int(task.rsplit("/", 1)[1])
+    session_dir = fetched / launch.launch / "tasks" / task / "sessions" / "session_20261201_120000"
+    session_dir.mkdir(parents=True)
+    own = {"rng_seed": 1 + index % 4, "max_iterations": [10, 20][index // 4]}
+    (session_dir / "config.yaml").write_text(yaml.safe_dump({"session_type": "analysis", "session_config": own}))
+    (session_dir.parent.parent / "variant.json").write_text("[]")
+    source = {"mission": trained.launch, "experiment": experiment, "iteration": checkpoint, "into": INTO,
+              "checkpoint": f"/m/{trained.launch}/tasks/{experiment}/checkpoints/{checkpoint}", "variant": []}
+    (session_dir.parent.parent / "record.json").write_text(json.dumps({"exit_status": 0, "source": source}))
+    with events.EventWriter(events.FileStore(session_dir / SESSION_EVENTS_FILE)) as writer:
+        writer.emit(SessionMetrics(iteration=1, values={"acc": acc}))
+
+
+def test_analysis_configurations_stand_on_the_training_configurations_they_read(tmp_path, receipts):
+    sweep = launched(tmp_path, recipe("sweep", overrides=[], vary=[{**LR, "values": [0.001, 0.003, 0.01]}]), receipts=receipts)
+    probe = probes(tmp_path, receipts, sweep)
+    training = configuration_graph(comparison_configs(sweep, receipts), defaults=None)
+    own = configuration_graph(comparison_configs(probe, receipts), defaults=None, apart_checkpoints=True)
+    tasks = [f"probes/probe/{index:03d}" for index in range(8)]          # (10, seeds 1..4), (20, seeds 1..4)
+    read = {probe.experiment(task): sweep.experiment(f"probes/sweep/00{index % 2}") for index, task in enumerate(tasks)}
+
+    graph = analysis_graph(training, own, read)
+
+    by = {name: graph.node_of(probe.experiment(task)) for name, task in
+          [("as written 000", tasks[0]), ("as written 001", tasks[1]), ("20 000", tasks[4]), ("20 001", tasks[5])]}
+    assert len({*by.values()}) == 4 and len(graph.experiments) == 8
+    levels = {name: graph.nodes[node].level for name, node in by.items()}
+    assert levels == {"as written 000": 1, "as written 001": 2, "20 000": 2, "20 001": 3}
+    names = {fact.address: source for fact, source in zip(graph.facts, graph.sources)}
+    assert names == {"optimizer: optimizer.kwargs.lr": True, "session_config.max_iterations": False}
+    (start,) = graph.starts
+    assert (start.source, start.session_file, start.node) == ("configs/train.yaml", "configs/train.yaml", by["as written 000"])
+    # Linked by one step on either side; the third training configuration, not analysed, is not placed.
+    steps = {tuple(sorted((link.a, link.b))): link.steps for link in graph.links}
+    assert steps[tuple(sorted((by["as written 000"], by["20 000"])))] == 1
+    assert steps[tuple(sorted((by["as written 000"], by["as written 001"])))] == 1
+    assert graph.nodes[by["20 001"]].parent in (by["20 000"], by["as written 001"])
+    assert len(graph.nodes) == 4
+
+
+def comparison_configs(launch, receipts):
+    from naavik.comparison.effective import effective_configs
+    from naavik.launcher.services.receipt import recorded_experiments
+
+    receipt = json.loads((receipts / f"{launch.launch}.json").read_text())
+    return effective_configs([launch.experiment(name) for name in recorded_experiments(receipt)], receipts_dir=receipts)
+
+
+def test_an_analysis_missions_overview_scores_its_configurations_at_their_latest_checkpoint(tmp_path, receipts):
+    sweep = launched(tmp_path, recipe("sweep", overrides=[], vary=[{**LR, "values": [0.001, 0.003, 0.01]}]), receipts=receipts)
+    probe = probes(tmp_path, receipts, sweep)
+    fetched = tmp_path / "fetched"
+    tasks = [f"probes/probe/{index:03d}" for index in range(8)]
+    accs = [0.4, 0.5, 0.6, 0.7, 0.2, 0.3, 0.9, 0.8]           # as written: 000 at 10 0.4, at 20 0.6; 001 0.5, 0.7 ...
+    for index, task in enumerate(tasks):
+        analysed_run(fetched, probe, task, sweep, f"probes/sweep/00{index % 2}", 10 if index % 4 < 2 else 20, accs[index])
+    views = load_receipts(str(receipts))
+    mine = [view for view in views if view.batch_id == probe.launch]
+    trained = [view for view in views if view.batch_id == sweep.launch]
+
+    found = analysis_overview(mine, fetched=str(fetched), training_views=trained, defaults=None)
+
+    assert found.kind == "analysis" and found.tags == ("acc",) and found.outcome.tag == "acc"
+    graph = found.graph
+    written = graph.node_of(probe.experiment(tasks[0]))
+    longer = graph.node_of(probe.experiment(tasks[4]))                       # 20 iterations, of training run 000
+    assert found.scored.nodes[written].score.mean == pytest.approx(0.6) and found.scored.nodes[written].score.n == 1
+    assert found.scored.best == longer and found.scored.nodes[longer].score.mean == pytest.approx(0.9)
+    assert found.sources[probe.experiment(tasks[6])] == (sweep.experiment("probes/sweep/000"), 20)
+    assert found.experiment_values[probe.experiment(tasks[6])] == (pytest.approx(0.9), 20)
+    assert found.trained == ((sweep.launch, "batch.yaml", 1),)
+    assert found.training_read == (2, 3)                                        # runs 000 and 001 read, not 002
+
+    lower = analysis_overview(mine, fetched=str(fetched), training_views=trained, defaults=None, higher_is_better=False)
+    assert lower.scored.best == written                                         # 0.6 at its latest, the lowest there
+    best = analysis_overview(mine, fetched=str(fetched), training_views=trained, defaults=None, checkpoint="best",
+                             higher_is_better=False)
+    assert best.scored.best == longer and best.scored.nodes[longer].score.mean == pytest.approx(0.2)   # at checkpoint 10
+
+
+def test_an_analysis_mission_whose_runs_are_not_here_places_nothing_and_says_so(tmp_path, receipts):
+    sweep = launched(tmp_path, recipe("sweep", overrides=[], vary=[{**LR, "values": [0.001, 0.003]}]), receipts=receipts)
+    probe = probes(tmp_path, receipts, sweep)
+    views = load_receipts(str(receipts))
+
+    found = analysis_overview([view for view in views if view.batch_id == probe.launch], fetched=str(tmp_path / "fetched"),
+                              training_views=views, defaults=None)
+    assert [launch.here for launch in found.launches] == [False]
+    assert found.graph.experiments == () and any("not placed" in problem for problem in found.problems)
+
+
+def test_the_bridge_gives_an_analysis_missions_overview_on_the_training_it_read(tmp_path, receipts):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from naavik.bridge.api import BridgeSettings, create_app
+    from naavik.bridge.api.auth import new_token
+    from naavik.launcher.services.source_mission import FETCHED
+
+    sweep = launched(tmp_path, recipe("sweep", overrides=[], vary=[{**LR, "values": [0.001, 0.003]}]), receipts=receipts)
+    probe = probes(tmp_path, receipts, sweep)
+    tasks = [f"probes/probe/{index:03d}" for index in range(8)]
+    for index, task in enumerate(tasks):
+        analysed_run(probe.root / FETCHED, probe, task, sweep, f"probes/sweep/00{index % 2}", 10 if index % 4 < 2 else 20,
+                     0.1 * (index + 1))
+    token = new_token()
+    api = TestClient(create_app(BridgeSettings(repository=probe.root), token=token, port=8790),
+                     base_url="http://127.0.0.1:8790", headers={"Authorization": f"Bearer {token}"})
+
+    answered = api.get("/api/v1/missions/overview", params={"file": "batch.yaml"})
+    assert answered.status_code == 200, answered.text
+    overview = answered.json()
+    assert overview["kind"] == "analysis" and overview["outcome"]["tag"] == "acc"
+    assert overview["outcome_field"] == "mean" and overview["outcome"]["reading"] == "last"
+    assert [item["name"] for item in overview["quantities"]] == ["acc"]
+    assert overview["trained"] == [{"launch": sweep.launch, "file": "batch.yaml", "number": 1}]
+    assert {fact["address"]: fact["source"] for fact in overview["facts"]} == {
+        "optimizer: optimizer.kwargs.lr": True, "session_config.max_iterations": False}
+    (start,) = overview["starts"]
+    assert (start["source_file"], start["session_file"]) == ("configs/train.yaml", "configs/train.yaml")
+    by_name = {item["name"]: item for item in overview["experiments"]}
+    assert by_name["probes/probe/007"]["source"] == {"experiment": sweep.experiment("probes/sweep/001"),
+                                                     "launch": sweep.launch, "name": "probes/sweep/001", "iteration": 20}
+    assert by_name["probes/probe/007"]["value"] == pytest.approx(0.8) and by_name["probes/probe/007"]["last_step"] == 20
+    assert overview["best"] == by_name["probes/probe/007"]["configuration"]
+
+    lowest = api.get("/api/v1/missions/overview", params={"file": "batch.yaml", "quantity": "acc:min",
+                                                          "checkpoint": "best"}).json()
+    assert lowest["outcome"]["reading"] == "best" and not lowest["outcome"]["higher_is_better"]
+    assert lowest["best"] == by_name["probes/probe/000"]["configuration"]
+    assert api.get("/api/v1/missions/overview", params={"file": "batch.yaml", "checkpoint": "first"}).status_code == 422
+
+    # What its analyses recorded, of one configuration's experiments: each quantity at each checkpoint.
+    mine = [item["experiment"] for item in overview["experiments"] if item["configuration"] == by_name["probes/probe/007"]["configuration"]]
+    recorded = api.get("/api/v1/missions/overview/recorded", params={"file": "batch.yaml", "experiment": mine})
+    assert recorded.status_code == 200, recorded.text
+    (acc,) = recorded.json()["quantities"]
+    assert (acc["name"], acc["kind"], acc["field"]) == ("acc", "scalar", "mean")
+    assert acc["points"] == [[10, pytest.approx(0.6)], [20, pytest.approx(0.8)]] and acc["grid"] == []
