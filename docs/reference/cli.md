@@ -42,6 +42,7 @@ You can also use `navik` or `python -m naavik.cli`:
 | `naavik summarize ROOT... [--runs RUN] [--mission LAUNCH]` | compare sessions | [Comparing sessions](../guide/12-comparing-sessions.md) |
 | `naavik runs list / show / diff / sync` | every recorded run | [Every run is recorded](../guide/13-run-registry.md) |
 | `naavik campaigns list / show / new / move / rename / new-session / new-mission` | a repository's campaigns, and the files made and moved into them | [`naavik campaigns`](#naavik-campaigns) |
+| `naavik tags list / show / create / add / remove / members / rename / recolour / describe / delete / undo / redo / import-annotations` | a checkout's tags on its config files, launches and experiments, kept on this machine with every change undoable; what a tag selects through the graph | [`naavik tags`](#naavik-tags) |
 | `naavik delete TARGET... [--campaign NAME]... [--yes] [--repository PATH]` | delete files of the repository (a TARGET naming one) and launches (any other TARGET, a launch's ID) or whole campaigns as one deletion, recorded in the version history: the plan is printed first (what goes with them, what is in the way, the results kept on hosts) and asked about on a terminal; elsewhere `--yes` is needed. Refused while something left depends on them or a launch still runs | [Deleting and restoring](../concepts/campaigns.md#deleting-and-restoring) |
 | `naavik deletions list [--json] / show ID / restore ID [--yes]` | every deletion, newest first; what one removed; everything it removed brought back as it was (refused when a file is at one of its paths again) | [Deleting and restoring](../concepts/campaigns.md#deleting-and-restoring) |
 | `naavik components list / schema NAME / roles / events` | the registered components and the configuration each accepts, the declared roles, the event types | [`naavik components`](#naavik-components) |
@@ -110,6 +111,32 @@ standard error for what is refused: a name that is not one folder name, a
 campaign that does not exist, an existing file, a mission naming another
 campaign's session, a move breaking what a campaign's files may name, a new
 name that is no file name or is taken.
+
+## `naavik tags`
+
+A checkout's [tags](../concepts/tags.md): names put on its config files, the
+launches made from it here and their experiments, each with a colour and a
+description. Every command takes `--repository PATH` (default: the current
+folder). A TARGET is a graph id (`file:<path>`, `launch:<ID>`,
+`experiment:<launch ID>/<name>`) or a path to one of the checkout's files.
+
+| Command | Does |
+|---|---|
+| `naavik tags list [--json]` | every tag, in the order made: its colour, how many it is on (and how many of those are not in the graph now), its description |
+| `naavik tags show NAME [--json]` | one tag: what it is on (a file where it is now), and what is not in the graph now |
+| `naavik tags create NAME [--colour #RRGGBB] [--description TEXT]` | make a tag (its colour: the next of the tag colours unless given) |
+| `naavik tags add NAME TARGET...` | put a tag on what the graph has (made when there is none); putting it on twice changes nothing |
+| `naavik tags remove NAME TARGET...` | take a tag off |
+| `naavik tags members NAME [--of file\|launch\|experiment] [--direct] [--json]` | what a tag selects: what it is on, then what hangs under those in the graph (never another launch); `--direct`: only what it is on |
+| `naavik tags rename NAME NEW_NAME`, `recolour NAME #RRGGBB`, `describe NAME TEXT` | change a tag's name, colour or description |
+| `naavik tags delete NAME` | delete a tag (undo brings it back) |
+| `naavik tags undo`, `naavik tags redo` | take back the latest change to the tags; make it again |
+| `naavik tags import-annotations` | copy in the tags annotations put on this checkout's launches and experiments (those on runs and other checkouts' launches counted and left out) |
+
+Exit status `2` with the reason on standard error for what is refused: a
+target not in the graph or not well formed, a name taken or not well
+formed, a colour that is not `#rrggbb`, no tag by that name, nothing to undo
+or redo.
 
 ## `naavik components`
 
@@ -185,6 +212,8 @@ So far the API reads (`GET`; the OpenAPI description is
 | `/hosts`, `/hosts/HOST/usage` | the hosts of the hosts file, and what one is doing now for you, as `naavik hosts [HOST] --json` (a host not in the hosts file `422 invalid`) |
 | `/runs?cursor&limit&state`, `/runs/RUN`, `/runs/A/diff/B?all_keys` | the run registry, as `naavik runs list / show / diff` (a run by the start of its id; `state=running`: only the runs going now) |
 | `/annotations?starred&tag`, `POST /annotations` | every annotated launch, experiment and run (`target`, `starred`, `tags`, `note`, `changed`), only the starred or one tag's when asked; a change (`{target, kind: star\|tag\|note, value, present}`) answers what the target has now, as `naavik annotate` |
+| `/tags`, `POST /tags`, `POST /tags/members`, `POST /tags/edit`, `POST /tags/delete`, `POST /tags/undo`, `POST /tags/redo` | the checkout's [tags](../concepts/tags.md) as `naavik tags` keeps them: each `{name, colour, description, members, gone}` (`members`: what it is on in the graph now, a file where it is now; `gone`: what is not in the graph now) and `steps` (`{undo, redo}`: what each would take back or make again, null: nothing). A tag made (`{name, colour, description}`), put on or taken off graph ids (`{name, nodes, present}`), renamed or given another colour or description (`{name, rename_to, colour, description}`), deleted (`{name}`), undone or redone; each answers the tags after it. Refused (`400 failed`): a node not in the graph or not well formed, a name taken, a colour not `#rrggbb`; no tag by that name: `404`; nothing to undo or redo: `409 nothing_to_undo` |
+| `/tags/members?name&of&direct` | what a tag selects (`items`, each `{node, direct}`): what it is on, then what hangs under those in the graph (never another launch); only files, launches or experiments with `of`; `direct`: only what it is on |
 | `/comparisons/summary?mission&run&metric&tag&metrics&last_n&seed_groups&seed_key&ignore_key&include&exclude&sort` | the sessions of launches and recorded runs compared as `summarize` compares them (a launch read where it ran when that is this machine, else from the repository's `hpc-results/` copy, never downloaded; never a path): columns, each session's hyperparameters and metrics (its scalars left out; `metrics=false`: without any metric, so also sessions that write none, `422 invalid` with `metric` or `tag`), seed groups with their stats, `shared`, problems, and `sources`: where each mission is read (`fetched`: from a copy, with its `host` and `fetched_at`, the last fetch); a mission that ran elsewhere with no copy `409 not_fetched`, a problem per such mission located at its place in the request (`["mission", i]`); what cannot be compared `422 invalid`; `tensorboard_command`: the command showing the sessions compared that have TensorBoard files in TensorBoard, each under its session id (null when none has) |
 | `/comparisons/curves?curve&max_points&...` (the same sources and options) | the metric curves of `curve` tags: each session's points, each seed group's band (per step: mean, std, min, max, `n`, `missing`), a curve over `max_points` reduced keeping its extremes (`reduced_from`) |
 | `/presentation/curves?quantity&first_iteration&last_iteration&max_points&cursor&...` (the same sources and options) | a scalar quantity's curves as `naavik.presentation` gives them, read from the sessions' events: a line per session and a band per seed group in buckets of iterations (each member counting once in a band), within `max_points`; without `cursor` a reset holding everything, with the cursor of the curves shown only the buckets that changed, to replace by their `start` ([Presenting what sessions record](../concepts/presenting-recorded-values.md)) |

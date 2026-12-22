@@ -13,7 +13,7 @@ from naavik.bridge.api import errors
 from naavik.bridge.api.auth import Guard
 from naavik.bridge.api.v1 import (annotations, campaigns, catalog, comparisons, config_versions, configs, deletions,
                                    graphs, hosts, meta, mission_files, missions, operations, presentation, runs, safe_settings,
-                                   sessions)
+                                   sessions, tags)
 
 #: The API's version: its routes are under `/api/v<API_VERSION>`.
 API_VERSION = 1
@@ -39,7 +39,7 @@ def create_app(settings: BridgeSettings, *, token: str, port: int) -> FastAPI:
     for router in (meta.router, missions.router, runs.router, comparisons.router, hosts.router, safe_settings.router, catalog.router,
                    configs.router, sessions.router, mission_files.router, operations.router,
                    annotations.router, campaigns.router, config_versions.router, deletions.router, graphs.router,
-                   presentation.router):
+                   presentation.router, tags.router):
         app.include_router(router, prefix=f"/api/v{API_VERSION}", responses=errors.ERROR_RESPONSES)
     app.add_middleware(Guard, token=token, port=port)
     return app

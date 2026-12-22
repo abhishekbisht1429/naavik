@@ -2875,6 +2875,135 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tags
+         * @description Every tag of the checkout, as it is now.
+         */
+        get: operations["tags_api_v1_tags_get"];
+        put?: never;
+        /**
+         * Create
+         * @description Make a tag; refused when one has its name.
+         */
+        post: operations["create_api_v1_tags_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tags/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Selection
+         * @description What the tag `name` selects now: what it is on, then (unless `direct`)
+         *     what hangs under those in the graph; only files, launches or experiments with `of`.
+         */
+        get: operations["selection_api_v1_tags_members_get"];
+        put?: never;
+        /**
+         * Change Members
+         * @description Put a tag on graph ids (each must be in the checkout's graph now), or take it off them.
+         */
+        post: operations["change_members_api_v1_tags_members_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tags/edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Edit
+         * @description Rename a tag, or give it another colour or description.
+         */
+        post: operations["edit_api_v1_tags_edit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tags/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete
+         * @description Delete a tag (undo brings it back).
+         */
+        post: operations["delete_api_v1_tags_delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tags/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo
+         * @description Take back the latest change to the tags.
+         */
+        post: operations["undo_api_v1_tags_undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tags/redo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Redo
+         * @description Make again the change undo took back last.
+         */
+        post: operations["redo_api_v1_tags_redo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -6187,6 +6316,21 @@ export interface components {
             components_package?: string | null;
         };
         /**
+         * NewTag
+         * @description A tag to make: `colour` `#rrggbb` (none: the next of the tag colours).
+         */
+        NewTag: {
+            /** Name */
+            name: string;
+            /** Colour */
+            colour?: string | null;
+            /**
+             * Description
+             * @default
+             */
+            description?: string;
+        };
+        /**
          * OperationQuestionView
          * @description A question a running operation waits on (`operation.question_asked`).
          */
@@ -7109,6 +7253,21 @@ export interface components {
             tag: "null" | "bool" | "int" | "float" | "str";
         };
         /**
+         * SelectedView
+         * @description A node a tag selects (`tags.Selected`): on it, or under one it is on.
+         */
+        SelectedView: {
+            /** Node */
+            node: string;
+            /** Direct */
+            direct: boolean;
+        };
+        /** Selection */
+        Selection: {
+            /** Items */
+            items: components["schemas"]["SelectedView"][];
+        };
+        /**
          * SessionAddresses
          * @description Every place of a session file a mission file can name, with its
          *     address (a list item with no key naming it is left out).
@@ -7792,6 +7951,78 @@ export interface components {
             registry: string | null;
             /** Error */
             error: string | null;
+        };
+        /**
+         * TagEdit
+         * @description A tag renamed (`rename_to`), given another colour or description: what is not given stays.
+         */
+        TagEdit: {
+            /** Name */
+            name: string;
+            /** Rename To */
+            rename_to?: string | null;
+            /** Colour */
+            colour?: string | null;
+            /** Description */
+            description?: string | null;
+        };
+        /**
+         * TagList
+         * @description Every tag, in the order made, and what undo and redo would do.
+         */
+        TagList: {
+            /** Items */
+            items: components["schemas"]["TagView"][];
+            steps: components["schemas"]["TagsUndo"];
+        };
+        /**
+         * TagMembersChange
+         * @description A tag put on (`present`) or taken off these graph ids; put on, the tag is made when there is none.
+         */
+        TagMembersChange: {
+            /** Name */
+            name: string;
+            /** Nodes */
+            nodes: string[];
+            /**
+             * Present
+             * @default true
+             */
+            present?: boolean;
+        };
+        /** TagNamed */
+        TagNamed: {
+            /** Name */
+            name: string;
+        };
+        /**
+         * TagView
+         * @description A tag as it is now (`tags.TagHere`): what it is on here (a file where
+         *     it has moved to), in the order tagged, and what it was put on that is
+         *     not here now (as tagged).
+         */
+        TagView: {
+            /** Name */
+            name: string;
+            /** Colour */
+            colour: string;
+            /** Description */
+            description: string;
+            /** Members */
+            members: string[];
+            /** Gone */
+            gone: string[];
+        };
+        /**
+         * TagsUndo
+         * @description What undo and redo would do now (`tags.UndoState`): each the summary
+         *     of the change it takes back or makes again; none when there is none.
+         */
+        TagsUndo: {
+            /** Undo */
+            undo: string | null;
+            /** Redo */
+            redo: string | null;
         };
         /**
          * UndoStateView
@@ -13023,6 +13254,258 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChartCheckView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    tags_api_v1_tags_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_api_v1_tags_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTag"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    selection_api_v1_tags_members_get: {
+        parameters: {
+            query: {
+                name: string;
+                of?: ("file" | "launch" | "experiment") | null;
+                direct?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Selection"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    change_members_api_v1_tags_members_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagMembersChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    edit_api_v1_tags_edit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_api_v1_tags_delete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagNamed"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    undo_api_v1_tags_undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    redo_api_v1_tags_redo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagList"];
                 };
             };
             /** @description an error, in the one shape */

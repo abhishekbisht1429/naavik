@@ -9983,6 +9983,340 @@
           }
         }
       }
+    },
+    "/api/v1/tags": {
+      "get": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Tags",
+        "description": "Every tag of the checkout, as it is now.",
+        "operationId": "tags_api_v1_tags_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Create",
+        "description": "Make a tag; refused when one has its name.",
+        "operationId": "create_api_v1_tags_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTag"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tags/members": {
+      "post": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Change Members",
+        "description": "Put a tag on graph ids (each must be in the checkout's graph now), or take it off them.",
+        "operationId": "change_members_api_v1_tags_members_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagMembersChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Selection",
+        "description": "What the tag `name` selects now: what it is on, then (unless `direct`)\nwhat hangs under those in the graph; only files, launches or experiments with `of`.",
+        "operationId": "selection_api_v1_tags_members_get",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          },
+          {
+            "name": "of",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "file",
+                    "launch",
+                    "experiment"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Of"
+            }
+          },
+          {
+            "name": "direct",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Direct"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Selection"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tags/edit": {
+      "post": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Edit",
+        "description": "Rename a tag, or give it another colour or description.",
+        "operationId": "edit_api_v1_tags_edit_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tags/delete": {
+      "post": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Delete",
+        "description": "Delete a tag (undo brings it back).",
+        "operationId": "delete_api_v1_tags_delete_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagNamed"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tags/undo": {
+      "post": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Undo",
+        "description": "Take back the latest change to the tags.",
+        "operationId": "undo_api_v1_tags_undo_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tags/redo": {
+      "post": {
+        "tags": [
+          "tags"
+        ],
+        "summary": "Redo",
+        "description": "Make again the change undo took back last.",
+        "operationId": "redo_api_v1_tags_redo_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -19042,6 +19376,36 @@
         "title": "NewSharedComponent",
         "description": "A new shared component configuration: the entry `entry` (a\nregistered component's name, or `<name>#<instance>`) set to `values`,\nin the `shared-components/` of `campaign` (None: the repository's),\nnamed `fragment` (default `<entry>.yaml`); checked by the component's\nown code for `session_type` (`components_package` imported first)."
       },
+      "NewTag": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "colour": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "NewTag",
+        "description": "A tag to make: `colour` `#rrggbb` (none: the next of the tag colours)."
+      },
       "OperationQuestionView": {
         "properties": {
           "question_id": {
@@ -21662,6 +22026,41 @@
         "title": "ScalarValue",
         "description": "A scalar as text and YAML tag (`edits.ScalarText`)."
       },
+      "SelectedView": {
+        "properties": {
+          "node": {
+            "type": "string",
+            "title": "Node"
+          },
+          "direct": {
+            "type": "boolean",
+            "title": "Direct"
+          }
+        },
+        "type": "object",
+        "required": [
+          "node",
+          "direct"
+        ],
+        "title": "SelectedView",
+        "description": "A node a tag selects (`tags.Selected`): on it, or under one it is on."
+      },
+      "Selection": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SelectedView"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "Selection"
+      },
       "SessionAddresses": {
         "properties": {
           "path": {
@@ -23303,6 +23702,187 @@
         ],
         "title": "SyncedHost",
         "description": "One host's sync (`runs.sync.HostSynced`)."
+      },
+      "TagEdit": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "rename_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rename To"
+          },
+          "colour": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Colour"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "TagEdit",
+        "description": "A tag renamed (`rename_to`), given another colour or description: what is not given stays."
+      },
+      "TagList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TagView"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "steps": {
+            "$ref": "#/components/schemas/TagsUndo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "steps"
+        ],
+        "title": "TagList",
+        "description": "Every tag, in the order made, and what undo and redo would do."
+      },
+      "TagMembersChange": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "nodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Nodes"
+          },
+          "present": {
+            "type": "boolean",
+            "title": "Present",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "nodes"
+        ],
+        "title": "TagMembersChange",
+        "description": "A tag put on (`present`) or taken off these graph ids; put on, the tag is made when there is none."
+      },
+      "TagNamed": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "TagNamed"
+      },
+      "TagView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "colour": {
+            "type": "string",
+            "title": "Colour"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "members": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Members"
+          },
+          "gone": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Gone"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "colour",
+          "description",
+          "members",
+          "gone"
+        ],
+        "title": "TagView",
+        "description": "A tag as it is now (`tags.TagHere`): what it is on here (a file where\nit has moved to), in the order tagged, and what it was put on that is\nnot here now (as tagged)."
+      },
+      "TagsUndo": {
+        "properties": {
+          "undo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo"
+          },
+          "redo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "undo",
+          "redo"
+        ],
+        "title": "TagsUndo",
+        "description": "What undo and redo would do now (`tags.UndoState`): each the summary\nof the change it takes back or makes again; none when there is none."
       },
       "UndoStateView": {
         "properties": {

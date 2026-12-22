@@ -5,7 +5,8 @@ Subcommands are those of the launcher (`launch`, `validate`, `status`,
 `batches`, `resume`, `fetch`, ...), `summarize` (run summaries,
 `naavik.reporting`), `runs` (the run registry,
 `naavik.runs`), `campaigns` (a repository's campaigns,
-`naavik.config_files.campaign_commands`), `delete` and `deletions`
+`naavik.config_files.campaign_commands`), `tags` (a checkout's tags on
+its files, launches and experiments, `naavik.tags.commands`), `delete` and `deletions`
 (deleting, kept in the version history: `naavik.launcher.deletion_commands`),
 `components` (the component catalog,
 `naavik.components.catalog`), and `bridge` (the control room's server,
@@ -27,6 +28,7 @@ _OTHER_PROGRAMS = {
     "summarize": ("naavik.reporting.__main__", False),
     "runs": ("naavik.runs.__main__", True),
     "campaigns": ("naavik.config_files.campaign_commands", True),
+    "tags": ("naavik.tags.commands", True),
     "delete": ("naavik.launcher.deletion_commands", False),
     "deletions": ("naavik.launcher.deletion_commands", False),
     "components": ("naavik.components.__main__", True),
