@@ -26,13 +26,16 @@ class Launched:
         return f"experiment:{self.launch}/{name}"
 
 
-def session(**session_config) -> dict:
-    """The test session: an optimizer, a model, and a dataset from an included file (`configs/data.yaml`)."""
+def session(*, flat: bool = False, **session_config) -> dict:
+    """The test session: an optimizer, a model, and a dataset from an included file (`configs/data.yaml`);
+    `flat`: its optimizer listed at the top level instead of under `resources`."""
     config = copy.deepcopy(TRAINING_CONFIG)
     (entry,) = config["sessions"]
     entry.pop("flowers102")
     entry["includes"] = ["data.yaml"]
     entry["session_config"].update(session_config)
+    if flat:
+        entry["optimizer"] = entry.pop("resources")["optimizer"]
     return config
 
 
@@ -48,11 +51,12 @@ def recipe(name: str = "frozen", **changes) -> dict:
     return made
 
 
-def launched(tmp_path: Path, *recipes: dict, files: dict | None = None, folder: str = "one") -> Launched:
-    """A launch of a mission running `recipes` (default: `recipe()`) on the test session."""
+def launched(tmp_path: Path, *recipes: dict, files: dict | None = None, folder: str = "one",
+             config: dict | None = None) -> Launched:
+    """A launch of a mission running `recipes` (default: `recipe()`) on `config` (default: `session()`)."""
     data = manifest(environment={})
     data["groups"]["probes"]["experiments"] = list(recipes or (recipe(),))
-    root = make_repo(tmp_path / folder, manifest=data, config=session(), requirements=None,
+    root = make_repo(tmp_path / folder, manifest=data, config=config or session(), requirements=None,
                      extra_files={"configs/data.yaml": yaml.safe_dump(DATA), **(files or {})})
     profile = profile_for(tmp_path)
     profile["profiles"]["cluster"]["paths"] = {"datasets": "/scratch/datasets"}

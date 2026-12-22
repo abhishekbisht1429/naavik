@@ -22,7 +22,9 @@ from naavik.launcher.errors import HpcError, NotFound
 
 #: The kinds of origin (`Origin.kind`).
 SESSION, INCLUDE, OVERRIDE, VARY, CHECKPOINT, LAUNCH = "session", "include", "override", "vary", "checkpoint", "launch"
-ORIGIN_KINDS = (SESSION, INCLUDE, OVERRIDE, VARY, CHECKPOINT, LAUNCH)
+#: A setting the session leaves out, its default filled in (`config.config_comparison`).
+DEFAULT = "default"
+ORIGIN_KINDS = (SESSION, INCLUDE, OVERRIDE, VARY, CHECKPOINT, LAUNCH, DEFAULT)
 
 #: A place in a session: its keys and list positions from the top.
 Place = tuple[str | int, ...]
@@ -38,7 +40,7 @@ class Origin:
     file), `include` (a file it includes), `override` (the recipe's
     `overrides`), `vary` (the recipe's `vary`: the sweep), `checkpoint` (the
     recipe's `from_mission`: the checkpoint's path), `launch` (filled in when
-    launched). `file`: the file that sets it (the mission file for a
+    launched), `default` (left out, its default filled in when compared). `file`: the file that sets it (the mission file for a
     recipe's; None for a mission `naavik run` made, or the launch);
     `at`: where in the mission file (`jobs.G.recipes[R].vary[1]`)."""
 
@@ -70,6 +72,8 @@ class EffectiveConfig:
     session_file: str | None = None
     #: The commit its launch ran.
     commit: str | None = None
+    #: The repository it was launched from (its root on this machine).
+    repository: str | None = None
     problems: tuple[str, ...] = ()
 
     def origin_of(self, place: Iterable[str | int]) -> Origin | None:
@@ -164,7 +168,8 @@ class _Launch:
 
     def config(self, experiment: str, name: str) -> EffectiveConfig:
         made = {"experiment": experiment, "launch": self.launch, "name": name,
-                "mission_file": self.content.path, "commit": self.content.commit}
+                "mission_file": self.content.path, "commit": self.content.commit,
+                "repository": self.receipt.get("repository") if isinstance(self.receipt.get("repository"), str) else None}
         if self.sessions is None:
             return EffectiveConfig(**made, session=None, problems=(
                 "its launch was made before receipts recorded each experiment's session",))
