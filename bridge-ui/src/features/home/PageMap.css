@@ -1,0 +1,57 @@
+/* The map of the page showing (PageMap.tsx): a floating button at the page's bottom right corner, and the
+   panel it projects, a beam of light between them. */
+.page-map-button {
+  position: absolute;
+  right: 18px;
+  bottom: 16px;
+  z-index: 150;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35), 0 0 12px color-mix(in srgb, var(--mantine-primary-color-filled) 45%, transparent);
+}
+.page-map {
+  position: absolute;
+  right: 16px;
+  bottom: 78px;
+  z-index: 150;
+  width: min(400px, calc(100% - 32px));
+  height: min(340px, calc(100% - 94px));
+  display: flex;
+  flex-direction: column;
+  padding: 8px;
+  border: 1px solid color-mix(in srgb, var(--mantine-primary-color-filled) 60%, transparent);
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-body);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45), 0 0 18px color-mix(in srgb, var(--mantine-primary-color-filled) 25%, transparent);
+  transform-origin: calc(100% - 22px) calc(100% + 42px);
+}
+/* From the button's middle, widening to the panel's lower edge; under the button, and no pointer's. */
+.page-map-beam {
+  position: absolute;
+  right: 16px;
+  bottom: 36px;
+  z-index: 149;
+  width: min(400px, calc(100% - 32px));
+  height: 43px;
+  pointer-events: none;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, calc(100% - 30px) 100%);
+  background: linear-gradient(to top, color-mix(in srgb, var(--mantine-primary-color-filled) 55%, transparent),
+    color-mix(in srgb, var(--mantine-primary-color-filled) 8%, transparent));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .page-map {
+    animation: page-map-projected 240ms cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+  .page-map-beam {
+    animation: page-map-lit 240ms ease-out;
+  }
+}
+@keyframes page-map-projected {
+  from {
+    opacity: 0;
+    transform: scale(0.15);
+  }
+}
+@keyframes page-map-lit {
+  from {
+    opacity: 0;
+  }
+}

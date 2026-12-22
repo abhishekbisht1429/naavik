@@ -16,10 +16,11 @@ from naavik.config_files.graph import read_config_file_graph
 from naavik.config_files.moves import rename_file
 from naavik.config_files.versions import History
 from naavik.graphs import GraphError
-from naavik.launcher.actions.file_and_launch_graph import dependents, file_and_launch_graph, file_node, launch_node
+from naavik.launcher.actions.file_and_launch_graph import (
+    dependents, experiment_node, file_and_launch_graph, file_node, launch_node, with_experiments)
 from naavik.launcher.actions.missions import mission_chain
 from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
-from naavik.launcher.services.batches import BatchView, load_receipts
+from naavik.launcher.services.batches import BatchView, fill_last_observations, load_receipts
 from naavik.launcher.services.launch_graph import launch_graph, launch_id
 
 SETTINGS = "session_config: {rng_seed: 0, sessions_dir: runs, components_package: p, max_iterations: 1}\n"
@@ -165,3 +166,63 @@ def test_what_depends_on_a_file_is_what_includes_runs_or_was_launched_from_it_an
         launch_node("probe"), launch_node("sweep-2"), launch_node("sweep-1"))
     assert dependents(graph, launch_node("sweep-1")) == (launch_node("probe"), launch_node("sweep-2"))
     assert dependents(graph, launch_node("probe")) == ()
+
+
+# -- the experiments of its launches ---------------------------------------------------------------------------
+
+
+def _with_experiments(receipts: Path, batch_id: str, *, recorded: tuple[str, ...] = (), observed: tuple = (),
+                      nodes: dict | None = None) -> None:
+    from naavik.launcher.services.launch_states import record_observation
+    from naavik.launcher.services.status import Row
+
+    path = receipts / f"{batch_id}.json"
+    receipt = json.loads(path.read_text()) | {"nodes": nodes or {}}
+    if recorded:
+        receipt["experiment_sessions"] = {"base": {}, "changes": {name: [] for name in recorded}}
+    path.write_text(json.dumps(receipt))
+    if observed:
+        record_observation(path, receipt, rows=[Row(*row) for row in observed])
+
+
+def _observed_views(receipts: Path) -> list[BatchView]:
+    views = load_receipts(str(receipts))
+    fill_last_observations(views)
+    return views
+
+
+def test_the_shown_graph_has_each_launch_s_experiments_as_last_observed(repository, receipts):
+    _launch(receipts, repository, "sweep-1", "missions/sweep.yaml", minutes_ago=20)
+    _with_experiments(receipts, "sweep-1", recorded=("main/a/000", "main/a/001", "main/a/002"), nodes={
+        "setup": {"status": "submitted"}, "group-main": {"status": "submitted"}},
+        observed=(("setup", "", "completed", ""), ("main/a/000", "lr=0.1", "running", ""), ("main/a/001", "lr=0.2", "failed", "")))
+    _launch(receipts, repository, "sweep-2", "missions/sweep.yaml", minutes_ago=10)
+    graph = file_and_launch_graph(repository, read_config_file_graph(repository, REPOSITORY_KINDS), _observed_views(receipts))
+
+    shown = with_experiments(graph)
+
+    assert {node.id: (node.data.launch, node.data.values, node.data.state) for node in shown.of_kind("experiment")} == {
+        experiment_node("sweep-1", "main/a/000"): ("sweep-1", "lr=0.1", "running"),
+        experiment_node("sweep-1", "main/a/001"): ("sweep-1", "lr=0.2", "failed"),
+        # Recorded, and not observed yet. A setup step is no experiment, and a launch none is known of stays alone.
+        experiment_node("sweep-1", "main/a/002"): ("sweep-1", "", None)}
+    assert {(edge.target, edge.relation) for node in shown.of_kind("experiment") for edge in shown.out_edges(node.id)} == {
+        (launch_node("sweep-1"), "experiment_of")}
+    assert shown.nodes[:len(graph.nodes)] == graph.nodes and shown.edges[:len(graph.edges)] == graph.edges
+
+
+def test_a_group_whose_experiments_were_not_seen_is_no_experiment(repository, receipts):
+    _launch(receipts, repository, "sweep-1", "missions/sweep.yaml", minutes_ago=20)
+    _with_experiments(receipts, "sweep-1", nodes={"group-main": {"status": "submitted"}},
+                      observed=(("group-main", "", "queued", "no experiment table"),))
+    graph = file_and_launch_graph(repository, read_config_file_graph(repository, REPOSITORY_KINDS), _observed_views(receipts))
+
+    assert with_experiments(graph).of_kind("experiment") == ()
+
+
+def test_nothing_depends_on_a_launch_for_its_experiments(repository, receipts):
+    """Deletion asks this graph: a launch's experiments go with it, and keep nothing back."""
+    _launch(receipts, repository, "sweep-1", "missions/sweep.yaml", minutes_ago=20)
+    _with_experiments(receipts, "sweep-1", recorded=("main/a/000",))
+
+    assert dependents(_graph(repository, receipts), launch_node("sweep-1")) == ()

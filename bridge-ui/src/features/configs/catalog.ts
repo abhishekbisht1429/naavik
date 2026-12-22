@@ -1,6 +1,7 @@
 /** The catalog of the repository's code, for the session an editor has
- * open: its components (each with its config schema) and its roles; and
- * what its `session_config` may hold, as a schema. */
+ * open: its components (each with its config schema) and its roles; what
+ * its `session_config` may hold, and an `import_components` entry, as
+ * schemas. */
 
 import { useMemo } from "react";
 
@@ -26,6 +27,37 @@ export interface Catalog {
   unavailable?: OptionalComponent[];
   /** The project's components registered only for the other session type: told, as they are not offered. */
   elsewhere?: { sessionType: string; names: string[] } | null;
+  /** One `import_components` entry (`/session-imports`; its checkpoint a checkpoint field); undefined: not known yet. */
+  importEntry?: Schema;
+}
+
+const IMPORT_COMPONENTS = "import_components";
+
+/** The entry of `import_components` whose field `path` is in (`[import_components, name]`, or with its position
+ * when the name has a list of entries); null when `path` is not inside one. */
+export function importEntryPath(session: ConfigNode, path: Path): Path | null {
+  if (path[0] !== IMPORT_COMPONENTS || path.length < 3) return null;
+  const entry = nodeAt(session, path.slice(0, 2))?.kind === "list" ? path.slice(0, 3) : path.slice(0, 2);
+  return path.length > entry.length && typeof entry[entry.length - 1] === (entry.length === 3 ? "number" : "string") ? entry : null;
+}
+
+/** The schema of one `import_components` entry, as `served` (`Catalog.importEntry`), or its fields while that is
+ * not known; for an entry written the old way (`legacy`: an import label with `resource`, `role` or `suffix`),
+ * with those fields instead of `instance_name`. */
+export function importEntrySchema(served: Schema | undefined, legacy: boolean): Schema {
+  const string: Schema = { type: "string" };
+  const { checkpoint, instance_name: instanceName, overwritten_dependencies: overwritten, ...others } =
+    (served?.properties ?? {}) as Record<string, Schema | undefined>;
+  return {
+    type: "object",
+    required: ["checkpoint"],
+    properties: {
+      checkpoint: checkpoint ?? string,
+      ...(legacy ? { resource: string, role: string, suffix: string } : { instance_name: instanceName ?? string }),
+      overwritten_dependencies: overwritten ?? { type: "object", additionalProperties: string },
+      ...others,
+    },
+  };
 }
 
 const TYPES = { str: "string", int: "integer", float: "number", bool: "boolean", null: "null" } as const;
@@ -74,6 +106,8 @@ export function useCatalog(session: ConfigNode) {
   const components = useDomain("/api/v1/catalog/components", init, { staleTime: 60_000 });
   const roles = useDomain("/api/v1/catalog/roles", init, { staleTime: 60_000 });
   const described = useDomain("/api/v1/session-config", {}, { staleTime: Infinity });
+  // naavik's own: the same while the bridge runs.
+  const imports = useDomain("/api/v1/session-imports", {}, { staleTime: Infinity });
   const kind = sessionType ?? "training";
   const other = kind === "training" ? "analysis" : "training";
   // naavik's own: the same while the bridge runs.
@@ -93,7 +127,8 @@ export function useCatalog(session: ConfigNode) {
       sessionConfigOf: (written) => described.data ? sessionConfigSchema(described.data, written) : undefined,
       unavailable: (optional.data ?? []).filter((item) => item.unavailable !== null),
       elsewhere: elsewhere.length ? { sessionType: other, names: elsewhere } : null,
+      importEntry: imports.data?.entry as Schema | undefined,
     };
-  }, [components.data, roles.data, described.data, optional.data, otherType.data, other]);
+  }, [components.data, roles.data, described.data, optional.data, otherType.data, other, imports.data]);
   return { catalog, error: components.error ?? roles.error };
 }

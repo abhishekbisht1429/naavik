@@ -37,7 +37,8 @@ class BlockerView(FromDomain):
     """Something not deleted that depends on what would be: a file or a
     launch (`kind`), by path or ID (`name`); `reason`: the relation by which
     it names `of` (`includes`, `runs`, `uses_project`, `installs`,
-    `runs_after`, `analyses`), or `running` (a launch still running)."""
+    `runs_after`, `analyses`, `trained_from`), or `running` (a launch still
+    running)."""
 
     kind: str
     name: str

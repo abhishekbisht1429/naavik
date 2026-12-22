@@ -1,4 +1,4 @@
-import { MantineProvider } from "@mantine/core";
+import { MantineProvider, Modal } from "@mantine/core";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -97,6 +97,20 @@ test("Alt and a window's number opens it", () => {
   expect(screen.queryByRole("region", { name: "Logs" })).toBeNull();
   act(() => void fireEvent.keyDown(document, { key: "3", ctrlKey: true, altKey: true }));
   expect(screen.getByRole("region", { name: "Runs" })).toBeTruthy();
+});
+
+test("a dialog opened from a window is alone: Escape in it and Alt with a number leave the window", () => {
+  const withDialog: ToolWindow = { id: "asks", title: "Asks", icon: IconListDetails, corner: "left-top",
+    render: () => <Modal opened onClose={() => {}} title="a dialog"><input aria-label="in the dialog" /></Modal> };
+  render(
+    <MantineProvider>
+      <ToolWindowFrame windows={[withDialog]} header={null}>the page</ToolWindowFrame>
+    </MantineProvider>,
+  );
+  fireEvent.click(stripeButton("Asks"));
+  fireEvent.keyDown(screen.getByLabelText("in the dialog"), { key: "Escape" });
+  fireEvent.keyDown(document, { key: "1", altKey: true });
+  expect(screen.getByRole("region", { name: "Asks", hidden: true })).toBeTruthy();
 });
 
 test("a window moved to another corner stays there, as does what is open, in this browser", async () => {

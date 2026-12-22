@@ -65,7 +65,7 @@ function Editor({
   const onReset = (address: string) => setOverrides((items) => withoutOverride(items, address));
   return (
     <Stack>
-      <BackLink to="/sessions/$" params={{ _splat: view.path }}>Back to session</BackLink>
+      <BackLink to="/sessions/$" params={{ _splat: view.path }} parentNamed>Back to session</BackLink>
       <Group justify="space-between">
         <Group gap="xs">
           <Title order={3} ff="monospace">

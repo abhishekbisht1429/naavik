@@ -11,20 +11,28 @@ export interface SceneDot {
   label: string;
   /** What is written beside it (short): when `named`, and while it is hovered. */
   name: string;
-  /** Its diameter in pixels at the first zoom, as drawn: larger with more lines. */
+  /** Its diameter in pixels at the first zoom, as drawn: larger the more lies under it (or, of a kind with no tier, the
+   * more lines it has). */
   size: number;
   colour: string;
   /** Drawn with a dashed ring (something missing). */
   dashed: boolean;
-  /** The colour of a small dot at its middle (a launch's state); null: none. */
-  centreDot: string | null;
+  /** The colour of a small dot at its middle (a launch's state); two: its left half's and its right half's (a launch
+   * partly failed); null: none. */
+  centreDot: string | readonly [string, string] | null;
   /** Something is wrong with it: circled in the look's `wrong` colour. */
   wrong: boolean;
   /** Lit: matched by the search, or the one selected. Dimmed: everything else while the search lights some. */
   lit: boolean;
   dimmed: boolean;
+  /** The dot of the page the reader is at (a light goes out from it), or of one they have been at (it glows). */
+  mark?: "here" | "visited";
+  /** At work now (a launch running): it glows, pulsing, in its middle's colour (else its own). */
+  busy?: boolean;
   /** Its name is written beside it (all names asked for, or lit). */
   named: boolean;
+  /** Its name is left out where it would be written over another name or a dot that has one. */
+  nameGivesWay?: boolean;
   /** What hovering over it says, a line each. */
   says: string[];
   /** The band it is pulled into, 0 the top (Tiers); null: none. */
@@ -33,12 +41,19 @@ export interface SceneDot {
   rings: string[];
 }
 
+/** How a line is drawn other than solid: dashes, dots, or dashes and dots in turn. */
+export type LinePattern = "dashed" | "dotted" | "dashDotted";
+
 export interface SceneLine {
   source: string;
   target: string;
   /** What hovering over it says: the relation, in words. */
   says: string;
+  /** Not solid: in `pattern`, else dashes. */
   dashed: boolean;
+  pattern?: LinePattern;
+  /** Its relation's colour, faint until lit; none: the look's line colour. */
+  colour?: string;
   dimmed: boolean;
 }
 
@@ -50,6 +65,11 @@ export interface SceneRing {
   colour: string;
   /** The ring it is inside; null: an outermost one. */
   parent: string | null;
+  /** With tiers, the tier it stands for (a mission's ring: the missions', also with its mission's dot not in it); its
+   * ring stands on that tier's circle. None: its dots' top tier. */
+  tier?: number;
+  /** The ring of the page the reader is at: it glows. */
+  mark?: "here";
 }
 
 /** The colours a drawing uses besides its dots' and rings'. */

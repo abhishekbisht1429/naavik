@@ -59,3 +59,17 @@ test("Home draws the files, searches them, shows launches on asking, opens a fil
   await page.getByRole("button", { name: /^Shown: \d+ of \d+ kinds$/ }).click();
   await expect(page.getByRole("checkbox", { name: "Launches (1)" })).toBeChecked();
 });
+
+test("a panel opened over Home's graph closes on a press in the graph's empty space", async ({ page }) => {
+  await page.goto(address);
+  const drawing = page.getByRole("img", { name: "Files and launches" });
+  await expect(drawing.locator("canvas")).toHaveCount(1);
+  await still(drawing);
+  await page.getByRole("button", { name: /^View/ }).click();
+  // The pill's label (its checkbox is drawn by the pill, so not visible itself).
+  const names = page.getByText("All names", { exact: true });
+  await expect(names).toBeVisible();
+  // A corner of the drawing: no dot there once it has fitted the graph in.
+  await drawing.click({ position: { x: 6, y: 6 } });
+  await expect(names).toBeHidden();
+});

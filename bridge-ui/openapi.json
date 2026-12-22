@@ -42,7 +42,7 @@
           "missions"
         ],
         "summary": "List Missions",
-        "description": "Every launch made from here, newest first (`all_hosts`: and those\nfound on every host; `campaign`: only those launched from that\ncampaign's files; `launched_file`: only those launched from that file,\na path from this repository's root, i.e. one mission's launches;\n`analysing`: only those analysing that launch's checkpoints); each as\nlast observed (`observed_at`), or with `live` as its host says now (a\nfinal one's from its last observation, not asked again); `session_path`, each one's values at that\nplace of its experiments' sessions.",
+        "description": "Every launch made from here, newest first (`all_hosts`: and those\nfound on every host; `campaign`: only those launched from that\ncampaign's files; `launched_file`: only those launched from that file,\na path from this repository's root, i.e. one mission's launches;\n`analysing`: only those analysing that launch's checkpoints;\n`trained_from`: only those whose training starts from them); each as\nlast observed (`observed_at`), or with `live` as its host says now (a\nfinal one's from its last observation, not asked again); `session_path`, each one's values at that\nplace of its experiments' sessions.",
         "operationId": "list_missions_api_v1_missions_get",
         "parameters": [
           {
@@ -163,6 +163,22 @@
                 }
               ],
               "title": "Analysing"
+            }
+          },
+          {
+            "name": "trained_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Trained From"
             }
           },
           {
@@ -3873,6 +3889,38 @@
         }
       }
     },
+    "/api/v1/session-imports": {
+      "get": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Session Imports",
+        "description": "What an `import_components` entry holds (`import_entry_schema`).",
+        "operationId": "session_imports_api_v1_session_imports_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionImportsView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shared-components": {
       "post": {
         "tags": [
@@ -6698,7 +6746,7 @@
           "graphs"
         ],
         "summary": "File And Launch",
-        "description": "The repository's config files and the launches made from it here as\none graph (`file_and_launch_graph.read_file_and_launch_graph`): ids\n`file:<path>` and `launch:<ID>`, each launch `launched_from` its file\nwhere it is now; each launch as last observed. Labels: a file's path, a\nlaunch's ID.",
+        "description": "The repository's config files, the launches made from it here and\ntheir experiments as one graph (`file_and_launch_graph.\nread_file_and_launch_graph`, `with_experiments`): ids `file:<path>`,\n`launch:<ID>` and `experiment:<launch ID>/<name>`, each launch\n`launched_from` its file where it is now, each experiment\n`experiment_of` its launch; launches and experiments as last observed.\nLabels: a file's path, a launch's ID, an experiment's name.",
         "operationId": "file_and_launch_api_v1_graphs_file_and_launch_get",
         "responses": {
           "200": {
@@ -6730,7 +6778,7 @@
           "graphs"
         ],
         "summary": "Launches",
-        "description": "The launches made from this machine (`launch_graph.read_launch_graph`):\nan edge to each launch one `runs_after` and `analyses`; each as last\nobserved. Labels: a launch's ID.",
+        "description": "The launches made from this machine (`launch_graph.read_launch_graph`):\nan edge to each launch one `runs_after`, `analyses` and was\n`trained_from`; each as last observed. Labels: a launch's ID.",
         "operationId": "launches_api_v1_graphs_launches_get",
         "responses": {
           "200": {
@@ -11312,7 +11360,7 @@
           "of"
         ],
         "title": "BlockerView",
-        "description": "Something not deleted that depends on what would be: a file or a\nlaunch (`kind`), by path or ID (`name`); `reason`: the relation by which\nit names `of` (`includes`, `runs`, `uses_project`, `installs`,\n`runs_after`, `analyses`), or `running` (a launch still running)."
+        "description": "Something not deleted that depends on what would be: a file or a\nlaunch (`kind`), by path or ID (`name`); `reason`: the relation by which\nit names `of` (`includes`, `runs`, `uses_project`, `installs`,\n`runs_after`, `analyses`, `trained_from`), or `running` (a launch still\nrunning)."
       },
       "Body_presented_analysis_chart_api_v1_presentation_analysis_chart_post": {
         "properties": {
@@ -14464,6 +14512,61 @@
         "title": "ExperimentFilesView",
         "description": "An experiment's session files (`actions.experiments.ExperimentFiles`)."
       },
+      "ExperimentNodeData": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "experiment",
+            "title": "Type",
+            "default": "experiment"
+          },
+          "launch": {
+            "type": "string",
+            "title": "Launch"
+          },
+          "campaign": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "values": {
+            "type": "string",
+            "title": "Values"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "launch",
+          "campaign",
+          "name",
+          "values",
+          "state"
+        ],
+        "title": "ExperimentNodeData",
+        "description": "An experiment of a launch (`file_and_launch_graph.LaunchExperiment`),\nas last observed: no host is asked."
+      },
       "ExperimentState": {
         "properties": {
           "name": {
@@ -15540,11 +15643,15 @@
                   },
                   {
                     "$ref": "#/components/schemas/LaunchNodeData"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ExperimentNodeData"
                   }
                 ],
                 "discriminator": {
                   "propertyName": "type",
                   "mapping": {
+                    "experiment": "#/components/schemas/ExperimentNodeData",
                     "file": "#/components/schemas/FileNodeData",
                     "launch": "#/components/schemas/LaunchNodeData"
                   }
@@ -16868,6 +16975,14 @@
             "type": "array",
             "title": "Source Missions"
           },
+          "trained_from": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Trained From",
+            "default": []
+          },
           "session_values": {
             "anyOf": [
               {
@@ -16915,6 +17030,7 @@
           "one_session_file",
           "campaign",
           "source_missions",
+          "trained_from",
           "session_values",
           "type"
         ],
@@ -17867,6 +17983,14 @@
             "type": "array",
             "title": "Source Missions"
           },
+          "trained_from": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Trained From",
+            "default": []
+          },
           "session_values": {
             "anyOf": [
               {
@@ -17908,6 +18032,7 @@
           "one_session_file",
           "campaign",
           "source_missions",
+          "trained_from",
           "session_values"
         ],
         "title": "Mission",
@@ -19394,12 +19519,25 @@
           },
           "address": {
             "$ref": "#/components/schemas/MissionAddress"
+          },
+          "field_schema": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field Schema"
           }
         },
         "type": "object",
         "required": [
           "at",
-          "address"
+          "address",
+          "field_schema"
         ],
         "title": "PlaceAddress"
       },
@@ -21869,6 +22007,21 @@
         ],
         "title": "SessionFileView",
         "description": "A session file of the repository (`edits.SessionFile`)."
+      },
+      "SessionImportsView": {
+        "properties": {
+          "entry": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Entry"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entry"
+        ],
+        "title": "SessionImportsView",
+        "description": "What an `import_components` entry holds, as a JSON Schema\n(`session.imports.import_entry_schema`): its `checkpoint` is a checkpoint\nfield (`x-naavik-checkpoint`), which an editor offers to choose."
       },
       "SessionPaths": {
         "properties": {

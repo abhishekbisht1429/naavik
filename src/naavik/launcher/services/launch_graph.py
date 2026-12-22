@@ -1,7 +1,8 @@
 """The launches made from this machine as a `naavik.graphs.Graph`: a node
 per receipt here (its `BatchView`), an edge from a launch to each launch
 it `runs_after` (the jobs it waited for on the edge, as its receipt records
-them) and to each launch whose checkpoints it `analyses`. A launch named so
+them), to each launch whose checkpoints it `analyses` and to each it was
+`trained_from` (a checkpoint its training sessions start from). A launch named so
 whose receipt is not here is a `missing_launch` node (nothing on it).
 
 A launch's id in the graph is its receipt's file name without `.json`:
@@ -27,7 +28,9 @@ MISSING_LAUNCH = "missing_launch"
 RUNS_AFTER = Relation("runs_after", sources=(LAUNCH,), targets=(LAUNCH, MISSING_LAUNCH))
 #: An analysis launch reads another's checkpoints.
 ANALYSES = Relation("analyses", sources=(LAUNCH,), targets=(LAUNCH, MISSING_LAUNCH))
-LAUNCH_SCHEMA = Schema((LAUNCH, MISSING_LAUNCH), (RUNS_AFTER, ANALYSES))
+#: A launch's training sessions start from another's checkpoints (a fine-tune).
+TRAINED_FROM = Relation("trained_from", sources=(LAUNCH,), targets=(LAUNCH, MISSING_LAUNCH))
+LAUNCH_SCHEMA = Schema((LAUNCH, MISSING_LAUNCH), (RUNS_AFTER, ANALYSES, TRAINED_FROM))
 
 RECEIPT_SUFFIX = ".json"
 
@@ -52,6 +55,7 @@ def launch_graph(views: Iterable[BatchView]) -> Graph:
         edges += [Edge(node.id, entry["mission"], RUNS_AFTER.name, tuple(entry["jobs"]))
                   for entry in view.receipt.get("after", [])]
         edges += [Edge(node.id, mission, ANALYSES.name) for mission in view.source_missions]
+        edges += [Edge(node.id, mission, TRAINED_FROM.name) for mission in view.trained_from]
     here = {node.id for node in nodes}
     missing = dict.fromkeys(edge.target for edge in edges if edge.target not in here)
     return Graph(LAUNCH_SCHEMA, (*nodes, *(Node(name, MISSING_LAUNCH) for name in missing)), tuple(edges))

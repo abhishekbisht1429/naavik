@@ -3,10 +3,10 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { fakeGraphRenderer, firstReading, type Graph, GRAPH_SETTINGS_KEY, GraphRenderersContext, type GraphStyle, type GroupStep,
+import { fakeGraphRenderer, firstReading, type Graph, GRAPH_SETTINGS_KEY, type GraphNode, GraphRenderersContext, type GraphStyle, type GroupStep,
   NetworkGraph } from ".";
 import { dotColour, ringColour, TONE_COLOURS } from "./look";
-import { drawnGraph } from "./model";
+import { drawnGraph, ringKindColours } from "./model";
 import { DEFAULT_FORCES } from "./scene";
 
 beforeEach(() => localStorage.clear());
@@ -91,17 +91,54 @@ describe("the model", () => {
       firstReading(STYLE))).toThrow("the graph's style has no kind requirements, relation installs");
   });
 
-  test("a dot is larger the more lines it has, to a most; dashed as its kind says; circled when something is wrong with it", () => {
+  test("a dot of a kind with a tier is larger the more lies under it, to a most; dashed as its kind says; circled when something is wrong with it", () => {
     const dots = dotsOf();
-    expect(dots.get("file:lone.yaml")!.size).toBe(6);
+    expect(dots.get("file:lone.yaml")!.size).toBe(8);
+    // The mission over two sessions and the file one of them includes; that session over the file; the file over nothing.
+    expect(dots.get("file:sweep.yaml")!.size).toBeGreaterThan(dots.get("file:small.yaml")!.size);
     expect(dots.get("file:small.yaml")!.size).toBeGreaterThan(dots.get("file:optimizer.yaml")!.size);
-    expect(launches().get("file:sweep.yaml")!.size).toBeGreaterThan(launches().get("file:small.yaml")!.size);
+    expect(dots.get("file:optimizer.yaml")!.size).toBe(dots.get("file:lone.yaml")!.size);
+    // The launch (tier 0 here) over the mission and all under it.
+    expect(launches().get("launch:sweep-1")!.size).toBeGreaterThan(launches().get("file:sweep.yaml")!.size);
     expect(dots.get("file:sweep.yaml")).toMatchObject({ dashed: false, wrong: false, name: "sweep", says: ["sweep.yaml", "mission"] });
     expect(dots.get("file:gone.yaml")).toMatchObject({ dashed: true, wrong: true });
-    const star: Graph = { ...GRAPH, edges: Array.from({ length: 400 }, () => GRAPH.edges[0]!) };
-    const most = drawnGraph(star, STYLE, firstReading(STYLE)).scene.dots.find((dot) => dot.id === "file:sweep.yaml")!.size;
-    expect(most).toBe(drawnGraph({ ...star, edges: [...star.edges, ...star.edges] }, STYLE, firstReading(STYLE)).scene.dots
-      .find((dot) => dot.id === "file:sweep.yaml")!.size);
+    const sizeOver = (count: number) => {
+      const sessions = Array.from({ length: count }, (_, at) => ({ id: `file:s${at}.yaml`, kind: "session", label: `s${at}.yaml`, data: null }));
+      const wide: Graph = { ...GRAPH, nodes: [...GRAPH.nodes, ...sessions],
+        edges: sessions.map((session) => ({ source: "file:sweep.yaml", target: session.id, relation: "runs" })) };
+      // No rings: the style's rings know only the graph's own nodes.
+      return drawnGraph(wide, STYLE, { ...firstReading(STYLE), rings: [] }).scene.dots.find((dot) => dot.id === "file:sweep.yaml")!.size;
+    };
+    expect(sizeOver(20)).toBeGreaterThan(sizeOver(10));
+    expect(sizeOver(4000)).toBe(sizeOver(8000));
+  });
+
+  test("a dot is never smaller than one under it it reaches, and what lies under it is counted once, as shown, tiers on or off", () => {
+    const withLaunches = launches();
+    const reaches: [string, string][] = [["launch:sweep-1", "file:sweep.yaml"], ["file:sweep.yaml", "file:small.yaml"],
+      ["file:sweep.yaml", "file:optimizer.yaml"], ["file:small.yaml", "file:optimizer.yaml"]];
+    for (const [up, below] of reaches) expect(withLaunches.get(up)!.size, `${up} over ${below}`).toBeGreaterThanOrEqual(withLaunches.get(below)!.size);
+    // Both sessions including the file: it is under the mission once.
+    const twice: Graph = { ...GRAPH, edges: [...GRAPH.edges, { source: "file:large.yaml", target: "file:optimizer.yaml", relation: "includes" }] };
+    expect(drawnGraph(twice, STYLE, firstReading(STYLE)).scene.dots.find((dot) => dot.id === "file:sweep.yaml")!.size)
+      .toBe(dotsOf().get("file:sweep.yaml")!.size);
+    // Sessions hidden: the mission has nothing under it in sight.
+    const noSessions = { ...firstReading(STYLE), kinds: firstReading(STYLE).kinds.filter((kind) => kind !== "session") };
+    expect(dotsOf(noSessions).get("file:sweep.yaml")!.size).toBe(dotsOf().get("file:lone.yaml")!.size);
+    const sizes = (tiers: boolean) => [...dotsOf({ ...firstReading(STYLE), tiers }).values()].map((dot) => [dot.id, dot.size]);
+    expect(sizes(true)).toEqual(sizes(false));
+  });
+
+  test("a dot of a kind with no tier is larger the more lines it has, to a most", () => {
+    const gone = (extra: number) => {
+      const edges = Array.from({ length: extra }, (_, at) => ({ source: `file:s${at}.yaml`, target: "file:gone.yaml", relation: "includes" }));
+      const sessions = Array.from({ length: extra }, (_, at) => ({ id: `file:s${at}.yaml`, kind: "session", label: `s${at}.yaml`, data: null }));
+      const graph: Graph = { ...GRAPH, nodes: [...GRAPH.nodes, ...sessions], edges: [...GRAPH.edges, ...edges] };
+      return drawnGraph(graph, STYLE, { ...firstReading(STYLE), rings: [] }).scene.dots.find((dot) => dot.id === "file:gone.yaml")!.size;
+    };
+    expect(gone(0)).toBe(9);
+    expect(gone(3)).toBeGreaterThan(gone(0));
+    expect(gone(400)).toBe(gone(800));
   });
 
   test("a dot has a small dot at its middle in the tone its style gives it, else none", () => {
@@ -110,6 +147,13 @@ describe("the model", () => {
     const { centreDot: _, ...plain } = STYLE;
     expect([...drawnGraph(GRAPH, plain, { ...firstReading(plain), kinds: [...firstReading(plain).kinds, "launch"] }).scene.dots]
       .every((dot) => dot.centreDot === null)).toBe(true);
+  });
+
+  test("a dot's small middle dot may be two halves, left and right, in the tones its style gives them", () => {
+    const halves: GraphStyle = { ...STYLE, centreDot: (each) => (each.kind === "launch" ? ["green", "red"] : null) };
+    const { scene } = drawnGraph(GRAPH, halves, { ...firstReading(halves), kinds: [...firstReading(halves).kinds, "launch"] });
+    expect(scene.dots.find((dot) => dot.id === "launch:sweep-1")!.centreDot).toEqual([TONE_COLOURS.green, TONE_COLOURS.red]);
+    expect(scene.dots.find((dot) => dot.id === "file:sweep.yaml")!.centreDot).toBeNull();
   });
 
   test("names are written only for the lit dots, unless every name is asked for", () => {
@@ -145,21 +189,76 @@ describe("the model", () => {
       ["session", dotColour(0)], ["mission", dotColour(1)], ["fragment", dotColour(2)]]);
   });
 
+  test("a group has the colour its style gives it, the rest theirs by their order", () => {
+    const style = { ...STYLE, colourOrders: { kind: ["session", "mission"] }, colours: { kind: { mission: "#123456" } } };
+    const { legend } = drawnGraph(GRAPH, style, { ...firstReading(style), colouring: "kind" });
+    expect(legend.slice(0, 2).map((group) => [group.name, group.colour])).toEqual([["session", dotColour(0)], ["mission", "#123456"]]);
+  });
+
+  test("the states chosen light their dots and dim the rest, moving and hiding none, with how many are in each", () => {
+    const style = { ...STYLE, states: { groups: [{ name: "Done", tone: "green" as const }, { name: "Failed", tone: "red" as const }],
+      of: (node: GraphNode) => (node.kind === "launch" ? "Done" : null) } };
+    const reading = { ...firstReading(style), kinds: [...firstReading(style).kinds, "launch"], here: "file:small.yaml" };
+    const all = drawnGraph(GRAPH, style, reading);
+    expect(all.states).toEqual([{ name: "Done", colour: TONE_COLOURS.green, count: GRAPH.nodes.filter((node) => node.kind === "launch").length, lit: false }]);
+    expect(all.scene.dots.some((dot) => dot.dimmed)).toBe(false);
+    const done = drawnGraph(GRAPH, style, { ...reading, states: ["Done"] });
+    expect(done.scene.dots.map((dot) => dot.id)).toEqual(all.scene.dots.map((dot) => dot.id));
+    // The page the reader is at stays marked.
+    expect(done.scene.dots.filter((dot) => !dot.dimmed).map((dot) => dot.id).sort()).toEqual(
+      ["file:small.yaml", ...GRAPH.nodes.filter((node) => node.kind === "launch").map((node) => node.id)].sort());
+    expect(done.states[0]!.lit).toBe(true);
+  });
+
+  test("states hidden go, and what is drawn under one; the dot here and files stay; lit states still dim the rest", () => {
+    const graph: Graph = {
+      ...GRAPH,
+      nodes: [...GRAPH.nodes, { id: "launch:sweep-2", kind: "launch", label: "sweep-2", data: null }, { id: "launch:sweep-1/a", kind: "launch", label: "a", data: null }],
+      edges: [...GRAPH.edges, { source: "launch:sweep-2", target: "file:sweep.yaml", relation: "launched_from" },
+        { source: "launch:sweep-1/a", target: "launch:sweep-1", relation: "launched_from" }],
+    };
+    const stateOf: Record<string, string> = { "launch:sweep-1": "Done", "launch:sweep-2": "Failed", "launch:sweep-1/a": "Failed" };
+    const style: GraphStyle = { ...WITH_STATES, states: { ...WITH_STATES.states!, of: (node) => stateOf[node.id] ?? null,
+      under: (node) => (node.id === "launch:sweep-1/a" ? "launch:sweep-1" : null) } };
+    const reading = { ...firstReading(style), rings: [], colouring: "kind" };
+    const files = drawnGraph(graph, style, reading).scene.dots.filter((dot) => !(dot.id in stateOf)).map((dot) => dot.id);
+    const shown = (hiddenStates: string[], here: string | null = null, states: string[] = []) =>
+      drawnGraph(graph, style, { ...reading, hiddenStates, states, here });
+    const ids = (drawn: ReturnType<typeof shown>) => drawn.scene.dots.map((dot) => dot.id).sort();
+
+    expect(ids(shown(["Failed"]))).toEqual([...files, "launch:sweep-1"].sort());
+    // Done hidden: sweep-1 goes, and takes the one drawn under it, failed as that one is.
+    expect(ids(shown(["Done"]))).toEqual([...files, "launch:sweep-2"].sort());
+    expect(ids(shown(["Failed"], "launch:sweep-2"))).toContain("launch:sweep-2");
+    expect(shown(["Failed"]).states.map((state) => [state.name, state.count])).toEqual([["Done", 1], ["Failed", 2]]);
+    expect(shown([], null, ["Done"]).scene.dots.find((dot) => dot.id === "launch:sweep-2")!.dimmed).toBe(true);
+    expect(shown([]).scene.dots).toHaveLength(files.length + 3);
+  });
+
+  test("the page the reader is at is marked, shown whatever its kind, and named with the dots joined to it; a ring is marked too", () => {
+    const { scene } = drawnGraph(GRAPH, STYLE, { ...firstReading(STYLE), here: "launch:sweep-1", visited: ["file:optimizer.yaml", "launch:sweep-1"] });
+    const marks = new Map(scene.dots.map((dot) => [dot.id, dot.mark]));
+    expect([marks.get("launch:sweep-1"), marks.get("file:optimizer.yaml"), marks.get("file:small.yaml")]).toEqual(["here", "visited", undefined]);
+    expect(scene.dots.filter((dot) => dot.named).map((dot) => dot.id).sort()).toEqual(["file:optimizer.yaml", "file:sweep.yaml", "launch:sweep-1"]);
+    const ring = drawnGraph(GRAPH, STYLE, { ...firstReading(STYLE), here: "vit" }).scene.rings;
+    expect(ring.map((each) => [each.id, each.mark])).toEqual([["vit", "here"], ["bert", undefined]]);
+  });
+
   test("rings are round the style's first grouping at first: an outermost group always, its colour kept across scenes", () => {
     const { scene } = drawnGraph(GRAPH, STYLE, firstReading(STYLE));
     expect(scene.rings).toEqual([{ id: "vit", name: "vit", colour: ringColour(0), parent: null },
-      { id: "bert", name: "bert", colour: ringColour(1), parent: null }]);
+      { id: "bert", name: "bert", colour: ringColour(0), parent: null }]);
     const dots = new Map(scene.dots.map((dot) => [dot.id, dot.rings]));
     expect(dots.get("file:small.yaml")).toEqual(["vit"]);
     expect(dots.get("file:optimizer.yaml")).toEqual([]);
     const bertAlone = drawnGraph(GRAPH, STYLE, { ...firstReading(STYLE), hiddenGroups: ["vit"] }).scene.rings;
-    expect(bertAlone).toEqual([{ id: "bert", name: "bert", colour: ringColour(1), parent: null }]);
-    expect(drawnGraph(GRAPH, STYLE, { ...firstReading(STYLE), grouping: null }).scene.rings).toEqual([]);
+    expect(bertAlone).toEqual([{ id: "bert", name: "bert", colour: ringColour(0), parent: null }]);
+    expect(drawnGraph(GRAPH, STYLE, { ...firstReading(STYLE), rings: [] }).scene.rings).toEqual([]);
   });
 
   test("groups holding the same dots are one ring, and a ring inside another holds two dots or more", () => {
     const folders = (reading: Partial<ReturnType<typeof firstReading>>) => {
-      const { scene } = drawnGraph(GRAPH, STYLE, { ...firstReading(STYLE), grouping: "folder", ...reading });
+      const { scene } = drawnGraph(GRAPH, STYLE, { ...firstReading(STYLE), rings: ["campaign", "folder"], ...reading });
       return { rings: scene.rings.map((ring) => [ring.id, ring.name, ring.parent]), of: new Map(scene.dots.map((dot) => [dot.id, dot.rings])) };
     };
     // vit holds sweep, small, large and gone; tuning small, large and gone; tuning/deep small and large.
@@ -174,6 +273,48 @@ describe("the model", () => {
     const alone = folders({ around: { ids: ["file:small.yaml"], depth: 1 } });
     expect(alone.rings).toEqual([["vit", "vit", null]]);
     expect(alone.of.get("file:small.yaml")).toEqual(["vit"]);
+  });
+
+  test("each kind of ring switched on adds its rings, in the style's order; with an outer kind off the inner ones take its place", () => {
+    // Folders without their campaign: a kind of ring of their own.
+    const byKind: GraphStyle = { ...STYLE, groupings: { campaign: STYLE.groupings!.campaign!,
+      folder: (each) => STYLE.groupings!.folder!(each).slice(campaignStep(each.id).length) } };
+    const rings = (on: string[]) => drawnGraph(GRAPH, byKind, { ...firstReading(byKind), rings: on }).scene.rings
+      .map((ring) => [ring.id, ring.parent]);
+    expect(rings(["campaign"])).toEqual([["vit", null], ["bert", null]]);
+    expect(rings(["campaign", "folder"])).toEqual([["vit", null], ["tuning", "vit"], ["tuning/deep", "tuning"], ["bert", null]]);
+    expect(rings(["folder", "campaign"])).toEqual(rings(["campaign", "folder"]));
+    expect(rings(["folder"])).toEqual([["tuning", null], ["tuning/deep", "tuning"]]);
+    expect(rings([])).toEqual([]);
+  });
+
+  test("a ring is in its kind's colour, the same in every group: the style's own, else the rings' colours in the kinds' order", () => {
+    const byKind: GraphStyle = { ...STYLE, groupings: { campaign: STYLE.groupings!.campaign!,
+      folder: (each) => STYLE.groupings!.folder!(each).slice(campaignStep(each.id).length) } };
+    const colours = (style: GraphStyle) => Object.fromEntries(drawnGraph(GRAPH, style, { ...firstReading(style), rings: ["campaign", "folder"] })
+      .scene.rings.map((ring) => [ring.id, ring.colour]));
+    expect(colours(byKind)).toEqual({ vit: ringColour(0), bert: ringColour(0), tuning: ringColour(1), "tuning/deep": ringColour(1) });
+    const own: GraphStyle = { ...byKind, ringColours: { folder: "#ff6b5b" } };
+    expect(colours(own)).toEqual({ vit: ringColour(0), bert: ringColour(0), tuning: "#ff6b5b", "tuning/deep": "#ff6b5b" });
+    expect(ringKindColours(own)).toEqual(new Map([["campaign", ringColour(0)], ["folder", "#ff6b5b"]]));
+    // A folder holding all its campaign's dots is one ring with it, in the inner kind's colour.
+    const whole: GraphStyle = { ...byKind, groupings: { campaign: STYLE.groupings!.campaign!,
+      folder: (each) => campaignStep(each.id).map((step) => ({ key: `${step.key}-all`, name: "all" })) } };
+    expect(drawnGraph(GRAPH, whole, { ...firstReading(whole), rings: ["campaign", "folder"] }).scene.rings
+      .map((ring) => [ring.id, ring.name, ring.colour])).toEqual([["vit-all", "vit/all", ringColour(1)], ["bert-all", "bert/all", ringColour(1)]]);
+  });
+
+  test("a ring is drawn round as many dots as its group asks or more, also when it is one ring with the group outside it", () => {
+    const asking = (least: number): GraphStyle => ({ ...STYLE, groupings: {
+      campaign: STYLE.groupings!.campaign!,
+      folder: (each) => STYLE.groupings!.folder!(each).slice(campaignStep(each.id).length).map((step) => ({ ...step, least })) } });
+    const ids = (least: number, kinds?: string[]) => drawnGraph(GRAPH, asking(least),
+      { ...firstReading(asking(least)), rings: ["folder"], ...(kinds ? { kinds } : {}) }).scene.rings.map((ring) => ring.id);
+    // tuning holds small, large and gone; tuning/deep small and large.
+    expect(ids(3)).toEqual(["tuning"]);
+    expect(ids(4)).toEqual([]);
+    // Without gone, tuning and tuning/deep hold the same two: one ring, drawn when either would be.
+    expect(ids(2, ["mission", "session", "fragment"])).toEqual(["tuning/deep"]);
   });
 
   test("a dot is in its kind's tier only when tiers are on", () => {
@@ -211,6 +352,16 @@ function renderGraph(props: Partial<Parameters<typeof NetworkGraph>[0]> = {}, av
 }
 
 const latest = (fake: ReturnType<typeof fakeGraphRenderer>) => fake.drawings.at(-1)!.scenes.at(-1)!;
+
+/** Opens the View panel, where the rings, every name, tiers and lone dots are chosen. */
+async function openView() {
+  fireEvent.click(screen.getByRole("button", { name: /^View/ }));
+  await screen.findByRole("checkbox", { name: "All names" });
+}
+
+/** The files' style with launches shown, each launch in a state: sweep-1 done. */
+const WITH_STATES: GraphStyle = { ...STYLE, kinds: { ...STYLE.kinds, launch: { ...STYLE.kinds.launch!, shown: true } },
+  states: { groups: [{ name: "Done", tone: "green" }, { name: "Failed", tone: "red" }], of: (node) => (node.kind === "launch" ? "Done" : null) } };
 
 describe("NetworkGraph", () => {
   test("a dot selected opens the side panel, and one double-clicked is opened", async () => {
@@ -256,11 +407,10 @@ describe("NetworkGraph", () => {
     const fake = renderGraph();
     await waitFor(() => expect(fake.drawings).toHaveLength(1));
     expect(latest(fake).rings.map((ring) => ring.id)).toEqual(["vit", "bert"]);
-    fireEvent.click(screen.getByRole("combobox", { name: "Rings" }));
-    fireEvent.click(await screen.findByRole("option", { name: "Rings by folder", hidden: true }));
+    await openView();
+    fireEvent.click(screen.getByRole("switch", { name: "folder" }));
     expect(latest(fake).rings.map((ring) => ring.id)).toContain("tuning/deep");
-    fireEvent.click(screen.getByRole("combobox", { name: "Rings" }));
-    fireEvent.click(await screen.findByRole("option", { name: "No rings", hidden: true }));
+    for (const kind of ["campaign", "folder"]) fireEvent.click(screen.getByRole("switch", { name: kind }));
     expect(latest(fake).rings).toEqual([]);
 
     expect(latest(fake).dots.some((dot) => dot.named)).toBe(false);
@@ -270,6 +420,15 @@ describe("NetworkGraph", () => {
     expect(latest(fake).dots.find((dot) => dot.id === "file:sweep.yaml")!.tier).toBe(1);
   });
 
+  test("View shows each kind of ring's colour beside its switch: the rings' key", async () => {
+    const fake = renderGraph();
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    await openView();
+    const swatch = (kind: string) => screen.getByRole("switch", { name: kind }).closest(".mantine-Switch-root")!
+      .querySelector("[data-ring-colour]")!.getAttribute("data-ring-colour");
+    expect([swatch("campaign"), swatch("folder")]).toEqual([ringColour(0), ringColour(1)]);
+  });
+
   test("a style with no groupings or tiers has no rings or tiers to choose", async () => {
     const { groupings: _, ...plain } = STYLE;
     const fake = renderGraph({ style: { ...plain, kinds: { ...STYLE.kinds, mission: { name: ["mission", "Missions"], shown: true },
@@ -277,8 +436,80 @@ describe("NetworkGraph", () => {
       launch: { name: ["launch", "Launches"], shown: false } } } });
     await waitFor(() => expect(fake.drawings).toHaveLength(1));
     expect(latest(fake).rings).toEqual([]);
-    expect(screen.queryByRole("combobox", { name: "Rings" })).toBeNull();
+    await openView();
+    expect(screen.queryByRole("group", { name: "Rings" })).toBeNull();
     expect(screen.queryByRole("checkbox", { name: "Tiers" })).toBeNull();
+  });
+
+  test("the states hidden in View and a folded legend are kept in this browser; the states lit are not", async () => {
+    let fake = renderGraph({ style: WITH_STATES });
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.getByRole("button", { name: "Done" }).getAttribute("aria-pressed")).toBe("true");
+    cleanup();
+
+    fake = renderGraph({ style: WITH_STATES });
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    expect(screen.getByRole("button", { name: "Done" }).getAttribute("aria-pressed")).toBe("false");
+    await openView();
+    const hide = () => within(screen.getByRole("group", { name: "Hide" })).getByRole("checkbox", { name: /^Done/ }) as HTMLInputElement;
+    fireEvent.click(hide());
+    expect(latest(fake).dots.map((dot) => dot.id)).not.toContain("launch:sweep-1");
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();               // nothing of it to light
+    fireEvent.click(screen.getByRole("button", { name: "Fold the legend" }));
+    expect(screen.queryByRole("group", { name: "Colours" })).toBeNull();
+    cleanup();
+
+    fake = renderGraph({ style: WITH_STATES });
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    expect(latest(fake).dots.map((dot) => dot.id)).not.toContain("launch:sweep-1");
+    await openView();
+    expect(hide().checked).toBe(true);
+    expect(screen.queryByRole("group", { name: "Colours" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Unfold the legend" }));
+    expect(within(screen.getByRole("region", { name: "Legend" })).getByRole("group", { name: "Colours" })).toBeTruthy();
+  });
+
+  test("View's Hide offers each state dots are in with how many; hiding one marks View changed, and Reset to defaults shows it again", async () => {
+    const fake = renderGraph({ style: WITH_STATES });
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    const launches = latest(fake).dots.filter((dot) => dot.id.startsWith("launch:")).length;
+    await openView();
+    const hide = within(screen.getByRole("group", { name: "Hide" }));
+    expect(hide.getAllByRole("checkbox").map((chip) => (chip as HTMLInputElement).labels?.[0]?.textContent)).toEqual([`Done (${launches})`]);
+    fireEvent.click(hide.getByRole("checkbox", { name: /^Done/ }));
+    expect(latest(fake).dots.some((dot) => dot.id.startsWith("launch:"))).toBe(false);
+    expect(screen.getByRole("button", { name: "View (changed)" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Forces" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Reset to defaults", hidden: true }));
+    await waitFor(() => expect(latest(fake).dots.filter((dot) => dot.id.startsWith("launch:"))).toHaveLength(launches));
+    expect(screen.getByRole("button", { name: "View" })).toBeTruthy();
+  });
+
+  test("settings kept before states were hidden in View still load: hiding none, the rest as kept", async () => {
+    localStorage.setItem(`${GRAPH_SETTINGS_KEY}.files`, JSON.stringify({ stateMode: "hide", allNames: true, legendFolded: true }));
+    let fake = renderGraph({ style: WITH_STATES });
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    expect(latest(fake).dots.map((dot) => dot.id)).toContain("launch:sweep-1");
+    expect(latest(fake).dots.every((dot) => dot.named)).toBe(true);
+    expect(screen.queryByRole("group", { name: "Colours" })).toBeNull();
+    cleanup();
+
+    // A state the style does not have: as hiding none.
+    localStorage.setItem(`${GRAPH_SETTINGS_KEY}.files`, JSON.stringify({ hiddenStates: ["Done", "Gone"] }));
+    fake = renderGraph({ style: WITH_STATES });
+    await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    expect(latest(fake).dots.map((dot) => dot.id)).toContain("launch:sweep-1");
+  });
+
+  test("View's button says when how the graph looks is not as it first was", async () => {
+    renderGraph();
+    await openView();
+    fireEvent.click(screen.getByRole("checkbox", { name: "All names" }));
+    expect(screen.getByRole("button", { name: "View (changed)" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: "All names" }));
+    expect(screen.getByRole("button", { name: "View" })).toBeTruthy();
   });
 
   test("the kinds shown are chosen, launches among them", async () => {
@@ -314,10 +545,10 @@ describe("NetworkGraph", () => {
   test("every choice is kept in this browser under the graph's settings name; the search and the selection are not", async () => {
     let fake = renderGraph();
     await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    await openView();
     fireEvent.click(screen.getByRole("checkbox", { name: "All names" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Tiers" }));
-    fireEvent.click(screen.getByRole("combobox", { name: "Rings" }));
-    fireEvent.click(await screen.findByRole("option", { name: "No rings", hidden: true }));
+    fireEvent.click(screen.getByRole("switch", { name: "campaign" }));
     fireEvent.click(screen.getByRole("button", { name: "Shown: 4 of 5 kinds" }));
     fireEvent.click(await screen.findByRole("checkbox", { name: "Launches (1)" }));
     fireEvent.change(screen.getByLabelText("Search the graph"), { target: { value: "large" } });
@@ -344,9 +575,9 @@ describe("NetworkGraph", () => {
   test("Reset to defaults puts every kept choice back", async () => {
     let fake = renderGraph();
     await waitFor(() => expect(fake.drawings).toHaveLength(1));
+    await openView();
     fireEvent.click(screen.getByRole("checkbox", { name: "All names" }));
-    fireEvent.click(screen.getByRole("combobox", { name: "Rings" }));
-    fireEvent.click(await screen.findByRole("option", { name: "No rings", hidden: true }));
+    fireEvent.click(screen.getByRole("switch", { name: "campaign" }));
     fireEvent.click(screen.getByRole("button", { name: "Forces" }));
     fireEvent.click(await screen.findByRole("button", { name: "Reset to defaults", hidden: true }));
     expect(latest(fake).dots.some((dot) => dot.named)).toBe(false);
@@ -383,6 +614,23 @@ describe("NetworkGraph", () => {
     expect(latest(fake).forces).toEqual(DEFAULT_FORCES);
   });
 
+  test("rings kept before there were kinds of ring carry over: one way of ringing as it and the kinds outside it, none as none", async () => {
+    const kept = async (settings: object) => {
+      cleanup();
+      localStorage.setItem(`${GRAPH_SETTINGS_KEY}.files`, JSON.stringify(settings));
+      const fake = renderGraph();
+      await waitFor(() => expect(fake.drawings).toHaveLength(1));
+      await openView();
+      return ["campaign", "folder"].filter((kind) => (screen.getByRole("switch", { name: kind }) as HTMLInputElement).checked);
+    };
+    expect(await kept({ grouping: null })).toEqual([]);
+    expect(await kept({ grouping: "folder" })).toEqual(["campaign", "folder"]);
+    expect(await kept({ grouping: "campaign" })).toEqual(["campaign"]);
+    expect(await kept({ rings: ["folder"] })).toEqual(["folder"]);
+    // A kind the style does not have: as at first.
+    expect(await kept({ rings: ["folder", "no such kind"] })).toEqual(["campaign"]);
+  });
+
   test("how far a local graph reaches is kept too", async () => {
     let fake = renderGraph({ around: ["launch:sweep-1"] });
     await waitFor(() => expect(fake.drawings).toHaveLength(1));
@@ -417,4 +665,24 @@ test("only the graph renderer's adapter knows its drawing library, and pages use
   const libraries = Object.entries(sources).filter(([path]) => path.startsWith("./"))
     .flatMap(([path, text]) => [...new Set(imports(text).filter(library).map((name) => name.split("/")[0]))].map((name) => `${path} imports ${name}`));
   expect(libraries).toEqual(["d3-drag", "d3-force", "d3-hierarchy", "d3-selection", "d3-zoom"].map((name) => `./renderers/d3Force.ts imports ${name}`));
+});
+
+describe("settings kept by an older version", () => {
+  test("a layout or a way of drawing tiers kept from before is left out: the rest is read as kept, and View offers neither", async () => {
+    localStorage.setItem(`${GRAPH_SETTINGS_KEY}.files`, JSON.stringify({ tiers: true, layout: "disk", tiersAs: "rows" }));
+    const fake = fakeGraphRenderer();
+    render(
+      <MantineProvider>
+        <GraphRenderersContext.Provider value={() => fake.load()}>
+          <NetworkGraph graph={GRAPH} style={STYLE} label="Files" settingsName="files" height={400} />
+        </GraphRenderersContext.Provider>
+      </MantineProvider>,
+    );
+    await waitFor(() => expect(fake.drawings.at(-1)?.scenes.length).toBeGreaterThan(0));
+    const dots = new Map(fake.drawings.at(-1)!.scenes.at(-1)!.dots.map((dot) => [dot.id, dot]));
+    expect([dots.get("file:sweep.yaml")!.tier, dots.get("file:small.yaml")!.tier], "tiers kept on").toEqual([1, 2]);
+    await openView();
+    expect(screen.getByRole("checkbox", { name: "Tiers" })).toHaveProperty("checked", true);
+    expect(["Disk", "Rows", "Circles"].filter((name) => screen.queryByRole("radio", { name }))).toEqual([]);
+  });
 });

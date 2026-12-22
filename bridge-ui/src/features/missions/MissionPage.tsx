@@ -33,12 +33,9 @@ import { plural, resourcesText, totalExperiments } from "./describe";
 import { groupsText, type HostGroup, hostGroups, hostName } from "./hostGroups";
 import { JobTree, SessionLink } from "./JobTree";
 import { GeneratedBadge } from "./launchedFiles";
+import { missionName } from "./missionName";
 import { type CodeFrom, JobHostChoices, LaunchChoices, useLaunchChoices } from "./LaunchChoices";
 import { experimentColumns, Problems } from "./MissionFilesPage";
-
-function nameOf(path: string): string {
-  return path.slice(path.lastIndexOf("/") + 1).replace(/\.ya?ml$/, "");
-}
 
 /** A heading with what it is about: `note` shown under it, `more` on its ⓘ. */
 function Heading({ order, title, note, more, toned = false, children }: {
@@ -232,7 +229,7 @@ function HostLaunch({ path, mission, group, split, asked, codeFrom, previewButto
 function MissionDetails({ file }: { file: Model<"MissionFileView"> }) {
   const campaigns = useDomain("/api/v1/campaigns", {});
   const campaign = campaignOf(campaigns.data ?? [], file.path);
-  const name = typeof file.mission.name === "string" && file.mission.name ? file.mission.name : nameOf(file.path);
+  const name = missionName(file.path, typeof file.mission.name === "string" ? file.mission.name : null);
   const note = typeof file.mission.note === "string" ? file.mission.note : null;
   const generatedFrom = file.generated_from ?? null;
   const queries = useQueryClient();
@@ -240,8 +237,8 @@ function MissionDetails({ file }: { file: Model<"MissionFileView"> }) {
   return (
     <Stack>
       {campaign
-        ? <BackLink to="/campaigns/$campaign" params={{ campaign: campaign.name }}>Back to campaign {campaign.name}</BackLink>
-        : <BackLink to="/missions">Back to missions</BackLink>}
+        ? <BackLink to="/campaigns/$campaign" params={{ campaign: campaign.name }} parentNamed>Back to campaign {campaign.name}</BackLink>
+        : <BackLink to="/missions" parentNamed>Back to missions</BackLink>}
       <Group gap="sm" align="baseline">
         <Title order={3}>Mission · <Code fz="inherit">{name}</Code></Title>
         {generatedFrom
@@ -251,7 +248,7 @@ function MissionDetails({ file }: { file: Model<"MissionFileView"> }) {
               <RenameFile path={file.path} onRenamed={(path) => void navigate({ to: "/missions/$", params: { _splat: path } })} />
               <DeleteButton targets={{ files: [file.path] }} label={fileName(file.path)}
                 onDeleted={() => void navigate({ to: "/missions" })} />
-              <LocalGraphButton around={fileNodeId(file.path)} name={fileName(file.path)} />
+              <LocalGraphButton around={fileNodeId(file.path)} name={name} />
             </>
           )}
       </Group>

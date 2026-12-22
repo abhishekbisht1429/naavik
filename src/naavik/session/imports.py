@@ -19,10 +19,11 @@ import os
 import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, NamedTuple
+from typing import Annotated, Any, NamedTuple
 
 from naavik.components.base import ComponentDependencyError
 from naavik.components.config import parse_session_config
+from naavik.components.json_schema import ChoosesCheckpoint, Description
 from naavik.components.edges import (
     EdgeKind,
     declared_edges,
@@ -132,6 +133,29 @@ class ComponentImport:
         if self.legacy:
             return self.suffix
         return self.instance_name or IMPORTED_SUFFIX
+
+
+@dataclass(frozen=True)
+class ImportEntryFields:
+    """What one `import_components` entry holds, as an editor offers it
+    (`import_entry_schema`); `parse_imports` is what reads an entry."""
+
+    checkpoint: Annotated[str, ChoosesCheckpoint(), Description(
+        "The source run's checkpoint directory, or a launch's checkpoint "
+        "(launch:<launch id>/<experiment>@<iteration or latest>, resolved where the run starts).")]
+    instance_name: Annotated[str, Description(
+        "The suffix every imported instance is renamed with (impl becomes impl#<instance_name>).")] = IMPORTED_SUFFIX
+    overwritten_dependencies: Annotated[dict[str, str], Description(
+        "A dependency the source run gave its components -> this session's component in its place.")] = field(
+        default_factory=dict)
+
+
+def import_entry_schema() -> dict[str, Any]:
+    """The JSON Schema of one `import_components` entry (`ImportEntryFields`):
+    its `checkpoint` is a checkpoint field (`x-naavik-checkpoint`)."""
+    from naavik.components.json_schema import json_schema
+
+    return json_schema(ImportEntryFields, title="import_components entry")
 
 
 def parse_imports(value: Any) -> list[ComponentImport]:
@@ -338,6 +362,10 @@ class ImportSelection:
 
 def import_manifest(spec: ComponentImport, path: str) -> dict:
     """Read a source checkpoint's manifest for the given import."""
+    from naavik.session.checkpoint_references import is_reference, unresolved_problem
+
+    if is_reference(path):
+        raise FileNotFoundError(unresolved_problem(path, f"{spec.key}.checkpoint"))
     if not os.path.exists(path):
         raise FileNotFoundError(f"{spec.key}.checkpoint does not exist: {path}")
     if not is_checkpoint_directory(path):

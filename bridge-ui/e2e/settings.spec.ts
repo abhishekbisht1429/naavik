@@ -17,14 +17,16 @@ test("a host and the project are changed, a host is added, and views share a sid
 
   const hosts = page.getByRole("region", { name: "Hosts" });
   await hosts.getByRole("link", { name: "Settings" }).click();
-  await expect(page).toHaveURL(/\/hosts\/box\/settings$/);
-  await page.getByLabel("GPU pool").fill("2");
+  const settings = page.getByRole("dialog", { name: "Settings of box" });
+  await settings.getByLabel("GPU pool").fill("2");
   await page.getByRole("button", { name: "Review the change" }).click();
   await expect(page.getByRole("dialog", { name: "What will change" })).toContainText("gpus: 2");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByLabel("GPU pool")).toHaveValue("2");
   await expect(page.getByRole("button", { name: "Review the change" })).toBeDisabled();
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-host.png` });
+  await settings.press("Escape");
+  await expect(settings).toBeHidden();
 
   await hosts.getByRole("button", { name: "Add host" }).click();
   await page.getByLabel("Name", { exact: true }).fill("other");
@@ -34,7 +36,7 @@ test("a host and the project are changed, a host is added, and views share a sid
   await page.getByLabel("Datasets directory").fill("/o/d");
   await page.getByRole("button", { name: "Review the addition" }).click();
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("table", { name: "Hosts" }).getByRole("link", { name: "other" })).toBeVisible();
+  await expect(hosts.getByRole("list", { name: "Hosts" }).getByRole("link", { name: "other", exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Project settings" }).click();
   const project = page.getByRole("region", { name: "Project settings" });

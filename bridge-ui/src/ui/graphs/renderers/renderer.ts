@@ -23,10 +23,47 @@ export interface RingAt extends DotAt {
   radius: number;
 }
 
+/** A name written on the drawing (a dot's, or a ring's) and the box it takes, in pixels from its top left corner. */
+/** A line as it was last drawn, the way it takes (bent round the rings holding neither end), from its source's
+ * middle to its target's, in pixels from the drawing's top left corner. */
+export interface LineAt {
+  source: string;
+  target: string;
+  points: DotAt[];
+}
+
+export interface NameAt {
+  text: string;
+  /** Whose: a dot's or a ring's, and its id. */
+  of: "dot" | "ring";
+  id: string;
+  /** Written along its ring's arc (else straight). */
+  curved: boolean;
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/** Where dots are in the layout (not in the drawing: zoom and pan do not change it), by their ids. */
+export type Places = ReadonlyMap<string, { x: number; y: number }>;
+
+/** How a drawing starts. */
+export interface DrawingStart {
+  /** Where its dots are, from a drawing of them before (`GraphDrawing.places`): one whose dots all have a place moves none. */
+  places?: Places;
+  /** The first scene is drawn settled, not settling (a graph too large to settle in a moment settles on in sight). */
+  settled?: boolean;
+}
+
 /** What the controls ask of the drawing. */
 export interface GraphDrawingView {
   /** Shows the dots `factor` times as large about the middle (above 1: nearer). */
   zoomBy: (factor: number) => void;
+  /** Puts the dot or ring `id` in the middle, as near as it and the dots `near` are all in sight (but never so far
+   * that dots are too small to read: some may be out of it); `keepZoom`: as near as it is now. Glides there, unless
+   * the reader asked for less motion. Nothing when it is not drawn. */
+  focus: (id: string, near: string[], keepZoom?: boolean) => void;
   /** Every dot and ring in sight, from where they are now. */
   reset: () => void;
   /** Settles the dots again with these forces, from where they are. */
@@ -44,10 +81,16 @@ export interface GraphDrawing {
   whereIs: (id: string) => DotAt | null;
   /** Where the ring `id` is now; null when it is not drawn. */
   whereIsRing: (id: string) => RingAt | null;
+  /** Where every dot is in the layout. */
+  places: () => Places;
+  /** The names written when it was last drawn, and where. */
+  namesWritten: () => NameAt[];
+  /** The lines when it was last drawn, and the ways they took. */
+  linesDrawn: () => LineAt[];
   /** Called with the dot the pointer is over, and with null when it leaves it. */
   onHover: (listener: (id: string | null) => void) => () => void;
-  /** Called when a dot is clicked (its id), or the empty drawing (null). */
-  onSelect: (listener: (id: string | null) => void) => () => void;
+  /** Called when a dot is clicked (its id), or the empty drawing (null); `apart`: with Cmd or Ctrl held. */
+  onSelect: (listener: (id: string | null, apart: boolean) => void) => () => void;
   /** Called when a dot is double-clicked. */
   onOpen: (listener: (id: string) => void) => () => void;
   /** Draws again at the element's size. */
@@ -62,5 +105,5 @@ export interface GraphRenderer {
   name: string;
   /** Whether this browser can draw with it (a canvas). */
   available: () => boolean;
-  mount: (element: HTMLElement) => GraphDrawing;
+  mount: (element: HTMLElement, start?: DrawingStart) => GraphDrawing;
 }

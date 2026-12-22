@@ -759,8 +759,9 @@ def mission_state(receipt: dict, rows: list[Row], launch: str | None = None) -> 
     `launching` (its launch is still submitting it), `submit_interrupted`,
     `launching_or_interrupted` (which of the two cannot be told; see
     `unsubmitted_state` for `launch`), `needs_reconciliation`, `queued`, `running`, or
-    how it finished: `succeeded` (every experiment done), `failed` (an
-    experiment or a step failed, ended without a record, or did not start), `cancelled`,
+    how it finished: `succeeded` (every experiment done), `partly_failed` (some
+    experiments done, others failed, ended without a record, or did not start; no step
+    failed), `failed` (none done of those, or a step failed), `cancelled`,
     `interrupted`, or `finished` (anything else)."""
     if unsubmitted := unsubmitted_state(receipt, launch):
         return unsubmitted
@@ -768,8 +769,9 @@ def mission_state(receipt: dict, rows: list[Row], launch: str | None = None) -> 
     if phase != "finished":
         return phase.replace(" ", "_")
     states = set(experiment_states(receipt, rows))
-    if _failed_steps(receipt, rows) or states & {"failed", NO_RECORD, "not started"}:
-        return "failed"
+    failed_steps = _failed_steps(receipt, rows)
+    if failed_steps or states & {"failed", NO_RECORD, "not started"}:
+        return "partly_failed" if "done" in states and not failed_steps else "failed"
     if states == {"done"}:
         return "succeeded"
     for state in ("interrupted", "cancelled"):

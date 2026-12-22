@@ -14,6 +14,7 @@ import { Loading } from "../../ui/Loading";
 import { AnchorLink } from "../../ui/links";
 import { StateBadge } from "../../ui/StateBadge";
 import { AddHost } from "../settings/AddHost";
+import { HostSettingsLink } from "../settings/HostSettingsDialog";
 
 type Host = Model<"HostEntryView">;
 type Gpu = Model<"GpuUsageView">;
@@ -45,9 +46,7 @@ function hostColumns() {
       id: "settings",
       header: "",
       cell: (cell) => (
-        <AnchorLink to="/hosts/$host/settings" params={{ host: cell.row.original.name }} size="sm">
-          Settings
-        </AnchorLink>
+        <HostSettingsLink host={cell.row.original.name}>Settings</HostSettingsLink>
       ),
     }),
     column.accessor((host) => host.transport ?? "", { id: "transport", header: "Reached by" }),
@@ -56,20 +55,28 @@ function hostColumns() {
   ];
 }
 
-/** The hosts, each opening its page (the Hosts tool window's, and the page's). */
-export function HostsList() {
-  const hosts = useDomain("/api/v1/hosts", {});
+/** Add host, and its dialog. */
+export function AddHostButton() {
   const [adding, setAdding] = useState(false);
   return (
-    <Stack>
-      <Group>
-        <Button size="compact-xs" variant="light" leftSection={<ActionGlyph action="insert" />} onClick={() => setAdding(true)}>
-          Add host
-        </Button>
-      </Group>
+    <>
+      <Button size="compact-xs" variant="light" leftSection={<ActionGlyph action="insert" />} onClick={() => setAdding(true)}>
+        Add host
+      </Button>
       <Modal opened={adding} onClose={() => setAdding(false)} title="Add a host" size="lg">
         <AddHost onClose={() => setAdding(false)} />
       </Modal>
+    </>
+  );
+}
+
+/** The hosts as a page, each opening its page (the Hosts tool window is `HostsPanel`). */
+export function HostsPage() {
+  const hosts = useDomain("/api/v1/hosts", {});
+  return (
+    <Stack>
+      <Title order={3}>Hosts</Title>
+      <Group><AddHostButton /></Group>
       <Loading query={hosts}>
         {(data) => (
           <>
@@ -78,15 +85,6 @@ export function HostsList() {
           </>
         )}
       </Loading>
-    </Stack>
-  );
-}
-
-export function HostsPage() {
-  return (
-    <Stack>
-      <Title order={3}>Hosts</Title>
-      <HostsList />
     </Stack>
   );
 }
@@ -185,9 +183,7 @@ export function HostPage({ host }: { host: string }) {
         <Title order={3}>
           <Code fz="inherit">{host}</Code>
         </Title>
-        <AnchorLink to="/hosts/$host/settings" params={{ host }} size="sm">
-          Settings
-        </AnchorLink>
+        <HostSettingsLink host={host}>Settings</HostSettingsLink>
       </Group>
       <Loading query={usage}>
         {(data) => (

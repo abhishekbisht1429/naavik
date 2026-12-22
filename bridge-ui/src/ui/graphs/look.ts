@@ -2,7 +2,7 @@
  * drawn as glowing neon rings, faint lines, neon rings round groups. One
  * look, so a graph reads the same on every page and in every theme. */
 
-import type { SceneLook } from "./scene";
+import type { LinePattern, SceneLook } from "./scene";
 
 export const NEON_LOOK: SceneLook = {
   background: "#05060b",
@@ -14,9 +14,9 @@ export const NEON_LOOK: SceneLook = {
 
 /** The dots' colours, one per colour group in order; past them, `OTHER_COLOUR`. */
 export const DOT_COLOURS = ["#00e5ff", "#ff2bd6", "#a3ff12", "#ffc400", "#9d6bff", "#ff7a1a", "#2bffb1", "#ff4d8d"] as const;
-export const OTHER_COLOUR = "#8fa3c8";
+export const OTHER_COLOUR = "#5c6b8c";
 
-/** The rings' colours, one per outermost ring in order (a ring inside another has its colour), round again past them. */
+/** The rings' colours, one per kind of ring in the style's order (unless the style names its own), round again past them. */
 export const RING_COLOURS = ["#3d8bff", "#ff3df2", "#00ffd5", "#ffe14d", "#c84dff", "#ff6b5b"] as const;
 
 /** A tone a style may give the small dot at a dot's middle: the app's state colours (as `ui/StateBadge.tsx` gives
@@ -37,3 +37,6 @@ export function dotColour(slot: number): string {
 export function ringColour(slot: number): string {
   return RING_COLOURS[slot % RING_COLOURS.length]!;
 }
+
+/** Each line pattern's dashes and gaps, in screen pixels (dots drawn with round ends), on the canvas and in the key. */
+export const LINE_DASHES: Record<LinePattern, number[]> = { dashed: [6, 4], dotted: [1, 3], dashDotted: [8, 3.5, 0.5, 3.5] };

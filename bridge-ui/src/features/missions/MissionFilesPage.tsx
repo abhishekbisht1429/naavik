@@ -16,10 +16,15 @@ import type { Model } from "../../api/models";
 import { DataTable, LONG_LIST_HEIGHT, columnsOf } from "../../ui/DataTable";
 import { useDebounced } from "../../ui/debounce";
 import { ErrorPanel } from "../../ui/ErrorPanel";
-import { AnchorLink, ButtonLink } from "../../ui/links";
+import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { LoadOlder, PinnedFirst, useRecent } from "../../ui/recent";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
+import { RenameFileDialog } from "../configs/RenameFile";
+import { fileName } from "../components/SharedFile";
+import type { Schema } from "../configs/session";
+import { ChooseCheckpoint, ReferenceNote } from "../checkpoints/CheckpointPicker";
+import { isCheckpointField } from "../checkpoints/references";
 import { campaignOf, newAnalysisMissionPath, newMissionPath } from "../campaigns/campaigns";
 import { useFileTimes } from "../configs/fileTimes";
 import { plural } from "./describe";
@@ -140,12 +145,54 @@ function AddressPicker({ places, address, label, onPick }: {
   );
 }
 
-function Rows({ job, index, field, rows, places, problems, change }: {
+/** What the session's places hold, as their schemas say (`PlaceAddress.field_schema`), by `addressKey`; and the
+ * campaign the mission is in (its launches offered first where a checkpoint is chosen). */
+interface PlaceKinds {
+  schemas: Map<string, Schema>;
+  campaign: string | null;
+}
+
+/** A row's value (a vary row's values) as typed; a checkpoint place's chosen too (`ChooseCheckpoint`: a vary
+ * row's several, an experiment each). */
+function RowValue({ field, row, label, kinds, onValue }: {
+  field: RowField; row: Record<string, unknown>; label: string; kinds: PlaceKinds; onValue: (value: unknown) => void;
+}) {
+  // Drawn again with what was chosen: the box keeps what is typed in it, not what the row holds.
+  const [chosen, setChosen] = useState(0);
+  const address = addressOfRow(row);
+  const checkpoint = address !== null && isCheckpointField(kinds.schemas.get(addressKey(address)));
+  const text = field === "vary" ? valuesText(row.values) : valueText(row.value);
+  return (
+    <>
+      <TextInput
+        key={chosen}
+        size="xs"
+        aria-label={label}
+        placeholder={field === "vary" ? "1, 2, 3" : "value"}
+        defaultValue={text}
+        onChange={(event) => {
+          const typed = event.currentTarget.value;
+          onValue(field === "vary" ? valuesOf(typed) : valueOf(typed));
+        }}
+      />
+      {checkpoint && (
+        <ChooseCheckpoint address={label} current={field === "vary" ? "" : text} several={field === "vary"} campaign={kinds.campaign}
+          onPick={(texts) => {
+            onValue(field === "vary" ? texts : texts[0]);
+            setChosen((count) => count + 1);
+          }} />
+      )}
+    </>
+  );
+}
+
+function Rows({ job, index, field, rows, places, kinds, problems, change }: {
   job: string;
   index: number;
   field: RowField;
   rows: Record<string, unknown>[];
   places: MissionAddress[];
+  kinds: PlaceKinds;
   problems: Problem[];
   change: Change;
 }) {
@@ -165,16 +212,9 @@ function Rows({ job, index, field, rows, places, problems, change }: {
                 label={`${what} ${at + 1} of recipe ${index + 1} in ${job}: address`}
                 onPick={(address) => change((mission) => withRowAddress(mission, job, index, field, at, address))}
               />
-              <TextInput
-                size="xs"
-                aria-label={`${what} ${at + 1} of recipe ${index + 1} in ${job}: ${field === "vary" ? "values" : "value"}`}
-                placeholder={field === "vary" ? "1, 2, 3" : "value"}
-                defaultValue={field === "vary" ? valuesText(row.values) : valueText(row.value)}
-                onChange={(event) => {
-                  const text = event.currentTarget.value;
-                  change((mission) => withRowValue(mission, job, index, field, at, field === "vary" ? valuesOf(text) : valueOf(text)));
-                }}
-              />
+              <RowValue field={field} row={row} kinds={kinds}
+                label={`${what} ${at + 1} of recipe ${index + 1} in ${job}: ${field === "vary" ? "values" : "value"}`}
+                onValue={(value) => change((mission) => withRowValue(mission, job, index, field, at, value))} />
               <ActionIcon
                 size="sm"
                 variant="subtle"
@@ -185,6 +225,7 @@ function Rows({ job, index, field, rows, places, problems, change }: {
                 ×
               </ActionIcon>
             </Group>
+            {field === "overrides" && typeof row.value === "string" && <ReferenceNote text={row.value} />}
             <Problems problems={problemsAt(problems, rowPlace(job, index, field, at), true)} />
           </Stack>
         );
@@ -198,12 +239,13 @@ function Rows({ job, index, field, rows, places, problems, change }: {
   );
 }
 
-function OptionalRows({ job, index, field, rows, places, problems, change }: {
+function OptionalRows({ job, index, field, rows, places, kinds, problems, change }: {
   job: string;
   index: number;
   field: RowField;
   rows: Record<string, unknown>[];
   places: MissionAddress[];
+  kinds: PlaceKinds;
   problems: Problem[];
   change: Change;
 }) {
@@ -214,16 +256,17 @@ function OptionalRows({ job, index, field, rows, places, problems, change }: {
       <Text size="xs" c="dimmed">
         {field === "vary" ? "An experiment per combination of these values" : "Set in each experiment"}
       </Text>
-      <Rows job={job} index={index} field={field} rows={rows} places={places} problems={problems} change={change} />
+      <Rows job={job} index={index} field={field} rows={rows} places={places} kinds={kinds} problems={problems} change={change} />
     </details>
   );
 }
 
-function JobForm({ name, mission, slurm, places, problems, change }: {
+function JobForm({ name, mission, slurm, places, kinds, problems, change }: {
   name: string;
   slurm: boolean | null;
   mission: Mission;
   places: MissionAddress[];
+  kinds: PlaceKinds;
   problems: Problem[];
   change: Change;
 }) {
@@ -262,8 +305,8 @@ function JobForm({ name, mission, slurm, places, problems, change }: {
               )}
               <Problems problems={problemsAt(problems, ["jobs", name, "recipes", index, "from_mission"], true)} />
               <RecipeSessions job={name} index={index} recipe={recipe} baseFile={baseFileOf(mission)} change={change} />
-              <OptionalRows job={name} index={index} field="overrides" rows={rowsOf(recipe, "overrides")} places={places} problems={problems} change={change} />
-              <OptionalRows job={name} index={index} field="vary" rows={rowsOf(recipe, "vary")} places={places} problems={problems} change={change} />
+              <OptionalRows job={name} index={index} field="overrides" rows={rowsOf(recipe, "overrides")} places={places} kinds={kinds} problems={problems} change={change} />
+              <OptionalRows job={name} index={index} field="vary" rows={rowsOf(recipe, "vary")} places={places} kinds={kinds} problems={problems} change={change} />
               <Problems problems={problemsAt(problems, ["jobs", name, "recipes", index])} />
             </Stack>
           </Paper>
@@ -383,6 +426,13 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
   const scheduler = host === null ? defaults.data?.scheduler : hosts.data?.items.find((item) => item.name === host)?.scheduler;
   const slurm = scheduler ? scheduler === "slurm" : null;
   const places = useMemo(() => (addresses.data?.places ?? []).map((place) => place.address), [addresses.data]);
+  // The same listing the builder's page reads: asked once.
+  const campaigns = useDomain("/api/v1/campaigns", {}, { refetchOnWindowFocus: false });
+  const kinds = useMemo<PlaceKinds>(() => ({
+    schemas: new Map((addresses.data?.places ?? []).filter((place) => place.field_schema)
+      .map((place) => [addressKey(place.address), place.field_schema as Schema])),
+    campaign: campaignOf(campaigns.data ?? [], path)?.name ?? null,
+  }), [addresses.data, campaigns.data, path]);
   const [showMigration, setShowMigration] = useState(false);
   const draft = useMemo(
     () => ({
@@ -397,6 +447,11 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
   // What blocks only launching it (its commit) is the mission page's to say.
   const problems = (preview.data?.problems ?? []).filter((problem) => !launchOnly(problem));
   const save = useDomainChange("/api/v1/mission-files");
+  // A saved file still named after the mission's earlier name, or after its base session (a draft from a session is
+  // saved under that session's name): renaming it to the mission's name is offered (`renameTo`), till declined.
+  const [renameTo, setRenameTo] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [keptName, setKeptName] = useState<string | null>(null);
   const unsaved = !saved || saved.path !== path || JSON.stringify(saved.mission) !== JSON.stringify(mission);
   const unplaced = problems.filter((problem) => !problem.location?.path?.length);
   const navigate = useNavigate();
@@ -412,6 +467,12 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
             return;
           }
           setSaved({ path: written.path, sha256: written.sha256, mission });
+          const nameNow = String(mission.name ?? "").trim();
+          const before = String(saved?.mission.name ?? "").trim();
+          const stem = fileName(written.path);
+          const afterOldName = before !== nameNow && stem === before;
+          const afterSession = baseFile !== null && stem === fileName(baseFile);
+          setRenameTo(nameNow && stem !== nameNow && keptName !== written.path && (afterOldName || afterSession) ? nameNow : null);
         },
       },
     );
@@ -424,11 +485,7 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
             leftSection={<ActionGlyph action="back" />}>
             Back to its mission page
           </ButtonLink>
-        ) : back ?? (
-          <ButtonLink to="/missions" variant="subtle" size="xs" leftSection={<ActionGlyph action="back" />}>
-            Back to missions
-          </ButtonLink>
-        )}
+        ) : back ?? <BackLink to="/missions" parentNamed>Back to missions</BackLink>}
       </Group>
       <Title order={3}>{openedPath ? <>Mission · <Code fz="inherit">{openedPath}</Code></> : "New mission"}</Title>
       {baseFile && (
@@ -448,7 +505,7 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
         </Button>
       </Group>
       {jobsOf(mission).map(([name]) => (
-        <JobForm key={name} name={name} mission={mission} slurm={slurm} places={places} problems={problems} change={change} />
+        <JobForm key={name} name={name} mission={mission} slurm={slurm} places={places} kinds={kinds} problems={problems} change={change} />
       ))}
       <AdvancedFields mission={mission} change={change} />
       <Problems problems={YAML_PROBLEM_KEYS.flatMap((key) => problemsAt(problems, [key], true))} />
@@ -464,6 +521,26 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
           <AnchorLink to="/missions/$" params={{ _splat: saved.path }} size="sm">its mission page</AnchorLink>,
           {" "}with the host and the code it runs.
         </Text>
+      )}
+      {saved && !unsaved && renameTo && (
+        <Alert color="blue" variant="light" title="Its file has another name" aria-label="Rename its file">
+          <Text size="sm">
+            The mission is called <Code>{renameTo}</Code>, its file <Code>{fileName(saved.path)}</Code>
+            {baseFile !== null && fileName(saved.path) === fileName(baseFile) ? " (its base session's name)" : " (its earlier name)"}.
+            Rename the file to match?
+          </Text>
+          <Group gap="xs" mt="xs">
+            <Button size="xs" onClick={() => setRenaming(true)}>Rename the file…</Button>
+            <Button size="xs" variant="default" onClick={() => { setKeptName(saved.path); setRenameTo(null); }}>Keep its name</Button>
+          </Group>
+        </Alert>
+      )}
+      {saved && renameTo && (
+        <RenameFileDialog path={saved.path} name={renameTo} opened={renaming} onClose={() => setRenaming(false)}
+          onRenamed={(renamed) => {
+            setRenameTo(null);
+            void navigate({ to: "/missions/$", params: { _splat: renamed }, search: { edit: true }, replace: true });
+          }} />
       )}
       {/* What the mission makes, apart from the form that says it. */}
       <Paper component="section" withBorder p="md" radius="md" aria-label="Preview" data-tone="primary">
@@ -530,18 +607,17 @@ export function NewMissionFilePage({ from, analyse, picks, rule, experiments, af
 function OpenedFromLink({ analysed, from, openedFrom, campaigns }: {
   analysed: string | null; from: string; openedFrom: OpenedFrom; campaigns: Model<"CampaignView">[];
 }) {
-  const props = { variant: "subtle", size: "xs", leftSection: <ActionGlyph action="back" /> } as const;
   if (analysed !== null) {
-    return <ButtonLink to="/launches/$launch" params={{ launch: analysed }} {...props}>Back to launch {analysed}</ButtonLink>;
+    return <BackLink to="/launches/$launch" params={{ launch: analysed }}>Back to launch {analysed}</BackLink>;
   }
   const campaign = campaignOf(campaigns, from);
   if (openedFrom === "campaign" && campaign) {
-    return <ButtonLink to="/campaigns/$campaign" params={{ campaign: campaign.name }} {...props}>Back to campaign {campaign.name}</ButtonLink>;
+    return <BackLink to="/campaigns/$campaign" params={{ campaign: campaign.name }}>Back to campaign {campaign.name}</BackLink>;
   }
   if (openedFrom === "mission") {
-    return <ButtonLink to="/missions/$" params={{ _splat: from }} {...props}>Back to its generated mission</ButtonLink>;
+    return <BackLink to="/missions/$" params={{ _splat: from }}>Back to its generated mission</BackLink>;
   }
-  return <ButtonLink to="/sessions/$" params={{ _splat: from }} {...props}>Back to session {from.replace(/^.*\//, "").replace(/\.ya?ml$/, "")}</ButtonLink>;
+  return <BackLink to="/sessions/$" params={{ _splat: from }}>Back to session {from.replace(/^.*\//, "").replace(/\.ya?ml$/, "")}</BackLink>;
 }
 
 /** The builder on a new mission file drafted from the session file `from`,

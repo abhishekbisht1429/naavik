@@ -2,12 +2,14 @@
  * shown, how dots are coloured and the colour groups hidden, the rings,
  * every name, tiers, lone dots, the forces and how far a local graph
  * reaches. Kept in local storage under `naavik.graphs.<name>`, a name each
- * graph is given (graphs given one name share them); not kept: the search
- * and the selection, which each visit starts without. Every value is
+ * graph is given (graphs given one name share them), with the states hidden
+ * and the legend folded; not kept: the search,
+ * the states chosen and the selection, which each visit starts without. Every value is
  * checked against the graph's style and its controls when read: one not
- * offered (a kind, colouring or grouping the style no longer has, a force
+ * offered (a kind, colouring or kind of ring the style no longer has, a force
  * outside its slider, from an older version or written by hand) reads as
- * its default. Kinds are kept as each one shown or not, so a kind the
+ * its default; the one kind of ring kept before ("folder") reads as it and
+ * those outside it switched on, none as none. Kinds are kept as each one shown or not, so a kind the
  * style gains later is shown or not as the style says. */
 
 import { useLocalStorage } from "@mantine/hooks";
@@ -33,9 +35,12 @@ export const FORCE_CONTROLS: { key: keyof Forces; label: string; min: number; ma
 /** Where a graph's settings are kept, before its name. */
 export const GRAPH_SETTINGS_KEY = "naavik.graphs";
 
-export type GraphSettings = Pick<GraphReading, "kinds" | "colouring" | "hiddenGroups" | "grouping" | "lone" | "allNames" | "tiers" | "forces"> & {
+export type GraphSettings = Pick<GraphReading, "kinds" | "colouring" | "hiddenGroups" | "rings" | "lone" | "allNames" | "tiers"
+  | "forces" | "hiddenStates"> & {
   /** How far a local graph reaches: one of `DEPTHS`. */
   depth: number;
+  /** The legend shows only its heading. */
+  legendFolded: boolean;
 };
 
 /** The settings as kept: each of the style's kinds shown or not, the rest as they are. */
@@ -43,8 +48,9 @@ type KeptSettings = Omit<GraphSettings, "kinds"> & { kinds: Record<string, boole
 
 /** The settings before the reader chooses: the style's first reading, the first depth. */
 export function defaultSettings(style: GraphStyle): GraphSettings {
-  const { kinds, colouring, hiddenGroups, grouping, lone, allNames, tiers, forces } = firstReading(style);
-  return { kinds, colouring, hiddenGroups, grouping, lone, allNames, tiers, forces, depth: DEPTHS[0] };
+  const { kinds, colouring, hiddenGroups, rings, lone, allNames, tiers, forces, hiddenStates } = firstReading(style);
+  return { kinds, colouring, hiddenGroups, rings, lone, allNames, tiers, forces, hiddenStates, depth: DEPTHS[0],
+    legendFolded: false };
 }
 
 /** `kept` read as settings for `style`: each value offered, else its default. */
@@ -53,17 +59,18 @@ function settingsOf(kept: unknown, style: GraphStyle): GraphSettings {
   const defaults = defaultSettings(style);
   const shown = typeof given.kinds === "object" && given.kinds !== null ? given.kinds as Record<string, unknown> : {};
   const forces = typeof given.forces === "object" && given.forces !== null ? given.forces as Record<string, unknown> : {};
-  const flag = (key: "lone" | "allNames" | "tiers") => (typeof given[key] === "boolean" ? given[key] : defaults[key]);
+  const flag = (key: "lone" | "allNames" | "tiers" | "legendFolded") => (typeof given[key] === "boolean" ? given[key] : defaults[key]);
   return {
     kinds: Object.keys(style.kinds).filter((kind) => (typeof shown[kind] === "boolean" ? shown[kind] : defaults.kinds.includes(kind))),
     colouring: typeof given.colouring === "string" && Object.keys(style.colourings).includes(given.colouring) ? given.colouring : defaults.colouring,
     hiddenGroups: Array.isArray(given.hiddenGroups) && given.hiddenGroups.every((name) => typeof name === "string")
       ? given.hiddenGroups as string[] : defaults.hiddenGroups,
-    grouping: given.grouping === null || (typeof given.grouping === "string" && Object.keys(style.groupings ?? {}).includes(given.grouping))
-      ? given.grouping as string | null : defaults.grouping,
+    rings: ringsOf(given, style) ?? defaults.rings,
     lone: flag("lone"),
     allNames: flag("allNames"),
     tiers: flag("tiers"),
+    legendFolded: flag("legendFolded"),
+    hiddenStates: hiddenStatesOf(given, style) ?? defaults.hiddenStates,
     forces: Object.fromEntries(FORCE_CONTROLS.map(({ key, min, max }) => {
       const value = forces[key];
       return [key, typeof value === "number" && value >= min && value <= max ? value : defaults.forces[key]];
@@ -72,8 +79,36 @@ function settingsOf(kept: unknown, style: GraphStyle): GraphSettings {
   };
 }
 
+/** The groups of states hidden as `given` keeps them, each one the style has; else none known (undefined). */
+function hiddenStatesOf(given: Record<string, unknown>, style: GraphStyle): string[] | undefined {
+  const names = (style.states?.groups ?? []).map((group) => group.name);
+  const kept: unknown = given.hiddenStates;
+  return Array.isArray(kept) && kept.every((name) => names.includes(name)) ? names.filter((name) => kept.includes(name)) : undefined;
+}
+
+/** The kinds of ring switched on as `given` keeps them, each one the style has; else as kept before there were
+ * kinds (one way of ringing: it and those outside it); else none known (undefined). */
+function ringsOf(given: Record<string, unknown>, style: GraphStyle): string[] | undefined {
+  const kinds = Object.keys(style.groupings ?? {});
+  const kept: unknown = given.rings;
+  if (Array.isArray(kept)) return kept.every((kind) => kinds.includes(kind)) ? kinds.filter((kind) => kept.includes(kind)) : undefined;
+  if (given.grouping === null) return [];
+  return typeof given.grouping === "string" && kinds.includes(given.grouping) ? kinds.slice(0, kinds.indexOf(given.grouping) + 1) : undefined;
+}
+
 function keptOf(settings: GraphSettings, style: GraphStyle): KeptSettings {
   return { ...settings, kinds: Object.fromEntries(Object.keys(style.kinds).map((kind) => [kind, settings.kinds.includes(kind)])) };
+}
+
+/** What is kept under `key` as stored now, else `now`: read again at each change, so that two hooks keeping one
+ * graph's settings never write over what the other has just changed before it has heard of it. */
+function keptNow(key: string, now: unknown): unknown {
+  try {
+    const text = window.localStorage.getItem(key);
+    return text === null ? now : parsed(text);
+  } catch {
+    return now;
+  }
 }
 
 function parsed(text: string | undefined): unknown {
@@ -86,6 +121,22 @@ function parsed(text: string | undefined): unknown {
 
 /** The settings of the graph named `name` drawn in `style`, a change to some of them, and every one put back to its
  * default. */
+/** The groups of states hidden as kept under `name`, and a change of them alone: what a graph hiding what another
+ * hides reads and writes (the map hides what Home hides), the other's other settings untouched. */
+export function useHiddenStates(name: string, style: GraphStyle): [string[], (hidden: string[]) => void] {
+  const [kept, setKept] = useLocalStorage<unknown>({
+    key: `${GRAPH_SETTINGS_KEY}.${name}`, defaultValue: {}, getInitialValueInEffect: false,
+    serialize: (value) => JSON.stringify(value), deserialize: parsed,
+  });
+  const hidden = useMemo(() => settingsOf(kept, style).hiddenStates, [kept, style]);
+  const key = `${GRAPH_SETTINGS_KEY}.${name}`;
+  const change = useCallback((given: string[]) => setKept((now: unknown) => {
+    const stored = keptNow(key, now);
+    return { ...(typeof stored === "object" && stored !== null ? stored : {}), hiddenStates: given };
+  }), [setKept, key]);
+  return [hidden, change];
+}
+
 export function useGraphSettings(name: string, style: GraphStyle):
   [GraphSettings, (change: Partial<GraphSettings>) => void, () => void] {
   const [kept, setKept, forget] = useLocalStorage<unknown>({
@@ -93,7 +144,8 @@ export function useGraphSettings(name: string, style: GraphStyle):
     serialize: (value) => JSON.stringify(value), deserialize: parsed,
   });
   const settings = useMemo(() => settingsOf(kept, style), [kept, style]);
-  const change = useCallback((given: Partial<GraphSettings>) => setKept((now: unknown) => keptOf({ ...settingsOf(now, style), ...given }, style)),
-    [setKept, style]);
+  const key = `${GRAPH_SETTINGS_KEY}.${name}`;
+  const change = useCallback((given: Partial<GraphSettings>) => setKept((now: unknown) =>
+    keptOf({ ...settingsOf(keptNow(key, now), style), ...given }, style)), [setKept, style, key]);
   return [settings, change, forget];
 }

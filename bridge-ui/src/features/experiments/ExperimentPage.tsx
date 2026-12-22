@@ -170,6 +170,7 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
               retrySeconds={NOT_FOUND_RETRY_MS / 1000}
               ended={isActive(row) ? null : [row.state, row.detail].filter(Boolean).join(": ")}
               succeeded={succeeded}
+              attempt={row.attempt}
             />
             <Tabs value={tab ?? (endedUnstarted || row.blocked_by ? "logs" : "metrics")} onChange={setTab} keepMounted={false}>
               <Tabs.List>

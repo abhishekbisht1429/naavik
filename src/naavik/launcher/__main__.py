@@ -312,6 +312,9 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
     listing.add_argument("--analysing", metavar="LAUNCH",
                          help="only the launches analysing LAUNCH's checkpoints (from_mission); "
                               "those launched before naavik recorded this are not found")
+    listing.add_argument("--trained-from", metavar="LAUNCH",
+                         help="only the launches whose training experiments start from LAUNCH's checkpoints "
+                              "(fine-tuning: a checkpoint reference, or from_mission in a training session)")
     listing.add_argument("--file", dest="launched_file", metavar="PATH",
                          help="only the launches of the mission file PATH (or of a session file launched by itself)")
     listing.add_argument("--limit", type=count(1), help="only the newest LIMIT launches (at least 1)")
@@ -646,7 +649,7 @@ def _batches(args) -> int:
                           since=args.since, name=args.name, limit=args.limit,
                           live=live, active=args.active, remote=args.remote,
                           all_hosts=args.all_hosts, analysing=args.analysing,
-                          launched_file=launched_file, repository=repository)
+                          launched_file=launched_file, repository=repository, trained_from=args.trained_from)
     views, unreachable_targets = found.views, found.unreachable_hosts
     if args.json:
         print(json.dumps(listing.as_json(views, tasks=args.tasks)

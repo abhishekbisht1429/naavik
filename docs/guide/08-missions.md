@@ -148,7 +148,7 @@ cluster host.
   A Slurm host lists your jobs only (a cluster's GPUs are not yours to
   list), each pending one with Slurm's own reason (`waiting in the queue:
   Resources`), which `naavik status` now shows too. The control room's
-  Hosts page shows the same, refreshed while it is open.
+  Hosts window shows the same of the host chosen in it, refreshed while it is open.
 - **Never limited by `builtin`:** CPUs and memory. `per_experiment.cpus`,
   `memory`, and `walltime` may be left out for a builtin host (no limit);
   given, `cpus` and `memory` are recorded, with a note saying so. A Slurm
@@ -300,7 +300,8 @@ made from that are no longer in the repository; and, under **New from a
 session file**, its session files. The **All launches** window (on the right
 edge) and page (`/launches`) list every launch. Each launch shows at once as
 last observed (see `--live` below); while a launches view is open (these,
-a campaign's **Launches** tab, a mission's launches), the bridge asks every
+a campaign's **Launches** tab, a mission's launches, or a graph with launches:
+Home's, the map, a page's own), the bridge asks every
 host at once about its launches that are not final, every 10 seconds (a host
 that cannot be read: after 1, 2, 5, then every 10 minutes), and each launch is
 shown afresh as its host answers; until then it says how long ago it was
@@ -351,6 +352,11 @@ its mission page does. **Create mission** writes a new mission file; for
 one already written it is **Save mission** (**Save mission as** under
 another path); an existing one keeps its comments and the text of what you
 did not change, and is written over only when it is as you opened it.
+A new mission's file follows its name until it is first written (a mission
+drafted from a session starts with that session's name); once written, its
+file keeps its path. Saved with a name its file does not have, while the file
+still has its earlier name or its base session's, it offers **Rename the
+file…** (the rename, reviewed, follows its launches) or **Keep its name**.
 **Back to its mission page** (**Back to missions** for a file not saved yet)
 leaves the editor.
 
@@ -520,7 +526,7 @@ keeps its card, to see its results, but cannot be picked for another.
 
 While the launch runs, **Analyse when it ends** opens the builder on an
 analysis that runs after it, on each experiment's newest checkpoint then.
-The builder's **Back to launch** returns to this page.
+The builder's **Back to Launch …** (the launch as the trail names it) returns to this page.
 
 Then **Analyses run**: a card for each analysis launched on
 these checkpoints, the newest first. A card names its launch (linked), its
@@ -710,9 +716,14 @@ ok: 6 experiment(s) in 1 job(s); commit ...
   chooses are copied when it is launched
   ([below](#checkpoint-copies-an-analysis-on-another-host)). The source's
   receipt must be on this machine.
-- **Refused:** a session that is not an analysis session, an `into` that
-  `overrides` or `vary` also sets, a glob that matches no experiment, and
-  a choice left with no complete checkpoint.
+- **Fine-tuning from each checkpoint.** In a training session, `into`
+  must be an import's checkpoint (`{path: import_components.<name>.checkpoint}`):
+  each checkpoint chosen makes one fine-tune starting from it. The receipt
+  then names the source in `trained_from`, not `source_missions`
+  ([below](#starting-from-another-launchs-checkpoint-a-checkpoint-reference)).
+- **Refused:** a training session whose `into` is not an import's
+  checkpoint, an `into` that `overrides` or `vary` also sets, a glob that
+  matches no experiment, and a choice left with no complete checkpoint.
 - **Each experiment records its source** (launch, experiment, checkpoint,
   iteration, and what the source experiment varied). `summarize` compares
   the results by those training settings, so analyses of training runs
@@ -779,6 +790,50 @@ note: the 6 chosen checkpoint(s) of arch-20261118T090000Z-9e04101571a2 are copie
   fetched copy is the copy, and nothing is sent. Later launches read the
   fetched copy as it is, without reaching the training's host; to analyse
   other checkpoints of it, `naavik fetch` them first.
+
+### Starting from another launch's checkpoint: a checkpoint reference
+
+A field that holds a checkpoint (an import's `checkpoint`, an analysis's
+`trained_model.model_checkpoint_path`, or a component parameter marked
+[`ChoosesCheckpoint`](../concepts/component-model.md#declaring-a-configuration-schema))
+may name a launch's checkpoint instead of a path:
+
+```yaml
+import_components:
+  pooled_patch_transformer:
+    checkpoint: launch:pretrain-20261129T090000Z-0123456789ab/run/base/000@2000   # or @latest
+```
+
+- **Resolved where the run starts.** A launch (and `naavik run`) resolves
+  it when it is compiled, the way `from_mission` chooses its checkpoints:
+  read on the host it runs on, from a fetched copy for a launch on this
+  machine, or copied there when the checkpoint is on another host
+  ([checkpoint copies](#checkpoint-copies-an-analysis-on-another-host)). A
+  path written into a file works only where the training ran; a reference
+  works on any host.
+- **`@latest`** is the experiment's newest complete checkpoint when the
+  launch is compiled; the plan names it, so `resume` keeps it.
+- **In `overrides` and `vary` too:** a vary row of references makes one
+  experiment per checkpoint. Each launch named is listed once.
+- **Refused,** naming the reference and where it is: a launch whose
+  receipt is not here, one this mission runs `after` (its checkpoints do
+  not exist yet), an experiment it does not have (listing those it has),
+  an iteration it has no complete checkpoint at (listing those it has), or
+  none yet for `@latest`. A session built directly (not through a launch)
+  refuses a reference: it needs the checkpoint's path.
+- **Recorded:** each task records what it took (`checkpoints` in
+  `plan.json`: the reference, launch, experiment, iteration and path). A
+  training launch's receipt names the launches it starts from in
+  `trained_from`; an analysis's in `source_missions`. `naavik launches
+  --trained-from <id>` lists the fine-tunes of a launch; the control room
+  draws them joined to it ("was trained from"), and deleting the launch
+  names them.
+- **Choosing one in the control room:** every checkpoint field, wherever it
+  is drawn (the session editor, the canvas's import dialog, a mission's
+  override and vary rows), has **Choose a checkpoint…** beside it: pick a
+  launch (training launches first), then a checkpoint on its experiment
+  tree, that iteration or its experiment's newest when launched. A vary
+  row takes several, one experiment each.
 
 ### Sharing settings: the project file
 
@@ -1303,6 +1358,10 @@ experiments:
   cancelled, timeout, out of memory, node failure, preempted, ...) counts as
   still in the queue, including held, suspended, and requeued jobs;
 - `finished: ...`: none is left in the queue; the counts say how they ended;
+  the control room says it in a word: **succeeded** (every experiment done),
+  **partly failed** (some done, the others failed, ended without a record or
+  did not start; listed under its own heading, its badge red), **failed** (none
+  of them done, or a step failed), **cancelled** or **interrupted**;
 - `(setup failed)`, `(prepare-... failed)`: a step the experiments depended
   on failed, so they were cancelled;
 - `needs reconciliation: ...`: an `sbatch` had an uncertain outcome, so a
@@ -1829,7 +1888,10 @@ and where from it was made, how its submission went, the experiments it ran
 (each from its checkpoint or its config) and what its jobs asked for; the
 header's attempt count opens it. On the run tree, a run whose state is a
 later attempt's has a small `↻2` beside its status (*running (attempt 2)*
-on hover). A mission's **Launches** table has an **Attempts** column (and
+on hover). A run stands as its latest attempt does from the moment it is
+resumed: queued while its new attempt waits (keeping the line its last one
+drew), running once it runs; how its last attempt ended is not shown as its
+state, here or on the experiment's page. A mission's **Launches** table has an **Attempts** column (and
 when it was last resumed), and lists a launch resumed lately first: by its
 last attempt, then by when it was launched.
 

@@ -24,7 +24,8 @@ import { type ConfigFile, countsByType, folderOf, nameOf, sessionFolders, typeLa
 import { SortControl, sortedBy, useListOrder } from "../../ui/listOrder";
 
 /** The queries a new or moved file changes. */
-export const FILE_QUERIES = ["/api/v1/config-graph", "/api/v1/campaigns", "/api/v1/campaigns/{name}", "/api/v1/outside-campaigns"];
+export const FILE_QUERIES = ["/api/v1/config-graph", "/api/v1/campaigns", "/api/v1/campaigns/{name}", "/api/v1/outside-campaigns",
+  "/api/v1/graphs/file-and-launch"];
 
 /** How long typing settles before a new session is checked. */
 export const NEW_SESSION_CHECK_AFTER_MS = 300;

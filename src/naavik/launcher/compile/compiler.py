@@ -575,7 +575,17 @@ def compile_plan(
         return dataclasses.replace(checkpoint, path=artifact.location,
                                    copied_from=artifact.details[data_module.COPIED_FROM])
 
+    if checkpoint_facts is not None:
+        checkpoint_facts = _listed_once(checkpoint_facts)
     chosen = _choose_checkpoints(manifest, checkpoint_facts, problems, notes, copied)
+    problems.raise_if_any()
+    named_uploads: dict[str, Artifact | None] = {}
+    missing_copies = {}
+    # Each experiment's checkpoints named by reference (`launch:<id>/<experiment>@<iteration>`), by task name.
+    taken: dict[str, list[dict]] = {}
+    tasks_raw = _expand(manifest, lambda path: configs[path][0], dialect, problems,
+                        _host_paths_filler(profile, facts, problems, named_uploads, missing_copies), chosen, files_of,
+                        _reference_resolver(manifest, checkpoint_facts, problems, notes, copied), taken)
     problems.raise_if_any()
     for mission, (held_on, made) in checkpoint_copies.items():
         count = len({artifact.location for artifact in made})
@@ -587,11 +597,6 @@ def compile_plan(
         notes.append(f"the {count} chosen checkpoint(s) of {mission} are copied to "
                      f"host '{profile.name}' {via} when it is launched, unless the host has them already "
                      f"(in {profile.roots['checkpoint_copies']})")
-    named_uploads: dict[str, Artifact | None] = {}
-    missing_copies = {}
-    tasks_raw = _expand(manifest, lambda path: configs[path][0], dialect, problems,
-                        _host_paths_filler(profile, facts, problems, named_uploads, missing_copies), chosen, files_of)
-    problems.raise_if_any()
     notes.extend(dict.fromkeys(note for _, _, _, _, session, *_ in tasks_raw for note in ddp_notes(session)))
 
     facts_found = None
@@ -711,6 +716,7 @@ def compile_plan(
             config, hash_value(config),
             config_file,
             source,
+            checkpoints=tuple(taken.get(name, ())),
         ))
         task_sessions.append(session)
     problems.raise_if_any()
@@ -1532,22 +1538,34 @@ def _chosen_at_start_text(source) -> str:
 def _check_into(experiment, origin, base_session, overrides, matrix, e_where, problems):
     """The address `from_mission` writes each checkpoint's path at, or None."""
     session_type = base_session.get("session_type", "training")
-    if not isinstance(session_type, str) or session_type.strip() != "analysis":
-        problems.add(f"{e_where}.from_mission: the recipe's session is a {session_type!r} "
-                     "session; from_mission needs an analysis session (session_type: "
-                     "analysis), which loads the checkpoints it is given")
-        return None
+    analysis = isinstance(session_type, str) and session_type.strip() == "analysis"
     parsed = _parse_entries([{**origin.into, "value": None}], "value",
                             f"{e_where}.from_mission.into", base_session, problems)
     if not parsed:
         return None
     into = parsed[0][0]
+    if not analysis and not _imports_checkpoint(into):
+        problems.add(f"{e_where}.from_mission: the recipe's session is a {session_type!r} "
+                     "session; from_mission needs an analysis session (session_type: "
+                     "analysis), which loads the checkpoints it is given, or `into` an import's checkpoint "
+                     f"(import_components.<name>.checkpoint), which it starts from; {into.describe()} is not one")
+        return None
     for key, entries in (("overrides", overrides), ("vary", matrix)):
         for target, _ in entries:
             if _overlaps(target, into):
                 problems.add(f"{e_where}.{key}: {target.describe()} is where from_mission "
                              f"writes each checkpoint ({into.describe()}); set one or the other")
     return into
+
+
+def _imports_checkpoint(into) -> bool:
+    """Whether the address `into` is an import's checkpoint
+    (`import_components.<name>.checkpoint`, a list entry's too): where a
+    training session (fine-tuning) may take a checkpoint by `from_mission`."""
+    from naavik.session.imports import IMPORT_COMPONENTS_KEY
+
+    path = into.path
+    return into.component is None and len(path) >= 3 and path[0] == IMPORT_COMPONENTS_KEY and path[-1] == "checkpoint"
 
 
 def _overlaps(a, b) -> bool:
@@ -1558,10 +1576,125 @@ def _overlaps(a, b) -> bool:
     return a.path[:shorter] == b.path[:shorter]
 
 
-def _expand(manifest, session_of, dialect, problems, fill, chosen=None, files_of=None):
+def _listed_once(checkpoint_facts: CheckpointFactsPort) -> CheckpointFactsPort:
+    """`checkpoint_facts` asked once per mission, however many recipes and references name it."""
+    listed: dict[str, SourceMission] = {}
+
+    def port(mission_id: str) -> SourceMission:
+        if mission_id not in listed:
+            listed[mission_id] = checkpoint_facts(mission_id)
+        return listed[mission_id]
+
+    return port
+
+
+def _reference_resolver(manifest, checkpoint_facts, problems, notes, copied):
+    """`resolve(text, where)`: the checkpoint the reference `text` names
+    (`naavik.session.checkpoint_references`) as an experiment records it,
+    {reference, mission, experiment, iteration, checkpoint, total_iterations?,
+    copied_from?}, `checkpoint` being its path on the host this mission runs
+    on (a checkpoint copy, `copied`, when it is held on another host); None,
+    the problem said once, when it cannot be. `@latest` is the newest
+    complete checkpoint now."""
+    from naavik.session.checkpoint_references import parse_reference
+
+    resolved: dict[str, dict | None] = {}
+
+    def resolve(text: str, where: str) -> dict | None:
+        if text in resolved:
+            return resolved[text]
+        resolved[text] = None
+        try:
+            reference = parse_reference(text)
+        except ValueError as error:
+            problems.add(f"{where}: {error}", kind=ProblemKind.INVALID_VALUE)
+            return None
+        launch, name = reference.launch, reference.experiment
+        if launch in manifest.after:
+            problems.add(f"{where}: {text} names a checkpoint of {launch}, which this mission runs after "
+                         "(`after`): it has none yet; take it with a recipe's from_mission, which chooses "
+                         "it when the task starts", kind=ProblemKind.CONFLICT)
+            return None
+        if checkpoint_facts is None:
+            problems.add(f"{where}: this command cannot list a launch's checkpoints, so it cannot resolve {text}")
+            return None
+        source = checkpoint_facts(launch)
+        for problem in source.problems:
+            problems.add(f"{where}: {text}: {problem}")
+        if source.problems:
+            return None
+        note = f"listed the checkpoints of {launch}" + (f" {source.where}" if source.where else "")
+        if note not in notes:
+            notes.append(note)
+        if name not in source.experiments:
+            problems.add(f"{where}: {launch} has no experiment {name} (it has: "
+                         f"{', '.join(source.experiments) or 'none'})", kind=ProblemKind.MISSING_REFERENCE)
+            return None
+        checkpoints = sorted(source.experiments[name], key=lambda c: (c.iteration, c.path))
+        if reference.iteration is None:
+            if not checkpoints:
+                problems.add(f"{where}: {name} of {launch} has no complete checkpoint yet",
+                             kind=ProblemKind.MISSING_REFERENCE)
+                return None
+            checkpoint = checkpoints[-1]
+        else:
+            at = {checkpoint.iteration: checkpoint for checkpoint in checkpoints}
+            if reference.iteration not in at:
+                problems.add(f"{where}: {name} of {launch} has no complete checkpoint at iteration "
+                             f"{reference.iteration} (it has: {', '.join(str(c.iteration) for c in checkpoints) or 'none'})",
+                             kind=ProblemKind.MISSING_REFERENCE)
+                return None
+            checkpoint = at[reference.iteration]
+        if source.held_on is not None:
+            checkpoint = copied(launch, source.held_on, name, checkpoint)
+        record = {"reference": text, "mission": launch, "experiment": name, "iteration": checkpoint.iteration,
+                  "checkpoint": checkpoint.path}
+        if checkpoint.total_iterations is not None:
+            record["total_iterations"] = checkpoint.total_iterations
+        if checkpoint.copied_from is not None:
+            record[data_module.COPIED_FROM] = dict(checkpoint.copied_from)
+        resolved[text] = record
+        return record
+
+    return resolve
+
+
+def _with_references_resolved(session: dict, resolve, name: str, taken: dict | None) -> dict:
+    """`session` with each checkpoint reference in it replaced by the path it
+    resolves to; what task `name` took recorded in `taken` (each with `at`, the
+    keys and list positions to it)."""
+    from naavik.session.checkpoint_references import references_in
+
+    records = []
+    for at, text in list(references_in(session)):
+        record = resolve(text, f"{name}: {'.'.join(str(part) for part in at)}")
+        if record is None:
+            continue
+        session = _replaced(session, at, record["checkpoint"])
+        records.append({**record, "at": list(at)})
+    if records and taken is not None:
+        taken[name] = records
+    return session
+
+
+def _replaced(value, at: tuple, new):
+    """`value` with the place at `at` (keys and list positions) set to `new`, copied along the way."""
+    if not at:
+        return new
+    head, rest = at[0], at[1:]
+    if isinstance(value, dict):
+        return {**value, head: _replaced(value[head], rest, new)}
+    copy = list(value)
+    copy[head] = _replaced(copy[head], rest, new)
+    return copy
+
+
+def _expand(manifest, session_of, dialect, problems, fill, chosen=None, files_of=None, resolve=None, taken=None):
     """(group, experiment, number, array index, session, variant, source,
     config file, session as written) per task; the session is the written
-    one as `fill(session, experiment name)` gives it. `files_of(experiment)`: its session config
+    one as `fill(session, experiment name)` gives it, each checkpoint
+    reference in it resolved (`resolve`, `_reference_resolver`; what each task
+    took by reference goes in `taken`, by task name). `files_of(experiment)`: its session config
     files (several with `config_files`); `session_of(path)`: the selected
     session of one. `chosen`: the checkpoints of recipes with
     `from_mission` (`_choose_checkpoints`). Axes, slowest first: the
@@ -1648,6 +1781,9 @@ def _expand(manifest, session_of, dialect, problems, fill, chosen=None, files_of
                             variant.append({"address": target.as_json(), "value": value})
                         written = task_session
                         task_session = fill(written, f"{group.name}/{experiment.name}/{number:03d}")
+                        if resolve is not None:
+                            task_session = _with_references_resolved(
+                                task_session, resolve, f"{group.name}/{experiment.name}/{number:03d}", taken)
                         for problem in check_topology(task_session, group.resources, pool):
                             problems.add(f"{group.name}/{experiment.name}/{number:03d}: {problem.message}",
                                          kind=problem.kind)

@@ -22,7 +22,7 @@ import { useGeneratedMissionFiles } from "../missions/launchedFiles";
 import { Loading } from "../../ui/Loading";
 import { placeOf } from "../configs/AddComponent";
 import { freeInstanceName } from "../configs/InstanceName";
-import { type CatalogComponent, useCatalog } from "../configs/catalog";
+import { type CatalogComponent, importEntrySchema, useCatalog } from "../configs/catalog";
 import { Form } from "../configs/Form";
 import { addressOf, changeText, hasSessionConfig, nodeAt, nodeOf, type Override, type Path, type Schema, type SessionComponent, withNodeAt, withOverride, withoutOverride } from "../configs/session";
 import { HistoryButton } from "../configs/ConfigHistory";
@@ -199,16 +199,8 @@ function ComponentDialog({
   const importFields = importEntry && importEntry.kind === "mapping"
     ? new Set(importEntry.entries.map(({ key }) => key)) : new Set<string>();
   const legacy = ["resource", "role", "suffix"].some((field) => importFields.has(field));
-  const string: Schema = { type: "string" };
-  const importSchema: Schema | undefined = checkpoint && checkpoint.path.length > 1 ? {
-    type: "object",
-    required: ["checkpoint"],
-    properties: {
-      checkpoint: string,
-      ...(legacy ? { resource: string, role: string, suffix: string } : { instance_name: string }),
-      overwritten_dependencies: { type: "object", additionalProperties: string },
-    },
-  } : undefined;
+  const importSchema: Schema | undefined = checkpoint && checkpoint.path.length > 1
+    ? importEntrySchema(catalog.importEntry, legacy) : undefined;
   const sharing = node.origin && files ? sessionsSharing(files, node.origin, view.path) : [];
   // What is wrong with it, as its red badge says; less what the form shows at one of its fields.
   const atFields = new Set(problems.filter((problem) => entry && problem.location?.path

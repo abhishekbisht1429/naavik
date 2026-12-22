@@ -1,5 +1,5 @@
 import {
-  IconArrowBackUp, IconArrowForwardUp, IconArrowLeft, IconBell, IconHistory, IconClockPlus, IconDeviceFloppy, IconDownload, IconFilePlus, IconFileText,
+  IconArrowBackUp, IconArrowForwardUp, IconArrowLeft, IconArrowUp, IconBell, IconHistory, IconClockPlus, IconDeviceFloppy, IconDownload, IconFilePlus, IconFileText,
   IconChartDots, IconGitCompare, IconPlayerPlay, IconPlayerStop, IconPlus, IconPencil, IconRefresh, IconRestore, IconRocket,
   IconSettings, IconArrowUpRight, IconTrash, IconTopologyStar3, type IconProps,
 } from "@tabler/icons-react";
@@ -23,6 +23,7 @@ export const actionIcons = {
   resetLayout: IconRestore,
   settings: IconSettings,
   back: IconArrowLeft,
+  up: IconArrowUp,
   history: IconHistory,
   open: IconArrowUpRight,
   notify: IconBell,

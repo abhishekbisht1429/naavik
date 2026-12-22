@@ -34,7 +34,8 @@ export interface paths {
          *     found on every host; `campaign`: only those launched from that
          *     campaign's files; `launched_file`: only those launched from that file,
          *     a path from this repository's root, i.e. one mission's launches;
-         *     `analysing`: only those analysing that launch's checkpoints); each as
+         *     `analysing`: only those analysing that launch's checkpoints;
+         *     `trained_from`: only those whose training starts from them); each as
          *     last observed (`observed_at`), or with `live` as its host says now (a
          *     final one's from its last observation, not asked again); `session_path`, each one's values at that
          *     place of its experiments' sessions.
@@ -1303,6 +1304,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/session-imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Session Imports
+         * @description What an `import_components` entry holds (`import_entry_schema`).
+         */
+        get: operations["session_imports_api_v1_session_imports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shared-components": {
         parameters: {
             query?: never;
@@ -2526,11 +2547,13 @@ export interface paths {
         };
         /**
          * File And Launch
-         * @description The repository's config files and the launches made from it here as
-         *     one graph (`file_and_launch_graph.read_file_and_launch_graph`): ids
-         *     `file:<path>` and `launch:<ID>`, each launch `launched_from` its file
-         *     where it is now; each launch as last observed. Labels: a file's path, a
-         *     launch's ID.
+         * @description The repository's config files, the launches made from it here and
+         *     their experiments as one graph (`file_and_launch_graph.
+         *     read_file_and_launch_graph`, `with_experiments`): ids `file:<path>`,
+         *     `launch:<ID>` and `experiment:<launch ID>/<name>`, each launch
+         *     `launched_from` its file where it is now, each experiment
+         *     `experiment_of` its launch; launches and experiments as last observed.
+         *     Labels: a file's path, a launch's ID, an experiment's name.
          */
         get: operations["file_and_launch_api_v1_graphs_file_and_launch_get"];
         put?: never;
@@ -2551,8 +2574,8 @@ export interface paths {
         /**
          * Launches
          * @description The launches made from this machine (`launch_graph.read_launch_graph`):
-         *     an edge to each launch one `runs_after` and `analyses`; each as last
-         *     observed. Labels: a launch's ID.
+         *     an edge to each launch one `runs_after`, `analyses` and was
+         *     `trained_from`; each as last observed. Labels: a launch's ID.
          */
         get: operations["launches_api_v1_graphs_launches_get"];
         put?: never;
@@ -3347,7 +3370,8 @@ export interface components {
          * @description Something not deleted that depends on what would be: a file or a
          *     launch (`kind`), by path or ID (`name`); `reason`: the relation by which
          *     it names `of` (`includes`, `runs`, `uses_project`, `installs`,
-         *     `runs_after`, `analyses`), or `running` (a launch still running).
+         *     `runs_after`, `analyses`, `trained_from`), or `running` (a launch still
+         *     running).
          */
         BlockerView: {
             /** Kind */
@@ -4553,6 +4577,28 @@ export interface components {
             files: components["schemas"]["SessionDirectoryFileView"][];
         };
         /**
+         * ExperimentNodeData
+         * @description An experiment of a launch (`file_and_launch_graph.LaunchExperiment`),
+         *     as last observed: no host is asked.
+         */
+        ExperimentNodeData: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "experiment";
+            /** Launch */
+            launch: string;
+            /** Campaign */
+            campaign: string | null;
+            /** Name */
+            name: string;
+            /** Values */
+            values: string;
+            /** State */
+            state: string | null;
+        };
+        /**
          * ExperimentState
          * @description How one experiment, or setup step, stands (`services.status.Row`).
          */
@@ -4948,7 +4994,7 @@ export interface components {
             /** Label */
             label: string;
             /** Data */
-            data: (components["schemas"]["FileNodeData"] | components["schemas"]["LaunchNodeData"]) | null;
+            data: (components["schemas"]["FileNodeData"] | components["schemas"]["LaunchNodeData"] | components["schemas"]["ExperimentNodeData"]) | null;
         };
         /**
          * GraphView
@@ -5409,6 +5455,11 @@ export interface components {
             campaign: string | null;
             /** Source Missions */
             source_missions: string[];
+            /**
+             * Trained From
+             * @default []
+             */
+            trained_from: string[];
             /** Session Values */
             session_values: unknown[] | null;
             /**
@@ -5709,6 +5760,11 @@ export interface components {
             campaign: string | null;
             /** Source Missions */
             source_missions: string[];
+            /**
+             * Trained From
+             * @default []
+             */
+            trained_from: string[];
             /** Session Values */
             session_values: unknown[] | null;
         };
@@ -6280,6 +6336,10 @@ export interface components {
             /** At */
             at: (string | number)[];
             address: components["schemas"]["MissionAddress"];
+            /** Field Schema */
+            field_schema: {
+                [key: string]: unknown;
+            } | null;
         };
         /**
          * PlacedChangeView
@@ -7211,6 +7271,18 @@ export interface components {
             /** Session Type */
             session_type: string | null;
         };
+        /**
+         * SessionImportsView
+         * @description What an `import_components` entry holds, as a JSON Schema
+         *     (`session.imports.import_entry_schema`): its `checkpoint` is a checkpoint
+         *     field (`x-naavik-checkpoint`), which an editor offers to choose.
+         */
+        SessionImportsView: {
+            /** Entry */
+            entry: {
+                [key: string]: unknown;
+            };
+        };
         /** SessionPaths */
         SessionPaths: {
             /**
@@ -7970,6 +8042,7 @@ export interface operations {
                 limit?: number;
                 campaign?: string | null;
                 analysing?: string | null;
+                trained_from?: string | null;
                 session_path?: string | null;
                 launched_file?: string | null;
             };
@@ -10042,6 +10115,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionConfigDescriptionView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    session_imports_api_v1_session_imports_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionImportsView"];
                 };
             };
             /** @description an error, in the one shape */

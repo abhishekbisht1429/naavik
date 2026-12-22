@@ -31,6 +31,11 @@ import { MissionRunPage, RunPage } from "../features/runs/RunPage";
 import { HostSettingsPage } from "../features/settings/SettingsForm";
 import { SessionPage } from "../features/sessions/SessionPage";
 import { KeptStore } from "../ui/kept";
+import { campaignRingId, experimentNodeId, fileNodeId, launchNodeId } from "../features/home/pages";
+import type { Places } from "../features/home/places";
+import { experimentName, launchName } from "../features/launches/launchIds";
+import { missionName } from "../features/missions/missionName";
+import type { PageLink, PageMatch } from "./pageData";
 import { InPageTab } from "./PageTabs";
 import { NotFound, Shell } from "./Shell";
 
@@ -40,6 +45,34 @@ function Root() {
 }
 
 const root = createRootRoute({ component: Root, notFoundComponent: NotFound, staticData: { title: () => "No such page" } });
+
+/** A file's name without its folder and ending. */
+const fileName = (path = "") => path.replace(/^.*\//, "").replace(/\.ya?ml$/, "");
+/** A mission page's name: its mission's (`missionName`: the file's `name`, else its file's). */
+const missionPage = ({ params }: PageMatch, places: Places) => `Mission ${missionName(params._splat ?? "", places.nameOf(params._splat ?? ""))}`;
+
+/** The dot a page is on the map (`RouteTitle.dot`): its launch's, or its file's. */
+const launchDot = ({ params }: PageMatch) => launchNodeId(params.launch ?? "");
+const fileDot = ({ params }: PageMatch) => fileNodeId(params._splat ?? "");
+
+/** What a page belongs to (`RouteTitle.above`): the launch in its address, */
+const itsLaunch = ({ params }: PageMatch): PageLink => ({ to: "/launches/$launch", params: { launch: params.launch ?? "" } });
+
+/** the campaign its file is in, */
+function itsCampaign({ params }: PageMatch, places: Places): PageLink | null | undefined {
+  const campaign = places.campaignOf(params._splat ?? "");
+  return campaign ? { to: "/campaigns/$campaign", params: { campaign } } : (campaign as null | undefined);
+}
+
+/** or, of a mission being made, what it was opened from: the launch it analyses, else the session it is made from
+ * (or that one's generated mission, or campaign). */
+function openedOver({ search }: PageMatch, places: Places): PageLink | null | undefined {
+  if (typeof search.analyse === "string") return itsLaunch({ params: { launch: search.analyse }, search: {} });
+  if (typeof search.from !== "string" || search.from === "") return null;
+  const params = { _splat: search.from };
+  if (search.openedFrom === "campaign") return itsCampaign({ params, search: {} }, places);
+  return { to: search.openedFrom === "mission" ? "/missions/$" : "/sessions/$", params };
+}
 
 // The entry page: the repository's files and launches as one graph.
 const home = createRoute({
@@ -56,7 +89,7 @@ const campaigns = createRoute({
 
 const campaign = createRoute({
   getParentRoute: () => root,
-  path: "/campaigns/$campaign", staticData: { title: ({ params }) => `Campaign · ${params.campaign}`, kind: "campaign" },
+  path: "/campaigns/$campaign", staticData: { title: ({ params }) => `Campaign · ${params.campaign}`, kind: "campaign", name: ({ params }) => `Campaign ${params.campaign}`, dot: ({ params }) => campaignRingId(params.campaign ?? "") },
   validateSearch: campaignTab,
   component: function Campaign() {
     const { campaign: name } = campaign.useParams();
@@ -89,7 +122,12 @@ const annotated = createRoute({
 
 const launch = createRoute({
   getParentRoute: () => root,
-  path: "/launches/$launch", staticData: { title: ({ params }) => `Launch · ${params.launch}`, kind: "launch" },
+  path: "/launches/$launch",
+  staticData: {
+    title: ({ params }) => `Launch · ${params.launch}`, kind: "launch",
+    name: ({ params }, places) => launchName(params.launch ?? "", places.analyses(params.launch ?? "") ?? false),
+    above: ({ params }, places) => places.ofLaunch(params.launch ?? ""), dot: launchDot,
+  },
   validateSearch: (search: Record<string, unknown>): { setup?: string; analyseExperiment?: string } => ({
     setup: typeof search.setup === "string" && search.setup ? search.setup : undefined,
     analyseExperiment: typeof search.analyseExperiment === "string" && search.analyseExperiment ? search.analyseExperiment : undefined,
@@ -103,7 +141,7 @@ const launch = createRoute({
 
 const launchAnalysis = createRoute({
   getParentRoute: () => root,
-  path: "/launches/$launch/analysis", staticData: { title: ({ params }) => `Launch · ${params.launch}`, kind: "launch" },
+  path: "/launches/$launch/analysis", staticData: { title: ({ params }) => `Launch · ${params.launch}`, kind: "launch", above: itsLaunch, dot: launchDot },
   validateSearch: (search: Record<string, unknown>): { experiment?: string } => ({
     experiment: typeof search.experiment === "string" && search.experiment ? search.experiment : undefined,
   }),
@@ -117,7 +155,8 @@ const launchAnalysis = createRoute({
 
 const launchAnalysisResults = createRoute({
   getParentRoute: () => root,
-  path: "/launches/$launch/analysis/results", staticData: { title: ({ params }) => `Analysis results · ${params.launch}`, kind: "launch" },
+  path: "/launches/$launch/analysis/results",
+  staticData: { title: ({ params }) => `Analysis results · ${params.launch}`, kind: "launch", name: () => "Analysis results", above: itsLaunch, dot: launchDot },
   validateSearch: (search: Record<string, unknown>): { file: string; launches?: string[] } => {
     const launches = Array.isArray(search.launches) ? search.launches.filter((item): item is string => typeof item === "string" && item !== "") : [];
     return { file: typeof search.file === "string" ? search.file : "", ...(launches.length ? { launches } : {}) };
@@ -131,7 +170,12 @@ const launchAnalysisResults = createRoute({
 
 const experiment = createRoute({
   getParentRoute: () => root,
-  path: "/launches/$launch/experiments/$", staticData: { title: ({ params }) => `Experiment · ${params._splat}`, kind: "experiment" },
+  path: "/launches/$launch/experiments/$",
+  staticData: {
+    title: ({ params }) => `Experiment · ${params._splat}`, kind: "experiment", above: itsLaunch,
+    dot: ({ params }) => experimentNodeId(params.launch ?? "", params._splat ?? ""),
+    name: ({ params }) => `Experiment ${experimentName(params._splat ?? "")}`,
+  },
   component: function Experiment() {
     const params = experiment.useParams();
     return <ExperimentPage key={`${params.launch}/${params._splat}`} mission={params.launch} experiment={params._splat ?? ""} />;
@@ -148,7 +192,7 @@ const ComponentCanvasPage = lazyRouteComponent(
 
 const componentCanvas = createRoute({
   getParentRoute: () => root, path: "/components/$instance/$",
-  staticData: { title: ({ params }) => `Component · ${params.instance}`, kind: "components" },
+  staticData: { title: ({ params }) => `Component · ${params.instance}`, kind: "components", name: ({ params }) => `Component ${params.instance}`, above: itsCampaign, dot: fileDot },
   validateSearch: (search: Record<string, unknown>): { componentsPackage?: string; sessionType?: "analysis" } => ({
     componentsPackage: typeof search.componentsPackage === "string" ? search.componentsPackage : undefined,
     sessionType: search.sessionType === "analysis" ? "analysis" as const : undefined,
@@ -171,7 +215,7 @@ function canvasFocus(search: Record<string, unknown>): { focus?: string } {
 
 const sharedFileCanvas = createRoute({
   getParentRoute: () => root, path: "/component-files/$",
-  staticData: { title: ({ params }) => `Components · ${params._splat}`, kind: "components" },
+  staticData: { title: ({ params }) => `Components · ${params._splat}`, kind: "components", name: ({ params }) => `Components ${fileName(params._splat)}`, above: itsCampaign, dot: fileDot },
   validateSearch: canvasFocus,
   component: function SharedFileCanvas() {
     const file = sharedFileCanvas.useParams()._splat ?? "";
@@ -181,7 +225,7 @@ const sharedFileCanvas = createRoute({
 
 const run = createRoute({
   getParentRoute: () => root,
-  path: "/runs/$run", staticData: { title: ({ params }) => `Run record · ${params.run}`, kind: "run" },
+  path: "/runs/$run", staticData: { title: ({ params }) => `Run record · ${params.run}`, kind: "run", name: () => "Run record" },
   component: function Run() {
     return <RunPage run={run.useParams().run} />;
   },
@@ -189,7 +233,7 @@ const run = createRoute({
 
 const launchRun = createRoute({
   getParentRoute: () => root,
-  path: "/launches/$launch/runs/$run", staticData: { title: ({ params }) => `Run record · ${params.run}`, kind: "run" },
+  path: "/launches/$launch/runs/$run", staticData: { title: ({ params }) => `Run record · ${params.run}`, kind: "run", name: () => "Run record", above: itsLaunch, dot: launchDot },
   component: function LaunchRun() {
     const { launch: of, run: shown } = launchRun.useParams();
     return <MissionRunPage mission={of} run={shown} />;
@@ -202,7 +246,7 @@ const diffSearch = (search: Record<string, unknown>): { all_keys?: true } =>
 const launchDiff = createRoute({
   getParentRoute: () => root,
   path: "/launches/$launch/runs/$left/diff/$right",
-  staticData: { title: ({ params }) => `Diff · ${params.left} ↔ ${params.right}`, kind: "run-diff" },
+  staticData: { title: ({ params }) => `Diff · ${params.left} ↔ ${params.right}`, kind: "run-diff", name: () => "Runs compared", above: itsLaunch, dot: launchDot },
   validateSearch: diffSearch,
   component: function LaunchDiff() {
     const { launch: of, ...params } = launchDiff.useParams();
@@ -220,7 +264,7 @@ const launchDiff = createRoute({
 
 const diff = createRoute({
   getParentRoute: () => root,
-  path: "/runs/$left/diff/$right", staticData: { title: ({ params }) => `Diff · ${params.left} ↔ ${params.right}`, kind: "run-diff" },
+  path: "/runs/$left/diff/$right", staticData: { title: ({ params }) => `Diff · ${params.left} ↔ ${params.right}`, kind: "run-diff", name: () => "Runs compared" },
   validateSearch: diffSearch,
   component: function Diff() {
     const { left, right } = diff.useParams();
@@ -276,7 +320,8 @@ const hosts = createRoute({ getParentRoute: () => root, path: "/hosts", staticDa
 
 const host = createRoute({
   getParentRoute: () => root,
-  path: "/hosts/$host", staticData: { title: ({ params }) => `Host · ${params.host}`, kind: "host" },
+  path: "/hosts/$host",
+  staticData: { title: ({ params }) => `Host · ${params.host}`, kind: "host", name: ({ params }) => `Host ${params.host}`, above: () => ({ to: "/hosts" }) },
   component: function Host() {
     const { host: name } = host.useParams();
     return <HostPage key={name} host={name} />;
@@ -285,7 +330,11 @@ const host = createRoute({
 
 const hostSettings = createRoute({
   getParentRoute: () => root,
-  path: "/hosts/$host/settings", staticData: { title: ({ params }) => `Settings · ${params.host}`, kind: "host-settings" },
+  path: "/hosts/$host/settings",
+  staticData: {
+    title: ({ params }) => `Settings · ${params.host}`, kind: "host-settings", name: () => "Settings",
+    above: ({ params }) => ({ to: "/hosts/$host", params: { host: params.host ?? "" } }),
+  },
   component: function HostSettings() {
     const { host: name } = hostSettings.useParams();
     return <HostSettingsPage key={name} host={name} />;
@@ -307,7 +356,8 @@ const operations = createRoute({ getParentRoute: () => root, path: "/operations"
 
 const operation = createRoute({
   getParentRoute: () => root,
-  path: "/operations/$operation", staticData: { title: ({ params }) => `Operation · ${params.operation}`, kind: "operation" },
+  path: "/operations/$operation",
+  staticData: { title: ({ params }) => `Operation · ${params.operation}`, kind: "operation", name: () => "Action", above: () => ({ to: "/operations" }) },
   component: function Operation() {
     const { operation: id } = operation.useParams();
     return <OperationPage key={id} operation={id} />;
@@ -322,7 +372,11 @@ const configList = createRoute({ getParentRoute: () => configs, path: "/", stati
 
 const config = createRoute({
   getParentRoute: () => configs,
-  path: "$", staticData: { title: ({ params }) => `Config · ${params._splat}`, kind: "session" },
+  path: "$",
+  staticData: {
+    title: ({ params }) => `Config · ${params._splat}`, kind: "session", name: ({ params }) => `Fields of ${fileName(params._splat)}`,
+    above: ({ params }) => ({ to: "/sessions/$", params: { _splat: params._splat ?? "" } }), dot: fileDot,
+  },
   component: function Config() {
     const file = config.useParams()._splat ?? "";
     return <EditorPage key={file} file={file} />;
@@ -333,7 +387,8 @@ const config = createRoute({
 const session = createRoute({
   getParentRoute: () => root,
   validateSearch: canvasFocus,
-  path: "/sessions/$", staticData: { title: ({ params }) => `Session · ${params._splat}`, kind: "session" },
+  path: "/sessions/$",
+  staticData: { title: ({ params }) => `Session · ${params._splat}`, kind: "session", name: ({ params }) => `Session ${fileName(params._splat)}`, above: itsCampaign, dot: fileDot },
   component: function Session() {
     const file = session.useParams()._splat ?? "";
     return <SessionPage key={file} file={file} focus={session.useSearch().focus} />;
@@ -361,7 +416,7 @@ const missionList = createRoute({
 
 const newMission = createRoute({
   getParentRoute: () => missions,
-  path: "new", staticData: { title: () => "New mission", kind: "new-mission" },
+  path: "new", staticData: { title: () => "New mission", kind: "new-mission", above: openedOver },
   // `analyse` and `picks` (experiment -> iterations): a new analysis
   // mission over a launch's checkpoints, previewed first for `host`
   // (the one it was launched with). Picks of any other shape are kept as
@@ -396,7 +451,7 @@ const newMission = createRoute({
 
 const mission = createRoute({
   getParentRoute: () => missions,
-  path: "$", staticData: { title: ({ params }) => `Mission · ${params._splat}`, kind: "mission" },
+  path: "$", staticData: { title: ({ params }) => `Mission · ${params._splat}`, kind: "mission", name: missionPage, above: itsCampaign, dot: fileDot },
   // `edit`: the builder, on the file; else the mission's page.
   validateSearch: (search: Record<string, unknown>): { edit?: true } =>
     search.edit === true || search.edit === "true" ? { edit: true } : {},
@@ -428,7 +483,7 @@ const earlierNewMission = createRoute({
 });
 
 const earlierMissionFile = createRoute({
-  getParentRoute: () => earlierMissionFiles, path: "$", staticData: { title: ({ params }) => `Mission · ${params._splat}`, kind: "mission" },
+  getParentRoute: () => earlierMissionFiles, path: "$", staticData: { title: ({ params }) => `Mission · ${params._splat}`, kind: "mission", name: missionPage, above: itsCampaign, dot: fileDot },
   beforeLoad: ({ params }) => {
     throw redirect({ to: "/missions/$", params: { _splat: params._splat ?? "" } });
   },

@@ -6,19 +6,17 @@ Playwright is not installed."""
 
 import os
 import subprocess
-from pathlib import Path
 
 import pytest
 
-UI = Path(__file__).resolve().parents[3] / "bridge-ui"
+from tests.bridge.lab_page import UI, build_lab
 
 pytestmark = pytest.mark.skipif(not (UI / "node_modules" / "@playwright" / "test").is_dir(),
                                 reason="Playwright is not installed: cd bridge-ui && npm ci")
 
 
 def test_every_graph_renderer_keeps_the_renderer_contract_in_a_browser(tmp_path):
-    built = subprocess.run(["npx", "vite", "build", "-c", "vite.lab.config.ts", "--outDir", str(tmp_path / "lab"),
-                            "--logLevel", "error"], cwd=UI, capture_output=True, text=True, timeout=300)
+    built = build_lab(tmp_path / "lab")
     assert built.returncode == 0, built.stdout[-3000:] + built.stderr[-3000:]
     flows = subprocess.run(["npx", "playwright", "test", "e2e/graphs-conformance.spec.ts"], cwd=UI, capture_output=True,
                            text=True, timeout=600, env={**os.environ, "LAB_DIR": str(tmp_path / "lab")})

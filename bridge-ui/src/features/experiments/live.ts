@@ -3,6 +3,7 @@
 
 import { type StreamBatch, type StreamedEvent, streamedNumber } from "../../api/stream";
 import type { Tone } from "../../ui/theme";
+import { laterSource } from "../launches/runProgress";
 import { foldSaved, type DataSaved } from "../sessionData/views";
 
 export interface Progress {
@@ -32,12 +33,14 @@ export interface Live {
   stopping: string | null;
   /** How the run ended (`run.finished`). */
   finished: { status: string; error: string | null } | null;
+  /** The attempt its run is (`run.started`; null: not said, the launch's own). */
+  attempt: number | null;
   /** The data files written (`session.data_saved`), oldest first; an
    * iteration recorded again (a resumed run) is here twice, its latest last. */
   saved: DataSaved[];
 }
 
-export const NOT_LIVE: Live = { progress: null, maxIterations: null, metrics: [], stopping: null, finished: null, saved: [] };
+export const NOT_LIVE: Live = { progress: null, maxIterations: null, metrics: [], stopping: null, finished: null, attempt: null, saved: [] };
 
 /** The most metrics kept (the latest). */
 export const KEPT_METRICS = 500;
@@ -71,7 +74,7 @@ function apply(live: Live, event: StreamedEvent): Live {
       };
     }
     case "run.started": // another attempt: it runs again
-      return { ...live, stopping: null, finished: null };
+      return { ...live, stopping: null, finished: null, attempt: streamedNumber(data.attempt) };
     case "run.stopping":
       return { ...live, stopping: String(data.reason ?? "") };
     case "run.finished":
@@ -114,6 +117,12 @@ export function metricsByIteration(metrics: Metrics[]): Metrics[] {
 /** The names of every configured value the metrics have, in first-seen order. */
 export function valueNames(metrics: Metrics[]): string[] {
   return [...new Set(metrics.flatMap((row) => Object.keys(row.values)))];
+}
+
+/** What its events say of the attempt its status is about (`attempt`; null: the launch's own): an earlier
+ * attempt's stop and end are not this one's (a resumed run whose new attempt has not started yet). */
+export function liveOfAttempt(live: Live, attempt: number | null | undefined): Live {
+  return laterSource(live.attempt, attempt) === "status" ? { ...live, stopping: null, finished: null } : live;
 }
 
 /** The colour of its progress: how its run is going. Running: the highlight (`Tone`); stopping:

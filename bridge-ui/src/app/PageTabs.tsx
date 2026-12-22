@@ -11,9 +11,14 @@
  * history: back and forward move in it), kept while hidden (React's
  * `Activity`), so a tab left keeps its unsaved changes, its scroll and its
  * canvas; a hidden tab's polling pauses. The address bar is the tab
- * showing; the open tabs are kept per browser (`pageTabs`). */
+ * showing; the open tabs are kept per browser (`pageTabs`), with the trail
+ * of pages each went through (`TabTrail`, the line under them) and the tabs
+ * closed last, which open again. A tab pinned goes to the row of pinned tabs, above the others, and holds its
+ * page: a link from it to another opens in a tab of its own. Over the page, at its corner, is the map of
+ * where it is (`PageMap`); not over Home, which is that map. */
 
-import { Box, Menu, Text } from "@mantine/core";
+import { ActionIcon, Box, Menu, Text } from "@mantine/core";
+import { IconArrowBackUp, IconPinned } from "@tabler/icons-react";
 import {
   type AnyRouter,
   createMemoryHistory,
@@ -27,13 +32,19 @@ import {
   createContext,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
 
+import { useDomain } from "../api/hooks";
+import { PageMap } from "../features/home/PageMap";
+import { NOT_READ, placesIn } from "../features/home/places";
+import type { NodePage } from "../features/home/pages";
 import {
   activated,
   activeTab,
+  begun,
   closed,
   closedAll,
   closedOthers,
@@ -41,55 +52,23 @@ import {
   navigated,
   opened,
   type PageTab,
+  pinnedAs,
   type PageTabState,
   readTabs,
+  reopened,
   saveTabs,
+  trailOf,
 } from "../ui/pageTabs";
-import { TabStrip } from "../ui/TabStrip";
-import { LeaveDialog, UnsavedContext } from "../ui/unsaved";
+import { OpenInTabContext } from "../ui/openInTab";
+import { type StripTab, TabStrip } from "../ui/TabStrip";
+import { type TrailBack, TrailBackContext } from "../ui/trailBack";
+import { LeaveDialog, UnsavedContext, useAskBeforeUnload } from "../ui/unsaved";
+import { kindOf, pageData, titleOf } from "./pageData";
+import { nameOf, TabTrail } from "./TabTrail";
 
 /** Whether the routes are drawn in a tab (the page alone) or not (the
  * control room's frame, with the tabs in it). */
 export const InPageTab = createContext(false);
-
-/** What a route says of its page (`staticData`): its tab's title, and its
- * kind of view (pages of one kind follow each other in a tab). */
-export interface RouteTitle {
-  kind?: string;
-  title: (match: {
-    params: Record<string, string>;
-    search: Record<string, unknown>;
-  }) => string;
-}
-
-declare module "@tanstack/react-router" {
-  interface StaticDataRouteOption extends Partial<RouteTitle> {}
-}
-
-/** The title of the page at `href`: of the deepest of its routes that has
- * one (matched by address alone, so a tab not shown yet has its title). */
-export function titleOf(router: AnyRouter, href: string): string {
-  const url = new URL(href, "http://control.room");
-  const [routes, params] = router.getMatchedRoutes(url.pathname);
-  const search = Object.fromEntries(url.searchParams);
-  for (const route of [...routes].reverse()) {
-    const title = (route.options.staticData as Partial<RouteTitle> | undefined)
-      ?.title;
-    if (title) return title({ params, search });
-  }
-  return href;
-}
-
-/** The kind of view of the page at `href` (undefined: no page is there). */
-export function kindOf(router: AnyRouter, href: string): string | undefined {
-  const [routes] = router.getMatchedRoutes(
-    new URL(href, "http://control.room").pathname,
-  );
-  const data = routes.at(-1)?.options.staticData as
-    | Partial<RouteTitle>
-    | undefined;
-  return data?.kind;
-}
 
 /** Whether a click on a link only follows it. */
 function follows(event: MouseEvent): boolean {
@@ -177,7 +156,8 @@ export function PageTabs() {
           if (history.location.pathname !== page)
             setUnsaved((set) => without(set, tab.id));
           page = history.location.pathname;
-          setState((now) => navigated(now, tab.id, history.location.href));
+          const { href } = history.location;
+          setState((now) => navigated(now, tab.id, href, action.type === "REPLACE"));
         });
         const mark = (flag: boolean) =>
           setUnsaved((set) =>
@@ -210,6 +190,23 @@ export function PageTabs() {
   // The address bar is the tab showing. (The tabs' own changes of it are
   // marked: they are not followed, below.)
   const active = activeTab(state);
+
+  // Whether the page showing is scrolled down: the trail above it has a shadow then.
+  const [scrolled, setScrolled] = useState(false);
+  const boxes = useRef(new Map<string, HTMLElement>());
+  useEffect(() => setScrolled((boxes.current.get(state.active)?.scrollTop ?? 0) > 0), [state.active]);
+  // Where each tab's "Back to …" goes: the page before its own on its trail, named as the trail names it (the graph as
+  // the trail last read it, not read here).
+  const trailGraph = useDomain("/api/v1/graphs/file-and-launch", {}, { enabled: false });
+  const backs = useMemo(() => {
+    const places = trailGraph.data?.nodes ? placesIn(trailGraph.data) : NOT_READ;
+    return new Map(state.tabs.map((tab): [string, TrailBack | null] => {
+      const { pages, at } = trailOf(tab);
+      const href = pages[at - 1];
+      const name = (page: string) => nameOf(outer, page, places);
+      return [tab.id, href === undefined ? null : { href, name: name(href), nameOf: name }];
+    }));
+  }, [state.tabs, trailGraph.data, outer]);
   // A tab's page replaced in its own history (its address normalized as it opens, a form giving way to what it
   // made) replaces the address too, so back goes where the page was opened from; anything else is a step.
   const ownChange = useRef(false);
@@ -267,6 +264,8 @@ export function PageTabs() {
       ) as HTMLAnchorElement | null;
       if (!link || link.target === "_blank" || link.hasAttribute("download"))
         return;
+      // A link that shows its page where it is, in a panel or a dialog (`opensHere`).
+      if (!inOwnTab && link.hasAttribute("data-opens-here")) return;
       const url = new URL(link.href, window.location.href);
       if (url.origin !== window.location.origin) return;
       const to = `${url.pathname}${url.search}${url.hash}`;
@@ -288,15 +287,62 @@ export function PageTabs() {
   }, [outer, follow]);
 
   // Closing or reloading the control room with unsaved changes asks first.
-  useEffect(() => {
-    if (unsaved.size === 0) return;
-    const onLeave = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", onLeave);
-    return () => window.removeEventListener("beforeunload", onLeave);
-  }, [unsaved]);
+  useAskBeforeUnload(unsaved.size > 0);
 
   const close = (id: string) =>
     unsaved.has(id) ? setClosing(id) : setState((state) => closed(state, id));
+  const reopen = () => setState(reopened);
+
+  // Where the showing page is on the map: its dot, else the last before it that has one.
+  const dots = useMemo(() => {
+    const { pages, at } = trailOf(active);
+    const of = (hrefs: string[]) => hrefs.flatMap((href) => { const { data, match } = pageData(outer, href); return data?.dot?.(match) ?? []; });
+    return { at: of(pages.slice(0, at + 1).reverse()), visited: of(pages) };
+  }, [outer, active]);
+  /** Whether the map is over a tab's page, which then ends clear of its button. */
+  const hasMap = (tab: PageTab) => kindOf(outer, tab.href) !== "home";
+  const openFromMap = (page: NodePage, apart: boolean) => {
+    const { href } = outer.buildLocation(page as never);
+    const next = apart ? opened(state, href) : follow(href, true);
+    if (next.active !== state.active) setState(next);
+    else void tabOf(active).router.navigate({ href });
+  };
+  const openInTab = useCallback((href: string) => setState((state) => opened(state, href)), []);
+  const last = state.closed?.at(-1);
+  const reopens = last && `Reopen ${titleOf(outer, last.tab.href)}`;
+  const select = (id: string) => setState((state) => activated(state, id));
+  const pin = (id: string, pinned: boolean) => setState((state) => pinnedAs(state, id, pinned));
+  // A pinned tab is closed from its menu: in place of its × is its pin, which unpins it.
+  const stripTab = (tab: PageTab): StripTab => {
+    const title = titleOf(outer, tab.href);
+    return {
+      id: tab.id,
+      title,
+      mark: unsaved.has(tab.id) && (
+        <Text c="orange" size="sm" aria-label="unsaved changes" title="unsaved changes">●</Text>
+      ),
+      ...(tab.pinned ? {
+        closable: false,
+        extra: (
+          <ActionIcon size="xs" variant="subtle" color="gray" aria-label={`Unpin ${title}`} title="Unpin" onClick={() => pin(tab.id, false)}>
+            <IconPinned size={12} />
+          </ActionIcon>
+        ),
+      } : {}),
+    };
+  };
+  const menu = (id: string) => {
+    const pinned = state.tabs.find((tab) => tab.id === id)?.pinned ?? false;
+    return (
+      <>
+        <Menu.Item onClick={() => pin(id, !pinned)}>{pinned ? "Unpin" : "Pin"}</Menu.Item>
+        {pinned && <Menu.Item onClick={() => close(id)}>Close</Menu.Item>}
+        <Menu.Item onClick={() => setState((state) => closedOthers(state, id))}>Close others</Menu.Item>
+        <Menu.Item onClick={() => setState((state) => closedAll(state))}>Close all</Menu.Item>
+        <Menu.Item onClick={reopen} disabled={!last}>Reopen closed tab</Menu.Item>
+      </>
+    );
+  };
   return (
     <Box
       style={{
@@ -306,25 +352,28 @@ export function PageTabs() {
         minHeight: 0,
       }}
     >
+      {state.tabs.some((tab) => tab.pinned) && (
+        <Box style={{ background: "var(--mantine-color-default-hover)" }}>
+          <TabStrip label="Pinned pages" tabs={state.tabs.filter((tab) => tab.pinned).map(stripTab)} active={state.active}
+            onSelect={select} onClose={close} menu={menu} />
+        </Box>
+      )}
       <TabStrip
         label="Pages"
-        tabs={state.tabs.map((tab) => ({
-          id: tab.id,
-          title: titleOf(outer, tab.href),
-          mark: unsaved.has(tab.id) && (
-            <Text c="orange" size="sm" aria-label="unsaved changes" title="unsaved changes">●</Text>
-          ),
-        }))}
+        tabs={state.tabs.filter((tab) => !tab.pinned).map(stripTab)}
         active={state.active}
-        onSelect={(id) => setState((state) => activated(state, id))}
+        onSelect={select}
         onClose={close}
-        menu={(id) => (
-          <>
-            <Menu.Item onClick={() => setState((state) => closedOthers(state, id))}>Close others</Menu.Item>
-            <Menu.Item onClick={() => setState((state) => closedAll(state))}>Close all</Menu.Item>
-          </>
+        menu={menu}
+        actions={reopens && (
+          <ActionIcon size="sm" variant="subtle" color="gray" aria-label="Reopen closed tab" title={reopens} onClick={reopen}>
+            <IconArrowBackUp size={14} />
+          </ActionIcon>
         )}
       />
+      <TabTrail router={outer} tab={active} scrolled={scrolled} onGo={(href) => void tabOf(active).router.navigate({ href })}
+        onBegin={(above) => setState((state) => begun(state, active.id, above))} />
+      <Box style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, position: "relative" }}>
       {state.tabs.map((tab) => {
         const { router, mark } = tabOf(tab);
         return (
@@ -332,16 +381,24 @@ export function PageTabs() {
             key={tab.id}
             mode={tab.id === state.active ? "visible" : "hidden"}
           >
-            <Box p="md" style={{ flex: 1, minHeight: 0, overflow: "auto" }} data-page-content>
+            <Box p="md" pb={hasMap(tab) ? 76 : "md"} style={{ flex: 1, minHeight: 0, overflow: "auto" }} data-page-content
+              ref={(box: HTMLDivElement | null) => { if (box) boxes.current.set(tab.id, box); else boxes.current.delete(tab.id); }}
+              onScroll={(event) => { if (tab.id === state.active) setScrolled(event.currentTarget.scrollTop > 0); }}>
+              <TrailBackContext.Provider value={backs.get(tab.id) ?? null}>
               <InPageTab.Provider value>
+                <OpenInTabContext.Provider value={openInTab}>
                 <UnsavedContext.Provider value={mark}>
                   <RouterProvider router={router} />
                 </UnsavedContext.Provider>
+                </OpenInTabContext.Provider>
               </InPageTab.Provider>
+              </TrailBackContext.Provider>
             </Box>
           </Activity>
         );
       })}
+      {hasMap(active) && <PageMap at={dots.at} visited={dots.visited} onOpen={openFromMap} />}
+      </Box>
       <LeaveDialog
         opened={closing !== null}
         onStay={() => setClosing(null)}
