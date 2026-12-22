@@ -23,7 +23,7 @@ Configuring `optimizer` activates `optimizer_step` (a
 [companion](../guide/02-wiring-components.md#companions)), which brings in the
 rest of the chain and the `forward_context` hook. You never list `backward`,
 `freeze_gradients`, `clip_gradients` or `optimizer_step` yourself unless you
-want to configure one. Every post-iteration hook -- `checkpointer`, `logger`,
+want to configure one. Every post-iteration hook -- `checkpointer`, `data_recorder`,
 `timer` -- runs after the update.
 
 | Component | Kind | Does | Configuration |
@@ -34,6 +34,25 @@ want to configure one. Every post-iteration hook -- `checkpointer`, `logger`,
 | `freeze_gradients` | Step | Sets matching parameters' gradients to None until an iteration | [`freeze_gradients`](#freeze_gradients) |
 | `clip_gradients` | Step | Clips, or only measures, the total gradient norm | [`clip_gradients`](#clip_gradients) |
 | `optimizer_step` | Step | Steps the optimizer and the schedule; the gradients stay until the next iteration (group) begins | none |
+
+`forward_context` and `optimizer_step` have no configuration options: an
+entry may hold only their `dependency_bindings`, and any other key is refused
+(a checkpoint written before they refused keys still restores, dropping them).
+
+`optimizer.completed_steps` counts the optimizer steps actually taken in the
+run -- a step `fp16` skipped because its gradients overflowed is not one --
+and is checkpointed; `optimizer.stepped` says whether this iteration's
+`optimizer_step` changed the weights, and `optimizer.last_loss` is the loss
+`backward` last received (read as a number only when asked, so keeping it
+costs nothing per iteration); the `data_recorder` records and prints it. Anything scheduled
+over training
+(the [EMA teacher](self-supervised.md#ema_update), DINO's teacher
+temperature) follows them, as the lr schedule does. A checkpoint written
+before the count existed restores it from the optimizer's own state when it
+keeps a per-parameter `step` (Adam, AdamW, RMSprop, ...), which is exact;
+otherwise (SGD) as the complete accumulation groups so far, plus the last
+partial group if the checkpoint was written at the run's final iteration. A
+run extended after ending on a partial group then counts one step fewer.
 
 `freeze_gradients` and `clip_gradients` run, and edit gradients, only on
 iterations that step (see [gradient accumulation](#gradient-accumulation)),
@@ -74,8 +93,8 @@ optimizer:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `optimizer.name` | required | A class in `torch.optim` |
-| `optimizer.kwargs` | `{}` | Its constructor arguments (not `params`) |
+| `optimizer.name` | required | An optimizer class in `torch.optim`, offered as a dropdown in the control room. Not one whose `step` needs a closure (`LBFGS`): the optimizer resource steps without one |
+| `optimizer.kwargs` | `{}` | Its constructor arguments (not `params`); the control room shows the chosen class's as fields, each with its default |
 | `lr_scheduler` | none | See [learning-rate schedule](#learning-rate-schedule) |
 | `param_groups` | none | A list of `{match, kwargs}`: parameters matching a `match` pattern get the entry's `kwargs` on top of the optimizer's. A parameter belongs to the first entry that matches it; the rest form a final default group |
 | `precision` | `fp32` | `fp32`, `bf16` (autocast) or `fp16` (autocast and a `GradScaler`, whose state is checkpointed). Under `fp16` a step whose gradients overflow is skipped, and the schedule does not advance for it. `bf16` is rejected on a CUDA device that does not support it |
@@ -85,6 +104,21 @@ The former `learning_rate`, `weight_decay` and `warmup_iters` fields are
 rejected: move optimizer arguments under `optimizer.kwargs` and describe the
 warmup/main schedule explicitly, as above.
 
+**Checked before building.** The whole config is the optimizer's
+`config_schema`, so a session check (`naavik validate`) refuses mistakes
+without building anything: unknown keys, an optimizer or scheduler class
+`torch.optim` does not have, and a kwarg the class does not take. The
+kwargs of `optimizer`, of each `param_groups` entry (the optimizer's own
+options, per group), and of each schedule stage are checked against the
+torch class's constructor, naming the arguments it takes:
+
+```text
+optimizer: Invalid optimizer config: optimizer.optimizer.kwargs: AdamW takes no 'lrr' (it takes: lr, betas, eps, weight_decay, amsgrad, maximize, foreach, capturable, differentiable, fused)
+```
+
+Values are left to torch, which checks them when it builds the optimizer
+(a class whose constructor takes `**kwargs` is not checked by name).
+
 **Patterns.** `match` patterns here and in `freeze_gradients` are `fnmatch`
 globs over the model's parameter names -- the names of the model DDP wraps,
 without a `module.` prefix. A pattern that matches no parameter is an error.
@@ -93,9 +127,9 @@ without a `module.` prefix. A pattern that matches no parameter is an error.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `stages` | required | A non-empty list of `{name, kwargs}`; `name` is a class in `torch.optim.lr_scheduler`, `kwargs` its arguments (not `optimizer`) |
+| `stages` | required | A non-empty list of `{name, kwargs}`; `name` is a schedule class in `torch.optim.lr_scheduler` (a dropdown in the control room), `kwargs` its arguments (not `optimizer`; fields of the chosen schedule in the control room). Not `SequentialLR` or `ChainedScheduler` (the stages and milestones make one), nor `LambdaLR` or `MultiplicativeLR` (their `lr_lambda` is a Python function) |
 | `milestones` | `[]` | One boundary between each pair of stages: positive, strictly increasing optimizer-step counts. Several stages are combined with `SequentialLR` |
-| `metric_key` | none | Single-stage schedules only: pass `iteration_context[metric_key]` to `scheduler.step(...)` (e.g. `ReduceLROnPlateau`). `optimizer_step` then reads that key, so some step or hook [must write it](../guide/02-wiring-components.md#ordering-by-dataflow) |
+| `metric_key` | none | Required by `ReduceLROnPlateau` (and its subclasses), which must then be the only stage, and refused for every other schedule: pass `iteration_context[metric_key]` to `scheduler.step(...)`. `optimizer_step` then reads that key, so some step or hook [must write it](../guide/02-wiring-components.md#ordering-by-dataflow) |
 
 Scheduler kwargs may use the exact string values `$max_iterations` and
 `$stage_iterations`, resolved when the session starts. The latter is the
@@ -130,10 +164,12 @@ freeze_gradients:
 |---|---|---|
 | `rules` | `[]` (does nothing) | A list of `{match, until_iteration}` |
 | `rules[].match` | required | Parameter-name [patterns](#optimizer) |
-| `rules[].until_iteration` | required | Non-negative integer; the gradients are dropped while `iteration <= until_iteration` |
+| `rules[].until_iteration` | required | Non-negative integer; the gradients are dropped while `iteration <= until_iteration`. With `accumulate_steps` above 1 it must end an accumulation group (a multiple of `accumulate_steps`, 0, or at least the run's length): gradients are processed once per group |
 
 A parameter whose gradient is None is skipped by the optimizer entirely,
-weight decay and moment updates included.
+weight decay and moment updates included. The backward pass still computes
+those gradients; to freeze parameters for a whole run and skip that work, see
+[`backbone_with_head.frozen`](fine-tuning.md#backbone_with_head).
 
 ## `clip_gradients`
 
@@ -151,7 +187,7 @@ clip_gradients:
 | `track_norm` | `false` | Measure the norm without clipping |
 
 With neither `max_norm` nor `track_norm` it does nothing. The norm before
-clipping is exposed as `optimizer.grad_norm`, which `logger` prints: the norm
+clipping is exposed as `optimizer.grad_norm`, which `data_recorder` records and prints: the norm
 of the step the last iteration took, or none if that iteration did not step
 (accumulating).
 
@@ -160,31 +196,35 @@ of the step the last iteration took, or none if that iteration did not step
 With `accumulate_steps: k`, each iteration is one micro-batch and the
 optimizer steps on every k-th iteration and on the final one. `backward`
 divides the loss by the size of its group -- k, except for a shorter last
-group when `max_iterations` is not a multiple of k -- so every step applies
-the mean over its micro-batches. DDP skips its gradient all-reduce
+group when `max_iterations` is not a multiple of k, and a shorter first group
+when a resume or an extension starts in the middle of one -- so every step
+applies the mean over the micro-batches it has. DDP skips its gradient all-reduce
 (`no_sync`) on the iterations in between. The schedule advances once per optimizer step, so
 `$max_iterations` resolves to `ceil(max_iterations / k)` and `milestones`
 count optimizer steps.
 
 Gradients of an unfinished group are not checkpointed: choose a
 `checkpoint_every` that is a multiple of `k`, or the first step after a resume
-uses fewer micro-batches.
+uses fewer micro-batches (averaged over those, not over k). Steps stay on the
+same iterations either way.
 
 An iteration that raises can be run again (the session rolls its counter
 back). If it had already run `backward`, its gradients are discarded first
 when it starts a group -- always so with `k = 1`; in the middle of a group they
 cannot be told apart from the group's earlier micro-batches, so running it
-again is refused: resume from the last checkpoint.
+again is refused: resume from the last checkpoint. So is running again an
+iteration that raised after its optimizer step (in a later step or a
+post-iteration hook): its update is already applied.
 
 ## Custom gradient stages
 
-Subclass `GradientProcessor` (from `training_framework.components.builtin`),
+Subclass `GradientProcessor` (from `naavik.components.builtin`),
 implement `process(session, named_parameters)`, require the stage it follows,
 and bind `optimizer_step` to it so it runs before the step:
 
 ```python
-from training_framework.components import requires_step, step
-from training_framework.components.builtin import GradientProcessor
+from naavik.components import requires_step, step
+from naavik.components.builtin import GradientProcessor
 
 
 @requires_step("clip_gradients")
@@ -196,8 +236,8 @@ class ScaleGradients(GradientProcessor):
 ```
 
 ```yaml
-component_bindings:
-  optimizer_step: {clip_gradients: scale_gradients}
+optimizer_step:
+  dependency_bindings: {clip_gradients: scale_gradients}
 scale_gradients: {}
 ```
 

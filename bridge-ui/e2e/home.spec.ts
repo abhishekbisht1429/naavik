@@ -1,0 +1,75 @@
+// Home against a real bridge (src/tests/bridge/test_bridge_home_e2e.py): the files drawn as a graph that the
+// search changes, launches shown on asking, a file selected into its side panel, Open going to its page,
+// that page's graph around it, and Home's choices kept when it is visited again.
+import { expect, type Locator, test } from "@playwright/test";
+
+const address = process.env.BRIDGE_URL ?? "";
+const launch = process.env.LAUNCH ?? "";
+
+/** A screenshot of `drawing` once it has stopped moving: the same twice, a moment apart. */
+async function still(drawing: Locator): Promise<Buffer> {
+  let before = Buffer.alloc(0);
+  let now = Buffer.alloc(0);
+  await expect.poll(async () => {
+    before = now;
+    now = await drawing.screenshot();
+    return before.length > 0 && before.equals(now);
+  }, { intervals: [500], timeout: 30_000, message: "the dots settle" }).toBe(true);
+  return now;
+}
+
+test("Home draws the files, searches them, shows launches on asking, opens a file from its panel, and keeps its choices",
+  async ({ page }) => {
+  await page.goto(address);
+  await expect(page).toHaveURL(/:\d+\/$/);
+  await expect(page.getByLabel("Counts").getByRole("link", { name: "1 mission" })).toBeVisible();
+  const drawing = page.getByRole("img", { name: "Files and launches" });
+  await expect(drawing.locator("canvas")).toHaveCount(1);
+
+  const settled = await still(drawing);
+  await page.getByLabel("Search the graph").fill("small");
+  await expect.poll(async () => (await drawing.screenshot()).equals(settled), "the search dims the rest").toBe(false);
+  await page.getByLabel("Search the graph").fill("");
+
+  await page.getByRole("button", { name: /^Shown: \d+ of \d+ kinds$/ }).click();
+  await page.getByRole("checkbox", { name: "Launches (1)" }).check();
+  await page.keyboard.press("Escape");
+  await page.getByText("List", { exact: true }).click();
+  const list = page.getByRole("table", { name: "Shown" });
+  await expect(list.getByText(launch, { exact: true })).toBeVisible();
+
+  await list.getByText("campaigns/vit/sessions/small.yaml", { exact: true }).click();
+  const panel = page.getByLabel("Selected");
+  await expect(panel.getByText("campaigns/vit/sessions/small.yaml", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "campaigns/vit/missions/sweep.yaml" })).toBeVisible();
+  await panel.getByRole("button", { name: "Open" }).click();
+  await expect(page).toHaveURL(/\/sessions\/campaigns\/vit\/sessions\/small\.yaml$/);
+
+  await page.getByRole("button", { name: "Graph around it" }).click();
+  const around = page.getByRole("dialog", { name: "Around small" });
+  await expect(around.getByRole("img", { name: "Around small" }).locator("canvas")).toHaveCount(1);
+  await around.getByText("List", { exact: true }).click();
+  const near = around.getByRole("table", { name: "Shown" });
+  await expect(near.getByText("campaigns/vit/missions/sweep.yaml", { exact: true })).toBeVisible();
+  await expect(near.getByText("shared-components/optimizer.yaml", { exact: true })).toBeVisible();
+
+  // Home visited again still shows the launches: its choices are kept in this browser.
+  await page.keyboard.press("Escape");
+  await page.goto(address);
+  await page.getByRole("button", { name: /^Shown: \d+ of \d+ kinds$/ }).click();
+  await expect(page.getByRole("checkbox", { name: "Launches (1)" })).toBeChecked();
+});
+
+test("a panel opened over Home's graph closes on a press in the graph's empty space", async ({ page }) => {
+  await page.goto(address);
+  const drawing = page.getByRole("img", { name: "Files and launches" });
+  await expect(drawing.locator("canvas")).toHaveCount(1);
+  await still(drawing);
+  await page.getByRole("button", { name: /^View/ }).click();
+  // The pill's label (its checkbox is drawn by the pill, so not visible itself).
+  const names = page.getByText("All names", { exact: true });
+  await expect(names).toBeVisible();
+  // A corner of the drawing: no dot there once it has fitted the graph in.
+  await drawing.click({ position: { x: 6, y: 6 } });
+  await expect(names).toBeHidden();
+});

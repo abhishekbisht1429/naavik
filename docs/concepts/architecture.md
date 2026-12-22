@@ -7,6 +7,35 @@ spawned worker does, and how the parent notices a worker that has stopped
 making progress. Read this when you need to reason about failures,
 shutdown, or why a component is built where it is.
 
+## The engine's parts
+
+Workflow code is organized into reusable resources, hooks, and steps.
+`TrainingSession` and `AnalysisSession` share the lifecycle implemented by the
+abstract `Session` base, while using separate component registries and
+defaults. `TrainingEngine` constructs or restores the appropriate session in
+the parent process, serializes its state, launches one or more spawned
+workers, and monitors them for completion, errors, interrupts, and missed
+heartbeats. One such launch is a run
+([the terms](missions-sessions-runs.md)).
+
+## Two layers
+
+`naavik launch` is the launcher: it compiles a mission file, stages the launch on a
+host, and starts each experiment through the scheduler as
+`python -m naavik.launcher.task`, which builds a `Configurator` and a
+`TrainingEngine` for that experiment's config. A launch ends once it has
+handed every node to the host: a job submitted to the scheduler, or a step
+started on the login node (a job that needs such a step is held until the
+step succeeds). Setup then runs there on its own, writing its own events;
+`naavik status` follows it. Each scheduler is one bundle
+(`naavik.launcher.scheduler.SchedulerBundle`): how its jobs are submitted,
+held, released and seen, its name and settings in a hosts file, and which
+of those settings may be changed for you; nothing else in naavik names a
+scheduler. `naavik run` builds them in
+its own process, as a program of your own does
+([Running the engine from Python](../reference/engine.md)). Everything below
+happens inside one run, whoever started it.
+
 ## Process layout
 
 ```text
@@ -21,7 +50,7 @@ TrainingEngine
     +-- restore a checkpointed Session for --resume-session
     +-- restore TrainingSession and validate opt-in overrides for --extend-session
     |
-    +-- capture session state
+    +-- build one session per rank, then capture each one's state
     |
     +-- spawn worker process rank 0
     |       +-- adjust the state for this rank, before anything is built
@@ -44,7 +73,7 @@ TrainingEngine
 
 Even a non-DDP run is executed in one spawned worker process. Child processes ignore `SIGINT`; the parent process handles interruption and coordinates shutdown.
 
-Components are constructed prerequisite-first, so each one can take hold of
+Components are constructed dependency-first, so each one can take hold of
 whatever it declared while it is being built. That happens on every path --
 fresh configuration, checkpoint restore and worker start-up -- which is what
 lets one component keep a live reference to another across a checkpoint or a
@@ -58,7 +87,7 @@ A concrete `Session` contains:
 - **Hooks**: callbacks around session setup/teardown and/or iterations.
 - **Steps**: ordered units of work performed during every iteration.
 - **Session context**: shared state for the lifetime of an active session.
-- **Iteration context**: temporary shared state that is cleared after every iteration.
+- **Iteration context**: values that steps and iteration hooks pass to each other through declared `@reads`/`@writes` keys, cleared after every iteration.
 
 ## Process model and supervision
 
@@ -66,7 +95,7 @@ The engine uses `torch.multiprocessing.get_context("spawn")`.
 
 For each worker, the parent:
 
-1. calls `get_state()` on the concrete session;
+1. calls `get_state()` on that rank's concrete session (the engine builds one per rank);
 2. passes the state to a new interpreter;
 3. adjusts that state for the worker's rank, then reconstructs the correct
    subtype with `Session.from_state()`;
@@ -97,12 +126,15 @@ On interruption, worker failure, or heartbeat timeout, the engine:
 5. kills processes that still remain alive.
 
 Non-DDP workers check their local stop event between iterations. DDP workers
-instead combine their local event states with `all_reduce(MAX)` before each
-iteration, so all ranks either admit the next iteration or leave the loop
-together. This prevents one rank from stopping while another enters a DDP
-forward or backward collective.
+agree on a stop with a vote: every rank casts its local stop state
+asynchronously before an iteration and reads the combined result after it, so
+no rank waits for the vote while it trains. With the `nccl` backend the vote
+travels on a separate gloo process group and never touches the GPU. All ranks
+either admit the next iteration or leave the loop together, which prevents one
+rank from stopping while another enters a DDP forward or backward collective.
 
-A stop request that races with a completed DDP decision may permit one
-additional synchronized iteration. A step, hook, setup, teardown, or collective
+A stop requested before the first iteration runs none. A stop requested during
+an iteration lets every rank finish that iteration and one more, and all ranks
+stop after the same one. A step, hook, setup, teardown, or collective
 that is already running is not interrupted cooperatively; the supervisor's
 timeout and process termination remain the fallback for unresponsive workers.

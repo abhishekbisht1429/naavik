@@ -8,7 +8,7 @@ pytest collection would be removed before their tests run.
 
 import pytest
 
-from training_framework.components import (
+from naavik.components import (
     ComponentBindings,
     Hook,
     Resource,
@@ -122,7 +122,7 @@ def test_declared_role_without_implementation_raises_descriptive_error():
     assert "needs an implementation" in message
     assert "Consumer" in message
     assert "@resource('undone_role'" in message
-    assert "component_bindings" in message
+    assert "role_bindings" in message
 
 
 def test_undeclared_missing_dependency_still_uses_generic_message():
@@ -133,7 +133,7 @@ def test_undeclared_missing_dependency_still_uses_generic_message():
         topological_sort_of_components()
 
     message = str(exc_info.value)
-    assert "unmet prerequisite!" in message
+    assert "unmet dependency!" in message
     assert "not registered as a Resource" in message
     assert "Implement a" not in message
     assert "declared as" not in message
@@ -169,9 +169,9 @@ def test_registering_wrong_category_under_declared_role_name_is_rejected():
 
 
 def test_role_public_api_is_importable():
-    from training_framework.components import RoleDeclaration as imported_role_declaration
-    from training_framework.components import role as imported_role
-    from training_framework.components import role_registry as imported_role_registry
+    from naavik.components import RoleDeclaration as imported_role_declaration
+    from naavik.components import role as imported_role
+    from naavik.components import role_registry as imported_role_registry
 
     assert imported_role is role
     assert imported_role_registry is role_registry

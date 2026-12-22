@@ -17,18 +17,31 @@ torchvision = pytest.importorskip("torchvision")
 import torch
 from PIL import Image
 
-from tests.test_utils import make_config, resource_named, stub_process_group
+from tests.test_utils import (
+    build_session,
+    component_named,
+    make_config,
+    resource_named,
+    stub_process_group,
+)
 from torch import nn
 
-from training_framework.components import StatefulResource, Step, reads, resource, step
-from training_framework.components.builtin.datasets import (
+from naavik.components import (
+    StatefulResource,
+    Step,
+    reads,
+    resource,
+    step,
+    writes,
+)
+from naavik.components.builtin.datasets import (
     CIFAR10,
     Flowers102,
     ImageNet,
     INaturalist,
     StanfordCars,
 )
-from training_framework.session import TrainingSession
+from naavik.session import TrainingSession
 
 
 def _write_image(path, shade: int, size=(40, 30)) -> None:
@@ -143,6 +156,30 @@ def test_imagenet_reads_classes_and_images_in_sorted_order(tmp_path):
     assert [dataset[i][1] for i in range(4)] == [0, 0, 1, 1]
     darker, lighter = dataset[0][0], dataset[1][0]
     assert darker.mean() < lighter.mean()
+
+
+def test_imagenet_names_its_classes_at_construction_and_lists_images_on_first_use(
+        tmp_path,
+):
+    root = _image_folders(tmp_path)
+    dataset = ImageNet({"root": str(root), "split": "train", "transform": "eval"})
+
+    # Written after construction: still counted, so the images were not
+    # listed then -- the launching process never walks the whole tree.
+    _write_image(root / "train" / "n01" / "late.png", shade=0)
+
+    assert dataset.num_classes == 2
+    assert len(dataset) == 5
+
+
+def test_imagenet_refuses_class_folders_changed_after_construction(tmp_path):
+    root = _image_folders(tmp_path)
+    dataset = ImageNet({"root": str(root), "split": "train", "transform": "eval"})
+
+    _write_image(root / "train" / "n00" / "img0.png", shade=0)
+
+    with pytest.raises(RuntimeError, match="class folders .* changed"):
+        len(dataset)
 
 
 def test_the_eval_preset_is_deterministic_and_normalized(tmp_path):
@@ -338,7 +375,7 @@ def test_a_training_session_loads_labelled_image_batches(tmp_path, monkeypatch):
     # The registry is reset around every test; reloading the module registers
     # `imagenet` again, as importing a components package does in a run.
     importlib.reload(
-        importlib.import_module("training_framework.components.builtin.datasets.imagenet")
+        importlib.import_module("naavik.components.builtin.datasets.imagenet")
     )
     seen = []
 
@@ -388,7 +425,7 @@ def test_a_training_session_loads_labelled_image_batches(tmp_path, monkeypatch):
         "dataset_recorder": {},
     })
     session = TrainingSession(config)
-    session.unregister_hook("logger")
+    session.unregister_hook("data_recorder")
     session.unregister_hook("checkpointer")
     placeholder = resource_named(session, "ddp")
     session.unregister_resource("ddp")
@@ -405,8 +442,8 @@ def test_a_training_session_loads_labelled_image_batches(tmp_path, monkeypatch):
 
 
 def test_the_optional_component_table_lists_exactly_these_datasets():
-    from training_framework.components.builtin import datasets
-    from training_framework.components.optional import (
+    from naavik.components.builtin import datasets
+    from naavik.components.optional import (
         OPTIONAL_COMPONENTS,
         VISION_DATASETS,
     )
@@ -480,7 +517,7 @@ def registered_datasets():
     every test, as importing a components package does in a run."""
     for module, _ in _DATASET_MODULES.values():
         importlib.reload(importlib.import_module(
-            f"training_framework.components.builtin.datasets.{module}"
+            f"naavik.components.builtin.datasets.{module}"
         ))
 
 
@@ -489,7 +526,7 @@ def _dataset_class(name):
     pickle finds by name."""
     module, class_name = _DATASET_MODULES[name]
     return getattr(importlib.import_module(
-        f"training_framework.components.builtin.datasets.{module}"
+        f"naavik.components.builtin.datasets.{module}"
     ), class_name)
 
 
@@ -525,7 +562,7 @@ def test_a_pickled_dataset_reads_the_same_samples(
 def test_a_checkpointed_session_restores_its_dataset_instance(
         tmp_path, monkeypatch, fake_sources, registered_datasets, name,
 ):
-    from training_framework.components.builtin import Checkpointer
+    from naavik.components.builtin import Checkpointer
 
     stub_process_group(monkeypatch)
 
@@ -577,3 +614,399 @@ def test_a_checkpointed_session_restores_its_dataset_instance(
     assert restored is not original
     assert restored.name == instance
     _same_dataset(restored, original)
+
+
+# -- uint8 images, normalized on the device -------------------------------------------
+
+
+def _noise_folders(root):
+    """Two classes of two random-noise images: every pixel value differs."""
+    generator = torch.Generator().manual_seed(0)
+    for name in ("n01", "n02"):
+        for index in range(2):
+            path = root / "train" / name / f"img{index}.png"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            pixels = torch.randint(0, 256, (30, 40, 3), generator=generator)
+            Image.fromarray(pixels.to(torch.uint8).numpy()).save(path)
+    return root
+
+
+def _noise_config(root, **overrides):
+    return {
+        "root": str(_noise_folders(root)),
+        "split": "train",
+        "transform": "eval",
+        "image_size": 16,
+        "mean": "imagenet",
+        "std": "imagenet",
+        **overrides,
+    }
+
+
+@writes("pixels")
+@step("pixel_source")
+class PixelSource(Step):
+    """Writes the key `normalize_images` reads; the tests call that step
+    directly, so this never runs."""
+
+    def run(self, session):
+        raise AssertionError("not run")
+
+
+def _normalizing_session(tmp_path, dataset_config):
+    for module in ("imagenet", "normalization"):
+        importlib.reload(importlib.import_module(
+            f"naavik.components.builtin.datasets.{module}"
+        ))
+    step("pixel_source")(PixelSource)
+    return build_session(
+        tmp_path / "session",
+        {
+            "imagenet#train": dataset_config,
+            "pixel_source": {},
+            "normalize_images": {"input": "pixels", "output": "images"},
+        },
+        bindings={"dataset": "imagenet#train"},
+    )
+
+
+@pytest.mark.parametrize("preset", ["train", "eval"])
+def test_a_uint8_preset_returns_the_pixels_before_scaling(tmp_path, preset):
+    dataset = ImageNet(_noise_config(
+        tmp_path, transform=preset, image_dtype="uint8",
+    ))
+
+    image, label = dataset[0]
+
+    assert dataset.image_dtype == "uint8"
+    assert image.dtype == torch.uint8
+    assert image.shape == (3, 16, 16)
+    assert isinstance(label, int)
+
+
+def test_image_dtype_defaults_to_float32_and_is_none_for_a_dotted_transform(
+        tmp_path,
+):
+    root = str(_image_folders(tmp_path))
+    preset = ImageNet({"root": root, "split": "train", "transform": "eval"})
+    dotted = ImageNet({
+        "root": root, "split": "train",
+        "transform": f"{__name__}.augment",
+    })
+
+    assert preset.image_dtype == "float32"
+    assert dotted.image_dtype is None
+
+
+@pytest.mark.parametrize(
+    ("config", "message"),
+    [
+        ({"transform": "eval", "image_dtype": "float16"},
+         r"image_dtype must be one of \['float32', 'uint8'\]"),
+        ({"transform": "a.b", "image_dtype": "uint8"}, "drop image_dtype"),
+    ],
+)
+def test_invalid_image_dtype_is_reported(tmp_path, config, message):
+    with pytest.raises(ValueError, match=message):
+        ImageNet({"root": str(tmp_path), "split": "train", **config})
+
+
+@pytest.mark.parametrize(
+    "device",
+    [
+        "cpu",
+        pytest.param("cuda", marks=pytest.mark.skipif(
+            not torch.cuda.is_available(), reason="needs a GPU",
+        )),
+    ],
+)
+def test_normalize_images_matches_the_float32_preset_bit_for_bit(
+        tmp_path, device,
+):
+    config = _noise_config(tmp_path)
+    session = _normalizing_session(tmp_path, {**config, "image_dtype": "uint8"})
+    normalize = component_named(session, "normalize_images")
+    uint8_dataset = ImageNet({**config, "image_dtype": "uint8"})
+    float_dataset = ImageNet(config)
+    pixels = torch.stack([uint8_dataset[i][0] for i in range(4)])
+    expected = torch.stack([float_dataset[i][0] for i in range(4)])
+
+    images = normalize.run(session, pixels=pixels.to(device))
+
+    assert images.dtype == torch.float32
+    assert images.device.type == device
+    assert torch.equal(images.cpu(), expected)
+
+
+@pytest.mark.parametrize(
+    ("dataset_overrides", "message"),
+    [
+        ({}, "returns float32 images.*set image_dtype: uint8"),
+        ({"transform": f"{__name__}.augment", "image_size": None,
+          "mean": None, "std": None},
+         "images of its own making"),
+    ],
+)
+def test_normalize_images_refuses_a_dataset_without_uint8_images(
+        tmp_path, dataset_overrides, message,
+):
+    config = {
+        key: value
+        for key, value in {**_noise_config(tmp_path), **dataset_overrides}.items()
+        if value is not None
+    }
+    with pytest.raises(ValueError, match=message):
+        _normalizing_session(tmp_path, config)
+
+
+def test_normalize_images_refuses_images_that_are_not_uint8(tmp_path):
+    session = _normalizing_session(
+        tmp_path, _noise_config(tmp_path, image_dtype="uint8"),
+    )
+    normalize = component_named(session, "normalize_images")
+
+    with pytest.raises(TypeError, match="must be a uint8 tensor.*float32"):
+        normalize.run(session, pixels=torch.zeros(1, 3, 16, 16))
+
+
+def test_normalize_images_needs_two_different_keys(tmp_path):
+    config = _noise_config(tmp_path, image_dtype="uint8")
+    for module in ("imagenet", "normalization"):
+        importlib.reload(importlib.import_module(
+            f"naavik.components.builtin.datasets.{module}"
+        ))
+
+    with pytest.raises(ValueError, match="must be different keys"):
+        build_session(
+            tmp_path / "session",
+            {
+                "imagenet#train": config,
+                "normalize_images": {"input": "pixels", "output": "pixels"},
+            },
+            bindings={"dataset": "imagenet#train"},
+        )
+
+
+def test_a_training_session_normalizes_uint8_batches_after_loading_them(
+        tmp_path, monkeypatch,
+):
+    stub_process_group(monkeypatch)
+    for module in ("imagenet", "normalization"):
+        importlib.reload(importlib.import_module(
+            f"naavik.components.builtin.datasets.{module}"
+        ))
+    seen = []
+
+    @resource("uint8_test_model")
+    class Model(nn.Module, StatefulResource):
+        def __init__(self, config=None):
+            nn.Module.__init__(self)
+            self.linear = nn.Linear(1, 1)
+
+        def setup(self, session):
+            pass
+
+        def teardown(self, session):
+            pass
+
+        def get_state(self):
+            return {}
+
+        def set_state(self, state):
+            pass
+
+    @reads("pixels", "images")
+    @step("uint8_recorder")
+    class Recorder(Step):
+        def run(self, session, *, pixels, images):
+            seen.append((pixels, images))
+
+    config = make_config(tmp_path, max_iterations=2)
+    config["session_config"]["show_execution_graph"] = False
+    config.update({
+        "role_bindings": {
+            "dataset": "imagenet#train", "model": "uint8_test_model",
+        },
+        "uint8_test_model": {},
+        "imagenet#train": _noise_config(tmp_path / "imagenet", image_dtype="uint8"),
+        "ddp": {
+            "world_size": 1, "backend": "gloo",
+            "master_addr": "localhost", "master_port": "12355",
+        },
+        "data_manager": {"batch_size": 2, "num_workers": 0, "pin_memory": False},
+        "load_batch": {"fields": ["pixels", "labels"]},
+        "normalize_images": {"input": "pixels", "output": "images"},
+        "uint8_recorder": {},
+    })
+    session = TrainingSession(config)
+    session.unregister_hook("data_recorder")
+    session.unregister_hook("checkpointer")
+    placeholder = resource_named(session, "ddp")
+    session.unregister_resource("ddp")
+    session.register_resource(type(placeholder)(config=placeholder.config, rank=0))
+
+    with session:
+        list(session)
+
+    assert len(seen) == 2
+    for pixels, images in seen:
+        assert pixels.dtype == torch.uint8
+        assert images.dtype == torch.float32
+        assert images.shape == pixels.shape == (2, 3, 16, 16)
+
+
+# -- transform: views (self-supervised views) ------------------------------------------
+
+
+VIEWS = [
+    {"count": 2, "size": 24, "scale": [0.4, 1.0], "blur_p": 1.0},
+    {"count": 3, "size": 12, "scale": [0.05, 0.4], "blur_p": 0.5, "solarize_p": 0.2},
+]
+
+
+def _views_config(root, **overrides):
+    return _noise_config(
+        root, **{"transform": "views", "image_size": None, "views": VIEWS, **overrides},
+    )
+
+
+def _without_none(config):
+    return {key: value for key, value in config.items() if value is not None}
+
+
+def test_views_returns_each_groups_views_in_order(tmp_path):
+    dataset = ImageNet(_without_none(_views_config(tmp_path)))
+
+    views, label = dataset[0]
+
+    assert dataset.num_views == 5
+    assert [tuple(view.shape) for view in views] == [(3, 24, 24)] * 2 + [(3, 12, 12)] * 3
+    assert all(view.dtype == torch.float32 for view in views)
+    assert isinstance(label, int)
+
+
+def test_views_are_random_and_differ_from_each_other(tmp_path):
+    dataset = ImageNet(_without_none(_views_config(tmp_path)))
+
+    views, _ = dataset[0]
+    again, _ = dataset[0]
+
+    assert not torch.equal(views[0], views[1])
+    assert not torch.equal(views[0], again[0])
+
+
+def test_views_collate_into_one_batch_per_view(tmp_path):
+    dataset = ImageNet(_without_none(_views_config(tmp_path)))
+
+    views, labels = torch.utils.data.default_collate([dataset[0], dataset[1]])
+
+    assert [tuple(view.shape) for view in views] == (
+        [(2, 3, 24, 24)] * 2 + [(2, 3, 12, 12)] * 3
+    )
+    assert labels.shape == (2,)
+
+
+def test_other_transforms_have_no_views(tmp_path):
+    dataset = ImageNet({"root": str(_image_folders(tmp_path)), "split": "train",
+                        "transform": "eval"})
+
+    assert dataset.num_views is None
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"transform": "train"}, "views describes the views of transform: views"),
+        ({"views": None}, "transform: views needs views"),
+        ({"views": []}, "transform: views needs views"),
+        ({"image_size": 16}, "each group sets its own size, so drop image_size"),
+        ({"views": [{"size": 8}]}, r"views\[0\] needs \['scale'\]"),
+        ({"views": [{"size": 8, "scale": [0.5, 1], "crop": 1}]},
+         r"unknown keys \['crop'\]"),
+        ({"views": [{"size": 8, "scale": [0.6, 0.5]}]}, "0 < low <= high"),
+        ({"views": [{"size": 8, "scale": [0, 0.5]}]}, "0 < low <= high"),
+        ({"views": [{"size": 8, "scale": [0.5]}]}, r"scale must be \[low, high\]"),
+        ({"views": [{"size": 8, "scale": [0.5, 1], "count": 0}]},
+         "count must be a positive integer"),
+        ({"views": [{"size": 8, "scale": [0.5, 1], "blur_p": 2}]},
+         "blur_p must be a number between 0.0 and 1.0"),
+        ({"views": [{"size": 8, "scale": [0.5, 1],
+                     "color_jitter": {"gamma": 0.1}}]}, r"unknown keys \['gamma'\]"),
+        ({"views": [{"size": 8, "scale": [0.5, 1],
+                     "color_jitter": {"hue": 0.7}}]}, "hue must be a number between"),
+    ],
+)
+def test_invalid_views_are_reported(tmp_path, overrides, message):
+    config = {**_views_config(tmp_path), **overrides}
+    with pytest.raises(ValueError, match=message):
+        ImageNet(_without_none(config))
+
+
+def test_normalize_images_normalizes_uint8_views_like_the_float32_ones(tmp_path):
+    config = _without_none(_views_config(tmp_path))
+    session = _normalizing_session(tmp_path, {**config, "image_dtype": "uint8"})
+    normalize = component_named(session, "normalize_images")
+    uint8_dataset = ImageNet({**config, "image_dtype": "uint8"})
+    float_dataset = ImageNet(config)
+    torch.manual_seed(5)
+    pixels, _ = uint8_dataset[0]
+    torch.manual_seed(5)
+    expected, _ = float_dataset[0]
+
+    images = normalize.run(session, pixels=[view.unsqueeze(0) for view in pixels])
+
+    assert len(images) == 5
+    for image, view in zip(images, expected):
+        assert torch.equal(image[0], view)
+
+
+def test_normalize_images_refuses_an_empty_list_of_views(tmp_path):
+    config = _without_none(_views_config(tmp_path, image_dtype="uint8"))
+    session = _normalizing_session(tmp_path, config)
+
+    with pytest.raises(TypeError, match="empty list of view batches"):
+        component_named(session, "normalize_images").run(session, pixels=[])
+
+
+def test_a_pickled_views_dataset_reads_the_same_views(tmp_path, registered_datasets):
+    dataset = _dataset_class("imagenet")(_without_none(_views_config(tmp_path)))
+    copy = pickle.loads(pickle.dumps(dataset))
+
+    torch.manual_seed(9)
+    views, _ = dataset[1]
+    torch.manual_seed(9)
+    copied, _ = copy[1]
+
+    assert all(torch.equal(a, b) for a, b in zip(views, copied))
+
+
+def test_a_pickled_normalize_images_normalizes_alike(tmp_path):
+    session = _normalizing_session(
+        tmp_path, _noise_config(tmp_path, image_dtype="uint8"),
+    )
+    normalize = component_named(session, "normalize_images")
+    pixels = torch.randint(0, 256, (2, 3, 16, 16), dtype=torch.uint8)
+
+    copy = pickle.loads(pickle.dumps(normalize))
+
+    assert torch.equal(
+        copy.run(session, pixels=pixels), normalize.run(session, pixels=pixels),
+    )
+
+
+def test_a_checkpointed_session_restores_normalize_images(tmp_path):
+    from naavik.components.builtin import Checkpointer
+
+    session = _normalizing_session(
+        tmp_path, _noise_config(tmp_path, image_dtype="uint8"),
+    )
+    path = Checkpointer.save_checkpoint(session, tmp_path / "checkpoint")
+    pixels = torch.randint(0, 256, (2, 3, 16, 16), dtype=torch.uint8)
+
+    restored = Checkpointer.load_checkpoint(path, restore_rng=False)
+
+    restored_step = component_named(restored, "normalize_images")
+    assert torch.equal(
+        restored_step.run(restored, pixels=pixels),
+        component_named(session, "normalize_images").run(session, pixels=pixels),
+    )

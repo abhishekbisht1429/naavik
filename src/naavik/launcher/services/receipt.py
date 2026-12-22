@@ -1,0 +1,293 @@
+"""The submission receipt (building block B11).
+
+Acceptance criterion: no submitted job is ever omitted from the receipt. It
+is created before the first remote mutation, and every change rewrites it
+atomically: locally always, and mirrored into the batch directory once that
+exists.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from datetime import datetime, timezone
+
+from naavik.launcher.compile.plan import ExecutionPlan
+
+SUBMITTING = "submitting"
+SUBMITTED = "submitted"
+FAILED = "failed"
+NEEDS_RECONCILIATION = "needs reconciliation"
+STAGED = "staged"
+FINAL_STATUSES = (SUBMITTED, FAILED, NEEDS_RECONCILIATION, STAGED)
+
+
+def default_receipts_dir() -> str:
+    from naavik.paths import app_dir
+
+    return str(app_dir("state") / "submissions")
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _analyses(task) -> bool:
+    """Whether `task` runs an analysis session (`session_type: analysis`)."""
+    sessions = task.config.get("sessions") if isinstance(task.config, dict) else None
+    session = sessions[0] if isinstance(sessions, list) and sessions and isinstance(sessions[0], dict) else {}
+    return str(session.get("session_type", "training")).strip() == "analysis"
+
+
+def _taken_from(task) -> set[str]:
+    """The missions whose checkpoints `task` takes: its `source` (a recipe's
+    `from_mission`) and those its config names by reference (`checkpoints`)."""
+    return ({task.source["mission"]} if task.source else set()) | {item["mission"] for item in task.checkpoints}
+
+
+def source_missions(plan: ExecutionPlan) -> list[str]:
+    """The missions whose checkpoints `plan`'s analysis experiments analyse
+    (a recipe's `from_mission`, or a reference), sorted."""
+    return sorted(set().union(*(_taken_from(task) for task in plan.tasks if _analyses(task))))
+
+
+def trained_from(plan: ExecutionPlan) -> list[str]:
+    """The missions whose checkpoints `plan`'s other experiments (training,
+    fine-tuning) start from (a reference, or a recipe's `from_mission`), sorted."""
+    return sorted(set().union(*(_taken_from(task) for task in plan.tasks if not _analyses(task))))
+
+
+def experiment_sessions(plan: ExecutionPlan) -> dict | None:
+    """What a receipt records of its experiments' resolved sessions
+    (`experiment_sessions`; each as `_session_of` has it, so a path in it is
+    one `overrides` and `vary` write): the first experiment's session once (`base`),
+    and each experiment's changes from it, by experiment name (`changes`):
+    `{path, value}` sets a place, `{path, removed: true}` removes a key; a
+    path is the keys and list positions from the session's top. Lists of the
+    same length change item by item; others change whole. None for a plan
+    without experiments."""
+    if not plan.tasks:
+        return None
+    sessions = {task.name: _session_of(task.config) for task in plan.tasks}
+    base = sessions[plan.tasks[0].name]
+    return {"base": base, "changes": {name: _changes(base, session) for name, session in sessions.items()}}
+
+
+def _session_of(config: dict) -> dict:
+    """An experiment's resolved session, from the config file the launcher
+    writes for it (`sessions: [session]`, `compile.compiler._experiment_config`),
+    without `session_config.sessions_dir`: the launcher sets it to the
+    experiment's own folder, so it is not one of its settings."""
+    from naavik.config_files.loading import SESSIONS_KEY
+
+    (session,) = config[SESSIONS_KEY]
+    settings = session.get("session_config")
+    if not isinstance(settings, dict) or "sessions_dir" not in settings:
+        return session
+    return {**session, "session_config": {key: value for key, value in settings.items() if key != "sessions_dir"}}
+
+
+def recorded_sessions(receipt: dict) -> dict[str, dict] | None:
+    """Each experiment's resolved session by name, as its receipt recorded it
+    (`experiment_sessions`; `status.receipt_problem` checked its form); None
+    when the receipt records none (written before receipts did)."""
+    recorded = receipt.get("experiment_sessions")
+    if recorded is None:
+        return None
+    return {name: _changed(recorded["base"], changes) for name, changes in recorded["changes"].items()}
+
+
+def recorded_experiments(receipt: dict) -> tuple[str, ...]:
+    """The names of the experiments whose sessions its receipt records
+    (`recorded_sessions`, without making them); none when it records none."""
+    return tuple((receipt.get("experiment_sessions") or {"changes": {}})["changes"])
+
+
+def _changes(base, session, path: tuple = ()) -> list[dict]:
+    """What turns `base` into `session` (`experiment_sessions`)."""
+    if isinstance(base, dict) and isinstance(session, dict):
+        changes = [{"path": [*path, key], "removed": True} for key in base if key not in session]
+        for key, value in session.items():
+            changes += (_changes(base[key], value, (*path, key)) if key in base
+                        else [{"path": [*path, key], "value": value}])
+        return changes
+    if isinstance(base, list) and isinstance(session, list) and len(base) == len(session):
+        return [change for index, (before, after) in enumerate(zip(base, session))
+                for change in _changes(before, after, (*path, index))]
+    # A value of another type is a change, though Python finds it equal (1 and True, 1 and 1.0).
+    same = type(base) is type(session) and base == session
+    return [] if same else [{"path": list(path), "value": session}]
+
+
+def _changed(base: dict, changes: list[dict]) -> dict:
+    """`base` with `changes` (`_changes`) made, a copy."""
+    import copy
+
+    session = copy.deepcopy(base)
+    for change in changes:
+        *within, last = change["path"]
+        if not within and not isinstance(last, str):
+            raise ValueError(f"a change of a session's top names a key, not {last!r}")
+        node = session
+        for key in within:
+            node = node[key]
+        if change.get("removed"):
+            del node[last]
+        else:
+            node[last] = copy.deepcopy(change["value"])
+    return session
+
+
+def receipt_path(directory: str, plan: ExecutionPlan) -> str:
+    """Where the receipt of `plan`'s mission is."""
+    return os.path.join(directory, f"{plan.batch_id}.json")
+
+
+class Receipt:
+    def __init__(self, path: str, data: dict):
+        self.path = path
+        self.data = data
+        self._mirror = None   # (filesystem, remote path)
+
+    @classmethod
+    def create(cls, directory: str, plan: ExecutionPlan, info: dict | None = None) -> "Receipt":
+        """`info`: where the batch came from and went (profile, SSH host,
+        manifest, submitting host), for listing batches later."""
+        path = receipt_path(directory, plan)
+        if os.path.exists(path):
+            raise FileExistsError(f"a receipt for {plan.batch_id} already exists at {path}")
+        receipt = cls(path, {
+            "execution_protocol_version": plan.protocol_version,
+            "batch_id": plan.batch_id,
+            "batch_dir": plan.batch_dir,
+            "sha": plan.sha,
+            "profile": plan.profile,
+            "scheduler": plan.scheduler,
+            "task_count": len(plan.tasks),
+            "group_count": sum(node.kind == "task_set" for node in plan.nodes),
+            # The missions whose checkpoints its experiments analyse
+            # (`from_mission`); none for a training mission.
+            "source_missions": source_missions(plan),
+            # The missions whose checkpoints its other experiments start from
+            # (fine-tuning); left out when none.
+            **({"trained_from": missions} if (missions := trained_from(plan)) else {}),
+            # Each experiment's resolved session, to compare launches by
+            # (`recorded_sessions`).
+            **({"experiment_sessions": sessions} if (sessions := experiment_sessions(plan)) else {}),
+            **(info or {}),
+            "status": SUBMITTING,
+            "staged": False,
+            "created": _now(),
+            "error": None,
+            "nodes": {
+                node.id: {
+                    "status": "pending",
+                    "job_name": f"{plan.batch_id}.{node.id}",
+                    "job_ref": None,
+                    "depends_on": list(node.depends_on),
+                    "cancel": None,
+                    # Where it runs: `job` (the scheduler) or `login` (the
+                    # login node); receipts from before say nothing: `job`.
+                    "location": node.location,
+                }
+                for node in plan.nodes
+            },
+            "submission_order": [],
+        })
+        receipt.save()
+        return receipt
+
+    @property
+    def status(self) -> str:
+        return self.data["status"]
+
+    def node(self, node_id: str) -> dict:
+        return self.data["nodes"][node_id]
+
+    def mirror_to(self, filesystem, remote_path: str) -> None:
+        self._mirror = (filesystem, remote_path)
+        self.save()
+
+    def save(self) -> None:
+        payload = json.dumps(self.data, indent=2, sort_keys=True) + "\n"
+        directory = os.path.dirname(self.path) or "."
+        os.makedirs(directory, exist_ok=True)
+        descriptor, temporary = tempfile.mkstemp(dir=directory, prefix=".tmp-")
+        with os.fdopen(descriptor, "w") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, self.path)
+        if self._mirror is not None:
+            filesystem, remote_path = self._mirror
+            try:
+                filesystem.write(remote_path, payload.encode())
+                self.data.pop("mirror_error", None)
+            except Exception as error:  # the local receipt stays authoritative
+                self.data["mirror_error"] = f"{type(error).__name__}: {error}"
+
+    # Transitions -----------------------------------------------------------
+
+    def mark_staged(self) -> None:
+        self.data["staged"] = True
+        self.save()
+
+    def node_submitting(self, node_id: str) -> None:
+        self.node(node_id)["status"] = "submitting"
+        self.save()
+
+    def node_submitted(self, node_id: str, job_ref: str, *, held_until: str | None = None) -> None:
+        """Handed to the scheduler; `held_until`: submitted held, released
+        by that login-node step when it succeeds (cancelled otherwise)."""
+        node = self.node(node_id)
+        node["status"], node["job_ref"] = "submitted", job_ref
+        if held_until is not None:
+            node["held_until"] = held_until
+        self.data["submission_order"].append(node_id)
+        self.save()
+
+    def node_started_on_login(self, node_id: str, job_ref: str, log: str, owner: dict,
+                              releases: list[str]) -> None:
+        """Handed to the login node: started there detached, where it runs
+        on (`log`, relative to the batch directory; `owner`, its process);
+        `releases`: the nodes whose held jobs it releases."""
+        node = self.node(node_id)
+        node.update(status="submitted", job_ref=job_ref, log=log, process=owner, releases=list(releases))
+        self.data["submission_order"].append(node_id)
+        self.save()
+
+
+    def node_skipped(self, node_id: str) -> None:
+        """A step whose artifact was already ready."""
+        self.node(node_id)["status"] = "already ready"
+        self.save()
+
+    def node_unknown(self, node_id: str) -> None:
+        self.node(node_id)["status"] = "unknown"
+        self.save()
+
+    def node_cancelled(self, node_id: str, ok: bool, detail: str) -> None:
+        node = self.node(node_id)
+        node["status"] = "cancelled" if ok else "cancel failed"
+        node["cancel"] = {"ok": ok, "detail": detail}
+        self.save()
+
+    def task_cancelled(self, task: str, attempt: int | None, ok: bool, detail: str) -> None:
+        """One task's job element cancelled by `cancel --task` (its job, the
+        group's array, keeps running for the other tasks)."""
+        self.data.setdefault("cancelled_tasks", {})[task] = {
+            "attempt": attempt, "ok": ok, "detail": detail, "at": _now(),
+        }
+        self.save()
+
+    def finish(self, status: str, error: str | None = None) -> None:
+        if status not in FINAL_STATUSES:
+            raise ValueError(status)
+        self.data["status"] = status
+        self.data["error"] = error
+        self.data["finished"] = _now()
+        self.save()
+
+    def submitted_jobs(self) -> list[tuple[str, str]]:
+        return [(node_id, self.node(node_id)["job_ref"]) for node_id in self.data["submission_order"]]

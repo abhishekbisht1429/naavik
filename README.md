@@ -1,13 +1,39 @@
-# Training Framework
+# Naavik
 
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/)
 [![Package version](https://img.shields.io/badge/version-0.5.0-blue.svg)](./pyproject.toml)
-[![Python tests](https://github.com/abhishekbisht1429/training-framework/actions/workflows/python-tests.yaml/badge.svg)](https://github.com/abhishekbisht1429/training-framework/actions/workflows/python-tests.yaml)
+[![Python tests](https://github.com/abhishekbisht1429/naavik/actions/workflows/python-tests.yaml/badge.svg)](https://github.com/abhishekbisht1429/naavik/actions/workflows/python-tests.yaml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-green.svg)](./LICENSE)
 
-A component-based framework for building, running, checkpointing, and supervising PyTorch training and trained-model analysis workflows.
+Naavik is a component-based framework for training and analysing PyTorch models. It helps you launch, monitor, and compare experiments on your machine, over SSH, or on a Slurm cluster. Its command is available as `naavik` or `navik`.
 
-Workflow code is organized into reusable **resources**, **hooks**, and **steps**. `TrainingSession` and `AnalysisSession` share the lifecycle implemented by the abstract `Session` base, while using separate component registries and defaults. `TrainingEngine` constructs or restores the appropriate session in the parent process, serializes its state, launches one or more spawned workers, and monitors them for completion, errors, interrupts, and missed heartbeats.
+Start with [your first Naavik run](docs/guide/00-naavik-first-run.md), or follow the component example below if you want to build a training workflow.
+
+## Key terms
+
+- **Session**: one training or analysis workflow, described by a
+  **session file** (YAML) and kept in its **session directory**, with its
+  state, logs, and checkpoints. A session exists whether or not it is
+  running, as a program does.
+- **Run**: a session in progress, as a process is a program running: from
+  the moment the engine starts or continues the session until it stops.
+  `naavik run` makes one; a resume is a new run of the same session. Each
+  run has a **run id** and a **run record** in the run registry.
+- **Component**: a piece of a session: a **resource** (a model, a dataset,
+  the optimizer), a **step** (work every iteration), or a **hook** (work at
+  fixed points).
+- **Mission**: a **mission file** and every **launch** of it. A launch is the sessions started together on a host as **experiments**,
+  with `naavik launch`: from a mission file, of **jobs** and **recipes**, or from
+  one session file (`naavik launch --session`). An **attempt** is one try
+  at an experiment (`naavik resume` makes the next); each attempt is a run.
+- **Host**: a machine you launch missions on (this one, over SSH, or a
+  Slurm cluster), in your **hosts file**; its **scheduler** runs the jobs
+  (naavik's **builtin** one, or Slurm).
+- **Project file** (`naavik-project.yaml`): what your project's missions
+  share; `naavik init` writes it and a host for this machine.
+
+A session is run by runs; a launch runs experiments, each attempt a run.
+See [Missions, launches, experiments, sessions, and runs](docs/concepts/missions-sessions-runs.md).
 
 > **Project status:** This project is under active development. The current API is suitable for experimentation and framework development, but review [Current behavior and limitations](docs/concepts/limitations.md) before using it for long-running or production workloads.
 
@@ -28,6 +54,7 @@ Workflow code is organized into reusable **resources**, **hooks**, and **steps**
 - Single-node PyTorch DistributedDataParallel setup with coordinated stopping
 - Resume and extend operations for saved sessions
 - Analysis sessions driven by a trained-session checkpoint
+- Mission launches, monitoring, run records, and comparisons with Naavik
 - Built-in model loading, logging, checkpointing, DDP, data management, optimization, timing, TensorBoard, and infinite samplers
 
 ## Requirements
@@ -35,11 +62,11 @@ Workflow code is organized into reusable **resources**, **hooks**, and **steps**
 The package currently declares:
 
 - Python 3.12 or newer
-- PyTorch 2.11 or newer
+- PyTorch 2.13.0 (pinned)
 - NumPy 2.4.4 or newer
 - OmegaConf 2.3 or newer
 - Matplotlib 3.10.9 or newer
-- TensorBoard 2.20 or newer
+- TensorBoard 2.20 or newer, optional (the `tensorboard` extra: the `tensorboard` resource and `tensorboard_summaries`)
 - PyYAML
 - pytest
 
@@ -51,16 +78,38 @@ See [`pyproject.toml`](./pyproject.toml) for the complete dependency list.
 
 ```bash
 python -m pip install \
-  "git+https://github.com/abhishekbisht1429/training-framework.git@main"
+  "git+https://github.com/abhishekbisht1429/naavik.git@main"
 ```
 
 ### Development installation
 
 ```bash
-git clone https://github.com/abhishekbisht1429/training-framework.git
-cd training-framework
+git clone https://github.com/abhishekbisht1429/naavik.git
+cd naavik
 python -m pip install --upgrade pip
 python -m pip install -e .
+```
+
+Missions need nothing extra: the launcher is part of the core install. For
+the built-in image datasets, install the `vision` extra; from a clone, use
+`python -m pip install -e '.[vision]'`. For the `tensorboard` resource and
+`tensorboard_summaries` (writing TensorBoard files, and reading them in
+reports), install the `tensorboard` extra: sessions are compared by the
+metrics their events record without it. A project upgrading from a version
+that required TensorBoard and using that resource adds the extra to its
+dependency (`naavik[tensorboard] @ ...`) and runs `naavik update-requirements`;
+without it `validate` refuses such a mission, naming the extra. See
+[mission setup](docs/guide/10-mission-projects.md) for environment and CUDA
+considerations.
+
+### Optional: Graphviz
+
+The `model_diagram` built-in lays out its pictures with Graphviz when the
+`dot` program is installed, and falls back to matplotlib otherwise. Graphviz
+is a system program, so it is not a pip dependency:
+
+```bash
+conda install -c conda-forge graphviz   # or: sudo apt-get install graphviz
 ```
 
 ## Quick start
@@ -73,7 +122,6 @@ This example defines a stateful resource, a training step, and a lifecycle hook.
 my_project/
 ├── __init__.py
 ├── config.yaml
-├── train.py
 └── components/
     ├── __init__.py
     └── demo.py
@@ -86,7 +134,7 @@ The package containing decorated components must be importable by both the paren
 Create `my_project/components/demo.py`:
 
 ```python
-from training_framework.components import (
+from naavik.components import (
     LifecycleHook,
     StatefulResource,
     Step,
@@ -97,7 +145,7 @@ from training_framework.components import (
     step,
     writes,
 )
-from training_framework.session import TrainingSession
+from naavik.session import TrainingSession
 
 
 @resource("counter")
@@ -163,79 +211,79 @@ stores what `run` returns under `counter_value`, and `@reads` passes it to
 Create `my_project/config.yaml`:
 
 ```yaml
-sessions:
-  - session_config:
-      rng_seed: 42
-      sessions_dir: ./runs
-      max_iterations: 5
-      components_package: my_project.components
-      device: cpu
+session_config:
+  rng_seed: 42
+  sessions_dir: ./sessions
+  max_iterations: 5
+  components_package: my_project.components
+  device: cpu
 
-    counter:
-      start: 0
+resources:
+  counter:
+    start: 0
 
-    increment:
-      amount: 2
+steps:
+  increment:
+    amount: 2
 
-    progress:
+hooks:
+  progress:
+    call_every: 1
+  data_recorder:
+    scalars:
       call_every: 1
-
-    logger:
-      log_every: 1
-
-    checkpointer:
-      checkpoint_every: 5
+  checkpointer:
+    checkpoint_every: 5
 ```
 
-Every top-level key inside a session, other than the reserved `session_type`,
-`session_config`, `session_kwargs`, and `component_bindings` entries, must
-match a component visible to the active session type. A binding maps a role name
-to a registered implementation, and component configuration belongs under that
-implementation name. The former `aliases` key remains accepted with a
-deprecation warning. Use an empty mapping for a config-free root.
-Required components that inherit `Component.__init__` are activated without a
-mapping; required components with a custom constructor must have one. The former
-top-level `components` list is rejected with migration guidance.
+Components are listed by kind under `resources`, `steps` and `hooks`, and each
+entry must name a component visible to the active session type; listing one
+under the wrong kind is an error. The groups are optional: a component may
+also be listed directly at the top level of the file, next to `session_config`, and the
+two layouts can be mixed. Listing order is not execution order -- steps run in
+the order their data flows. `role_bindings` maps a role name to a registered
+implementation, and configuration belongs under that implementation name (see
+[wiring](docs/guide/02-wiring-components.md)). An entry with an empty value
+(`counter:`) configures a component with no settings. Required components that
+inherit `Component.__init__` are activated without an entry; required
+components with a custom constructor must have one.
 
-### 4. Create the entry point
-
-Create `my_project/train.py`:
-
-```python
-from training_framework.engine import Configurator
-from training_framework.engine import TrainingEngine
-
-
-def main() -> None:
-    configurator = Configurator()
-
-    with TrainingEngine(configurator) as engine:
-        engine.start_session()
-
-
-if __name__ == "__main__":
-    main()
-```
-
-The `if __name__ == "__main__"` guard is required for safe process spawning.
-
-### 5. Run training
+### 4. Run it
 
 From the directory containing `my_project`:
 
 ```bash
-python -m my_project.train --config my_project/config.yaml
+naavik run my_project/config.yaml
 ```
 
-The parent process creates the session and worker configuration. The worker process reconstructs the session and executes the configured components.
+`naavik run` runs the session with the engine, here: one run, recorded in
+the run registry (`naavik runs list`). It prints the session directory, so
+an interrupted session continues with
+`naavik run --resume-session ./sessions/session_<time>`.
 
-For debugger-managed worker processes, pass `--debug`. Workers are spawned
-normally, and the parent waits for them using plain process joins without
-heartbeat, failure, timeout, or termination monitoring:
+### 5. Launch it on a host (optional)
+
+To run on another host, follow it with `naavik status`, or sweep values,
+launch it. Launches run a commit (or a snapshot of your working
+tree), so make the directory a Git repository with a first commit, and let
+`naavik init` write the project file and a host for this machine, once:
 
 ```bash
-python -m my_project.train --config my_project/config.yaml --debug
+git init && git add my_project && git commit -m "first commit"
+naavik init
+naavik launch --session my_project/config.yaml
 ```
+
+See [your first run](docs/guide/00-naavik-first-run.md) for what `naavik
+init` writes, and [Running missions](docs/guide/08-missions.md) for sweeps
+and other hosts.
+
+### Running the engine from your own program
+
+The engine also runs inside a program of your own
+(`python -m my_project.train --config my_project/config.yaml`): to embed a
+session, or to extend one. See
+[Running the engine from Python](docs/reference/engine.md).
 
 ## Training a real model
 
@@ -248,7 +296,7 @@ model, registered as resources:
 import torch
 from torch import nn
 
-from training_framework.components import ModuleResource, Resource, resource
+from naavik.components import ModuleResource, Resource, resource
 
 
 @resource("toy_dataset")
@@ -283,16 +331,19 @@ class Classifier(ModuleResource):
 In the session's YAML, next to `session_config`:
 
 ```yaml
-    component_bindings: {model: classifier, dataset: toy_dataset}
-    classifier: {}
-    toy_dataset: {}
-    ddp: {world_size: 1, backend: gloo}
-    data_manager: {batch_size: 32, num_workers: 0, pin_memory: false}
+role_bindings: {model: classifier, dataset: toy_dataset}
 
-    load_batch: {fields: [inputs, targets]}           # batch -> inputs, targets
-    forward: {args: [inputs], outputs: logits}        # classifier(inputs)
-    compute#loss: {function: cross_entropy, args: [logits, targets], outputs: loss}
-    optimizer: {optimizer: {name: AdamW, kwargs: {lr: 0.001}}}
+resources:
+  classifier:
+  toy_dataset:
+  ddp: {world_size: 1, backend: gloo}
+  data_manager: {batch_size: 32, num_workers: 0, pin_memory: false}
+  optimizer: {optimizer: {name: AdamW, kwargs: {lr: 0.001}}}
+
+steps:
+  load_batch: {fields: [inputs, targets]}         # batch -> inputs, targets
+  forward: {args: [inputs], outputs: logits}      # classifier(inputs)
+  compute#loss: {function: cross_entropy, args: [logits, targets], outputs: loss}
 ```
 
 Each step names the `iteration_context` keys it reads and writes, and the
@@ -303,25 +354,11 @@ varies it: several loss terms, a second model, two views of one input.
 
 ## Documentation
 
-The README covers installation and a complete first run. Everything else is in
-the [documentation index](docs/README.md), which is organized in three tracks:
-
-- **[Guide](docs/README.md#learn-it)** — a task-ordered path starting from
-  [resources, hooks, and steps](docs/guide/01-resources-hooks-steps.md) and
-  ending at [analysis sessions](docs/guide/07-analysis-sessions.md).
-- **[Reference](docs/README.md#look-it-up)** —
-  [built-in components](docs/reference/builtin-components.md),
-  [generic steps](docs/reference/generic-steps.md),
-  [optimization](docs/reference/optimization.md),
-  [transformer blocks](docs/reference/transformer-blocks.md),
-  [samplers](docs/reference/samplers.md),
-  [CLI](docs/reference/cli.md) and [API](docs/reference/api.md).
-- **[Concepts](docs/README.md#understand-it)** —
-  [architecture](docs/concepts/architecture.md),
-  [session lifecycle](docs/concepts/session-lifecycle.md),
-  [the component model](docs/concepts/component-model.md),
-  [`ModuleResource`](docs/concepts/module-resource.md) and
-  [limitations](docs/concepts/limitations.md).
+The [documentation index](docs/README.md) helps you find a path for running
+experiments or building components, along with the command and API references.
+To launch a sweep or use another machine, see [running missions](docs/guide/08-missions.md).
+To inspect and compare results, see [run records](docs/guide/13-run-registry.md)
+and [comparing runs](docs/guide/12-comparing-sessions.md).
 
 Working on the framework itself? See
 [development and testing](docs/development.md).
@@ -332,4 +369,4 @@ This repository is licensed under the [Apache License 2.0](./LICENSE).
 
 ---
 **Author Note**
-This README was generated using ChatGPT. Although, I have done an overview of it, please open an issue if you find anything missing and inconsistent.
+This README was created with the help of ChatGPT/Claude. Please open an issue if you find anything missing or inconsistent.

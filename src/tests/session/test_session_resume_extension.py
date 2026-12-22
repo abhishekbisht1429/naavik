@@ -10,8 +10,8 @@ import pytest
 import torch
 import yaml
 
-from training_framework.engine import Configurator, TrainingEngine
-from training_framework.session import TrainingSession
+from naavik.engine import Configurator, TrainingEngine
+from naavik.session import TrainingSession
 from tests.test_utils import (
     iteration_events,
     register_test_components,
@@ -95,7 +95,7 @@ def test_extension_updates_effective_config_and_writes_config_history(tmp_path):
 
     session.apply_extension_overrides((
         "session_config.max_iterations=5",
-        "logger.log_every=2",
+        "data_recorder.scalars.call_every=2",
         "checkpointer.checkpoint_every=4",
         "checkpointer.checkpoint_first=true",
     ))
@@ -103,7 +103,7 @@ def test_extension_updates_effective_config_and_writes_config_history(tmp_path):
 
     assert restored.session_config.max_iterations == 5
     assert restored.full_config["session_config"]["max_iterations"] == 5
-    assert restored.full_config["logger"]["log_every"] == 2
+    assert restored.full_config["data_recorder"]["scalars"]["call_every"] == 2
     assert restored.full_config["checkpointer"] == {
         "checkpoint_every": 4,
         "checkpoint_first": True,
@@ -148,7 +148,7 @@ def test_extension_rejects_non_opted_in_configuration(tmp_path, override):
 def test_configurator_accepts_extension_overrides(monkeypatch):
     monkeypatch.setattr(sys, "argv", [
         "pytest",
-        "--extend-session",
+        "--extend-session-from-checkpoint",
         "checkpoint.pt",
         "--override",
         "session_config.max_iterations=20",
@@ -169,7 +169,7 @@ def test_configurator_keeps_deprecated_positional_extension(monkeypatch):
     monkeypatch.setattr(
         sys,
         "argv",
-        ["pytest", "--extend-session", "checkpoint.pt", "20"],
+        ["pytest", "--extend-session-from-checkpoint", "checkpoint.pt", "20"],
     )
 
     with pytest.warns(DeprecationWarning, match="positional"):
@@ -184,10 +184,10 @@ def test_configurator_keeps_deprecated_positional_extension(monkeypatch):
 @pytest.mark.parametrize(
     "argv",
     [
-        ["pytest", "--extend-session", "checkpoint.pt"],
+        ["pytest", "--extend-session-from-checkpoint", "checkpoint.pt"],
         [
             "pytest",
-            "--extend-session",
+            "--extend-session-from-checkpoint",
             "checkpoint.pt",
             "20",
             "--override",

@@ -7,16 +7,18 @@ configuration keys it accepts, and which are enabled by default. Look here for
 a key you need to set; for how components are activated and bound in the first
 place, see [Wiring components together](../guide/02-wiring-components.md).
 
-Importing `training_framework` initializes `training_framework.components`,
+Importing `naavik` initializes `naavik.components`,
 which registers all built-ins. Their classes are also importable from
-`training_framework.components.builtin`.
+`naavik.components.builtin`.
 
 ## Training built-ins
 
 | Name | Kind | Purpose and dependencies |
 |---|---|---|
-| `logger` | Hook | Prints `Iteration <current>/<maximum>`, followed by ` \| lr: <lr>` (one value per param group) when `optimizer` is active and ` \| grad_norm: <norm>` once one has been measured; enabled by default |
-| `checkpointer` | Hook | Saves complete session checkpoints; enabled by default |
+| `data_recorder` | Lifecycle hook | Records the iteration's values after its steps, in a section per kind, each on its own `call_every` (and the first and last iteration): `scalars` -- the optimizer's learning rates, gradient norm, loss and completed steps (`optimizer: true`, the default) and the numbers `values` names -- as a `session.metrics` event and the printed line `Iteration <current>/<maximum> \| lr: ... \| <name>: <value>`, to stdout or `log_file`; `tensors` and `tables` as data files, each described by a `session.data_saved` event. The `session.metrics` events are what `summarize` and the Comparisons page compare (see [Comparing sessions](../guide/12-comparing-sessions.md)). Enabled by default with `scalars: {call_every: 10}`; rank 0 only; [below](#data_recorder) |
+| `event_emitter` | Resource | How a component emits the session's events (`@requires_resource("event_emitter")`, `emit(event)`); on every rank; activated for any component requiring it, with no config entry. Under the engine the engine writes the events into `{session_dir}/events.jsonl`; a session run without the engine writes that file itself. Listening needs no declaration: `session.events` |
+| `logger` | Lifecycle hook | Deprecated: use `data_recorder.scalars` (`call_every` instead of `log_every`, the same `log_file`). A config still naming `logger` keeps it, with a warning, and gets no `data_recorder` |
+| `checkpointer` | Lifecycle hook | Saves complete session checkpoints and records each as a `checkpoint.saved{path, iteration}` event (through `event_emitter`); enabled by default |
 | `ddp` | Resource | Initializes distributed execution and wraps the required `model` resource |
 | `data_manager` | Stateful resource | Creates a resumable distributed `DataLoader`; requires `dataset` and `ddp` (analysis sessions use a [separate implementation](#analysis-data_manager)) |
 | `optimizer` | Stateful resource | Owns the PyTorch optimizer, its learning-rate schedule and the fp16 gradient scaler; requires `ddp` and activates the rest of the [optimization chain](optimization.md) |
@@ -28,30 +30,62 @@ which registers all built-ins. Their classes are also importable from
 | `freeze_gradients` | Step | Drops the gradients of matching parameters until an iteration; does nothing unless configured; [chain](optimization.md#freeze_gradients) |
 | `clip_gradients` | Step | Clips or measures the total gradient norm; does nothing unless configured; [chain](optimization.md#clip_gradients) |
 | `optimizer_step` | Step | Steps the optimizer and its schedule on iterations that end an accumulation group; [chain](optimization.md#the-chain) |
+| `module_part` | Resource | A part of the module resource bound to `source` (e.g. an imported model), and one method of it, optionally partly frozen (`frozen`, `frozen_eval`); owns no weights; [fine-tuning](fine-tuning.md#module_part) |
+| `backbone_with_head` | Resource | `head(pool(backbone(x)))` with part of the backbone frozen; requires `backbone` and `head`; [fine-tuning](fine-tuning.md#backbone_with_head) |
+| `projection_head` | Resource | MLP head on pooled features, optionally ending in DINO's weight-normalized prototypes; [self-supervised](self-supervised.md#projection_head) |
+| `multi_view` | Resource | Runs a list of view batches through the network bound to `network`, one call per resolution; [self-supervised](self-supervised.md#multi_view) |
+| `ema_teacher` | Resource | A student (trained through DDP) and a teacher kept as its moving average; requires `student` and `teacher`; [self-supervised](self-supervised.md#ema_teacher) |
+| `ema_update` | Step | Moves the teacher toward the student after each optimizer step, with a momentum schedule; [self-supervised](self-supervised.md#ema_update) |
+| `dino_distillation_loss` | Stateful step | DINO's loss over student and teacher views, with its centre; [self-supervised](self-supervised.md#dino_distillation_loss) |
 | `timer` | Lifecycle hook | Reports iteration and elapsed durations |
-| `tensorboard` | Resource | Starts TensorBoard and exposes a `SummaryWriter` |
+| `tensorboard` | Resource | Exposes a `SummaryWriter`; starts a TensorBoard server unless `serve: false` |
+| `tensorboard_summaries` | Lifecycle hook | Writes chosen iteration values (and optimizer values) to the `tensorboard` writer; rank 0 only; see [`tensorboard_summaries`](#tensorboard_summaries) |
+| `model_diagram` | Session hook | Draws model data flow and component wiring into the session directory; rank 0; [below](#model_diagram) |
+| `profiler` | Lifecycle hook | Records `torch.profiler` traces and operator summaries of chosen iterations, on chosen ranks; `activities` is required; [Profiler](profiler.md); also in analysis sessions |
 
-`dataset` and `model` are declared roles (see [Component
-bindings](../guide/02-wiring-components.md#component-bindings)) with no default
+`dataset` and `model` are declared roles (see [Role
+bindings](../guide/02-wiring-components.md#role-bindings)) with no default
 implementation; register a `Resource` under that name, or bind one via
-`component_bindings`, before activating `data_manager` or `ddp`. Optional
+`role_bindings`, before activating `data_manager` or `ddp`. Optional
 torchvision [image datasets](datasets.md) can fill the `dataset` role.
+
+The [transformer blocks and composite models](transformer-blocks.md) are
+also available as resources. The optional [image datasets and
+`normalize_images` step](datasets.md) provide image input and normalization.
 
 The training defaults are equivalent to:
 
 ```yaml
-logger:
-  log_every: 10
-  # log_file: ./runs/train.log  # optional; stdout when omitted. Its directory
-  #   is created; a resumed or extended run appends to it.
+data_recorder:
+  scalars:
+    call_every: 10
+    # optimizer: true             # the optimizer's lr, grad_norm and loss
+    # values: {}                  # name -> iteration_context key, recorded too
+    # log_file: ./logs/train.log  # optional; stdout when omitted. Its directory
+    #   is created; a resumed or extended run appends to it.
 
 checkpointer:
   checkpoint_every: 100
 ```
 
 An explicit component mapping replaces its default mapping, so retain required
-fields such as `log_every` and `checkpoint_every` when overriding defaults.
-The analysis logger likewise defaults to `log_every: 10`.
+fields such as `checkpoint_every` when overriding defaults -- and keep a
+`scalars` section when adding `tensors` or `tables` to `data_recorder`, or
+add them in an instance of their own (`data_recorder#tensors`), which leaves
+the default untouched. The analysis `data_recorder` likewise defaults to
+`scalars: {call_every: 10}`.
+
+**Every built-in checks its config** but `event_emitter`, which is
+activated without a config entry. A built-in with no options
+(`forward_context`, `optimizer_step`) refuses any key. A
+session check (`naavik validate`) finds a mistake without building
+anything, with the message building would give: an unknown key is refused
+(it is never silently ignored), a required one named when missing, and
+intervals (`log_every`, `checkpoint_every`, `call_every`) must be positive
+integers. What depends on the machine that runs (a checkpoint file existing,
+a free port, a usable GPU) is checked when the session is built. A
+checkpoint written while a component still ignored a key restores: the key
+is dropped, with a warning naming it.
 
 The optional training built-ins use these configurations (`optimizer` and its
 chain are in [Optimization](optimization.md); the generic steps in
@@ -66,7 +100,7 @@ ddp:
   rank_zero_components: []   # optional; built on rank 0 only
 
 data_manager:
-  batch_size: 32       # global batch size; divisible by world_size
+  batch_size: 32       # required: the global batch size; divisible by world_size
   num_workers: 0
   pin_memory: false
 
@@ -76,10 +110,20 @@ timer:
 tensorboard:
   host: "127.0.0.1"
   port: 6006
-  logdir: ./runs/tensorboard  # optional TensorBoard server log directory
+  logdir: ./logs/tensorboard  # optional TensorBoard server log directory
+  # serve: false              # write events only; start no server (then omit host/port/logdir)
 ```
 
 ### `ddp`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `world_size` | required | Processes in the process group, a positive integer |
+| `backend` | `gloo` | `gloo`, `nccl`, `mpi`, or `ucc` |
+| `master_addr` | `127.0.0.1` | Where the ranks meet |
+| `master_port` | chosen by the launch | A port number (1-65535); left out, the engine (or naavik) binds a free one |
+| `rank_zero_components` | none | Components kept on rank 0 only (below) |
+| `parallel_components` | none | Deprecated (below) |
 
 The DDP resource is a [singleton](../guide/02-wiring-components.md#components-that-must-stay-unique):
 it owns the process group, and the engine, worker and session each expect
@@ -115,16 +159,32 @@ iteration, see [Building an iteration](../guide/03-building-an-iteration.md).
 
 ### `data_manager`
 
+| Key | Default | Meaning |
+|---|---|---|
+| `batch_size` | required | The global batch size, a positive integer: each of the `ddp.world_size` ranks gets `batch_size / world_size`, so it must be at least the world size and divisible by it |
+| `num_workers` | `0` | `DataLoader` worker processes, a non-negative integer |
+| `pin_memory` | `false` | `DataLoader` pinned memory |
+
+Other keys are refused. A session check (`naavik validate`) finds all of
+this without building anything, and also checks `batch_size` against
+`ddp.world_size` when the config gives the world size as a number. A
+checkpoint written before unknown keys were refused still resumes: they are
+dropped, with a warning naming them.
+
 `data_manager.data_iter` is available only while the session is active. It
 divides the global batch size across ranks and checkpoints delivered-batch
-progress. A dataset resource may provide a callable `collate_fn(batch)` method
+progress. Each epoch is shuffled with `session_config.rng_seed` (plus the
+epoch number), so sessions with different seeds see the data in different
+orders and the same seed repeats the order. A resumed session keeps the seed
+its checkpoint was saved with; checkpoints written before the shuffle
+followed `rng_seed` used seed 0, and resume with it. A dataset resource may provide a callable `collate_fn(batch)` method
 to control batching (this registers the implementation directly under the
 declared `dataset` role's name):
 
 ```python
 from torch.utils.data import Dataset
 
-from training_framework.components import Resource, resource
+from naavik.components import Resource, resource
 
 
 @resource("dataset")
@@ -140,6 +200,11 @@ When the dataset does not define `collate_fn`, the data manager uses
 dict and number samples are collated field by field. Keeping the collator on the importable dataset class makes it
 available after checkpoint restoration and in spawned workers.
 
+The data manager defines what an epoch is for
+[`session_config.epochs`](../guide/04-configuration.md#run-length-in-epochs):
+the dataset padded to a multiple of the world size, which is what its sampler
+counts as one epoch.
+
 ### `checkpointer`
 
 Add the built-in `checkpointer` hook to YAML:
@@ -147,7 +212,7 @@ Add the built-in `checkpointer` hook to YAML:
 ```yaml
 checkpointer:
   checkpoint_every: 100
-  checkpoints_dir: ./runs/checkpoints  # optional
+  checkpoints_dir: ./checkpoints  # optional
   checkpoint_first: false              # optional; defaults to false
 ```
 
@@ -168,16 +233,19 @@ Because it is an iteration hook, it saves on:
 
 A component that needs something another run produced reads it with
 `Checkpointer.load_component(path, name, *, with_dependencies=True,
-session_type=None)`, which rebuilds only that resource and the instances it
-was wired to. The name is
+map_location="cpu", session_type=None, device=None)`, which rebuilds only that resource and the
+instances it was wired to; `device` moves every rebuilt `nn.Module` among them
+there, including a part the resource reaches without holding it as a
+submodule. The name is
 resolved through the *checkpoint's* bindings -- `model` finds whatever that
 run bound it to -- and the checkpoint's RNG is not adopted. The caller's RNG
 is left exactly as it was, even when the rebuilt components draw from it, so
 the caller's seed still decides what comes next. It raises `KeyError` when the checkpoint
-has no such resource and `ComponentDependencyError` when several instances
-answer; `session_type="training"` also rejects a checkpoint of another kind.
+has no such resource (an instance suffixed `imported` is never found by its
+implementation's name alone) and `ComponentDependencyError` when several
+instances answer; `session_type="training"` also rejects a checkpoint of another kind.
 This is how the analysis `trained_model` gets its model.
-`Checkpointer.load_component_state(path, name)` returns a component's saved
+`Checkpointer.load_component_state(path, name, *, map_location="cpu")` returns a component's saved
 state without building anything, and `Checkpointer.read_manifest(path)`
 describes the checkpoint; see
 [reading part of a checkpoint](../guide/05-checkpoints-and-resume.md#reading-part-of-a-checkpoint).
@@ -185,7 +253,15 @@ describes the checkpoint; see
 ### `tensorboard`
 
 The TensorBoard resource starts the external `tensorboard` command, creates a
-PyTorch `SummaryWriter`, and exposes it through `summary_writer`:
+PyTorch `SummaryWriter`, and exposes it through `summary_writer`. It needs
+the `tensorboard` extra (`pip install 'naavik[tensorboard]'`). `validate`
+refuses a launch using it whose built environment would not install
+`tensorboard` (its requirements file pins it, or a conda package names
+it), naming the extra; with an existing environment it says this is not
+checked, and a session there without it is refused when it is built.
+Comparing sessions does not need it: `data_recorder`'s `session.metrics`
+events are compared. A component needing such an optional distribution declares it
+(`optional_distributions`, `naavik.components.optional`).
 
 ```python
 # In a component that declares @requires_resource("tensorboard")
@@ -197,7 +273,15 @@ tensorboard.summary_writer.add_scalar(
 )
 ```
 
-The executable must be available and the selected port must be free. A
+`serve` (default `true`) controls the server, which then needs `host` and
+`port` (a port number); `logdir` is optional. With `serve: false` the
+resource starts no `tensorboard` process and only creates the writer, in the
+same directory; `host`, `port`, and `logdir` configure the server alone, so
+giving any of them with `serve: false` is an error. Use it where a server
+cannot or need not run, such as batch jobs sharing a node, and view the
+events later with a TensorBoard you start yourself.
+
+When serving, the executable must be available and the selected port must be free. A
 [second instance](../guide/02-wiring-components.md#configuring-a-component-more-than-once)
 writes its events to a directory carrying its instance suffix, but **must be
 given a `port` of its own**: two servers cannot share one, and the port is
@@ -206,25 +290,298 @@ closes the writer and terminates the external process.
 If setup fails after creating either handle, rollback closes the writer when
 present and terminates the partially started process.
 
+### `tensorboard_summaries`
+
+Writes summaries of the run to the [`tensorboard`](#tensorboard) resource's
+writer, after each iteration's steps, at `session.iteration`:
+
+```yaml
+tensorboard: {serve: false}
+tensorboard_summaries:
+  call_every: 10
+  scalars:                        # TensorBoard tag -> iteration_context key
+    train/loss: loss
+    dino: dino_metrics            # a mapping: one tag per entry (dino/<name>)
+  optimizer: true
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `call_every` | `1` | Write on the first iteration, every `call_every`-th, and the last |
+| `scalars` | `{}` | Tag -> iteration key. The value is a number, a one-element tensor, or a mapping of them (one tag per entry, `<tag>/<name>`) |
+| `optimizer` | `false` | Also write the optimizer's `optimizer/lr/group_<i>`, `optimizer/grad_norm`, `optimizer/last_loss` and `optimizer/completed_steps` |
+
+The values are read from the iteration context the way a step reads its
+inputs, so a key no step writes is an error when the session is built, not
+an empty plot. A value that is not a scalar is an error naming its tag. A
+configuration that writes nothing (no `scalars`, `optimizer: false`) is an
+error. It runs on rank 0 only, like `tensorboard`, so a distributed run
+writes one set of events.
+
+To compare these values across the runs of a sweep, see
+[Comparing sessions](../guide/12-comparing-sessions.md).
+
+Summaries are grouped by kind (`scalars`, and `optimizer`) so that other
+kinds -- images, histograms -- can be added as their own sections.
+
+### `data_recorder`
+
+Records the values a session computes -- losses and accuracies, per-layer
+statistics, attention maps, confusion matrices, per-sample predictions --
+after the steps of each recorded iteration. Each value is declared in the
+section of its kind, and each section has its own `call_every`: where a
+value goes is said by its section, never guessed from the value.
+
+```yaml
+data_recorder:
+  scalars:                          # numbers -> session.metrics events, printed
+    call_every: 10
+    values: {acc: accuracy, val: val_losses}           # name -> iteration_context key
+  tensors:                          # -> data/<name>/<iteration>.npy
+    call_every: 100
+    values:
+      attention/l3: {key: attention_map, view: heatmap}  # with a suggested chart
+      activations: layer_outputs                       # a dict of tensors: a file each
+  tables:                           # -> data/<name>/<iteration>.csv
+    call_every: 100
+    values: {layers/stats: layer_stats}
+  pictures:                         # -> data/<name>/<iteration>.png
+    call_every: 1000
+    values: {attention/map: attention_figure}        # a matplotlib figure
+```
+
+| Section key | Default | Meaning |
+|---|---|---|
+| `call_every` | `10` | Record on the first iteration, every `call_every`-th, and the last |
+| `values` | `{}` | Name -> iteration_context key; under `tensors` and `tables` also name -> `{key, view}`, where `view` suggests a chart: `line`, `heatmap`, `histogram`, `image`, `scatter` or `table` |
+| `optimizer` (`scalars` only) | `true` | Also record the optimizer's learning rates, gradient norm, loss and completed steps, when it reports them |
+| `log_file` (`scalars` only) | stdout | File the printed lines are written to; its directory is created, and a resumed or extended run appends to it |
+
+A section records only when given, and an entry gives at least one; a
+section that would record nothing (`tensors` without `values`, `scalars`
+without `values` and with `optimizer: false`) is refused. The hook runs
+every greatest common divisor of its sections' `call_every`s, and each
+section records on its own.
+
+What each section takes, and what it makes of it:
+
+| Section | Value | Recorded as |
+|---|---|---|
+| `scalars` | A number or a one-element tensor; a dict of them is one name per entry (`val/kl`) | A `session.metrics` event (`values`) and the printed line |
+| `tensors` | A tensor or numpy array (a 0-d one too); a dict of them is a file per entry (`data/<name>/<key>/...`, nested dicts likewise) | `.npy`, exact shape and element type; `session.data_saved` with `kind: tensor`, `shape`, `dtype` |
+| `tables` | A dict of column name to equal-length columns (lists, tuples, 1-D tensors or arrays) of numbers, booleans or strings | `.csv` with a header row; `session.data_saved` with `kind: table`, `shape: [rows, columns]`, `columns` |
+| `summaries` | A tensor or numpy array (or a dict of them), reduced over its `sample_axis` where it is computed, on its own device | `.npz`: a summary per entry of the value (how many samples, their mean and spread, lowest and highest); `session.data_saved` with `kind: summary`, `shape`: the value's beside its samples |
+| `pictures` | A picture the session draws: a matplotlib figure, a PIL image, or the bytes of a PNG or JPEG file; a dict of them is a file per entry | `.png` (a figure at its own size and resolution); `session.data_saved` with `kind: picture`, `shape: [height, width]` |
+
+A figure is drawn, not closed: make it with `matplotlib.figure.Figure(...)`,
+which nothing else holds, rather than `plt.figure()`, which stays open until
+it is closed. An experiment's page in the control room shows each picture
+after the charts of its group (`attention/map` with `attention/...`), with
+an axis of the recorded iterations to slide along.
+
+A value its section cannot take is an error naming the value and its
+section: a tensor of several elements under `scalars`, a number under
+`tensors` or `tables`, a table whose columns differ in length or hold
+other values (a missing number is `nan`), an element type `.npy` has no
+equivalent of (`bfloat16`: convert it first). A `tensors` or `tables` name
+is its folder under `data/` (letters, digits, `_`, `-`, `.`; `/` nests it),
+and so is a dict's key; two names may not share a folder (`a` and `a/b`, or
+`a` under both sections), and no part may start with `checkpoints`
+(fetching leaves such folders out). Each file is described by a
+`session.data_saved{name, iteration, path, kind, shape, dtype, columns, view, format}`
+event (through `event_emitter`), as `checkpointer` records each checkpoint;
+a file is complete when its event is written, and a run recording an
+iteration again replaces its file. `format` names how the file is laid out
+(`npy` for a tensor, `csv` for a table: the `DataFileFormat`s of
+`naavik.data_files`, which write them and read them back), so a reader asks
+for the format by that name and never guesses it from the file's name.
+(Events written before formats were named have none, and are read as `npy`
+or `csv` by their kind; those written before tensors were named so say
+`kind: array`, and are read as `tensor`.)
+
+**What an entry declares of its quantity.** The numbers a session records
+do not say what they are, so an entry may say it, beside its `key`:
+
+| Key | Under | Says |
+|---|---|---|
+| `role` | `scalars`, `tensors` | What the session's iterations are to this quantity: `progress` (the ordered steps of one process: its last and its best value mean something) or `sample` (passes over data in no order: its mean and spread do). Left out: `progress` in a training session, `sample` in an analysis |
+| `weight` | `scalars`, `tensors` | The scalar (by its name under `scalars.values`) holding how many samples each value stands for: a batch's size, for a batch's mean. A mean over the session then weighs each value by it, so a smaller last batch does not count as much as a full one |
+| `family` | `scalars`, `tensors` | The value is a dict, recorded as one entry per key as always (`norm/fc1`, `norm/fc2`); with this, they are read as one quantity with an axis of this name (`family: layer`) |
+| `axes` | `tensors` | A name for each of the tensor's axes, in order (`[sample, layer, head]`) |
+| `labels` | `tensors` | The labels along an axis, by its name, one per index (`{layer: [fc1, fc2]}`) |
+| `sample_axis` | `tensors` | The axis that holds the samples the value was computed for (a batch): its length may differ from one iteration to the next, and every sample counts once |
+
+```yaml
+data_recorder:
+  scalars:
+    values:
+      acc: {key: batch_accuracy, weight: batch_size}     # a batch's mean, weighed by its size
+      batch_size: batch_size
+      norm: {key: layer_norms, family: layer}            # a dict: one value per layer
+  tensors:
+    values:
+      attention:
+        key: attention_per_sample                         # [batch, layer, head]
+        axes: [sample, layer, head]
+        sample_axis: sample
+        labels: {layer: [fc1, fc2]}
+```
+
+**A summary in place of the samples.** A value recorded under `tensors`
+is kept whole, sample by sample, and reduced when it is presented. A value
+too large for that -- a batch of activations at every iteration -- goes
+under `summaries`: it is reduced over its `sample_axis` in the session, on
+the device it is on (in 64 bits; on the cpu for `mps`, which has none), and
+only its summary per entry is written. What is presented from it -- the
+mean, the spread, the lowest and highest of every entry, over one iteration
+or all of them -- is exactly what the samples would have given, since
+summaries merge in any order with the same result; what is not kept is the
+samples themselves (a histogram of them, one sample's value). An entry of
+`summaries` declares `axes`, `labels`, `sample_axis` and `role` as one of
+`tensors` does; without a `sample_axis` the value is one sample.
+
+```yaml
+data_recorder:
+  summaries:
+    call_every: 1
+    values:
+      activations:
+        key: activations_per_sample            # [batch, layer, unit], on the GPU
+        axes: [sample, layer, unit]
+        sample_axis: sample
+```
+
+What is declared is said once, in a `session.quantities_declared{quantities}`
+event before anything is recorded (a recorder that declares nothing emits
+none), so whoever reads the session's events knows how to read what
+follows; nothing is inferred from a name or a shape. A declaration that
+cannot hold is refused when the session is built, saying where: a `weight`
+that is not a scalar this recorder records (or is a family, or the quantity
+itself), a tensor recorded more often than its weight, a `sample_axis` or
+`labels` of an axis not among `axes`, a quantity with both a sample axis
+and a weight (with its samples in the value, each counts once). A value
+that is not what its entry declares is refused when it is recorded: not a
+dict for a `family` (or a dict of dicts), another number of axes than
+`axes` names, another number of indices than an axis has `labels`. The
+types are in `naavik.quantities` (`QuantityDeclaration`, `ROLES`,
+`SessionQuantitiesDeclared`), which recording and presenting share.
+
+The values are read from the iteration context the way a step reads its
+inputs, so a key no step writes is an error when the session is built, and
+so is a key a hook writes less often than the recorder runs. A value
+written at another cadence -- a validation hook every 500 iterations --
+goes in an instance of its own:
+
+```yaml
+data_recorder#validation:
+  scalars: {call_every: 500, optimizer: false, values: {validation/kl: validation_kl}}
+```
+
+Two instances may not record one scalar name (the run's charts and metrics
+table would keep one of the two) or write into one data folder; both are
+refused before anything is built, naming the instances. It runs on rank 0
+only. Extending a run may change each section's `call_every`.
+
+`metrics_recorder`, which recorded the scalars before, is removed: a
+config naming it is refused with the entry to write instead
+(`data_recorder: {scalars: {...}}`, the same keys under `scalars`), and a
+checkpoint holding it cannot be resumed or extended by this version.
+
+### `model_diagram`
+
+Configure `model_diagram: {}` to get pictures of the model and the session
+in the session dir, on rank 0:
+
+- `model_diagram.*` -- how data flows through the model. It is taken from
+  the model's **first forward call** in the run, so it shows the real inputs
+  (keyword inputs by name), the modules and the torch operations between
+  them (`cat`, `+`, ...), linked by the tensors that flow, with their shapes.
+  A framework block is a dashed cluster naming the instance that fills its
+  role (`sequence_encoder TorchTransformerEncoder = torch_transformer_encoder`).
+- `model_diagram_components.*` -- the model's component wiring: the model
+  and every component it is wired to, an arrow per role, each with its class
+  and the parameters it holds itself (trainable, and frozen). Imported
+  components name their import. Drawn when the session starts.
+- `model_diagram_session.*` -- the whole session's component wiring: every
+  resource, hook and step, grouped by kind. Solid arrows are requirements
+  (labelled with the role when it differs from the instance, so
+  per-component wiring such as `dataset: imagenet#val` shows), dashed arrows
+  are data from the step or hook that writes an `iteration_context` key to
+  the one that reads it (labelled with the key), dotted arrows are `@wraps`
+  and `@activates`. It is the wiring the execution graph prints, drawn.
+  Drawn when the session starts.
+
+Each is written as `.dot` (Graphviz) and `.mmd` (Mermaid, which GitHub and
+VS Code render) text, and as the pictures `formats` lists.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `depth` | `2` | Module levels below the model drawn as boxes; deeper modules are part of their ancestor's box |
+| `show_shape_ops` | `false` | Draw `view`, `reshape`, `transpose`, ... as nodes; otherwise they are folded into the edges |
+| `collapse_repeats` | `true` | Draw a chain of numbered layers of one type once (`layers.0-5 TransformerEncoderLayer x6`) |
+| `component_wiring` | `true` | Also draw component wiring; `false` draws the model diagram only |
+| `scope` | `both` | Which component wiring: `model` (`_components`), `session` (`_session`) or `both` |
+| `formats` | `[png, svg]` | Pictures to write: `png`, `svg`, `pdf` |
+| `dpi` | `150` | PNG resolution |
+| `file` | `model_diagram` | File name stem; a suffixed instance appends `_<suffix>` |
+| `graphviz_dot` | none | Path of Graphviz's `dot`, when it is not found by itself (below) |
+
+Pictures are laid out by **Graphviz** (`conda install -c conda-forge
+graphviz`, or `apt-get install graphviz`; it is a system program, not a
+Python package). Its `dot` is looked for, in order, at `graphviz_dot`, at the
+`GRAPHVIZ_DOT` environment variable, on `PATH`, and beside the running
+Python -- where a conda or virtual environment installs it, so it is found
+even when an IDE runs the environment's interpreter without activating it.
+A `graphviz_dot` or `GRAPHVIZ_DOT` that is not an executable is reported,
+not passed over. Without Graphviz the pictures are drawn with matplotlib:
+top-down rows, boxes sized from their labels, components of one kind side by
+side with a colour legend, no cluster boxes; arrows may cross boxes. A
+warning says so and lists where `dot` was looked for.
+
+The recording adds a little Python work to that one forward call (about a
+millisecond on a small ViT) and is removed right after it; drawing takes
+well under a second, once. With DDP the other ranks wait for that at their
+next collective. Nothing that goes wrong while recording or drawing stops
+the run: it is reported as a `RuntimeWarning`.
+
+It draws the module bound to `model`. For another one -- a teacher, say --
+wire a second instance to it:
+`model_diagram#teacher: {dependency_bindings: {model: teacher_model}}`.
+
+Limits: only what runs inside the model's `forward` is drawn (a loss outside
+it is not); the diagram shows the path the first call took; a
+`torch.compile`d model is skipped with a warning, its operations cannot be
+seen.
+
 ## Analysis built-ins
 
 | Name | Kind | Purpose |
 |---|---|---|
 | `trained_model` | Resource | Loads the `model` role from the source training checkpoint; enabled by default |
-| `logger` | Hook | Prints `Analysis iteration <current>/<maximum>`; enabled by default |
+| `data_recorder` | Lifecycle hook | As in training ([below](#data_recorder)); its line reads `Analysis iteration <current>/<maximum>`; enabled by default |
+| `logger` | Lifecycle hook | Deprecated: use `data_recorder.scalars` |
 | `layer_inspector` | Resource | Captures forward-pass input/output of selected `trained_model` layers via forward hooks; requires `trained_model`; not enabled by default |
 | `data_manager` | Resource | Iterates the `dataset` role once, in order, with a plain `DataLoader`; requires `dataset` (no `ddp`); not enabled by default |
 | `load_batch` | Step | Takes the next batch from the analysis `data_manager` and names its parts; [generic step](generic-steps.md#load_batch) |
 | `forward` | Step | Calls `trained_model.model` on context keys, without gradients by default; [generic step](generic-steps.md#forward-in-an-analysis-session) |
 | `compute` | Step | Shared with training; [generic step](generic-steps.md#compute) |
+| `profiler` | Lifecycle hook | Shared with training; [Profiler](profiler.md) |
 
-The analysis logger lives in the analysis registry. `trained_model` is shared
+Analysis also provides `model_diagram`, `module_part`, `backbone_with_head`,
+`multi_view`, `ema_teacher`,
+`projection_head`, and the [transformer resources](transformer-blocks.md).
+To use `model_diagram` in analysis, bind its `model` dependency to a suitable
+`nn.Module` resource using `dependency_bindings`; the training `model` role
+does not provide an analysis default.
+
+The analysis `data_recorder` lives in the analysis registry and accepts
+the same config as the training one. `trained_model` is shared
 and can be activated by any session type. Analysis sessions activate it by
 default, so an unbound analysis session must provide:
 
 ```yaml
 trained_model:
-  model_checkpoint_path: ./runs/session_.../checkpoints/<checkpoint-name>
+  model_checkpoint_path: ./sessions/session_.../checkpoints/<checkpoint-name>
 ```
 
 The path must reference an existing, trusted framework `TrainingSession`
@@ -237,7 +594,7 @@ separate from the training one. It does not use `ddp`, does not shuffle or
 repeat, and keeps no resumable state: each sample is delivered exactly once,
 in dataset order. `dataset` is also a declared role in the analysis scope;
 register an analysis-scoped or shared `Resource` under that name, or bind one
-with `component_bindings`.
+with `role_bindings`.
 
 ```yaml
 data_manager:
@@ -247,12 +604,18 @@ data_manager:
   drop_last: false     # optional; drop a final partial batch
 ```
 
+Other keys are refused, as for the training `data_manager`.
+
 While the session is active, `data_manager.data_iter` is an iterator over the
 `DataLoader` (also exposed as `data_manager.dataloader`), and the dataset's
 optional `collate_fn` is used the same way as in training. When a step calls
 `next(data_iter)` after the last batch, the `StopIteration` ends the analysis
 session cleanly, so a run stops at whichever comes first: the end of the data
-or `max_iterations`. The partial final iteration is not counted.
+or `max_iterations`. The partial final iteration is not counted. Give
+`session_config.epochs: 1` instead of `max_iterations` to run exactly one full
+pass: the session sets `max_iterations` to the number of batches, so progress
+shows the real total. Any other number of epochs is refused, because the data
+does not repeat.
 
 ```python
 @requires_resource("data_manager")
@@ -282,7 +645,7 @@ layer_inspector:
     - "encoder\\.layer\\.\\d+\\.attention$"    # the name from model.named_modules()
   module_types:              # optional list[str], dotted paths resolved to classes
     - torch.nn.MultiheadAttention
-  always_call: false          # optional, default false; forwarded to register_forward_hook
+  always_call: false          # optional, default false (a boolean); forwarded to register_forward_hook
 ```
 
 At least one of `name_patterns` or `module_types` is required. Layers are

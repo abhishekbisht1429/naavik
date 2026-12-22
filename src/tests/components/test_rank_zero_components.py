@@ -14,7 +14,7 @@ import warnings
 
 import pytest
 
-from training_framework.components import (
+from naavik.components import (
     LifecycleHook,
     Resource,
     Step,
@@ -28,7 +28,7 @@ from training_framework.components import (
     wraps,
 )
 from tests.test_utils import build_session
-from training_framework.session import TRAINING_SESSION_TYPE
+from naavik.session import TRAINING_SESSION_TYPE
 
 
 def make_resource(name: str, *, requires: str | None = None) -> type[Resource]:
@@ -86,12 +86,19 @@ DDP_CONFIG = {
 }
 
 
+#: What the session's defaults leave on every rank: the event emitter the
+#: default `data_recorder` requires (any component on any rank may emit).
+DEFAULTS_ON_EVERY_RANK = {"event_emitter"}
+
+
 def session_for(tmp_path, active, *, bindings=None):
     """A session configuring `active`, with the built-in `ddp` bound to its
     `model` role.
 
-    The session also holds the default logger and checkpointer. Both are
-    rank-zero-only by class, so no answer below includes them.
+    The session also holds the defaults: `data_recorder` and
+    `checkpointer` are rank-zero-only by class, so no answer below includes
+    them; the `event_emitter` the recorder requires is on every rank, so
+    every answer does (`DEFAULTS_ON_EVERY_RANK`).
     """
     return build_session(
         tmp_path,
@@ -122,7 +129,7 @@ def test_rank_zero_only_rejects_something_that_is_not_a_component():
 def test_the_built_in_reporting_components_are_rank_zero_only():
     registry = component_registry(TRAINING_SESSION_TYPE)
 
-    reporting = ("logger", "checkpointer", "tensorboard", "timer")
+    reporting = ("data_recorder", "logger", "checkpointer", "tensorboard", "timer")
     assert all(registry[name].rank_zero_only for name in reporting)
 
     parallel = ("ddp", "optimizer", "data_manager")
@@ -137,7 +144,7 @@ def test_secondary_ranks_keep_everything_that_is_not_rank_zero_only(tmp_path):
 
     keep = session_for(tmp_path, active).rank_parallel_names()
 
-    assert keep == {"ddp", "rz_model", "rz_train"}
+    assert keep == {"ddp", "rz_model", "rz_train"} | DEFAULTS_ON_EVERY_RANK
 
 
 def test_a_dependency_of_a_rank_zero_component_is_kept_unless_declared_too(tmp_path):
@@ -154,8 +161,8 @@ def test_a_dependency_of_a_rank_zero_component_is_kept_unless_declared_too(tmp_p
         rank_zero_components=["rz_reporting_sink"],
     )
 
-    assert kept == {"ddp", "rz_model", "rz_train", "rz_reporting_sink"}
-    assert declared == {"ddp", "rz_model", "rz_train"}
+    assert kept == {"ddp", "rz_model", "rz_train", "rz_reporting_sink"} | DEFAULTS_ON_EVERY_RANK
+    assert declared == {"ddp", "rz_model", "rz_train"} | DEFAULTS_ON_EVERY_RANK
 
 
 def test_a_dependency_a_parallel_component_shares_is_kept(tmp_path):
@@ -167,7 +174,7 @@ def test_a_dependency_a_parallel_component_shares_is_kept(tmp_path):
 
     keep = session_for(tmp_path, active).rank_parallel_names()
 
-    assert keep == {"ddp", "rz_model", "rz_train", "rz_shared"}
+    assert keep == {"ddp", "rz_model", "rz_train", "rz_shared"} | DEFAULTS_ON_EVERY_RANK
 
 
 def test_a_rank_zero_component_a_parallel_one_needs_is_an_error(tmp_path):
@@ -243,7 +250,7 @@ def test_a_rank_zero_component_may_depend_on_another(tmp_path):
 
     keep = session_for(tmp_path, active).rank_parallel_names()
 
-    assert keep == {"ddp", "rz_model", "rz_train"}
+    assert keep == {"ddp", "rz_model", "rz_train"} | DEFAULTS_ON_EVERY_RANK
 
 
 def test_only_the_edge_from_an_every_rank_component_is_reported(tmp_path):
@@ -272,20 +279,17 @@ def test_the_config_key_drops_a_component_that_is_not_marked(tmp_path):
     keep = session_for(tmp_path, active).rank_parallel_names(rank_zero_components=["rz_report"],
     )
 
-    assert keep == {"ddp", "rz_model", "rz_train"}
+    assert keep == {"ddp", "rz_model", "rz_train"} | DEFAULTS_ON_EVERY_RANK
 
 
-def test_the_config_key_warns_when_it_excludes_a_component_using_ddp(tmp_path):
-    """The escape hatch can recreate the hang the opt-in list invited."""
+def test_the_config_key_refuses_to_exclude_a_component_using_ddp(tmp_path):
+    """Excluding a participant in the collectives would hang the other ranks."""
     make_resource("rz_model")
     make_hook("rz_report", requires="ddp")
     active = {"ddp", "rz_model", "rz_report"}
 
-    with pytest.warns(RuntimeWarning, match="rz_report"):
-        keep = session_for(tmp_path, active).rank_parallel_names(rank_zero_components=["rz_report"],
-        )
-
-    assert keep == {"ddp", "rz_model"}
+    with pytest.raises(ValueError, match=r"excludes components that require the DDP resource: \['rz_report'\]"):
+        session_for(tmp_path, active).rank_parallel_names(rank_zero_components=["rz_report"])
 
 
 def test_a_class_marked_component_using_ddp_is_not_questioned(tmp_path):
@@ -298,7 +302,7 @@ def test_a_class_marked_component_using_ddp_is_not_questioned(tmp_path):
         warnings.simplefilter("always")
         keep = session_for(tmp_path, active).rank_parallel_names()
 
-    assert keep == {"ddp", "rz_model"}
+    assert keep == {"ddp", "rz_model"} | DEFAULTS_ON_EVERY_RANK
     assert [str(warning.message) for warning in caught] == []
 
 
@@ -312,7 +316,7 @@ def test_the_config_key_resolves_role_names_through_the_bindings(tmp_path):
         rank_zero_components=["reporter"],
     )
 
-    assert keep == {"ddp", "rz_model"}
+    assert keep == {"ddp", "rz_model"} | DEFAULTS_ON_EVERY_RANK
 
 
 def test_the_config_key_rejects_a_component_this_session_does_not_configure(tmp_path):
@@ -332,7 +336,7 @@ def test_the_ddp_resource_itself_is_never_dropped(tmp_path):
     keep = session_for(tmp_path, active).rank_parallel_names(rank_zero_components=["ddp"],
     )
 
-    assert keep == {"ddp", "rz_model"}
+    assert keep == {"ddp", "rz_model"} | DEFAULTS_ON_EVERY_RANK
 
 
 def test_parallel_components_still_decides_the_answer_when_given(tmp_path):

@@ -1,0 +1,58 @@
+// The sweep builder, against a real bridge serving a project repository
+// whose default host runs on this machine (src/tests/bridge/test_bridge_e2e.py):
+// a mission file started from a session file, an override and a vary row
+// picked from the session's places, previewed and saved. The test commits
+// it; mission-launch.spec.ts then launches it.
+import { expect, type Page, test } from "@playwright/test";
+
+const address = process.env.BRIDGE_URL ?? "";
+const sessionFile = process.env.SESSION_FILE ?? "";
+
+test.beforeAll(() => {
+  expect(address, "BRIDGE_URL: the bridge's address with its #token=").toContain("#token=");
+  expect(sessionFile, "SESSION_FILE: the session file to start from").not.toBe("");
+});
+
+async function pick(page: Page, label: string, search: string, option: string): Promise<void> {
+  const select = page.getByRole("combobox", { name: label });
+  await select.click();
+  await select.fill(search);
+  await page.getByRole("option", { name: option, exact: true }).click();
+}
+
+test("a mission file is built from a session file, previewed and saved", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto(address);
+  await expect(page).toHaveURL(/:\d+\/$/);
+  // Mission files, all campaigns' (each campaign's page lists its own).
+  await page.goto(new URL("/missions", address).toString());
+  await page.getByLabel("Start from a session file").getByRole("link", { name: sessionFile }).click();
+  await expect(page.getByRole("heading", { name: "New mission" })).toBeVisible();
+  await expect(page.getByLabel("Mission file", { exact: true })).toHaveValue("missions/base.yaml");
+
+  await page.getByText("Overrides (0 configured)").click();
+  await page.getByRole("button", { name: "Add an override to recipe 1 in job_0" }).click();
+  await pick(page, "Override 1 of recipe 1 in job_0: address", "max_iter", "session_config.max_iterations");
+  await page.getByLabel("Override 1 of recipe 1 in job_0: value").fill("2");
+  await page.getByText("Vary (0 configured)").click();
+  await page.getByRole("button", { name: "Add a vary row to recipe 1 in job_0" }).click();
+  await pick(page, "Vary 1 of recipe 1 in job_0: address", "rng_seed", "session_config.rng_seed");
+  await page.getByLabel("Vary 1 of recipe 1 in job_0: values").fill("1, 2");
+
+  const experiments = page.getByRole("table", { name: "Experiments" });
+  await expect(experiments).toContainText("job_0/base/001", { timeout: 60_000 });
+  await expect(experiments).toContainText("session_config.rng_seed=2");
+  // Its being uncommitted keeps only a launch from it, which the mission page offers.
+  await expect(page.getByText("missions/base.yaml is not committed", { exact: false })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Advanced" }).click();
+  await page.getByRole("group", { name: "Code to run" }).getByLabel("Code", { exact: true }).click();
+  await page.getByRole("option", { name: "the commit" }).click();
+  await page.getByRole("button", { name: "Create mission" }).click();
+  // Created: its mission page, where it is launched, in the form's place.
+  await expect(page).toHaveURL(/\/missions\/missions\/base\.yaml$/);
+  await expect(page.getByRole("heading", { name: /^Mission · / })).toBeVisible();
+  const yaml = page.locator("details").filter({ has: page.getByText("Mission YAML", { exact: true }) });
+  await yaml.getByText("Mission YAML", { exact: true }).click();
+  await expect(yaml.locator("pre")).toContainText(/code_to_run:\s+commit:/);
+});
