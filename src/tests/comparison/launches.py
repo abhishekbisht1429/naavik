@@ -1,0 +1,89 @@
+"""Launches for the comparison tests: a repository with a mission whose
+recipe overrides, sweeps and includes, compiled and launched (submitted to
+a fake scheduler), its receipt in `tmp_path/receipts`."""
+
+from __future__ import annotations
+
+import copy
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+from tests.hpc.batch_repo import TRAINING_CONFIG, compile_repo, make_repo, manifest
+from tests.hpc.fakes import FakeSubmitter
+from tests.hpc.services.test_submission import profile_for, run
+
+
+@dataclass
+class Launched:
+    root: Path
+    receipts: Path
+    launch: str
+
+    def experiment(self, name: str) -> str:
+        return f"experiment:{self.launch}/{name}"
+
+
+def session(**session_config) -> dict:
+    """The test session: an optimizer, a model, and a dataset from an included file (`configs/data.yaml`)."""
+    config = copy.deepcopy(TRAINING_CONFIG)
+    (entry,) = config["sessions"]
+    entry.pop("flowers102")
+    entry["includes"] = ["data.yaml"]
+    entry["session_config"].update(session_config)
+    return config
+
+
+DATA = {"flowers102": {"root": "${path:datasets}/flowers", "split": "train"}}
+
+
+def recipe(name: str = "frozen", **changes) -> dict:
+    made = {"name": name,
+            "overrides": [{"component": "fine_tuned_model", "path": "frozen", "value": ["module.*"]}],
+            "vary": [{"component": "optimizer", "path": "optimizer.kwargs.lr", "values": [0.001, 0.0001]},
+                     {"path": "session_config.rng_seed", "values": [41, 42]}]}
+    made.update(changes)
+    return made
+
+
+def launched(tmp_path: Path, *recipes: dict, files: dict | None = None, folder: str = "one") -> Launched:
+    """A launch of a mission running `recipes` (default: `recipe()`) on the test session."""
+    data = manifest(environment={})
+    data["groups"]["probes"]["experiments"] = list(recipes or (recipe(),))
+    root = make_repo(tmp_path / folder, manifest=data, config=session(), requirements=None,
+                     extra_files={"configs/data.yaml": yaml.safe_dump(DATA), **(files or {})})
+    profile = profile_for(tmp_path)
+    profile["profiles"]["cluster"]["paths"] = {"datasets": "/scratch/datasets"}
+    compiled = compile_repo(root, profile_data=profile)
+    run(compiled, tmp_path, FakeSubmitter(), receipt_info={"repository": str(root), "manifest": "batch.yaml"})
+    return Launched(root, tmp_path / "receipts", compiled.plan.batch_id)
+
+
+def commit(root: Path, files: dict[str, str]) -> None:
+    for relative, text in files.items():
+        (root / relative).write_text(text)
+    for argv in (["add", "-A"], ["commit", "-q", "-m", "later"]):
+        subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *argv], cwd=root, check=True)
+
+
+def launched_from_checkpoints(tmp_path: Path) -> Launched:
+    """A launch of analyses, one per checkpoint of another mission (`from_mission`, its checkpoints from a fake port)."""
+    from naavik.launcher.compile.compiler import compile_plan
+    from naavik.launcher.config.schema import parse_profiles
+    from naavik.launcher.ports.repository import GitRepository
+    from tests.hpc.batch_repo import CLOCK, FakeFacts
+    from tests.launcher.test_from_mission import ANALYSIS, Port, mission
+
+    root = make_repo(tmp_path / "analyses", manifest=mission(from_mission={"id": SOURCE, "experiments": ["short/*"]}),
+                     extra_files={"configs/analysis.yaml": yaml.safe_dump(ANALYSIS)})
+    compiled = compile_plan(manifest_path="batch.yaml", repository=GitRepository(root),
+                            profile=parse_profiles(profile_for(tmp_path), None, "profiles.yaml"), facts=FakeFacts(root),
+                            clock=CLOCK, checkpoint_facts=Port())
+    run(compiled, tmp_path, FakeSubmitter(), receipt_info={"repository": str(root), "manifest": "batch.yaml"})
+    return Launched(root, tmp_path / "receipts", compiled.plan.batch_id)
+
+
+#: The mission `launched_from_checkpoints` takes its checkpoints from.
+SOURCE = "arch-20261118T090000Z-9e04101571a2"

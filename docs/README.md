@@ -132,6 +132,9 @@ task you need.
 - [Tags](concepts/tags.md) — names put on a checkout's config files,
   launches and experiments to find and compare them, kept per checkout with
   undo, and what a tag selects through the graph
+- [Comparing experiments](concepts/comparing.md) — what each experiment ran,
+  and where each of its values comes from (the sweep, an override, a file,
+  the launch)
 - [Presenting what sessions record](concepts/presenting-recorded-values.md) —
   recorded values as curves for any renderer: lines, seed bands whose
   members count once, buckets that keep extremes, and updates since a cursor.
