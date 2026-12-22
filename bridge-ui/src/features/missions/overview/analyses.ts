@@ -3,7 +3,7 @@
  * combination of their own settings: an entry), each configuration's values
  * along training, and the outcome from analyses the page is scored by. */
 
-import { type AnalysisAsked, fileShort, type Overview, scoreFormat } from "./overview";
+import { type AnalysisAsked, type Difference, fileShort, type Overview, originText, scoreFormat } from "./overview";
 
 export type { AnalysisAsked };
 
@@ -213,4 +213,25 @@ export function namesText(names: readonly string[]): string {
     }
     return `${stem}${runs.join(", ")}`;
   }).join(" · ");
+}
+
+/** Where an analysis configuration's changed setting came from, with the launches it was made in: a source setting
+ * in the training launches its runs read (`vary in batch #1, #3`), one of its own in the analysis mission's
+ * launches (`vary in probes #2`); as its file has it, that file (`probe.yaml`). */
+export function provenanceText(overview: Overview, index: number, difference: Difference,
+  launchNumbers: ReadonlyMap<string, number>, file: string): string {
+  const origin = difference.value.origin;
+  if (origin?.kind === "session" || origin?.kind === "include") return origin.file ? fileShort(origin.file) : originText(origin);
+  const stem = (path: string) => fileShort(path).replace(/\.ya?ml$/, "");
+  const configuration = overview.configurations[index]!;
+  const numbers = (found: number[]) => [...new Set(found)].sort((a, b) => a - b).map((number) => `#${number}`).join(", ");
+  if (overview.facts[difference.fact]?.source) {
+    const read = new Set(overview.experiments.flatMap((experiment) =>
+      (experiment.configuration === index && experiment.source ? [experiment.source.launch] : [])));
+    const trained = overview.trained.filter((item) => read.has(item.launch));
+    const files = [...new Set(trained.flatMap((item) => (item.file ? [stem(item.file)] : [])))];
+    return trained.length ? `${originText(origin)} in ${files.join(", ") || "the training"} ${numbers(trained.map((item) => item.number))}` : originText(origin);
+  }
+  const own = configuration.launches.flatMap((launch) => (launchNumbers.has(launch) ? [launchNumbers.get(launch)!] : []));
+  return own.length ? `${originText(origin)} in ${stem(file)} ${numbers(own)}` : originText(origin);
 }

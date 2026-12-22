@@ -7,10 +7,10 @@
 import { Menu } from "@mantine/core";
 import { useNavigate } from "@tanstack/react-router";
 
-import { alongCheckpoints, iterationSpan, launchReads, namesText, stepText } from "./analyses";
+import { alongCheckpoints, iterationSpan, launchReads, namesText, provenanceText, stepText } from "./analyses";
 import { CHECKPOINT_COLOURS, CheckpointChart } from "./CheckpointChart";
 import {
-  differences, fileShort, type Overview, originText, scoreColour, scoreFormat, scoreRange, scoredBy, scoring, settingNames,
+  differences, fileShort, type Overview, scoreColour, scoreFormat, scoreRange, scoredBy, scoring, settingNames,
   startNames, valueText,
 } from "./overview";
 import type { SelectedProps } from "./SelectedConfiguration";
@@ -93,7 +93,9 @@ export function SelectedAnalysis({ overview, index, names, launchNumbers, file, 
               <span className="mo-mono" style={{ fontWeight: 700 }}>
                 {valueText(difference.written.value, difference.written.present)} → {valueText(difference.value.value, difference.value.present)}
               </span>
-              <span className="mo-badge" title={difference.value.origin?.at ?? undefined}>{originText(difference.value.origin)}</span>
+              <span className="mo-dim" style={{ fontSize: 11.5, textAlign: "right" }} title={difference.value.origin?.at ?? undefined}>
+                {provenanceText(overview, index, difference, launchNumbers, file)}
+              </span>
             </div>
           ))}
           <span>files as written</span>

@@ -364,6 +364,8 @@ leaves the editor.
 a mission file (the **Missions** page, `/missions`, or a campaign's
 **Missions** tab, each file with how many launches it has and its newest)
 shows its page, `/missions/PATH`, where nothing is compiled until asked.
+It has three tabs: **Overview** (below), **Launches** (`?tab=launches`) and
+**Mission file** (`?tab=file`: the summary, its versions and **New launch**).
 Its **Mission summary** says what the file runs: its **Session file** (the
 base session config), its **Jobs**, each with the resources every
 experiment of it gets and, as a tree always open, the experiments its
@@ -386,6 +388,38 @@ it is, and the preview says what its snapshot takes: see
 order each was first launched, marked **current file** or **edited
 since**), where one picked shows the file it ran or compares it with the
 file now, and two picked compare their files.
+
+**A mission's overview.** The **Overview** tab draws all of a mission's
+launches as one picture. A *configuration* is the settings an experiment ran
+with, its seed left out; the experiments of one configuration are its runs,
+whichever launch made them. **How the mission went** puts each experiment at
+its outcome under its launch, with the best so far as a line. The **mission
+ring** puts a dot per configuration: the settings every session file shares
+in the middle, a first dot per session file as written, and each further ring
+one more setting changed from that file. An arrow joins two configurations
+that differ the least, labelled with what changed and by how much the
+outcome moved; the path to the best is lit. A difference counts as better only
+when it is more than twice its noise, and runs of unequal length are compared
+at the step both reached. **Outcome** picks what scores the dots (a tag of
+its sessions, the last value or the best, which way is better), and **Graph
+| Tree** draws the same configurations as a tree. Clicking a dot shows that
+configuration: its score, what differs from its session file, its runs and
+curves, **Compare with…** and **Launch again with…**. Below: **What each
+setting does** (pairs that differ in one setting only), **Every experiment**
+(a line per experiment across its settings) and, when the mission's
+checkpoints were analysed, **Training vs analysis**.
+
+An analysis mission whose `from_mission` reads this mission's launches is
+listed in the header (*analysed by probes.yaml*), and **Outcome** offers
+what its analyses recorded (*probe/acc · probes.yaml · depth 12*): the dots
+are then scored at each configuration's latest checkpoint analysed (or its
+best), and the ones never analysed are grey. An analysis mission's own
+overview places its configurations on the training configurations it read
+(a training session file × its own as the starting dots, the training's
+settings named *source lr*), scores them by what its analyses recorded, and
+shows below **What its analyses recorded**: every quantity at each checkpoint
+analysed, a family's or tensor's entries as a grid. Analyses not fetched to
+this machine are read once fetched.
 
 **A host per job.** Every job runs on the launch host unless **Hosts per
 job** (on a mission of several jobs) gives it another. The jobs on one host

@@ -1,11 +1,11 @@
 import { expect, test } from "vitest";
 
 import {
-  alongCheckpoints, askingEntry, bestByAnalysis, entryText, iterationSpan, launchReads, namesText, ordinal, ownText, readsText,
-  spanText, stepText, trainingVsAnalysis, valueAt,
+  alongCheckpoints, askingEntry, bestByAnalysis, entryText, iterationSpan, launchReads, namesText, ordinal, ownText,
+  provenanceText, readsText, spanText, stepText, trainingVsAnalysis, valueAt,
 } from "./analyses";
-import { analysisQuery, overviewQuery, scoreRange, scoring } from "./overview";
-import { analysedAnswer, analysisMissionAnswer, FIRST, PROBE_1, PROBE_2, SECOND } from "./overviewTesting";
+import { analysisQuery, differences, overviewQuery, scoreRange, scoring } from "./overview";
+import { analysedAnswer, analysisMissionAnswer, FIRST, PROBE_1, PROBE_2, PROBES_FILE, SECOND } from "./overviewTesting";
 
 test("an outcome from analyses is asked by its mission file, quantity, own settings and checkpoint", () => {
   const asked = askingEntry(analysedAnswer().analysis_entries[1]!);
@@ -71,4 +71,14 @@ test("an analysis mission's experiments are named in short, its values along tra
   expect(launchReads(overview)).toEqual(new Map([[PROBE_1, "sweep.yaml #1"], [PROBE_2, "sweep.yaml #2"]]));
   expect(iterationSpan([20000, 10000, 40000])).toBe("10k–40k");
   expect(iterationSpan([500])).toBe("at 500");
+});
+
+test("an analysis configuration's changed settings say the launches they were made in", () => {
+  const overview = analysisMissionAnswer();
+  const numbers = new Map([[PROBE_1, 1], [PROBE_2, 2]]);
+  const [lr, depth] = differences(overview, 3);
+  expect(provenanceText(overview, 3, lr!, numbers, PROBES_FILE)).toBe("vary in sweep #2");       // the training read
+  expect(provenanceText(overview, 3, depth!, numbers, PROBES_FILE)).toBe("vary in probes #2");   // its own launch
+  const written = { ...depth!, value: { ...depth!.value, origin: { kind: "session", file: "configs/probe-deep.yaml", at: null, as_written: null } } };
+  expect(provenanceText(overview, 3, written, numbers, PROBES_FILE)).toBe("probe-deep.yaml");
 });
