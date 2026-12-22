@@ -6,7 +6,7 @@
 
 import { Group, Stack, Text, Title } from "@mantine/core";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
 import { Loading } from "../../ui/Loading";
 import { AnchorLink } from "../../ui/links";
@@ -17,6 +17,7 @@ import { useDomain } from "../../api/hooks";
 import { HomeSidePanel } from "./HomeSidePanel";
 import { type NodePage, pageOf } from "./pages";
 import { useOpenInTab } from "../../ui/openInTab";
+import { TagPills, tagsByNode, useSpotlight, useTags } from "./tags";
 
 /** The name Home's graph settings are kept under (the map hides what it hides). */
 export const HOME_SETTINGS = "home";
@@ -50,13 +51,20 @@ export function HomePage() {
 }
 
 function HomeGraph({ graph, onOpen, openPage }: { graph: Graph; onOpen: (node: GraphNode) => void; openPage: (page: NodePage) => void }) {
-  const style = useMemo(() => homeGraphStyle(graph), [graph]);
+  const tags = useTags();
+  const byNode = useMemo(() => tagsByNode(tags), [tags]);
+  const style = useMemo(() => homeGraphStyle(graph, byNode), [graph, byNode]);
+  // The tags lit (this visit's, as the states are): what they select lit, the rest dimmed.
+  const [lit, setLit] = useState<string[]>([]);
+  const shownLit = lit.filter((name) => tags.some((tag) => tag.name === name));
+  const spotlight = useSpotlight(graph, shownLit);
   if (graph.nodes.length === 0) {
     return <Text size="sm" c="dimmed">No config files yet: make a campaign, a session or a mission from <AnchorLink to="/campaigns" size="sm">Campaigns</AnchorLink>.</Text>;
   }
   return (
     <NetworkGraph graph={graph} style={style} label="Files and launches" settingsName={HOME_SETTINGS} height="fill" onOpen={onOpen}
-      panel={(node, actions) => <HomeSidePanel graph={graph} node={node} actions={actions} open={openPage} />} />
+      spotlight={spotlight} controls={<TagPills tags={tags} lit={shownLit} onChange={setLit} />}
+      panel={(node, actions) => <HomeSidePanel graph={graph} node={node} actions={actions} open={openPage} tags={tags} />} />
   );
 }
 

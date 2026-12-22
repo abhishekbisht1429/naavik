@@ -56,6 +56,13 @@ tagged launch is not selected by that tag. `naavik tags members NAME
 --of experiment` lists the experiments a tag selects. Comparing builds on
 this.
 
+## On Home
+
+Home's graph draws a hexagon round each tagged dot, in its tags' colours,
+and has a button for each tag that lights what the tag selects and dims the
+rest. A dot's side panel puts tags on it and takes them off
+([Home's graph](campaigns.md#home-the-repository-as-a-graph)).
+
 ## Commands and routes
 
 `naavik tags` makes and changes tags, and lists them

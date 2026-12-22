@@ -30,18 +30,72 @@ export function alpha(colour: string, opacity: number): string {
   return `rgba(${r}, ${g}, ${b}, ${opacity})`;
 }
 
+/** Between a dot's outline and its tags' hexagon, in pixels. */
+const HEXAGON_GAP = 3;
+/** A regular hexagon's flat sides, as a share of its corners' distance from its middle. */
+const APOTHEM = Math.cos(Math.PI / 6);
+
+/** The distance of the corners of the hexagon round a dot of `radius` (its tags'), its sides clear of the dot. */
+export function hexagonRadius(radius: number): number {
+  return (radius + 1 + HEXAGON_GAP) / APOTHEM;
+}
+
+/** How far a dot of `radius` reaches from its middle: past its tags' hexagon when it has tags (the room it takes). */
+export function dotReach(radius: number, scene: Pick<SceneDot, "tags">): number {
+  return scene.tags?.length ? hexagonRadius(radius) + 1 : radius;
+}
+
+/** A hexagon round a dot (`hexagonRadius`), pointy at the top, its outline shared out equally among `colours` from the
+ * top corner clockwise (two: three sides each). */
+function paintTagHexagon(context: CanvasRenderingContext2D, x: number, y: number, radius: number,
+  colours: readonly string[], fine: boolean): void {
+  const corner = (at: number): [number, number] => {
+    const angle = -Math.PI / 2 + at * Math.PI / 3;
+    return [x + Math.cos(angle) * radius, y + Math.sin(angle) * radius];
+  };
+  // The point a share `s` (0..1) of the way round the outline.
+  const along = (s: number): [number, number] => {
+    const side = Math.min(5, Math.floor(s * 6));
+    const [a, b] = [corner(side), corner(side + 1)];
+    const f = s * 6 - side;
+    return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+  };
+  context.save();
+  context.lineJoin = "round";
+  context.lineCap = "butt";
+  const width = fine ? 1.2 : 1.7;
+  colours.forEach((colour, index) => {
+    const [from, to] = [index / colours.length, (index + 1) / colours.length];
+    context.beginPath();
+    context.moveTo(...along(from));
+    for (let at = 1; at < 6; at += 1) if (at / 6 > from && at / 6 < to) context.lineTo(...corner(at));
+    context.lineTo(...(to >= 1 ? corner(6) : along(to)));
+    // Its glow a wider, faint line under it (no canvas blur: too slow for many hexagons), then the line.
+    context.strokeStyle = alpha(colour, 0.28);
+    context.lineWidth = width + 3;
+    context.stroke();
+    context.strokeStyle = colour;
+    context.lineWidth = width;
+    context.stroke();
+  });
+  context.restore();
+}
+
 /** A dot at (x, y), `radius` across on the screen: a glow round it, a ring in its colour (dashed when something is
- * missing), a small dot at its middle saying its state, a red ring when something is wrong with it and a white one when
- * lit or the page the reader is at; faint when dimmed. `hot`: hovered; `fine`: a small dot's ring thinner, as wide as
+ * missing), a small dot at its middle saying its state, a hexagon round it in its tags' colours (`paintTagHexagon`), a
+ * red ring when something is wrong with it and a white one when lit or the page the reader is at (round the hexagon);
+ * faint when dimmed. `hot`: hovered; `fine`: a small dot's ring thinner, as wide as
  * half its radius (a drawing of many tiny dots).
  *
  * A neon tube bent into a ring: its colour round a thin white-hot core, a halo outside it fading to nothing, a glow
  * just inside it, the inside dark; brighter, wider and filled when hovered. Its glows are drawn as light is added, so
  * overlapping halos brighten; the ring in its own colour, so two alike are told apart. The glows are gradient fills,
  * not wide strokes: with light added, Safari on macOS drew strokes that follow one another with the first one's width
- * and colour (dull 7 px bands), and drew these fills right (checked in the user's Safari). No canvas blur: too slow. */
+ * and colour (dull 7 px bands), and drew these fills right (checked in the user's Safari). No canvas blur: too slow.
+ *
+ * Answers the radius of its tags' hexagon (`hexagonRadius`), drawn round it; null when it has none. */
 export function paintNeonDot(context: CanvasRenderingContext2D, x: number, y: number, radius: number, scene: SceneDot,
-  hot: boolean, look: SceneLook, fine = false): void {
+  hot: boolean, look: SceneLook, fine = false): number | null {
   const colour = scene.colour;
   context.save();
   context.globalAlpha = scene.dimmed ? 0.18 : 1;
@@ -94,6 +148,12 @@ export function paintNeonDot(context: CanvasRenderingContext2D, x: number, y: nu
   }
   context.globalCompositeOperation = "source-over";
   let outer = radius + 1;
+  // Its tags' hexagon, then what circles it (wrong, lit) past the hexagon: the hexagon stays put when it is selected.
+  const hexagon = scene.tags?.length ? hexagonRadius(radius) : null;
+  if (hexagon !== null) {
+    paintTagHexagon(context, x, y, hexagon, scene.tags!, fine);
+    outer = hexagon + 1;
+  }
   if (scene.wrong) {
     outer += 3;
     context.beginPath();
@@ -110,6 +170,7 @@ export function paintNeonDot(context: CanvasRenderingContext2D, x: number, y: nu
     context.stroke();
   }
   context.restore();
+  return hexagon;
 }
 
 /** What is laid over a drawing's canvas: the words said beside the pointer, and the light going out from the dot of

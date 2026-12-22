@@ -2,7 +2,7 @@
  * adapter, and a handle (`window.lab`) the conformance spec drives each
  * adapter through (`e2e/graphs-conformance.spec.ts`). */
 
-import type { DotAt, GraphDrawing, NameAt, RingAt, Places } from "../src/ui/graphs/renderers/renderer";
+import type { DotAt, GraphDrawing, HexagonAt, NameAt, RingAt, Places } from "../src/ui/graphs/renderers/renderer";
 import { GRAPH_ADAPTERS } from "../src/ui/graphs/renderers/registry";
 import { NEON_LOOK } from "../src/ui/graphs/look";
 import { DEFAULT_FORCES, type GraphScene, type SceneDot } from "../src/ui/graphs/scene";
@@ -196,6 +196,25 @@ function busy(): GraphScene {
   };
 }
 
+/** A launch and its experiments, named, some tagged (one tag, two, three; one dimmed), with little room between dots,
+ * among a mission and an experiment with no tag. */
+function tagged(): GraphScene {
+  const [pink, cyan, amber] = ["#f7aafe", "#7df9ff", "#a86b02"];
+  const tags: Record<string, string[]> = { "run": [amber], "run/000": [pink], "run/001": [pink, cyan], "run/002": [cyan],
+    "run/003": [pink, cyan, amber], "run/004": [cyan] };
+  const experiments = ["run/000", "run/001", "run/002", "run/003", "run/004", "run/005"];
+  return {
+    dots: [dot("mission", "#2fd6b5", { size: 20, named: true }),
+      dot("run", "#7569ab", { size: 10, centreDot: "#4da3ff", named: true, tags: tags.run! }),
+      ...experiments.map((id) => dot(id, "#4da3ff", { size: 8, named: true, ...(tags[id] ? { tags: tags[id] } : {}),
+        ...(id === "run/004" ? { dimmed: true } : {}) }))],
+    lines: [{ source: "run", target: "mission", says: "launched from", dashed: true, dimmed: false },
+      ...experiments.map((id) => ({ source: id, target: "run", says: "is an experiment of", dashed: false, dimmed: id === "run/004" }))],
+    // Crowded (little push apart, short lines, little room): only a hexagon counted in its dot's room keeps it off its neighbours'.
+    rings: [], look: NEON_LOOK, forces: { ...DEFAULT_FORCES, repel: 8, lineLength: 8, space: 2 },
+  };
+}
+
 function goneMission(): GraphScene {
   const scene = rowed();
   const ring = "vit/gone.yaml";
@@ -357,7 +376,7 @@ const SCENES: Record<string, () => GraphScene> = {
 /** Scenes drawn on asking (`draw`) but not among `scenes`, which a law draws every one of: large ones, to look at, and
  * ones only a law of their own draws. */
 const PROBES: Record<string, () => GraphScene> = {
-  ownLaunch, ownLaunchUnringed: unringed(ownLaunch), goneMission, realCampaign, busy,
+  ownLaunch, ownLaunchUnringed: unringed(ownLaunch), goneMission, realCampaign, busy, tagged,
 };
 const sceneOf = (name: string): GraphScene => (SCENES[name] ?? PROBES[name]!)();
 const lab = document.getElementById("lab") as HTMLElement;
@@ -427,6 +446,14 @@ const handle = {
   /** The names the drawing wrote last, and where. */
   namesWritten(): NameAt[] {
     return handle.drawing!.namesWritten();
+  },
+  /** The tagged dots' hexagons the drawing drew last. */
+  hexagonsDrawn(): HexagonAt[] {
+    return handle.drawing!.hexagonsDrawn();
+  },
+  /** A scene's dots' tags (their colours) and whether each is dimmed. */
+  tagsOf(name: string): { id: string; tags: string[]; dimmed: boolean }[] {
+    return sceneOf(name).dots.map((dot) => ({ id: dot.id, tags: [...(dot.tags ?? [])], dimmed: dot.dimmed }));
   },
   /** The forces every scene settles under, for a spec changing some of them. */
   forces: DEFAULT_FORCES,

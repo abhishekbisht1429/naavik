@@ -234,6 +234,14 @@ what it runs after and what analyses it, as lines between launches; its
   or more of them chosen, those dots stay lit and the rest dim; no dot moves
   or goes. The counts stay those of all of them. One whose state is not known
   is under none of them.
+- **Tags** (Home): once the checkout has [tags](tags.md), a button for each,
+  in its colour, with how many things it is on. A tagged dot has a hexagon
+  round it, its outline shared equally among its tags' colours (clockwise from
+  the top corner), and hovering over it says its tags. One or more tags
+  chosen, what they select stays lit, with the launches of the experiments
+  among it, and the rest dim, as with the states; no dot moves. The side
+  panel of a file, launch or experiment lists its tags, each taken off with
+  its ✕, and puts one more on by name (an existing tag, or a new one).
 - **Hide** (in **View**): a chip for each of those states, with how many are
   in it. The states chosen are not drawn, nor what a hidden launch holds (its
   experiments), so the failed launches and experiments you rarely need are

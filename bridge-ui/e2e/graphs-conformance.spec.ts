@@ -48,6 +48,8 @@ interface Lab {
   whereIs: (id: string) => At | null;
   whereIsRing: (id: string) => RingAt | null;
   namesWritten: () => { text: string; of: "dot" | "ring"; id: string; curved: boolean; left: number; right: number; top: number; bottom: number }[];
+  hexagonsDrawn: () => { id: string; left: number; top: number; radius: number; colours: string[]; dimmed: boolean }[];
+  tagsOf: (scene: string) => { id: string; tags: string[]; dimmed: boolean }[];
   forces: Record<string, number>;
   dispose: () => number;
   ringsOf: (scene: string) => { id: string; parent: string | null }[];
@@ -755,6 +757,54 @@ test("a dot at work glows, pulsing in place, seen zoomed out, faint when it is d
       if (zoomed) continue;
       const [run, dimmed] = ["run", "run/000"].map((id) => shown.find((glow) => glow.of === id)!);
       expect(Math.max(...dimmed!.bright), `${adapter}: a dimmed dot's glow is faint`).toBeLessThan(Math.max(...run!.bright) / 2);
+    }
+  }
+});
+
+test("a tagged dot has a hexagon round it in its tags' colours, in their order, dimmed with it; an untagged one none", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    await lab(page, (it, name) => it.mount(name!), adapter);
+    await lab(page, (it) => it.draw("tagged"));
+    const scene = await lab(page, (it) => it.tagsOf("tagged"));
+    for (const zoomed of [false, true]) {
+      if (zoomed) await lab(page, (it) => { it.drawing.view.zoomBy!(0.2); });
+      const places = await everyDot(page, "tagged");
+      const hexagons = new Map((await lab(page, (it) => it.hexagonsDrawn())).map((hexagon) => [hexagon.id, hexagon]));
+      expect([...hexagons.keys()].sort(), `${adapter}: a hexagon round each tagged dot, no other`)
+        .toEqual(scene.filter((dot) => dot.tags.length > 0).map((dot) => dot.id).sort());
+      for (const dot of scene.filter((each) => each.tags.length > 0)) {
+        const hexagon = hexagons.get(dot.id)!;
+        const where = `${adapter}: ${dot.id}'s hexagon (zoomed out: ${zoomed})`;
+        expect(apart(hexagon, places.get(dot.id)!), `${where} on its dot`).toBeLessThan(1.5);
+        expect(hexagon.colours, `${where} in its tags' colours, in order`).toEqual(dot.tags);
+        expect(hexagon.dimmed, `${where} dimmed with its dot`).toBe(dot.dimmed);
+        expect(hexagon.radius, `${where} seen`).toBeGreaterThanOrEqual(5);
+      }
+    }
+  }
+});
+
+test("at rest, names keep clear of the tags' hexagons and neighbours' hexagons do not overlap", async ({ page }) => {
+  const flat = Math.cos(Math.PI / 6);
+  for (const adapter of await opened(page)) {
+    await lab(page, (it, name) => it.mount(name!), adapter);
+    await lab(page, (it) => it.draw("tagged"));
+    await allSettled(page, "tagged");
+    const hexagons = await lab(page, (it) => it.hexagonsDrawn());
+    for (const [index, one] of hexagons.entries()) {
+      for (const other of hexagons.slice(index + 1)) {
+        expect(apart(one, other), `${adapter}: ${one.id}'s and ${other.id}'s hexagons apart`)
+          .toBeGreaterThanOrEqual((one.radius + other.radius) * flat);
+      }
+    }
+    for (const name of (await lab(page, (it) => it.namesWritten())).filter((each) => each.of === "dot")) {
+      for (const hexagon of hexagons) {
+        // The nearest point of the name's box to the hexagon's middle is outside the circle inside the hexagon.
+        const x = Math.max(name.left, Math.min(hexagon.left, name.right));
+        const y = Math.max(name.top, Math.min(hexagon.top, name.bottom));
+        expect(Math.hypot(x - hexagon.left, y - hexagon.top), `${adapter}: ${name.text} clear of ${hexagon.id}'s hexagon`)
+          .toBeGreaterThanOrEqual(hexagon.radius * flat - 0.5);
+      }
     }
   }
 });

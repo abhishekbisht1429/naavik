@@ -37,9 +37,9 @@ import { LINE_DASHES } from "../look";
 import { apartFrom, type Point, routeRound } from "./routes";
 import { DEFAULT_FORCES, type Forces, type GraphScene, type SceneDot, type SceneLine, type SceneLook, type SceneRing } from "../scene";
 import { type Box, type NameAsked, placeNames } from "../names";
-import { alpha, lessMotion, NAME_FONT, overDrawing, paintNeonDot, RING_STYLES, TOUCH } from "./neon";
+import { alpha, dotReach, lessMotion, NAME_FONT, overDrawing, paintNeonDot, RING_STYLES, TOUCH } from "./neon";
 import { radialOrder, spreadRound } from "./hierarchy";
-import type { DrawingStart, GraphDrawing, GraphRenderer, NameAt } from "./renderer";
+import type { DrawingStart, GraphDrawing, GraphRenderer, HexagonAt, NameAt } from "./renderer";
 
 interface Dot extends SimulationNodeDatum {
   id: string;
@@ -173,7 +173,11 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
   let forces: Forces | null = null;
   /** The room each dot keeps round itself, past its radius (the forces' space). */
   let space = DEFAULT_FORCES.space;
-  const roomOf = (dot: Dot) => dot.r + space;
+  /** How far a dot reaches in the layout: past its tags' hexagon when it has tags (`dotReach`). */
+  const reachOf = (dot: Dot) => dotReach(dot.r, dot.scene);
+  /** How far a dot reaches in the drawing, at the zoom now. */
+  const reachDrawn = (dot: Dot) => dotReach(Math.max(1.5, dot.r * view.k), dot.scene);
+  const roomOf = (dot: Dot) => reachOf(dot) + space;
   let dots: Dot[] = [];
   let byId = new Map<string, Dot>();
   let lines: Line[] = [];
@@ -187,6 +191,8 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
   let circlesDrawn: { id: string; x: number; y: number; r: number }[] = [];
   /** What the last frame wrote: every name, and where. */
   let written: NameAt[] = [];
+  /** This frame's tagged dots' hexagons. */
+  let hexagons: HexagonAt[] = [];
   /** This frame's ring names written along their arcs (the room they take). */
   let arcNames: Box[] = [];
   /** The view follows the dots until the reader (or a control) moves it: all of them, or what it was put on (`focus`). */
@@ -607,7 +613,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     const { width, height } = size();
     if (dots.length === 0 || width === 0 || height === 0) return;
     enclose();
-    const boxes = [...dots.map((dot) => ({ x: dot.x ?? 0, y: dot.y ?? 0, r: dot.r })), ...rings.map((ring) => ({ x: ring.x, y: ring.y, r: ring.r + 14 }))];
+    const boxes = [...dots.map((dot) => ({ x: dot.x ?? 0, y: dot.y ?? 0, r: reachOf(dot) })), ...rings.map((ring) => ({ x: ring.x, y: ring.y, r: ring.r + 14 }))];
     const left = Math.min(...boxes.map((box) => box.x - box.r));
     const right = Math.max(...boxes.map((box) => box.x + box.r));
     const top = Math.min(...boxes.map((box) => box.y - box.r));
@@ -688,7 +694,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     let nearest = Infinity;
     for (const dot of dots) {
       const apart = Math.hypot((dot.x ?? 0) - wx, (dot.y ?? 0) - wy);
-      if (apart <= dot.r + TOUCH / view.k && apart < nearest) { found = dot; nearest = apart; }
+      if (apart <= reachOf(dot) + TOUCH / view.k && apart < nearest) { found = dot; nearest = apart; }
     }
     return found;
   }
@@ -810,6 +816,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     if (!look) return;
     enclose();
     written = [];
+    hexagons = [];
     arcNames = [];
     for (const ring of [...rings].sort((a, b) => a.depth - b.depth)) paintRing(ring);
     const lit = hovered;
@@ -908,8 +915,8 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     const way = line.drawn!;
     const [a, b] = [way[0]!, way.at(-1)!];
     // From rim to rim: no line through a dot's ring; bent, its first and last legs must reach past them.
-    const start = Math.max(1.5, line.source.r * view.k) + 1;
-    const end = Math.max(1.5, line.target.r * view.k) + 2;
+    const start = reachDrawn(line.source) + 1;
+    const end = reachDrawn(line.target) + 2;
     const leg = (from: Point, to: Point) => Math.hypot(to.x - from.x, to.y - from.y);
     const straight = way.length === 2 || leg(a, way[1]!) < start + 1 || leg(way.at(-2)!, b) < end + 1;
     const [first, last] = straight ? [b, a] : [way[1]!, way.at(-2)!];
@@ -949,7 +956,10 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
   /** A dot, as the neon look draws one (`paintNeonDot`). */
   function paintDot(dot: Dot): void {
     const [x, y] = view.apply([dot.x ?? 0, dot.y ?? 0]);
-    paintNeonDot(context, x, y, Math.max(1.5, dot.r * view.k), dot.scene, dot === hovered, look!);
+    const hexagon = paintNeonDot(context, x, y, Math.max(1.5, dot.r * view.k), dot.scene, dot === hovered, look!);
+    if (hexagon !== null) {
+      hexagons.push({ id: dot.id, left: x, top: y, radius: hexagon, colours: [...dot.scene.tags!], dimmed: dot.scene.dimmed });
+    }
   }
 
   /** Writes the dots' names asked for (`placeNames`), each where it is free, round the named dots and the ring names
@@ -960,7 +970,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     const gives = (dot: Dot) => dot !== hovered && dot.scene.nameGivesWay === true;
     const taken: Box[] = [...arcNames, ...named.map((dot) => {
       const [x, y] = view.apply([dot.x ?? 0, dot.y ?? 0]);
-      const r = Math.max(1.5, dot.r * view.k);
+      const r = reachDrawn(dot);
       return { left: x - r, right: x + r, top: y - r, bottom: y + r };
     })];
     context.save();
@@ -968,7 +978,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     // A dot's name on its right, else on its left.
     const dotName = (dot: Dot): NameAsked<Dot> => {
       const [x, y] = view.apply([dot.x ?? 0, dot.y ?? 0]);
-      const away = Math.max(1.5, dot.r * view.k) + 6;
+      const away = reachDrawn(dot) + 6;
       const width = context.measureText(dot.scene.name).width;
       const placed = (left: number): Box => ({ left, right: left + width, top: y - 7, bottom: y + 7 });
       return { of: dot, places: [placed(x + away), placed(x - away - width)], givesWay: gives(dot) };
@@ -1103,6 +1113,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     },
     places: () => new Map(dots.flatMap((dot) => (dot.x === undefined ? [] : [[dot.id, { x: dot.x, y: dot.y! }] as const]))),
     namesWritten: () => written.map((name) => ({ ...name })),
+    hexagonsDrawn: () => hexagons.map((hexagon) => ({ ...hexagon, colours: [...hexagon.colours] })),
     linesDrawn: () => lines.flatMap((line) => line.drawn ? [{ source: line.source.id, target: line.target.id,
       points: line.drawn.map((point) => ({ left: point.x, top: point.y })) }] : []),
     whereIsRing: (id) => {

@@ -3,8 +3,8 @@
  * what can be done with it (Open, Pin, Rename, Delete, Move into a
  * campaign); a launch's state, host and time, its file, the launches it
  * runs after or analyses and those following it, its experiments, Open and
- * Delete; an experiment's state, settings and launch, and Open. Each thing
- * named selects its own dot. */
+ * Delete; an experiment's state, settings and launch, and Open; the tags
+ * of each (put on and taken off there). Each thing named selects its own dot. */
 
 import { Badge, Button, CloseButton, Code, Group, NavLink, Stack, Text, Title } from "@mantine/core";
 import { useNavigate } from "@tanstack/react-router";
@@ -18,14 +18,17 @@ import { RenameFile } from "../configs/RenameFile";
 import { DeleteButton } from "../deletions/DeleteButton";
 import { experimentData, fileNameOf, kindName, launchData, launchState, NOT_OBSERVED } from "./homeGraphStyle";
 import { type NodePage, pageOf } from "./pages";
+import { NodeTags, type Tag } from "./tags";
 
 /** The kinds of file that may be renamed and deleted on their own. */
 const OWN_FILES = new Set(["mission", "session", "fragment", "other"]);
 
-export function HomeSidePanel({ graph, node, actions, open }: {
+export function HomeSidePanel({ graph, node, actions, open, tags }: {
   graph: Graph; node: GraphNode; actions: PanelActions;
   /** How its Open opens the node's page; none: where it is. */
   open?: (page: NodePage) => void;
+  /** The checkout's tags: the node's are listed, and more put on; none: no tags shown. */
+  tags?: Tag[];
 }) {
   const byId = new Map(graph.nodes.map((each) => [each.id, each]));
   const out = graph.edges.filter((edge) => edge.source === node.id);
@@ -52,6 +55,7 @@ export function HomeSidePanel({ graph, node, actions, open }: {
       {node.data?.type === "experiment" && <ExperimentFacts node={node} />}
       {node.data === null && <Text size="sm" c="dimmed">Its receipt is not on this machine: nothing more is known of it here.</Text>}
       <Actions node={node} {...(open ? { open } : {})} />
+      {tags && <NodeTags node={node} tags={tags} />}
       {named(out.filter((edge) => !apart(edge)).map((edge) => edge.target),
         node.data?.type === "launch" ? "Runs after or analyses" : "Uses")}
       {named(into.filter((edge) => !apart(edge)).map((edge) => edge.source),

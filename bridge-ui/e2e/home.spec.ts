@@ -1,6 +1,6 @@
 // Home against a real bridge (src/tests/bridge/test_bridge_home_e2e.py): the files drawn as a graph that the
 // search changes, launches shown on asking, a file selected into its side panel, Open going to its page,
-// that page's graph around it, and Home's choices kept when it is visited again.
+// that page's graph around it, Home's choices kept when it is visited again, and a file tagged from its panel.
 import { expect, type Locator, test } from "@playwright/test";
 
 const address = process.env.BRIDGE_URL ?? "";
@@ -72,4 +72,37 @@ test("a panel opened over Home's graph closes on a press in the graph's empty sp
   // A corner of the drawing: no dot there once it has fitted the graph in.
   await drawing.click({ position: { x: 6, y: 6 } });
   await expect(names).toBeHidden();
+});
+
+test("a file tagged from its panel gets a pill for the tag; lighting it dims the rest; the tag is taken off again", async ({ page }) => {
+  await page.goto(address);
+  const drawing = page.getByRole("img", { name: "Files and launches" });
+  await expect(drawing.locator("canvas")).toHaveCount(1);
+  const pills = page.getByRole("group", { name: "Tags" });
+  await expect(pills).toHaveCount(0);
+
+  const choose = async () => {
+    await page.getByText("List", { exact: true }).click();
+    await page.getByRole("table", { name: "Shown" }).getByText("campaigns/vit/sessions/small.yaml", { exact: true }).click();
+    return page.getByLabel("Selected");
+  };
+  let panel = await choose();
+  await panel.getByPlaceholder("+ Tag…").fill("baseline");
+  await panel.getByPlaceholder("+ Tag…").press("Enter");
+  await expect(panel.getByRole("button", { name: "Take baseline off" })).toBeVisible();
+  await expect(pills.getByText("baseline · 1")).toBeVisible();
+
+  await panel.getByRole("button", { name: "Close" }).click();
+  await page.getByText("Graph", { exact: true }).click();
+  const settled = await still(drawing);
+  await pills.getByRole("button", { name: "baseline" }).click();
+  await expect(pills.getByRole("button", { name: "baseline" })).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(async () => (await drawing.screenshot()).equals(settled), "lighting the tag dims the rest").toBe(false);
+  await pills.getByRole("button", { name: "baseline" }).click();
+  await expect.poll(async () => (await drawing.screenshot()).equals(settled), "and stopping lights them again").toBe(true);
+
+  panel = await choose();
+  await panel.getByRole("button", { name: "Take baseline off" }).click();
+  await expect(panel.getByRole("button", { name: "Take baseline off" })).toHaveCount(0);
+  await expect(pills.getByText("baseline · 0")).toBeVisible();
 });

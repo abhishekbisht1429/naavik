@@ -53,6 +53,11 @@ export interface NetworkGraphProps {
   /** The settings name the states it hides are kept under, shared with that graph (the map hides what Home hides);
    * none: its own. */
   hideAs?: string;
+  /** The dots lit by what the page picked in its own `controls` (Home: a tag's selection), the rest dimmed; null or
+   * none: none picked. */
+  spotlight?: readonly string[] | null;
+  /** The page's own controls, after the search and the states (Home's tags). */
+  controls?: ReactNode;
 }
 
 const NONE: string[] = [];
@@ -60,7 +65,8 @@ const NONE: string[] = [];
 /** A see-through background for what is laid over the drawing. */
 const OVER_DRAWING = { background: "color-mix(in srgb, var(--mantine-color-body) 82%, transparent)", zIndex: 1 } as const;
 
-export function NetworkGraph({ graph, style, label, settingsName, height, panel, onOpen, around, here = null, visited = NONE, hideAs }: NetworkGraphProps) {
+export function NetworkGraph({ graph, style, label, settingsName, height, panel, onOpen, around, here = null, visited = NONE, hideAs,
+  spotlight = null, controls }: NetworkGraphProps) {
   const [settings, changeSettings, resetSettings] = useGraphSettings(settingsName, style);
   const [hiddenStates, hideStates] = useHiddenStates(hideAs ?? settingsName, style);
   const [search, setSearch] = useState("");
@@ -69,11 +75,12 @@ export function NetworkGraph({ graph, style, label, settingsName, height, panel,
   const [aroundIds] = useState(around ?? null);
   const reading = useMemo<GraphReading>(() => {
     const { depth, legendFolded: _, ...kept } = settings;
-    return { ...kept, hiddenStates, search, states, selected, here, visited, around: aroundIds && { ids: aroundIds, depth } };
-  }, [settings, hiddenStates, search, states, selected, here, visited, aroundIds]);
+    return { ...kept, hiddenStates, search, states, selected, here, visited, spotlight,
+      around: aroundIds && { ids: aroundIds, depth } };
+  }, [settings, hiddenStates, search, states, selected, here, visited, aroundIds, spotlight]);
   const [shownAs, setShownAs] = useState<"graph" | "list">("graph");
   /** The search and the selection are this visit's; every other choice is a setting, kept. */
-  const change = (next: Partial<Omit<GraphReading, "states" | "here" | "visited">>) => {
+  const change = (next: Partial<Omit<GraphReading, "states" | "here" | "visited" | "spotlight">>) => {
     const { search: nextSearch, selected: nextSelected, around: nextAround, hiddenStates: nextHidden, ...kept } = next;
     if (nextSearch !== undefined) setSearch(nextSearch);
     if (nextHidden !== undefined) hideStates(nextHidden);
@@ -119,6 +126,7 @@ export function NetworkGraph({ graph, style, label, settingsName, height, panel,
           <TextInput size="xs" w={200} placeholder="Search" aria-label="Search the graph" leftSection={<IconSearch size={14} />}
             value={reading.search} onChange={(event) => change({ search: event.currentTarget.value })} />
           <StateFilter states={drawn.states} hidden={reading.hiddenStates} small onChange={setStates} />
+          {controls}
         </Group>
         <Group gap="xs">
           {reading.around && (

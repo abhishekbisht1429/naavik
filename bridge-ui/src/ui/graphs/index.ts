@@ -8,6 +8,7 @@
 
 export { NetworkGraph, type NetworkGraphProps, type PanelActions } from "./NetworkGraph";
 export { GraphMap, type GraphMapProps } from "./GraphMap";
+export { type Pill, Pills } from "./Pills";
 export { type Tone, TONE_COLOURS } from "./look";
 export type { Places } from "./renderers/renderer";
 export { around, drawnGraph, firstReading, type Graph, type GraphEdge, type GraphNode, type GraphReading, type GraphStyle, type GroupStep,

@@ -275,8 +275,16 @@ export function says(node: GraphNode): string[] {
   return [node.label, kind];
 }
 
-/** Home's style for `graph` (its rings read the graph's launches). */
-export function homeGraphStyle(graph: Graph): GraphStyle {
+/** A tag as the graph shows it: its name (on hover) and colour (its hexagon). */
+export interface ShownTag {
+  name: string;
+  colour: string;
+}
+
+/** Home's style for `graph` (its rings read the graph's launches); `tags`: each node's tags, by its id (a hexagon
+ * round its dot, said on hover). */
+export function homeGraphStyle(graph: Graph, tags: ReadonlyMap<string, readonly ShownTag[]> = new Map()): GraphStyle {
+  const tagged = (node: GraphNode) => tags.get(node.id) ?? [];
   return {
     kinds: KINDS,
     relations: RELATIONS,
@@ -301,7 +309,11 @@ export function homeGraphStyle(graph: Graph): GraphStyle {
     },
     busy: (node) => stateGroup(node) === "Running",
     states: { groups: STATES, of: stateGroup, under: (node) => { const experiment = experimentData(node); return experiment ? launchNodeId(experiment.launch) : null; } },
-    says,
+    says: (node) => {
+      const own = tagged(node);
+      return own.length === 0 ? says(node) : [...says(node), `tags: ${own.map((tag) => tag.name).join(", ")}`];
+    },
+    tags: (node) => tagged(node).map((tag) => tag.colour),
     wrong: (node) => Boolean(fileData(node)?.problem ?? launchData(node)?.error),
   };
 }
