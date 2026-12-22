@@ -16,7 +16,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
-from naavik.comparison.effective import DEFAULT, EffectiveConfig, Origin
+from naavik.comparison.effective import DEFAULT, LAUNCH, EffectiveConfig, Origin
 
 #: Places that differ between experiments by construction, so they say
 #: nothing about one (each experiment's own folder; the rendezvous a
@@ -86,7 +86,8 @@ class ConfigComparison:
     components: tuple[Component, ...]
     varying: tuple[Fact, ...]
     shared: tuple[Fact, ...]
-    #: Whether the components' defaults are filled in (from the code as it is now).
+    #: Whether every component's defaults are filled in (from the code as it
+    #: is now); when not, `problems` says why.
     defaults_filled: bool = False
     problems: tuple[str, ...] = field(default=())
 
@@ -144,8 +145,8 @@ def config_comparison(configs: Sequence[EffectiveConfig], *, defaults: Defaults 
                 origin = (Origin(DEFAULT, at=f"{names[name]}'s default") if default else
                           None if where is None else config.origin_of((*where, *_written_path(entry, path))))
                 put(name, path, index, Value(value, default=default, origin=origin))
-    if filled_by is not None:
-        problems += getattr(filled_by, "problems", [])
+    unfilled = list(getattr(filled_by, "problems", [])) if filled_by is not None else []
+    problems += unfilled
 
     order = {name: position for position, name in enumerate([None, *present])}
     facts = [Fact(component, path, tuple(values)) for (component, path), values in
@@ -155,8 +156,32 @@ def config_comparison(configs: Sequence[EffectiveConfig], *, defaults: Defaults 
         components=tuple(Component(name, names[name], tuple(flags)) for name, flags in present.items()),
         varying=tuple(fact for fact in facts if fact.varying),
         shared=tuple(fact for fact in facts if not fact.varying),
-        defaults_filled=filled_by is not None,
+        defaults_filled=filled_by is not None and not unfilled,
         problems=tuple(problems))
+
+
+#: What tells replicates apart: the seed.
+SEEDS: tuple[tuple[str | None, tuple[str, ...]], ...] = ((None, ("session_config", "rng_seed")),)
+
+
+def same_configuration(found: ConfigComparison, *, apart=SEEDS) -> tuple[tuple[str, ...], ...]:
+    """The compared experiments in groups of the same configuration: equal
+    in every fact but those `apart` (the seed), a path filled in when launched
+    compared as written (`${path:datasets}/x` is the same whichever host it
+    names); then the seeds tell replicates apart. Groups in the order first met."""
+    groups: dict[tuple, list[str]] = {}
+    facts = [fact for fact in (*found.varying, *found.shared) if (fact.component, fact.path) not in apart]
+    for index, experiment in enumerate(found.experiments):
+        key = tuple(_as_written_key(fact.values[index]) for fact in facts)
+        groups.setdefault(key, []).append(experiment)
+    return tuple(tuple(group) for group in groups.values())
+
+
+def _as_written_key(value: Value) -> str:
+    origin = value.origin
+    if value.present and origin is not None and origin.kind == LAUNCH and origin.as_written is not None:
+        return json.dumps(["as written", origin.as_written])
+    return _key(value)
 
 
 class CatalogDefaults:

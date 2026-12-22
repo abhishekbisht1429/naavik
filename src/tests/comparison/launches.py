@@ -11,9 +11,10 @@ from pathlib import Path
 
 import yaml
 
+from naavik.launcher.services.submit import submit
 from tests.hpc.batch_repo import TRAINING_CONFIG, compile_repo, make_repo, manifest
 from tests.hpc.fakes import FakeSubmitter
-from tests.hpc.services.test_submission import profile_for, run
+from tests.hpc.services.test_submission import FactsExecutor, FakeStager, LocalFilesystem, profile_for, run
 
 
 @dataclass
@@ -52,23 +53,35 @@ def recipe(name: str = "frozen", **changes) -> dict:
 
 
 def launched(tmp_path: Path, *recipes: dict, files: dict | None = None, folder: str = "one",
-             config: dict | None = None) -> Launched:
-    """A launch of a mission running `recipes` (default: `recipe()`) on `config` (default: `session()`)."""
+             config: dict | None = None, datasets: str = "/scratch/datasets", root: Path | None = None,
+             receipts: Path | None = None) -> Launched:
+    """A launch of a mission running `recipes` (default: `recipe()`) on `config` (default: `session()`), from a
+    new repository (or the one at `root`, its files written and committed), on a host whose named path
+    `datasets` is `datasets`; its receipt in `receipts` (default: `tmp_path/receipts`)."""
     data = manifest(environment={})
     data["groups"]["probes"]["experiments"] = list(recipes or (recipe(),))
-    root = make_repo(tmp_path / folder, manifest=data, config=config or session(), requirements=None,
-                     extra_files={"configs/data.yaml": yaml.safe_dump(DATA), **(files or {})})
+    files = {"configs/data.yaml": yaml.safe_dump(DATA), **(files or {})}
+    if root is None:
+        root = make_repo(tmp_path / folder, manifest=data, config=config or session(), requirements=None,
+                         extra_files=files)
+    else:
+        commit(root, {"batch.yaml": yaml.safe_dump(data), "configs/train.yaml": yaml.safe_dump(config or session()),
+                      "my_project/__init__.py": "", **files})
     profile = profile_for(tmp_path)
-    profile["profiles"]["cluster"]["paths"] = {"datasets": "/scratch/datasets"}
+    profile["profiles"]["cluster"]["paths"] = {"datasets": datasets}
     compiled = compile_repo(root, profile_data=profile)
-    run(compiled, tmp_path, FakeSubmitter(), receipt_info={"repository": str(root), "manifest": "batch.yaml"})
-    return Launched(root, tmp_path / "receipts", compiled.plan.batch_id)
+    receipts = receipts or tmp_path / "receipts"
+    submit(compiled.plan, compiled.manifest.raw, stager=FakeStager(), filesystem=LocalFilesystem(),
+           executor=FactsExecutor(compiled.plan), submitter=FakeSubmitter(), receipts_dir=str(receipts),
+           receipt_info={"repository": str(root), "manifest": "batch.yaml"})
+    return Launched(root, receipts, compiled.plan.batch_id)
 
 
 def commit(root: Path, files: dict[str, str]) -> None:
     for relative, text in files.items():
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
         (root / relative).write_text(text)
-    for argv in (["add", "-A"], ["commit", "-q", "-m", "later"]):
+    for argv in (["add", "-A"], ["commit", "-q", "--allow-empty", "-m", "later"]):
         subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *argv], cwd=root, check=True)
 
 

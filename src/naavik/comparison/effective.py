@@ -42,11 +42,14 @@ class Origin:
     recipe's `from_mission`: the checkpoint's path), `launch` (filled in when
     launched), `default` (left out, its default filled in when compared). `file`: the file that sets it (the mission file for a
     recipe's; None for a mission `naavik run` made, or the launch);
-    `at`: where in the mission file (`jobs.G.recipes[R].vary[1]`)."""
+    `at`: where in the mission file (`jobs.G.recipes[R].vary[1]`);
+    `as_written`: a value filled in when launched from a placeholder
+    (`${path:NAME}`, `${dataset:NAME}`), as its file writes it."""
 
     kind: str
     file: str | None = None
     at: str | None = None
+    as_written: str | None = None
 
     def describe(self) -> str:
         where = " ".join(part for part in (self.file, self.at) if part)
@@ -259,8 +262,11 @@ def _attributed(session: dict, resolved, recipe, at: str, session_file: str, mis
         written = next((origin for where, origin in layers if leaf[:len(where)] == where), None)
         if written is None:
             base = resolved.origins.get(leaf)
-            if base is not None and base.kind == "base" and _same(_at(resolved.session, leaf), value):
+            as_written = _at(resolved.session, leaf)
+            if base is not None and base.kind == "base" and _same(as_written, value):
                 written = Origin(SESSION if base.file == session_file else INCLUDE, base.file)
+            elif base is not None and base.kind == "base" and isinstance(as_written, str) and "${" in as_written:
+                written = Origin(LAUNCH, base.file, as_written=as_written)
             else:
                 written = Origin(LAUNCH)
         origins[leaf] = written

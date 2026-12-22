@@ -2210,6 +2210,54 @@
         }
       }
     },
+    "/api/v1/comparisons/config": {
+      "get": {
+        "tags": [
+          "comparisons"
+        ],
+        "summary": "Compare Configs",
+        "description": "Experiments' configs compared by what they mean: component by component, defaults filled in, each value\nwith where it comes from.",
+        "operationId": "compare_configs_api_v1_comparisons_config_get",
+        "parameters": [
+          {
+            "name": "target",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "An experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`: its experiments) or a tag (`tag:<name>`: the experiments it selects); repeatable.",
+              "title": "Target"
+            },
+            "description": "An experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`: its experiments) or a tag (`tag:<name>`: the experiments it selects); repeatable."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigComparisonView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/comparisons/curves": {
       "get": {
         "tags": [
@@ -12840,6 +12888,32 @@
         "title": "ColumnView",
         "description": "A hyperparameter column (`reporting.Column`)."
       },
+      "ComparedComponentView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "implementation": {
+            "type": "string",
+            "title": "Implementation"
+          },
+          "present": {
+            "items": {
+              "type": "boolean"
+            },
+            "type": "array",
+            "title": "Present"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "implementation",
+          "present"
+        ],
+        "title": "ComparedComponentView"
+      },
       "ComparedTableView": {
         "properties": {
           "key_column": {
@@ -12935,6 +13009,40 @@
         ],
         "title": "ComparedTableView",
         "description": "Two tables row by row (`presentation.ComparedTable`)."
+      },
+      "ComparedValueView": {
+        "properties": {
+          "value": {
+            "title": "Value"
+          },
+          "present": {
+            "type": "boolean",
+            "title": "Present"
+          },
+          "default": {
+            "type": "boolean",
+            "title": "Default"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OriginView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "present",
+          "default",
+          "origin"
+        ],
+        "title": "ComparedValueView",
+        "description": "One experiment's value of a fact (`comparison.Value`): absent when it\nlacks the setting or its component; `default` when filled in."
       },
       "Component": {
         "properties": {
@@ -13073,6 +13181,72 @@
         ],
         "title": "Component",
         "description": "A registered component (`catalog.ComponentEntry`)."
+      },
+      "ConfigComparisonView": {
+        "properties": {
+          "experiments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Experiments"
+          },
+          "groups": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Groups",
+            "default": []
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/ComparedComponentView"
+            },
+            "type": "array",
+            "title": "Components"
+          },
+          "varying": {
+            "items": {
+              "$ref": "#/components/schemas/FactView"
+            },
+            "type": "array",
+            "title": "Varying"
+          },
+          "shared": {
+            "items": {
+              "$ref": "#/components/schemas/FactView"
+            },
+            "type": "array",
+            "title": "Shared"
+          },
+          "defaults_filled": {
+            "type": "boolean",
+            "title": "Defaults Filled"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "experiments",
+          "groups",
+          "components",
+          "varying",
+          "shared",
+          "defaults_filled",
+          "problems"
+        ],
+        "title": "ConfigComparisonView",
+        "description": "Experiments' configs compared by what they mean (`comparison.config_comparison`):\nwhat varies and what is shared, and the groups of the same configuration but the seed."
       },
       "ConfigFileGraphView": {
         "properties": {
@@ -15270,6 +15444,48 @@
         ],
         "title": "ExtendSummary",
         "description": "What an extension would do (`actions.experiments.ResumePlan` with\noverrides)."
+      },
+      "FactView": {
+        "properties": {
+          "component": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Component"
+          },
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Path"
+          },
+          "address": {
+            "type": "string",
+            "title": "Address"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/ComparedValueView"
+            },
+            "type": "array",
+            "title": "Values"
+          }
+        },
+        "type": "object",
+        "required": [
+          "component",
+          "path",
+          "address",
+          "values"
+        ],
+        "title": "FactView",
+        "description": "A setting (`component`, null for the session's own entries, and `path`\nin it; `address` as mission files write it) and each experiment's value."
       },
       "FailedExperimentView": {
         "properties": {
@@ -19688,6 +19904,56 @@
         ],
         "title": "OptionalComponent",
         "description": "An optional built-in (`catalog.OptionalComponentEntry`): named in a\nsession, its package is imported; `unavailable` says why the repository's\ncode cannot (its extra is not installed), else `entry` is its catalog entry."
+      },
+      "OriginView": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "as_written": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Written"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "file",
+          "at",
+          "as_written"
+        ],
+        "title": "OriginView",
+        "description": "Where a value comes from (`comparison.Origin`): `session`, `include`,\n`override`, `vary`, `checkpoint`, `launch` or `default`; the file and\nwhere in the mission file; a value filled in when launched, as written."
       },
       "OutsideCampaignsView": {
         "properties": {

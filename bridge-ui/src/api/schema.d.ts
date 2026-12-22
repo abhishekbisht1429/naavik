@@ -661,6 +661,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/comparisons/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare Configs
+         * @description Experiments' configs compared by what they mean: component by component, defaults filled in, each value
+         *     with where it comes from.
+         */
+        get: operations["compare_configs_api_v1_comparisons_config_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/comparisons/curves": {
         parameters: {
             query?: never;
@@ -3966,6 +3987,15 @@ export interface components {
             /** Seed */
             seed: boolean;
         };
+        /** ComparedComponentView */
+        ComparedComponentView: {
+            /** Name */
+            name: string;
+            /** Implementation */
+            implementation: string;
+            /** Present */
+            present: boolean[];
+        };
         /**
          * ComparedTableView
          * @description Two tables row by row (`presentation.ComparedTable`).
@@ -3991,6 +4021,20 @@ export interface components {
             only_a: string[];
             /** Only B */
             only_b: string[];
+        };
+        /**
+         * ComparedValueView
+         * @description One experiment's value of a fact (`comparison.Value`): absent when it
+         *     lacks the setting or its component; `default` when filled in.
+         */
+        ComparedValueView: {
+            /** Value */
+            value: unknown;
+            /** Present */
+            present: boolean;
+            /** Default */
+            default: boolean;
+            origin: components["schemas"]["OriginView"] | null;
         };
         /**
          * Component
@@ -4033,6 +4077,30 @@ export interface components {
             origin: string;
             /** Source File */
             source_file: string | null;
+        };
+        /**
+         * ConfigComparisonView
+         * @description Experiments' configs compared by what they mean (`comparison.config_comparison`):
+         *     what varies and what is shared, and the groups of the same configuration but the seed.
+         */
+        ConfigComparisonView: {
+            /** Experiments */
+            experiments: string[];
+            /**
+             * Groups
+             * @default []
+             */
+            groups: string[][];
+            /** Components */
+            components: components["schemas"]["ComparedComponentView"][];
+            /** Varying */
+            varying: components["schemas"]["FactView"][];
+            /** Shared */
+            shared: components["schemas"]["FactView"][];
+            /** Defaults Filled */
+            defaults_filled: boolean;
+            /** Problems */
+            problems: string[];
         };
         /**
          * ConfigFileGraphView
@@ -4844,6 +4912,21 @@ export interface components {
             notes: string[];
             /** Overrides */
             overrides: string[];
+        };
+        /**
+         * FactView
+         * @description A setting (`component`, null for the session's own entries, and `path`
+         *     in it; `address` as mission files write it) and each experiment's value.
+         */
+        FactView: {
+            /** Component */
+            component: string | null;
+            /** Path */
+            path: string[];
+            /** Address */
+            address: string;
+            /** Values */
+            values: components["schemas"]["ComparedValueView"][];
         };
         /**
          * FailedExperimentView
@@ -6408,6 +6491,22 @@ export interface components {
             /** Unavailable */
             unavailable: string | null;
             entry: components["schemas"]["Component"] | null;
+        };
+        /**
+         * OriginView
+         * @description Where a value comes from (`comparison.Origin`): `session`, `include`,
+         *     `override`, `vary`, `checkpoint`, `launch` or `default`; the file and
+         *     where in the mission file; a value filled in when launched, as written.
+         */
+        OriginView: {
+            /** Kind */
+            kind: string;
+            /** File */
+            file: string | null;
+            /** At */
+            at: string | null;
+            /** As Written */
+            as_written: string | null;
         };
         /**
          * OutsideCampaignsView
@@ -9272,6 +9371,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SummaryView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    compare_configs_api_v1_comparisons_config_get: {
+        parameters: {
+            query: {
+                /** @description An experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`: its experiments) or a tag (`tag:<name>`: the experiments it selects); repeatable. */
+                target: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigComparisonView"];
                 };
             };
             /** @description an error, in the one shape */

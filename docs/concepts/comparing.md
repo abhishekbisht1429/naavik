@@ -39,6 +39,40 @@ it, such as `optimizer: optimizer.kwargs.lr`), split into those that
 comes with its origin. A setting filled in from its default has the origin
 `default`.
 
+## The same configuration
+
+Experiments are **the same configuration** when they are equal in every
+setting but the seed. Their seeds then make them replicates.
+`naavik.comparison.same_configuration(comparison)` groups them. This works
+across launches: two launches of one recipe on hosts whose named paths
+differ (`${path:datasets}` is `/here/datasets` on one host and
+`/there/datasets` on the other) still pair. A path filled in when launched
+is compared as its file writes it. Checkpoint references are compared as
+they resolved, so two experiments starting from different checkpoints are
+never one configuration.
+
+## `naavik compare`
+
+```
+naavik compare TARGET... [--repository PATH] [--json]
+```
+
+A TARGET is one of these:
+
+- an experiment: `experiment:<launch ID>/<group>/<recipe>/<number>`;
+- a launch: `launch:<ID>`, or the ID alone, meaning its experiments;
+- a tag: `tag:<name>`, the experiments the
+  [tag](tags.md#what-a-tag-selects) selects in the checkout at
+  `--repository`.
+
+The command prints:
+
+1. **What differs**, each experiment's value with where it comes from.
+2. **The experiments of the same configuration**, apart from the seed.
+3. **What they all share.**
+
+`--json` gives all of it, as the bridge's `/comparisons/config` does.
+
 ## What an experiment ran
 
 When a launch is made, its receipt records each experiment's resolved

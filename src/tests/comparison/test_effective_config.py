@@ -38,7 +38,7 @@ def test_each_value_is_put_down_to_where_it_comes_from(tmp_path):
     assert origin(("flowers102", "split")) == Origin("include", "configs/data.yaml")
     # Filled in when it was launched, from the host's named paths.
     assert config.session["flowers102"]["root"] == "/scratch/datasets/flowers"
-    assert origin(("flowers102", "root")) == Origin("launch")
+    assert origin(("flowers102", "root")) == Origin("launch", "configs/data.yaml", as_written="${path:datasets}/flowers")
     assert {origin.kind for origin in config.origins.values()} <= set(comparison.ORIGIN_KINDS)
 
 

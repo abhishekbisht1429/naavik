@@ -306,6 +306,71 @@ class CurvesView(FromDomain):
     problems: list[str]
 
 
+class OriginView(FromDomain):
+    """Where a value comes from (`comparison.Origin`): `session`, `include`,
+    `override`, `vary`, `checkpoint`, `launch` or `default`; the file and
+    where in the mission file; a value filled in when launched, as written."""
+
+    kind: str
+    file: str | None
+    at: str | None
+    as_written: str | None
+
+
+class ComparedValueView(FromDomain):
+    """One experiment's value of a fact (`comparison.Value`): absent when it
+    lacks the setting or its component; `default` when filled in."""
+
+    value: Any
+    present: bool
+    default: bool
+    origin: OriginView | None
+
+
+class FactView(FromDomain):
+    """A setting (`component`, null for the session's own entries, and `path`
+    in it; `address` as mission files write it) and each experiment's value."""
+
+    component: str | None
+    path: list[str]
+    address: str
+    values: list[ComparedValueView]
+
+
+class ComparedComponentView(FromDomain):
+    name: str
+    implementation: str
+    present: list[bool]
+
+
+class ConfigComparisonView(FromDomain):
+    """Experiments' configs compared by what they mean (`comparison.config_comparison`):
+    what varies and what is shared, and the groups of the same configuration but the seed."""
+
+    experiments: list[str]
+    groups: list[list[str]] = []
+    components: list[ComparedComponentView]
+    varying: list[FactView]
+    shared: list[FactView]
+    defaults_filled: bool
+    problems: list[str]
+
+
+@domain_route(router, "/comparisons/config", ConfigComparisonView)
+def compare_configs(request: Request,
+                    target: list[str] = Query(..., description="An experiment (`experiment:<launch id>/<name>`), a "
+                                                                "launch (`launch:<id>`: its experiments) or a tag "
+                                                                "(`tag:<name>`: the experiments it selects); repeatable.")):
+    """Experiments' configs compared by what they mean: component by component, defaults filled in, each value
+    with where it comes from."""
+    from naavik.bridge.api.v1.configs import _root
+    from naavik.comparison.commands import compared
+
+    found, groups = compared(target, root=_root(request))
+    return ConfigComparisonView.model_validate(found, from_attributes=True).model_copy(
+        update={"groups": [list(group) for group in groups]})
+
+
 @domain_route(router, "/comparisons/curves", CurvesView)
 def compare_curves(curve: list[str] = Query(..., description="A tag whose curves to give (repeatable)."),
                    max_points: int = Query(DEFAULT_MAX_POINTS, description="The most points of a curve; "
