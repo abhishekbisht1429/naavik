@@ -394,7 +394,9 @@ another edge). On the left **Campaigns** (each campaign, opening its page;
 **New campaign**) and **Components** (the components shared by every
 campaign; **New shared component**); on the right, the full
 height, **Changes** (a session edit's review: it opens by itself),
-and **Operations**; at the foot of the left strip
+and **Operations**; at the foot of the right strip **Tags** (on Home: its
+tags, lit on its graph; it opens by itself the first time); at the foot of
+the left strip
 **Hosts**: a host chosen is shown in the window itself (its GPUs, your jobs
 by launch; **All hosts** goes back), and its settings in a dialog; with
 **Cmd** or **Ctrl** held each opens as a page in a tab. Where each window is,

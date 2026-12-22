@@ -1,6 +1,7 @@
 // Home against a real bridge (src/tests/bridge/test_bridge_home_e2e.py): the files drawn as a graph that the
 // search changes, launches shown on asking, a file selected into its side panel, Open going to its page,
-// that page's graph around it, Home's choices kept when it is visited again, and a file tagged from its panel.
+// that page's graph around it, Home's choices kept when it is visited again, and a file tagged from its panel, lit
+// from the Tags window.
 import { expect, type Locator, test } from "@playwright/test";
 
 const address = process.env.BRIDGE_URL ?? "";
@@ -74,12 +75,15 @@ test("a panel opened over Home's graph closes on a press in the graph's empty sp
   await expect(names).toBeHidden();
 });
 
-test("a file tagged from its panel gets a pill for the tag; lighting it dims the rest; the tag is taken off again", async ({ page }) => {
+test("a file tagged from its panel gets a row in the Tags window; lighting it, or pointing at a tag's row, changes what is lit; the tag is taken off and deleted again",
+  async ({ page }) => {
   await page.goto(address);
   const drawing = page.getByRole("img", { name: "Files and launches" });
   await expect(drawing.locator("canvas")).toHaveCount(1);
-  const pills = page.getByRole("group", { name: "Tags" });
-  await expect(pills).toHaveCount(0);
+  // Home fills the Tags window, which opens by itself the first time.
+  const tags = page.getByRole("region", { name: "Tags" });
+  await expect(tags.getByRole("textbox", { name: "A new tag's name" })).toBeVisible();
+  const offTheRows = () => tags.getByRole("button", { name: "Undo" }).hover();
 
   const choose = async () => {
     await page.getByText("List", { exact: true }).click();
@@ -90,19 +94,36 @@ test("a file tagged from its panel gets a pill for the tag; lighting it dims the
   await panel.getByPlaceholder("+ Tag…").fill("baseline");
   await panel.getByPlaceholder("+ Tag…").press("Enter");
   await expect(panel.getByRole("button", { name: "Take baseline off" })).toBeVisible();
-  await expect(pills.getByText("baseline · 1")).toBeVisible();
+  const baseline = tags.getByRole("button", { name: "baseline", exact: true });
+  await expect(tags.getByRole("listitem", { name: "baseline" })).toContainText("1");
+  await tags.getByRole("textbox", { name: "A new tag's name" }).fill("empty");
+  await tags.getByRole("textbox", { name: "A new tag's name" }).press("Enter");
+  await expect(tags.getByRole("listitem", { name: "empty" })).toBeVisible();
 
   await panel.getByRole("button", { name: "Close" }).click();
   await page.getByText("Graph", { exact: true }).click();
+  await offTheRows();
   const settled = await still(drawing);
-  await pills.getByRole("button", { name: "baseline" }).click();
-  await expect(pills.getByRole("button", { name: "baseline" })).toHaveAttribute("aria-pressed", "true");
+  await baseline.click();
+  await expect(baseline).toHaveAttribute("aria-pressed", "true");
+  await offTheRows();
   await expect.poll(async () => (await drawing.screenshot()).equals(settled), "lighting the tag dims the rest").toBe(false);
-  await pills.getByRole("button", { name: "baseline" }).click();
-  await expect.poll(async () => (await drawing.screenshot()).equals(settled), "and stopping lights them again").toBe(true);
+  const lit = await still(drawing);
+  await tags.getByRole("listitem", { name: "empty" }).hover();
+  await expect.poll(async () => (await drawing.screenshot()).equals(lit), "pointing at a tag on nothing shows only it: nothing").toBe(false);
+  await offTheRows();
+  await expect.poll(async () => (await drawing.screenshot()).equals(lit), "off the rows, the lit tag again").toBe(true);
+  await baseline.click();
+  await offTheRows();
+  await expect.poll(async () => (await drawing.screenshot()).equals(settled), "and turning it off lights all again").toBe(true);
 
   panel = await choose();
   await panel.getByRole("button", { name: "Take baseline off" }).click();
   await expect(panel.getByRole("button", { name: "Take baseline off" })).toHaveCount(0);
-  await expect(pills.getByText("baseline · 0")).toBeVisible();
+  await expect(tags.getByRole("listitem", { name: "baseline" })).toContainText("0");
+  for (const name of ["baseline", "empty"]) {
+    await tags.getByRole("button", { name: `More for ${name}` }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await expect(tags.getByRole("listitem", { name })).toHaveCount(0);
+  }
 });

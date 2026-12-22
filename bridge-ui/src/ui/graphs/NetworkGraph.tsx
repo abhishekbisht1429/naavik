@@ -53,11 +53,9 @@ export interface NetworkGraphProps {
   /** The settings name the states it hides are kept under, shared with that graph (the map hides what Home hides);
    * none: its own. */
   hideAs?: string;
-  /** The dots lit by what the page picked in its own `controls` (Home: lit tags' selections), each with the colours
-   * of the glow round it, the rest dimmed; null or none: none picked (`GraphReading.spotlight`). */
+  /** The dots lit by what the page picked (Home: lit tags' selections), each with the colours of the glow round it,
+   * the rest dimmed; null or none: none picked (`GraphReading.spotlight`). */
   spotlight?: ReadonlyMap<string, readonly string[]> | null;
-  /** The page's own controls, after the search and the states (Home's tags). */
-  controls?: ReactNode;
 }
 
 const NONE: string[] = [];
@@ -66,7 +64,7 @@ const NONE: string[] = [];
 const OVER_DRAWING = { background: "color-mix(in srgb, var(--mantine-color-body) 82%, transparent)", zIndex: 1 } as const;
 
 export function NetworkGraph({ graph, style, label, settingsName, height, panel, onOpen, around, here = null, visited = NONE, hideAs,
-  spotlight = null, controls }: NetworkGraphProps) {
+  spotlight = null }: NetworkGraphProps) {
   const [settings, changeSettings, resetSettings] = useGraphSettings(settingsName, style);
   const [hiddenStates, hideStates] = useHiddenStates(hideAs ?? settingsName, style);
   const [search, setSearch] = useState("");
@@ -126,7 +124,6 @@ export function NetworkGraph({ graph, style, label, settingsName, height, panel,
           <TextInput size="xs" w={200} placeholder="Search" aria-label="Search the graph" leftSection={<IconSearch size={14} />}
             value={reading.search} onChange={(event) => change({ search: event.currentTarget.value })} />
           <StateFilter states={drawn.states} hidden={reading.hiddenStates} small onChange={setStates} />
-          {controls}
         </Group>
         <Group gap="xs">
           {reading.around && (

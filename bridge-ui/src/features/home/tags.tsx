@@ -1,6 +1,7 @@
 /** The checkout's tags on Home (`/tags`): the tags lit, each in a colour of its own (at most as many as there are tag
- * colours), lighting what each selects (`/tags/members`) with a glow in its colour and dimming the rest, and a dot's
- * tags in its side panel, added and taken off there. The tags are read once and shared; a change reads them again. */
+ * colours), lighting what each selects (`/tags/members`) with a glow in its colour and dimming the rest (lit from the
+ * Tags window, `TagsPanel`), and a dot's tags in its side panel, added and taken off there. The tags are read once
+ * and shared; a change reads them again. */
 
 import { Autocomplete, Badge, CloseButton, Group, Stack, Text } from "@mantine/core";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
@@ -8,7 +9,7 @@ import { useMemo, useRef, useState } from "react";
 
 import { get, useBridge, useDomain, useDomainChange } from "../../api/hooks";
 import type { Model } from "../../api/models";
-import { type Graph, type GraphNode, Pills } from "../../ui/graphs";
+import type { Graph, GraphNode } from "../../ui/graphs";
 import { experimentData } from "./homeGraphStyle";
 import { launchNodeId } from "./pages";
 
@@ -19,15 +20,20 @@ const MEMBERS = "/api/v1/tags/members";
 /** What a tag may be put on: a file, a launch, an experiment of the graph. */
 const TAGGABLE = new Set(["file", "launch", "experiment"]);
 
+/** The checkout's tags (`/tags`): every tag in the order made, what undo and redo would do, the tag colours. */
+export function useTagList() {
+  return useDomain(LIST, {}, { staleTime: 30_000 });
+}
+
 /** Every tag of the checkout, in the order made (none while they are read). */
 export function useTags(): Tag[] {
-  return useDomain(LIST, {}, { staleTime: 30_000 }).data?.items ?? NO_TAGS;
+  return useTagList().data?.items ?? NO_TAGS;
 }
 const NO_TAGS: Tag[] = [];
 
 /** The colours a tag may have, the glows of the tags lit, in the order new tags take them (none while read). */
 export function useTagPalette(): string[] {
-  const palette = useDomain(LIST, {}, { staleTime: 30_000 }).data?.palette;
+  const palette = useTagList().data?.palette;
   return useMemo(() => palette?.map((each) => each.colour) ?? [], [palette]);
 }
 
@@ -86,39 +92,27 @@ export function useSpotlight(graph: Graph, lit: readonly LitTag[]): ReadonlyMap<
   return spotlight;
 }
 
-/** Put a tag on nodes or take it off; the tags and what each selects are read again after. */
-export function useTagChange() {
+/** The tags' routes that change them, each answering the tags after it. */
+type TagChangePath = "/api/v1/tags" | "/api/v1/tags/members" | "/api/v1/tags/edit" | "/api/v1/tags/delete" | "/api/v1/tags/undo"
+  | "/api/v1/tags/redo";
+
+/** A change to the tags by `path`; the tags and what each selects are read again after it. */
+export function useTagsChange<P extends TagChangePath>(path: P) {
   const queries = useQueryClient();
-  const change = useDomainChange(MEMBERS);
+  const change = useDomainChange(path);
   return {
     ...change,
-    tag: (name: string, nodes: string[], present: boolean) =>
-      change.mutateAsync({ name, nodes, present }).then((answer) => {
-        void queries.invalidateQueries({ predicate: (query) => query.queryKey[0] === LIST || query.queryKey[0] === MEMBERS });
-        return answer;
-      }),
+    run: (...given: Parameters<typeof change.mutateAsync>) => change.mutateAsync(...given).then((answer) => {
+      void queries.invalidateQueries({ predicate: (query) => query.queryKey[0] === LIST || query.queryKey[0] === MEMBERS });
+      return answer;
+    }),
   };
 }
 
-/** A pill per tag (how many it is on; lit: in its glow's colour): a click lights what it selects, in a colour of its
- * own (`lightTag`), and dims the rest; nothing when the checkout has no tags. */
-export function TagPills({ tags, lit, palette, onChange }: { tags: Tag[]; lit: readonly LitTag[]; palette: readonly string[];
-  onChange: (lit: LitTag[]) => void }) {
-  if (tags.length === 0) return null;
-  const litAs = new Map(lit.map((each) => [each.name, each.colour]));
-  const full = lit.length >= palette.length;
-  const toggle = (name: string) => {
-    const tag = tags.find((each) => each.name === name);
-    const next = litAs.has(name) ? lit.filter((each) => each.name !== name) : tag ? lightTag(lit, tag, palette) : null;
-    if (next) onChange(next);
-  };
-  return (
-    <Pills label="Tags" small onToggle={toggle}
-      pills={tags.map((tag) => ({ name: tag.name, colour: litAs.get(tag.name) ?? tag.colour, count: tag.members.length,
-        on: litAs.has(tag.name), faded: lit.length > 0 && !litAs.has(tag.name),
-        hint: litAs.has(tag.name) ? `Stop lighting ${tag.name}` : full ? `${palette.length} tags are lit: turn one off to light ${tag.name}`
-          : `Light what ${tag.name} selects, dim the rest` }))} />
-  );
+/** Put a tag on nodes or take it off (made when there is none). */
+export function useTagChange() {
+  const change = useTagsChange(MEMBERS);
+  return { ...change, tag: (name: string, nodes: string[], present: boolean) => change.run({ name, nodes, present }) };
 }
 
 /** A node's tags in its side panel, each taken off by its button, and one more put on by name (an existing tag, or a

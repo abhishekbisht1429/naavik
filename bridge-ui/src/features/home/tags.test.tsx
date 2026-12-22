@@ -1,18 +1,18 @@
-/** Home's tags: each dot's tags said on hover; the tags lit, each in a colour of its own; the tags' pills; a dot's
- * tags in its side panel, put on and taken off there (`/tags/members`); what the tags lit light, with their glows. */
+/** Home's tags: each dot's tags said on hover; the tags lit, each in a colour of its own; a dot's tags in its side
+ * panel, put on and taken off there (`/tags/members`); what the tags lit light, with their glows. */
 
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, test } from "vitest";
 
 import { bridgeClient } from "../../api/client";
 import { BridgeProvider } from "../../api/hooks";
 import { fakeBridge, json } from "../../api/testing";
 import type { Graph, GraphNode } from "../../ui/graphs";
 import { homeGraphStyle } from "./homeGraphStyle";
-import { lightTag, type LitTag, NodeTags, type Tag, TagPills, tagsByNode, useSpotlight } from "./tags";
+import { lightTag, type LitTag, NodeTags, type Tag, tagsByNode, useSpotlight } from "./tags";
 
 afterEach(cleanup);
 
@@ -48,26 +48,6 @@ test("a tag lit takes its own colour when free, else the first free; one turned 
   expect(new Set(full.map((tag) => tag.colour))).toEqual(new Set(PALETTE));
   expect(lightTag(full, { name: "e", colour: SKY }, PALETTE)).toBeNull();
   expect(lightTag(full, { name: "b", colour: SKY }, PALETTE)).toEqual(full);
-});
-
-test("a pill per tag, with how many it is on; a click lights it in a colour of its own, another stops; none past four", () => {
-  const changed = vi.fn();
-  render(<MantineProvider><TagPills tags={TAGS} lit={[{ name: "ablation", colour: LIME }]} palette={PALETTE} onChange={changed} /></MantineProvider>);
-  expect(screen.getByRole("button", { name: "ablation" }).getAttribute("aria-pressed")).toBe("true");
-  expect(screen.getByText("baseline · 1")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "baseline" }));
-  expect(changed).toHaveBeenLastCalledWith([{ name: "ablation", colour: LIME }, { name: "baseline", colour: VIOLET }]);
-  fireEvent.click(screen.getByRole("button", { name: "ablation" }));
-  expect(changed).toHaveBeenLastCalledWith([]);
-  cleanup();
-  changed.mockClear();
-  const four = ["w", "x", "y", "z"].map((name, at) => ({ name, colour: PALETTE[at]! }));
-  render(<MantineProvider><TagPills tags={TAGS} lit={four} palette={PALETTE} onChange={changed} /></MantineProvider>);
-  fireEvent.click(screen.getByRole("button", { name: "later" }));
-  expect(changed).not.toHaveBeenCalled();
-  cleanup();
-  render(<MantineProvider><TagPills tags={[]} lit={[]} palette={PALETTE} onChange={changed} /></MantineProvider>);
-  expect(screen.queryByRole("group", { name: "Tags" })).toBeNull();
 });
 
 test("a dot's side panel lists its tags, takes one off and puts another on", async () => {
