@@ -40,15 +40,24 @@ class TagsUndo(FromDomain):
     redo: str | None
 
 
+class TagColour(ApiModel):
+    """A colour a tag may have (`tags.TAG_COLOUR_NAMES`): its name and `#rrggbb`."""
+
+    name: str
+    colour: str
+
+
 class TagList(ApiModel):
-    """Every tag, in the order made, and what undo and redo would do."""
+    """Every tag, in the order made, what undo and redo would do, and the
+    colours a tag may have, in the order new tags take them."""
 
     items: list[TagView]
     steps: TagsUndo
+    palette: list[TagColour]
 
 
 class NewTag(ApiModel):
-    """A tag to make: `colour` `#rrggbb` (none: the next of the tag colours)."""
+    """A tag to make: `colour` one of the tag colours, by `#rrggbb` or name (none: the next of them)."""
 
     name: str
     colour: str | None = None
@@ -64,7 +73,7 @@ class TagMembersChange(ApiModel):
 
 
 class TagEdit(ApiModel):
-    """A tag renamed (`rename_to`), given another colour or description: what is not given stays."""
+    """A tag renamed (`rename_to`), given another of the tag colours or description: what is not given stays."""
 
     name: str
     rename_to: str | None = None
@@ -94,12 +103,13 @@ def _graph(request: Request):
 
 
 def _list(request: Request, graph=None) -> TagList:
-    from naavik.tags import here, undo_state
+    from naavik.tags import TAG_COLOUR_NAMES, here, undo_state
 
     root = _root(request)
     return TagList(items=[TagView.model_validate(tag, from_attributes=True)
                           for tag in here(root, graph=graph if graph is not None else _graph(request))],
-                   steps=TagsUndo.model_validate(undo_state(root), from_attributes=True))
+                   steps=TagsUndo.model_validate(undo_state(root), from_attributes=True),
+                   palette=[TagColour(name=name, colour=colour) for name, colour in TAG_COLOUR_NAMES.items()])
 
 
 @domain_route(router, "/tags", TagList)

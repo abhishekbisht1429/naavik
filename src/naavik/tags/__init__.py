@@ -6,12 +6,12 @@ selects through the graph; `commands` is `naavik tags`."""
 
 from naavik.tags.selection import Selected, members, under
 from naavik.tags.store import (
-    NAMESPACES, TAG_COLOURS, TAGS, Imported, Member, NoSuchTag, Tag, TagError, TagHere, UndoState, add,
-    checked_node, create, delete, edit, here, import_annotation_tags, redo, remove, tags, tags_by_node, undo,
-    undo_state)
+    NAMESPACES, TAG_COLOUR_NAMES, TAG_COLOURS, TAGS, Imported, Member, NoSuchTag, Tag, TagError, TagHere, UndoState, add,
+    checked_node, create, delete, edit, here, import_annotation_tags, palette_colour, redo, remove, tags, tags_by_node,
+    undo, undo_state)
 
 __all__ = [
-    "NAMESPACES", "TAG_COLOURS", "TAGS", "Imported", "Member", "NoSuchTag", "Selected", "Tag", "TagError", "TagHere",
+    "NAMESPACES", "TAG_COLOUR_NAMES", "TAG_COLOURS", "TAGS", "Imported", "Member", "NoSuchTag", "Selected", "Tag", "TagError", "TagHere",
     "UndoState", "add", "checked_node", "create", "delete", "edit", "here", "import_annotation_tags", "members",
-    "redo", "remove", "tags", "tags_by_node", "undo", "undo_state", "under",
+    "palette_colour", "redo", "remove", "tags", "tags_by_node", "undo", "undo_state", "under",
 ]

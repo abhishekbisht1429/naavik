@@ -6400,7 +6400,7 @@ export interface components {
         };
         /**
          * NewTag
-         * @description A tag to make: `colour` `#rrggbb` (none: the next of the tag colours).
+         * @description A tag to make: `colour` one of the tag colours, by `#rrggbb` or name (none: the next of them).
          */
         NewTag: {
             /** Name */
@@ -8052,8 +8052,18 @@ export interface components {
             error: string | null;
         };
         /**
+         * TagColour
+         * @description A colour a tag may have (`tags.TAG_COLOUR_NAMES`): its name and `#rrggbb`.
+         */
+        TagColour: {
+            /** Name */
+            name: string;
+            /** Colour */
+            colour: string;
+        };
+        /**
          * TagEdit
-         * @description A tag renamed (`rename_to`), given another colour or description: what is not given stays.
+         * @description A tag renamed (`rename_to`), given another of the tag colours or description: what is not given stays.
          */
         TagEdit: {
             /** Name */
@@ -8067,12 +8077,15 @@ export interface components {
         };
         /**
          * TagList
-         * @description Every tag, in the order made, and what undo and redo would do.
+         * @description Every tag, in the order made, what undo and redo would do, and the
+         *     colours a tag may have, in the order new tags take them.
          */
         TagList: {
             /** Items */
             items: components["schemas"]["TagView"][];
             steps: components["schemas"]["TagsUndo"];
+            /** Palette */
+            palette: components["schemas"]["TagColour"][];
         };
         /**
          * TagMembersChange

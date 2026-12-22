@@ -36,7 +36,8 @@ SESSION, MISSION = "file:campaigns/vit/sessions/small.yaml", "file:campaigns/vit
 
 
 def test_tags_are_made_changed_undone_and_listed_as_the_command_line_does(api, repository, capsys):
-    assert api.get("/api/v1/tags").json() == {"items": [], "steps": {"undo": None, "redo": None}}
+    listed = api.get("/api/v1/tags").json()
+    assert (listed["items"], listed["steps"]) == ([], {"undo": None, "redo": None})
 
     made = api.post("/api/v1/tags", json={"name": "baseline", "description": "the reference"})
     assert made.status_code == 200, made.text
@@ -48,8 +49,8 @@ def test_tags_are_made_changed_undone_and_listed_as_the_command_line_does(api, r
     off = api.post("/api/v1/tags/members", json={"name": "baseline", "nodes": [SESSION], "present": False}).json()
     assert [(item["name"], item["members"]) for item in off["items"]] == [("baseline", [MISSION]), ("ablation", [MISSION])]
 
-    edited = api.post("/api/v1/tags/edit", json={"name": "ablation", "rename_to": "pieces", "colour": "#3B888C"}).json()
-    assert [(item["name"], item["colour"]) for item in edited["items"]][1] == ("pieces", "#3b888c")
+    edited = api.post("/api/v1/tags/edit", json={"name": "ablation", "rename_to": "pieces", "colour": "#50D0F2"}).json()
+    assert [(item["name"], item["colour"]) for item in edited["items"]][1] == ("pieces", "#50d0f2")
     deleted = api.post("/api/v1/tags/delete", json={"name": "pieces"}).json()
     assert [item["name"] for item in deleted["items"]] == ["baseline"]
     assert deleted["steps"]["undo"] is not None and deleted["steps"]["redo"] is None
@@ -76,9 +77,20 @@ def test_what_cannot_be_done_is_refused_and_nothing_written(api, repository):
                        ("/api/v1/tags", {"name": "x", "colour": "blue"})):
         refused = api.post(path, json=body)
         assert (refused.status_code, refused.json()["code"]) == (400, "failed"), refused.text
-    for path, body in (("/api/v1/tags/edit", {"name": "nobody", "colour": "#000000"}),
+    for path, body in (("/api/v1/tags/edit", {"name": "nobody", "colour": "lime"}),
                        ("/api/v1/tags/delete", {"name": "nobody"})):
         assert api.post(path, json=body).status_code == 404
     assert api.get("/api/v1/tags/members", params={"name": "nobody"}).status_code == 404
     assert api.post("/api/v1/tags/undo").status_code == 409
-    assert api.get("/api/v1/tags").json() == {"items": [], "steps": {"undo": None, "redo": None}}
+    listed = api.get("/api/v1/tags").json()
+    assert (listed["items"], listed["steps"]) == ([], {"undo": None, "redo": None})
+
+
+def test_the_tags_say_the_colours_a_tag_may_have_and_one_is_given_by_name(api, repository):
+    from naavik.tags import TAG_COLOUR_NAMES
+
+    made = api.post("/api/v1/tags", json={"name": "best", "colour": "orange"}).json()
+    assert made["items"][0]["colour"] == TAG_COLOUR_NAMES["orange"]
+    assert made["palette"] == [{"name": name, "colour": colour} for name, colour in TAG_COLOUR_NAMES.items()]
+    refused = api.post("/api/v1/tags", json={"name": "worst", "colour": "#000000"})
+    assert refused.status_code == 400 and "one of lime" in refused.json()["message"]

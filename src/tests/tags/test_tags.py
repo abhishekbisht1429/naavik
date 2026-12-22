@@ -97,10 +97,10 @@ def test_a_tag_put_on_a_config_file_is_listed_shown_and_follows_the_file_when_it
 
 
 def test_each_change_to_the_tags_is_undone_and_redone_in_turn(repository, capsys):
-    steps = [("create", "ablation", "--colour", "#A5C569", "--description", "what each piece adds"),
+    steps = [("create", "ablation", "--colour", "violet", "--description", "what each piece adds"),
              ("add", "ablation", SESSION, MISSION),
              ("rename", "ablation", "pieces"),
-             ("recolour", "pieces", "#3b888c"),
+             ("recolour", "pieces", "#F87F02"),
              ("describe", "pieces", "each piece alone"),
              ("delete", "pieces")]
     seen = []
@@ -108,7 +108,7 @@ def test_each_change_to_the_tags_is_undone_and_redone_in_turn(repository, capsys
         code, _, err = run(capsys, repository, *step)
         assert code == 0, err
         seen.append(listed(capsys, repository))
-    assert seen[-2] == [{"name": "pieces", "colour": "#3b888c", "description": "each piece alone",
+    assert seen[-2] == [{"name": "pieces", "colour": "#f87f02", "description": "each piece alone",
                          "members": [SESSION, MISSION], "gone": []}]
     assert seen[-1] == []
 
@@ -127,7 +127,8 @@ def test_each_change_to_the_tags_is_undone_and_redone_in_turn(repository, capsys
     (("add", "x", "launch:sweep"), "launch"),
     (("add", "x", "nothing:here"), "neither a graph id"),
     (("add", " x", SESSION), "no spaces at its ends"),
-    (("create", "x", "--colour", "blue"), "#rrggbb"),
+    (("create", "x", "--colour", "blue"), "one of lime"),
+    (("create", "x", "--colour", "#3b888c"), "one of lime"),
     (("rename", "nobody", "y"), "no tag is named"),
     (("members", "nobody"), "no tag is named"),
 ])
@@ -153,6 +154,25 @@ def test_a_name_is_one_tag_and_putting_it_on_twice_changes_nothing(repository, c
     assert listed(capsys, repository)[0]["members"] == [SESSION]
     assert tags.undo_state(repository) == before
     assert [tag["colour"] for tag in listed(capsys, repository)] == list(tags.TAG_COLOURS[:2])
+
+
+def test_a_tag_has_one_of_four_colours_by_name_or_hex_and_one_kept_in_an_older_colour_reads_as_the_nearest(
+        repository, capsys):
+    assert tags.TAG_COLOURS == tuple(tags.TAG_COLOUR_NAMES.values()) and len(set(tags.TAG_COLOURS)) == 4
+    colour = tags.TAG_COLOUR_NAMES
+    assert run(capsys, repository, "create", "best", "--colour", "Sky")[0] == 0
+    assert listed(capsys, repository)[0]["colour"] == colour["sky"]
+    # The colours an older naavik gave tags (amber, cyan, olive, pink) read as the nearest of the four.
+    assert [tags.palette_colour(old) for old in ("#A86B02", "#7df9ff", "#a5c569", "#fd4acf")] == [
+        colour["orange"], colour["sky"], colour["lime"], colour["violet"]]
+    assert [tags.palette_colour(each) for each in tags.TAG_COLOURS] == list(tags.TAG_COLOURS)
+
+
+def test_the_command_line_names_the_tag_colours(capsys):
+    with pytest.raises(SystemExit):
+        naavik(["tags", "create", "--help"])
+    out = capsys.readouterr().out
+    assert all(name in out for name in tags.TAG_COLOUR_NAMES)
 
 
 def test_a_tag_selects_what_hangs_under_what_it_is_on_never_another_launch(tmp_path, state):

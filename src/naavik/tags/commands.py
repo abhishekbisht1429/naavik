@@ -3,12 +3,12 @@ files, the launches made from it here and their experiments.
 
     naavik tags list [--json]
     naavik tags show NAME [--json]
-    naavik tags create NAME [--colour #RRGGBB] [--description TEXT]
+    naavik tags create NAME [--colour COLOUR] [--description TEXT]
     naavik tags add NAME TARGET...
     naavik tags remove NAME TARGET...
     naavik tags members NAME [--of file|launch|experiment] [--direct] [--json]
     naavik tags rename NAME NEW_NAME
-    naavik tags recolour NAME #RRGGBB
+    naavik tags recolour NAME COLOUR
     naavik tags describe NAME TEXT
     naavik tags delete NAME
     naavik tags undo
@@ -31,6 +31,8 @@ from pathlib import Path
 EXIT_ERROR = 2
 #: Who the command line's changes are recorded as.
 ORIGIN = "command line"
+#: The tag colours, as the help says them (kept in step with `naavik.tags.TAG_COLOUR_NAMES` by a test).
+_COLOURS_HELP = "lime, violet, orange or sky (or #rrggbb of one of them)"
 
 
 def _parser(prog: str) -> argparse.ArgumentParser:
@@ -50,7 +52,7 @@ def _parser(prog: str) -> argparse.ArgumentParser:
     command("show", "a tag and what it is on", listing=True).add_argument("name")
     create = command("create", "make a tag")
     create.add_argument("name")
-    create.add_argument("--colour", help="#rrggbb (default: the next of the tag colours)")
+    create.add_argument("--colour", help=f"{_COLOURS_HELP} (default: the next of them)")
     create.add_argument("--description", default="", help="what the tag is for")
     for name, what in (("add", "put a tag on files, launches or experiments (making the tag when there is none)"),
                        ("remove", "take a tag off files, launches or experiments")):
@@ -67,7 +69,7 @@ def _parser(prog: str) -> argparse.ArgumentParser:
     rename.add_argument("new_name")
     recolour = command("recolour", "give a tag another colour")
     recolour.add_argument("name")
-    recolour.add_argument("colour", help="#rrggbb")
+    recolour.add_argument("colour", help=_COLOURS_HELP)
     describe = command("describe", "say what a tag is for")
     describe.add_argument("name")
     describe.add_argument("text")

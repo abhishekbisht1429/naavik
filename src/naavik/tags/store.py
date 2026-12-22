@@ -41,10 +41,13 @@ DOCUMENT = "tags.json"
 FORMAT = 1
 #: What a tag may name: the namespaces of the file-and-launch graph's ids.
 NAMESPACES = ("file", "launch", "experiment")
-#: The colours a new tag takes, in order, when none is given: each far, to
-#: normal sight, from the colours of the states a launch or an experiment
-#: is drawn in and from each other (a tag is always named beside its colour).
-TAG_COLOURS = ("#f7aafe", "#7df9ff", "#a86b02", "#af30dc", "#a5c569", "#3b888c", "#fd4acf", "#4b66fd")
+#: The colours a tag may have, by name, in the order new tags take them: the
+#: glows the graph draws round what lit tags select. Four, as more glows on
+#: the graph's dark ground are not told apart (soft at their edges, neighbours'
+#: blending): these four stay apart to normal sight and, at full strength, to
+#: colour-blind sight too.
+TAG_COLOUR_NAMES = {"lime": "#8cf834", "violet": "#d972f8", "orange": "#f87f02", "sky": "#50d0f2"}
+TAG_COLOURS = tuple(TAG_COLOUR_NAMES.values())
 #: The longest a tag's name may be, and its description.
 NAME_LENGTH, DESCRIPTION_LENGTH = 64, 2000
 #: The origins of versions undoing and redoing one.
@@ -127,11 +130,25 @@ def checked_name(name: object) -> str:
 
 
 def checked_colour(colour: object) -> str:
-    """`colour` as `#rrggbb` (lower case). TagError otherwise."""
+    """`colour`, one of `TAG_COLOURS` given as `#rrggbb` (any case) or by its
+    name (`TAG_COLOUR_NAMES`), as `#rrggbb` (lower case). TagError otherwise."""
     value = colour.strip().lower() if isinstance(colour, str) else None
-    if value is None or not _COLOUR.fullmatch(value):
-        raise TagError(f"a tag's colour is #rrggbb, not {colour!r}")
+    value = TAG_COLOUR_NAMES.get(value, value) if value is not None else None
+    if value not in TAG_COLOURS:
+        named = ", ".join(f"{name} {hex_}" for name, hex_ in TAG_COLOUR_NAMES.items())
+        raise TagError(f"a tag's colour is one of {named}, not {colour!r}")
     return value
+
+
+def palette_colour(colour: str) -> str:
+    """The tag colour nearest `colour` (`#rrggbb`): how a tag kept in a colour
+    the tags no longer have (an older naavik's) is read."""
+    value = colour.strip().lower()
+    if value in TAG_COLOURS or not _COLOUR.fullmatch(value):
+        return value if value in TAG_COLOURS else TAG_COLOURS[0]
+    rgb = [int(value[at:at + 2], 16) for at in (1, 3, 5)]
+    return min(TAG_COLOURS, key=lambda each: sum((int(each[at:at + 2], 16) - part) ** 2
+                                                 for at, part in zip((1, 3, 5), rgb)))
 
 
 def checked_description(text: object) -> str:
@@ -197,7 +214,7 @@ def _decoded(data: bytes | None) -> tuple[Tag, ...]:
         if document.get("format") != FORMAT:
             raise ValueError(f"format {document.get('format')!r}, not {FORMAT}")
         return tuple(
-            Tag(name=item["name"], colour=item["colour"], description=item.get("description", ""),
+            Tag(name=item["name"], colour=palette_colour(item["colour"]), description=item.get("description", ""),
                 members=tuple(Member(member["node"], datetime.fromisoformat(member["added"].replace("Z", "+00:00")))
                               for member in item.get("members", ())))
             for item in document["tags"])

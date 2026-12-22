@@ -23,9 +23,12 @@ change and **redo** makes it again, as for the
 [config history](config-history.md). Two programs changing the tags at once
 lose nothing, because each change is written under the store's lock.
 
-A new tag takes the next of eight colours, each distinct from the others and
-from the graph's state colours. You can give any `#rrggbb` instead. A tag's
-name is at most 64 characters, with no spaces at its ends.
+A tag has one of four colours: lime, violet, orange or sky. A new tag
+takes the next one unless you give one, by its name or its `#rrggbb`. They are
+the glows Home's graph draws round what lit tags select. On the graph's dark
+background no more than four soft glows stay told apart, so there are four.
+A tag kept in a colour an older naavik gave it reads as the nearest of the
+four. A tag's name is at most 64 characters, with no spaces at its ends.
 
 ## What a tag stays on
 

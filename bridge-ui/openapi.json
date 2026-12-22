@@ -19620,7 +19620,7 @@
           "name"
         ],
         "title": "NewTag",
-        "description": "A tag to make: `colour` `#rrggbb` (none: the next of the tag colours)."
+        "description": "A tag to make: `colour` one of the tag colours, by `#rrggbb` or name (none: the next of them)."
       },
       "OperationQuestionView": {
         "properties": {
@@ -23969,6 +23969,25 @@
         "title": "SyncedHost",
         "description": "One host's sync (`runs.sync.HostSynced`)."
       },
+      "TagColour": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "colour": {
+            "type": "string",
+            "title": "Colour"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "colour"
+        ],
+        "title": "TagColour",
+        "description": "A colour a tag may have (`tags.TAG_COLOUR_NAMES`): its name and `#rrggbb`."
+      },
       "TagEdit": {
         "properties": {
           "name": {
@@ -24014,7 +24033,7 @@
           "name"
         ],
         "title": "TagEdit",
-        "description": "A tag renamed (`rename_to`), given another colour or description: what is not given stays."
+        "description": "A tag renamed (`rename_to`), given another of the tag colours or description: what is not given stays."
       },
       "TagList": {
         "properties": {
@@ -24027,15 +24046,23 @@
           },
           "steps": {
             "$ref": "#/components/schemas/TagsUndo"
+          },
+          "palette": {
+            "items": {
+              "$ref": "#/components/schemas/TagColour"
+            },
+            "type": "array",
+            "title": "Palette"
           }
         },
         "type": "object",
         "required": [
           "items",
-          "steps"
+          "steps",
+          "palette"
         ],
         "title": "TagList",
-        "description": "Every tag, in the order made, and what undo and redo would do."
+        "description": "Every tag, in the order made, what undo and redo would do, and the\ncolours a tag may have, in the order new tags take them."
       },
       "TagMembersChange": {
         "properties": {
