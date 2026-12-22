@@ -7,10 +7,10 @@ from naavik.comparison.config import (
 from naavik.comparison.targets import experiments_of
 from naavik.comparison.effective import (
     CHECKPOINT, DEFAULT, INCLUDE, LAUNCH, ORIGIN_KINDS, OVERRIDE, SESSION, VARY, ComparisonError, EffectiveConfig,
-    Origin, effective_config, effective_configs, parts_of)
+    Origin, effective_config, effective_configs, parts_of, written_session_files)
 
 __all__ = [
     "CHECKPOINT", "DEFAULT", "IGNORED", "SEEDS", "experiments_of", "same_configuration", "INCLUDE", "LAUNCH", "ORIGIN_KINDS", "OVERRIDE", "SESSION", "VARY",
     "CatalogDefaults", "ComparisonError", "Component", "ConfigComparison", "EffectiveConfig", "Fact", "Origin", "Value",
-    "config_comparison", "effective_config", "effective_configs", "parts_of", "schema_defaults",
+    "config_comparison", "effective_config", "effective_configs", "parts_of", "schema_defaults", "written_session_files",
 ]

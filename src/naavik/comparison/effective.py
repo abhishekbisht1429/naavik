@@ -126,6 +126,58 @@ def effective_configs(experiments: Iterable[str], *, receipts_dir: str | Path | 
     return tuple(found)
 
 
+def written_session_files(configs: Iterable[EffectiveConfig]) -> tuple[EffectiveConfig | None, ...]:
+    """The session file of each of `configs` as written at the commit its
+    launch ran, with its includes (one object per file and commit): an
+    `EffectiveConfig` whose `experiment` is `<session file>@<commit>` and
+    `name` empty, each value's origin the file that sets it (`session`,
+    `include`; a placeholder `launch`, as written, as an experiment's value
+    filled in from it is). None when that cannot be known: its launch records
+    no session file, commit or repository, or the file cannot be read then."""
+    from naavik.config_files.edits import start_resolved_edit
+    from naavik.config_files.loading import RepositoryFiles
+    from naavik.launcher.ports.repository import GitRepository
+
+    repositories: dict[str, Any] = {}
+    made: dict[tuple, EffectiveConfig | None] = {}
+    found: list[EffectiveConfig | None] = []
+    for config in configs:
+        key = (config.repository, config.commit, config.session_file)
+        if None in key:
+            found.append(None)
+            continue
+        if key not in made:
+            made[key] = None
+            try:
+                if config.repository not in repositories:
+                    repositories[config.repository] = GitRepository(Path(config.repository))
+                repository = repositories[config.repository]
+                resolved = start_resolved_edit(config.session_file, reader=RepositoryFiles(
+                    lambda path, repository=repository, commit=config.commit: repository.read(commit, path)))[1]
+            except (HpcError, ValueError, OSError):
+                pass
+            else:
+                made[key] = EffectiveConfig(
+                    experiment=f"{config.session_file}@{config.commit}", launch=config.launch, name="",
+                    session=resolved.session, origins=_written_origins(resolved, config.session_file),
+                    mission_file=config.mission_file, session_file=config.session_file, commit=config.commit,
+                    repository=config.repository)
+        found.append(made[key])
+    return tuple(found)
+
+
+def _written_origins(resolved, session_file: str) -> dict[Place, Origin]:
+    origins: dict[Place, Origin] = {}
+    for leaf, value in _leaves(resolved.session):
+        base = resolved.origins.get(leaf)
+        file = base.file if base is not None and base.file else session_file
+        if isinstance(value, str) and "${" in value:
+            origins[leaf] = Origin(LAUNCH, file, as_written=value)
+        else:
+            origins[leaf] = Origin(SESSION if file == session_file else INCLUDE, file)
+    return origins
+
+
 class _Launch:
     """One launch's receipt, its recorded sessions and its mission file as launched, read once."""
 

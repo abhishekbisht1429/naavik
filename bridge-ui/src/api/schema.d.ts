@@ -21,6 +21,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/missions/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mission Overview
+         * @description A mission's launches at once: the configurations their experiments
+         *     ran (equal but the seed, across launches), placed by the settings each
+         *     changed from its session file as written and linked to those it differs
+         *     from least; each scored by the outcome over its runs read here (where
+         *     they ran or fetched copies); the best and the path to it; the launches
+         *     whose runs are not here (fetch them).
+         */
+        get: operations["mission_overview_api_v1_missions_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/missions": {
         parameters: {
             query?: never;
@@ -6189,6 +6214,50 @@ export interface components {
             new: string;
         };
         /**
+         * MissionOverviewView
+         * @description A mission's launches at once (`comparison.overview.mission_overview`).
+         */
+        MissionOverviewView: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** File */
+            file: string;
+            /** Launches */
+            launches: components["schemas"]["OverviewLaunchView"][];
+            /** Experiments */
+            experiments: components["schemas"]["OverviewExperimentView"][];
+            /** Facts */
+            facts: components["schemas"]["OverviewFactView"][];
+            /** Shared */
+            shared: components["schemas"]["SharedFactView"][];
+            /** Starts */
+            starts: components["schemas"]["OverviewStartView"][];
+            /** Configurations */
+            configurations: components["schemas"]["OverviewConfigurationView"][];
+            /** Links */
+            links: components["schemas"]["OverviewLinkView"][];
+            /** Tags */
+            tags: string[];
+            outcome: components["schemas"]["OverviewOutcomeView"] | null;
+            /** Best */
+            best: number | null;
+            /** Path */
+            path: number[];
+            /** Path Links */
+            path_links: number[];
+            /** Path Improves */
+            path_improves: boolean;
+            /** Path Note */
+            path_note: string | null;
+            /** Defaults Filled */
+            defaults_filled: boolean;
+            /** Problems */
+            problems: string[];
+        };
+        /**
          * MissionRunList
          * @description A mission's runs (`actions.mission_runs.MissionRuns`).
          */
@@ -6566,6 +6635,178 @@ export interface components {
         OverridesView: {
             /** Overrides */
             overrides: components["schemas"]["Override-Output"][];
+        };
+        /**
+         * OverviewConfigurationView
+         * @description A configuration: experiments equal in every setting but the seed,
+         *     from every launch (none: a starting point no experiment ran); its
+         *     starting point and level (1 and how many settings it changed from it:
+         *     `changes`, indices into `facts`), the one it grew from (`parent`), and
+         *     its score: over its finished runs, its running ones so far, how many
+         *     failed, how many are not read here.
+         */
+        OverviewConfigurationView: {
+            /** Experiments */
+            experiments: string[];
+            /** Launches */
+            launches: string[];
+            /** Start */
+            start: number;
+            /** Level */
+            level: number;
+            /** Changes */
+            changes: number[];
+            /** Parent */
+            parent: number | null;
+            score: components["schemas"]["SpreadView"] | null;
+            so_far: components["schemas"]["SpreadView"] | null;
+            /** Failed */
+            failed: number;
+            /** Unread */
+            unread: number;
+        };
+        /**
+         * OverviewExperimentView
+         * @description An experiment placed: its configuration, seed, how its run stands
+         *     (`finished`, `running`, `stopped`, `queued`, `failed`; null: not known)
+         *     and its reading of the outcome (null: none, or not read here).
+         */
+        OverviewExperimentView: {
+            /** Experiment */
+            experiment: string;
+            /** Launch */
+            launch: string;
+            /** Name */
+            name: string;
+            /** Configuration */
+            configuration: number;
+            /** Seed */
+            seed: unknown;
+            /** State */
+            state: string | null;
+            /** Value */
+            value: number | null;
+            /** Last Step */
+            last_step: number | null;
+        };
+        /**
+         * OverviewFactView
+         * @description A setting whose value differs between configurations or starting
+         *     points, each configuration's value (`configurations`' order); `common`:
+         *     every session file writes the same value (a recipe changed it).
+         */
+        OverviewFactView: {
+            /** Component */
+            component: string | null;
+            /** Path */
+            path: string[];
+            /** Address */
+            address: string;
+            /** Common */
+            common: boolean;
+            /** Values */
+            values: components["schemas"]["ComparedValueView"][];
+        };
+        /**
+         * OverviewLaunchView
+         * @description A launch of the mission (the first launched first): when, its commit
+         *     and file version, how it stands as last observed, whether its runs are
+         *     read here (else fetch it), its experiments and the settings they differ in.
+         */
+        OverviewLaunchView: {
+            /** Launch */
+            launch: string;
+            /** Created */
+            created: string | null;
+            /** Commit */
+            commit: string | null;
+            /** Commit Changed */
+            commit_changed: boolean;
+            /** Mission File Version */
+            mission_file_version: string | null;
+            /** State */
+            state: string | null;
+            /** Experiment States */
+            experiment_states: {
+                [key: string]: number;
+            } | null;
+            /** Host */
+            host: string | null;
+            /** Here */
+            here: boolean;
+            /** Experiments */
+            experiments: string[];
+            /** Varied */
+            varied: number[];
+            /** Problems */
+            problems: string[];
+        };
+        /**
+         * OverviewLinkView
+         * @description Two configurations (`a` < `b`), one among those the other differs
+         *     from least: the settings apart (`settings`) and the session files' own
+         *     (`file`, one step however many); `kind` `setting`, `file` or `several`.
+         *     Its verdict: `better` (by more than twice its noise), `about`,
+         *     `one_run` (a side has one run: the better mean), `unknown`; the
+         *     difference (`b`'s less `a`'s, at `step`: the step both reached, null when
+         *     their runs ended at one), its noise and the better one.
+         */
+        OverviewLinkView: {
+            /** A */
+            a: number;
+            /** B */
+            b: number;
+            /** Settings */
+            settings: number[];
+            /** File */
+            file: number[];
+            /** Steps */
+            steps: number;
+            /** Kind */
+            kind: string;
+            /** Verdict */
+            verdict: string;
+            /** Difference */
+            difference: number | null;
+            /** Noise */
+            noise: number | null;
+            /** Step */
+            step: number | null;
+            /** Better */
+            better: number | null;
+        };
+        /**
+         * OverviewOutcomeView
+         * @description What runs are scored by: a metric, how its points are read (`last`,
+         *     `best`, `mean_last_n`: the mean of its last `last_n`), which way is better.
+         */
+        OverviewOutcomeView: {
+            /** Tag */
+            tag: string;
+            /** Reading */
+            reading: string;
+            /** Higher Is Better */
+            higher_is_better: boolean;
+            /** Last N */
+            last_n: number;
+        };
+        /**
+         * OverviewStartView
+         * @description A starting point: a session file as written at a commit (one per
+         *     version of it: `version`, from 1); its configuration; each of `facts`'
+         *     values as the file writes it.
+         */
+        OverviewStartView: {
+            /** Session File */
+            session_file: string;
+            /** Commit */
+            commit: string | null;
+            /** Version */
+            version: number;
+            /** Configuration */
+            configuration: number;
+            /** Written */
+            written: components["schemas"]["ComparedValueView"][];
         };
         /** Page[OperationView] */
         Page_OperationView_: {
@@ -7790,6 +8031,25 @@ export interface components {
             components_package?: string | null;
         };
         /**
+         * SharedFactView
+         * @description A setting every configuration and session file shares, and its value.
+         */
+        SharedFactView: {
+            /** Component */
+            component: string | null;
+            /** Path */
+            path: string[];
+            /** Address */
+            address: string;
+            /** Value */
+            value: unknown;
+            /** Present */
+            present: boolean;
+            /** Default */
+            default: boolean;
+            origin: components["schemas"]["OriginView"] | null;
+        };
+        /**
          * SharedFileMove
          * @description Shared component files (the repository's paths) and the level to
          *     move them to: their campaign's shared components (`campaign`, the
@@ -7819,6 +8079,18 @@ export interface components {
             state: string;
             /** Reason */
             reason: string | null;
+        };
+        /**
+         * SpreadView
+         * @description Values over runs: their mean, sample standard deviation (null for one), how many.
+         */
+        SpreadView: {
+            /** Mean */
+            mean: number;
+            /** Std */
+            std: number | null;
+            /** N */
+            n: number;
         };
         /**
          * StatsView
@@ -8360,6 +8632,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Meta"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    mission_overview_api_v1_missions_overview_get: {
+        parameters: {
+            query: {
+                /** @description The mission file, from the repository's root (its launches: those launched from it). */
+                file: string;
+                /** @description The outcome's metric, `tag[:max|:min]` (which way is better; default max); none: one chosen. */
+                metric?: string | null;
+                /** @description How a run's points are read: `last`, `best`, or `mean_last_n` (of its last 5). */
+                reading?: string;
+                /** @description Only these of its launches (repeatable); none: all. */
+                launch?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MissionOverviewView"];
                 };
             };
             /** @description an error, in the one shape */

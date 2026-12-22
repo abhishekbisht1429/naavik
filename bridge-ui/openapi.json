@@ -36,6 +36,96 @@
         }
       }
     },
+    "/api/v1/missions/overview": {
+      "get": {
+        "tags": [
+          "missions"
+        ],
+        "summary": "Mission Overview",
+        "description": "A mission's launches at once: the configurations their experiments\nran (equal but the seed, across launches), placed by the settings each\nchanged from its session file as written and linked to those it differs\nfrom least; each scored by the outcome over its runs read here (where\nthey ran or fetched copies); the best and the path to it; the launches\nwhose runs are not here (fetch them).",
+        "operationId": "mission_overview_api_v1_missions_overview_get",
+        "parameters": [
+          {
+            "name": "file",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The mission file, from the repository's root (its launches: those launched from it).",
+              "title": "File"
+            },
+            "description": "The mission file, from the repository's root (its launches: those launched from it)."
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The outcome's metric, `tag[:max|:min]` (which way is better; default max); none: one chosen.",
+              "title": "Metric"
+            },
+            "description": "The outcome's metric, `tag[:max|:min]` (which way is better; default max); none: one chosen."
+          },
+          {
+            "name": "reading",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How a run's points are read: `last`, `best`, or `mean_last_n` (of its last 5).",
+              "default": "mean_last_n",
+              "title": "Reading"
+            },
+            "description": "How a run's points are read: `last`, `best`, or `mean_last_n` (of its last 5)."
+          },
+          {
+            "name": "launch",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Only these of its launches (repeatable); none: all.",
+              "default": [],
+              "title": "Launch"
+            },
+            "description": "Only these of its launches (repeatable); none: all."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MissionOverviewView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/missions": {
       "get": {
         "tags": [
@@ -19137,6 +19227,162 @@
         "title": "MissionNameChange",
         "description": "A renamed mission file (`file`, its path after the rename) whose\n`name:` follows its file's name: `old` becomes `new`."
       },
+      "MissionOverviewView": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "file": {
+            "type": "string",
+            "title": "File"
+          },
+          "launches": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewLaunchView"
+            },
+            "type": "array",
+            "title": "Launches"
+          },
+          "experiments": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewExperimentView"
+            },
+            "type": "array",
+            "title": "Experiments"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewFactView"
+            },
+            "type": "array",
+            "title": "Facts"
+          },
+          "shared": {
+            "items": {
+              "$ref": "#/components/schemas/SharedFactView"
+            },
+            "type": "array",
+            "title": "Shared"
+          },
+          "starts": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewStartView"
+            },
+            "type": "array",
+            "title": "Starts"
+          },
+          "configurations": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewConfigurationView"
+            },
+            "type": "array",
+            "title": "Configurations"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewLinkView"
+            },
+            "type": "array",
+            "title": "Links"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OverviewOutcomeView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "best": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best"
+          },
+          "path": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Path"
+          },
+          "path_links": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Path Links"
+          },
+          "path_improves": {
+            "type": "boolean",
+            "title": "Path Improves"
+          },
+          "path_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path Note"
+          },
+          "defaults_filled": {
+            "type": "boolean",
+            "title": "Defaults Filled"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "warnings",
+          "file",
+          "launches",
+          "experiments",
+          "facts",
+          "shared",
+          "starts",
+          "configurations",
+          "links",
+          "tags",
+          "outcome",
+          "best",
+          "path",
+          "path_links",
+          "path_improves",
+          "path_note",
+          "defaults_filled",
+          "problems"
+        ],
+        "title": "MissionOverviewView",
+        "description": "A mission's launches at once (`comparison.overview.mission_overview`)."
+      },
       "MissionRunList": {
         "properties": {
           "warnings": {
@@ -20102,6 +20348,504 @@
         ],
         "title": "OverridesView",
         "description": "The fewest overrides that make a session from its base."
+      },
+      "OverviewConfigurationView": {
+        "properties": {
+          "experiments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Experiments"
+          },
+          "launches": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Launches"
+          },
+          "start": {
+            "type": "integer",
+            "title": "Start"
+          },
+          "level": {
+            "type": "integer",
+            "title": "Level"
+          },
+          "changes": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Changes"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpreadView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "so_far": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpreadView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "unread": {
+            "type": "integer",
+            "title": "Unread"
+          }
+        },
+        "type": "object",
+        "required": [
+          "experiments",
+          "launches",
+          "start",
+          "level",
+          "changes",
+          "parent",
+          "score",
+          "so_far",
+          "failed",
+          "unread"
+        ],
+        "title": "OverviewConfigurationView",
+        "description": "A configuration: experiments equal in every setting but the seed,\nfrom every launch (none: a starting point no experiment ran); its\nstarting point and level (1 and how many settings it changed from it:\n`changes`, indices into `facts`), the one it grew from (`parent`), and\nits score: over its finished runs, its running ones so far, how many\nfailed, how many are not read here."
+      },
+      "OverviewExperimentView": {
+        "properties": {
+          "experiment": {
+            "type": "string",
+            "title": "Experiment"
+          },
+          "launch": {
+            "type": "string",
+            "title": "Launch"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "configuration": {
+            "type": "integer",
+            "title": "Configuration"
+          },
+          "seed": {
+            "title": "Seed"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "last_step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Step"
+          }
+        },
+        "type": "object",
+        "required": [
+          "experiment",
+          "launch",
+          "name",
+          "configuration",
+          "seed",
+          "state",
+          "value",
+          "last_step"
+        ],
+        "title": "OverviewExperimentView",
+        "description": "An experiment placed: its configuration, seed, how its run stands\n(`finished`, `running`, `stopped`, `queued`, `failed`; null: not known)\nand its reading of the outcome (null: none, or not read here)."
+      },
+      "OverviewFactView": {
+        "properties": {
+          "component": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Component"
+          },
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Path"
+          },
+          "address": {
+            "type": "string",
+            "title": "Address"
+          },
+          "common": {
+            "type": "boolean",
+            "title": "Common"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/ComparedValueView"
+            },
+            "type": "array",
+            "title": "Values"
+          }
+        },
+        "type": "object",
+        "required": [
+          "component",
+          "path",
+          "address",
+          "common",
+          "values"
+        ],
+        "title": "OverviewFactView",
+        "description": "A setting whose value differs between configurations or starting\npoints, each configuration's value (`configurations`' order); `common`:\nevery session file writes the same value (a recipe changed it)."
+      },
+      "OverviewLaunchView": {
+        "properties": {
+          "launch": {
+            "type": "string",
+            "title": "Launch"
+          },
+          "created": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created"
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit"
+          },
+          "commit_changed": {
+            "type": "boolean",
+            "title": "Commit Changed"
+          },
+          "mission_file_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mission File Version"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "experiment_states": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Experiment States"
+          },
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host"
+          },
+          "here": {
+            "type": "boolean",
+            "title": "Here"
+          },
+          "experiments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Experiments"
+          },
+          "varied": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Varied"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "launch",
+          "created",
+          "commit",
+          "commit_changed",
+          "mission_file_version",
+          "state",
+          "experiment_states",
+          "host",
+          "here",
+          "experiments",
+          "varied",
+          "problems"
+        ],
+        "title": "OverviewLaunchView",
+        "description": "A launch of the mission (the first launched first): when, its commit\nand file version, how it stands as last observed, whether its runs are\nread here (else fetch it), its experiments and the settings they differ in."
+      },
+      "OverviewLinkView": {
+        "properties": {
+          "a": {
+            "type": "integer",
+            "title": "A"
+          },
+          "b": {
+            "type": "integer",
+            "title": "B"
+          },
+          "settings": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Settings"
+          },
+          "file": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "File"
+          },
+          "steps": {
+            "type": "integer",
+            "title": "Steps"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "verdict": {
+            "type": "string",
+            "title": "Verdict"
+          },
+          "difference": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difference"
+          },
+          "noise": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Noise"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "better": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Better"
+          }
+        },
+        "type": "object",
+        "required": [
+          "a",
+          "b",
+          "settings",
+          "file",
+          "steps",
+          "kind",
+          "verdict",
+          "difference",
+          "noise",
+          "step",
+          "better"
+        ],
+        "title": "OverviewLinkView",
+        "description": "Two configurations (`a` < `b`), one among those the other differs\nfrom least: the settings apart (`settings`) and the session files' own\n(`file`, one step however many); `kind` `setting`, `file` or `several`.\nIts verdict: `better` (by more than twice its noise), `about`,\n`one_run` (a side has one run: the better mean), `unknown`; the\ndifference (`b`'s less `a`'s, at `step`: the step both reached, null when\ntheir runs ended at one), its noise and the better one."
+      },
+      "OverviewOutcomeView": {
+        "properties": {
+          "tag": {
+            "type": "string",
+            "title": "Tag"
+          },
+          "reading": {
+            "type": "string",
+            "title": "Reading"
+          },
+          "higher_is_better": {
+            "type": "boolean",
+            "title": "Higher Is Better"
+          },
+          "last_n": {
+            "type": "integer",
+            "title": "Last N"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tag",
+          "reading",
+          "higher_is_better",
+          "last_n"
+        ],
+        "title": "OverviewOutcomeView",
+        "description": "What runs are scored by: a metric, how its points are read (`last`,\n`best`, `mean_last_n`: the mean of its last `last_n`), which way is better."
+      },
+      "OverviewStartView": {
+        "properties": {
+          "session_file": {
+            "type": "string",
+            "title": "Session File"
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "configuration": {
+            "type": "integer",
+            "title": "Configuration"
+          },
+          "written": {
+            "items": {
+              "$ref": "#/components/schemas/ComparedValueView"
+            },
+            "type": "array",
+            "title": "Written"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_file",
+          "commit",
+          "version",
+          "configuration",
+          "written"
+        ],
+        "title": "OverviewStartView",
+        "description": "A starting point: a session file as written at a commit (one per\nversion of it: `version`, from 1); its configuration; each of `facts`'\nvalues as the file writes it."
       },
       "Page_OperationView_": {
         "properties": {
@@ -23303,6 +24047,65 @@
         ],
         "title": "SharedComponentEditRequest"
       },
+      "SharedFactView": {
+        "properties": {
+          "component": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Component"
+          },
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Path"
+          },
+          "address": {
+            "type": "string",
+            "title": "Address"
+          },
+          "value": {
+            "title": "Value"
+          },
+          "present": {
+            "type": "boolean",
+            "title": "Present"
+          },
+          "default": {
+            "type": "boolean",
+            "title": "Default"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OriginView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "component",
+          "path",
+          "address",
+          "value",
+          "present",
+          "default",
+          "origin"
+        ],
+        "title": "SharedFactView",
+        "description": "A setting every configuration and session file shares, and its value."
+      },
       "SharedFileMove": {
         "properties": {
           "without_history": {
@@ -23374,6 +24177,37 @@
           "reason"
         ],
         "title": "SkippedExperiment"
+      },
+      "SpreadView": {
+        "properties": {
+          "mean": {
+            "type": "number",
+            "title": "Mean"
+          },
+          "std": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Std"
+          },
+          "n": {
+            "type": "integer",
+            "title": "N"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mean",
+          "std",
+          "n"
+        ],
+        "title": "SpreadView",
+        "description": "Values over runs: their mean, sample standard deviation (null for one), how many."
       },
       "StatsView": {
         "properties": {

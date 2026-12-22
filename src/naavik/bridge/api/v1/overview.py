@@ -1,0 +1,287 @@
+"""A mission's launches at once (`comparison.overview`): its configurations
+across launches, placed by the settings each changed from its session file
+as written and linked to those it differs from least, each scored by an
+outcome over its runs (local or fetched copies). Read-only, nothing live."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from fastapi import APIRouter, Depends, Query, Request
+
+from naavik.bridge.api.errors import ApiError
+from naavik.bridge.api.model import ApiModel
+from naavik.bridge.api.v1.comparisons import ComparedValueView, OriginView
+from naavik.bridge.api.v1.routing import Reading, Reported, domain_route
+
+router = APIRouter(tags=["missions"])
+
+
+class OverviewOutcomeView(ApiModel):
+    """What runs are scored by: a metric, how its points are read (`last`,
+    `best`, `mean_last_n`: the mean of its last `last_n`), which way is better."""
+
+    tag: str
+    reading: str
+    higher_is_better: bool
+    last_n: int
+
+
+class SpreadView(ApiModel):
+    """Values over runs: their mean, sample standard deviation (null for one), how many."""
+
+    mean: float
+    std: float | None
+    n: int
+
+
+class OverviewLaunchView(ApiModel):
+    """A launch of the mission (the first launched first): when, its commit
+    and file version, how it stands as last observed, whether its runs are
+    read here (else fetch it), its experiments and the settings they differ in."""
+
+    launch: str
+    created: datetime | None
+    commit: str | None
+    #: Its commit differs from the launch before it's.
+    commit_changed: bool
+    mission_file_version: str | None
+    state: str | None
+    experiment_states: dict[str, int] | None
+    host: str | None
+    here: bool
+    experiments: list[str]
+    #: Indices into `facts`.
+    varied: list[int]
+    problems: list[str]
+
+
+class OverviewExperimentView(ApiModel):
+    """An experiment placed: its configuration, seed, how its run stands
+    (`finished`, `running`, `stopped`, `queued`, `failed`; null: not known)
+    and its reading of the outcome (null: none, or not read here)."""
+
+    experiment: str
+    launch: str
+    name: str
+    configuration: int
+    seed: Any
+    state: str | None
+    value: float | None
+    last_step: int | None
+
+
+class OverviewFactView(ApiModel):
+    """A setting whose value differs between configurations or starting
+    points, each configuration's value (`configurations`' order); `common`:
+    every session file writes the same value (a recipe changed it)."""
+
+    component: str | None
+    path: list[str]
+    address: str
+    common: bool
+    values: list[ComparedValueView]
+
+
+class SharedFactView(ApiModel):
+    """A setting every configuration and session file shares, and its value."""
+
+    component: str | None
+    path: list[str]
+    address: str
+    value: Any
+    present: bool
+    default: bool
+    origin: OriginView | None
+
+
+class OverviewStartView(ApiModel):
+    """A starting point: a session file as written at a commit (one per
+    version of it: `version`, from 1); its configuration; each of `facts`'
+    values as the file writes it."""
+
+    session_file: str
+    commit: str | None
+    version: int
+    configuration: int
+    written: list[ComparedValueView]
+
+
+class OverviewConfigurationView(ApiModel):
+    """A configuration: experiments equal in every setting but the seed,
+    from every launch (none: a starting point no experiment ran); its
+    starting point and level (1 and how many settings it changed from it:
+    `changes`, indices into `facts`), the one it grew from (`parent`), and
+    its score: over its finished runs, its running ones so far, how many
+    failed, how many are not read here."""
+
+    experiments: list[str]
+    launches: list[str]
+    start: int
+    level: int
+    changes: list[int]
+    parent: int | None
+    score: SpreadView | None
+    so_far: SpreadView | None
+    failed: int
+    unread: int
+
+
+class OverviewLinkView(ApiModel):
+    """Two configurations (`a` < `b`), one among those the other differs
+    from least: the settings apart (`settings`) and the session files' own
+    (`file`, one step however many); `kind` `setting`, `file` or `several`.
+    Its verdict: `better` (by more than twice its noise), `about`,
+    `one_run` (a side has one run: the better mean), `unknown`; the
+    difference (`b`'s less `a`'s, at `step`: the step both reached, null when
+    their runs ended at one), its noise and the better one."""
+
+    a: int
+    b: int
+    settings: list[int]
+    file: list[int]
+    steps: int
+    kind: str
+    verdict: str
+    difference: float | None
+    noise: float | None
+    step: int | None
+    better: int | None
+
+
+class MissionOverviewView(Reported):
+    """A mission's launches at once (`comparison.overview.mission_overview`)."""
+
+    file: str
+    launches: list[OverviewLaunchView]
+    experiments: list[OverviewExperimentView]
+    facts: list[OverviewFactView]
+    shared: list[SharedFactView]
+    starts: list[OverviewStartView]
+    configurations: list[OverviewConfigurationView]
+    links: list[OverviewLinkView]
+    #: Every metric its runs read here write, the most written first.
+    tags: list[str]
+    #: Null: nothing to score by (no run read here writes a metric).
+    outcome: OverviewOutcomeView | None
+    #: The best configuration (null: none has a finished run with the outcome).
+    best: int | None
+    #: Configurations from a starting point to the best, and the links between; empty: none.
+    path: list[int]
+    path_links: list[int]
+    #: Every step of the path is better (else it is the shortest, with its worse steps).
+    path_improves: bool
+    path_note: str | None
+    defaults_filled: bool
+    problems: list[str]
+
+    @classmethod
+    def of(cls, file: str, found, warnings: list[str]) -> "MissionOverviewView":
+        from naavik.comparison import parts_of
+
+        graph, scored = found.graph, found.scored
+
+        def value(item) -> ComparedValueView:
+            return ComparedValueView.model_validate(item, from_attributes=True)
+
+        def spread(item) -> SpreadView | None:
+            return None if item is None else SpreadView(mean=item.mean, std=item.std, n=item.n)
+
+        launches, before = [], None
+        for launch in found.launches:
+            launches.append(OverviewLaunchView(
+                launch=launch.launch, created=launch.created, commit=launch.commit,
+                commit_changed=before is not None and launch.commit is not None and launch.commit != before,
+                mission_file_version=launch.mission_file_version, state=launch.state,
+                experiment_states=launch.experiment_states, host=launch.host, here=launch.here,
+                experiments=list(launch.experiments), varied=list(launch.varied), problems=list(launch.problems)))
+            before = launch.commit if launch.commit is not None else before
+        experiments = []
+        for index, experiment in enumerate(graph.experiments):
+            launch, name = parts_of(experiment)
+            run = scored.runs[index] if scored is not None else None
+            experiments.append(OverviewExperimentView(
+                experiment=experiment, launch=launch, name=name, configuration=graph.node_of(experiment),
+                seed=graph.seeds[index], state=found.states.get(experiment),
+                value=None if run is None else run.value, last_step=None if run is None else run.last_step))
+        configurations = []
+        for index, node in enumerate(graph.nodes):
+            score = scored.nodes[index] if scored is not None else None
+            configurations.append(OverviewConfigurationView(
+                experiments=list(node.experiments),
+                launches=list(dict.fromkeys(parts_of(experiment)[0] for experiment in node.experiments)),
+                start=node.start, level=node.level, changes=list(node.changes), parent=node.parent,
+                score=None if score is None else spread(score.score),
+                so_far=None if score is None else spread(score.so_far),
+                failed=0 if score is None else score.failed,
+                unread=len(node.experiments) if score is None else score.unread))
+        links = []
+        for index, link in enumerate(graph.links):
+            verdict = scored.links[index] if scored is not None else None
+            links.append(OverviewLinkView(
+                a=link.a, b=link.b, settings=list(link.settings), file=list(link.file), steps=link.steps,
+                kind=link.kind, verdict="unknown" if verdict is None else verdict.verdict,
+                difference=None if verdict is None else verdict.difference,
+                noise=None if verdict is None else verdict.noise, step=None if verdict is None else verdict.step,
+                better=None if verdict is None else verdict.better))
+        outcome = found.outcome
+        return cls(
+            file=file, launches=launches, experiments=experiments,
+            facts=[OverviewFactView(component=fact.component, path=list(fact.path), address=fact.address,
+                                    common=graph.common[index], values=[value(item) for item in fact.values])
+                   for index, fact in enumerate(graph.facts)],
+            shared=[SharedFactView(component=fact.component, path=list(fact.path), address=fact.address,
+                                   value=fact.values[0].value, present=fact.values[0].present,
+                                   default=fact.values[0].default,
+                                   origin=None if fact.values[0].origin is None else
+                                   OriginView.model_validate(fact.values[0].origin, from_attributes=True))
+                    for fact in graph.shared if fact.values],
+            starts=[OverviewStartView(session_file=start.session_file, commit=start.commit, version=start.version,
+                                      configuration=start.node, written=[value(item) for item in start.written])
+                    for start in graph.starts],
+            configurations=configurations, links=links, tags=list(found.tags),
+            outcome=None if outcome is None else OverviewOutcomeView(
+                tag=outcome.tag, reading=outcome.reading, higher_is_better=outcome.higher_is_better,
+                last_n=outcome.last_n),
+            best=None if scored is None else scored.best,
+            path=[] if scored is None else list(scored.path),
+            path_links=[] if scored is None else list(scored.path_links),
+            path_improves=True if scored is None else scored.path_improves,
+            path_note=None if scored is None else scored.path_note,
+            defaults_filled=graph.defaults_filled, problems=list(found.problems), warnings=warnings)
+
+
+@domain_route(router, "/missions/overview", MissionOverviewView)
+def mission_overview(request: Request,
+                     file: str = Query(..., description="The mission file, from the repository's root (its "
+                                                        "launches: those launched from it)."),
+                     metric: str | None = Query(None, description="The outcome's metric, `tag[:max|:min]` (which "
+                                                                  "way is better; default max); none: one chosen."),
+                     reading: str = Query("mean_last_n", description="How a run's points are read: `last`, "
+                                                                     "`best`, or `mean_last_n` (of its last 5)."),
+                     launch: list[str] = Query([], description="Only these of its launches (repeatable); none: all."),
+                     listing: Reading = Depends()):
+    """A mission's launches at once: the configurations their experiments
+    ran (equal but the seed, across launches), placed by the settings each
+    changed from its session file as written and linked to those it differs
+    from least; each scored by the outcome over its runs read here (where
+    they ran or fetched copies); the best and the path to it; the launches
+    whose runs are not here (fetch them)."""
+    from naavik.bridge.api.v1.configs import _root
+    from naavik.comparison.overview import Outcome, mission_overview as overview
+    from naavik.launcher.actions.experiments import fetch_destination
+    from naavik.launcher.actions.listing import list_missions
+
+    root = _root(request)
+    tag, _, direction = metric.rpartition(":") if metric and metric.endswith((":max", ":min")) else (metric, "", "")
+    try:
+        outcome = None if not tag else Outcome(tag, reading=reading, higher_is_better=direction != "min")
+        Outcome("-", reading=reading)
+    except ValueError as error:
+        raise ApiError(422, "invalid", str(error)) from None
+    views = list_missions(**listing.arguments, observed=True, launched_file=file, repository=root).views
+    if launch:
+        views = [view for view in views if view.batch_id in set(launch)]
+    found = overview(views, fetched=str(fetch_destination(root)), outcome=outcome, reading=reading)
+    return MissionOverviewView.of(file, found, listing.warnings)
