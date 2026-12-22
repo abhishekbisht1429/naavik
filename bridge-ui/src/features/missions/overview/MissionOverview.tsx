@@ -1,7 +1,9 @@
 /** A mission's launches at once (the mission page's Overview): the header
  * with the outcome and launches picked for the whole page, how the mission
- * went (a column per launch), the configurations on the mission ring with
- * the one selected beside it. Hovering a launch lights its configurations. */
+ * went (a column per launch), the configurations on the mission ring or as a
+ * tree with the one selected beside them, and what each setting does or
+ * every experiment across the settings. Hovering a launch lights its
+ * configurations; a configuration selected anywhere is selected everywhere. */
 
 import { useNavigate } from "@tanstack/react-router";
 import { SegmentedControl } from "@mantine/core";
@@ -18,8 +20,10 @@ import {
 } from "./overview";
 import { OverviewHeader } from "./OverviewHeader";
 import { ConfigurationTree } from "./ConfigurationTree";
+import { EveryExperiment } from "./EveryExperiment";
 import { RingGraph } from "./RingGraph";
 import { SelectedConfiguration } from "./SelectedConfiguration";
+import { SettingEffects } from "./SettingEffects";
 import { Timeline } from "./Timeline";
 
 export function MissionOverview({ file, name, onOpenFile }: { file: string; name: string; onOpenFile?: () => void }) {
@@ -55,6 +59,7 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
   const [comparing, setComparing] = useState(false);
   // The configurations as the mission ring or as a tree: kept per mission file.
   const [view, setView] = useKept<"graph" | "tree">(`missionOverview:view:${file}`, "graph");
+  const [bottom, setBottom] = useKept<"effects" | "experiments">(`missionOverview:bottom:${file}`, "effects");
   const fallback = overview.best ?? overview.configurations.findIndex((configuration) => configuration.experiments.length > 0);
   const selected = chosen !== null && chosen < overview.configurations.length ? chosen : fallback >= 0 ? fallback : null;
   const lit = useMemo(() => {
@@ -125,6 +130,24 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
             comparing={comparing} onCompare={() => setComparing((on) => !on)} />
         )}
       </div>
+      <section className="mo-panel" aria-label="The settings">
+        <div className="mo-panel-head">
+          <span className="mo-title">{bottom === "experiments" ? "Every experiment across the settings" : "What each setting does"}</span>
+          <span className="mo-note" style={{ flex: 1, textAlign: "right" }}>
+            {bottom === "experiments"
+              ? "a line per experiment · drag along an axis to keep a part of it, click it to let go"
+              : "a dot per configuration · a line joins two that differ only in that setting (the rest held equal)"}
+          </span>
+          <SegmentedControl size="xs" value={bottom} onChange={(value) => setBottom(value as "effects" | "experiments")} aria-label="The settings as"
+            data={[{ value: "effects", label: "What each setting does" }, { value: "experiments", label: "Every experiment" }]} />
+        </div>
+        {bottom === "experiments" ? (
+          <EveryExperiment overview={overview} mission={name} names={names} launchNumbers={numbers} selected={selected}
+            onSelect={select} lit={lit} />
+        ) : (
+          <SettingEffects overview={overview} names={names} selected={selected} onSelect={select} lit={lit} />
+        )}
+      </section>
     </>
   );
 }

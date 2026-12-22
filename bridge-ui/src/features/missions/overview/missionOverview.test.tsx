@@ -161,3 +161,27 @@ test("the configurations as a tree: a leaf per configuration, a click selects it
   fireEvent.click(tree.getByRole("button", { name: "Split no more by recipe" }));
   expect(await tree.findByRole("button", { name: "Split by recipe too" })).toBeTruthy();
 });
+
+test("the bottom: what each setting does, or every experiment, a part of an axis kept by dragging along it", async () => {
+  renderAt(`/missions/${PATH}`);
+
+  const lr = within(await screen.findByRole("group", { name: "What lr does" }));
+  expect(lr.getByLabelText("lr in its pairs").textContent).toBe("3e-4 better in 2 of 2 pairs");
+  expect(within(screen.getByRole("group", { name: "What session file does" })).getByLabelText("session file in its pairs").textContent)
+    .toBe("attn.yaml better in 2 of 2 pairs");
+  fireEvent.click(lr.getByRole("button", { name: /^A0 / }));
+  expect(within(screen.getByRole("region", { name: "The selected configuration" })).getByText("A0 · selected")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("radio", { name: "Every experiment" }));
+  const figure = await screen.findByRole("img", { name: "Every experiment across the settings" });
+  const all = within(figure);
+  expect(all.getAllByLabelText(/ of [AB]\d$/)).toHaveLength(8);
+  // Kept: the top of the outcome's axis (the plot spans 34 to 232 down the drawing).
+  fireEvent.pointerDown(all.getByRole("slider", { name: "Keep a part of val/acc" }), { button: 0, clientY: 34, pointerId: 1 });
+  fireEvent.pointerMove(figure, { clientY: 60, pointerId: 1 });
+  fireEvent.pointerUp(figure, { clientY: 60, pointerId: 1 });
+  await waitFor(() => expect(all.getAllByLabelText(/ of [AB]\d kept$/)).toHaveLength(2));
+  expect(all.getAllByLabelText(/ of [AB]\d kept$/).every((line) => /of B1 kept$/.test(line.getAttribute("aria-label")!))).toBe(true);
+  expect(all.getAllByLabelText(/ left out$/)).toHaveLength(6);
+  expect(all.getByLabelText("val/acc kept")).toBeTruthy();
+});

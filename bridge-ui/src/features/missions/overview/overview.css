@@ -186,3 +186,10 @@
   border-radius: 6px;
   max-width: 340px;
 }
+
+.mission-overview .mo-subpanel {
+  border: 1px solid #1c2540;
+  border-radius: 8px;
+  padding: 8px 10px 4px;
+  background: rgba(10, 14, 26, 0.7);
+}
