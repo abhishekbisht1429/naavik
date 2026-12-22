@@ -35,7 +35,11 @@ export interface paths {
          *     changed from its session file as written and linked to those it differs
          *     from least; each scored by the outcome over its runs read here (where
          *     they ran or fetched copies); the best and the path to it; the launches
-         *     whose runs are not here (fetch them).
+         *     whose runs are not here (fetch them). The analyses of their checkpoints
+         *     (by the launches whose receipts name them as their source), by analysis
+         *     mission file: what may be asked of them, each configuration's values
+         *     along training; with `analysis` and `quantity`, the configurations are
+         *     scored by that outcome from analyses (`training_scores`: by the runs' own).
          */
         get: operations["mission_overview_api_v1_missions_overview_get"];
         put?: never;
@@ -6256,6 +6260,15 @@ export interface components {
             defaults_filled: boolean;
             /** Problems */
             problems: string[];
+            /** Analyses */
+            analyses: components["schemas"]["OverviewAnalysisMissionView"][];
+            /** Analysis Entries */
+            analysis_entries: components["schemas"]["OverviewAnalysisEntryView"][];
+            /** Analysed */
+            analysed: components["schemas"]["OverviewAnalysedView"][];
+            analysis: components["schemas"]["OverviewAnalysisOutcomeView"] | null;
+            /** Training Scores */
+            training_scores: (components["schemas"]["SpreadView"] | null)[];
         };
         /**
          * MissionRunList
@@ -6635,6 +6648,104 @@ export interface components {
         OverridesView: {
             /** Overrides */
             overrides: components["schemas"]["Override-Output"][];
+        };
+        /**
+         * OverviewAnalysedPointView
+         * @description A configuration's value at a checkpoint (its training iteration), over its training and analysis seeds.
+         */
+        OverviewAnalysedPointView: {
+            /** Iteration */
+            iteration: number;
+            value: components["schemas"]["SpreadView"];
+        };
+        /**
+         * OverviewAnalysedView
+         * @description A configuration as an analysis entry (`analysis_entries`, of the quantity its mission shows) found it
+         *     along training, and the analysis experiments that did.
+         */
+        OverviewAnalysedView: {
+            /** Configuration */
+            configuration: number;
+            /** Entry */
+            entry: number;
+            /** Points */
+            points: components["schemas"]["OverviewAnalysedPointView"][];
+            /** Analyses */
+            analyses: string[];
+            /** Launches */
+            launches: string[];
+        };
+        /**
+         * OverviewAnalysisEntryView
+         * @description What may be asked of an analysis mission file: a quantity it recorded with one combination of its own
+         *     settings (by name, its own seed left out), and how many configurations were analysed with it.
+         */
+        OverviewAnalysisEntryView: {
+            /** File */
+            file: string | null;
+            /** Quantity */
+            quantity: string;
+            /** Kind */
+            kind: string;
+            /** Entries */
+            entries: string[];
+            /** Role */
+            role: string;
+            /** Fields */
+            fields: string[];
+            /** Settings */
+            settings: {
+                [key: string]: unknown;
+            };
+            /** Configurations */
+            configurations: number;
+        };
+        /**
+         * OverviewAnalysisMissionView
+         * @description A mission file whose launches analysed these launches' checkpoints: its launches (the first first), those
+         *     read here (the rest: fetch them), the launches each read, the quantity `analysed` shows of it.
+         */
+        OverviewAnalysisMissionView: {
+            /** File */
+            file: string | null;
+            /** Launches */
+            launches: string[];
+            /** Here */
+            here: string[];
+            /** Reads */
+            reads: {
+                [key: string]: string[];
+            };
+            /** Quantity */
+            quantity: string | null;
+            /** Problems */
+            problems: string[];
+        };
+        /**
+         * OverviewAnalysisOutcomeView
+         * @description The outcome from analyses the configurations are scored by: an entry (`analysis_entries`), read as
+         *     `field` (null: its role's first) of its `part` (a family's key, a tensor's label; null: their mean), at each
+         *     configuration's latest checkpoint analysed or its best.
+         */
+        OverviewAnalysisOutcomeView: {
+            /** Entry */
+            entry: number;
+            /** File */
+            file: string | null;
+            /** Quantity */
+            quantity: string;
+            /** Settings */
+            settings: {
+                [key: string]: unknown;
+            };
+            /** Part */
+            part: string | null;
+            /** Field */
+            field: string | null;
+            /** Checkpoint */
+            checkpoint: string;
+            /** Higher Is Better */
+            higher_is_better: boolean;
         };
         /**
          * OverviewConfigurationView
@@ -8656,6 +8767,18 @@ export interface operations {
                 reading?: string;
                 /** @description Only these of its launches (repeatable); none: all. */
                 launch?: string[];
+                /** @description Score by an outcome from analyses instead: the mission file whose launches analysed these launches' checkpoints (with `quantity`). */
+                analysis?: string | null;
+                /** @description That outcome's quantity, `name[:max|:min]` (which way is better; default max). */
+                quantity?: string | null;
+                /** @description The analysis's own settings it ran with, a JSON object by name (its own seed left out; none: none). */
+                own?: string | null;
+                /** @description Of a family or tensor quantity, this entry (a key, a label); none: their mean. */
+                part?: string | null;
+                /** @description How each analysis is read (`mean`, `min`, `max`, `last`); none: its quantity's first. */
+                field?: string | null;
+                /** @description At each configuration's `latest` checkpoint analysed, or its `best`. */
+                checkpoint?: string;
             };
             header?: never;
             path?: never;

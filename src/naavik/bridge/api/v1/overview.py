@@ -150,6 +150,67 @@ class OverviewLinkView(ApiModel):
     better: int | None
 
 
+class OverviewAnalysisMissionView(ApiModel):
+    """A mission file whose launches analysed these launches' checkpoints: its launches (the first first), those
+    read here (the rest: fetch them), the launches each read, the quantity `analysed` shows of it."""
+
+    file: str | None
+    launches: list[str]
+    here: list[str]
+    reads: dict[str, list[str]]
+    quantity: str | None
+    problems: list[str]
+
+
+class OverviewAnalysisEntryView(ApiModel):
+    """What may be asked of an analysis mission file: a quantity it recorded with one combination of its own
+    settings (by name, its own seed left out), and how many configurations were analysed with it."""
+
+    file: str | None
+    quantity: str
+    #: `scalar`, `family`, `tensor` or `summary`; its entries (a family's keys, a tensor's labels).
+    kind: str
+    entries: list[str]
+    #: `sample` or `progress`, and the fields it may be read as (the first by default).
+    role: str
+    fields: list[str]
+    settings: dict[str, Any]
+    configurations: int
+
+
+class OverviewAnalysedPointView(ApiModel):
+    """A configuration's value at a checkpoint (its training iteration), over its training and analysis seeds."""
+
+    iteration: int
+    value: SpreadView
+
+
+class OverviewAnalysedView(ApiModel):
+    """A configuration as an analysis entry (`analysis_entries`, of the quantity its mission shows) found it
+    along training, and the analysis experiments that did."""
+
+    configuration: int
+    entry: int
+    points: list[OverviewAnalysedPointView]
+    analyses: list[str]
+    launches: list[str]
+
+
+class OverviewAnalysisOutcomeView(ApiModel):
+    """The outcome from analyses the configurations are scored by: an entry (`analysis_entries`), read as
+    `field` (null: its role's first) of its `part` (a family's key, a tensor's label; null: their mean), at each
+    configuration's latest checkpoint analysed or its best."""
+
+    entry: int
+    file: str | None
+    quantity: str
+    settings: dict[str, Any]
+    part: str | None
+    field: str | None
+    checkpoint: str
+    higher_is_better: bool
+
+
 class MissionOverviewView(Reported):
     """A mission's launches at once (`comparison.overview.mission_overview`)."""
 
@@ -175,6 +236,14 @@ class MissionOverviewView(Reported):
     path_note: str | None
     defaults_filled: bool
     problems: list[str]
+    #: The analysis missions that read these launches' checkpoints, by mission file.
+    analyses: list[OverviewAnalysisMissionView]
+    analysis_entries: list[OverviewAnalysisEntryView]
+    analysed: list[OverviewAnalysedView]
+    #: The outcome from analyses the configurations are scored by (null: the runs' own, `outcome`).
+    analysis: OverviewAnalysisOutcomeView | None
+    #: Each configuration's score by `outcome` (the runs' own), whatever they are scored by.
+    training_scores: list[SpreadView | None]
 
     @classmethod
     def of(cls, file: str, found, warnings: list[str]) -> "MissionOverviewView":
@@ -249,7 +318,35 @@ class MissionOverviewView(Reported):
             path_links=[] if scored is None else list(scored.path_links),
             path_improves=True if scored is None else scored.path_improves,
             path_note=None if scored is None else scored.path_note,
-            defaults_filled=graph.defaults_filled, problems=list(found.problems), warnings=warnings)
+            defaults_filled=graph.defaults_filled, problems=list(found.problems), warnings=warnings,
+            **_analyses(found, spread))
+
+
+def _analyses(found, spread) -> dict:
+    analyses, asked, training = found.analyses, found.analysis, found.training_scored
+    entries = [] if analyses is None else analyses.entries
+    return dict(
+        analyses=[] if analyses is None else [
+            OverviewAnalysisMissionView(file=mission.file, launches=list(mission.launches), here=list(mission.here),
+                                        reads={launch: list(reads) for launch, reads in mission.reads},
+                                        quantity=mission.quantity, problems=list(mission.problems))
+            for mission in analyses.missions],
+        analysis_entries=[OverviewAnalysisEntryView(
+            file=entry.file, quantity=entry.quantity, kind=entry.kind, entries=list(entry.entries), role=entry.role,
+            fields=list(entry.fields), settings=dict(entry.settings), configurations=entry.configurations)
+            for entry in entries],
+        analysed=[] if analyses is None else [OverviewAnalysedView(
+            configuration=item.configuration, entry=item.entry, launches=list(item.launches),
+            analyses=list(item.analyses), points=[OverviewAnalysedPointView(iteration=point.iteration,
+                                                                            value=spread(point.value))
+                                                  for point in item.points])
+            for item in analyses.analysed],
+        analysis=None if asked is None else OverviewAnalysisOutcomeView(
+            entry=analyses.asked, file=asked.file, quantity=asked.quantity, settings=dict(asked.settings),
+            part=asked.entry, field=asked.field, checkpoint=asked.checkpoint,
+            higher_is_better=asked.higher_is_better),
+        training_scores=[None if training is None else spread(node.score)
+                         for node in (training.nodes if training is not None else found.graph.nodes)])
 
 
 @domain_route(router, "/missions/overview", MissionOverviewView)
@@ -261,14 +358,34 @@ def mission_overview(request: Request,
                      reading: str = Query("mean_last_n", description="How a run's points are read: `last`, "
                                                                      "`best`, or `mean_last_n` (of its last 5)."),
                      launch: list[str] = Query([], description="Only these of its launches (repeatable); none: all."),
+                     analysis: str | None = Query(None, description="Score by an outcome from analyses instead: the "
+                                                                    "mission file whose launches analysed these "
+                                                                    "launches' checkpoints (with `quantity`)."),
+                     quantity: str | None = Query(None, description="That outcome's quantity, `name[:max|:min]` "
+                                                                    "(which way is better; default max)."),
+                     own: str | None = Query(None, description="The analysis's own settings it ran with, a JSON "
+                                                               "object by name (its own seed left out; none: none)."),
+                     part: str | None = Query(None, description="Of a family or tensor quantity, this entry (a key, "
+                                                                "a label); none: their mean."),
+                     field: str | None = Query(None, description="How each analysis is read (`mean`, `min`, `max`, "
+                                                                 "`last`); none: its quantity's first."),
+                     checkpoint: str = Query("latest", description="At each configuration's `latest` checkpoint "
+                                                                   "analysed, or its `best`."),
                      listing: Reading = Depends()):
     """A mission's launches at once: the configurations their experiments
     ran (equal but the seed, across launches), placed by the settings each
     changed from its session file as written and linked to those it differs
     from least; each scored by the outcome over its runs read here (where
     they ran or fetched copies); the best and the path to it; the launches
-    whose runs are not here (fetch them)."""
+    whose runs are not here (fetch them). The analyses of their checkpoints
+    (by the launches whose receipts name them as their source), by analysis
+    mission file: what may be asked of them, each configuration's values
+    along training; with `analysis` and `quantity`, the configurations are
+    scored by that outcome from analyses (`training_scores`: by the runs' own)."""
+    import json
+
     from naavik.bridge.api.v1.configs import _root
+    from naavik.comparison.analysed import AnalysisAsked
     from naavik.comparison.overview import Outcome, mission_overview as overview
     from naavik.launcher.actions.experiments import fetch_destination
     from naavik.launcher.actions.listing import list_missions
@@ -280,8 +397,28 @@ def mission_overview(request: Request,
         Outcome("-", reading=reading)
     except ValueError as error:
         raise ApiError(422, "invalid", str(error)) from None
+    asked = None
+    if analysis is not None:
+        if not quantity:
+            raise ApiError(422, "invalid", "an outcome from analyses names its quantity")
+        name, _, way = quantity.rpartition(":") if quantity.endswith((":max", ":min")) else (quantity, "", "")
+        try:
+            settings = {} if not own else json.loads(own)
+        except ValueError:
+            settings = None
+        if not isinstance(settings, dict):
+            raise ApiError(422, "invalid", f"own is a JSON object of settings by name; got {own!r}")
+        try:
+            asked = AnalysisAsked(analysis, name, settings, entry=part, field=field, checkpoint=checkpoint,
+                                  higher_is_better=way != "min")
+        except ValueError as error:
+            raise ApiError(422, "invalid", str(error)) from None
     views = list_missions(**listing.arguments, observed=True, launched_file=file, repository=root).views
     if launch:
         views = [view for view in views if view.batch_id in set(launch)]
-    found = overview(views, fetched=str(fetch_destination(root)), outcome=outcome, reading=reading)
+    ours = {view.batch_id for view in views}
+    analysing = [view for view in list_missions(**listing.arguments).views
+                 if ours & set(view.source_missions)]
+    found = overview(views, fetched=str(fetch_destination(root)), outcome=outcome, reading=reading,
+                     analysing=analysing, analysis=asked)
     return MissionOverviewView.of(file, found, listing.warnings)

@@ -655,16 +655,28 @@ class MissionOverview:
     #: Each run's state (`run_state`), by experiment.
     states: Mapping[str, str | None] = field(default_factory=dict)
     problems: tuple[str, ...] = ()
+    #: The analyses of the launches' checkpoints (`analysed.analyses_of`; None: none asked of).
+    analyses: Any = None
+    #: The analysis outcome the configurations are scored by (`scored`), when one was asked and found.
+    analysis: Any = None
+    #: The configurations scored by `outcome` (as `scored` when no analysis outcome is asked).
+    training_scored: Scored | None = None
 
 
 def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None = None,
-                     reading: str = "mean_last_n", defaults="catalog") -> MissionOverview:
+                     reading: str = "mean_last_n", defaults="catalog", analysing: Sequence = (),
+                     analysis: Any = None) -> MissionOverview:
     """The overview of the launches `views` (`services.batches.BatchView`,
     with their last observations): their experiments' configurations, from
     their receipts, and their runs, read where they ran when that is here,
     else from their copies in `fetched` (a launch with neither is not here:
     its configurations placed, its runs not read). `outcome`: what to score
-    by (None: `default_outcome` of the metrics written, read by `reading`)."""
+    by (None: `default_outcome` of the metrics written, read by `reading`).
+    `analysing`: launches (views) that may have analysed these launches'
+    checkpoints (`analysed.analyses_of`; an analysis experiment of these
+    launches' own is read as such too, never placed as a configuration);
+    `analysis` (`analysed.AnalysisAsked`): score the configurations by that
+    analysis outcome instead (`training_scored` keeps `outcome`'s)."""
     from naavik.launcher.services.receipt import recorded_experiments
     from naavik.launcher.services.status import is_task
 
@@ -690,6 +702,10 @@ def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None =
             configs += effective_configs(of_launch[view.batch_id], receipts_dir=_receipts_dir(view))
         except HpcError as error:
             problems.append(f"{view.batch_id} is not placed: {error}")
+    # An analysis of these launches' own checkpoints is a value of what it analysed, not a configuration.
+    from naavik.comparison.analysed import analyses_of, is_analysis
+
+    configs = [config for config in configs if not is_analysis(config)]
     graph = configuration_graph(configs, defaults=defaults)
 
     states: dict[str, str | None] = {}
@@ -722,10 +738,18 @@ def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None =
             here = here_of[experiment]
             runs[experiment] = Run(experiment, states.get(experiment),
                                    None if not here else tuple(record.scalars.get(outcome.tag, ())) if record else ())
+    training = None if outcome is None else scored(graph, runs, outcome)
+    found = analyses_of(graph, [view.batch_id for view in views], [*views, *analysing], fetched=fetched,
+                        asked=analysis)
+    shown, asked = training, None
+    if analysis is not None and found.asked is not None:
+        asked = analysis
+        shown = scored(graph, found.runs, Outcome(analysis.quantity, reading="last" if analysis.checkpoint == "latest"
+                                                  else "best", higher_is_better=analysis.higher_is_better))
     return MissionOverview(
-        launches=tuple(launches), graph=graph, tags=tags, outcome=outcome,
-        scored=None if outcome is None else scored(graph, runs, outcome), states=states,
-        problems=tuple(problems) + graph.problems)
+        launches=tuple(launches), graph=graph, tags=tags, outcome=outcome, scored=shown, states=states,
+        problems=tuple(problems) + graph.problems + found.problems, analyses=found, analysis=asked,
+        training_scored=training)
 
 
 def _receipts_dir(view):

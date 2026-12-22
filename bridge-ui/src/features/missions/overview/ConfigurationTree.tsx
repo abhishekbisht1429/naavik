@@ -13,7 +13,7 @@ import { useKept } from "../../../ui/kept";
 import {
   ADDABLE, configurationRuns, configurationTree, leafConfiguration, nodeValue, offeredLevels,
 } from "./configurationTree";
-import { type Overview, scoreColour, scoreFormat, scoreRange, valueText } from "./overview";
+import { type Overview, scoreColour, scoreFormat, scoreRange, scoring, valueText } from "./overview";
 
 const BACKGROUND = "#05060b";
 const DIM = "#7f8bb0";
@@ -63,7 +63,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
 
   const range = scoreRange(overview);
   const format = scoreFormat(overview.configurations.flatMap((configuration) => (configuration.score ? [configuration.score.mean] : [])));
-  const higher = overview.outcome?.higher_is_better !== false;
+  const higher = scoring(overview)?.higher_is_better !== false;
   // The bar's length: the worst a short bar, the best the whole of it.
   const barShare = (value: number) => {
     if (!range) return 0;

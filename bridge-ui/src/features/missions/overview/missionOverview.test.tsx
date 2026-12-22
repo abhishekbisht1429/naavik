@@ -9,7 +9,7 @@ import { BridgeProvider } from "../../../api/hooks";
 import type { Model } from "../../../api/models";
 import { fakeBridge, json, liveEventStream } from "../../../api/testing";
 import { routeTree } from "../../../app/router";
-import { FIRST, overviewAnswer, SECOND } from "./overviewTesting";
+import { analysedAnswer, FIRST, overviewAnswer, SECOND } from "./overviewTesting";
 
 afterEach(cleanup);
 
@@ -43,8 +43,9 @@ function renderAt(path: string, overview: (url: URL) => Model<"MissionOverviewVi
   });
   const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [path] }) });
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // Mantine as in tests: no transitions, a popover's dropdown shown however jsdom places its target.
   render(
-    <MantineProvider>
+    <MantineProvider env="test">
       <QueryClientProvider client={queries}>
         <BridgeProvider bridge={{ client: bridgeClient("t", bridge.fetcher), token: "t", fetcher: bridge.fetcher }}>
           <RouterProvider router={router} />
@@ -184,4 +185,83 @@ test("the bottom: what each setting does, or every experiment, a part of an axis
   expect(all.getAllByLabelText(/ of [AB]\d kept$/).every((line) => /of B1 kept$/.test(line.getAttribute("aria-label")!))).toBe(true);
   expect(all.getAllByLabelText(/ left out$/)).toHaveLength(6);
   expect(all.getByLabelText("val/acc kept")).toBeTruthy();
+});
+
+const PROBES = "campaigns/vit/missions/probes.yaml";
+
+/** The analysed overview scored as `url` asks: by the probe at depth 1 (A0 not analysed) when it names the analysis. */
+function analysedAsked(url: URL): Model<"MissionOverviewView"> {
+  const base = analysedAnswer();
+  if (url.searchParams.get("analysis") !== PROBES) return base;
+  const depth = JSON.parse(url.searchParams.get("own") ?? "{}")["probe.depth"];
+  const entry = depth === 2 ? 1 : 0;
+  const score = (mean: number | null) => (mean === null ? null : { mean, std: null, n: 2 });
+  const means = entry === 0 ? [null, 0.66, 0.6, 0.62] : [null, null, null, 0.45];
+  return {
+    ...base,
+    configurations: base.configurations.map((configuration, index) => ({ ...configuration, score: score(means[index]!) })),
+    best: entry === 0 ? 1 : 3, path: [], path_links: [],
+    analysis: { entry, file: PROBES, quantity: "probe/acc", settings: { "probe.depth": depth }, part: null,
+      field: url.searchParams.get("field"), checkpoint: url.searchParams.get("checkpoint") ?? "latest", higher_is_better: true },
+  };
+}
+
+test("the outcome may be one from the analyses of its launches: an entry per analysis configuration", async () => {
+  const bridge = renderAt(`/missions/${PATH}`, analysedAsked);
+
+  expect((await screen.findByLabelText("The mission in short")).textContent).toMatch(/analysed by probes\.yaml \(2 launches\)/);
+  fireEvent.click(screen.getByRole("button", { name: "Outcome" }));
+  const analyses = within(await screen.findByRole("group", { name: "From analyses of its launches: probes.yaml" }));
+  expect(analyses.getByText(/probes\.yaml \(#1 reads #1 · #2 reads #2\)/)).toBeTruthy();
+  expect((await analyses.findByRole("button", { name: "probe/acc · probes.yaml · depth 1" })).textContent).toMatch(/3 configurations/);
+  fireEvent.click(analyses.getByRole("button", { name: "probe/acc · probes.yaml · depth 2" }));
+
+  await waitFor(() => expect(overviewAsked(bridge.asked).some((url) => url.searchParams.get("analysis") === PROBES)).toBe(true));
+  const asked = overviewAsked(bridge.asked).find((url) => url.searchParams.get("analysis") === PROBES)!;
+  expect(asked.searchParams.get("quantity")).toBe("probe/acc:max");
+  expect(JSON.parse(asked.searchParams.get("own")!)).toEqual({ "probe.depth": 2 });
+  expect(asked.searchParams.get("checkpoint")).toBe("latest");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Outcome" }).textContent)
+    .toMatch(/probe\/acc · probes\.yaml · depth 2 · mean · latest checkpoint · higher is better/));
+
+  // Read at each configuration's best checkpoint instead.
+  fireEvent.click(await screen.findByRole("radio", { name: "best" }));
+  await waitFor(() => expect(overviewAsked(bridge.asked).some((url) => url.searchParams.get("checkpoint") === "best")).toBe(true));
+  // Back to its runs' own.
+  fireEvent.click(within(screen.getByRole("group", { name: "From its own sessions" })).getByRole("button", { name: /val\/acc/ }));
+  await waitFor(() => expect(overviewAsked(bridge.asked).at(-1)!.searchParams.get("analysis")).toBeNull());
+});
+
+test("scored by an analysis: a configuration not analysed is said so; the selected one lists its analyses and opens them", async () => {
+  const { router } = renderAt(`/missions/${PATH}`, (url) => analysedAsked(url.searchParams.get("metric") ? url : new URL(
+    `${url.origin}${url.pathname}?analysis=${PROBES}&own=${encodeURIComponent("{\"probe.depth\":1}")}`)));
+
+  const ring = within(await screen.findByRole("img", { name: /mission ring/i }));
+  expect(await ring.findByRole("button", { name: "A0 not analysed" })).toBeTruthy();
+  const selected = within(screen.getByRole("region", { name: "The selected configuration" }));
+  expect(selected.getByText("A1 · selected")).toBeTruthy();                                          // the best by the probe
+  expect(selected.getByLabelText("Its score").textContent).toBe("0.660");
+  const analyses = within(selected.getByLabelText("Analyses of its checkpoints"));
+  expect(analyses.getByLabelText("probes.yaml · depth 1 probe/acc").textContent).toMatch(/#1 reads #1 · 10k–20k/);
+  expect(selected.getByLabelText("probe/acc at its checkpoints")).toBeTruthy();
+
+  fireEvent.click(ring.getByRole("button", { name: /^A0 / }));
+  expect(within(screen.getByRole("region", { name: "The selected configuration" })).getByText("not analysed by this entry")).toBeTruthy();
+
+  fireEvent.click(ring.getByRole("button", { name: /^B1 / }));
+  const b1 = within(screen.getByRole("region", { name: "The selected configuration" }));
+  expect(b1.getAllByRole("button", { name: "Open probes.yaml" })).toHaveLength(2);           // depth 1 and depth 2
+  fireEvent.click(b1.getAllByRole("button", { name: "Open probes.yaml" })[0]!);
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/missions/${PROBES}`));
+});
+
+test("training vs analysis: a dot per configuration analysed, the best by the analysis ranked by its runs", async () => {
+  renderAt(`/missions/${PATH}`, analysedAsked);
+
+  fireEvent.click(await screen.findByRole("radio", { name: "Training vs analysis" }));
+  const pairs = within(await screen.findByRole("group", { name: "Training vs analysis" }));
+  expect(pairs.getAllByRole("button")).toHaveLength(3);                                           // A0 not analysed
+  expect(pairs.getByLabelText("Best by the analysis").textContent).toBe("A1: best by probe/acc, 2nd by val/acc");
+  fireEvent.click(pairs.getByRole("button", { name: /^B0: / }));
+  expect(within(screen.getByRole("region", { name: "The selected configuration" })).getByText("B0 · selected")).toBeTruthy();
 });

@@ -31,6 +31,8 @@ export interface OverviewAsked {
   higherIsBetter?: boolean;
   reading?: string;
   launches?: string[];
+  /** Score by an outcome from analyses of the launches' checkpoints instead. */
+  analysis?: AnalysisAsked;
 }
 
 export function overviewQuery(file: string, asked: OverviewAsked) {
@@ -39,8 +41,36 @@ export function overviewQuery(file: string, asked: OverviewAsked) {
     ...(asked.metric ? { metric: `${asked.metric}:${asked.higherIsBetter === false ? "min" : "max"}` } : {}),
     ...(asked.reading ? { reading: asked.reading } : {}),
     ...(asked.launches?.length ? { launch: asked.launches } : {}),
+    ...analysisQuery(asked.analysis),
   };
 }
+
+/** An outcome from analyses, as the page asks it. */
+export interface AnalysisAsked {
+  file: string | null;
+  quantity: string;
+  settings: Record<string, unknown>;
+  /** Of a family or tensor: one entry (a key, a label); none: their mean. */
+  part?: string | null;
+  /** How each analysis is read (`mean`, `min`, `max`, `last`); none: its quantity's first. */
+  field?: string | null;
+  checkpoint: "latest" | "best";
+  higherIsBetter: boolean;
+}
+
+/** The route's parameters for `asked`. */
+export function analysisQuery(asked: AnalysisAsked | undefined): Record<string, string> {
+  if (!asked) return {};
+  return {
+    analysis: asked.file ?? "",
+    quantity: `${asked.quantity}:${asked.higherIsBetter ? "max" : "min"}`,
+    own: JSON.stringify(asked.settings),
+    checkpoint: asked.checkpoint,
+    ...(asked.part ? { part: asked.part } : {}),
+    ...(asked.field ? { field: asked.field } : {}),
+  };
+}
+
 
 // -- names --------------------------------------------------------------------------------------
 
@@ -153,16 +183,24 @@ function mix(a: string, b: string, share: number): string {
   return `#${from.map((value, index) => Math.round(value + (to[index]! - value) * share).toString(16).padStart(2, "0")).join("")}`;
 }
 
+/** What scores the configurations: the outcome from analyses asked, else the runs' own (null: nothing). */
+export function scoring(overview: Pick<Overview, "outcome"> & Partial<Pick<Overview, "analysis">>):
+  { tag: string; higher_is_better: boolean } | null {
+  if (overview.analysis) return { tag: overview.analysis.quantity, higher_is_better: overview.analysis.higher_is_better };
+  return overview.outcome ? { tag: overview.outcome.tag, higher_is_better: overview.outcome.higher_is_better } : null;
+}
+
 /** The worst and the best score of the configurations (null: none has one). */
-export function scoreRange(overview: Pick<Overview, "configurations" | "outcome">): { worst: number; best: number } | null {
+export function scoreRange(overview: Pick<Overview, "configurations" | "outcome"> & Partial<Pick<Overview, "analysis">>):
+  { worst: number; best: number } | null {
   const scores = overview.configurations.flatMap((configuration) => (configuration.score ? [configuration.score.mean] : []));
   if (!scores.length) return null;
   const [low, high] = [Math.min(...scores), Math.max(...scores)];
-  return overview.outcome?.higher_is_better === false ? { worst: high, best: low } : { worst: low, best: high };
+  return scoring(overview)?.higher_is_better === false ? { worst: high, best: low } : { worst: low, best: high };
 }
 
 /** Whether `value` is better than `than` by the outcome. */
-export function isBetter(outcome: OverviewOutcome | null | undefined, value: number, than: number): boolean {
+export function isBetter(outcome: { higher_is_better: boolean } | null | undefined, value: number, than: number): boolean {
   return outcome?.higher_is_better === false ? value < than : value > than;
 }
 
@@ -265,10 +303,10 @@ export function bestSoFar(overview: Pick<Overview, "launches" | "experiments" | 
     let best: { value: number; configuration: number } | null = null;
     for (const [configuration, { total, n }] of sums) {
       const value = total / n;
-      if (best === null || isBetter(overview.outcome, value, best.value)) best = { value, configuration };
+      if (best === null || isBetter(scoring(overview), value, best.value)) best = { value, configuration };
     }
     const value = best?.value ?? null;
-    const gain = value !== null && before !== null && isBetter(overview.outcome, value, before) ? Math.abs(value - before) : null;
+    const gain = value !== null && before !== null && isBetter(scoring(overview), value, before) ? Math.abs(value - before) : null;
     found.push({ value, configuration: best?.configuration ?? null, gain });
     if (value !== null) before = value;
   }
@@ -283,4 +321,21 @@ export function variedText(overview: Pick<Overview, "facts">, launch: OverviewLa
   const file = launch.varied.some((fact) => overview.facts[fact]?.common === false) ? ["session file"] : [];
   const varied = [...file, ...own];
   return varied.length ? `varied ${varied.join(" × ")}` : "nothing varied";
+}
+
+/** What the configurations are scored by, in short: the metric or the analysis quantity, how one without a
+ * score is said (`no score`, `not analysed`), and what each score is over. */
+export function scoredBy(overview: Overview): { tag: string; unscored: string; over: (n: number) => string; analysis: boolean } {
+  const analysis = overview.analysis;
+  if (analysis) {
+    const at = analysis.checkpoint === "best" ? "best" : "latest";
+    return {
+      tag: `${analysis.quantity}${analysis.part ? ` [${analysis.part}]` : ""}`, unscored: "not analysed", analysis: true,
+      over: (n) => `over ${n} training run${n === 1 ? "" : "s"}, each at its ${at} checkpoint analysed`,
+    };
+  }
+  return {
+    tag: overview.outcome?.tag ?? "score", unscored: "no score", analysis: false,
+    over: (n) => `over ${n} finished run${n === 1 ? "" : "s"}`,
+  };
 }

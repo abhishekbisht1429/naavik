@@ -8,7 +8,7 @@ import { useElementSize } from "@mantine/hooks";
 import { type ReactNode, useMemo, useState } from "react";
 
 import {
-  linkChanges, linkEnds, type Overview, scoreColour, scoreFormat, scoreRange, settingNames, startNames, valueText,
+  linkChanges, linkEnds, type Overview, scoreColour, scoreFormat, scoreRange, scoredBy, settingNames, startNames, valueText,
   verdictText,
 } from "./overview";
 import { arrowhead, linkShape, placeLabels, ringLayout } from "./ringLayout";
@@ -73,6 +73,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
   const range = scoreRange(overview);
   const format = scoreFormat(configurations.flatMap((configuration) => (configuration.score ? [configuration.score.mean] : [])));
   const onPath = new Set(overview.path_links);
+  const by = scoredBy(overview);
   const shared = overview.shared.length + overview.facts.filter((_, index) => overview.facts[index]!.common).length;
 
   const faded = (index: number) => lit !== null && !lit.has(index);
@@ -120,8 +121,8 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
     return [
       <b key="name">{names[index]} · {files[configuration.start]}{configuration.level > 1 ? ` · level ${configuration.level}` : " as written"}</b>,
       configuration.experiments.length === 0 ? "no experiment ran it"
-        : score ? `${overview.outcome?.tag ?? "score"} ${format(score.mean)}${score.std !== null && score.std !== undefined ? ` ±${format(score.std)}` : ""} over ${score.n} finished run${score.n === 1 ? "" : "s"}`
-          : "no finished run with the outcome",
+        : score ? `${by.tag} ${format(score.mean)}${score.std !== null && score.std !== undefined ? ` ±${format(score.std)}` : ""} ${by.over(score.n)}`
+          : by.analysis ? "not analysed: no analysis of its checkpoints with this entry" : "no finished run with the outcome",
       ...(configuration.so_far ? [`running: ${format(configuration.so_far.mean)} so far (${configuration.so_far.n})`] : []),
       ...(configuration.failed ? [`${configuration.failed} failed`] : []),
       ...(configuration.unread ? [`${configuration.unread} not here: fetch to read`] : []),
@@ -176,7 +177,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
           const dash = link.kind === "several" ? "6 4" : !scored ? "2 3" : link.verdict === "one_run" ? "4 3" : undefined;
           return (
             <g key={`link-${index}`} aria-label={`Link ${names[link.a]} – ${names[link.b]}`} data-kind={link.kind} data-path={hot || undefined}
-              onMouseMove={(event) => say(event, [<b key="t">{names[link.a]} – {names[link.b]}</b>, linkSays(link, names, format, overview.outcome?.tag)])}
+              onMouseMove={(event) => say(event, [<b key="t">{names[link.a]} – {names[link.b]}</b>, linkSays(link, names, format, by.tag)])}
               onMouseLeave={() => setHover(null)}>
               <path d={shape.d} fill="none" stroke="transparent" strokeWidth={10} />
               <path d={shape.d} fill="none" stroke={stroke} strokeOpacity={opacity} strokeWidth={width} strokeDasharray={dash}
@@ -198,7 +199,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
           const dim = faded(index);
           return (
             <g key={`dot-${index}`} className="mo-dot" role="button" tabIndex={0} opacity={dim ? 0.18 : 1}
-              aria-label={`${names[index]}${score !== undefined ? ` ${format(score)}` : hollow ? " no experiment" : " no score"}`}
+              aria-label={`${names[index]}${score !== undefined ? ` ${format(score)}` : hollow ? " no experiment" : ` ${by.unscored}`}`}
               aria-pressed={selected === index} data-level={configuration.level} data-x={dot.x.toFixed(1)} data-y={dot.y.toFixed(1)}
               onClick={() => onSelect(index)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onSelect(index); }}
               onMouseEnter={() => setHovered(index)} onMouseMove={(event) => say(event, dotLines(index))}
@@ -222,7 +223,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
               )}
               {selected === index && <circle cx={dot.x} cy={dot.y} r={dot.r + 10} fill="none" stroke="#fff" strokeWidth={1.6} strokeOpacity={0.85} />}
               <text x={dot.x} y={dot.y + dot.r + 15} fontSize={10} fill={score === undefined ? "#5f6a8c" : DIM} textAnchor="middle" fontFamily={MONO}>
-                {names[index]}{launches ? ` ${launches}` : ""}{hollow ? " · not run" : ""}
+                {names[index]}{launches ? ` ${launches}` : ""}{hollow ? " · not run" : score === undefined && by.analysis ? " · not analysed" : ""}
               </text>
               {isStart && (
                 <text x={dot.x} y={dot.y + dot.r + 29} fontSize={11} fill={ring} textAnchor="middle" fontWeight={700} fontFamily={MONO}>
@@ -252,7 +253,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
             </g>
           );
         })}
-        <Legend x={18} y={height - 20} />
+        <Legend x={18} y={height - 20} unscored={by.unscored} />
         {overview.starts.length > 1 && overview.starts.map((_, index) => (
           <g key={`file-${index}`}>
             <circle cx={width - 150} cy={height - 20 - (overview.starts.length - 1 - index) * 18} r={6} fill="none" stroke={startColour(index)} strokeWidth={1.6} />
@@ -299,12 +300,12 @@ function middleLines(overview: Overview, settings: readonly string[], files: rea
   ];
 }
 
-function Legend({ x, y }: { x: number; y: number }) {
+function Legend({ x, y, unscored }: { x: number; y: number; unscored: string }) {
   const rows: [string, string | undefined, string][] = [
     [LINK_COLOURS.setting, undefined, "one setting"],
     [LINK_COLOURS.file, undefined, "the session file"],
     [LINK_COLOURS.several, "6 4", "several at once"],
-    [LINK_COLOURS.unscored, "2 3", "no score: no head"],
+    [LINK_COLOURS.unscored, "2 3", `${unscored}: no head`],
     [LINK_COLOURS.path, undefined, "the path to the best"],
   ];
   const top = y - (rows.length - 1) * 16;

@@ -7,7 +7,7 @@
 import { useMemo } from "react";
 
 import { type EffectPanel, settingEffects } from "./effects";
-import { type Overview, scoreColour, scoreFormat, scoreRange, valueText } from "./overview";
+import { type Overview, scoreColour, scoreFormat, scoreRange, scoring, valueText } from "./overview";
 
 const BACKGROUND = "#05060b";
 const DIM = "#7f8bb0";
@@ -51,7 +51,7 @@ function Panel({ panel, overview, names, selected, onSelect, lit }: SettingEffec
   const placed = new Map(panel.dots.map((dot) => [dot.configuration, dot.at]));
   const score = (index: number) => overview.configurations[index]?.score?.mean ?? null;
   const faded = (index: number) => lit !== null && !lit.has(index);
-  const sign = overview.outcome?.higher_is_better === false ? "−" : "+";
+  const sign = scoring(overview)?.higher_is_better === false ? "−" : "+";
   return (
     <div className="mo-subpanel" role="group" aria-label={`What ${panel.name} does`}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>

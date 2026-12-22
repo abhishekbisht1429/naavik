@@ -69,6 +69,34 @@ export function overviewAnswer(change: Partial<Overview> = {}): Overview {
     path_note: null,
     defaults_filled: true,
     problems: [],
+    analyses: [],
+    analysis_entries: [],
+    analysed: [],
+    analysis: null,
+    training_scores: [spread(0.7), spread(0.73), spread(0.71), spread(0.75)],
     ...change,
   };
+}
+
+export const PROBE_1 = "probe-20261210T090000Z-000000000003";
+export const PROBE_2 = "probe-20261212T090000Z-000000000004";
+
+/** The overview with its checkpoints analysed by `campaigns/vit/missions/probes.yaml` (#1 read FIRST, #2 SECOND):
+ * `probe/acc` at depth 1 (every configuration but A0) and depth 2 (B1 alone); A1 best by the probe, B1 by the runs. */
+export function analysedAnswer(change: Partial<Overview> = {}): Overview {
+  const along = (configuration: number, entry: number, values: number[]) => ({
+    configuration, entry, analyses: [`experiment:${PROBE_1}/eval/probe/00${configuration}`], launches: [configuration < 2 ? PROBE_1 : PROBE_2],
+    points: values.map((mean, index) => ({ iteration: (index + 1) * 10000, value: { mean, std: null, n: 2 } })),
+  });
+  const entry = (settings: Record<string, unknown>, configurations: number) => ({
+    file: "campaigns/vit/missions/probes.yaml", quantity: "probe/acc", kind: "scalar", entries: [], role: "sample",
+    fields: ["mean", "min", "max"], settings, configurations,
+  });
+  return overviewAnswer({
+    analyses: [{ file: "campaigns/vit/missions/probes.yaml", launches: [PROBE_1, PROBE_2], here: [PROBE_1, PROBE_2],
+      reads: { [PROBE_1]: [FIRST], [PROBE_2]: [SECOND] }, quantity: "probe/acc", problems: [] }],
+    analysis_entries: [entry({ "probe.depth": 1 }, 3), entry({ "probe.depth": 2 }, 1)],
+    analysed: [along(1, 0, [0.5, 0.66]), along(2, 0, [0.52, 0.6]), along(3, 0, [0.55, 0.62]), along(3, 1, [0.4, 0.45])],
+    ...change,
+  });
 }

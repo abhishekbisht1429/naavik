@@ -25,6 +25,7 @@ import { RingGraph } from "./RingGraph";
 import { SelectedConfiguration } from "./SelectedConfiguration";
 import { SettingEffects } from "./SettingEffects";
 import { Timeline } from "./Timeline";
+import { TrainingVsAnalysis } from "./TrainingVsAnalysis";
 
 export function MissionOverview({ file, name, onOpenFile }: { file: string; name: string; onOpenFile?: () => void }) {
   const [asked, setAsked] = useState<OverviewAsked>({});
@@ -46,6 +47,12 @@ export function MissionOverview({ file, name, onOpenFile }: { file: string; name
   );
 }
 
+type Bottom = "effects" | "experiments" | "analysis";
+
+const BOTTOM_TITLES: Record<Bottom, string> = {
+  effects: "What each setting does", experiments: "Every experiment across the settings", analysis: "Training vs analysis",
+};
+
 function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: {
   overview: Overview; file: string; name: string; asked: OverviewAsked; onAsk: (asked: OverviewAsked) => void;
   allLaunches: string[]; onOpenFile?: () => void;
@@ -59,7 +66,10 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
   const [comparing, setComparing] = useState(false);
   // The configurations as the mission ring or as a tree: kept per mission file.
   const [view, setView] = useKept<"graph" | "tree">(`missionOverview:view:${file}`, "graph");
-  const [bottom, setBottom] = useKept<"effects" | "experiments">(`missionOverview:bottom:${file}`, "effects");
+  const [kept, setBottom] = useKept<Bottom>(`missionOverview:bottom:${file}`, "effects");
+  // Training vs analysis only while something is analysed.
+  const analysed = overview.analysed.length > 0;
+  const bottom: Bottom = kept === "analysis" && !analysed ? "effects" : kept;
   const fallback = overview.best ?? overview.configurations.findIndex((configuration) => configuration.experiments.length > 0);
   const selected = chosen !== null && chosen < overview.configurations.length ? chosen : fallback >= 0 ? fallback : null;
   const lit = useMemo(() => {
@@ -110,7 +120,9 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
             <span className="mo-note" style={{ flex: 1, textAlign: "right" }}>
               {view === "tree"
                 ? "a column per setting they differ in · a leaf per configuration · drag a heading to split by it earlier or later"
-                : "ring n: level n (1 as written, then n − 1 settings changed from its own starting dot)"}
+                : overview.analysis
+                  ? `coloured by an analysis of their checkpoints · the structure as with ${overview.outcome?.tag ?? "their runs"}`
+                  : "ring n: level n (1 as written, then n − 1 settings changed from its own starting dot)"}
               {hoveredLaunch ? ` · launch #${numbers.get(hoveredLaunch)} lit` : ""}
               {overview.path_note ? ` · ${overview.path_note}` : ""}
             </span>
@@ -132,16 +144,20 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
       </div>
       <section className="mo-panel" aria-label="The settings">
         <div className="mo-panel-head">
-          <span className="mo-title">{bottom === "experiments" ? "Every experiment across the settings" : "What each setting does"}</span>
+          <span className="mo-title">{BOTTOM_TITLES[bottom]}</span>
           <span className="mo-note" style={{ flex: 1, textAlign: "right" }}>
             {bottom === "experiments"
               ? "a line per experiment · drag along an axis to keep a part of it, click it to let go"
-              : "a dot per configuration · a line joins two that differ only in that setting (the rest held equal)"}
+              : bottom === "analysis" ? "does the analysis agree with the runs' own outcome? · a dot clicked selects it"
+                : "a dot per configuration · a line joins two that differ only in that setting (the rest held equal)"}
           </span>
-          <SegmentedControl size="xs" value={bottom} onChange={(value) => setBottom(value as "effects" | "experiments")} aria-label="The settings as"
-            data={[{ value: "effects", label: "What each setting does" }, { value: "experiments", label: "Every experiment" }]} />
+          <SegmentedControl size="xs" value={bottom} onChange={(value) => setBottom(value as Bottom)} aria-label="The settings as"
+            data={[{ value: "effects", label: "What each setting does" }, { value: "experiments", label: "Every experiment" },
+              ...(analysed ? [{ value: "analysis", label: "Training vs analysis" }] : [])]} />
         </div>
-        {bottom === "experiments" ? (
+        {bottom === "analysis" ? (
+          <TrainingVsAnalysis overview={overview} names={names} selected={selected} onSelect={select} lit={lit} />
+        ) : bottom === "experiments" ? (
           <EveryExperiment overview={overview} mission={name} names={names} launchNumbers={numbers} selected={selected}
             onSelect={select} lit={lit} />
         ) : (

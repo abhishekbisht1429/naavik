@@ -10,7 +10,8 @@ import { useMemo, useState } from "react";
 
 import { FetchMetrics } from "../../comparisons/FetchMetrics";
 import { useTags } from "../../home/tags";
-import { type Overview, type OverviewAsked, READINGS, readingText, stateCounts } from "./overview";
+import { analysisOutcomeText, askingEntry, entryText, ownText, readsText } from "./analyses";
+import { fileShort, type Overview, type OverviewAsked, READINGS, readingText, stateCounts } from "./overview";
 
 export interface HeaderProps {
   overview: Overview;
@@ -41,12 +42,13 @@ export function OverviewHeader({ overview, file, asked, onAsk, allLaunches, laun
           {" · "}{overview.configurations.filter((configuration) => configuration.experiments.length).length} configurations
           {" · "}{changed.length ? `code changed at ${changed.join(", ")}` : "the same code throughout"}
           {versions.length > 1 ? ` · mission file in ${versions.length} versions` : ""}
+          {overview.analyses.length > 0 && ` · analysed by ${overview.analyses.map((mission) => `${fileShort(mission.file ?? "an analysis mission")} (${mission.launches.length} launch${mission.launches.length === 1 ? "" : "es"})`).join(", ")}`}
         </div>
         {notHere.length > 0 && <FetchAll launches={notHere.map((launch) => launch.launch)} launchNumbers={launchNumbers} />}
       </div>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
         <LaunchesPicker asked={asked} onAsk={onAsk} allLaunches={allLaunches} />
-        <OutcomePicker overview={overview} asked={asked} onAsk={onAsk} />
+        <OutcomePicker overview={overview} asked={asked} onAsk={onAsk} launchNumbers={launchNumbers} />
       </div>
     </header>
   );
@@ -117,39 +119,134 @@ function LaunchesPicker({ asked, onAsk, allLaunches }: Pick<HeaderProps, "asked"
   );
 }
 
-/** The outcome: a metric of those the runs write, how a run is read, which way is better. */
-function OutcomePicker({ overview, asked, onAsk }: Pick<HeaderProps, "overview" | "asked" | "onAsk">) {
+/** The outcome: a metric of those the runs write (read as `last`, `best` or the mean of its last points), or a
+ * quantity the analyses of the launches' checkpoints recorded (an entry per analysis configuration: read as its
+ * fields, at each configuration's latest checkpoint or its best); and which way is better. */
+function OutcomePicker({ overview, asked, onAsk, launchNumbers }: Pick<HeaderProps, "overview" | "asked" | "onAsk" | "launchNumbers">) {
   const [opened, setOpened] = useState(false);
   const outcome = overview.outcome;
-  if (!outcome) {
+  const analysis = overview.analysis;
+  const entries = overview.analysis_entries;
+  if (!outcome && !entries.length) {
     return <span className="mo-picker" aria-label="Outcome">Outcome <b>none</b>: no run read here writes a metric</span>;
   }
-  const better = outcome.higher_is_better ? "higher is better" : "lower is better";
-  const ask = (change: Partial<OverviewAsked>) => onAsk({
-    ...asked, metric: outcome.tag, higherIsBetter: outcome.higher_is_better, reading: outcome.reading, ...change,
+  const ownAsk = (change: Partial<OverviewAsked>) => onAsk({
+    ...asked, analysis: undefined, metric: outcome?.tag, higherIsBetter: outcome?.higher_is_better, reading: outcome?.reading, ...change,
   });
+  const entryAsked = analysis ? entries[analysis.entry] : undefined;
+  const analysisAsk = (change: Partial<NonNullable<OverviewAsked["analysis"]>>) => analysis && onAsk({
+    ...asked,
+    analysis: {
+      file: analysis.file ?? null, quantity: analysis.quantity, settings: analysis.settings, part: analysis.part ?? null,
+      field: analysis.field ?? null, checkpoint: analysis.checkpoint as "latest" | "best", higherIsBetter: analysis.higher_is_better, ...change,
+    },
+  });
+  const shown = analysisOutcomeText(overview)
+    ?? (outcome ? `${outcome.tag} · ${readingText(outcome.reading)} · ${outcome.higher_is_better ? "higher is better" : "lower is better"}` : "none");
+  const tags = overview.tags;
+  const many = tags.length > 9;
   return (
-    <Popover opened={opened} onChange={setOpened} position="bottom-end" withinPortal width={340}>
+    <Popover opened={opened} onChange={setOpened} position="bottom-end" withinPortal width={entries.length ? 600 : 380}>
       <Popover.Target>
         <button type="button" className="mo-picker" data-open={opened || undefined} onClick={() => setOpened((open) => !open)}
           aria-label="Outcome">
-          Outcome <b>{outcome.tag} · {readingText(outcome.reading)} · {better}</b> ▾
+          Outcome <b>{shown}</b> {opened ? "▴" : "▾"}
         </button>
       </Popover.Target>
-      <Popover.Dropdown>
-        <Stack gap="sm" aria-label="The outcome">
-          <Select label="Metric" searchable data={overview.tags} value={outcome.tag} allowDeselect={false} comboboxProps={{ withinPortal: false }}
-            onChange={(tag) => tag && ask({ metric: tag, higherIsBetter: !/loss|err|perplexity/i.test(tag) })} />
-          <div>
-            <Text size="sm" fw={500}>A run is read by</Text>
-            <SegmentedControl fullWidth size="xs" value={outcome.reading} data={READINGS.map((item) => ({ ...item }))}
-              onChange={(reading) => ask({ reading })} />
-          </div>
-          <div>
-            <Text size="sm" fw={500}>Better</Text>
-            <SegmentedControl fullWidth size="xs" value={outcome.higher_is_better ? "higher" : "lower"}
-              data={[{ value: "higher", label: "higher" }, { value: "lower", label: "lower" }]}
-              onChange={(value) => ask({ higherIsBetter: value === "higher" })} />
+      <Popover.Dropdown className="mo-outcomes">
+        <Stack gap={10} aria-label="The outcome">
+          {outcome && (
+            <div role="group" aria-label="From its own sessions">
+              <div className="mo-title">From its own sessions</div>
+              <div className="mo-choices">
+                {(many ? tags.slice(0, 9) : tags).map((tag) => (
+                  <button key={tag} type="button" className="mo-choice" aria-pressed={!analysis && tag === outcome.tag}
+                    onClick={() => ownAsk({ metric: tag, higherIsBetter: !/loss|err|perplexity/i.test(tag) })}>
+                    {!analysis && tag === outcome.tag ? "✓ " : ""}{tag}
+                  </button>
+                ))}
+              </div>
+              {many && (
+                <Select size="xs" mt={4} searchable placeholder={`… ${tags.length - 9} more metrics`} aria-label="More metrics"
+                  data={tags.slice(9)} value={!analysis && tags.slice(9).includes(outcome.tag) ? outcome.tag : null}
+                  comboboxProps={{ withinPortal: false }}
+                  onChange={(tag) => tag && ownAsk({ metric: tag, higherIsBetter: !/loss|err|perplexity/i.test(tag) })} />
+              )}
+            </div>
+          )}
+          {overview.analyses.map((mission) => {
+            const mine = entries.flatMap((entry, index) => (entry.file === mission.file ? [{ entry, index }] : []));
+            const missing = mission.launches.filter((launch) => !mission.here.includes(launch));
+            return (
+              <div key={mission.file ?? ""} role="group" aria-label={`From analyses of its launches: ${fileShort(mission.file ?? "")}`}>
+                <div style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap" }}>
+                  <span className="mo-title">From analyses of its launches</span>
+                  <span className="mo-note">{fileShort(mission.file ?? "an analysis mission")} ({readsText(mission, launchNumbers)}) · one entry per analysis configuration</span>
+                </div>
+                <div className="mo-entries">
+                  {mine.map(({ entry, index }) => {
+                    const on = analysis?.entry === index;
+                    return (
+                      <button key={index} type="button" className="mo-entry" aria-pressed={on}
+                        aria-label={`${entry.quantity} · ${entryText(entry)}`}
+                        onClick={() => onAsk({ ...asked, analysis: askingEntry(entry, asked.analysis) })}>
+                        <span className="mo-mono">{on ? "✓ " : "\u2002 "}{entry.quantity}</span>
+                        <span className="mo-mono">{ownText(entry.settings)}{entry.entries.length ? ` · ${entry.kind === "family" ? "keys" : "entries"}: ${entry.entries.length}` : ""}</span>
+                        <span className="mo-dim">{entry.configurations} configuration{entry.configurations === 1 ? "" : "s"}{entry.role === "progress" ? " (last: progress)" : ""}</span>
+                      </button>
+                    );
+                  })}
+                  {mine.length === 0 && <span className="mo-dim" style={{ fontSize: 12 }}>{missing.length ? "its launches are not here: fetch them to read what they recorded" : "nothing recorded that reads here"}</span>}
+                </div>
+                {missing.length > 0 && (
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                    {missing.map((launch) => <FetchMetrics key={launch} mission={launch} label={`Fetch #${mission.launches.indexOf(launch) + 1} (${launch})`} />)}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          <div className="mo-outcome-how">
+            {analysis && entryAsked ? (
+              <>
+                <div>
+                  <Text size="xs" c="dimmed">Reading</Text>
+                  <SegmentedControl size="xs" value={analysis.field ?? entryAsked.fields[0] ?? "mean"} aria-label="Each analysis read as"
+                    data={entryAsked.fields.map((field) => ({ value: field, label: field }))} onChange={(field) => analysisAsk({ field })} />
+                </div>
+                {entryAsked.entries.length > 0 && (
+                  <Select size="xs" label="Entry" w={170} value={analysis.part ?? ""} allowDeselect={false} comboboxProps={{ withinPortal: false }}
+                    data={[{ value: "", label: "their mean" }, ...entryAsked.entries.map((part) => ({ value: part, label: part }))]}
+                    onChange={(part) => analysisAsk({ part: part || null })} />
+                )}
+                <div>
+                  <Text size="xs" c="dimmed">Checkpoint</Text>
+                  <SegmentedControl size="xs" value={analysis.checkpoint} aria-label="At each configuration's"
+                    data={[{ value: "latest", label: "latest" }, { value: "best", label: "best" }]}
+                    onChange={(checkpoint) => analysisAsk({ checkpoint: checkpoint as "latest" | "best" })} />
+                </div>
+                <div>
+                  <Text size="xs" c="dimmed">Better</Text>
+                  <SegmentedControl size="xs" value={analysis.higher_is_better ? "higher" : "lower"} aria-label="Better"
+                    data={[{ value: "higher", label: "higher" }, { value: "lower", label: "lower" }]}
+                    onChange={(value) => analysisAsk({ higherIsBetter: value === "higher" })} />
+                </div>
+              </>
+            ) : outcome ? (
+              <>
+                <div>
+                  <Text size="xs" c="dimmed">A run is read by</Text>
+                  <SegmentedControl size="xs" value={outcome.reading} data={READINGS.map((item) => ({ ...item }))}
+                    onChange={(reading) => ownAsk({ reading })} />
+                </div>
+                <div>
+                  <Text size="xs" c="dimmed">Better</Text>
+                  <SegmentedControl size="xs" value={outcome.higher_is_better ? "higher" : "lower"}
+                    data={[{ value: "higher", label: "higher" }, { value: "lower", label: "lower" }]}
+                    onChange={(value) => ownAsk({ higherIsBetter: value === "higher" })} />
+                </div>
+              </>
+            ) : null}
           </div>
           <Text size="xs" c="dimmed">The whole page follows it: each configuration's score and colour, every arrowhead, the best and the path. Nothing moves.</Text>
         </Stack>

@@ -42,7 +42,7 @@
           "missions"
         ],
         "summary": "Mission Overview",
-        "description": "A mission's launches at once: the configurations their experiments\nran (equal but the seed, across launches), placed by the settings each\nchanged from its session file as written and linked to those it differs\nfrom least; each scored by the outcome over its runs read here (where\nthey ran or fetched copies); the best and the path to it; the launches\nwhose runs are not here (fetch them).",
+        "description": "A mission's launches at once: the configurations their experiments\nran (equal but the seed, across launches), placed by the settings each\nchanged from its session file as written and linked to those it differs\nfrom least; each scored by the outcome over its runs read here (where\nthey ran or fetched copies); the best and the path to it; the launches\nwhose runs are not here (fetch them). The analyses of their checkpoints\n(by the launches whose receipts name them as their source), by analysis\nmission file: what may be asked of them, each configuration's values\nalong training; with `analysis` and `quantity`, the configurations are\nscored by that outcome from analyses (`training_scores`: by the runs' own).",
         "operationId": "mission_overview_api_v1_missions_overview_get",
         "parameters": [
           {
@@ -100,6 +100,108 @@
               "title": "Launch"
             },
             "description": "Only these of its launches (repeatable); none: all."
+          },
+          {
+            "name": "analysis",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Score by an outcome from analyses instead: the mission file whose launches analysed these launches' checkpoints (with `quantity`).",
+              "title": "Analysis"
+            },
+            "description": "Score by an outcome from analyses instead: the mission file whose launches analysed these launches' checkpoints (with `quantity`)."
+          },
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "That outcome's quantity, `name[:max|:min]` (which way is better; default max).",
+              "title": "Quantity"
+            },
+            "description": "That outcome's quantity, `name[:max|:min]` (which way is better; default max)."
+          },
+          {
+            "name": "own",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The analysis's own settings it ran with, a JSON object by name (its own seed left out; none: none).",
+              "title": "Own"
+            },
+            "description": "The analysis's own settings it ran with, a JSON object by name (its own seed left out; none: none)."
+          },
+          {
+            "name": "part",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Of a family or tensor quantity, this entry (a key, a label); none: their mean.",
+              "title": "Part"
+            },
+            "description": "Of a family or tensor quantity, this entry (a key, a label); none: their mean."
+          },
+          {
+            "name": "field",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How each analysis is read (`mean`, `min`, `max`, `last`); none: its quantity's first.",
+              "title": "Field"
+            },
+            "description": "How each analysis is read (`mean`, `min`, `max`, `last`); none: its quantity's first."
+          },
+          {
+            "name": "checkpoint",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "At each configuration's `latest` checkpoint analysed, or its `best`.",
+              "default": "latest",
+              "title": "Checkpoint"
+            },
+            "description": "At each configuration's `latest` checkpoint analysed, or its `best`."
           }
         ],
         "responses": {
@@ -19357,6 +19459,51 @@
             },
             "type": "array",
             "title": "Problems"
+          },
+          "analyses": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewAnalysisMissionView"
+            },
+            "type": "array",
+            "title": "Analyses"
+          },
+          "analysis_entries": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewAnalysisEntryView"
+            },
+            "type": "array",
+            "title": "Analysis Entries"
+          },
+          "analysed": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewAnalysedView"
+            },
+            "type": "array",
+            "title": "Analysed"
+          },
+          "analysis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OverviewAnalysisOutcomeView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "training_scores": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SpreadView"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Training Scores"
           }
         },
         "type": "object",
@@ -19378,7 +19525,12 @@
           "path_improves",
           "path_note",
           "defaults_filled",
-          "problems"
+          "problems",
+          "analyses",
+          "analysis_entries",
+          "analysed",
+          "analysis",
+          "training_scores"
         ],
         "title": "MissionOverviewView",
         "description": "A mission's launches at once (`comparison.overview.mission_overview`)."
@@ -20348,6 +20500,269 @@
         ],
         "title": "OverridesView",
         "description": "The fewest overrides that make a session from its base."
+      },
+      "OverviewAnalysedPointView": {
+        "properties": {
+          "iteration": {
+            "type": "integer",
+            "title": "Iteration"
+          },
+          "value": {
+            "$ref": "#/components/schemas/SpreadView"
+          }
+        },
+        "type": "object",
+        "required": [
+          "iteration",
+          "value"
+        ],
+        "title": "OverviewAnalysedPointView",
+        "description": "A configuration's value at a checkpoint (its training iteration), over its training and analysis seeds."
+      },
+      "OverviewAnalysedView": {
+        "properties": {
+          "configuration": {
+            "type": "integer",
+            "title": "Configuration"
+          },
+          "entry": {
+            "type": "integer",
+            "title": "Entry"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewAnalysedPointView"
+            },
+            "type": "array",
+            "title": "Points"
+          },
+          "analyses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Analyses"
+          },
+          "launches": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Launches"
+          }
+        },
+        "type": "object",
+        "required": [
+          "configuration",
+          "entry",
+          "points",
+          "analyses",
+          "launches"
+        ],
+        "title": "OverviewAnalysedView",
+        "description": "A configuration as an analysis entry (`analysis_entries`, of the quantity its mission shows) found it\nalong training, and the analysis experiments that did."
+      },
+      "OverviewAnalysisEntryView": {
+        "properties": {
+          "file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File"
+          },
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "entries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Entries"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Fields"
+          },
+          "settings": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Settings"
+          },
+          "configurations": {
+            "type": "integer",
+            "title": "Configurations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file",
+          "quantity",
+          "kind",
+          "entries",
+          "role",
+          "fields",
+          "settings",
+          "configurations"
+        ],
+        "title": "OverviewAnalysisEntryView",
+        "description": "What may be asked of an analysis mission file: a quantity it recorded with one combination of its own\nsettings (by name, its own seed left out), and how many configurations were analysed with it."
+      },
+      "OverviewAnalysisMissionView": {
+        "properties": {
+          "file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File"
+          },
+          "launches": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Launches"
+          },
+          "here": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Here"
+          },
+          "reads": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Reads"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file",
+          "launches",
+          "here",
+          "reads",
+          "quantity",
+          "problems"
+        ],
+        "title": "OverviewAnalysisMissionView",
+        "description": "A mission file whose launches analysed these launches' checkpoints: its launches (the first first), those\nread here (the rest: fetch them), the launches each read, the quantity `analysed` shows of it."
+      },
+      "OverviewAnalysisOutcomeView": {
+        "properties": {
+          "entry": {
+            "type": "integer",
+            "title": "Entry"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File"
+          },
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "settings": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Settings"
+          },
+          "part": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "checkpoint": {
+            "type": "string",
+            "title": "Checkpoint"
+          },
+          "higher_is_better": {
+            "type": "boolean",
+            "title": "Higher Is Better"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entry",
+          "file",
+          "quantity",
+          "settings",
+          "part",
+          "field",
+          "checkpoint",
+          "higher_is_better"
+        ],
+        "title": "OverviewAnalysisOutcomeView",
+        "description": "The outcome from analyses the configurations are scored by: an entry (`analysis_entries`), read as\n`field` (null: its role's first) of its `part` (a family's key, a tensor's label; null: their mean), at each\nconfiguration's latest checkpoint analysed or its best."
       },
       "OverviewConfigurationView": {
         "properties": {

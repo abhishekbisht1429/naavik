@@ -4,7 +4,7 @@
  * setting and the outcome, a line per experiment). */
 
 import { configurationRuns, FILE_LEVEL } from "./configurationTree";
-import { type Overview, settingNames, startNames, valueText } from "./overview";
+import { type Overview, scoring, settingNames, startNames, valueText } from "./overview";
 
 /** Values in order: numbers by size, then the rest as written, naturally. */
 export function orderedValues(values: readonly unknown[]): unknown[] {
@@ -128,9 +128,10 @@ export function experimentLines(overview: Overview, mission: string): { axes: Ax
   ];
   const read = overview.experiments.map((experiment) => experiment.value).filter((value): value is number => value !== null && value !== undefined);
   const range: [number, number] | undefined = read.length
-    ? (overview.outcome?.higher_is_better === false ? [Math.max(...read), Math.min(...read)] : [Math.min(...read), Math.max(...read)])
+    ? (scoring(overview)?.higher_is_better === false ? [Math.max(...read), Math.min(...read)] : [Math.min(...read), Math.max(...read)])
     : undefined;
-  if (overview.outcome) axes.push({ key: "outcome", name: overview.outcome.tag, values: null, range });
+  const by = scoring(overview);
+  if (by) axes.push({ key: "outcome", name: by.tag, values: null, range });
   const spot = (values: unknown[], value: unknown) => {
     const at = values.findIndex((each) => key(each) === key(value));
     return at < 0 ? null : values.length === 1 ? 0.5 : at / (values.length - 1);

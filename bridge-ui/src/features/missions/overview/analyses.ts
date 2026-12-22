@@ -1,0 +1,149 @@
+/** The analyses of a mission's checkpoints on its overview: the analysis
+ * mission files that read them, what may be asked of each (a quantity with a
+ * combination of their own settings: an entry), each configuration's values
+ * along training, and the outcome from analyses the page is scored by. */
+
+import { type AnalysisAsked, fileShort, type Overview, scoreFormat } from "./overview";
+
+export type { AnalysisAsked };
+
+export type AnalysisEntry = Overview["analysis_entries"][number];
+export type AnalysedAlong = Overview["analysed"][number];
+
+/** Whether a higher `quantity` is better, as its name suggests (losses, errors: lower). */
+export function higherIsBetter(quantity: string): boolean {
+  return !/loss|err|perplexity|distance|norm/i.test(quantity);
+}
+
+/** `entry` asked: its first field, at the latest checkpoint, the way its name suggests is better. */
+export function askingEntry(entry: AnalysisEntry, before?: AnalysisAsked): AnalysisAsked {
+  const same = before && before.quantity === entry.quantity && before.file === entry.file;
+  return {
+    file: entry.file ?? null, quantity: entry.quantity, settings: entry.settings,
+    part: same ? before.part ?? null : null,
+    field: same && before.field && entry.fields.includes(before.field) ? before.field : null,
+    checkpoint: before?.checkpoint ?? "latest",
+    higherIsBetter: same ? before.higherIsBetter : higherIsBetter(entry.quantity),
+  };
+}
+
+/** A setting's short name: its last part (`probe.depth` -> `depth`). */
+export function settingShort(name: string): string {
+  return name.split(/[.:]/).pop() || name;
+}
+
+/** An entry's own settings in short (`depth 1, width 64`); none: `as written`. */
+export function ownText(settings: Record<string, unknown>): string {
+  const named = Object.entries(settings);
+  if (!named.length) return "as written";
+  return named.map(([name, value]) => `${settingShort(name)} ${typeof value === "string" ? value : JSON.stringify(value)}`).join(", ");
+}
+
+/** An entry in short: `probe.yaml · depth 1`. */
+export function entryText(entry: Pick<AnalysisEntry, "file" | "settings">): string {
+  const own = ownText(entry.settings);
+  return `${fileShort(entry.file ?? "an analysis")}${own === "as written" ? "" : ` · ${own}`}`;
+}
+
+/** The analysis outcome the page is scored by, in short (null: by its runs' own). */
+export function analysisOutcomeText(overview: Overview): string | null {
+  const asked = overview.analysis;
+  if (!asked) return null;
+  const entry = overview.analysis_entries[asked.entry];
+  const field = asked.field ?? entry?.fields[0] ?? "mean";
+  return [
+    `${asked.quantity}${asked.part ? ` [${asked.part}]` : ""}`, entryText(asked), field,
+    asked.checkpoint === "best" ? "best checkpoint" : "latest checkpoint",
+    asked.higher_is_better ? "higher is better" : "lower is better",
+  ].join(" · ");
+}
+
+/** The entries `entry`'s quantity shows (`analysed`: the quantity its mission shows), by configuration. */
+export function analysedOf(overview: Overview, configuration: number): AnalysedAlong[] {
+  return overview.analysed.filter((item) => item.configuration === configuration);
+}
+
+/** A configuration's value of an entry: at its latest checkpoint analysed, or its best. */
+export function valueAt(item: AnalysedAlong, checkpoint: "latest" | "best", higher: boolean): { value: number; iteration: number } | null {
+  if (!item.points.length) return null;
+  const pick = checkpoint === "latest" ? item.points[item.points.length - 1]!
+    : item.points.reduce((best, point) => ((higher ? point.value.mean > best.value.mean : point.value.mean < best.value.mean) ? point : best));
+  return { value: pick.value.mean, iteration: pick.iteration };
+}
+
+/** The entry the analyses' views show: the one asked, else the first with any configuration analysed. */
+export function shownEntry(overview: Overview): number | null {
+  if (overview.analysis) return overview.analysis.entry;
+  const first = overview.analysed[0];
+  return first ? first.entry : null;
+}
+
+/** A step along training in short: `20k`, `1.5k`, `800`. */
+export function stepText(iteration: number): string {
+  if (Math.abs(iteration) < 1000) return String(iteration);
+  const thousands = iteration / 1000;
+  return `${Number.isInteger(thousands) ? thousands : thousands.toFixed(1)}k`;
+}
+
+/** The checkpoints a configuration's analyses span: `10k–40k`, or one. */
+export function spanText(item: AnalysedAlong): string {
+  if (!item.points.length) return "";
+  const first = item.points[0]!.iteration;
+  const last = item.points[item.points.length - 1]!.iteration;
+  return first === last ? `at ${stepText(first)}` : `${stepText(first)}–${stepText(last)}`;
+}
+
+/** Each analysis mission's launches numbered within it (`#1` its first), by launch. */
+export function analysisLaunchNumbers(overview: Overview): Map<string, number> {
+  const numbers = new Map<string, number>();
+  for (const mission of overview.analyses) mission.launches.forEach((launch, index) => numbers.set(launch, index + 1));
+  return numbers;
+}
+
+/** What an analysis mission's launches read: `#1 reads #2 · #2 reads #3` (`only`: of those launches). */
+export function readsText(mission: Overview["analyses"][number], launchNumbers: ReadonlyMap<string, number>,
+  only?: readonly string[]): string {
+  return mission.launches.flatMap((launch, index) => {
+    if (only && !only.includes(launch)) return [];
+    const reads = (mission.reads[launch] ?? []).map((read) => launchNumbers.get(read) ?? Infinity)
+      .sort((a, b) => a - b).map((number) => `#${Number.isFinite(number) ? number : "?"}`);
+    return [`#${index + 1} reads ${reads.join(", ")}`];
+  }).join(" · ");
+}
+
+/** A dot per configuration both scored by its runs' own outcome and analysed by `entry`: (training, analysis). */
+export interface Paired {
+  configuration: number;
+  training: number;
+  analysis: number;
+}
+
+export function trainingVsAnalysis(overview: Overview, entry: number, checkpoint: "latest" | "best", higher: boolean): Paired[] {
+  return overview.analysed.flatMap((item) => {
+    if (item.entry !== entry) return [];
+    const training = overview.training_scores[item.configuration];
+    const found = valueAt(item, checkpoint, higher);
+    return training && found ? [{ configuration: item.configuration, training: training.mean, analysis: found.value }] : [];
+  });
+}
+
+/** The best by the analysis among `paired`, and where its runs' own outcome ranks it (1: best there too). */
+export function bestByAnalysis(paired: readonly Paired[], analysisHigher: boolean, trainingHigher: boolean):
+  { configuration: number; rank: number } | null {
+  if (!paired.length) return null;
+  const best = paired.reduce((top, item) => ((analysisHigher ? item.analysis > top.analysis : item.analysis < top.analysis) ? item : top));
+  const rank = 1 + paired.filter((item) => (trainingHigher ? item.training > best.training : item.training < best.training)).length;
+  return { configuration: best.configuration, rank };
+}
+
+/** `1st`, `2nd`, `3rd`, `4th` ... */
+export function ordinal(rank: number): string {
+  const tens = rank % 100;
+  const suffix = tens >= 11 && tens <= 13 ? "th" : ["th", "st", "nd", "rd"][rank % 10] ?? "th";
+  return `${rank}${suffix}`;
+}
+
+/** The format for an entry's values over every configuration analysed by it. */
+export function analysedFormat(overview: Overview, entry: number): (value: number) => string {
+  return scoreFormat(overview.analysed.flatMap((item) => (item.entry === entry ? item.points.map((point) => point.value.mean) : [])));
+}
