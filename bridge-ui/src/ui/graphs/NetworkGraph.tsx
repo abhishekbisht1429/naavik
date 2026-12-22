@@ -56,6 +56,8 @@ export interface NetworkGraphProps {
   /** The dots lit by what the page picked (Home: lit tags' selections), each with the colours of the glow round it,
    * the rest dimmed; null or none: none picked (`GraphReading.spotlight`). */
   spotlight?: ReadonlyMap<string, readonly string[]> | null;
+  /** The page's own controls, before the kinds and the view (Home: its tags). */
+  controls?: ReactNode;
 }
 
 const NONE: string[] = [];
@@ -64,7 +66,7 @@ const NONE: string[] = [];
 const OVER_DRAWING = { background: "color-mix(in srgb, var(--mantine-color-body) 82%, transparent)", zIndex: 1 } as const;
 
 export function NetworkGraph({ graph, style, label, settingsName, height, panel, onOpen, around, here = null, visited = NONE, hideAs,
-  spotlight = null }: NetworkGraphProps) {
+  spotlight = null, controls }: NetworkGraphProps) {
   const [settings, changeSettings, resetSettings] = useGraphSettings(settingsName, style);
   const [hiddenStates, hideStates] = useHiddenStates(hideAs ?? settingsName, style);
   const [search, setSearch] = useState("");
@@ -131,6 +133,7 @@ export function NetworkGraph({ graph, style, label, settingsName, height, panel,
               data={DEPTHS.map((depth) => ({ value: String(depth), label: `${depth} step${depth > 1 ? "s" : ""}` }))}
               onChange={(value) => change({ around: { ids: reading.around!.ids, depth: Number(value) } })} />
           )}
+          {controls}
           <KindsMenu kinds={drawn.kinds} onChange={(kinds) => change({ kinds })} />
           <ViewMenu style={style} settings={settings} reading={reading} states={drawn.states} onChange={change} />
           <SegmentedControl size="xs" aria-label="Shown as" value={shownAs} onChange={(value) => setShownAs(value as "graph" | "list")}

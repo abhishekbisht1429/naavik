@@ -17,9 +17,8 @@ import { useDomain } from "../../api/hooks";
 import { HomeSidePanel } from "./HomeSidePanel";
 import { type NodePage, pageOf } from "./pages";
 import { useOpenInTab } from "../../ui/openInTab";
-import { useToolWindowContent } from "../../ui/ToolWindowFrame";
 import { type LitTag, tagsByNode, useSpotlight, useTags } from "./tags";
-import { TagsPanel } from "./TagsPanel";
+import { TagsMenu } from "./TagsPanel";
 
 /** The name Home's graph settings are kept under (the map hides what it hides). */
 export const HOME_SETTINGS = "home";
@@ -57,7 +56,7 @@ function HomeGraph({ graph, onOpen, openPage }: { graph: Graph; onOpen: (node: G
   const byNode = useMemo(() => tagsByNode(tags), [tags]);
   const style = useMemo(() => homeGraphStyle(graph, byNode), [graph, byNode]);
   // The tags lit (this visit's, as the states are), each in its glow's colour: what they select lit, the rest dimmed;
-  // while the pointer is over a tag's row in the Tags window, only what that tag selects.
+  // while the pointer is over a tag's row in the Tags panel, only what that tag selects.
   const [lit, setLit] = useState<LitTag[]>([]);
   const [isolated, setIsolated] = useState<string | null>(null);
   const shownLit = useMemo(() => lit.filter((each) => tags.some((tag) => tag.name === each.name)), [lit, tags]);
@@ -66,13 +65,12 @@ function HomeGraph({ graph, onOpen, openPage }: { graph: Graph; onOpen: (node: G
     return tag ? [shownLit.find((each) => each.name === tag.name) ?? { name: tag.name, colour: tag.colour }] : shownLit;
   }, [isolated, tags, shownLit]);
   const spotlight = useSpotlight(graph, shown);
-  useToolWindowContent("tags", <TagsPanel lit={shownLit} onLit={setLit} onIsolate={setIsolated} />);
   if (graph.nodes.length === 0) {
     return <Text size="sm" c="dimmed">No config files yet: make a campaign, a session or a mission from <AnchorLink to="/campaigns" size="sm">Campaigns</AnchorLink>.</Text>;
   }
   return (
     <NetworkGraph graph={graph} style={style} label="Files and launches" settingsName={HOME_SETTINGS} height="fill" onOpen={onOpen}
-      spotlight={spotlight}
+      spotlight={spotlight} controls={<TagsMenu lit={shownLit} onLit={setLit} onIsolate={setIsolated} />}
       panel={(node, actions) => <HomeSidePanel graph={graph} node={node} actions={actions} open={openPage} tags={tags} />} />
   );
 }

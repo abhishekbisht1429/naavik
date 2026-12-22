@@ -1,9 +1,9 @@
-/** Home's Tags window: a row per tag (how many it is on, its description) that lights what the tag selects, in a colour
+/** Home's Tags panel, opened from the Tags button among its graph's controls (`TagsMenu`): a row per tag (how many it is on, its description) that lights what the tag selects, in a colour
  * of its own (`lightTag`), or turns it off; hovering over a row shows only what that tag selects. Each tag renamed,
  * described, given another colour or deleted from its menu; a new tag made by name; each change undone and redone. */
 
-import { ActionIcon, Button, ColorSwatch, Group, Menu, Stack, Text, TextInput, Tooltip, UnstyledButton } from "@mantine/core";
-import { IconArrowBackUp, IconArrowForwardUp, IconDots } from "@tabler/icons-react";
+import { ActionIcon, Box, Button, ColorSwatch, Group, Menu, Popover, Stack, Text, TextInput, Tooltip, UnstyledButton, VisuallyHidden } from "@mantine/core";
+import { IconArrowBackUp, IconArrowForwardUp, IconDots, IconTags } from "@tabler/icons-react";
 import { useState } from "react";
 
 import { lightTag, type LitTag, type Tag, useTagList, useTagsChange } from "./tags";
@@ -14,6 +14,28 @@ export interface TagsPanelProps {
   onLit: (lit: LitTag[]) => void;
   /** The tag whose row the pointer is over (null: none): only what it selects is shown lit. */
   onIsolate: (name: string | null) => void;
+}
+
+/** The Tags button among the graph's controls, the lit tags' colours on it, opening the Tags panel below it (kept open
+ * while the graph is looked at, as View is). */
+export function TagsMenu({ lit, onLit, onIsolate }: TagsPanelProps) {
+  return (
+    <Popover position="bottom-end" width={280} shadow="md" hideDetached={false} onClose={() => onIsolate(null)}>
+      <Popover.Target>
+        <Button size="xs" variant="default" leftSection={<IconTags size={14} />}
+          rightSection={lit.length > 0 ? (
+            <Group gap={3} aria-hidden>
+              {lit.map((each) => <Box key={each.name} component="span" w={7} h={7} style={{ borderRadius: 4, background: each.colour }} />)}
+            </Group>
+          ) : undefined}>
+          Tags{lit.length > 0 && <>{" "}<VisuallyHidden component="span">({lit.length} lit)</VisuallyHidden></>}
+        </Button>
+      </Popover.Target>
+      <Popover.Dropdown p={0}>
+        <TagsPanel lit={lit} onLit={onLit} onIsolate={onIsolate} />
+      </Popover.Dropdown>
+    </Popover>
+  );
 }
 
 export function TagsPanel({ lit, onLit, onIsolate }: TagsPanelProps) {
@@ -115,7 +137,8 @@ function TagRow({ tag, litAs, palette, disabled, onToggle, onIsolate, onRenamed 
             </Group>
           </UnstyledButton>
         )}
-        <Menu position="bottom-end" withinPortal>
+        {/* In the panel, not a portal: a choice in it is not a press outside the panel, which would close it. */}
+        <Menu position="bottom-end" withinPortal={false}>
           <Menu.Target>
             <ActionIcon size="sm" variant="subtle" color="gray" aria-label={`More for ${tag.name}`}><IconDots size={14} /></ActionIcon>
           </Menu.Target>

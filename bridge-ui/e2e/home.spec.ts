@@ -1,19 +1,20 @@
 // Home against a real bridge (src/tests/bridge/test_bridge_home_e2e.py): the files drawn as a graph that the
 // search changes, launches shown on asking, a file selected into its side panel, Open going to its page,
 // that page's graph around it, Home's choices kept when it is visited again, and a file tagged from its panel, lit
-// from the Tags window.
+// from the Tags panel under the graph's Tags button.
 import { expect, type Locator, test } from "@playwright/test";
 
 const address = process.env.BRIDGE_URL ?? "";
 const launch = process.env.LAUNCH ?? "";
 
-/** A screenshot of `drawing` once it has stopped moving: the same twice, a moment apart. */
-async function still(drawing: Locator): Promise<Buffer> {
+/** A screenshot of `drawing` once it has stopped moving: the same twice, a moment apart; `mask`: what is laid over
+ * it, left out. */
+async function still(drawing: Locator, mask: Locator[] = []): Promise<Buffer> {
   let before = Buffer.alloc(0);
   let now = Buffer.alloc(0);
   await expect.poll(async () => {
     before = now;
-    now = await drawing.screenshot();
+    now = await drawing.screenshot({ mask });
     return before.length > 0 && before.equals(now);
   }, { intervals: [500], timeout: 30_000, message: "the dots settle" }).toBe(true);
   return now;
@@ -75,15 +76,23 @@ test("a panel opened over Home's graph closes on a press in the graph's empty sp
   await expect(names).toBeHidden();
 });
 
-test("a file tagged from its panel gets a row in the Tags window; lighting it, or pointing at a tag's row, changes what is lit; the tag is taken off and deleted again",
+test("a file tagged from its panel gets a row in the Tags panel; lighting it, or pointing at a tag's row, changes what is lit; the tag is taken off and deleted again",
   async ({ page }) => {
   await page.goto(address);
   const drawing = page.getByRole("img", { name: "Files and launches" });
   await expect(drawing.locator("canvas")).toHaveCount(1);
-  // Home fills the Tags window, which opens by itself the first time.
-  const tags = page.getByRole("region", { name: "Tags" });
-  await expect(tags.getByRole("textbox", { name: "A new tag's name" })).toBeVisible();
+  // The Tags panel opens under the Tags button among the graph's controls, and closes on a press outside it.
+  const tags = page.getByRole("dialog").filter({ has: page.getByRole("list", { name: "Tags" }) });
+  // Open by its button (not by whether it is seen: one closing is seen while it fades).
+  const openTags = async () => {
+    const button = page.getByRole("button", { name: /^Tags/ });
+    if ((await button.getAttribute("aria-expanded")) !== "true") await button.click();
+    await expect(button).toHaveAttribute("aria-expanded", "true");
+    await expect(tags.getByRole("list", { name: "Tags" })).toBeVisible();
+  };
   const offTheRows = () => tags.getByRole("button", { name: "Undo" }).hover();
+  // The drawing as seen with the panel over it left out.
+  const shot = () => drawing.screenshot({ mask: [tags] });
 
   const choose = async () => {
     await page.getByText("List", { exact: true }).click();
@@ -94,6 +103,7 @@ test("a file tagged from its panel gets a row in the Tags window; lighting it, o
   await panel.getByPlaceholder("+ Tag…").fill("baseline");
   await panel.getByPlaceholder("+ Tag…").press("Enter");
   await expect(panel.getByRole("button", { name: "Take baseline off" })).toBeVisible();
+  await openTags();
   const baseline = tags.getByRole("button", { name: "baseline", exact: true });
   await expect(tags.getByRole("listitem", { name: "baseline" })).toContainText("1");
   await tags.getByRole("textbox", { name: "A new tag's name" }).fill("empty");
@@ -102,28 +112,32 @@ test("a file tagged from its panel gets a row in the Tags window; lighting it, o
 
   await panel.getByRole("button", { name: "Close" }).click();
   await page.getByText("Graph", { exact: true }).click();
+  await openTags();
   await offTheRows();
-  const settled = await still(drawing);
+  const settled = await still(drawing, [tags]);
   await baseline.click();
   await expect(baseline).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Tags (1 lit)" })).toBeVisible();
   await offTheRows();
-  await expect.poll(async () => (await drawing.screenshot()).equals(settled), "lighting the tag dims the rest").toBe(false);
-  const lit = await still(drawing);
+  await expect.poll(async () => (await shot()).equals(settled), "lighting the tag dims the rest").toBe(false);
+  const lit = await still(drawing, [tags]);
   await tags.getByRole("listitem", { name: "empty" }).hover();
-  await expect.poll(async () => (await drawing.screenshot()).equals(lit), "pointing at a tag on nothing shows only it: nothing").toBe(false);
+  await expect.poll(async () => (await shot()).equals(lit), "pointing at a tag on nothing shows only it: nothing").toBe(false);
   await offTheRows();
-  await expect.poll(async () => (await drawing.screenshot()).equals(lit), "off the rows, the lit tag again").toBe(true);
+  await expect.poll(async () => (await shot()).equals(lit), "off the rows, the lit tag again").toBe(true);
   await baseline.click();
   await offTheRows();
-  await expect.poll(async () => (await drawing.screenshot()).equals(settled), "and turning it off lights all again").toBe(true);
+  await expect.poll(async () => (await shot()).equals(settled), "and turning it off lights all again").toBe(true);
 
   panel = await choose();
   await panel.getByRole("button", { name: "Take baseline off" }).click();
   await expect(panel.getByRole("button", { name: "Take baseline off" })).toHaveCount(0);
+  await openTags();
   await expect(tags.getByRole("listitem", { name: "baseline" })).toContainText("0");
+  // A choice in a tag's menu leaves the panel open.
   for (const name of ["baseline", "empty"]) {
     await tags.getByRole("button", { name: `More for ${name}` }).click();
-    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await tags.getByRole("menuitem", { name: "Delete" }).click();
     await expect(tags.getByRole("listitem", { name })).toHaveCount(0);
   }
 });

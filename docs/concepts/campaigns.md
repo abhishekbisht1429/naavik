@@ -234,23 +234,23 @@ what it runs after and what analyses it, as lines between launches; its
   or more of them chosen, those dots stay lit and the rest dim; no dot moves
   or goes. The counts stay those of all of them. One whose state is not known
   is under none of them.
-- **Tags** (Home): the **Tags** tool window (bottom right; it opens by
-  itself the first time) lists the checkout's [tags](tags.md), each with how
-  many things it is on and its description; hovering over a dot says its
-  tags. A click on a tag lights it, another turns it off. Up to four tags
-  can be lit at once, each in a colour of its own: its own colour when no
-  other lit tag has it, otherwise the first free one, kept while it is lit.
-  With the pointer over a tag's row, only what that tag selects is lit. Each
-  tag's menu renames it, describes it, gives it another colour or deletes
-  it; a new tag is made by name at the foot, and each change is undone and
-  redone there. What a lit tag selects keeps its lit look and gets a soft
-  glow in the tag's colour outside its ring. A dot in several lit tags has
-  its glow shared equally among their colours, clockwise from the top. The
-  launches of the experiments among them stay lit without a glow, and the
-  rest dim, as with the states. While tags are lit, no dot glows in its own
-  colour, so a glow always means a tag; no dot moves. The side panel of a
-  file, launch or experiment lists its tags, each taken off with its ✕, and
-  puts one more on by name (an existing tag, or a new one).
+- **Tags** (Home): the **Tags** button opens a panel below it listing the
+  checkout's [tags](tags.md), each with how many things it is on and its
+  description; hovering over a dot says its tags. A click on a tag lights
+  it, another turns it off. Up to four tags can be lit at once, each in a
+  colour of its own: its own colour when no other lit tag has it, otherwise
+  the first free one, kept while it is lit. With the pointer over a tag's
+  row, only what that tag selects is lit. The button shows the lit tags'
+  colours. Each tag's menu renames it, describes it, gives it another colour
+  or deletes it; a new tag is made by name at the foot, and each change is
+  undone and redone there. What a lit tag selects keeps its lit look and
+  gets a soft glow in the tag's colour outside its ring. A dot in several
+  lit tags has its glow shared equally among their colours, clockwise from
+  the top. The launches of the experiments among them stay lit without a
+  glow, and the rest dim, as with the states. While tags are lit, no dot
+  glows in its own colour, so a glow always means a tag; no dot moves. The
+  side panel of a file, launch or experiment lists its tags, each taken off
+  with its ✕, and puts one more on by name (an existing tag, or a new one).
 - **Hide** (in **View**): a chip for each of those states, with how many are
   in it. The states chosen are not drawn, nor what a hidden launch holds (its
   experiments), so the failed launches and experiments you rarely need are

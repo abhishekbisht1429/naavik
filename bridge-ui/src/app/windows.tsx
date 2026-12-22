@@ -4,7 +4,7 @@
  * right. A feature adds a window by one entry. */
 
 import { Button, Card, Group, Modal, Stack, Text } from "@mantine/core";
-import { IconFlag, IconFolders, IconHistory, IconPuzzle, IconServer, IconTags } from "@tabler/icons-react";
+import { IconFlag, IconFolders, IconHistory, IconPuzzle, IconServer } from "@tabler/icons-react";
 import { useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
 
@@ -104,6 +104,4 @@ export const TOOL_WINDOWS: ToolWindow[] = [
   { id: "hosts", title: "Hosts", icon: IconServer, corner: "left-bottom", render: () => <HostsPanel /> },
   { id: "project-settings", title: "Project settings", icon: actionIcons.settings, corner: "left-bottom", render: () => <ProjectSettingsForm /> },
   { id: "launches", title: "All launches", icon: actionIcons.launch, corner: "right-top", render: () => <Launches /> },
-  // Filled by Home (`TagsPanel`): its tags, lit on its graph.
-  { id: "tags", title: "Tags", icon: IconTags, corner: "right-bottom", contextual: true },
 ];

@@ -1,4 +1,4 @@
-/** Home's Tags window: a row per tag that lights it, in a colour of its own, or turns it off (no more than the colours
+/** Home's Tags panel, opened from the Tags button among the graph's controls: a row per tag that lights it, in a colour of its own, or turns it off (no more than the colours
  * lit); hovering over a row shows only that tag; each tag renamed, described, recoloured and deleted from its menu; a
  * new tag made; changes undone and redone. */
 
@@ -11,7 +11,7 @@ import { bridgeClient } from "../../api/client";
 import { BridgeProvider } from "../../api/hooks";
 import { fakeBridge, json } from "../../api/testing";
 import type { LitTag, Tag } from "./tags";
-import { TagsPanel, type TagsPanelProps } from "./TagsPanel";
+import { TagsMenu, TagsPanel, type TagsPanelProps } from "./TagsPanel";
 
 afterEach(cleanup);
 
@@ -151,4 +151,29 @@ test("no tags: it says how to make one", async () => {
   shown(tagsBridge([]));
   await screen.findByText(/No tags yet/);
   expect(screen.getByRole("textbox", { name: "A new tag's name" })).toBeTruthy();
+});
+
+test("the Tags button says how many are lit and opens the panel below it; a choice in a tag's menu leaves the panel open", async () => {
+  const bridge = tagsBridge(TAGS);
+  // Portals as in the app (not `env="test"`): a tag's menu in a portal would be a press outside the panel, closing it.
+  render(
+    <MantineProvider>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <BridgeProvider bridge={{ client: bridgeClient("t", bridge.fetcher), token: "t", fetcher: bridge.fetcher }}>
+          <TagsMenu lit={[{ name: "baseline", colour: ORANGE }, { name: "later", colour: SKY }]} onLit={vi.fn()} onIsolate={vi.fn()} />
+        </BridgeProvider>
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+  expect(screen.queryByRole("list", { name: "Tags" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Tags (2 lit)" }));
+  await screen.findByRole("listitem", { name: "later" });
+  fireEvent.click(screen.getByRole("button", { name: "More for later" }));
+  const violet = await screen.findByRole("menuitem", { name: "violet" });
+  fireEvent.mouseDown(violet);
+  fireEvent.click(violet);
+  await waitFor(() => expect(posted(bridge, "/api/v1/tags/edit")).toEqual([{ name: "later", colour: "violet" }]));
+  // Past a closing transition's end (150 ms).
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  expect(screen.getByRole("list", { name: "Tags" })).toBeTruthy();
 });
