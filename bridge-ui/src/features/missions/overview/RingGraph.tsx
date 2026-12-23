@@ -14,6 +14,8 @@ import {
   verdictText,
 } from "./overview";
 import { arrowhead, linkShape, placeLabels, ringLayout } from "./ringLayout";
+import { runStateCounts, runStateText, runsOfConfigurations } from "./runStates";
+import { StateArcs, Wave } from "./StateMarks";
 
 /** Each link kind's colour; the path's; and a link whose ends have no score. */
 export const LINK_COLOURS = { setting: "#8fb4ff", file: "#c9a2ff", several: "#f5b76b", path: "#5ce1ff", unscored: "#4b5573", own: "#5b8cff" } as const;
@@ -80,6 +82,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
   const shared = overview.shared.length + overview.facts.filter((_, index) => overview.facts[index]!.common).length;
 
   const faded = (index: number) => lit !== null && !lit.has(index);
+  const runsOf = useMemo(() => runsOfConfigurations(overview.experiments), [overview.experiments]);
   const links = overview.links.map((link, index) => {
     const { from, to } = linkEnds(link, configurations);
     const shape = linkShape(layout, from, to, levels);
@@ -134,7 +137,8 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
         : score ? `${by.tag} ${format(score.mean)}${score.std !== null && score.std !== undefined ? ` ±${format(score.std)}` : ""} ${by.over(score.n)}`
           : by.analysis ? "not analysed: no analysis of its checkpoints with this entry" : "no finished run with the outcome",
       ...(configuration.so_far ? [`running: ${format(configuration.so_far.mean)} so far (${configuration.so_far.n})`] : []),
-      ...(configuration.failed ? [`${configuration.failed} failed`] : []),
+      ...(runStateCounts(runsOf.get(index) ?? []).some(({ state }) => state !== "finished")
+        ? [`its runs: ${runStateCounts(runsOf.get(index) ?? []).map(({ state, count }) => `${count} ${runStateText(state)}`).join(", ")}`] : []),
       ...(configuration.unread ? [`${configuration.unread} not here: fetch to read`] : []),
       ...(changes.length ? [`changes: ${changes.join(", ")}`] : []),
       ...(configuration.launches.length ? [`launches ${configuration.launches.map((launch) => `#${launchNumbers.get(launch) ?? "?"}`).join(" ")}`] : []),
@@ -222,6 +226,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
               onClick={() => onSelect(index)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onSelect(index); }}
               onMouseEnter={() => setHovered(index)} onMouseMove={(event) => say(event, dotLines(index))}
               onMouseLeave={() => { setHover(null); setHovered(null); }}>
+              {runsOf.get(index)?.some((run) => run.state === "running") && <Wave cx={dot.x} cy={dot.y} r={dot.r + 4} />}
               {hollow ? (
                 <circle className="mo-dot-ring" cx={dot.x} cy={dot.y} r={dot.r} fill="#090b14" stroke={ring} strokeWidth={1.6} strokeDasharray="3 3" />
               ) : score === undefined ? (
@@ -239,6 +244,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
                     fontFamily={MONO}>{short(format(score))}</text>
                 </>
               )}
+              <StateArcs cx={dot.x} cy={dot.y} r={dot.r + 7.5} runs={runsOf.get(index) ?? []} />
               {selected === index && <circle cx={dot.x} cy={dot.y} r={dot.r + 10} fill="none" stroke="#fff" strokeWidth={1.6} strokeOpacity={0.85} />}
               <text x={dot.x} y={dot.y + dot.r + 15} fontSize={10} fill={score === undefined ? "#5f6a8c" : DIM} textAnchor="middle" fontFamily={MONO}>
                 {names[index]}{launches ? ` ${launches}` : ""}{hollow ? (overview.kind === "analysis" ? " · not analysed" : " · not run")

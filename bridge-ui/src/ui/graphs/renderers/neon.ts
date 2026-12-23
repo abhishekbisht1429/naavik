@@ -19,7 +19,9 @@ export const RING_STYLES = [
 
 export const ringStyle = (depth: number) => RING_STYLES[Math.min(depth, RING_STYLES.length - 1)]!;
 
-const PULSE_MS = 1800;
+export const PULSE_MS = 1800;
+/** The pulse: a ring that grows from its dot and fades (Home's hovered dot; the mission overview's running ones). */
+export const PULSE_KEYFRAMES: Keyframe[] = [{ transform: "scale(0.7)", opacity: 0.9 }, { transform: "scale(2.2)", opacity: 0 }];
 
 /** Whether the reader asked for less motion. */
 export const lessMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -191,8 +193,7 @@ export function overDrawing(element: HTMLElement): OverDrawing {
   pulse.style.cssText = "position: absolute; pointer-events: none; display: none; border-radius: 50%; box-sizing: border-box; "
     + "border: 2px solid currentColor; width: 24px; height: 24px; margin: -12px 0 0 -12px";
   if (!lessMotion()) {
-    pulse.animate([{ transform: "scale(0.7)", opacity: 0.9 }, { transform: "scale(2.2)", opacity: 0 }],
-      { duration: PULSE_MS, iterations: Infinity, easing: "ease-out" });
+    pulse.animate(PULSE_KEYFRAMES, { duration: PULSE_MS, iterations: Infinity, easing: "ease-out" });
   }
   element.append(pulse, words);
   const glows: { glow: HTMLElement; light: HTMLElement }[] = [];

@@ -399,11 +399,11 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
     from naavik.comparison import parts_of
     from naavik.comparison.effective import effective_configs
     from naavik.comparison.overview import (
-        LaunchFacts, MissionOverview, Outcome, _commit, _receipts_dir, _varied, configuration_graph, run_state, scored)
+        LaunchFacts, MissionOverview, Outcome, _commit, _receipts_dir, _varied, configuration_graph, experiment_statuses, run_state,
+        scored)
     from naavik.launcher.actions.file_and_launch_graph import experiment_node
     from naavik.launcher.errors import HpcError
     from naavik.launcher.services.receipt import recorded_experiments
-    from naavik.launcher.services.status import is_task
     from naavik.presentation import PresentationError, Selection, analysis_quantities, analysis_values
     from naavik.presentation.selecting import settings_of
     from naavik.reporting.events import Point
@@ -495,12 +495,10 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
         values = {experiment: (value, checkpoints.get(experiment)) for experiment, (value, _) in values.items()}
         field = field or (wanted.fields[0] if wanted.fields else None)
 
-    states: dict[str, str | None] = {}
+    statuses: dict[str, str | None] = {}
     launches = []
     for view in views:
-        rows = {row.name: row.state for row in view.rows or () if is_task(row, view.receipt)}
-        for experiment in of_launch[view.batch_id]:
-            states[experiment] = run_state(rows.get(experiment.split("/", 1)[1]))
+        statuses.update(experiment_statuses(view, of_launch[view.batch_id]))
         launches.append(LaunchFacts(
             launch=view.batch_id, created=view.created, commit=_commit(view.receipt),
             mission_file_version=view.mission_file_version, state=view.state, experiment_states=view.experiment_states,
@@ -509,7 +507,8 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
             problems=tuple(notes.get(view.batch_id, ()))))
     shown = None if outcome is None else scored(graph, runs or {}, outcome)
     return MissionOverview(
-        launches=tuple(launches), graph=graph, tags=tags, outcome=outcome, scored=shown, states=states,
+        launches=tuple(launches), graph=graph, tags=tags, outcome=outcome, scored=shown,
+        states={experiment: run_state(status) for experiment, status in statuses.items()}, statuses=statuses,
         problems=tuple(problems) + graph.problems, kind="analysis", experiment_values=values, training_read=training_read,
         sources={experiment: (read[experiment], checkpoints[experiment]) for experiment in graph.experiments
                  if experiment in read},

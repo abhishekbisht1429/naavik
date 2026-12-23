@@ -79,7 +79,10 @@ class OverviewExperimentView(ApiModel):
     name: str
     configuration: int
     seed: Any
+    #: How it stands: finished, running, stopped, queued or failed.
     state: str | None
+    #: Its state as its launch's status says it (`timeout`, `cancelled`).
+    status: str | None = None
     value: float | None
     last_step: int | None
     #: Of an analysis experiment: the training experiment whose checkpoint it analysed (null: not known here).
@@ -328,7 +331,7 @@ class MissionOverviewView(Reported):
             source = found.sources.get(experiment)
             experiments.append(OverviewExperimentView(
                 experiment=experiment, launch=launch, name=name, configuration=graph.node_of(experiment),
-                seed=graph.seeds[index], state=found.states.get(experiment), value=reading, last_step=last_step,
+                seed=graph.seeds[index], state=found.states.get(experiment), status=found.statuses.get(experiment), value=reading, last_step=last_step,
                 source=None if source is None else OverviewSourceView(
                     experiment=source[0], launch=parts_of(source[0])[0], name=parts_of(source[0])[1],
                     iteration=source[1])))

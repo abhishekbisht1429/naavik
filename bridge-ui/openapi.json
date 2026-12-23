@@ -21018,6 +21018,17 @@
             ],
             "title": "State"
           },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
           "value": {
             "anyOf": [
               {
@@ -21059,6 +21070,7 @@
           "configuration",
           "seed",
           "state",
+          "status",
           "value",
           "last_step",
           "source"

@@ -27,7 +27,7 @@ import statistics
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Mapping, Sequence
+from typing import Any, Iterable, Mapping, Sequence
 
 from naavik.comparison.config import (
     SEEDS, ConfigComparison, Fact, Value, _as_written_key, config_comparison, same_configuration)
@@ -39,7 +39,8 @@ READINGS = ("last", "best", "mean_last_n")
 #: The points `mean_last_n` reads.
 LAST_N = 5
 #: How a run stands (`run_state`): its record says it ended well, it is
-#: running, it stopped part way (to be resumed), it has not started, it failed.
+#: running, it stopped part way (interrupted, preempted or cancelled: it can
+#: be resumed), it has not started, it failed.
 FINISHED, RUNNING, STOPPED, QUEUED, FAILED = "finished", "running", "stopped", "queued", "failed"
 #: A link's kinds: one setting apart, the session file apart (one step,
 #: however many of its values differ), several steps at once.
@@ -409,6 +410,14 @@ def default_outcome(tags: Sequence[str], *, reading: str = "mean_last_n") -> Out
     return Outcome(tag, reading=reading, higher_is_better=not lower)
 
 
+def experiment_statuses(view: Any, experiments: Iterable[str]) -> dict[str, str | None]:
+    """Each of a launch's `experiments` (full names) with its state as the launch's status (`view`) says it."""
+    from naavik.launcher.services.status import is_task
+
+    rows = {row.name: row.state for row in view.rows or () if is_task(row, view.receipt)}
+    return {experiment: rows.get(experiment.split("/", 1)[1]) for experiment in experiments}
+
+
 def run_state(state: str | None) -> str | None:
     """How a run stands (`FINISHED` ... `FAILED`) from its row's state
     (`services.status`); None when not known."""
@@ -418,10 +427,9 @@ def run_state(state: str | None) -> str | None:
         return FINISHED
     if state == "running":
         return RUNNING
-    if state == "interrupted":
+    if state in ("interrupted", "preempted", "cancelled"):
         return STOPPED
-    if state.startswith("failed") or state in ("ended without a record", "cancelled", "timeout", "node_fail",
-                                               "out_of_memory", "preempted"):
+    if state.startswith("failed") or state in ("ended without a record", "timeout", "node_fail", "out_of_memory"):
         return FAILED
     return QUEUED
 
@@ -721,6 +729,8 @@ class MissionOverview:
     scored: Scored | None
     #: Each run's state (`run_state`), by experiment.
     states: Mapping[str, str | None] = field(default_factory=dict)
+    #: Each experiment's state as its launch's status says it (`timeout`, `cancelled`); None: not known.
+    statuses: Mapping[str, str | None] = field(default_factory=dict)
     problems: tuple[str, ...] = ()
     #: The analyses of the launches' checkpoints (`analysed.analyses_of`; None: none asked of).
     analyses: Any = None
@@ -762,7 +772,6 @@ def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None =
     `analysis` (`analysed.AnalysisAsked`): score the configurations by that
     analysis outcome instead (`training_scored` keeps `outcome`'s)."""
     from naavik.launcher.services.receipt import recorded_experiments
-    from naavik.launcher.services.status import is_task
 
     from naavik.comparison.effective import effective_configs
     from naavik.launcher.actions.file_and_launch_graph import experiment_node
@@ -793,13 +802,12 @@ def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None =
     graph = configuration_graph(configs, defaults=defaults)
 
     states: dict[str, str | None] = {}
+    statuses: dict[str, str | None] = {}
     runs: dict[str, Run] = {}
     records: dict[str, Any] = {}
     launches = []
     for view in views:
-        rows = {row.name: row.state for row in view.rows or () if is_task(row, view.receipt)}
-        for experiment in of_launch[view.batch_id]:
-            states[experiment] = run_state(rows.get(experiment.split("/", 1)[1]))
+        statuses.update(experiment_statuses(view, of_launch[view.batch_id]))
         here, read_problems = _read_runs(view, fetched, records)
         launches.append(LaunchFacts(
             launch=view.batch_id, created=view.created, commit=_commit(view.receipt),
@@ -809,6 +817,7 @@ def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None =
             here=here, experiments=of_launch[view.batch_id],
             varied=_varied(graph, of_launch[view.batch_id]), problems=tuple(read_problems)))
 
+    states.update({experiment: run_state(status) for experiment, status in statuses.items()})
     here_of = {experiment: launch.here for launch in launches for experiment in launch.experiments}
     counts: dict[str, int] = {}
     for record in records.values():
@@ -831,7 +840,7 @@ def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None =
         shown = scored(graph, found.runs, Outcome(analysis.quantity, reading="last" if analysis.checkpoint == "latest"
                                                   else "best", higher_is_better=analysis.higher_is_better))
     return MissionOverview(
-        launches=tuple(launches), graph=graph, tags=tags, outcome=outcome, scored=shown, states=states,
+        launches=tuple(launches), graph=graph, tags=tags, outcome=outcome, scored=shown, states=states, statuses=statuses,
         problems=tuple(problems) + graph.problems + found.problems, analyses=found, analysis=asked,
         training_scored=training)
 

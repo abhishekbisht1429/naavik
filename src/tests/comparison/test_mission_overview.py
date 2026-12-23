@@ -12,8 +12,8 @@ import yaml
 
 from naavik import comparison
 from naavik.comparison.overview import (
-    ABOUT, BETTER, FAILED, FILE, FINISHED, ONE_RUN, RUNNING, SETTING, SEVERAL, Outcome, Run, configuration_graph,
-    default_outcome, mission_overview, scored)
+    ABOUT, BETTER, FAILED, FILE, FINISHED, ONE_RUN, QUEUED, RUNNING, SETTING, SEVERAL, STOPPED, Outcome, Run,
+    configuration_graph, default_outcome, mission_overview, run_state, scored)
 from naavik.launcher.actions.receipts import load_receipt
 from naavik.launcher.services.batches import load_receipts
 from naavik.launcher.services.receipt import recorded_experiments
@@ -265,6 +265,14 @@ def test_a_best_joined_to_its_starting_point_only_through_unscored_configuration
     assert joined.path == (start, between, best) and joined.path_scored and joined.path_note is None
 
 
+def test_a_run_stopped_part_way_is_told_from_one_that_failed():
+    for state in ("interrupted", "preempted", "cancelled"):
+        assert run_state(state) == STOPPED
+    for state in ("failed", "failed_to_start", "timeout", "out_of_memory", "node_fail", "ended without a record"):
+        assert run_state(state) == FAILED
+    assert (run_state("done"), run_state("running"), run_state("pending"), run_state(None)) == (FINISHED, RUNNING, QUEUED, None)
+
+
 def test_an_outcome_to_start_with_is_a_held_out_metric():
     assert default_outcome(["train/loss", "val/loss", "val/acc"]).tag == "val/acc"
     assert default_outcome(["train/loss", "val/loss"]) == Outcome("val/loss", higher_is_better=False)
@@ -335,6 +343,7 @@ def test_the_bridge_gives_a_missions_overview_scored_by_the_outcome_asked(tmp_pa
     (start,) = overview["starts"]
     assert start["session_file"] == "configs/train.yaml"
     by_name = {item["name"]: item for item in overview["experiments"]}
+    assert {"state", "status"} <= set(by_name["probes/sweep/000"])
     as_written = by_name["probes/sweep/000"]["configuration"]
     other = by_name["probes/sweep/001"]["configuration"]
     assert start["configuration"] == as_written and overview["configurations"][other]["level"] == 2

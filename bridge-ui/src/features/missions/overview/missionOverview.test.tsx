@@ -452,3 +452,43 @@ test("the ring and the tree can be zoomed into, and fitted back to the whole", a
     await waitFor(() => expect(fit.disabled).toBe(true));
   }
 });
+
+// -- how runs stand -------------------------------------------------------------------------------
+
+/** The overview with A1's second run still running and B0's second stopped (cancelled). */
+function withStates() {
+  const plain = overviewAnswer();
+  return overviewAnswer({
+    experiments: plain.experiments.map((experiment) => (experiment.name === "probes/lr/001" ? { ...experiment, state: "running", status: "running" }
+      : experiment.name === "probes/attn/001" ? { ...experiment, state: "stopped", status: "cancelled" } : experiment)),
+  });
+}
+
+test("a configuration with a run going has waves out of its dot, and every dot with runs not done says how they stand", async () => {
+  renderAt(`/missions/${PATH}`, withStates);
+  const ring = within(await screen.findByRole("img", { name: "Configurations on the mission ring" }));
+
+  const a1 = within(ring.getByRole("button", { name: /^A1 / }));
+  expect(a1.getByLabelText("Running")).toBeTruthy();
+  expect(a1.getByLabelText("Its runs: 1 running, 1 finished")).toBeTruthy();
+  expect(within(ring.getByRole("button", { name: /^B0 / })).getByLabelText("Its runs: 1 stopped, 1 finished")).toBeTruthy();
+  expect(within(ring.getByRole("button", { name: /^A0 / })).queryByLabelText(/^Its runs/)).toBeNull();
+  expect(ring.getAllByLabelText("Running")).toHaveLength(1);
+
+  fireEvent.click(screen.getByText("Tree"));
+  const tree = within(await screen.findByRole("img", { name: "Configurations as a tree" }));
+  expect(tree.getAllByLabelText("Running")).toHaveLength(1);
+});
+
+test("the timeline draws a stopped run apart from a running one, says why it stopped, and its legend draws each mark", async () => {
+  renderAt(`/missions/${PATH}`, withStates);
+  const timeline = within(await screen.findByRole("img", { name: "How the mission went" }));
+
+  expect(timeline.getByLabelText("probes/lr/001 running")).toBeTruthy();
+  expect(timeline.getByLabelText("probes/attn/001 stopped (cancelled)")).toBeTruthy();
+  const legend = within(screen.getByRole("list", { name: "What the marks say" }));
+  expect(legend.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    "an experiment at its outcome (its colour: how good)", "running: so far", "stopped: so far", "failed", "the best so far",
+    "⟳launched from another commit",
+  ]);
+});

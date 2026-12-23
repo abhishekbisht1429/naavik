@@ -6,6 +6,7 @@
 
 import { AnchorLink } from "../../../ui/links";
 import { ValueChange } from "./ValueChange";
+import { runStateColour, runStateText } from "./runStates";
 import { Menu } from "@mantine/core";
 import { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
@@ -126,18 +127,19 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
             {runs.map((run) => {
               const runColour = range ? scoreColour(run.value, range.worst, range.best) : "#8fb4ff";
               const state = run.state === "finished" || run.state === null || run.state === undefined ? null : run.state;
+              const stateColour = state ? runStateColour(state) : undefined;
               return (
                 <div key={run.experiment} style={{ display: "contents" }}>
                   <svg width={10} height={10} aria-hidden>
-                    {state === "running" ? <circle cx={5} cy={5} r={4} fill="none" stroke={runColour} strokeWidth={1.5} />
-                      : <circle cx={5} cy={5} r={4} fill={state === "failed" ? "#ff3355" : runColour} />}
+                    {state === "failed" || !state ? <circle cx={5} cy={5} r={4} fill={stateColour ?? runColour} />
+                      : <circle cx={5} cy={5} r={4} fill="none" stroke={stateColour} strokeWidth={1.5} />}
                   </svg>
                   <AnchorLink to="/launches/$launch/experiments/$" params={{ launch: run.launch, _splat: run.name }} className="mo-mono mo-open"
                     title="Open its experiment page" aria-label={`Open #${launchNumbers.get(run.launch) ?? "?"} ${run.name}`}>
                     #{launchNumbers.get(run.launch)} {run.name} seed {String(run.seed ?? "–")} ↗
                   </AnchorLink>
-                  <span className="mo-mono" style={{ textAlign: "right", color: state === "failed" ? "#ff3355" : state ? "#5ce1ff" : undefined }}>
-                    {state ? `${state}${run.value !== null && run.value !== undefined ? ` · ${format(run.value)}` : ""}`
+                  <span className="mo-mono" style={{ textAlign: "right", color: stateColour }}>
+                    {state ? `${runStateText(state, run.status)}${run.value !== null && run.value !== undefined ? ` · ${format(run.value)}` : ""}`
                       : run.value !== null && run.value !== undefined ? format(run.value) : "not read"}
                   </span>
                 </div>

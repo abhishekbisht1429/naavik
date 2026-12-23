@@ -15,7 +15,7 @@ export const SECOND = "sweep-20261205T090000Z-000000000002";
 function runs(launch: string, configuration: number, name: string, mean: number): OverviewExperiment[] {
   return [1, 2].map((seed, index) => ({
     experiment: `experiment:${launch}/${name}/00${index}`, launch, name: `${name}/00${index}`, configuration, seed,
-    state: "finished", value: mean + (index ? 0.001 : -0.001), last_step: 1950, source: null,
+    state: "finished", status: "done", value: mean + (index ? 0.001 : -0.001), last_step: 1950, source: null,
   }));
 }
 
@@ -127,7 +127,7 @@ export function analysisMissionAnswer(change: Partial<Overview> = {}): Overview 
     const run = `${item.run}/00${seed}`;
     return {
       experiment: `experiment:${item.launch}/${name}`, launch: item.launch, name, configuration: item.configuration, seed: 0,
-      state: "finished", value: item.mean - (iteration === 10000 ? 0.05 : 0) + seed * 0.002, last_step: iteration,
+      state: "finished", status: "done", value: item.mean - (iteration === 10000 ? 0.05 : 0) + seed * 0.002, last_step: iteration,
       source: { experiment: `experiment:${item.trained}/${run}`, launch: item.trained, name: run, iteration },
     };
   })));

@@ -9,6 +9,7 @@ import { Checkbox, Popover, SegmentedControl, Select, Stack, Text } from "@manti
 import { useMemo, useState } from "react";
 
 import { FetchMetrics } from "../../comparisons/FetchMetrics";
+import { runStateColour, runStateText } from "./runStates";
 import { TagChooser } from "./TagChooser";
 import { useTags } from "../../home/tags";
 import { analysisOutcomeText, askingEntry, entryText, higherIsBetter, launchReads, ownText, readsText } from "./analyses";
@@ -26,9 +27,9 @@ export interface HeaderProps {
 
 export function OverviewHeader({ overview, file, asked, onAsk, allLaunches, launchNumbers }: HeaderProps) {
   const counts = stateCounts(overview.experiments);
-  const states = [
-    ["finished", "done"], ["failed", "failed"], ["running", "running"], ["stopped", "stopped"], ["queued", "queued"],
-  ].flatMap(([state, word]) => (counts.get(state!) ? [`${counts.get(state!)} ${word}`] : []));
+  // Each state's count in its colour, done first.
+  const states = (["finished", "failed", "running", "stopped", "queued"] as const).flatMap((state) => (counts.get(state)
+    ? [<span key={state} style={{ color: runStateColour(state) }}>{counts.get(state)} {runStateText(state)}</span>] : []));
   const unknown = counts.get(null) ?? 0;
   const changed = overview.launches.filter((launch) => launch.commit_changed).map((launch) => `#${launchNumbers.get(launch.launch)}`);
   const versions = [...new Set(overview.launches.flatMap((launch) => (launch.mission_file_version ? [launch.mission_file_version] : [])))];
@@ -40,7 +41,8 @@ export function OverviewHeader({ overview, file, asked, onAsk, allLaunches, laun
         <div className="mo-dim" style={{ fontSize: 12.5 }} aria-label="The mission in short">
           {overview.kind === "analysis" ? `analysis mission · ${readsInShort(overview, launchNumbers)}` : `${overview.launches.length} launch${overview.launches.length === 1 ? "" : "es"}`}
           {" · "}{overview.experiments.length} experiments
-          {states.length || unknown ? ` (${[...states, ...(unknown ? [`${unknown} state not known`] : [])].join(", ")})` : ""}
+          {states.length || unknown ? <> ({[...states, ...(unknown ? [<span key="unknown">{unknown} state not known</span>] : [])]
+            .flatMap((said, at) => (at ? [", ", said] : [said]))})</> : ""}
           {" · "}{overview.configurations.filter((configuration) => configuration.experiments.length).length} {overview.kind === "analysis" ? "analysis " : ""}configurations
           {" · "}{changed.length ? `code changed at ${changed.join(", ")}` : "the same code throughout"}
           {versions.length > 1 ? ` · mission file in ${versions.length} versions` : ""}

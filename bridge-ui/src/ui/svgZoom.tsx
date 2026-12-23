@@ -1,15 +1,19 @@
-/** Zooming into an SVG drawing and moving about it (d3-zoom): Ctrl or ⌘ and the wheel, or a pinch, zooms at the
- * pointer (a plain wheel still scrolls the page, and says how to zoom); a drag moves it; a double-click, or "fit",
- * shows the whole again. Never smaller than the whole, nor moved past its edges. What may not start a move (a
- * handle, a heading dragged) is marked `data-no-pan`. */
+/** Zooming into an SVG drawing and moving about it: Ctrl or ⌘ and the wheel, or a pinch (a trackpad's, or two
+ * fingers), zooms at the pointer (a plain wheel still scrolls the page, and says how to zoom); a drag moves it; a
+ * double-click, or "fit", shows the whole again. Never smaller than the whole, nor moved past its edges. What may
+ * not start a move (a handle, a heading dragged) is marked `data-no-pan`. No graph library: plain pointer events. */
 
 import { ActionIcon, Group, Tooltip } from "@mantine/core";
-import { select } from "d3-selection";
-import { zoom, zoomIdentity, type ZoomBehavior, type ZoomTransform } from "d3-zoom";
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 
 /** How long the hint stays after a plain wheel (ms). */
 const HINT_MS = 1400;
+/** How far a press moves before it is a drag, not a click (px). */
+const DRAG_FROM = 4;
+
+/** Where the drawing is shown: its scale, and where its corner is. */
+interface View { k: number; x: number; y: number }
+const WHOLE: View = { k: 1, x: 0, y: 0 };
 
 export interface SvgZoom {
   /** Give it to the `<svg>`. */
@@ -28,66 +32,119 @@ export interface SvgZoom {
 
 export function useSvgZoom(width: number, height: number, most = 6): SvgZoom {
   const [svg, setSvg] = useState<SVGSVGElement | null>(null);
-  const [view, setView] = useState<ZoomTransform>(zoomIdentity);
+  const [view, setView] = useState<View>(WHOLE);
   const [hinted, setHinted] = useState(false);
-  const behaviour = useRef<ZoomBehavior<SVGSVGElement, unknown> | null>(null);
+  const now = useRef(view);
+  now.current = view;
+
+  /** `view` kept to the whole drawing: never smaller, never past an edge. */
+  const kept = useCallback((next: View): View => {
+    const k = Math.max(1, Math.min(most, next.k));
+    return { k, x: Math.min(0, Math.max(width - width * k, next.x)), y: Math.min(0, Math.max(height - height * k, next.y)) };
+  }, [width, height, most]);
+  /** Zoomed by `factor` at `at` (the drawing's box: px from its corner), what is there staying there. */
+  const zoomAt = useCallback((factor: number, at: { x: number; y: number }) => {
+    const from = now.current;
+    const k = Math.max(1, Math.min(most, from.k * factor));
+    setView(kept({ k, x: at.x - ((at.x - from.x) * k) / from.k, y: at.y - ((at.y - from.y) * k) / from.k }));
+  }, [kept, most]);
+
+  // Fitted again when what it draws changes size.
+  useEffect(() => setView(WHOLE), [width, height]);
 
   useEffect(() => {
     if (!svg) return;
-    const zoomer = zoom<SVGSVGElement, unknown>()
-      .scaleExtent([1, most]).extent([[0, 0], [width, height]]).translateExtent([[0, 0], [width, height]])
-      .clickDistance(4)
-      .filter((event: Event) => {
-        if (event.type === "wheel") return (event as WheelEvent).ctrlKey || (event as WheelEvent).metaKey;
-        const target = event.target as Element | null;
-        return !(event as MouseEvent).button && !(event as MouseEvent).ctrlKey && !target?.closest?.("[data-no-pan]");
-      })
-      // A wheel's notch and a pinch's many small steps alike: neither too fast nor too slow.
-      .wheelDelta((event: WheelEvent) => {
-        const delta = event.deltaY * (event.deltaMode === 1 ? 33 : event.deltaMode ? 500 : 1);
-        return -Math.sign(delta) * Math.min(Math.abs(delta), 50) * 0.01;
-      })
-      .on("zoom", (event: { transform: ZoomTransform }) => setView(event.transform));
-    behaviour.current = zoomer;
-    const drawing = select(svg);
-    drawing.call(zoomer).on("dblclick.zoom", null);
-    // Fitted again when what it draws changes size.
-    drawing.call(zoomer.transform, zoomIdentity);
+    const inBox = (event: { clientX: number; clientY: number }) => {
+      const box = svg.getBoundingClientRect();
+      return { x: event.clientX - box.left, y: event.clientY - box.top };
+    };
     let timer: ReturnType<typeof setTimeout> | undefined;
     const onWheel = (event: WheelEvent) => {
-      if (event.ctrlKey || event.metaKey) return;
-      setHinted(true);
-      clearTimeout(timer);
-      timer = setTimeout(() => setHinted(false), HINT_MS);
+      if (!event.ctrlKey && !event.metaKey) {
+        setHinted(true);
+        clearTimeout(timer);
+        timer = setTimeout(() => setHinted(false), HINT_MS);
+        return;
+      }
+      event.preventDefault();
+      // A wheel's notch and a pinch's many small steps alike: neither too fast nor too slow.
+      const delta = event.deltaY * (event.deltaMode === 1 ? 33 : event.deltaMode ? 500 : 1);
+      zoomAt(2 ** (-Math.sign(delta) * Math.min(Math.abs(delta), 50) * 0.01), inBox(event));
+    };
+    // Pointers down on it: one moves the drawing (once past `DRAG_FROM`), two pinch it.
+    const pointers = new Map<number, { x: number; y: number }>();
+    let press: { x: number; y: number; view: View; moved: boolean } | null = null;
+    let pinch: { distance: number; view: View } | null = null;
+    const spread = () => {
+      const [a, b] = [...pointers.values()];
+      return Math.hypot(a!.x - b!.x, a!.y - b!.y);
+    };
+    const onDown = (event: PointerEvent) => {
+      if (event.button !== 0 || event.ctrlKey || (event.target as Element | null)?.closest?.("[data-no-pan]")) return;
+      pointers.set(event.pointerId, inBox(event));
+      if (pointers.size === 2) { pinch = { distance: spread(), view: now.current }; press = null; return; }
+      press = { ...inBox(event), view: now.current, moved: false };
+    };
+    const onMove = (event: PointerEvent) => {
+      if (!pointers.has(event.pointerId)) return;
+      pointers.set(event.pointerId, inBox(event));
+      if (pinch && pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        const middle = { x: (a!.x + b!.x) / 2, y: (a!.y + b!.y) / 2 };
+        const from = pinch.view;
+        const k = Math.max(1, Math.min(most, from.k * (spread() / Math.max(1, pinch.distance))));
+        setView(kept({ k, x: middle.x - ((middle.x - from.x) * k) / from.k, y: middle.y - ((middle.y - from.y) * k) / from.k }));
+        return;
+      }
+      if (!press) return;
+      const at = inBox(event);
+      if (!press.moved && Math.hypot(at.x - press.x, at.y - press.y) < DRAG_FROM) return;
+      if (!press.moved) { press.moved = true; svg.setPointerCapture?.(event.pointerId); }
+      setView(kept({ ...press.view, x: press.view.x + at.x - press.x, y: press.view.y + at.y - press.y }));
+    };
+    const onUp = (event: PointerEvent) => {
+      pointers.delete(event.pointerId);
+      if (pointers.size < 2) pinch = null;
+      if (press?.moved) {
+        // A drag is not a click on what it began over: the click that ends it (if one comes, at once) is let go.
+        const swallow = (click: MouseEvent) => { click.stopPropagation(); click.preventDefault(); };
+        svg.addEventListener("click", swallow, { capture: true, once: true });
+        setTimeout(() => svg.removeEventListener("click", swallow, { capture: true }), 0);
+      }
+      press = null;
     };
     const onDouble = (event: MouseEvent) => {
       if ((event.target as Element | null)?.closest?.("[data-no-pan], [role='button']")) return;
-      drawing.call(zoomer.transform, zoomIdentity);
+      setView(WHOLE);
     };
-    svg.addEventListener("wheel", onWheel, { passive: true });
+    svg.addEventListener("wheel", onWheel, { passive: false });
+    svg.addEventListener("pointerdown", onDown);
+    svg.addEventListener("pointermove", onMove);
+    svg.addEventListener("pointerup", onUp);
+    svg.addEventListener("pointercancel", onUp);
     svg.addEventListener("dblclick", onDouble);
     return () => {
       clearTimeout(timer);
       svg.removeEventListener("wheel", onWheel);
+      svg.removeEventListener("pointerdown", onDown);
+      svg.removeEventListener("pointermove", onMove);
+      svg.removeEventListener("pointerup", onUp);
+      svg.removeEventListener("pointercancel", onUp);
       svg.removeEventListener("dblclick", onDouble);
-      drawing.on(".zoom", null);
-      behaviour.current = null;
     };
-  }, [svg, width, height, most]);
+  }, [svg, kept, zoomAt, most]);
 
-  const fit = useCallback(() => {
-    if (svg && behaviour.current) select(svg).call(behaviour.current.transform, zoomIdentity);
-  }, [svg]);
-  const zoomBy = useCallback((factor: number) => {
-    if (svg && behaviour.current) select(svg).call(behaviour.current.scaleBy, factor);
-  }, [svg]);
+  const fit = useCallback(() => setView(WHOLE), []);
+  const zoomBy = useCallback((factor: number) => zoomAt(factor, { x: width / 2, y: height / 2 }), [zoomAt, width, height]);
   const local = useCallback((clientX: number, clientY: number) => {
     const box = svg?.getBoundingClientRect();
-    const [x, y] = view.invert([clientX - (box?.left ?? 0), clientY - (box?.top ?? 0)]);
-    return { x, y };
+    return { x: (clientX - (box?.left ?? 0) - view.x) / view.k, y: (clientY - (box?.top ?? 0) - view.y) / view.k };
   }, [svg, view]);
 
-  return { ref: setSvg, transform: view.toString(), zoomed: view.k > 1.001, scale: view.k, fit, zoomBy, local, hinted };
+  return {
+    ref: setSvg, transform: `translate(${view.x},${view.y}) scale(${view.k})`, zoomed: view.k > 1.001, scale: view.k,
+    fit, zoomBy, local, hinted,
+  };
 }
 
 /** Zoom in, out, and the whole again; and the hint a plain wheel brings. Placed by `style` over the drawing. */

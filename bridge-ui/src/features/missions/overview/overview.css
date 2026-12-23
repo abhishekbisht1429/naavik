@@ -377,3 +377,20 @@
   color: #5ce1ff;
   text-decoration: underline;
 }
+
+/* A chart's legend in its panel's head: each mark drawn as on the chart, then what it says. */
+.mission-overview .mo-legend {
+  color: var(--mo-dim);
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  font-size: 11px;
+  gap: 4px 14px;
+  justify-content: flex-end;
+}
+
+.mission-overview .mo-legend > span {
+  align-items: center;
+  display: inline-flex;
+  gap: 5px;
+}

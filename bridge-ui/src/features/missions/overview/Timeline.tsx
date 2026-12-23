@@ -8,6 +8,8 @@
 import { useElementSize } from "@mantine/hooks";
 import { useState } from "react";
 
+import { runStateText, type RunState } from "./runStates";
+import { RunMark } from "./StateMarks";
 import {
   bestSoFar, type Overview, scoreColour, scoreFormat, scoreRange, settingNames, variedText,
 } from "./overview";
@@ -15,7 +17,6 @@ import {
 const DIM = "#7f8bb0";
 const MONO = "var(--mantine-font-family-monospace)";
 const PATH = "#5ce1ff";
-const FAILED = "#ff3355";
 
 export interface TimelineProps {
   overview: Overview;
@@ -87,31 +88,21 @@ export function Timeline({ overview, launchNumbers, onHoverLaunch, hoveredLaunch
                 const cx = x + offset;
                 const configuration = overview.configurations[experiment.configuration];
                 const colour = range ? scoreColour(experiment.value, range.worst, range.best) : "#8fb4ff";
-                const say = `${experiment.name} seed ${String(experiment.seed ?? "–")}: ${experiment.value !== null && experiment.value !== undefined ? format(experiment.value) : "no value"} (${experiment.state ?? "state not known"})`;
+                const say = `${experiment.name} seed ${String(experiment.seed ?? "–")}: ${experiment.value !== null && experiment.value !== undefined ? format(experiment.value) : "no value"} (${runStateText(experiment.state, experiment.status)})`;
                 const onMove = (event: React.MouseEvent) => {
                   const box = (event.currentTarget as Element).closest("svg")!.getBoundingClientRect();
                   setTip({ x: event.clientX - box.left + 12, y: event.clientY - box.top + 8, text: say });
                 };
                 const select = () => configuration && onSelectConfiguration(experiment.configuration);
-                if (experiment.state === "failed") {
-                  const cy = experiment.value !== null && experiment.value !== undefined ? y(experiment.value) : height - bottom - 4;
-                  return (
-                    <g key={experiment.experiment} aria-label={`${experiment.name} failed`} onMouseMove={onMove} onClick={select}>
-                      <path d={`M${cx - 4},${cy - 4} L${cx + 4},${cy + 4} M${cx - 4},${cy + 4} L${cx + 4},${cy - 4}`} stroke={FAILED} strokeWidth={1.8} />
-                    </g>
-                  );
-                }
-                if (experiment.value === null || experiment.value === undefined) return null;
-                const cy = y(experiment.value);
-                if (experiment.state === "running" || experiment.state === "stopped") {
-                  return (
-                    <path key={experiment.experiment} aria-label={`${experiment.name} running`} onMouseMove={onMove} onClick={select}
-                      d={`M${cx},${cy - 6} L${cx + 6},${cy} L${cx},${cy + 6} L${cx - 6},${cy}Z`} fill="none" stroke={colour} strokeWidth={1.6} />
-                  );
-                }
+                const failed = experiment.state === "failed";
+                if (!failed && (experiment.value === null || experiment.value === undefined)) return null;
+                const cy = experiment.value !== null && experiment.value !== undefined ? y(experiment.value) : height - bottom - 4;
+                const state = (experiment.state ?? "finished") as RunState;
                 return (
-                  <circle key={experiment.experiment} aria-label={`${experiment.name} ${format(experiment.value)}`} onMouseMove={onMove} onClick={select}
-                    cx={cx} cy={cy} r={5} fill={colour} fillOpacity={0.9} stroke={colour} strokeOpacity={0.4} strokeWidth={4} />
+                  <g key={experiment.experiment} onMouseMove={onMove} onClick={select}
+                    aria-label={`${experiment.name} ${state === "finished" ? format(experiment.value!) : runStateText(state, experiment.status)}`}>
+                    <RunMark state={state} cx={cx} cy={cy} colour={colour} />
+                  </g>
                 );
               })}
               <rect x={x - boxWidth / 2} y={height - bottom + 12} width={boxWidth} height={34} rx={4}
@@ -131,6 +122,24 @@ export function Timeline({ overview, launchNumbers, onHoverLaunch, hoveredLaunch
       {tip && (
         <div className="mo-tooltip" role="tooltip" style={{ position: "absolute", left: Math.min(tip.x, width - 280), top: tip.y, pointerEvents: "none" }}>{tip.text}</div>
       )}
+    </div>
+  );
+}
+
+/** What the timeline's marks say, each drawn as it is on it. */
+export function TimelineLegend() {
+  const swatch = (mark: React.ReactNode, wide = 16) => <svg width={wide} height={14} aria-hidden style={{ verticalAlign: "middle" }}>{mark}</svg>;
+  const items: [React.ReactNode, string][] = [
+    [swatch(<RunMark state="finished" cx={8} cy={7} colour={scoreColour(0.6, 0, 1)} />), "an experiment at its outcome (its colour: how good)"],
+    [swatch(<RunMark state="running" cx={8} cy={7} colour="" />), "running: so far"],
+    [swatch(<RunMark state="stopped" cx={8} cy={7} colour="" />), "stopped: so far"],
+    [swatch(<RunMark state="failed" cx={8} cy={7} colour="" />), "failed"],
+    [swatch(<polyline points="1,10 10,10 10,4 21,4" fill="none" stroke={PATH} strokeWidth={2} />, 22), "the best so far"],
+    [<span style={{ color: "#e5ecff", fontWeight: 700 }}>⟳</span>, "launched from another commit"],
+  ];
+  return (
+    <div className="mo-legend" role="list" aria-label="What the marks say">
+      {items.map(([mark, text]) => <span key={text} role="listitem">{mark}<span>{text}</span></span>)}
     </div>
   );
 }

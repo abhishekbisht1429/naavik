@@ -5,6 +5,8 @@ import {
   shortText, startNames, valueText, variedText, verdictText,
 } from "./overview";
 import { tagGroups } from "./TagChooser";
+import { runStateColour, runStateCounts, runStateText } from "./runStates";
+import { TONE_COLOURS } from "../../../ui/graphs";
 import { overviewAnswer } from "./overviewTesting";
 
 test("a configuration is named by its session file's letter, its own as written first", () => {
@@ -105,4 +107,16 @@ test("tags are grouped by the first part two or more share; the others whole, fi
     { prefix: "", tags: [{ tag: "val/acc", shown: "val/acc" }, { tag: "loss", shown: "loss" }] },
     { prefix: "optimizer/", tags: [{ tag: "optimizer/lr", shown: "lr" }, { tag: "optimizer/momentum", shown: "momentum" }] },
   ]);
+});
+
+test("a run's state is told in Home's colours, by Home's names, with its launch's own word where it says more", () => {
+  expect(["finished", "running", "queued", "stopped", "failed"].map((state) => runStateColour(state)))
+    .toEqual([TONE_COLOURS.green, TONE_COLOURS.blue, TONE_COLOURS.yellow, TONE_COLOURS.orange, TONE_COLOURS.red]);
+  expect(runStateColour(null)).toBe(TONE_COLOURS.gray);
+  expect(runStateText("stopped", "cancelled")).toBe("stopped (cancelled)");
+  expect(runStateText("failed", "timeout")).toBe("failed (timeout)");
+  expect(runStateText("finished", "done")).toBe("done");
+  expect(runStateText("queued", "queued")).toBe("waiting");
+  expect(runStateCounts([{ state: "finished" }, { state: "running" }, { state: "finished" }]))
+    .toEqual([{ state: "running", count: 1 }, { state: "finished", count: 2 }]);
 });

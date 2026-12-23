@@ -11,6 +11,8 @@ import { type PointerEvent as ReactPointerEvent, useMemo, useState } from "react
 import { allExpanded, movedLevel, treeLayout } from "../../launches/experimentTree";
 import { useKept } from "../../../ui/kept";
 import { useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
+import { runsOfConfigurations } from "./runStates";
+import { StateArcs, Wave } from "./StateMarks";
 import {
   ADDABLE, configurationRuns, configurationTree, leafConfiguration, nodeValue, offeredLevels,
 } from "./configurationTree";
@@ -29,10 +31,11 @@ const BAR_LEAST = 56;
 const AFTER_BAR = 210;
 const COLUMN_MAX = 150;
 const COLUMN_LEAST = 56;
-/** About how wide a character of the labels' monospace font is, for its size. */
+/** About how wide a character is, for its size: of the values' monospace font, and of the headings' own. */
 const CHAR = 0.62;
+const SANS_CHAR = 0.58;
 /** How many characters of a label `size` pixels high fit in `room` pixels. */
-const fits = (room: number, size: number) => Math.max(4, Math.floor(room / (size * CHAR)));
+const fits = (room: number, size: number, char = CHAR) => Math.max(4, Math.floor(room / (size * char)));
 
 export interface ConfigurationTreeProps {
   overview: Overview;
@@ -71,6 +74,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
   const height = HEADER + layout.rows.length * ROW + 10;
   const y = (row: number) => HEADER + row * ROW + ROW / 2;
   const zoomed = useSvgZoom(width, height);
+  const runsOf = useMemo(() => runsOfConfigurations(overview.experiments), [overview.experiments]);
 
   const range = scoreRange(overview);
   const format = scoreFormat(overview.configurations.flatMap((configuration) => (configuration.score ? [configuration.score.mean] : [])));
@@ -145,7 +149,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
         {headings.map(({ level, at }, place) => {
           const whole = made.names.get(level) ?? level;
           // As much of its name as its column holds (the whole on hover).
-          const name = shortText(whole, fits(column - 10 - ((ADDABLE as readonly string[]).includes(level) ? 14 : 0), 11.5));
+          const name = shortText(whole, fits(column - 10 - ((ADDABLE as readonly string[]).includes(level) ? 14 : 0), 11.5, SANS_CHAR));
           const dragging = drag?.level === level && !drag.adding && Math.abs(drag.x - drag.x0) >= 4;
           const removable = (ADDABLE as readonly string[]).includes(level);
           return (
@@ -264,9 +268,11 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
               <rect x={leafX - 14} y={cy - ROW / 2 + 2} width={width - leafX + 8} height={ROW - 4} rx={6}
                 fill={chosen ? "#0f1d33" : hovered === index ? "#0c1527" : "transparent"}
                 stroke={chosen ? "#5ce1ff" : "none"} strokeOpacity={0.35} strokeDasharray={chosen ? "4 3" : undefined} />
+              {runsOf.get(index)?.some((run) => run.state === "running") && <Wave cx={leafX} cy={cy} r={10} />}
               <circle cx={leafX} cy={cy} r={8} fill={BACKGROUND} stroke={score ? tint : "#4b5573"} strokeWidth={2}
                 strokeDasharray={configuration.experiments.length && score ? undefined : "2.5 2"} filter={score ? "url(#tree-glow)" : undefined} />
-              {chosen && <circle cx={leafX} cy={cy} r={11.5} fill="none" stroke="#ffffff" strokeWidth={1.4} />}
+              <StateArcs cx={leafX} cy={cy} r={11.5} runs={runsOf.get(index) ?? []} />
+              {chosen && <circle cx={leafX} cy={cy} r={14} fill="none" stroke="#ffffff" strokeWidth={1.4} />}
               <rect x={leafX + 18} y={cy - 5} width={bar} height={10} rx={5} fill="#141b2e" />
               {(score || running) && (
                 <rect x={leafX + 18} y={cy - 5} width={bar * barShare((score ?? configuration.so_far!).mean)} height={10} rx={5}

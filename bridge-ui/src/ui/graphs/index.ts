@@ -9,6 +9,7 @@
 export { NetworkGraph, type NetworkGraphProps, type PanelActions } from "./NetworkGraph";
 export { GraphMap, type GraphMapProps } from "./GraphMap";
 export { type Tone, TONE_COLOURS } from "./look";
+export { lessMotion, PULSE_KEYFRAMES, PULSE_MS } from "./renderers/neon";
 export type { Places } from "./renderers/renderer";
 export { around, drawnGraph, firstReading, type Graph, type GraphEdge, type GraphNode, type GraphReading, type GraphStyle, type GroupStep,
   type KindStyle, type LineKind, type RelationStyle } from "./model";

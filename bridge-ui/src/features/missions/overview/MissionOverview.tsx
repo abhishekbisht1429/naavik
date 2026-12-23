@@ -27,7 +27,7 @@ import { RingGraph } from "./RingGraph";
 import { SelectedAnalysis } from "./SelectedAnalysis";
 import { SelectedConfiguration } from "./SelectedConfiguration";
 import { SettingEffects } from "./SettingEffects";
-import { Timeline } from "./Timeline";
+import { Timeline, TimelineLegend } from "./Timeline";
 import { TrainingVsAnalysis } from "./TrainingVsAnalysis";
 import { WhatItRecorded } from "./WhatItRecorded";
 
@@ -118,7 +118,7 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
       <section className="mo-panel" aria-label="How the mission went">
         <div className="mo-panel-head">
           <span className="mo-title">How the mission went</span>
-          <span className="mo-note">a dot per experiment at its outcome · ◇ running · × failed · the line: best so far · ⟳ the code changed</span>
+          <TimelineLegend />
         </div>
         <Timeline overview={overview} launchNumbers={numbers} hoveredLaunch={hoveredLaunch} onHoverLaunch={setHoveredLaunch}
           onSelectConfiguration={select} />

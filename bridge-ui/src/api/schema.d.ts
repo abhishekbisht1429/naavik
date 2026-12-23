@@ -6843,6 +6843,8 @@ export interface components {
             seed: unknown;
             /** State */
             state: string | null;
+            /** Status */
+            status: string | null;
             /** Value */
             value: number | null;
             /** Last Step */
