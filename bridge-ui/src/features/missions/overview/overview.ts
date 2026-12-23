@@ -558,6 +558,13 @@ export function launchesText(numbers: readonly (number | undefined)[]): string {
   return [...runs, ...(numbers.length > known.length && numbers.some((number) => number === undefined) ? ["#?"] : [])].join(" ");
 }
 
+/** A day stamped `YYYYMMDD` (and a time `HHMM`), in short: `Dec 18` (`Dec 18 17:20`). */
+export function stampText(day: string, time?: string): string {
+  const date = new Date(Date.UTC(+day.slice(0, 4), +day.slice(4, 6) - 1, +day.slice(6, 8)));
+  const shown = date.toLocaleDateString("en", { month: "short", day: "numeric", timeZone: "UTC" });
+  return time ? `${shown} ${time.slice(0, 2)}:${time.slice(2, 4)}` : shown;
+}
+
 /** A checkpoint a value is the path of (the core's `source`), in short: its launch (`#3`, this mission's; another
  * mission's by its name), its run (`sweep/001`), and the iteration (`@30k`) or, a folder named by when it was saved,
  * that (`saved Dec 18 17:20`). `detail` 0 leaves out when it was saved; 2 names the run by its whole experiment
@@ -568,10 +575,9 @@ export function checkpointText(source: NonNullable<OverviewValue["source"]>, num
   const launch = number === undefined ? missionNameOf(source.launch) : `#${number}`;
   const run = detail === 2 ? source.experiment : source.experiment.split("/").slice(-2).join("/");
   if (detail === 0) return `${launch} ${run}`;
-  const saved = /^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})/.exec(source.checkpoint);
+  const saved = /^(\d{8})_(\d{4})/.exec(source.checkpoint);
   const when = source.iteration !== null ? `@${shortNumber(source.iteration)}`
-    : saved ? `saved ${new Date(Date.UTC(+saved[1]!, +saved[2]! - 1, +saved[3]!)).toLocaleDateString("en", { month: "short", day: "numeric", timeZone: "UTC" })} ${saved[4]}:${saved[5]}`
-      : source.checkpoint;
+    : saved ? `saved ${stampText(saved[1]!, saved[2])}` : source.checkpoint;
   return `${launch} ${run} ${when}`;
 }
 

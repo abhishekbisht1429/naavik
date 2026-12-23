@@ -1,7 +1,11 @@
 /** A small chart of values along training: a line per series over the checkpoints analysed (their training
- * iterations), the first solid, the others dashed, each named at its end. */
+ * iterations), the first solid, the others dashed, each named at its end, or under the chart when a name is longer
+ * than the room at the ends. */
 
 import { stepText } from "./analyses";
+
+/** The most letters of a name written at its line's end. */
+const AT_END = 9;
 
 export interface CheckpointLine {
   key: string | number;
@@ -22,7 +26,10 @@ export function CheckpointChart({ lines, format, label, height = 210 }: {
 }) {
   const points = lines.flatMap((line) => line.points);
   if (!points.length) return null;
-  const [width, left, right, top, bottom] = [320, 40, 58, 10, 18];
+  // Each name at its line's end when every one fits there; else every one under the chart, whole.
+  const atEnds = lines.every((line) => line.label.length <= AT_END);
+  const right = atEnds ? 58 : 14;
+  const [width, left, top, bottom] = [320, 40, 10, 18];
   const xs = points.map((point) => point.iteration);
   const ys = points.map((point) => point.value);
   const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
@@ -34,7 +41,7 @@ export function CheckpointChart({ lines, format, label, height = 210 }: {
   const ticks = [high - pad, (high + low) / 2, low + pad];
   const steps = [...new Set(xs)].sort((a, b) => a - b);
   const shownSteps = steps.length > 5 ? [steps[0]!, steps[Math.floor(steps.length / 2)]!, steps[steps.length - 1]!] : steps;
-  return (
+  const chart = (
     <svg viewBox={`0 0 ${width} ${height}`} width="100%" role="img" aria-label={label}
       style={{ display: "block", background: "#070a12", borderRadius: 4, border: "1px solid rgba(92, 225, 255, 0.12)" }}>
       {ticks.map((tick) => (
@@ -54,10 +61,28 @@ export function CheckpointChart({ lines, format, label, height = 210 }: {
           <g key={line.key} aria-label={`${line.label} along training`}>
             <path d={path} fill="none" stroke={line.colour} strokeWidth={2} strokeDasharray={line.dashed ? "4 3" : undefined} />
             {line.points.map((point) => <circle key={point.iteration} cx={x(point.iteration)} cy={y(point.value)} r={2.6} fill={line.colour} />)}
-            <text x={x(last.iteration) + 6} y={y(last.value) + 3} fontSize={9.5} fill={line.colour} fontWeight={700} fontFamily={MONO}>{line.label}</text>
+            {atEnds && (
+              <text x={x(last.iteration) + 6} y={y(last.value) + 3} fontSize={9.5} fill={line.colour} fontWeight={700} fontFamily={MONO}>{line.label}</text>
+            )}
           </g>
         );
       })}
     </svg>
+  );
+  if (atEnds) return chart;
+  return (
+    <div>
+      {chart}
+      <div className="mo-chart-key" aria-label={`The lines of ${label}`}>
+        {lines.map((line) => (
+          <span key={line.key} style={{ color: line.colour }}>
+            <svg width={18} height={6} aria-hidden="true">
+              <line x1={1} x2={17} y1={3} y2={3} stroke={line.colour} strokeWidth={2} strokeDasharray={line.dashed ? "4 3" : undefined} />
+            </svg>
+            {line.label}
+          </span>
+        ))}
+      </div>
+    </div>
   );
 }

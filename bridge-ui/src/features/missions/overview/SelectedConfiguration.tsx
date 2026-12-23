@@ -19,7 +19,7 @@ import {
 } from "./analyses";
 import { ResultsLinks } from "./ResultsLinks";
 import { differences, fileShort, originText, type Overview, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, standing, startNames, valueNames } from "./overview";
-import { analysisMissionNames, entryName, entryShort, entryTitle } from "./analysisNames";
+import { analysisMissionNames, entryName, entryShort, entryTitle, namesApart } from "./analysisNames";
 
 export interface SelectedProps {
   overview: Overview;
@@ -194,10 +194,14 @@ function AnalysedCurves({ overview, along }: { overview: Overview; along: Analys
   const quantity = overview.analysis_entries[ordered[0]!.entry]?.quantity ?? "";
   const missions = analysisMissionNames(overview);
   const files = [...new Set(ordered.map((item) => missions.get(overview.analysis_entries[item.entry]?.file ?? null) ?? ""))];
+  // Of more than one analysis mission: each line says whose, by what tells their names apart (`(2026-12-23)`).
+  const apart = new Map(files.length > 1 ? files.map((file, index) => [file, namesApart(files)[index]!]) : []);
   const lines = ordered.map((item, order) => {
     const entry = overview.analysis_entries[item.entry];
+    const whose = entry ? apart.get(missions.get(entry.file ?? null) ?? "") : undefined;
     return {
-      key: item.entry, label: entry ? entryName(overview, entry) : "", colour: CHECKPOINT_COLOURS[order % CHECKPOINT_COLOURS.length]!,
+      key: item.entry, label: entry ? `${whose ? `${whose} ` : ""}${entryName(overview, entry)}` : "",
+      colour: CHECKPOINT_COLOURS[order % CHECKPOINT_COLOURS.length]!,
       dashed: order > 0, points: item.points.map((point) => ({ iteration: point.iteration, value: point.value.mean })),
     };
   });

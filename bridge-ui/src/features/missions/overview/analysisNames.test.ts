@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { analysisMissionNames, entryName, entryShort, entryTitle, versionText } from "./analysisNames";
+import { analysisMissionNames, entryName, entryShort, entryTitle, namesApart, versionText } from "./analysisNames";
 import { launchesText, type Overview } from "./overview";
 import { analysedAnswer, FIRST, PROBE_1, PROBE_2, SECOND } from "./overviewTesting";
 
@@ -46,7 +46,19 @@ test("two generated analysis files of one draft are told apart by their day", ()
   const overview: Overview = { ...answer, analyses: [
     { ...answer.analyses[0]!, file: GENERATED, launches: [PROBE_1], reads: { [PROBE_1]: [FIRST] } },
     { ...answer.analyses[0]!, file: later, launches: [PROBE_2], reads: { [PROBE_2]: [SECOND] } }] };
-  expect([...analysisMissionNames(overview).values()]).toEqual(["dct_seg (2026-12-21)", "dct_seg (2026-12-22)"]);
+  expect([...analysisMissionNames(overview).values()]).toEqual(["dct_seg (Dec 21)", "dct_seg (Dec 22)"]);
+});
+
+test("two generated on one day are told apart by their time too; names are told apart by what they do not share", () => {
+  const answer = analysedAnswer();
+  const later = GENERATED.replace("T060128Z", "T181500Z");
+  const overview: Overview = { ...answer, analyses: [
+    { ...answer.analyses[0]!, file: GENERATED, launches: [PROBE_1], reads: { [PROBE_1]: [FIRST] } },
+    { ...answer.analyses[0]!, file: later, launches: [PROBE_2], reads: { [PROBE_2]: [SECOND] } }] };
+  const names = [...analysisMissionNames(overview).values()];
+  expect(names).toEqual(["dct_seg (Dec 21 06:01)", "dct_seg (Dec 21 18:15)"]);
+  expect(namesApart(names)).toEqual(["(Dec 21 06:01)", "(Dec 21 18:15)"]);
+  expect(namesApart(["dct_seg", "knn probe"])).toEqual(["dct_seg", "knn probe"]);
 });
 
 test("a version says its code and what differs from the one before; the whole entry is in its title", () => {

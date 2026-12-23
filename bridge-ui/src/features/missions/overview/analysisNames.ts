@@ -7,31 +7,42 @@
 
 import { missionNameOf } from "../../launches/launchIds";
 import { shortestNames } from "../../../ui/format";
-import { ABSENT, fileShort, type Overview } from "./overview";
+import { ABSENT, fileShort, type Overview, stampText } from "./overview";
 
 type Entry = Overview["analysis_entries"][number];
 type AnalysisMission = Overview["analyses"][number];
 
 /** A generated analysis file's stamp, before its extension. */
-const STAMP = /-(\d{8})T\d{6}Z(\.ya?ml)$/;
+const STAMP = /-(\d{8})T(\d{4})\d{2}Z(\.ya?ml)$/;
 
 const valueOf = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
 
+/** What tells `names` apart: each without the words all of them begin with (all of each, when that leaves one
+ * without any); a part in brackets (`(Dec 21 06:01)`) is one word. */
+export function namesApart(names: readonly string[]): string[] {
+  const words = names.map((name) => name.match(/\([^)]*\)|\S+/g) ?? [name]);
+  let shared = 0;
+  while (words.every((each) => each.length > shared + 1 && each[shared] === words[0]![shared])) shared += 1;
+  return words.map((each) => each.slice(shared).join(" "));
+}
+
 /** Each analysis mission's name, by file: its file's, a generated one's its draft's (without the mission it
- * analysed, `trained`, and its stamp); two alike told apart by their date. */
+ * analysed, `trained`, and its stamp); two alike told apart by their day (`(Dec 21)`), and its time when that is
+ * one too. */
 export function analysisMissionNames(overview: Overview): Map<string | null, string> {
   const trained = new Set(overview.launches.map((launch) => missionNameOf(launch.launch)));
   const named = overview.analyses.map((mission) => {
     const file = fileShort(mission.file ?? "an analysis mission");
     const stamp = STAMP.exec(file);
-    if (!stamp) return { file: mission.file, name: file, day: null as string | null };
+    if (!stamp) return { file: mission.file, name: file, day: null as string | null, time: "" };
     let draft = file.slice(0, stamp.index);
     for (const name of trained) if (draft.endsWith(`-${name}`) && draft.length > name.length + 1) draft = draft.slice(0, -name.length - 1);
-    return { file: mission.file, name: draft, day: stamp[1]! };
+    return { file: mission.file, name: draft, day: stamp[1]!, time: stamp[2]! };
   });
-  return new Map(named.map(({ file, name, day }) => {
-    const alike = named.filter((other) => other.name === name).length > 1;
-    return [file, alike && day ? `${name} (${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6)})` : name];
+  return new Map(named.map(({ file, name, day, time }) => {
+    const alike = named.filter((other) => other.name === name);
+    const sameDay = alike.filter((other) => other.day === day).length > 1;
+    return [file, alike.length > 1 && day ? `${name} (${stampText(day, sameDay ? time : undefined)})` : name];
   }));
 }
 
