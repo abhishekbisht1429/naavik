@@ -9,6 +9,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { ActionGlyph, actionIcons } from "../../ui/actionIcons";
 import type { Tone } from "../../ui/theme";
 import { GeneratedBadge } from "../missions/launchedFiles";
+import { AnalysedFrom } from "../missions/overview/InMission";
+import { overviewLink } from "../missions/overview/overviewAddress";
 import { useMissionName } from "../missions/missionName";
 import { DeleteButton } from "../deletions/DeleteButton";
 import { GoneFile } from "../deletions/GoneFile";
@@ -72,7 +74,7 @@ export function LaunchedFrom({ file, now = file, version, launch }: {
     return (
       <Group gap={6}>
         <Text size="sm">
-          of mission <AnchorLink to="/missions/$" params={{ _splat: shown }} ff="monospace" size="sm">{shown}</AnchorLink>{renamed}{ran}
+          of mission <AnchorLink {...overviewLink(shown, launch ? { launch } : {})} ff="monospace" size="sm">{shown}</AnchorLink>{renamed}{ran}
         </Text>
         {generated && <GeneratedBadge />}
       </Group>
@@ -85,11 +87,12 @@ export function LaunchedFrom({ file, now = file, version, launch }: {
 
 /** Back to the mission file a launch was made from (called by its mission's name, `missionName`; `recorded`: the
  * name the launch recorded), or (none recorded, or gone) to every launch. */
-function LaunchBack({ file, recorded }: { file: string | null; recorded: string }) {
+function LaunchBack({ file, recorded, launch }: { file: string | null; recorded: string; launch?: string }) {
   const { there } = useLaunchedFile(file);
   const name = useMissionName(file, recorded);
+  // To its mission's overview, this launch lit.
   return file && there
-    ? <BackLink to="/missions/$" params={{ _splat: file }} parentNamed>Back to mission {name}</BackLink>
+    ? <BackLink {...overviewLink(file, launch ? { launch } : {})} parentNamed>Back to mission {name}</BackLink>
     : <BackLink to="/launches" parentNamed>Back to launches</BackLink>;
 }
 
@@ -231,7 +234,8 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
   return (
     <Stack ref={content}>
       <Stack gap="xs">
-        <LaunchBack file={data.mission.file_now ?? data.mission.launched_file ?? null} recorded={missionNameOf(data.mission.mission)} />
+        <LaunchBack file={data.mission.file_now ?? data.mission.launched_file ?? null} recorded={missionNameOf(data.mission.mission)}
+          launch={data.mission.mission} />
         <Group gap="sm" align="baseline">
           <Title order={3} ff="monospace" style={{ overflowWrap: "anywhere" }}>Launch: {data.mission.mission}</Title>
           <StateBadge state={data.mission.state ?? data.mission.status} />
@@ -239,6 +243,7 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
         </Group>
         <LaunchedFrom file={data.mission.launched_file ?? null} now={data.mission.file_now ?? null}
           version={data.mission.mission_file_version ?? null} launch={data.mission.mission} />
+        <AnalysedFrom launch={data.mission} />
         <Text size="sm" c="dimmed">
           on <b>{data.host.name}</b> ({data.host.transport}) · launched {ago(data.mission.created)} ·{" "}
           {data.mission.attempts.length > 0

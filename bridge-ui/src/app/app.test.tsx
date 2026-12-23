@@ -497,12 +497,14 @@ test.each([
   expect(await screen.findByRole("heading", { name: "Launch: sweep-1" })).toBeTruthy();
   const line = await screen.findByText(words, { exact: false });
   const link = within(line).queryByRole("link", { name: file });
-  expect(link?.getAttribute("href") ?? null).toBe(words === "of mission" ? `/missions/${file}` : null);
+  // To its mission's overview, this launch lit.
+  const overview = `/missions/${file}?tab=overview&launch=sweep-1`;
+  expect(link?.getAttribute("href") ?? null).toBe(words === "of mission" ? overview : null);
   // A generated one says so.
   expect(screen.queryByText("generated") !== null).toBe(file.includes("/sessions/"));
   // Back to its mission page, or to every launch when its file is gone.
   const back = await screen.findByRole("link", { name: /^Back to / });
-  await waitFor(() => expect(back.getAttribute("href")).toBe(words === "of mission" ? `/missions/${file}` : "/launches"));
+  await waitFor(() => expect(back.getAttribute("href")).toBe(words === "of mission" ? overview : "/launches"));
 });
 
 test("a picture a run recorded is among the charts of its group, after them, with its own pin and its iterations to slide along", async () => {

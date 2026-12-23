@@ -1,0 +1,60 @@
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { afterEach, expect, test } from "vitest";
+
+import type { Model } from "../../../api/models";
+import { json, liveEventStream } from "../../../api/testing";
+import { launchOf, MISSION_PATH, renderOverviewAt } from "./overviewPageTesting";
+import { FIRST, PROBE_1, PROBES_FILE } from "./overviewTesting";
+
+afterEach(cleanup);
+
+const EXPERIMENT = "probes/lr/001";
+
+function experimentState(name: string): Model<"ExperimentState"> {
+  return {
+    name, values: "", variant: null, settings: [], state: "done", detail: "", attempt: null, live: false, in_queue: false,
+    waiting: null, config_file: null, blocked_by: null, log: null, waiting_for: null, location: null,
+  };
+}
+
+/** What the bridge says of `launch` (a launch of `file`, analysing `sources`) and of its experiment. */
+function launchAnswer(launch: string, file: string, sources: string[] = []) {
+  return (url: URL) => {
+    if (url.pathname === `/api/v1/missions/${launch}`) {
+      return json({
+        mission: { ...launchOf(launch, "2026-12-01T09:00:00Z"), launched_file: file, file_now: file, source_missions: sources },
+        host: { transport: "ssh", name: "cluster" }, problem: null, warnings: [], experiments: [experimentState(EXPERIMENT)], steps: [],
+      });
+    }
+    if (url.pathname === `/api/v1/missions/${launch}/events`) return liveEventStream().response;
+    if (url.pathname === `/api/v1/missions/${launch}/experiments/${EXPERIMENT}`) {
+      return json({
+        warnings: [], host: { transport: "ssh", name: "cluster" }, experiment: experimentState(EXPERIMENT), record: null,
+        config: {}, config_text: "", attempts: [], checkpoints: [], steps: [],
+      });
+    }
+    if (url.pathname === "/api/v1/annotations") return json({ warnings: [], items: [] });
+    return undefined;
+  };
+}
+
+test("an experiment's page links to its mission's overview, opened on its configuration", async () => {
+  renderOverviewAt(`/launches/${FIRST}/experiments/${EXPERIMENT}`, undefined, launchAnswer(FIRST, MISSION_PATH));
+
+  fireEvent.click(await screen.findByRole("link", { name: /^The overview of mission / }));
+
+  const selected = within(await screen.findByRole("region", { name: "The selected configuration" }));
+  expect(selected.getByText("A1 · selected")).toBeTruthy();
+});
+
+test("an analysis launch links to each launch it analysed, and to the results of its analyses there", async () => {
+  const { router } = renderOverviewAt(`/launches/${PROBE_1}`, undefined, launchAnswer(PROBE_1, PROBES_FILE, [FIRST]));
+
+  const line = await screen.findByText("analyses the checkpoints of");
+  const links = within(line.parentElement!);
+  expect(links.getByRole("link", { name: FIRST }).getAttribute("href")).toBe(`/launches/${FIRST}`);
+  const results = router.buildLocation({
+    to: "/launches/$launch/analysis/results", params: { launch: FIRST }, search: { file: PROBES_FILE, launches: [PROBE_1] },
+  }).href;
+  expect(links.getByRole("link", { name: `The results of these analyses of ${FIRST}` }).getAttribute("href")).toBe(results);
+});

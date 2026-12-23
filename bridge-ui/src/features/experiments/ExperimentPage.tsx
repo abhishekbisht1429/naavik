@@ -12,6 +12,7 @@ import { ActionGlyph } from "../../ui/actionIcons";
 import { DataTable, columnsOf } from "../../ui/DataTable";
 import { valueText } from "../../ui/format";
 import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
+import { InMission } from "../missions/overview/InMission";
 import { Loading } from "../../ui/Loading";
 import { StateBadge, stateLabel } from "../../ui/StateBadge";
 import { TextBlock } from "../../ui/TextBlock";
@@ -111,6 +112,7 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
         return (
           <Stack>
             <BackLink to="/launches/$launch" params={{ launch: mission }}>Back to launch {mission}</BackLink>
+            <InMission launch={mission} experiment={row.name} />
             <Stack gap={4} align="flex-start">
               <Group gap="sm">
                 <Title order={3} ff="monospace">
