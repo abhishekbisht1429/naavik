@@ -3,8 +3,9 @@ import { afterEach, expect, test } from "vitest";
 
 import type { Model } from "../../../api/models";
 import { json, liveEventStream } from "../../../api/testing";
+import { overviewLink } from "./overviewAddress";
 import { launchOf, MISSION_PATH, renderOverviewAt } from "./overviewPageTesting";
-import { FIRST, PROBE_1, PROBES_FILE } from "./overviewTesting";
+import { analysedAnswer, FIRST, PROBE_1, PROBES_FILE } from "./overviewTesting";
 
 afterEach(cleanup);
 
@@ -57,4 +58,27 @@ test("an analysis launch links to each launch it analysed, and to the results of
     to: "/launches/$launch/analysis/results", params: { launch: FIRST }, search: { file: PROBES_FILE, launches: [PROBE_1] },
   }).href;
   expect(links.getByRole("link", { name: `The results of these analyses of ${FIRST}` }).getAttribute("href")).toBe(results);
+});
+
+test("an analysis's results page links to the overview of the mission it analysed, scored by that analysis", async () => {
+  const { router } = renderOverviewAt(`/launches/${FIRST}/analysis/results?file=${encodeURIComponent(PROBES_FILE)}`, undefined,
+    launchAnswer(FIRST, MISSION_PATH));
+
+  const link = await screen.findByRole("link", { name: /^The overview of mission / });
+
+  expect(link.getAttribute("href")).toBe(router.buildLocation(overviewLink(MISSION_PATH, { launch: FIRST, analysis: PROBES_FILE })).href);
+});
+
+test("a configuration's analyses link to their results pages, one per launch of it they read", async () => {
+  const { router } = renderOverviewAt(`/missions/${MISSION_PATH}`, () => analysedAnswer());
+  const ring = within(await screen.findByRole("img", { name: "Configurations on the mission ring" }));
+  fireEvent.click(ring.getByRole("button", { name: /^A1 / }));
+
+  const analyses = within(await screen.findByRole("generic", { name: "Analyses of its checkpoints" }));
+  const results = analyses.getAllByRole("link", { name: /^The results of .* for launch #1$/ });
+
+  const page = router.buildLocation({
+    to: "/launches/$launch/analysis/results", params: { launch: FIRST }, search: { file: PROBES_FILE, launches: [PROBE_1] },
+  }).href;
+  expect(results.map((each) => each.getAttribute("href"))).toContain(page);
 });

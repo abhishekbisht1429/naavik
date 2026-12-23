@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "vitest";
 
 import { overviewAt, overviewLink } from "./overviewAddress";
 import { MISSION_PATH, renderOverviewAt } from "./overviewPageTesting";
-import { FIRST } from "./overviewTesting";
+import { analysedAnswer, FIRST, PROBES_FILE } from "./overviewTesting";
 
 afterEach(cleanup);
 
@@ -59,4 +59,13 @@ test("an address says only what it can: unknown or ill-formed parts are left out
     .toEqual({ configuration: "k" });
   expect(overviewAt({ scored: { analysis: { quantity: "probe/acc", checkpoint: "best", higherIsBetter: false } } }).scored)
     .toEqual({ analysis: { file: null, quantity: "probe/acc", settings: {}, checkpoint: "best", higherIsBetter: false } });
+});
+
+test("an address naming an analysis scores the overview by what it recorded, then says so as any choice", async () => {
+  const { asked, router } = renderOverviewAt(address({ analysis: PROBES_FILE }), () => analysedAnswer());
+
+  await waitFor(() => expect(asked.some((url) => url.pathname === "/api/v1/missions/overview"
+    && url.searchParams.get("analysis") === PROBES_FILE && url.searchParams.get("quantity") === "probe/acc:max")).toBe(true));
+  await waitFor(() => expect(router.state.location.search).not.toHaveProperty("analysis"));
+  expect(router.state.location.search).toMatchObject({ scored: { analysis: { file: PROBES_FILE, quantity: "probe/acc" } } });
 });

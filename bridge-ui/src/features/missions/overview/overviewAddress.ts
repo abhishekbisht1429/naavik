@@ -13,6 +13,9 @@ export interface OverviewAt {
   launch?: string;
   /** What it is scored by (the Outcome chosen; its launches are the page's own). */
   scored?: Omit<OverviewAsked, "launches">;
+  /** Scored by what this analysis mission file recorded (its first entry), once the overview lists its entries:
+   * a link from a page that knows the analysis but not which of its quantities. */
+  analysis?: string;
 }
 
 const text = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined);
@@ -52,7 +55,7 @@ export function overviewAt(search: Record<string, unknown>): OverviewAt {
   }) : null;
   return kept({
     configuration: text(search.configuration), experiment: text(search.experiment), launch: text(search.launch),
-    scored: asked && Object.keys(asked).length ? asked : undefined,
+    scored: asked && Object.keys(asked).length ? asked : undefined, analysis: text(search.analysis),
   });
 }
 

@@ -27,6 +27,7 @@ import { CheckpointsRead } from "./Checkpoints";
 import { type AxisKind, defaultAxis, runsOfListing, type TreeNode } from "./experimentTree";
 import { runAnalyses, runSettings, settingLabels } from "./resultsTable";
 import { ResultsSelection, type SelectionShared } from "./ResultsSelection";
+import { InMission } from "../missions/overview/InMission";
 
 /** At most this many analysis launches are read. */
 const ANALYSES_READ = 200;
@@ -285,6 +286,7 @@ export function AnalysisResultsPage({ launch, file, launches: asked = [] }: {
         <AnchorLink to="/launches/$launch" params={{ launch }} size="sm" ff="monospace">{launch}</AnchorLink>
         {shownMeasured.data ? ` · ${plural(shownMeasured.data.runs.length, "run")} analysed` : ""}
       </Text>
+      <InMission launch={launch} analysis={file || undefined} />
       {pending.length > 0 && (
         <Group gap={6} aria-label="Analyses not ended">
           <Text size="xs">Waiting or running, shown as they end:</Text>

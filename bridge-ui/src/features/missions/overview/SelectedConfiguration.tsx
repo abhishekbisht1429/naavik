@@ -17,6 +17,7 @@ import {
   type AnalysedAlong, analysedFormat, analysedOf, analysisLaunchNumbers, entryText, ownText, readsText, spanText, stepText,
   valueAt,
 } from "./analyses";
+import { ResultsLinks } from "./ResultsLinks";
 import { differences, fileShort, originText, type Overview, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, standing, startNames } from "./overview";
 
 export interface SelectedProps {
@@ -154,7 +155,8 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
       ) : null}
 
       {(along.length > 0 || overview.analyses.length > 0) && (
-        <Analyses overview={overview} along={along} launchNumbers={launchNumbers} analysable={runs.length > 0} />
+        <Analyses overview={overview} along={along} launchNumbers={launchNumbers} analysable={runs.length > 0}
+          configurationLaunches={configuration.launches} />
       )}
 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -205,8 +207,10 @@ function AnalysedCurves({ overview, along }: { overview: Overview; along: Analys
 
 /** The analyses of its checkpoints: each analysis configuration's value (at its latest checkpoint analysed, or best:
  * as the page asks), which analysis launches read which of these launches, over which checkpoints; open its mission. */
-function Analyses({ overview, along, launchNumbers, analysable }: {
+function Analyses({ overview, along, launchNumbers, analysable, configurationLaunches }: {
   overview: Overview; along: AnalysedAlong[]; launchNumbers: ReadonlyMap<string, number>; analysable: boolean;
+  /** The training launches it ran in: its results pages are theirs. */
+  configurationLaunches: readonly string[];
 }) {
   const navigate = useNavigate();
   const numbers = analysisLaunchNumbers(overview);
@@ -239,6 +243,9 @@ function Analyses({ overview, along, launchNumbers, analysable }: {
                 {mission ? readsText(mission, launchNumbers, item.launches) : item.launches.map((launch) => `#${numbers.get(launch) ?? "?"}`).join(", ")}
                 {" · "}{spanText(item)}{value && checkpoint === "best" ? ` · best at ${stepText(value.iteration)}` : ""}
               </div>
+              {entry.file && (
+                <ResultsLinks overview={overview} file={entry.file} trained={configurationLaunches} launches={item.launches} launchNumbers={launchNumbers} />
+              )}
             </div>
             {entry.file && (
               <button type="button" className="mo-button" aria-label={`Open ${fileShort(entry.file)}`}

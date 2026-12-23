@@ -10,20 +10,22 @@ import { useMissionStatus } from "../../launches/status";
 import { useMissionName } from "../missionName";
 import { overviewLink } from "./overviewAddress";
 
-/** "In mission <name>: its configuration ↗" (`experiment` given: that experiment's; else the launch lit). */
-export function InMission({ launch, experiment }: { launch: string; experiment?: string }) {
+/** "In mission <name>: its configuration ↗" (`experiment` given: that experiment's; else the launch lit; `analysis`
+ * given, an analysis mission file: scored by what it recorded). */
+export function InMission({ launch, experiment, analysis }: { launch: string; experiment?: string; analysis?: string }) {
   const status = useMissionStatus(launch);
   const file = status.data ? status.data.mission.file_now ?? status.data.mission.launched_file ?? null : null;
   const name = useMissionName(file);
   if (!file) return null;
-  const at = experiment ? { experiment: `${launch}/${experiment}` } : { launch };
+  const at = { ...(experiment ? { experiment: `${launch}/${experiment}` } : { launch }), ...(analysis ? { analysis } : {}) };
   return (
     <Text size="sm" c="dimmed">
       in mission{" "}
       <AnchorLink {...overviewLink(file, at)} size="sm" ff="monospace" aria-label={`The overview of mission ${name ?? file}`}>
         {name ?? file}
       </AnchorLink>
-      {experiment ? ": its configuration on the overview ↗" : ": this launch on the overview ↗"}
+      {experiment ? ": its configuration on the overview ↗" : analysis ? ": this launch on the overview, scored by this analysis ↗"
+        : ": this launch on the overview ↗"}
     </Text>
   );
 }

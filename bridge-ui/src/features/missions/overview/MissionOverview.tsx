@@ -8,7 +8,7 @@
 import { SegmentedControl } from "@mantine/core";
 import { useElementSize, useMediaQuery } from "@mantine/hooks";
 import { keepPreviousData } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useDomain } from "../../../api/hooks";
 import { useKept } from "../../../ui/kept";
@@ -20,6 +20,8 @@ import {
   configurationNames, launchNumbers as numbersOf, type Overview, type OverviewAsked, overviewQuery,
 } from "./overview";
 import type { OverviewAt } from "./overviewAddress";
+import { askingEntry, shownEntry } from "./analyses";
+import { ResultsLinks } from "./ResultsLinks";
 import { OverviewHeader } from "./OverviewHeader";
 import { ConfigurationTree } from "./ConfigurationTree";
 import { EveryExperiment } from "./EveryExperiment";
@@ -45,9 +47,9 @@ export function MissionOverview({ file, name, onOpenFile, at = NOWHERE, onAt }: 
   useEffect(() => {
     if (at.scored) setAsked((now) => (JSON.stringify(scoredOf(now)) === addressed ? now : { ...at.scored, launches: now.launches }));
   }, [addressed]); // eslint-disable-line react-hooks/exhaustive-deps
-  const ask = (next: OverviewAsked) => {
+  const ask = (next: OverviewAsked, also: OverviewAt = {}) => {
     setAsked(next);
-    onAt?.({ scored: scoredOf(next) });
+    onAt?.({ scored: scoredOf(next), ...also });
   };
   const query = useMemo(() => overviewQuery(file, asked), [file, asked]);
   const overview = useDomain("/api/v1/missions/overview", { params: { query } },
@@ -56,6 +58,17 @@ export function MissionOverview({ file, name, onOpenFile, at = NOWHERE, onAt }: 
   useEffect(() => {
     if (overview.data && !asked.launches?.length) setAllLaunches(overview.data.launches.map((launch) => launch.launch));
   }, [overview.data, asked.launches, setAllLaunches]);
+  // Scored by the analysis the address names (its first entry not only of progress), once its entries are listed.
+  const byAnalysis = useRef<string | null>(null);
+  useEffect(() => {
+    if (!at.analysis || byAnalysis.current === at.analysis || !overview.data) return;
+    const entries = overview.data.analysis_entries.filter((entry) => entry.file === at.analysis);
+    const entry = entries.find((each) => each.role !== "progress") ?? entries[0];
+    if (!entry) return;
+    byAnalysis.current = at.analysis;
+    if (asked.analysis?.file !== at.analysis) ask({ ...asked, analysis: askingEntry(entry, asked.analysis) }, { analysis: undefined });
+    else onAt?.({ analysis: undefined });
+  }, [at.analysis, overview.data]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="mission-overview" aria-label="Mission overview" aria-busy={overview.isFetching || undefined}>
       <Loading query={overview}>
@@ -69,6 +82,13 @@ export function MissionOverview({ file, name, onOpenFile, at = NOWHERE, onAt }: 
 }
 
 const NOWHERE: OverviewAt = {};
+
+/** Under "Training vs analysis": the results pages of the analysis shown, a link per training launch it read. */
+function AnalysisResults({ overview, launchNumbers }: { overview: Overview; launchNumbers: ReadonlyMap<string, number> }) {
+  const entry = shownEntry(overview);
+  const file = entry === null ? null : overview.analysis_entries[entry]?.file;
+  return file ? <div style={{ padding: "4px 2px" }}><ResultsLinks overview={overview} file={file} launchNumbers={launchNumbers} /></div> : null;
+}
 
 /** What `asked` scores by (all of it but its launches, the page's own); none: undefined. */
 function scoredOf({ launches: _, ...scored }: OverviewAsked): OverviewAt["scored"] {
@@ -211,7 +231,10 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile, at
           <WhatItRecorded file={file} name={selected !== null ? names[selected]! : "it"} outcome={overview.outcome?.tag ?? null}
             experiments={selected !== null ? overview.configurations[selected]!.experiments : []} />
         ) : bottom === "analysis" ? (
-          <TrainingVsAnalysis overview={overview} names={names} selected={selected} onSelect={select} lit={lit} />
+          <>
+            <TrainingVsAnalysis overview={overview} names={names} selected={selected} onSelect={select} lit={lit} />
+            <AnalysisResults overview={overview} launchNumbers={numbers} />
+          </>
         ) : bottom === "experiments" ? (
           <EveryExperiment overview={overview} mission={name} names={names} launchNumbers={numbers} selected={selected}
             onSelect={select} lit={lit} />

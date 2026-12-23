@@ -235,3 +235,16 @@ export function provenanceText(overview: Overview, index: number, difference: Di
   const own = configuration.launches.flatMap((launch) => (launchNumbers.has(launch) ? [launchNumbers.get(launch)!] : []));
   return own.length ? `${originText(origin)} in ${stem(file)} ${numbers(own)}` : originText(origin);
 }
+
+/** The results pages of `file`'s analyses (`mission`, as the overview lists it) of `trained` (training launches),
+ * by `launches` (analysis launches; none: all of them): one per training launch read, with its analysis launches. */
+export function resultsPages(mission: Overview["analyses"][number], trained: readonly string[], launches: readonly string[] = mission.launches) {
+  const asked = new Set(trained);
+  const pages = new Map<string, string[]>();
+  for (const launch of launches) {
+    for (const training of mission.reads[launch] ?? []) {
+      if (asked.has(training)) pages.set(training, [...(pages.get(training) ?? []), launch]);
+    }
+  }
+  return [...pages].map(([training, by]) => ({ training, launches: by }));
+}
