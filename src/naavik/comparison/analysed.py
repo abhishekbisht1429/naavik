@@ -26,6 +26,7 @@ from typing import Any, Mapping, Sequence
 
 from naavik.comparison.effective import EffectiveConfig
 from naavik.comparison.overview import FINISHED, ConfigurationGraph, Run, Spread
+from naavik.comparison.settings_apart import Version, settings_apart
 
 #: Which checkpoint a configuration's value is at: its latest analysed, or its best.
 CHECKPOINTS = ("latest", "best")
@@ -70,6 +71,10 @@ class AnalysisEntry:
     #: The analysis's own settings, by name (its own seed left out).
     settings: tuple[tuple[str, Any], ...]
     configurations: int
+    #: Those of its settings that name it among its mission's entries (`settings_apart`: what varies within a
+    #: version), and its version (an index into its mission's `versions`; None: its mission has one).
+    named: tuple[tuple[str, Any], ...] = ()
+    version: int | None = None
 
 
 @dataclass(frozen=True)
@@ -104,6 +109,9 @@ class AnalysisMission:
     reads: tuple[tuple[str, tuple[str, ...]], ...]
     quantity: str | None
     problems: tuple[str, ...] = ()
+    #: The versions of its analyses (`settings_apart`: what its code, config and the leaves it has fix), in the
+    #: order first met; none when it has one.
+    versions: tuple[Version, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -185,7 +193,7 @@ def analyses_of(graph: ConfigurationGraph, launches: Sequence[str], views: Seque
                 pass
             except ReportError as error:
                 notes.append(f"{view.batch_id}: its analyses cannot be read: {error}")
-        shown = None
+        shown, versions = None, ()
         if here:
             # One analysis mission's data that cannot be read takes back what it added and says so; the page stands.
             kept = (len(entries), len(analysed), dict(runs), asked_index)
@@ -209,6 +217,11 @@ def analyses_of(graph: ConfigurationGraph, launches: Sequence[str], views: Seque
                         if not run.analysed_with:
                             combos.setdefault(_key(()), ((), set()))[1].add(graph.node_of(experiment))
                     quantities = sorted(found.quantities, key=quantity_order)
+                    # What names each combination: what varies within a version; and each one's version.
+                    apart = settings_apart([dict(combos[key][0]) for key in combos])
+                    told = {key: (apart.named_in(dict(combos[key][0])), apart.version_of[index])
+                            for index, key in enumerate(combos)}
+                    versions = apart.versions
                     order = sorted(combos, key=lambda key: (-len(combos[key][1]), key))
                     index_of: dict[tuple[str, str], int] = {}
                     for quantity in quantities:
@@ -216,7 +229,8 @@ def analyses_of(graph: ConfigurationGraph, launches: Sequence[str], views: Seque
                             own, nodes = combos[key]
                             index_of[(quantity.name, key)] = len(entries)
                             entries.append(AnalysisEntry(file, quantity.name, quantity.kind, tuple(quantity.entries),
-                                                         quantity.role, tuple(quantity.fields), own, len(nodes)))
+                                                         quantity.role, tuple(quantity.fields), own, len(nodes),
+                                                         named=told[key][0], version=told[key][1]))
                     mine = asked is not None and asked.file == file and any(
                         quantity.name == asked.quantity for quantity in quantities)
                     shown = asked.quantity if mine else quantities[0].name
@@ -240,12 +254,13 @@ def analyses_of(graph: ConfigurationGraph, launches: Sequence[str], views: Seque
                 del entries[kept[0]:], analysed[kept[1]:]
                 runs.clear()
                 runs.update(kept[2])
-                asked_index, shown = kept[3], None
+                asked_index, shown, versions = kept[3], None, ()
                 notes.append(f"its analyses cannot be read: {type(error).__name__}: {error}")
                 logging.getLogger(__name__).warning("the analyses of %s cannot be read", file, exc_info=True)
         missions.append(AnalysisMission(
             file=file, launches=tuple(view.batch_id for view, _ in members), here=tuple(here),
-            reads=tuple((view.batch_id, reads) for view, reads in members), quantity=shown, problems=tuple(notes)))
+            reads=tuple((view.batch_id, reads) for view, reads in members), quantity=shown, problems=tuple(notes),
+            versions=versions))
         problems += [f"{file or 'an analysis mission'}: {note}" for note in notes]
     return Analyses(tuple(missions), tuple(entries), tuple(analysed), asked_index, runs, tuple(problems))
 

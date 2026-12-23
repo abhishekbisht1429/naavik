@@ -177,6 +177,13 @@ class OverviewLinkView(ApiModel):
     better: int | None
 
 
+class OverviewAnalysisVersionView(ApiModel):
+    """A version of an analysis mission's analyses: the settings it fixes, and those that differ from the one before."""
+
+    settings: dict[str, Any]
+    differs: list[str]
+
+
 class OverviewAnalysisMissionView(ApiModel):
     """A mission file whose launches analysed these launches' checkpoints: its launches (the first first), those
     read here (the rest: fetch them), the launches each read, the quantity `analysed` shows of it."""
@@ -187,6 +194,9 @@ class OverviewAnalysisMissionView(ApiModel):
     reads: dict[str, list[str]]
     quantity: str | None
     problems: list[str]
+    #: The versions of its analyses, in the order first met (none when it has one): what each fixes (its code,
+    #: config file and the leaves it has or lacks) and which of those differ from the version before.
+    versions: list[OverviewAnalysisVersionView] = []
 
 
 class OverviewAnalysisEntryView(ApiModel):
@@ -203,6 +213,10 @@ class OverviewAnalysisEntryView(ApiModel):
     fields: list[str]
     settings: dict[str, Any]
     configurations: int
+    #: Those of its settings that name it among its mission's entries (what varies within a version; the rest are
+    #: its version's), and its version (an index into its mission's `versions`; null: it has one).
+    named: dict[str, Any] = {}
+    version: int | None = None
 
 
 class OverviewAnalysedPointView(ApiModel):
@@ -407,11 +421,15 @@ def _analyses(found, spread) -> dict:
         analyses=[] if analyses is None else [
             OverviewAnalysisMissionView(file=mission.file, launches=list(mission.launches), here=list(mission.here),
                                         reads={launch: list(reads) for launch, reads in mission.reads},
-                                        quantity=mission.quantity, problems=list(mission.problems))
+                                        quantity=mission.quantity, problems=list(mission.problems),
+                                        versions=[OverviewAnalysisVersionView(settings=dict(version.settings),
+                                                                              differs=list(version.differs))
+                                                  for version in mission.versions])
             for mission in analyses.missions],
         analysis_entries=[OverviewAnalysisEntryView(
             file=entry.file, quantity=entry.quantity, kind=entry.kind, entries=list(entry.entries), role=entry.role,
-            fields=list(entry.fields), settings=dict(entry.settings), configurations=entry.configurations)
+            fields=list(entry.fields), settings=dict(entry.settings), configurations=entry.configurations,
+            named=dict(entry.named), version=entry.version)
             for entry in entries],
         analysed=[] if analyses is None else [OverviewAnalysedView(
             configuration=item.configuration, entry=item.entry, launches=list(item.launches),

@@ -101,11 +101,11 @@ export function analysedAnswer(change: Partial<Overview> = {}): Overview {
   });
   const entry = (settings: Record<string, unknown>, configurations: number) => ({
     file: "campaigns/vit/missions/probes.yaml", quantity: "probe/acc", kind: "scalar", entries: [], role: "sample",
-    fields: ["mean", "min", "max"], settings, configurations,
+    fields: ["mean", "min", "max"], settings, configurations, named: settings, version: null,
   });
   return overviewAnswer({
     analyses: [{ file: "campaigns/vit/missions/probes.yaml", launches: [PROBE_1, PROBE_2], here: [PROBE_1, PROBE_2],
-      reads: { [PROBE_1]: [FIRST], [PROBE_2]: [SECOND] }, quantity: "probe/acc", problems: [] }],
+      reads: { [PROBE_1]: [FIRST], [PROBE_2]: [SECOND] }, quantity: "probe/acc", problems: [], versions: [] }],
     analysis_entries: [entry({ "probe.depth": 1 }, 3), entry({ "probe.depth": 2 }, 1)],
     analysed: [along(1, 0, [0.5, 0.66]), along(2, 0, [0.52, 0.6]), along(3, 0, [0.55, 0.62]), along(3, 1, [0.4, 0.45])],
     ...change,

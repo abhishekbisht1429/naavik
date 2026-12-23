@@ -20744,6 +20744,23 @@
           "configurations": {
             "type": "integer",
             "title": "Configurations"
+          },
+          "named": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Named",
+            "default": {}
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "type": "object",
@@ -20755,7 +20772,9 @@
           "role",
           "fields",
           "settings",
-          "configurations"
+          "configurations",
+          "named",
+          "version"
         ],
         "title": "OverviewAnalysisEntryView",
         "description": "What may be asked of an analysis mission file: a quantity it recorded with one combination of its own\nsettings (by name, its own seed left out), and how many configurations were analysed with it."
@@ -20814,6 +20833,14 @@
             },
             "type": "array",
             "title": "Problems"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewAnalysisVersionView"
+            },
+            "type": "array",
+            "title": "Versions",
+            "default": []
           }
         },
         "type": "object",
@@ -20823,7 +20850,8 @@
           "here",
           "reads",
           "quantity",
-          "problems"
+          "problems",
+          "versions"
         ],
         "title": "OverviewAnalysisMissionView",
         "description": "A mission file whose launches analysed these launches' checkpoints: its launches (the first first), those\nread here (the rest: fetch them), the launches each read, the quantity `analysed` shows of it."
@@ -20898,6 +20926,29 @@
         ],
         "title": "OverviewAnalysisOutcomeView",
         "description": "The outcome from analyses the configurations are scored by: an entry (`analysis_entries`), read as\n`field` (null: its role's first) of its `part` (a family's key, a tensor's label; null: their mean), at each\nconfiguration's latest checkpoint analysed or its best."
+      },
+      "OverviewAnalysisVersionView": {
+        "properties": {
+          "settings": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Settings"
+          },
+          "differs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Differs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "settings",
+          "differs"
+        ],
+        "title": "OverviewAnalysisVersionView",
+        "description": "A version of an analysis mission's analyses: the settings it fixes, and those that differ from the one before."
       },
       "OverviewConfigurationView": {
         "properties": {

@@ -6747,6 +6747,15 @@ export interface components {
             };
             /** Configurations */
             configurations: number;
+            /**
+             * Named
+             * @default {}
+             */
+            named: {
+                [key: string]: unknown;
+            };
+            /** Version */
+            version: number | null;
         };
         /**
          * OverviewAnalysisMissionView
@@ -6768,6 +6777,11 @@ export interface components {
             quantity: string | null;
             /** Problems */
             problems: string[];
+            /**
+             * Versions
+             * @default []
+             */
+            versions: components["schemas"]["OverviewAnalysisVersionView"][];
         };
         /**
          * OverviewAnalysisOutcomeView
@@ -6794,6 +6808,18 @@ export interface components {
             checkpoint: string;
             /** Higher Is Better */
             higher_is_better: boolean;
+        };
+        /**
+         * OverviewAnalysisVersionView
+         * @description A version of an analysis mission's analyses: the settings it fixes, and those that differ from the one before.
+         */
+        OverviewAnalysisVersionView: {
+            /** Settings */
+            settings: {
+                [key: string]: unknown;
+            };
+            /** Differs */
+            differs: string[];
         };
         /**
          * OverviewConfigurationView

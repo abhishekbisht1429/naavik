@@ -419,3 +419,44 @@ def test_an_analysis_mission_that_cannot_be_read_says_so_and_the_training_page_s
     assert any("its events are not as written" in problem for problem in mission.problems)
     assert found.analyses.entries == () and found.analyses.analysed == ()
     assert found.outcome.tag == "val/acc" and found.scored.best is not None       # by its own sessions, as before
+
+
+def test_an_analysis_run_again_with_other_code_and_grown_config_is_a_version_apart_not_settings_to_name_by(
+        analysed_sweep, tmp_path):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from naavik.bridge.api import BridgeSettings, create_app
+    from naavik.bridge.api.auth import new_token
+
+    sweep, fetched = analysed_sweep
+    slow = "probes/sweep/000"
+    again = tmp_path / "here" / "probe-2"
+    analysis_launch(sweep.receipts, again, sweep, [(slow, 0.001, 20, 1, 0, 0.5), (slow, 0.001, 20, 2, 0, 0.4)],
+                    name="probe-2")
+    for record in again.glob("tasks/*/*/*/record.json"):
+        record.write_text(json.dumps({**json.loads(record.read_text()), "sha": "b" * 40, "snapshot": True}))
+    for config in again.glob("tasks/*/*/*/sessions/*/config.yaml"):
+        data = yaml.safe_load(config.read_text())
+        data["probe"]["every"] = 5
+        config.write_text(yaml.safe_dump(data))
+        config.parent.rename(config.parent.with_name("session_20261203_120000"))
+
+    found = overview_of(sweep, fetched).analyses
+
+    (mission,) = found.missions
+    assert mission.launches == ("probe-1", "probe-2")
+    first, second = mission.versions
+    assert {"code", "probe.every"} <= set(second.differs) and first.differs == ()
+    assert {name for entry in found.entries for name, _ in entry.named} == {"probe.depth"}
+    assert sorted((dict(entry.named)["probe.depth"], entry.version) for entry in found.entries) == [
+        (1, 0), (1, 1), (2, 0), (2, 1)]
+
+    token = new_token()
+    api = TestClient(create_app(BridgeSettings(repository=sweep.root), token=token, port=8790),
+                     base_url="http://127.0.0.1:8790", headers={"Authorization": f"Bearer {token}"})
+    own = api.get("/api/v1/missions/overview", params={"file": "batch.yaml"}).json()
+    (view,) = own["analyses"]
+    assert len(view["versions"]) == 2 and "code" in view["versions"][1]["differs"]
+    assert {(entry["named"]["probe.depth"], entry["version"]) for entry in own["analysis_entries"]} == {
+        (1, 0), (1, 1), (2, 0), (2, 1)}
