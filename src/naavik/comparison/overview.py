@@ -427,9 +427,11 @@ def run_state(state: str | None) -> str | None:
         return FINISHED
     if state == "running":
         return RUNNING
-    if state in ("interrupted", "preempted", "cancelled"):
+    from naavik.launcher.services.status import STOPPED_STATES, ended_failing
+
+    if state in STOPPED_STATES:
         return STOPPED
-    if state.startswith("failed") or state in ("ended without a record", "timeout", "node_fail", "out_of_memory"):
+    if ended_failing(state):
         return FAILED
     return QUEUED
 
@@ -518,6 +520,8 @@ class Scored:
     path_scored: bool = True
     #: What to know of the path, when there is a best: why there is none, or that it passes unscored configurations.
     path_note: str | None = None
+    #: The configurations with a finished run's score, the best first (by the same rule as `best`).
+    ranking: tuple[int, ...] = ()
 
 
 def scored(graph: ConfigurationGraph, runs: Mapping[str, Run], outcome: Outcome) -> Scored:
@@ -550,8 +554,9 @@ def scored(graph: ConfigurationGraph, runs: Mapping[str, Run], outcome: Outcome)
                   for link in graph.links)
     sign = 1 if outcome.higher_is_better else -1
     scoredness = [(index, score.score) for index, score in enumerate(nodes) if score.score is not None]
-    best = min(scoredness, key=lambda item: (-sign * item[1].mean, -item[1].n, item[0]))[0] if scoredness else None
-    made = Scored(outcome, tuple(run_scores), tuple(nodes), links, best)
+    ranking = tuple(index for index, _ in sorted(scoredness, key=lambda item: (-sign * item[1].mean, -item[1].n, item[0])))
+    best = ranking[0] if ranking else None
+    made = Scored(outcome, tuple(run_scores), tuple(nodes), links, best, ranking=ranking)
     if best is None:
         return made
     return _with_path(made, graph)

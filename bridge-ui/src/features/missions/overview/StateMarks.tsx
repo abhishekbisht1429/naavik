@@ -19,11 +19,12 @@ export function RunMark({ state, cx, cy, colour }: { state: RunState | "finished
   return <circle cx={cx} cy={cy} r={5} fill={colour} fillOpacity={0.9} stroke={colour} strokeOpacity={0.4} strokeWidth={4} />;
 }
 
-/** Thin arcs round a dot (centre, radius), each state's share of `runs`; none when every run is done. */
+/** Thin arcs round a dot (centre, radius), each state's share of `runs`, in Home's state colours (all done: green
+ * all round); none when it has no run. */
 export function StateArcs({ cx, cy, r, runs }: { cx: number; cy: number; r: number; runs: readonly { state?: string | null }[] }) {
   const counts = runStateCounts(runs);
   const total = counts.reduce((sum, { count }) => sum + count, 0);
-  if (!total || counts.every(({ state }) => state === "finished")) return null;
+  if (!total) return null;
   const said = counts.map(({ state, count }) => `${count} ${state}`).join(", ");
   if (counts.length === 1) {
     return <circle cx={cx} cy={cy} r={r} fill="none" stroke={runStateColour(counts[0]!.state)} strokeWidth={2} aria-label={`Its runs: ${said}`} />;

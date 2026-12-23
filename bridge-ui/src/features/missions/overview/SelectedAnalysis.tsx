@@ -13,10 +13,7 @@ import { ValueChange } from "./ValueChange";
 
 import { alongCheckpoints, iterationSpan, launchReads, namesText, provenanceText, stepText } from "./analyses";
 import { CHECKPOINT_COLOURS, CheckpointChart } from "./CheckpointChart";
-import {
-  differences, fileShort, type Overview, scoreColour, scoreFormat, scoreRange, scoredBy, scoring, settingNames,
-  shortText, startNames, valueText,
-} from "./overview";
+import { differences, fileShort, type Overview, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, standing, startNames, valueText } from "./overview";
 import type { SelectedProps } from "./SelectedConfiguration";
 
 export function SelectedAnalysis({ overview, index, names, launchNumbers, file, comparing, onCompare, compared, onCloseCompare }: SelectedProps) {
@@ -40,10 +37,7 @@ export function SelectedAnalysis({ overview, index, names, launchNumbers, file, 
   const bestAlong = best !== null && best !== undefined && best !== index ? alongCheckpoints(overview, best) : [];
   const latest = along.length ? along[along.length - 1]! : null;
   const checkpoint = overview.outcome?.reading === "best" ? "best" : "latest";
-  const ranked = overview.configurations.flatMap((each, at) => (each.score ? [{ at, mean: each.score.mean }] : []))
-    .sort((a, b) => (scoring(overview)?.higher_is_better === false ? a.mean - b.mean : b.mean - a.mean));
-  const rank = ranked.findIndex((each) => each.at === index);
-  const runnerUp = rank === 0 ? ranked[1] : ranked[0];
+  const { rank, other: runnerUp } = standing(overview, index);
   const job = experiments[0]?.name.split("/")[0];
   const sources = [...new Map(experiments.flatMap((experiment) => (experiment.source ? [[experiment.source.experiment, experiment.source] as const] : []))).values()];
 

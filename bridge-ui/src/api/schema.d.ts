@@ -6823,6 +6823,8 @@ export interface components {
             failed: number;
             /** Unread */
             unread: number;
+            /** Rank */
+            rank: number | null;
         };
         /**
          * OverviewExperimentView

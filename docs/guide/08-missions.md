@@ -416,9 +416,9 @@ a plain wheel still scrolls the page. Drag to move round, double-click (or
 selected configuration drags to share the width (double-click: back to its
 first share). Inside a dot is its score (lighter is better; in the tree, a
 mark further along its track is a larger score, and the heading says which way
-is better). Round a dot, only where not every run is done, are its runs'
-states, in Home's colours: a wave round a dot still running, arcs for its runs
-not done. The state pills over the drawing hide configurations by their runs'
+is better). Round a dot are its runs' states, in Home's colours (green done, blue
+running, yellow waiting, orange stopped, red failed; an arc each when they
+differ), and a wave round a dot still running. The state pills over the drawing hide configurations by their runs'
 states (one none of whose runs is shown stays faint where it is), and on **How
 the mission went** a diamond for a run running or stopped part way
 (interrupted, preempted, cancelled) and a cross for one that failed. Each run

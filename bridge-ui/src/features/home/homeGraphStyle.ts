@@ -240,7 +240,6 @@ function stateGroup(node: GraphNode): string | null {
   if (state === null) return null;
   // Grey badges, as a state that is not known has.
   if (/^not[ _]submitted/.test(state)) return "Waiting";
-  if (state === "cancelled") return "Stopped";
   if (state === PARTLY_FAILED) return "Partly failed";
   return STATES.find((group) => group.tone === stateTone(state))?.name ?? null;
 }

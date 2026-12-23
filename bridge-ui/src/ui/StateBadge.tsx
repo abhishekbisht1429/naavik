@@ -39,7 +39,8 @@ const COLOURS: Record<string, StateTone> = {
   "made ready meanwhile": "green",
   "running on login": "blue",
   "ran on login": "green",
-  cancelled: "gray",
+  // Stopped on purpose: as interrupted and preempted are (Home's "Stopped", the overview's stopped).
+  cancelled: "orange",
 };
 
 export function stateTone(state: string): StateTone {

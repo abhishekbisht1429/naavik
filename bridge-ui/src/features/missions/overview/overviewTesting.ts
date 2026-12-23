@@ -28,6 +28,8 @@ export function overviewAnswer(change: Partial<Overview> = {}): Overview {
   const configuration = (index: number, start: number, level: number, mean: number, launch: string) => ({
     experiments: of(index).map((experiment) => experiment.experiment), launches: [launch], start, level,
     changes: level > 1 ? [0] : [], parent: level > 1 ? index - 1 : null, score: spread(mean), so_far: null, failed: 0, unread: 0,
+    // Their places by score (0.7, 0.73, 0.71, 0.75; higher better), as the core ranks them.
+    rank: [4, 2, 3, 1][index]!,
   });
   const link = (a: number, b: number, kind: "setting" | "file", difference: number) => ({
     a, b, settings: kind === "setting" ? [0] : [], file: kind === "file" ? [1] : [], steps: 1, kind,
@@ -135,6 +137,8 @@ export function analysisMissionAnswer(change: Partial<Overview> = {}): Overview 
   const configuration = (index: number, level: number, changes: number[], parent: number | null, mean: number) => ({
     experiments: of(index).map((experiment) => experiment.experiment), launches: [plan[index]!.launch], start: 0, level, changes, parent,
     score: { mean, std: 0.001, n: 2 }, so_far: null, failed: 0, unread: 0,
+    // Their places by score (0.6, 0.64, 0.66, 0.7; higher better), as the core ranks them.
+    rank: [4, 3, 2, 1][index]!,
   });
   return overviewAnswer({
     file: PROBES_FILE, kind: "analysis",

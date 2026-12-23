@@ -273,6 +273,28 @@ def test_a_run_stopped_part_way_is_told_from_one_that_failed():
     assert (run_state("done"), run_state("running"), run_state("pending"), run_state(None)) == (FINISHED, RUNNING, QUEUED, None)
 
 
+def test_every_end_but_done_or_a_stop_is_a_failure_and_steps_and_runs_tell_it_alike():
+    from naavik.launcher.services.status import STOPPED_STATES, ended_failing
+
+    for state in ("boot_fail", "deadline", "revoked", "ended without a record", "failed (exit 1)"):
+        assert run_state(state) == FAILED and ended_failing(state)
+    for state in STOPPED_STATES:
+        assert run_state(state) == STOPPED and not ended_failing(state)
+    assert not ended_failing("completed") and not ended_failing("running")
+
+
+def test_the_configurations_are_ranked_best_first_a_tie_going_to_more_runs(sweep):
+    launch, graph, (start, fast, slow) = sweep
+    runs = runs_of(launch, {"probes/sweep/000": curve(0.7), "probes/sweep/001": curve(0.7), "probes/sweep/002": curve(0.7),
+                            "probes/sweep/003": curve(0.1), "probes/sweep/004": curve(0.2)},
+                   states={"probes/sweep/003": FAILED, "probes/sweep/004": RUNNING})
+
+    found = scored(graph, runs, Outcome("val/acc", reading="last"))
+
+    assert found.ranking == (start, fast)           # equal means: two runs before one; no finished run: unranked
+    assert found.best == found.ranking[0]
+
+
 def test_an_outcome_to_start_with_is_a_held_out_metric():
     assert default_outcome(["train/loss", "val/loss", "val/acc"]).tag == "val/acc"
     assert default_outcome(["train/loss", "val/loss"]) == Outcome("val/loss", higher_is_better=False)

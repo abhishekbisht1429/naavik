@@ -37,7 +37,7 @@ test("an experiment is its state's colour all over (its kind's before it was obs
   const reading = { ...firstReading(style), kinds: ["launch", "experiment"] };
   const dots = new Map(drawnGraph(GRAPH, style, reading).scene.dots.map((dot) => [dot.id, dot]));
   expect(["000", "001", "002", "003"].map((name) => [dots.get(`experiment:sweep/${name}`)!.colour, dots.get(`experiment:sweep/${name}`)!.centreDot]))
-    .toEqual([TONE_COLOURS.red, TONE_COLOURS.green, TONE_COLOURS.yellow, TONE_COLOURS.gray].map((colour) => [colour, null]));
+    .toEqual([TONE_COLOURS.red, TONE_COLOURS.green, TONE_COLOURS.yellow, TONE_COLOURS.orange].map((colour) => [colour, null]));
   expect(dots.get("experiment:sweep/004")!.colour).toBe(style.colours!.kind!.Experiments);
   expect([dots.get("launch:sweep")!.colour, dots.get("launch:sweep")!.centreDot]).toEqual([style.colours!.kind!.Launches, [TONE_COLOURS.green, TONE_COLOURS.red]]);
 });

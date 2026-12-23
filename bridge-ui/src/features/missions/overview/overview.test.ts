@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
 
 import {
-  bestSoFar, configurationNames, differences, linkChanges, linkEnds, overviewQuery, scoreColour, SCORE_RAMP, settingNames,
-  pairDifferences, pairVerdict, runLabels, shortText, startNames, valueText, variedText, verdictText,
+  bestSoFar, comparedRuns, configurationNames, differences, linkChanges, linkEnds, type Overview, overviewQuery, scoreColour, SCORE_RAMP, settingNames,
+  pairDifferences, pairVerdict, runLabels, shortText, standing, startNames, valueText, variedText, verdictText,
 } from "./overview";
 import { tagGroups } from "./TagChooser";
 import { runStateColour, runStateCounts, runStateText } from "./runStates";
@@ -156,4 +156,33 @@ test("a run is named by its configuration and its name, and by its launch's numb
   // Known by its name alone: its run where only one has it; else the line keeps its own name.
   expect(label("job_0/vit/002")).toBe("A0 job_0/vit/002");
   expect(label("job_0/vit/001")).toBe("job_0/vit/001");
+});
+
+test("two configurations differ in a setting whose values differ, however little", () => {
+  const base = overviewAnswer();
+  const facts = base.facts.map((fact, index) => (index === 0
+    ? { ...fact, values: fact.values.map((each, at) => ({ ...each, value: at === 0 ? 0.12341 : at === 1 ? 0.12344 : each.value })) }
+    : fact));
+  const overview = overviewAnswer({ facts });
+
+  expect(pairDifferences(overview, 0, 1).map((difference) => difference.name)).toContain(settingNames(overview.facts)[0]);
+});
+
+test("the Comparisons page is asked for the runs as the overview scores them: by their tag and its last N", () => {
+  const overview = overviewAnswer();
+  const asked = comparedRuns(overview, [0, 1]);
+  expect(asked.metric).toEqual(["val/acc:max"]);
+  expect(asked.last_n).toBe(5);
+  expect(asked.experiment).toHaveLength(4);
+  // Scored by an analysis: none of the runs' tags is it, so no tag is put first.
+  const analysed = comparedRuns({ ...overview, analysis: { quantity: "probe/acc", higher_is_better: true } as Overview["analysis"] }, [0, 1]);
+  expect(analysed.metric).toEqual([]);
+});
+
+test("a configuration's standing is the core's rank, measured by the best (the best by the second)", () => {
+  const overview = overviewAnswer();
+  expect(standing(overview, 3)).toEqual({ rank: 0, other: { at: 1, mean: 0.73 } });
+  expect(standing(overview, 0)).toEqual({ rank: 3, other: { at: 3, mean: 0.75 } });
+  const unscored = overviewAnswer({ configurations: overview.configurations.map((each, at) => (at === 0 ? { ...each, score: null, rank: null } : each)) });
+  expect(standing(unscored, 0)).toEqual({ rank: null, other: null });
 });

@@ -364,19 +364,50 @@ export function pairDifferences(overview: Pick<Overview, "facts" | "starts" | "c
     from: { value: files[left.start], present: true }, to: { value: files[right.start], present: true } }];
   return [...file, ...overview.facts.flatMap((fact, index) => {
     const [from, to] = [fact.values[a]!, fact.values[b]!];
-    return valueText(from.value, from.present) === valueText(to.value, to.present) ? [] : [{ name: names[index]!, from, to }];
+    // By the values themselves, not as written short (0.12341 and 0.12344 differ).
+    return sameValue(from, to) ? [] : [{ name: names[index]!, from, to }];
   })];
 }
 
-/** Where the Comparisons page compares `configurations`' runs: their launches, their experiments, the outcome. */
-export function comparisonSearch(overview: Pick<Overview, "experiments" | "outcome">, configurations: readonly number[]) {
+/** Two values alike: both absent, or both there and equal (as JSON: the same numbers, texts, lists and maps). */
+function sameValue(one: Shown, other: Shown): boolean {
+  if (one.present === false || other.present === false) return one.present === other.present;
+  return stable(one.value) === stable(other.value);
+}
+
+/** `value` as JSON with its maps' keys in order. */
+function stable(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stable((value as Record<string, unknown>)[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+/** Where the Comparisons page compares `configurations`' runs (as `comparisonSearch` reads its address): their
+ * launches and experiments; the outcome the runs are scored by and its mean over the last N, when they are scored by
+ * their own tags (scored by an analysis: no tag of theirs is it, so every tag is reported). */
+export function comparedRuns(overview: Pick<Overview, "experiments" | "outcome" | "analysis">, configurations: readonly number[]) {
   const runs = overview.experiments.filter((experiment) => configurations.includes(experiment.configuration));
-  const outcome = overview.outcome;
+  const outcome = overview.analysis ? null : overview.outcome;
   return {
     mission: [...new Set(runs.map((run) => run.launch))], run: [] as string[], seed_groups: true,
     metric: outcome ? [`${outcome.tag}:${outcome.higher_is_better ? "max" : "min"}`] : [],
     experiment: runs.map((run) => `${run.launch}/${run.name}`),
+    ...(outcome?.reading === "mean_last_n" && outcome.last_n ? { last_n: outcome.last_n } : {}),
   };
+}
+
+/** Where configuration `index` stands among those scored (the core's rank: ties go to more runs, then the first):
+ * `rank` 0 the best (null: no score), and the one to measure it by: the best, or for the best the second. */
+export function standing(overview: Pick<Overview, "configurations">, index: number):
+  { rank: number | null; other: { at: number; mean: number } | null } {
+  const rank = overview.configurations[index]?.rank;
+  if (rank === null || rank === undefined) return { rank: null, other: null };
+  const wanted = rank === 1 ? 2 : 1;
+  const at = overview.configurations.findIndex((each) => each.rank === wanted);
+  const mean = at < 0 ? undefined : overview.configurations[at]!.score?.mean;
+  return { rank: rank - 1, other: mean === undefined ? null : { at, mean } };
 }
 
 /** The link's kind as the legend says it. */

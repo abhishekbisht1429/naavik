@@ -149,6 +149,8 @@ class OverviewConfigurationView(ApiModel):
     so_far: SpreadView | None
     failed: int
     unread: int
+    #: Its place by its score among those with one, 1 the best (ties: more runs, then the first); null: no score.
+    rank: int | None = None
 
 
 class OverviewLinkView(ApiModel):
@@ -336,6 +338,7 @@ class MissionOverviewView(Reported):
                     experiment=source[0], launch=parts_of(source[0])[0], name=parts_of(source[0])[1],
                     iteration=source[1])))
         configurations = []
+        ranks = {} if scored is None else {configuration: place + 1 for place, configuration in enumerate(scored.ranking)}
         for index, node in enumerate(graph.nodes):
             score = scored.nodes[index] if scored is not None else None
             configurations.append(OverviewConfigurationView(
@@ -345,7 +348,8 @@ class MissionOverviewView(Reported):
                 score=None if score is None else spread(score.score),
                 so_far=None if score is None else spread(score.so_far),
                 failed=0 if score is None else score.failed,
-                unread=len(node.experiments) if score is None else score.unread))
+                unread=len(node.experiments) if score is None else score.unread,
+                rank=ranks.get(index)))
         links = []
         for index, link in enumerate(graph.links):
             verdict = scored.links[index] if scored is not None else None

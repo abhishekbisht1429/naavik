@@ -510,7 +510,7 @@ function withStates() {
   });
 }
 
-test("a configuration with a run going has waves out of its dot, and every dot with runs not done says how they stand", async () => {
+test("a configuration with a run going has waves out of its dot, and every dot with runs says how they stand", async () => {
   renderAt(`/missions/${PATH}`, withStates);
   const ring = within(await screen.findByRole("img", { name: "Configurations on the mission ring" }));
 
@@ -518,7 +518,8 @@ test("a configuration with a run going has waves out of its dot, and every dot w
   expect(a1.getByLabelText("Running")).toBeTruthy();
   expect(a1.getByLabelText("Its runs: 1 running, 1 finished")).toBeTruthy();
   expect(within(ring.getByRole("button", { name: /^B0 / })).getByLabelText("Its runs: 1 stopped, 1 finished")).toBeTruthy();
-  expect(within(ring.getByRole("button", { name: /^A0 / })).queryByLabelText(/^Its runs/)).toBeNull();
+  // Every run done: said too (green all round, as Home draws a done experiment).
+  expect(within(ring.getByRole("button", { name: /^A0 / })).getByLabelText("Its runs: 2 finished")).toBeTruthy();
   expect(ring.getAllByLabelText("Running")).toHaveLength(1);
 
   fireEvent.click(screen.getByText("Tree"));

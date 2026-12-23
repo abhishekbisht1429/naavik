@@ -284,7 +284,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
                 fill={chosen ? "#0f1d33" : hovered === index ? "#0c1527" : "transparent"}
                 stroke={chosen ? "#5ce1ff" : "none"} strokeOpacity={0.35} strokeDasharray={chosen ? "4 3" : undefined} />
               {runsOf.get(index)?.some((run) => run.state === "running") && <Wave cx={leafX} cy={cy} r={10} />}
-              {/* As on the ring: inside, its score; round it, only where not every run is done, its runs' states. */}
+              {/* As on the ring: inside, its score; round it, its runs' states in Home's colours. */}
               {score ? <circle cx={leafX} cy={cy} r={7} fill={tint} stroke={BACKGROUND} strokeWidth={1.5} filter="url(#tree-glow)" />
                 : configuration.experiments.length ? <circle cx={leafX} cy={cy} r={7} fill="#161c2e" />
                 : <circle cx={leafX} cy={cy} r={7} fill={BACKGROUND} stroke="#5f6a8c" strokeWidth={1.4} strokeDasharray="2.5 2" />}

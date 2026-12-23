@@ -238,8 +238,8 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
               onMouseEnter={() => setHovered(index)} onMouseMove={(event) => say(event, dotLines(index))}
               onMouseLeave={() => { setHover(null); setHovered(null); }}>
               {!away && runsOf.get(index)?.some((run) => run.state === "running") && <Wave cx={dot.x} cy={dot.y} r={dot.r + 4} />}
-              {/* Inside: its score (a disc in the scores' colours; none: dark, "–"); around it, only where not every run is
-                  done: its runs' states. Nothing else rings a dot but the selection, outside that. */}
+              {/* Inside: its score (a disc in the scores' colours; none: dark, "–"); around it, its runs' states in
+                  Home's colours (all done: green). Nothing else rings a dot but the selection, outside that. */}
               {hollow ? (
                 <circle className="mo-dot-ring" cx={dot.x} cy={dot.y} r={dot.r} fill="#090b14" stroke="#5f6a8c" strokeWidth={1.4} strokeDasharray="3 3" />
               ) : score === undefined ? (
@@ -375,10 +375,10 @@ function Legend({ x, y, unscored, analysisMission, backdrop }: {
         {SCORE_RAMP.map((colour, at) => <rect key={colour} x={x + at * 5.6} y={dots - 5} width={5.6} height={10} fill={colour} />)}
         <text x={x + 36} y={dots + 4} fontSize={11} fill={DIM}>inside: the score, lighter is better</text>
       </g>
-      <g aria-label="Round a dot: how its runs stand, where not all are done">
+      <g aria-label="Round a dot: how its runs stand, in Home's colours">
         <circle cx={x + 14} cy={dots + 18} r={4} fill="#9583f5" />
-        <StateArcs cx={x + 14} cy={dots + 18} r={7} runs={[{ state: "failed" }, { state: "running" }, { state: "stopped" }]} />
-        <text x={x + 36} y={dots + 22} fontSize={11} fill={DIM}>round it: its runs, where not all done</text>
+        <StateArcs cx={x + 14} cy={dots + 18} r={7} runs={[{ state: "finished" }, { state: "failed" }, { state: "running" }, { state: "stopped" }]} />
+        <text x={x + 36} y={dots + 22} fontSize={11} fill={DIM}>round it: its runs, as on Home (done green)</text>
       </g>
       {rows.map(([colour, dash, text], index) => (
         <g key={text}>

@@ -8,7 +8,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { alongCheckpoints } from "./analyses";
 import { CHECKPOINT_COLOURS, CheckpointChart } from "./CheckpointChart";
 import {
-  comparisonSearch, type Overview, pairDifferences, pairVerdict, runLabels, scoreColour, scoreFormat, scoreRange, scoredBy, verdictSays,
+  comparedRuns, type Overview, pairDifferences, pairVerdict, runLabels, scoreColour, scoreFormat, scoreRange, scoredBy, verdictSays,
 } from "./overview";
 import { namedAs, RunCurves } from "./RunCurves";
 import { ValueChange } from "./ValueChange";
@@ -32,7 +32,7 @@ export function ComparePair({ overview, a, b, names, onClose }: {
     <section className="mo-compare" aria-label={`${names[a]} compared with ${names[b]}`}>
       <div className="mo-compare-head">
         <span className="mo-title">{names[a]} · {names[b]}</span>
-        <button type="button" className="mo-link" onClick={() => void navigate({ to: "/comparisons", search: comparisonSearch(overview, [a, b]) })}>
+        <button type="button" className="mo-link" onClick={() => void navigate({ to: "/comparisons", search: comparedRuns(overview, [a, b]) })}>
           Open in Comparisons ↗
         </button>
         <button type="button" className="mo-link" aria-label="Close the comparison" onClick={onClose}>×</button>

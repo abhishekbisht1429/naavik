@@ -13,12 +13,18 @@ import { OperationInPlace } from "../operations/OperationInPlace";
 const COMPARED_PATHS: readonly unknown[] = ["/api/v1/comparisons/summary", "/api/v1/presentation/curves", "/api/v1/presentation/across",
   "/api/v1/missions/overview", "/api/v1/missions/overview/recorded"];
 
-/** Asks the comparison (its summary and curves) and the mission overview again, once a fetch has
- * brought what it reads. */
+/** What analyses measured (the results page's), asked under paths of their own. */
+const ANALYSIS_PATHS = "/api/v1/presentation/analysis/";
+
+/** Asks the comparison (its summary and curves), the mission overview and what analyses measured again, once a
+ * fetch has brought what they read. */
 function useCompareAgain() {
   const client = useQueryClient();
   return useCallback(
-    () => void client.invalidateQueries({ predicate: (query) => COMPARED_PATHS.includes(query.queryKey[0]) }),
+    () => void client.invalidateQueries({ predicate: (query) => {
+      const path = query.queryKey[0];
+      return COMPARED_PATHS.includes(path) || (typeof path === "string" && path.startsWith(ANALYSIS_PATHS));
+    } }),
     [client],
   );
 }

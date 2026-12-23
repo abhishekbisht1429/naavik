@@ -17,10 +17,7 @@ import {
   type AnalysedAlong, analysedFormat, analysedOf, analysisLaunchNumbers, entryText, ownText, readsText, spanText, stepText,
   valueAt,
 } from "./analyses";
-import {
-  differences, fileShort, type Overview, originText, scoreColour, scoreFormat, scoreRange, scoredBy, scoring, settingNames,
-  startNames,
-} from "./overview";
+import { differences, fileShort, originText, type Overview, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, standing, startNames } from "./overview";
 
 export interface SelectedProps {
   overview: Overview;
@@ -46,10 +43,7 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
   const range = scoreRange(overview);
   const score = configuration.score;
   const colour = range && score ? scoreColour(score.mean, range.worst, range.best) : "#7f8bb0";
-  const ranked = overview.configurations.flatMap((each, at) => (each.score ? [{ at, mean: each.score.mean }] : []))
-    .sort((a, b) => (scoring(overview)?.higher_is_better === false ? a.mean - b.mean : b.mean - a.mean));
-  const rank = ranked.findIndex((each) => each.at === index);
-  const runnerUp = rank === 0 ? ranked[1] : ranked[0];
+  const { rank, other: runnerUp } = standing(overview, index);
   const changed = differences(overview, index, settings);
   const runs = overview.experiments.filter((experiment) => experiment.configuration === index);
   const tag = overview.outcome?.tag;
