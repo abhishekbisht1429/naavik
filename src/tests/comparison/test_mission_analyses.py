@@ -513,3 +513,36 @@ def test_an_analysis_missions_experiments_say_the_checkpoint_each_analysed(tmp_p
         assert answered.status_code == 200, answered.text
         steps = {item["name"]: item["value_step"] for item in answered.json()["experiments"]}
         assert steps == {task: 10 if index % 4 < 2 else 20 for index, task in enumerate(tasks)}
+
+
+def test_an_analysis_is_asked_for_by_the_settings_it_has_those_its_sessions_lack_left_out(analysed_sweep, tmp_path):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from naavik.bridge.api import BridgeSettings, create_app
+    from naavik.bridge.api.auth import new_token
+
+    sweep, _ = analysed_sweep
+    slow = "probes/sweep/000"
+    again = tmp_path / "here" / "probe-2"
+    analysis_launch(sweep.receipts, again, sweep, [(slow, 0.001, 20, 1, 0, 0.5), (slow, 0.001, 20, 2, 0, 0.4)],
+                    name="probe-2")
+    for config in again.glob("tasks/*/*/*/sessions/*/config.yaml"):
+        data = yaml.safe_load(config.read_text())
+        data["probe"]["every"] = 5                       # a setting the first launch's sessions lack
+        config.write_text(yaml.safe_dump(data))
+    token = new_token()
+    api = TestClient(create_app(BridgeSettings(repository=sweep.root), token=token, port=8790),
+                     base_url="http://127.0.0.1:8790", headers={"Authorization": f"Bearer {token}"})
+    entries = api.get("/api/v1/missions/overview", params={"file": "batch.yaml"}).json()["analysis_entries"]
+    lacking = [index for index, entry in enumerate(entries) if "absent" in entry["settings"].values()]
+    assert lacking
+
+    for index in lacking:
+        entry = entries[index]
+        had = {name: value for name, value in entry["settings"].items() if value != "absent"}
+        answers = [api.get("/api/v1/missions/overview", params={
+            "file": "batch.yaml", "analysis": entry["file"], "quantity": entry["quantity"], "own": json.dumps(own)})
+            for own in (entry["settings"], had)]
+        assert all(answer.status_code == 200 for answer in answers)
+        assert [answer.json()["analysis"]["entry"] for answer in answers] == [index, index]

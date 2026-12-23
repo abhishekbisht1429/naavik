@@ -7,7 +7,7 @@
 
 import { missionNameOf } from "../../launches/launchIds";
 import { shortestNames } from "../../../ui/format";
-import { fileShort, type Overview } from "./overview";
+import { ABSENT, fileShort, type Overview } from "./overview";
 
 type Entry = Overview["analysis_entries"][number];
 type AnalysisMission = Overview["analyses"][number];
@@ -65,7 +65,7 @@ export function versionText(mission: AnalysisMission, index: number): string {
   const differs = version.differs.filter((name) => name !== "code");
   const short = shortestNames(differs);
   const listed = differs.slice(0, 6).map((name) => short.get(name) ?? name).join(", ");
-  return [`v${index + 1}`, code !== undefined && code !== "absent" ? `code ${valueOf(code)}` : null,
+  return [`v${index + 1}`, code !== undefined && code !== ABSENT ? `code ${valueOf(code)}` : null,
     index > 0 && differs.length ? `${differs.length} setting${differs.length === 1 ? "" : "s"} unlike v${index}: ${listed}${differs.length > 6 ? ", …" : ""}` : null,
   ].filter(Boolean).join(" · ");
 }
@@ -74,7 +74,7 @@ export function versionText(mission: AnalysisMission, index: number): string {
 export function entryTitle(overview: Overview, entry: Entry): string {
   const mission = missionOf(overview, entry);
   const version = entry.version !== null && mission && mission.versions.length > 1 ? versionText(mission, entry.version) : null;
-  const settings = Object.entries(entry.settings).filter(([, value]) => value !== "absent")
+  const settings = Object.entries(entry.settings).filter(([, value]) => value !== ABSENT)
     .map(([name, value]) => `${name}: ${valueOf(value)}`);
   return [entry.file ?? "an analysis mission", entry.quantity, version, ...settings].filter(Boolean).join("\n");
 }

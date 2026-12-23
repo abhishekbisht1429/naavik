@@ -27,6 +27,7 @@ from typing import Any, Mapping, Sequence
 from naavik.comparison.effective import EffectiveConfig
 from naavik.comparison.overview import FINISHED, ConfigurationGraph, Run, Spread
 from naavik.comparison.checkpoint_paths import launch_folders
+from naavik.reporting.summary import ABSENT
 from naavik.comparison.settings_apart import Version, settings_apart
 
 #: Which checkpoint a configuration's value is at: its latest analysed, or its best.
@@ -159,6 +160,19 @@ def _key(settings: Sequence[tuple[str, Any]]) -> str:
     return json.dumps([(name, _same(value)) for name, value in settings], sort_keys=True, default=repr)
 
 
+def _asked_key(settings: Mapping[str, Any], combos: Mapping[str, tuple]) -> str:
+    """The key of the combination of an analysis's own settings `settings` asks for: by all its settings, or by
+    those it has (a setting a session lacks, `ABSENT`, left out of either), when that tells one combination."""
+    key = _key(own_settings(settings))
+    if key in combos:
+        return key
+    had = lambda pairs: _key([(name, value) for name, value in pairs  # noqa: E731
+                              if not (isinstance(value, str) and value == ABSENT)])
+    wanted = had(own_settings(settings))
+    matching = [each for each in combos if had(combos[each][0]) == wanted]
+    return matching[0] if len(matching) == 1 else key
+
+
 def analyses_of(graph: ConfigurationGraph, launches: Sequence[str], views: Sequence, *, fetched: str,
                 asked: AnalysisAsked | None = None) -> Analyses:
     """The analyses of `launches` (whose experiments `graph` placed) among
@@ -235,8 +249,9 @@ def analyses_of(graph: ConfigurationGraph, launches: Sequence[str], views: Seque
                     mine = asked is not None and asked.file == file and any(
                         quantity.name == asked.quantity for quantity in quantities)
                     shown = asked.quantity if mine else quantities[0].name
-                    if mine and (asked.quantity, _key(own_settings(asked.settings))) in index_of:
-                        asked_index = index_of[(asked.quantity, _key(own_settings(asked.settings)))]
+                    asked_key = _asked_key(asked.settings, combos) if mine else None
+                    if mine and (asked.quantity, asked_key) in index_of:
+                        asked_index = index_of[(asked.quantity, asked_key)]
                     try:
                         values = analysis_values(selection, shown, field=asked.field if mine else None,
                                                  entry=asked.entry if mine else None)
@@ -246,7 +261,7 @@ def analyses_of(graph: ConfigurationGraph, launches: Sequence[str], views: Seque
                     if values is not None:
                         made, asked_runs = _placed(graph, values.cells, seeds, placed, experiment_node,
                                                    {key: index_of[(shown, key)] for key in order},
-                                                   _key(own_settings(asked.settings)) if mine else None)
+                                                   asked_key)
                         analysed += made
                         for experiment, points in asked_runs.items():
                             runs[experiment] = Run(experiment, FINISHED, tuple(

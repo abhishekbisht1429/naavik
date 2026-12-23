@@ -14,7 +14,7 @@ import { TagChooser } from "./TagChooser";
 import { useTags } from "../../home/tags";
 import { analysisOutcomeText, askingEntry, higherIsBetter, launchReads, readsText } from "./analyses";
 import { analysisMissionNames, entryName, entryShort, entryTitle } from "./analysisNames";
-import { fileShort, type Overview, type OverviewAsked, READINGS, readingText, stateCounts } from "./overview";
+import { askedSettings, fileShort, type Overview, type OverviewAsked, READINGS, readingText, stateCounts } from "./overview";
 
 export interface HeaderProps {
   overview: Overview;
@@ -155,7 +155,7 @@ function OutcomePicker({ overview, asked, onAsk, launchNumbers }: Pick<HeaderPro
   const analysisAsk = (change: Partial<NonNullable<OverviewAsked["analysis"]>>) => analysis && onAsk({
     ...asked,
     analysis: {
-      file: analysis.file ?? null, quantity: analysis.quantity, settings: analysis.settings, part: analysis.part ?? null,
+      file: analysis.file ?? null, quantity: analysis.quantity, settings: askedSettings(analysis.settings), part: analysis.part ?? null,
       field: analysis.field ?? null, checkpoint: analysis.checkpoint as "latest" | "best", higherIsBetter: analysis.higher_is_better, ...change,
     },
   });

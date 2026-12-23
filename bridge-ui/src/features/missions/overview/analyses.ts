@@ -4,7 +4,7 @@
  * along training, and the outcome from analyses the page is scored by. */
 
 import { entryShort } from "./analysisNames";
-import { type AnalysisAsked, type Difference, fileShort, type Overview, originText, scoreFormat } from "./overview";
+import { type AnalysisAsked, askedSettings, type Difference, fileShort, type Overview, originText, scoreFormat } from "./overview";
 
 export type { AnalysisAsked };
 
@@ -20,7 +20,7 @@ export function higherIsBetter(quantity: string): boolean {
 export function askingEntry(entry: AnalysisEntry, before?: AnalysisAsked): AnalysisAsked {
   const same = before && before.quantity === entry.quantity && before.file === entry.file;
   return {
-    file: entry.file ?? null, quantity: entry.quantity, settings: entry.settings,
+    file: entry.file ?? null, quantity: entry.quantity, settings: askedSettings(entry.settings),
     part: same ? before.part ?? null : null,
     field: same && before.field && entry.fields.includes(before.field) ? before.field : null,
     checkpoint: before?.checkpoint ?? "latest",

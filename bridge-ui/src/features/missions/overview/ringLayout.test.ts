@@ -115,3 +115,12 @@ test("dots on neighbouring rings do not overlap, however many rings there are", 
     for (const other of layout.dots.slice(index + 1)) expect(Math.hypot(dot.x - other.x, dot.y - other.y)).toBeGreaterThan(dot.r + other.r);
   });
 });
+
+test("words by a link at the drawing's edge are written inside it, when there is room", () => {
+  const layout = ringLayout(NODES, 800, 700);
+  const edge = { x: 4, y: 350, nx: 1, ny: 0 };
+  const [box] = placeLabels([{ middle: edge, width: 160, height: 15 }], layout.dots, [], { width: 800, height: 700 });
+
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(800);
+});

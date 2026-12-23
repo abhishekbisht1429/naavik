@@ -81,11 +81,10 @@ export function RingGraph(props: RingGraphProps) {
         <g transform={zoomed.transform} ref={zoomed.group}>
           <RingDrawing {...props} width={width} height={height} say={say} unsay={unsay} />
         </g>
-        <Legend x={18} y={height - 20} unscored={by.unscored} analysisMission={overview.kind === "analysis"} backdrop={zoomed.zoomed} />
+        <Legend x={LEGEND_X} y={height - 20} unscored={by.unscored} analysisMission={overview.kind === "analysis"} backdrop={zoomed.zoomed} />
         {overview.starts.length > 1 && zoomed.zoomed && (() => {
-          const wide = Math.max(...files.map((file) => file.length)) * 6.8 + 36;
-          return <rect x={width - 4 - wide} y={height - 32 - (overview.starts.length - 1) * 18} width={wide} height={overview.starts.length * 18 + 6}
-            rx={6} fill={BACKGROUND} fillOpacity={0.88} />;
+          const box = filesBox(files, width, height)!;
+          return <rect x={box.x} y={box.y} width={box.width} height={box.height} rx={6} fill={BACKGROUND} fillOpacity={0.88} />;
         })()}
         {overview.starts.length > 1 && overview.starts.map((_, index) => (
           <g key={`file-${index}`}>
@@ -166,6 +165,7 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
   const labelled = links.filter((item) => item.named && item.text)
     .sort((a, b) => Number(b.hot) - Number(a.hot));
   const best = overview.best ?? null;
+  const keys = useMemo(() => keyBoxes(overview.kind === "analysis", files, width, height), [overview.kind, files, width, height]);
   // A starting dot's file under it: when there is one file (more: the legend names them), or the dot is looked at.
   const fileUnder = (index: number) => overview.starts[configurations[index]!.start]?.configuration === index
     && (overview.starts.length === 1 || hovered === index || selected === index);
@@ -189,9 +189,9 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
   const namePlaces = placeDotNames(order.map((index) => {
     const { name, file } = nameOf(index);
     return { index, width: Math.max(name.length * 6, (file?.length ?? 0) * 7), height: file === null ? 13 : 27, givesWay: !looked.includes(index) };
-  }), layout.dots, starred, { width, height });
+  }), layout.dots, [...starred, ...keys], { width, height });
   const boxes = placeLabels(labelled.map((item) => ({ middle: item.shape.middle, width: item.text.length * LETTER + 12, height: 15 })),
-    layout.dots, [...namePlaces.values(), ...starred]);
+    layout.dots, [...namePlaces.values(), ...starred, ...keys], { width, height });
 
   const dotLines = (index: number): ReactNode[] => {
     const configuration = configurations[index]!;
@@ -377,6 +377,27 @@ function middleLines(overview: Overview, settings: readonly string[], files: rea
     ...shown.slice(0, 14),
     ...(shown.length > 14 ? [`… and ${shown.length - 14} more`] : []),
   ];
+}
+
+const LEGEND_X = 18;
+
+/** The legend's rows of link kinds, under its two rows of what a dot says. */
+const legendRows = (analysisMission: boolean) => (analysisMission ? 3 : 2) + 3;
+
+/** Where the legend is drawn (its rows' last at `y`) and the session files' key (more than one file), in the
+ * drawing as it is first shown: kept clear of names and labels, as a dot is. */
+function keyBoxes(analysisMission: boolean, files: readonly string[], width: number, height: number) {
+  const top = height - 20 - (legendRows(analysisMission) - 1) * 16 - 2 * 18 - 12;
+  const legend = { x: LEGEND_X - 8, y: top, width: 230, height: height - top };
+  const both = filesBox(files, width, height);
+  return both ? [legend, both] : [legend];
+}
+
+/** Where the key of the session files is drawn, by the drawing's bottom right; none for one file. */
+function filesBox(files: readonly string[], width: number, height: number) {
+  if (files.length < 2) return null;
+  const wide = Math.max(...files.map((file) => file.length)) * 6.8 + 36;
+  return { x: width - 4 - wide, y: height - 32 - (files.length - 1) * 18, width: wide, height: files.length * 18 + 6 };
 }
 
 function Legend({ x, y, unscored, analysisMission, backdrop }: {

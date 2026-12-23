@@ -10,9 +10,9 @@ export function ValueChange({ written, value, text = valueText }: {
   text?: (value: unknown, present?: boolean) => string;
 }) {
   const [from, to] = [text(written.value, written.present), text(value.value, value.present)];
-  const whole = `${from} → ${to}`;
+  const whole = `${valueText(written.value, written.present)} → ${valueText(value.value, value.present)}`;
   return (
-    <span className="mo-mono mo-change" title={shortText(from) !== from || shortText(to) !== to ? whole : undefined}>
+    <span className="mo-mono mo-change" title={whole !== `${shortText(from)} → ${shortText(to)}` ? whole : undefined}>
       {shortText(from)} → {shortText(to)}
     </span>
   );

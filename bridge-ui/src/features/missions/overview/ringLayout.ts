@@ -201,19 +201,22 @@ export function placeDotNames(asked: readonly DotName[], dots: readonly PlacedDo
  * link) that covers no dot, no `blocked` box (what is written by the dots) and no earlier label (labels first in
  * `labels` are placed first); with no such spot, the one covering least, dots counting most. */
 export function placeLabels(labels: readonly { middle: LinkShape["middle"]; width: number; height: number }[],
-  dots: readonly PlacedDot[], blocked: readonly Box[] = []): Box[] {
+  dots: readonly PlacedDot[], blocked: readonly Box[] = [], drawing?: { width: number; height: number }): Box[] {
   const placed: Box[] = [...blocked];
   const own: Box[] = [];
   const shared = (box: Box, other: Box) => Math.max(0, Math.min(box.x + box.width, other.x + other.width) - Math.max(box.x, other.x))
     * Math.max(0, Math.min(box.y + box.height, other.y + other.height) - Math.max(box.y, other.y));
-  const covered = (box: Box) => placed.reduce((sum, other) => sum + shared(box, other), 0)
-    + dots.reduce((sum, dot) => sum + 20 * shared(box, { x: dot.x - dot.r - 2, y: dot.y - dot.r - 2, width: 2 * dot.r + 4, height: 2 * dot.r + 4 }), 0);
+  // Words over words are as unreadable as words over a dot: both weigh alike.
+  // Words out of the drawing are not read at all: what of them is out weighs as words over words.
+  const out = (box: Box) => (drawing ? box.width * box.height - shared(box, { x: 0, y: 0, ...drawing }) : 0);
+  const covered = (box: Box) => out(box) + placed.reduce((sum, other) => sum + shared(box, other), 0)
+    + dots.reduce((sum, dot) => sum + shared(box, { x: dot.x - dot.r - 2, y: dot.y - dot.r - 2, width: 2 * dot.r + 4, height: 2 * dot.r + 4 }), 0);
   for (const { middle, width, height } of labels) {
     const at = (shift: number, slide: number): Box => ({
       x: middle.x + middle.nx * shift - middle.ny * slide - width / 2,
       y: middle.y + middle.ny * shift + middle.nx * slide - height / 2, width, height,
     });
-    const tries = SHIFTS.flatMap((shift) => [0, width * 0.35, -width * 0.35].map((slide) => ({ shift, slide })))
+    const tries = SHIFTS.flatMap((shift) => [0, width * 0.35, -width * 0.35, width * 0.7, -width * 0.7].map((slide) => ({ shift, slide })))
       .sort((one, other) => Math.hypot(one.shift, one.slide) - Math.hypot(other.shift, other.slide));
     let chosen = at(0, 0);
     let least = Infinity;

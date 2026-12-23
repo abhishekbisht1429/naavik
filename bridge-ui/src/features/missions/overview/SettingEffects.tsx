@@ -8,13 +8,24 @@
 import { useMemo } from "react";
 
 import { type EffectPanel, settingEffects } from "./effects";
-import { type Overview, scoreColour, scoreFormat, scoreRange, scoring, shortText, valueNames } from "./overview";
+import { type Overview, scoreColour, scoreFormat, scoreRange, scoring, shortText, valueNames, valueText } from "./overview";
 
 const BACKGROUND = "#05060b";
 const DIM = "#7f8bb0";
 const MONO = "var(--mantine-font-family-monospace)";
 const [WIDTH, HEIGHT] = [300, 168];
 const [LEFT, RIGHT, TOP, BOTTOM] = [52, 46, 24, 26];
+/** A value's label under its line: a 10.5px monospace character's width, in the drawing's units, and the fewest
+ * characters a label shows before every other one is left out. */
+const [CHARACTER, FEWEST] = [6.4, 6];
+
+/** Which of `count` values along the bottom are labelled (every `every`th) and in how many characters (`room`), so
+ * that labels never run into each other. */
+function tickLabels(count: number): { every: number; room: number } {
+  const spacing = count > 1 ? (WIDTH - LEFT - RIGHT) / (count - 1) : WIDTH;
+  const every = Math.max(1, Math.ceil((FEWEST * CHARACTER) / spacing));
+  return { every, room: Math.min(13, Math.max(3, Math.floor((spacing * every) / CHARACTER) - 1)) };
+}
 
 export interface SettingEffectsProps {
   overview: Overview;
@@ -49,6 +60,7 @@ function Panel({ panel, overview, names, selected, onSelect, lit }: SettingEffec
   };
   const by = scoring(overview);
   const ticks = range ? (least === most ? [least] : [least, (least + most) / 2, most]) : [];
+  const labels = tickLabels(panel.values.length);
   const x = (at: number) => (panel.values.length === 1 ? WIDTH / 2 : LEFT + (at / (panel.values.length - 1)) * (WIDTH - LEFT - RIGHT));
   const placed = new Map(panel.dots.map((dot) => [dot.configuration, dot.at]));
   const score = (index: number) => overview.configurations[index]?.score?.mean ?? null;
@@ -60,7 +72,8 @@ function Panel({ panel, overview, names, selected, onSelect, lit }: SettingEffec
       <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
         <div style={{ minWidth: 0 }}>
           <div style={{ fontWeight: 700, fontSize: 13 }}>{panel.name}</div>
-          <div className="mo-dim" style={{ fontSize: 11.5 }} aria-label={`${panel.name} in its pairs`}>
+          <div className="mo-dim" style={{ fontSize: 11.5 }} aria-label={`${panel.name} in its pairs`}
+            title={panel.winner ? valueText(panel.winner.value) : undefined}>
             {panel.winner
               ? `${shortText(text(panel.winner.value), 24)} better in ${panel.winner.wins} of ${panel.winner.of} pair${panel.winner.of === 1 ? "" : "s"}`
               : `${panel.pairs.length} pair${panel.pairs.length === 1 ? "" : "s"}, none told apart`}
@@ -85,9 +98,12 @@ function Panel({ panel, overview, names, selected, onSelect, lit }: SettingEffec
         {panel.values.map((value, at) => (
           <g key={`value-${at}`}>
             <line x1={x(at)} x2={x(at)} y1={TOP} y2={HEIGHT - BOTTOM} stroke="#1c2540" />
-            <text x={x(at)} y={HEIGHT - 8} fontSize={10.5} fill={DIM} textAnchor="middle" fontFamily={MONO}>
-              {shortText(text(value), 13)}
-            </text>
+            {at % labels.every === 0 && (
+              <text x={x(at)} y={HEIGHT - 8} fontSize={10.5} fill={DIM} textAnchor="middle" fontFamily={MONO}>
+                {shortText(text(value), labels.room)}
+                <title>{valueText(value)}</title>
+              </text>
+            )}
           </g>
         ))}
         {panel.pairs.map((pair) => {

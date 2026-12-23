@@ -76,6 +76,15 @@ export interface AnalysisAsked {
   higherIsBetter: boolean;
 }
 
+/** The value the core gives a setting a session lacks (`summary.ABSENT`). */
+export const ABSENT = "absent";
+
+/** An analysis's own settings as they are asked by: those it has, a setting its sessions lack left out (the core
+ * matches by those), so that an address names it in few words. */
+export function askedSettings(settings: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== ABSENT));
+}
+
 /** The route's parameters for `asked`. */
 export function analysisQuery(asked: AnalysisAsked | undefined): Record<string, string> {
   if (!asked) return {};
@@ -551,11 +560,14 @@ export function launchesText(numbers: readonly (number | undefined)[]): string {
 
 /** A checkpoint a value is the path of (the core's `source`), in short: its launch (`#3`, this mission's; another
  * mission's by its name), its run (`sweep/001`), and the iteration (`@30k`) or, a folder named by when it was saved,
- * that (`saved Dec 18 17:20`). */
-export function checkpointText(source: NonNullable<OverviewValue["source"]>, numbers: ReadonlyMap<string, number>): string {
+ * that (`saved Dec 18 17:20`). `detail` 0 leaves out when it was saved; 2 names the run by its whole experiment
+ * (`job_0/sweep/001`). */
+export function checkpointText(source: NonNullable<OverviewValue["source"]>, numbers: ReadonlyMap<string, number>,
+  detail: 0 | 1 | 2 = 1): string {
   const number = numbers.get(source.launch);
   const launch = number === undefined ? missionNameOf(source.launch) : `#${number}`;
-  const run = source.experiment.split("/").slice(-2).join("/");
+  const run = detail === 2 ? source.experiment : source.experiment.split("/").slice(-2).join("/");
+  if (detail === 0) return `${launch} ${run}`;
   const saved = /^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})/.exec(source.checkpoint);
   const when = source.iteration !== null ? `@${shortNumber(source.iteration)}`
     : saved ? `saved ${new Date(Date.UTC(+saved[1]!, +saved[2]! - 1, +saved[3]!)).toLocaleDateString("en", { month: "short", day: "numeric", timeZone: "UTC" })} ${saved[4]}:${saved[5]}`
@@ -564,14 +576,26 @@ export function checkpointText(source: NonNullable<OverviewValue["source"]>, num
 }
 
 /** How the overview writes a setting's value: `valueText`, a checkpoint's path (one the core told: `source`) by
- * `checkpointText`, the same path alike wherever it is written. */
+ * `checkpointText`, in as few words as tell the checkpoints written here apart (`#1 sweep/003`, when it was saved
+ * only for two of one run), the same path alike wherever it is written. */
 export function valueNames(overview: Pick<Overview, "facts" | "launches">): (value: unknown, present?: boolean) => string {
   const numbers = launchNumbers(overview);
-  const named = new Map<string, string>();
+  const sources = new Map<string, NonNullable<OverviewValue["source"]>>();
   for (const fact of overview.facts) {
     for (const each of fact.values) {
-      if (each.source && typeof each.value === "string" && !named.has(each.value)) named.set(each.value, checkpointText(each.source, numbers));
+      if (each.source && typeof each.value === "string" && !sources.has(each.value)) sources.set(each.value, each.source);
     }
   }
+  const paths = [...sources.keys()];
+  const details = paths.map((): 0 | 1 | 2 => 0);
+  const name = (index: number) => checkpointText(sources.get(paths[index]!)!, numbers, details[index]!);
+  for (let round = 0; round < 2; round += 1) {
+    const seen = new Map<string, number[]>();
+    paths.forEach((_, index) => seen.set(name(index), [...(seen.get(name(index)) ?? []), index]));
+    const clashing = [...seen.values()].filter((indices) => indices.length > 1).flat();
+    if (!clashing.length) break;
+    for (const index of clashing) details[index] = (details[index]! + 1) as 1 | 2;
+  }
+  const named = new Map(paths.map((path, index) => [path, name(index)]));
   return (value, present = true) => (present && typeof value === "string" && named.get(value)) || valueText(value, present);
 }
