@@ -5,7 +5,7 @@
  * checkpoints to analyse. */
 
 import { Menu } from "@mantine/core";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 
 import { AnchorLink, MenuItemLink } from "../../../ui/links";
 import { ComparePair } from "./ComparePair";
@@ -15,10 +15,9 @@ import { alongCheckpoints, iterationSpan, launchReads, namesText, provenanceText
 import { CHECKPOINT_COLOURS, CheckpointChart } from "./CheckpointChart";
 import { differences, fileShort, type Overview, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, standing, startNames, valueNames, valueText } from "./overview";
 import type { SelectedProps } from "./SelectedConfiguration";
-import { overviewLink } from "./overviewAddress";
+import { againLink, overviewLink } from "./overviewAddress";
 
 export function SelectedAnalysis({ overview, index, names, launchNumbers, file, comparing, onCompare, compared, onCloseCompare }: SelectedProps) {
-  const navigate = useNavigate();
   const configuration = overview.configurations[index]!;
   const settings = settingNames(overview.facts);
   const starts = startNames(overview);
@@ -42,16 +41,9 @@ export function SelectedAnalysis({ overview, index, names, launchNumbers, file, 
   const job = experiments[0]?.name.split("/")[0];
   const sources = [...new Map(experiments.flatMap((experiment) => (experiment.source ? [[experiment.source.experiment, experiment.source] as const] : []))).values()];
 
-  const analyseAgain = () => {
-    const overrides = changed.filter((difference) => !overview.facts[difference.fact]?.source).map((difference) => {
-      const fact = overview.facts[difference.fact]!;
-      return { ...(fact.component ? { component: fact.component } : {}), path: fact.path.join("."), value: difference.value.value };
-    });
-    void navigate({
-      to: "/missions/$", params: { _splat: file },
-      search: { edit: true, again: { job: job ?? "again", name: `again-${names[index]!.toLowerCase()}`, config_file: start.session_file, overrides } },
-    });
-  };
+  // Its own settings only: the training it read is a source, picked again.
+  const analyseAgain = againLink(file, overview, changed.filter((difference) => !overview.facts[difference.fact]?.source),
+    { job: job ?? "again", name: `again-${names[index]!.toLowerCase()}`, sessionFile: start.session_file });
 
   return (
     <section className="mo-panel" aria-label="The selected configuration" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -116,7 +108,7 @@ export function SelectedAnalysis({ overview, index, names, launchNumbers, file, 
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <button type="button" className="mo-button" data-active={comparing || undefined} onClick={onCompare}
           aria-pressed={comparing}>{comparing ? "Click another configuration…" : "Compare with…"}</button>
-        <button type="button" className="mo-button" onClick={analyseAgain}>Analyse again with…</button>
+        <Link className="mo-button" {...analyseAgain}>Analyse again with…</Link>
         <Menu position="bottom-start" withinPortal>
           <Menu.Target>
             <button type="button" className="mo-button" disabled={sources.length === 0}>Pick checkpoints</button>

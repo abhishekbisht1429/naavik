@@ -104,3 +104,16 @@ test("the selected configuration's ways out are links: its analyses' missions, t
   expect(items.length).toBeGreaterThan(0);
   for (const item of items) expect(item.getAttribute("href")).toMatch(/^\/launches\/[^/?]+\?analyseExperiment=/);
 });
+
+test("launching a configuration again is a link to its mission's builder, with what it changed", async () => {
+  renderOverviewAt(`/missions/${MISSION_PATH}`, () => analysedAnswer());
+  const ring = within(await screen.findByRole("img", { name: "Configurations on the mission ring" }));
+  fireEvent.click(ring.getByRole("button", { name: /^A1 / }));
+  const selected = within(await screen.findByRole("region", { name: "The selected configuration" }));
+
+  const again = new URL(selected.getByRole("link", { name: "Launch again with…" }).getAttribute("href")!, "http://here");
+
+  expect(again.pathname).toBe(`/missions/${MISSION_PATH}`);
+  expect(again.searchParams.get("edit")).toBe("true");
+  expect(JSON.parse(again.searchParams.get("again")!)).toMatchObject({ name: "again-a1" });
+});

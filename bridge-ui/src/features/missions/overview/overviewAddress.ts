@@ -2,7 +2,7 @@
  * core gives it, or by one of its experiments), the launch lit, what it is scored by. Every link to an overview is
  * made here (`overviewLink`), and the overview writes its own back, so a copied address opens the same view. */
 
-import type { AnalysisAsked, OverviewAsked, RecordedAsked } from "./overview";
+import type { AnalysisAsked, Difference, Overview, OverviewAsked, RecordedAsked } from "./overview";
 
 export interface OverviewAt {
   /** The configuration selected, by its key (`configuration.key`). */
@@ -62,4 +62,18 @@ export function overviewAt(search: Record<string, unknown>): OverviewAt {
 /** The link to `file`'s overview, opened `at`. */
 export function overviewLink(file: string, at: OverviewAt = {}) {
   return { to: "/missions/$" as const, params: { _splat: file }, search: { tab: "overview" as const, ...kept(at) } };
+}
+
+/** The mission page that launches a configuration again (`file`'s builder, opened with a new job of it): from the
+ * session file `sessionFile`, with the settings it changed (`changed`, of `overview`'s settings) as overrides. */
+export function againLink(file: string, overview: Pick<Overview, "facts">, changed: readonly Pick<Difference, "fact" | "value">[],
+  again: { job: string; name: string; sessionFile: string }) {
+  const overrides = changed.map((difference) => {
+    const fact = overview.facts[difference.fact]!;
+    return { ...(fact.component ? { component: fact.component } : {}), path: fact.path.join("."), value: difference.value.value };
+  });
+  return {
+    to: "/missions/$" as const, params: { _splat: file },
+    search: { edit: true as const, again: { job: again.job, name: again.name, config_file: again.sessionFile, overrides } },
+  };
 }

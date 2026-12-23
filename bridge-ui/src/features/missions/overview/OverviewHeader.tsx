@@ -9,12 +9,12 @@ import { Checkbox, Popover, SegmentedControl, Select, Stack, Text } from "@manti
 import { useMemo, useState } from "react";
 
 import { FetchMetrics } from "../../comparisons/FetchMetrics";
-import { runStateColour, runStateText } from "./runStates";
+import { runStateColour, runStateCounts, runStateText } from "./runStates";
 import { TagChooser } from "./TagChooser";
 import { useTags } from "../../home/tags";
 import { analysisOutcomeText, askingEntry, higherIsBetter, launchReads, readsText } from "./analyses";
 import { analysisMissionNames, entryName, entryShort, entryTitle } from "./analysisNames";
-import { askedSettings, fileShort, type Overview, type OverviewAsked, READINGS, readingText, stateCounts } from "./overview";
+import { askedSettings, fileShort, type Overview, type OverviewAsked, READINGS, readingText } from "./overview";
 
 export interface HeaderProps {
   overview: Overview;
@@ -28,11 +28,11 @@ export interface HeaderProps {
 
 export function OverviewHeader({ overview, file, asked, onAsk, allLaunches, launchNumbers }: HeaderProps) {
   const missionNames = analysisMissionNames(overview);
-  const counts = stateCounts(overview.experiments);
+  const counts = new Map(runStateCounts(overview.experiments).map(({ state, count }) => [state, count]));
   // Each state's count in its colour, done first.
   const states = (["finished", "failed", "running", "stopped", "queued"] as const).flatMap((state) => (counts.get(state)
     ? [<span key={state} style={{ color: runStateColour(state) }}>{counts.get(state)} {runStateText(state)}</span>] : []));
-  const unknown = counts.get(null) ?? 0;
+  const unknown = overview.experiments.length - [...counts.values()].reduce((sum, count) => sum + count, 0);
   const changed = overview.launches.filter((launch) => launch.commit_changed).map((launch) => `#${launchNumbers.get(launch.launch)}`);
   const versions = [...new Set(overview.launches.flatMap((launch) => (launch.mission_file_version ? [launch.mission_file_version] : [])))];
   const notHere = overview.launches.filter((launch) => !launch.here);

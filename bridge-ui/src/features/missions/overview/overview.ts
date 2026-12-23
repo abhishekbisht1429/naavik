@@ -469,13 +469,6 @@ export function originText(origin: { kind: string } | null | undefined): string 
     ?? origin.kind;
 }
 
-/** How many of the experiments are in each state (`finished`, `running`, `failed`, ...; unknown as `null`). */
-export function stateCounts(experiments: readonly Pick<OverviewExperiment, "state">[]): Map<string | null, number> {
-  const counts = new Map<string | null, number>();
-  for (const experiment of experiments) counts.set(experiment.state ?? null, (counts.get(experiment.state ?? null) ?? 0) + 1);
-  return counts;
-}
-
 // -- the best so far ----------------------------------------------------------------------------
 
 export interface BestSoFar {

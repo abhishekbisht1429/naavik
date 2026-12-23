@@ -5,7 +5,7 @@
  * launch it again. */
 
 import { Menu } from "@mantine/core";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 
 import { AnchorLink, MenuItemLink } from "../../../ui/links";
 import { CHECKPOINT_COLOURS, CheckpointChart } from "./CheckpointChart";
@@ -17,7 +17,7 @@ import {
   type AnalysedAlong, analysedFormat, analysedOf, analysisLaunchNumbers, readsText, spanText, stepText,
   valueAt,
 } from "./analyses";
-import { overviewLink } from "./overviewAddress";
+import { againLink, overviewLink } from "./overviewAddress";
 import { ResultsLinks } from "./ResultsLinks";
 import { differences, fileShort, originText, type Overview, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, standing, startNames, valueNames } from "./overview";
 import { analysisMissionNames, entryName, entryShort, entryTitle, namesApart } from "./analysisNames";
@@ -38,7 +38,6 @@ export interface SelectedProps {
 }
 
 export function SelectedConfiguration({ overview, index, names, launchNumbers, file, comparing, onCompare, compared, onCloseCompare }: SelectedProps) {
-  const navigate = useNavigate();
   const configuration = overview.configurations[index]!;
   const settings = settingNames(overview.facts);
   const files = startNames(overview);
@@ -63,16 +62,8 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
   const training = overview.training_scores[index];
   const trainingFormat = scoreFormat(overview.training_scores.flatMap((each) => (each ? [each.mean] : [])));
 
-  const launchAgain = () => {
-    const overrides = changed.map((difference) => {
-      const fact = overview.facts[difference.fact]!;
-      return { ...(fact.component ? { component: fact.component } : {}), path: fact.path.join("."), value: difference.value.value };
-    });
-    void navigate({
-      to: "/missions/$", params: { _splat: file },
-      search: { edit: true, again: { job: job ?? "again", name: `again-${names[index]!.toLowerCase()}`, config_file: start.session_file, overrides } },
-    });
-  };
+  const launchAgain = againLink(file, overview, changed,
+    { job: job ?? "again", name: `again-${names[index]!.toLowerCase()}`, sessionFile: start.session_file });
 
   return (
     <section className="mo-panel" aria-label="The selected configuration" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -180,7 +171,7 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
         </Menu>
         <button type="button" className="mo-button" data-active={comparing || undefined} onClick={onCompare}
           aria-pressed={comparing}>{comparing ? "Click another configuration…" : "Compare with…"}</button>
-        <button type="button" className="mo-button" onClick={launchAgain}>Launch again with…</button>
+        <Link className="mo-button" {...launchAgain}>Launch again with…</Link>
       </div>
       {compared !== null && compared !== index && <ComparePair overview={overview} a={index} b={compared} names={names} onClose={onCloseCompare} />}
     </section>
