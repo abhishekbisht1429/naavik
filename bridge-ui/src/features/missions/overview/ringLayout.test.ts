@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { linkShape, placeLabels, ringLayout, type RingNode } from "./ringLayout";
+import { linkShape, placeDotNames, placeLabels, ringLayout, type RingNode } from "./ringLayout";
 
 // Two starting points; the first grown to level 3 along two branches, the second to level 2.
 const NODES: RingNode[] = [
@@ -84,5 +84,34 @@ test("words go where they cover no dot, nothing written by a dot and no other wo
       expect(overlap(box, { x: dot.x - dot.r, y: dot.y - dot.r, width: 2 * dot.r, height: 2 * dot.r })).toBe(false);
     }
     for (const other of [...blocked, ...boxes.slice(index + 1)]) expect(overlap(box, other)).toBe(false);
+  });
+});
+
+test("a dot's name is written clear of every dot and of the names before it; with no room it gives way, unless looked at", () => {
+  // Many configurations on few rings in a small drawing: crowded.
+  const crowded: RingNode[] = [{ level: 1, parent: null, start: 0, runs: 3 },
+    ...Array.from({ length: 30 }, (_, index) => ({ level: 2 + (index % 3), parent: 0, start: 0, runs: 3 }))];
+  const layout = ringLayout(crowded, 300, 260);
+  const asked = crowded.map((_, index) => ({ index, width: 90, height: 13, givesWay: index !== 7 }));
+
+  const places = placeDotNames(asked, layout.dots, [], { width: 300, height: 260 });
+
+  const overlap = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  const written = [...places.entries()];
+  expect(places.has(7)).toBe(true);
+  expect(written.length).toBeLessThan(crowded.length);
+  written.forEach(([index, box], at) => {
+    if (index === 7) return;
+    for (const dot of layout.dots) expect(overlap(box, { x: dot.x - dot.r, y: dot.y - dot.r, width: 2 * dot.r, height: 2 * dot.r })).toBe(false);
+    for (const [, other] of written.slice(0, at)) expect(overlap(box, other)).toBe(false);
+  });
+});
+
+test("dots on neighbouring rings do not overlap, however many rings there are", () => {
+  const deep: RingNode[] = Array.from({ length: 9 }, (_, index) => ({ level: index + 1, parent: index === 0 ? null : index - 1, start: 0, runs: 6 }));
+  const layout = ringLayout(deep, 420, 380);
+  layout.dots.forEach((dot, index) => {
+    for (const other of layout.dots.slice(index + 1)) expect(Math.hypot(dot.x - other.x, dot.y - other.y)).toBeGreaterThan(dot.r + other.r);
   });
 });

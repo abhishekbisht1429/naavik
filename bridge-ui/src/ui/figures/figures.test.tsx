@@ -714,6 +714,15 @@ test("curves: the y axis is named by the quantity drawn, as the x axis by the it
   expect([scene.axes.x.name, scene.axes.y.name]).toEqual(["iteration", "KL"]);
 });
 
+test("curves named alike by the reader stay apart: each line and each group its own", () => {
+  const named = withGroupNames(CURVES, () => "A2", () => "A2 run");
+  const scene = curvesScene(named, look);
+  const ids = scene.parts.map((part) => part.id);
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(new Set(named.lines.map((line) => line.session_id)).size).toBe(CURVES.lines.length);
+  expect(new Set(named.bands.map((band) => band.group)).size).toBe(CURVES.bands.length);
+});
+
 test("curves' seed groups can be named as the reader knows their runs: its band, mean and members alike", () => {
   const named = withGroupNames(CURVES, (group) => `A2 ${group}`);
   const scene = curvesScene(named, look);

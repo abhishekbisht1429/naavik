@@ -8,7 +8,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { alongCheckpoints } from "./analyses";
 import { CHECKPOINT_COLOURS, CheckpointChart } from "./CheckpointChart";
 import {
-  comparisonSearch, type Overview, pairDifferences, pairVerdict, scoreColour, scoreFormat, scoreRange, scoredBy, verdictSays,
+  comparisonSearch, type Overview, pairDifferences, pairVerdict, runLabels, scoreColour, scoreFormat, scoreRange, scoredBy, verdictSays,
 } from "./overview";
 import { namedAs, RunCurves } from "./RunCurves";
 import { ValueChange } from "./ValueChange";
@@ -24,9 +24,7 @@ export function ComparePair({ overview, a, b, names, onClose }: {
   const verdict = pairVerdict(overview, a, b);
   const differ = pairDifferences(overview, a, b);
   const runs = overview.experiments.filter((experiment) => experiment.configuration === a || experiment.configuration === b);
-  const ofRun = new Map(runs.map((run) => [`${run.launch}/${run.name}`, run.configuration]));
-  const configurationOf = (session: string) => ofRun.get(session)
-    ?? runs.find((run) => session === run.name || session.endsWith(`/${run.name}`))?.configuration;
+  const { label, configurationOf } = runLabels(overview, runs, names);
   const tag = overview.outcome?.tag;
   const analysis = overview.kind === "analysis" || !!overview.analysis;
 
@@ -82,11 +80,7 @@ export function ComparePair({ overview, a, b, names, onClose }: {
           named={(curves) => namedAs(curves, (sessions) => {
             const found = sessions.map(configurationOf).find((index) => index !== undefined);
             return found === undefined ? "?" : names[found]!;
-          }, (session) => {
-            // A run by its configuration and its name (`B2 probes/long/002`), not its launch's long id.
-            const run = runs.find((each) => session === `${each.launch}/${each.name}` || session === each.name || session.endsWith(`/${each.name}`));
-            return run ? `${names[run.configuration]} ${run.name}` : session;
-          })} />
+          }, label)} />
       ) : null}
     </section>
   );

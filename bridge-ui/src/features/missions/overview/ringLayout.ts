@@ -5,6 +5,8 @@
  * that grew from it); and how each link is drawn (along its ring when both
  * ends are on one, else straight) and where its words go. Pure. */
 
+import { type NameBox, placeNames } from "../../../ui/graphs";
+
 export interface RingNode {
   level: number;
   /** The configuration it grew from (null: a starting point). */
@@ -89,7 +91,9 @@ export function ringLayout(nodes: readonly RingNode[], width: number, height: nu
   // Dots shrink to fit the most crowded ring.
   const perRing = rings.map((_, level) => nodes.filter((node) => node.level === level + 1).length);
   const room = Math.min(...rings.map((radius, level) => (perRing[level] ? (2 * Math.PI * radius) / perRing[level]! : Infinity)), slot * last);
-  const scale = Math.min(1, Math.max(0.35, room / 34));
+  // And to fit between rings: two dots at one angle on neighbouring rings, with the marks round them, apart.
+  const between = levels > 1 ? Math.max(0.12, (step / 2 - 9) / 17) : 1;
+  const scale = Math.min(1, Math.max(0.35, room / 34), between);
   const dots = nodes.map((node, index) => {
     const angle = normal((angles.get(index) ?? 0) + turn);
     const radius = rings[Math.max(0, node.level - 1)]!;
@@ -157,6 +161,40 @@ export interface Box {
   y: number;
   width: number;
   height: number;
+}
+
+/** A dot's name to write (`index`: its dot), as wide and high as it takes, and whether it gives way. */
+export interface DotName {
+  index: number;
+  width: number;
+  height: number;
+  givesWay: boolean;
+}
+
+/** How far round a dot its own marks reach (its ring, its runs' arcs): no other's name over them. */
+const MARKS = 4;
+
+/** Where each dot's name is written: under its dot, else over it, to its right or to its left, at the first place
+ * clear of every dot and its marks, of `blocked` and of the names written before it (in the order given) and inside
+ * the drawing; one that gives way is left out where none is (its dot says it when hovered), one that does not is
+ * written under its dot. */
+export function placeDotNames(asked: readonly DotName[], dots: readonly PlacedDot[], blocked: readonly Box[],
+  drawing: { width: number; height: number }): Map<number, Box> {
+  const edges = (box: Box): NameBox => ({ left: box.x, right: box.x + box.width, top: box.y, bottom: box.y + box.height });
+  const taken = [...dots.map((dot) => edges({ x: dot.x - dot.r - MARKS, y: dot.y - dot.r - MARKS, width: 2 * (dot.r + MARKS), height: 2 * (dot.r + MARKS) })),
+    ...blocked.map(edges)];
+  const placesOf = ({ index, width, height }: DotName): NameBox[] => {
+    const { x, y, r } = dots[index]!;
+    const away = r + MARKS + 2;
+    return [
+      { x: x - width / 2, y: y + away, width, height },
+      { x: x - width / 2, y: y - away - height, width, height },
+      { x: x + away + 2, y: y - height / 2, width, height },
+      { x: x - away - 2 - width, y: y - height / 2, width, height },
+    ].map(edges);
+  };
+  const written = placeNames(asked.map((name) => ({ of: name.index, places: placesOf(name), givesWay: name.givesWay })), taken, drawing);
+  return new Map(written.map(({ of, at }) => [of, { x: at.left, y: at.top, width: at.right - at.left, height: at.bottom - at.top }]));
 }
 
 /** Where each label goes: at its link's middle, else the nearest spot off it (along the link's normal, slid along the

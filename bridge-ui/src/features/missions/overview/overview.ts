@@ -119,6 +119,32 @@ export function launchNumbers(overview: Pick<Overview, "launches">): Map<string,
   return new Map(overview.launches.map((launch, index) => [launch.launch, index + 1]));
 }
 
+/** Runs (of `runs`) as their curves' lines are known (`launch/name`), each by its configuration's name and its own
+ * (`B2 probes/long/002`), with its launch's number where another launch has a run of the same name
+ * (`B8 #2 job_0/vit/001`); a line of no run given keeps its own. */
+export function runLabels(overview: Pick<Overview, "launches">, runs: readonly Pick<Overview["experiments"][number], "launch" | "name" | "configuration">[],
+  names: readonly string[]): { label: (session: string) => string; configurationOf: (session: string) => number | undefined } {
+  const numbers = launchNumbers(overview);
+  const byId = new Map(runs.map((run) => [`${run.launch}/${run.name}`, run]));
+  const runOf = (session: string) => {
+    const exact = byId.get(session);
+    if (exact) return exact;
+    // A line known by its name alone: its run, when only one has that name.
+    const named = runs.filter((run) => session === run.name || session.endsWith(`/${run.name}`));
+    return named.length === 1 ? named[0] : undefined;
+  };
+  const shared = (run: (typeof runs)[number]) => runs.some((other) => other !== run && other.name === run.name && other.launch !== run.launch);
+  return {
+    label: (session) => {
+      const run = runOf(session);
+      if (!run) return session;
+      const number = shared(run) ? numbers.get(run.launch) : undefined;
+      return `${names[run.configuration]}${number === undefined ? "" : ` #${number}`} ${run.name}`;
+    },
+    configurationOf: (session) => runOf(session)?.configuration,
+  };
+}
+
 /** A session file's name without its folders. */
 export function fileShort(path: string): string {
   return path.split("/").pop() ?? path;

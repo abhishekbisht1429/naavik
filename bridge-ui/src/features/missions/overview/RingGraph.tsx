@@ -13,7 +13,7 @@ import {
   linkChanges, linkEnds, type Overview, verdictSays, scoreColour, scoreFormat, scoreRange, scoredBy, settingNames, shortText, startNames, valueText,
   verdictText,
 } from "./overview";
-import { arrowhead, linkShape, placeLabels, ringLayout } from "./ringLayout";
+import { arrowhead, linkShape, placeDotNames, placeLabels, ringLayout } from "./ringLayout";
 import { runStateCounts, runStateText, runsOfConfigurations } from "./runStates";
 import { StateArcs, Wave } from "./StateMarks";
 
@@ -105,20 +105,27 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
   // A starting dot's file under it: when there is one file (more: the legend names them), or the dot is looked at.
   const fileUnder = (index: number) => overview.starts[configurations[index]!.start]?.configuration === index
     && (overview.starts.length === 1 || hovered === index || selected === index);
-  // What is written by each dot: its name under it, a starting point's file under that, ★ best over the best.
-  const written = configurations.flatMap((configuration, index) => {
-    const dot = layout.dots[index]!;
-    const name = `${names[index]} ${configuration.launches.map((launch) => `#${launchNumbers.get(launch) ?? "?"}`).join(" ")}`;
-    const boxes = [{ x: dot.x - (name.length * 6) / 2, y: dot.y + dot.r + 5, width: name.length * 6, height: 13 }];
-    if (fileUnder(index)) {
-      const file = files[configuration.start] ?? "";
-      boxes.push({ x: dot.x - (file.length * 7) / 2, y: dot.y + dot.r + 19, width: file.length * 7, height: 14 });
-    }
-    if (best === index) boxes.push({ x: dot.x - 26, y: dot.y - dot.r - 24, width: 52, height: 14 });
-    return boxes;
-  });
+  // What each dot says by it: its name (with its launches), a starting point's file under that; ★ best over the best.
+  const nameOf = (index: number) => {
+    const configuration = configurations[index]!;
+    const launches = configuration.launches.map((launch) => `#${launchNumbers.get(launch) ?? "?"}`).join(" ");
+    const said = configuration.experiments.length === 0 ? (overview.kind === "analysis" ? " · not analysed" : " · not run")
+      : configuration.score?.mean === undefined && by.analysis ? ` · ${by.unscored}` : "";
+    return { name: `${names[index]}${launches ? ` ${launches}` : ""}${said}`, file: fileUnder(index) ? files[configuration.start] ?? "" : null };
+  };
+  const starred = best === null ? [] : [{ x: layout.dots[best]!.x - 26, y: layout.dots[best]!.y - layout.dots[best]!.r - 24, width: 52, height: 14 }];
+  // Where each name is written: clear of every dot and of the others, those looked at first (always written), then
+  // the best, the starting points and the rest, each where it is free or not at all (its dot says it when hovered).
+  const looked = [selected, hovered].filter((index): index is number => index !== null && index !== undefined);
+  const order = [...new Set([...looked, ...(best === null ? [] : [best]),
+    ...configurations.flatMap((configuration, index) => (overview.starts[configuration.start]?.configuration === index ? [index] : [])),
+    ...configurations.map((_, index) => index)])];
+  const namePlaces = placeDotNames(order.map((index) => {
+    const { name, file } = nameOf(index);
+    return { index, width: Math.max(name.length * 6, (file?.length ?? 0) * 7), height: file === null ? 13 : 27, givesWay: !looked.includes(index) };
+  }), layout.dots, starred, { width, height });
   const boxes = placeLabels(labelled.map((item) => ({ middle: item.shape.middle, width: item.text.length * LETTER + 12, height: 15 })),
-    layout.dots, written);
+    layout.dots, [...namePlaces.values(), ...starred]);
 
   const say = (event: React.MouseEvent, lines: ReactNode[]) => {
     const box = (event.currentTarget as Element).closest("svg")!.getBoundingClientRect();
@@ -216,8 +223,8 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
           const hollow = configuration.experiments.length === 0;
           const score = configuration.score?.mean;
           const fill = range ? scoreColour(score, range.worst, range.best) : scoreColour(score, 0, 1);
-          const isStart = fileUnder(index);
-          const launches = configuration.launches.map((launch) => `#${launchNumbers.get(launch) ?? "?"}`).join(" ");
+          const place = namePlaces.get(index);
+          const said = nameOf(index);
           const dim = faded(index);
           return (
             <g key={`dot-${index}`} className="mo-dot" role="button" tabIndex={0} opacity={dim ? 0.18 : 1}
@@ -246,13 +253,14 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
               )}
               <StateArcs cx={dot.x} cy={dot.y} r={dot.r + 7.5} runs={runsOf.get(index) ?? []} />
               {selected === index && <circle cx={dot.x} cy={dot.y} r={dot.r + 10} fill="none" stroke="#fff" strokeWidth={1.6} strokeOpacity={0.85} />}
-              <text x={dot.x} y={dot.y + dot.r + 15} fontSize={10} fill={score === undefined ? "#5f6a8c" : DIM} textAnchor="middle" fontFamily={MONO}>
-                {names[index]}{launches ? ` ${launches}` : ""}{hollow ? (overview.kind === "analysis" ? " · not analysed" : " · not run")
-                  : score === undefined && by.analysis ? ` · ${by.unscored}` : ""}
-              </text>
-              {isStart && (
-                <text x={dot.x} y={dot.y + dot.r + 29} fontSize={11} fill={ring} textAnchor="middle" fontWeight={700} fontFamily={MONO}>
-                  {files[configuration.start]}
+              {place && (
+                <text x={place.x + place.width / 2} y={place.y + 10} fontSize={10} fill={score === undefined ? "#5f6a8c" : DIM} textAnchor="middle" fontFamily={MONO}>
+                  {said.name}
+                </text>
+              )}
+              {place && said.file !== null && (
+                <text x={place.x + place.width / 2} y={place.y + 24} fontSize={11} fill={ring} textAnchor="middle" fontWeight={700} fontFamily={MONO}>
+                  {said.file}
                 </text>
               )}
               {best === index && (

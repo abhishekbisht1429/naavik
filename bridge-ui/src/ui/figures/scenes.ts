@@ -33,13 +33,29 @@ function line(id: string, name: string, colour: string, points: [number, number 
  * knows the runs by another name, as a configuration's (`A2`), its band and mean are called that; and its lines by
  * `session` (each its own: a line is known by it), when given. */
 export function withGroupNames(curves: Curves, name: (group: string) => string, session?: (id: string) => string): Curves {
+  // Each still its own: a name given to two (two runs of one name in two launches) is told apart by a count.
+  const apart = () => {
+    const times = new Map<string, number>();
+    return (said: string) => {
+      const count = (times.get(said) ?? 0) + 1;
+      times.set(said, count);
+      return count === 1 ? said : `${said} (${count})`;
+    };
+  };
+  const groupApart = apart();
+  const groups = new Map<string, string>();
+  const groupName = (group: string) => {
+    if (!groups.has(group)) groups.set(group, groupApart(name(group)));
+    return groups.get(group)!;
+  };
+  const lineApart = apart();
   return {
     ...curves,
-    bands: curves.bands.map((band) => ({ ...band, group: name(band.group) })),
+    bands: curves.bands.map((band) => ({ ...band, group: groupName(band.group) })),
     lines: curves.lines.map((line) => ({
       ...line,
-      group: line.group === null || line.group === undefined ? line.group : name(line.group),
-      session_id: session ? session(line.session_id) : line.session_id,
+      group: line.group === null || line.group === undefined ? line.group : groupName(line.group),
+      session_id: lineApart(session ? session(line.session_id) : line.session_id),
     })),
   };
 }

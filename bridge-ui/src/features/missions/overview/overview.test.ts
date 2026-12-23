@@ -2,12 +2,12 @@ import { expect, test } from "vitest";
 
 import {
   bestSoFar, configurationNames, differences, linkChanges, linkEnds, overviewQuery, scoreColour, SCORE_RAMP, settingNames,
-  pairDifferences, pairVerdict, shortText, startNames, valueText, variedText, verdictText,
+  pairDifferences, pairVerdict, runLabels, shortText, startNames, valueText, variedText, verdictText,
 } from "./overview";
 import { tagGroups } from "./TagChooser";
 import { runStateColour, runStateCounts, runStateText } from "./runStates";
 import { TONE_COLOURS } from "../../../ui/graphs";
-import { overviewAnswer } from "./overviewTesting";
+import { FIRST, overviewAnswer, SECOND } from "./overviewTesting";
 
 test("a configuration is named by its session file's letter, its own as written first", () => {
   const overview = overviewAnswer();
@@ -142,4 +142,18 @@ test("two configurations differ in their session file, first, and in each settin
   expect(differ.map((difference) => difference.name)).toEqual(["session file", "lr", "frozen"]);
   expect(differ[0]).toMatchObject({ from: { value: "train.yaml" }, to: { value: "attn.yaml" } });
   expect(pairDifferences(overviewAnswer(), 0, 1).map((difference) => difference.name)).toEqual(["lr"]);
+});
+
+test("a run is named by its configuration and its name, and by its launch's number where another launch has one of that name", () => {
+  const runs = [
+    { launch: FIRST, name: "job_0/vit/001", configuration: 1 }, { launch: SECOND, name: "job_0/vit/001", configuration: 1 },
+    { launch: SECOND, name: "job_0/vit/002", configuration: 0 },
+  ];
+  const { label, configurationOf } = runLabels(overviewAnswer(), runs, ["A0", "B8"]);
+  expect([`${FIRST}/job_0/vit/001`, `${SECOND}/job_0/vit/001`, `${SECOND}/job_0/vit/002`].map(label))
+    .toEqual(["B8 #1 job_0/vit/001", "B8 #2 job_0/vit/001", "A0 job_0/vit/002"]);
+  expect(configurationOf(`${SECOND}/job_0/vit/002`)).toBe(0);
+  // Known by its name alone: its run where only one has it; else the line keeps its own name.
+  expect(label("job_0/vit/002")).toBe("A0 job_0/vit/002");
+  expect(label("job_0/vit/001")).toBe("job_0/vit/001");
 });
