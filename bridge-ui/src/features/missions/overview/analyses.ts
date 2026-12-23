@@ -89,10 +89,13 @@ export function iterationSpan(iterations: readonly number[]): string {
   return first === last ? `at ${stepText(first)}` : `${stepText(first)}–${stepText(last)}`;
 }
 
-/** Each analysis mission's launches numbered within it (`#1` its first), by launch. */
+/** Each analysis mission's launches' numbers among its file's (`#1` the first launched), by launch. */
 export function analysisLaunchNumbers(overview: Overview): Map<string, number> {
   const numbers = new Map<string, number>();
-  for (const mission of overview.analyses) mission.launches.forEach((launch, index) => numbers.set(launch, index + 1));
+  for (const mission of overview.analyses) mission.launches.forEach((launch, index) => {
+    const number = mission.numbers[index];
+    if (number) numbers.set(launch, number);
+  });
   return numbers;
 }
 
@@ -103,7 +106,7 @@ export function readsText(mission: Overview["analyses"][number], launchNumbers: 
     if (only && !only.includes(launch)) return [];
     const reads = (mission.reads[launch] ?? []).map((read) => launchNumbers.get(read) ?? Infinity)
       .sort((a, b) => a - b).map((number) => `#${Number.isFinite(number) ? number : "?"}`);
-    return [`#${index + 1} reads ${reads.join(", ")}`];
+    return [`#${mission.numbers[index] ?? "?"} reads ${reads.join(", ")}`];
   }).join(" · ");
 }
 

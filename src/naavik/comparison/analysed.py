@@ -21,7 +21,6 @@ import math
 import statistics
 import dataclasses
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Any, Mapping, Sequence
 
 from naavik.comparison.effective import EffectiveConfig
@@ -125,6 +124,8 @@ class AnalysisMission:
     #: The analysis session files its analyses of `quantity` ran, by name (none: not known, or a launch that ran one
     #: names none): what a results page is of.
     files: tuple[str, ...] = ()
+    #: Each of `launches`' number among the file's (`BatchView.number`; None: not numbered).
+    numbers: tuple[int | None, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -191,6 +192,7 @@ def analyses_of(graph: ConfigurationGraph, launches: Sequence[str], views: Seque
     by mission file, read where they ran or from their copies in `fetched`;
     `asked`: the entry to give runs of (to score by)."""
     from naavik.launcher.actions.file_and_launch_graph import experiment_node
+    from naavik.launcher.services.batches import oldest_first
     from naavik.presentation import PresentationError, Selection, analysis_quantities, analysis_values
     from naavik.reporting.events import Point
     from naavik.reporting.sessions import ReportError
@@ -199,7 +201,7 @@ def analyses_of(graph: ConfigurationGraph, launches: Sequence[str], views: Seque
     ours, placed = set(launches), set(graph.experiments)
     groups: dict[str | None, list[tuple[Any, tuple[str, ...]]]] = {}
     seen: set[str] = set()
-    for view in sorted(views, key=lambda each: (each.created is None, each.created or datetime.min, each.batch_id)):
+    for view in oldest_first(views):
         reads = tuple(launch for launch in (view.source_missions or ()) if launch in ours)
         if reads and view.receipt_path is not None and view.batch_id not in seen:
             seen.add(view.batch_id)
@@ -287,7 +289,7 @@ def analyses_of(graph: ConfigurationGraph, launches: Sequence[str], views: Seque
         missions.append(AnalysisMission(
             file=file, launches=tuple(view.batch_id for view, _ in members), here=tuple(here),
             reads=tuple((view.batch_id, reads) for view, reads in members), quantity=shown, problems=tuple(notes),
-            versions=versions, files=files))
+            versions=versions, files=files, numbers=tuple(view.number for view, _ in members)))
         problems += [f"{file or 'an analysis mission'}: {note}" for note in notes]
     return Analyses(tuple(missions), tuple(entries), tuple(analysed), asked_index, runs, tuple(problems))
 
@@ -484,6 +486,7 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
     from naavik.comparison.overview import higher_is_better as as_named, with_best_so_far
     from naavik.launcher.actions.file_and_launch_graph import experiment_node
     from naavik.launcher.errors import HpcError
+    from naavik.launcher.services.batches import oldest_first
     from naavik.launcher.services.receipt import recorded_experiments
     from naavik.presentation import PresentationError, Selection, analysis_quantities, analysis_values
     from naavik.presentation.selecting import settings_of
@@ -493,8 +496,7 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
 
     if checkpoint not in CHECKPOINTS:
         raise ValueError(f"an analysis outcome's checkpoint is one of {', '.join(CHECKPOINTS)}; got {checkpoint!r}")
-    order = lambda view: (view.created is None, view.created or datetime.min, view.batch_id)  # noqa: E731
-    views = sorted((view for view in views if view.receipt_path is not None), key=order)
+    views = oldest_first(view for view in views if view.receipt_path is not None)
     problems: list[str] = []
     of_launch = {view.batch_id: tuple(experiment_node(view.batch_id, name) for name in recorded_experiments(view.receipt))
                  for view in views}
@@ -534,11 +536,8 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
 
     trained_ids = sorted({parts_of(value)[0] for value in read.values()})
     by_id = {view.batch_id: view for view in training_views if view.receipt_path is not None}
-    numbers: dict[str, int] = {}
-    for file in {by_id[launch].launched_file for launch in trained_ids if launch in by_id}:
-        for number, view in enumerate(sorted((view for view in by_id.values() if view.launched_file == file), key=order), 1):
-            numbers[view.batch_id] = number
-    trained = tuple((launch, by_id[launch].launched_file if launch in by_id else None, numbers.get(launch, 0))
+    trained = tuple((launch, by_id[launch].launched_file if launch in by_id else None,
+                     (by_id[launch].number if launch in by_id else None) or 0)
                     for launch in trained_ids)
     t_configs = []
     # Every launch of the training files read, so the training configurations it did not read stand too.
@@ -546,8 +545,8 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
     placed = [launch for launch, view in by_id.items() if launch in trained_ids or view.launched_file in files]
     for launch in [launch for launch in trained_ids if launch not in by_id]:
         problems.append(f"{launch}, whose checkpoints were analysed, is not known here: its configurations are not placed")
-    for launch in sorted(placed, key=lambda launch: order(by_id[launch])):
-        view = by_id[launch]
+    for view in oldest_first(by_id[launch] for launch in placed):
+        launch = view.batch_id
         try:
             t_configs += effective_configs([experiment_node(launch, name) for name in recorded_experiments(view.receipt)],
                                            receipts_dir=_receipts_dir(view))
@@ -585,7 +584,7 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
             mission_file_version=view.mission_file_version, state=view.state, experiment_states=view.experiment_states,
             host=None if view.host is None else view.host.host, here=view.batch_id in here,
             experiments=of_launch[view.batch_id], varied=_varied(graph, of_launch[view.batch_id]),
-            problems=tuple(notes.get(view.batch_id, ()))))
+            problems=tuple(notes.get(view.batch_id, ())), number=view.number, version_number=view.version_number))
     shown = None if outcome is None else scored(graph, runs or {}, outcome)
     if shown is not None:
         # After each launch, a training run stands at the latest checkpoint analysed by then.

@@ -110,8 +110,7 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile, at
   allLaunches: string[]; onOpenFile?: () => void; at: OverviewAt; onAt?: (at: OverviewAt) => void;
 }) {
   const names = useMemo(() => configurationNames(overview), [overview]);
-  const numbers = useMemo(() => numbersOf({ launches: allLaunches.length ? allLaunches.map((launch) => ({ launch })) as Overview["launches"] : overview.launches }),
-    [allLaunches, overview.launches]);
+  const numbers = useMemo(() => numbersOf(overview), [overview]);
   const [chosen, setChosen] = useKept<number | null>(`missionOverview:chosen:${file}`, null);
   const [hoveredLaunch, setHoveredLaunch] = useState<string | null>(null);
   // The launch the address lights (a launch page's link): lit until another is hovered, or it is let go.

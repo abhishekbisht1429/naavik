@@ -5761,6 +5761,10 @@ export interface components {
             file_now: string | null;
             /** Mission File Version */
             mission_file_version: string | null;
+            /** Number */
+            number: number | null;
+            /** Version Number */
+            version_number: number | null;
             /** One Session File */
             one_session_file: string | null;
             /** Campaign */
@@ -6066,6 +6070,10 @@ export interface components {
             file_now: string | null;
             /** Mission File Version */
             mission_file_version: string | null;
+            /** Number */
+            number: number | null;
+            /** Version Number */
+            version_number: number | null;
             /** One Session File */
             one_session_file: string | null;
             /** Campaign */
@@ -6856,6 +6864,11 @@ export interface components {
              * @default []
              */
             files: string[];
+            /**
+             * Numbers
+             * @default []
+             */
+            numbers: (number | null)[];
         };
         /**
          * OverviewAnalysisOutcomeView
@@ -6997,6 +7010,8 @@ export interface components {
         OverviewLaunchView: {
             /** Launch */
             launch: string;
+            /** Number */
+            number: number | null;
             /** Created */
             created: string | null;
             /** Commit */
@@ -7005,6 +7020,8 @@ export interface components {
             commit_changed: boolean;
             /** Mission File Version */
             mission_file_version: string | null;
+            /** Version Number */
+            version_number: number | null;
             /** State */
             state: string | null;
             /** Experiment States */

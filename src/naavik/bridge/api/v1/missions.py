@@ -135,6 +135,11 @@ class Mission(FromDomain):
     #: `services.mission_file_versions`): launches with the same version ran
     #: the same file. None when it cannot be known.
     mission_file_version: str | None = None
+    #: What it is called on its file's pages: its number among the launches of `file_now` (else `launched_file`), and
+    #: its version's among those they ran, each 1 the first launched, whichever launches are listed. None: not known,
+    #: a launch found only on its host, or one given by itself rather than in a listing.
+    number: int | None = None
+    version_number: int | None = None
     #: The session file every experiment of it ran (an experiment that
     #: records its own says it too); None when they ran several, or when
     #: that cannot be known.

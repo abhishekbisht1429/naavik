@@ -39,7 +39,7 @@ function status(active = false, experiments: Model<"ExperimentState">[] = []) {
     mission: { mission: SOURCE, created: null, host: null, launched_with_host: "cluster", batch_dir: null, description: "lr sweep",
                experiment_count: 2, status: "completed", state: active ? "running" : "completed", active, error: null, origin: "local",
                submitted_from: null, now: null, problem: null, attempts: [], campaign: "vit", launched_file: null,
-               mission_file_version: null, source_missions: [] },
+               mission_file_version: null, number: null, version_number: null, source_missions: [] },
     host: { transport: "ssh", name: "cluster" },
     problem: null,
     experiments,

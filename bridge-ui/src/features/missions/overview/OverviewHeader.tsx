@@ -219,7 +219,7 @@ function OutcomePicker({ overview, asked, onAsk, launchNumbers }: Pick<HeaderPro
                 </div>
                 {missing.length > 0 && (
                   <div className="mo-fetches">
-                    {missing.map((launch) => <FetchLaunch key={launch} launch={launch} number={mission.launches.indexOf(launch) + 1} />)}
+                    {missing.map((launch) => <FetchLaunch key={launch} launch={launch} number={mission.numbers[mission.launches.indexOf(launch)] ?? undefined} />)}
                   </div>
                 )}
               </div>

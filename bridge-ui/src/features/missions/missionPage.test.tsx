@@ -38,13 +38,13 @@ function launch(id: string, created: string, version: string | null, overrides: 
     batch_dir: `/scratch/${id}`, description: null, experiment_count: 2, status: "submitted", error: null,
     origin: "local", submitted_from: null, state: null, active: null, experiment_states: null, now: null,
     problem: null, observed_at: null, state_is_final: false, launch_notice: null, attempts: [], campaign: "vit", launched_file: PATH, file_now: PATH,
-    mission_file_version: version, one_session_file: null, session_values: null, source_missions: [], trained_from: [], ...overrides,
+    mission_file_version: version, number: 1, version_number: version === null ? null : 1, one_session_file: null, session_values: null, source_missions: [], trained_from: [], ...overrides,
   };
 }
 
 const LAUNCHES = [
-  launch("sweep-new", "2026-12-03T09:00:00Z", "v-now"),
-  launch("sweep-mid", "2026-12-02T09:00:00Z", "v-old"),
+  launch("sweep-new", "2026-12-03T09:00:00Z", "v-now", { number: 3, version_number: 2 }),
+  launch("sweep-mid", "2026-12-02T09:00:00Z", "v-old", { number: 2 }),
   launch("sweep-old", "2026-12-01T09:00:00Z", "v-old"),
 ];
 

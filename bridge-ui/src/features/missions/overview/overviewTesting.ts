@@ -41,10 +41,10 @@ export function overviewAnswer(change: Partial<Overview> = {}): Overview {
     warnings: [],
     file: "campaigns/vit/missions/sweep.yaml",
     launches: [
-      { launch: FIRST, created: "2026-12-01T09:00:00Z", commit: "c1", commit_changed: false, mission_file_version: "v1", state: "done",
+      { launch: FIRST, number: 1, version_number: 1, created: "2026-12-01T09:00:00Z", commit: "c1", commit_changed: false, mission_file_version: "v1", state: "done",
         experiment_states: { done: 4 }, host: "cluster", here: true, experiments: of(0).concat(of(1)).map((e) => e.experiment), varied: [0], problems: [],
         best_so_far: { configuration: 1, value: 0.73, gain: null } },
-      { launch: SECOND, created: "2026-12-05T09:00:00Z", commit: "c2", commit_changed: true, mission_file_version: "v2", state: "done",
+      { launch: SECOND, number: 2, version_number: 2, created: "2026-12-05T09:00:00Z", commit: "c2", commit_changed: true, mission_file_version: "v2", state: "done",
         experiment_states: { done: 4 }, host: "cluster", here: true, experiments: of(2).concat(of(3)).map((e) => e.experiment), varied: [0], problems: [],
         best_so_far: { configuration: 3, value: 0.75, gain: 0.02 } },
     ],
@@ -115,7 +115,7 @@ export function analysedAnswer(change: Partial<Overview> = {}): Overview {
   });
   return overviewAnswer({
     analyses: [{ file: "campaigns/vit/missions/probes.yaml", launches: [PROBE_1, PROBE_2], here: [PROBE_1, PROBE_2],
-      reads: { [PROBE_1]: [FIRST], [PROBE_2]: [SECOND] }, quantity: "probe/acc", problems: [], versions: [], files: [PROBE_SESSION_FILE] }],
+      reads: { [PROBE_1]: [FIRST], [PROBE_2]: [SECOND] }, quantity: "probe/acc", problems: [], versions: [], files: [PROBE_SESSION_FILE], numbers: [1, 2] }],
     analysis_entries: [entry({ "probe.depth": 1 }, 3), entry({ "probe.depth": 2 }, 1)],
     analysed: [along(1, 0, [0.5, 0.66], 1), along(2, 0, [0.52, 0.6], 3), along(3, 0, [0.55, 0.62], 2), along(3, 1, [0.4, 0.45], 1)],
     ...change,
@@ -160,10 +160,10 @@ export function analysisMissionAnswer(change: Partial<Overview> = {}): Overview 
   return overviewAnswer({
     file: PROBES_FILE, kind: "analysis",
     launches: [
-      { launch: PROBE_1, created: "2026-12-10T09:00:00Z", commit: "c3", commit_changed: false, mission_file_version: "v1", state: "done",
+      { launch: PROBE_1, number: 1, version_number: 1, created: "2026-12-10T09:00:00Z", commit: "c3", commit_changed: false, mission_file_version: "v1", state: "done",
         experiment_states: { done: 8 }, host: "cluster", here: true, experiments: of(0).concat(of(1)).map((e) => e.experiment), varied: [0], problems: [],
         best_so_far: { configuration: 1, value: 0.64, gain: null } },
-      { launch: PROBE_2, created: "2026-12-12T09:00:00Z", commit: "c3", commit_changed: false, mission_file_version: "v1", state: "done",
+      { launch: PROBE_2, number: 2, version_number: 1, created: "2026-12-12T09:00:00Z", commit: "c3", commit_changed: false, mission_file_version: "v1", state: "done",
         experiment_states: { done: 8 }, host: "cluster", here: true, experiments: of(2).concat(of(3)).map((e) => e.experiment), varied: [0, 1], problems: [],
         best_so_far: { configuration: 3, value: 0.7, gain: 0.06 } },
     ],

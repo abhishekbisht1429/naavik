@@ -116,7 +116,7 @@ function launched(id: string, created: string, file: string | null, now: string 
     type: "launch", mission: id, created, host: null, launched_with_host: null, batch_dir: null, description: null,
     experiment_count: 1, status: "submitted", error: null, origin: "local", submitted_from: null, now: null, state: "completed",
     active: false, experiment_states: null, problem: null, launch_notice: null, attempts: [], campaign: "vit",
-    source_missions: [], observed_at: null, state_is_final: true, launched_file: file, file_now: now, mission_file_version: null,
+    source_missions: [], observed_at: null, state_is_final: true, launched_file: file, file_now: now, mission_file_version: null, number: null, version_number: null,
     one_session_file: null, session_values: null, trained_from: [] } };
 }
 

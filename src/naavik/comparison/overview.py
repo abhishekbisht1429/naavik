@@ -806,6 +806,9 @@ class LaunchFacts:
     #: The settings its configurations differ in (`ConfigurationGraph.facts`, by index).
     varied: tuple[int, ...] = ()
     problems: tuple[str, ...] = ()
+    #: Its number among its file's launches, and its file version's (`BatchView.number`, `version_number`).
+    number: int | None = None
+    version_number: int | None = None
     #: The best configuration by its runs and those of the launches before it (None: none scored yet).
     best_so_far: BestSoFar | None = None
 
@@ -880,14 +883,14 @@ def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None =
     launches' own is read as such too, never placed as a configuration);
     `analysis` (`analysed.AnalysisAsked`): score the configurations by that
     analysis outcome instead (`training_scored` keeps `outcome`'s)."""
+    from naavik.launcher.services.batches import oldest_first
     from naavik.launcher.services.receipt import recorded_experiments
 
     from naavik.comparison.effective import effective_configs
     from naavik.launcher.actions.file_and_launch_graph import experiment_node
     from naavik.launcher.errors import HpcError
 
-    views = sorted((view for view in views if view.receipt_path is not None),
-                   key=lambda view: (view.created is None, view.created or datetime.min, view.batch_id))
+    views = oldest_first(view for view in views if view.receipt_path is not None)
     problems: list[str] = []
     experiments: list[str] = []
     of_launch: dict[str, tuple[str, ...]] = {}
@@ -924,7 +927,8 @@ def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None =
             experiment_states=view.experiment_states,
             host=None if view.host is None else view.host.host,
             here=here, experiments=of_launch[view.batch_id],
-            varied=_varied(graph, of_launch[view.batch_id]), problems=tuple(read_problems)))
+            varied=_varied(graph, of_launch[view.batch_id]), problems=tuple(read_problems),
+            number=view.number, version_number=view.version_number))
 
     states.update({experiment: run_state(status) for experiment, status in statuses.items()})
     here_of = {experiment: launch.here for launch in launches for experiment in launch.experiments}

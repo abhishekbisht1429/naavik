@@ -14,7 +14,7 @@ import { UnifiedDiff } from "../../ui/UnifiedDiff";
 import { LaunchLink, LaunchState, ObservationProblem, statesText } from "./Launches";
 import { useLaunchObservation } from "./launchStates";
 import { REFRESH_MS } from "./LaunchesPage";
-import { launchNumbersOf, versionLabels, type VersionLabel } from "./versions";
+import { versionLabels, type VersionLabel } from "./versions";
 import { attemptCount, byLastAttempt, lastResumed } from "./attempts";
 import { AnchorLink } from "../../ui/links";
 import { overviewLink } from "../missions/overview/overviewAddress";
@@ -97,7 +97,6 @@ export function MissionLaunches({ file, currentVersion }: { file: string; curren
   // A launch resumed (or retried, or extended) lately comes first: by its last attempt, then when it was launched.
   const rows = [...new Map(launches.items.map((row) => [row.mission, row])).values()].sort(byLastAttempt);
   const labels = versionLabels(rows, currentVersion);
-  const numbers = launchNumbersOf(rows);
   const pick = (mission: string, chosen: boolean) => {
     setComparison(null);
     // Two at most: a third replaces the one picked first.
@@ -118,7 +117,7 @@ export function MissionLaunches({ file, currentVersion }: { file: string; curren
     column.display({
       id: "number", header: "#",
       cell: (cell) => {
-        const said = `#${numbers.get(cell.row.original.mission) ?? "?"}`;
+        const said = `#${cell.row.original.number ?? "?"}`;
         return (
           <AnchorLink {...overviewLink(file, { launch: cell.row.original.mission })} size="sm" ff="monospace"
             aria-label={`Launch ${said} on the overview`} title="Light it on the mission's overview">{said}</AnchorLink>

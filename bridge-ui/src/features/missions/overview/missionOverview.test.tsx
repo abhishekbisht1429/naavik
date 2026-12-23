@@ -25,7 +25,7 @@ function launch(id: string, created: string): Model<"Mission"> {
     batch_dir: `/scratch/${id}`, description: null, experiment_count: 4, status: "submitted", error: null,
     origin: "local", submitted_from: null, state: null, active: null, experiment_states: null, now: null,
     problem: null, observed_at: null, state_is_final: false, launch_notice: null, attempts: [], campaign: "vit", launched_file: PATH,
-    file_now: PATH, mission_file_version: "v2", one_session_file: null, session_values: null, source_missions: [], trained_from: [],
+    file_now: PATH, mission_file_version: "v2", number: null, version_number: null, one_session_file: null, session_values: null, source_missions: [], trained_from: [],
   };
 }
 

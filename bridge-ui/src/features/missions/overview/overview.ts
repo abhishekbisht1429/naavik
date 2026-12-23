@@ -127,10 +127,9 @@ export function configurationNames(overview: Pick<Overview, "configurations" | "
   return names;
 }
 
-/** Each launch's number, from 1 in the order launched. */
+/** Each launch's number among its file's, 1 the first launched. */
 export function launchNumbers(overview: Pick<Overview, "launches">): Map<string, number> {
-  // The core sends a mission's launches oldest first, the order `launchNumbersOf` gives a listing in another order.
-  return new Map(overview.launches.map((launch, index) => [launch.launch, index + 1]));
+  return new Map(overview.launches.flatMap((launch) => (launch.number === null ? [] : [[launch.launch, launch.number] as const])));
 }
 
 /** Runs (of `runs`) as their curves' lines are known (`launch/name`), each by its configuration's name and its own

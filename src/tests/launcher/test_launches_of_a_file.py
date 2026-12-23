@@ -96,3 +96,28 @@ def test_launches_file_outside_a_repository_is_refused(receipts, tmp_path, capsy
 
     assert naavik_cli(["launches", "--file", str(outside / "sweep.yaml")]) != 0
     assert "not inside a Git repository" in capsys.readouterr().err
+
+
+def test_a_launch_is_numbered_among_its_files_launches_whichever_are_listed(receipts, repository):
+    from naavik.launcher.services.batches import load_receipts, select
+
+    path = "campaigns/vit/missions/sweep.yaml"
+    (repository / path).write_text("name: sweep\n")
+    launches = [("c", "03", path, "two"), ("a", "02", path, "one"), ("b", "04", path, "one"), ("untimed", None, path, "three"),
+                ("other", "01", "campaigns/vit/missions/other.yaml", "one"), ("unknown", "05", path, None)]
+    for name, day, manifest, version in launches:
+        write_receipt(receipts, name, repository, manifest)
+        receipt = json.loads((receipts / f"{name}.json").read_text())
+        del receipt["created"]          # as a launch whose time is not known records it
+        if day is not None:
+            receipt["created"] = f"2026-12-{day}T09:00:00+00:00"
+        (receipts / f"{name}.json").write_text(json.dumps({
+            **receipt, **({} if version is None else {"mission_file_version": version})}))
+
+    views = load_receipts(str(receipts))
+
+    # In the order launched, one of no known time last; each version by its first launch; another file's apart.
+    assert {view.batch_id: (view.number, view.version_number) for view in views} == {
+        "a": (1, 1), "c": (2, 2), "b": (3, 1), "unknown": (4, None), "untimed": (5, 3), "other": (1, 1)}
+    (newest,) = select(views, launched_file=path, repository=repository, limit=1)
+    assert (newest.batch_id, newest.number) == ("unknown", 4)

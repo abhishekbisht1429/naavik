@@ -72,11 +72,15 @@ class OverviewLaunchView(ApiModel):
     read here (else fetch it), its experiments and the settings they differ in."""
 
     launch: str
+    #: Its number among its file's launches (1 the first launched), whichever are asked; null: not known.
+    number: int | None = None
     created: datetime | None
     commit: str | None
     #: Its commit differs from the launch before it's.
     commit_changed: bool
     mission_file_version: str | None
+    #: That version's number among those launched, 1 the first (null: not known).
+    version_number: int | None = None
     state: str | None
     experiment_states: dict[str, int] | None
     host: str | None
@@ -245,6 +249,8 @@ class OverviewAnalysisMissionView(ApiModel):
     versions: list[OverviewAnalysisVersionView] = []
     #: The analysis session files its analyses of `quantity` ran (none: not known): what a results page is of.
     files: list[str] = []
+    #: Each of `launches`' number among its file's launches (null: not known).
+    numbers: list[int | None] = []
 
 
 class OverviewAnalysisEntryView(ApiModel):
@@ -393,7 +399,8 @@ class MissionOverviewView(Reported):
         launches, before = [], None
         for launch in found.launches:
             launches.append(OverviewLaunchView(
-                launch=launch.launch, created=launch.created, commit=launch.commit,
+                launch=launch.launch, number=launch.number, version_number=launch.version_number,
+                created=launch.created, commit=launch.commit,
                 commit_changed=before is not None and launch.commit is not None and launch.commit != before,
                 mission_file_version=launch.mission_file_version, state=launch.state,
                 experiment_states=launch.experiment_states, host=launch.host, here=launch.here,
@@ -494,7 +501,7 @@ def _analyses(found, spread) -> dict:
                                         versions=[OverviewAnalysisVersionView(settings=dict(version.settings),
                                                                               differs=list(version.differs))
                                                   for version in mission.versions],
-                                        files=list(mission.files))
+                                        files=list(mission.files), numbers=list(mission.numbers))
             for mission in analyses.missions],
         analysis_entries=[OverviewAnalysisEntryView(
             file=entry.file, quantity=entry.quantity, kind=entry.kind, entries=list(entry.entries), role=entry.role,

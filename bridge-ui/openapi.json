@@ -18029,6 +18029,28 @@
             ],
             "title": "Mission File Version"
           },
+          "number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "version_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Number"
+          },
           "one_session_file": {
             "anyOf": [
               {
@@ -18110,6 +18132,8 @@
           "launched_file",
           "file_now",
           "mission_file_version",
+          "number",
+          "version_number",
           "one_session_file",
           "campaign",
           "source_missions",
@@ -19037,6 +19061,28 @@
             ],
             "title": "Mission File Version"
           },
+          "number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "version_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Number"
+          },
           "one_session_file": {
             "anyOf": [
               {
@@ -19112,6 +19158,8 @@
           "launched_file",
           "file_now",
           "mission_file_version",
+          "number",
+          "version_number",
           "one_session_file",
           "campaign",
           "source_missions",
@@ -21196,6 +21244,21 @@
             "type": "array",
             "title": "Files",
             "default": []
+          },
+          "numbers": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Numbers",
+            "default": []
           }
         },
         "type": "object",
@@ -21207,7 +21270,8 @@
           "quantity",
           "problems",
           "versions",
-          "files"
+          "files",
+          "numbers"
         ],
         "title": "OverviewAnalysisMissionView",
         "description": "A mission file whose launches analysed these launches' checkpoints: its launches (the first first), those\nread here (the rest: fetch them), the launches each read, the quantity `analysed` shows of it."
@@ -21583,6 +21647,17 @@
             "type": "string",
             "title": "Launch"
           },
+          "number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
           "created": {
             "anyOf": [
               {
@@ -21620,6 +21695,17 @@
               }
             ],
             "title": "Mission File Version"
+          },
+          "version_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Number"
           },
           "state": {
             "anyOf": [
@@ -21696,10 +21782,12 @@
         "type": "object",
         "required": [
           "launch",
+          "number",
           "created",
           "commit",
           "commit_changed",
           "mission_file_version",
+          "version_number",
           "state",
           "experiment_states",
           "host",
