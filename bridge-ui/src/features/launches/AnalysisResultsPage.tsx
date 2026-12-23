@@ -34,7 +34,7 @@ const ANALYSES_READ = 200;
 /** While analyses are still queued or running, how often they are looked up again (ms). */
 const PENDING_REFRESH = 60_000;
 
-type Launch = { mission: string; created?: string | null; description?: string | null };
+type Launch = { mission: string; created?: string | null; description?: string | null; launched_file?: string | null };
 
 /** The analyses shown: one (its own page, with the way to see it with the file's others), or several
  * together, each linked to its own page. */
@@ -247,6 +247,10 @@ export function AnalysisResultsPage({ launch, file, launches: asked = [] }: {
   const own = shown.length === 1 ? shown[0]! : null;
   const items = useMemo(() => new Map<string, Launch>((analyses.data?.items ?? []).map((item) => [item.mission, item])), [analyses.data]);
   const toFetch = missionsToFetch(measured.error, newestFirst);
+  // The analysis mission file the launches shown are of (the overview's name for the analysis; `file` is the session
+  // file they ran): those shown, else every one analysing this launch, when they are of one.
+  const missionFiles = new Set((shown.length ? shown : newestFirst).map((mission) => items.get(mission)?.launched_file ?? null));
+  const analysisMission = missionFiles.size === 1 ? [...missionFiles][0] ?? undefined : undefined;
   let body;
   if (analyses.isPending) body = <Text size="sm" c="dimmed">Finding its analyses…</Text>;
   else if (analyses.error) body = <Text size="sm" c="red">its analyses could not be listed: {analyses.error.message}</Text>;
@@ -286,7 +290,7 @@ export function AnalysisResultsPage({ launch, file, launches: asked = [] }: {
         <AnchorLink to="/launches/$launch" params={{ launch }} size="sm" ff="monospace">{launch}</AnchorLink>
         {shownMeasured.data ? ` · ${plural(shownMeasured.data.runs.length, "run")} analysed` : ""}
       </Text>
-      <InMission launch={launch} analysis={file || undefined} />
+      <InMission launch={launch} analysis={analysisMission} />
       {pending.length > 0 && (
         <Group gap={6} aria-label="Analyses not ended">
           <Text size="xs">Waiting or running, shown as they end:</Text>

@@ -5,7 +5,7 @@ import type { Model } from "../../../api/models";
 import { json, liveEventStream } from "../../../api/testing";
 import { overviewLink } from "./overviewAddress";
 import { launchOf, MISSION_PATH, renderOverviewAt } from "./overviewPageTesting";
-import { analysedAnswer, FIRST, PROBE_1, PROBES_FILE } from "./overviewTesting";
+import { analysedAnswer, FIRST, PROBE_1, PROBE_SESSION_FILE, PROBES_FILE } from "./overviewTesting";
 
 afterEach(cleanup);
 
@@ -54,15 +54,22 @@ test("an analysis launch links to each launch it analysed, and to the results of
   const line = await screen.findByText("analyses the checkpoints of");
   const links = within(line.parentElement!);
   expect(links.getByRole("link", { name: FIRST }).getAttribute("href")).toBe(`/launches/${FIRST}`);
+  // Its results there, whichever session files its analyses ran (a results page's file is one of those, not its mission file).
   const results = router.buildLocation({
-    to: "/launches/$launch/analysis/results", params: { launch: FIRST }, search: { file: PROBES_FILE, launches: [PROBE_1] },
+    to: "/launches/$launch/analysis/results", params: { launch: FIRST }, search: { file: "", launches: [PROBE_1] },
   }).href;
   expect(links.getByRole("link", { name: `The results of these analyses of ${FIRST}` }).getAttribute("href")).toBe(results);
 });
 
 test("an analysis's results page links to the overview of the mission it analysed, scored by that analysis", async () => {
-  const { router } = renderOverviewAt(`/launches/${FIRST}/analysis/results?file=${encodeURIComponent(PROBES_FILE)}`, undefined,
-    launchAnswer(FIRST, MISSION_PATH));
+  const listing = { next_cursor: null, unreachable_hosts: [], warnings: [] };
+  const answer = launchAnswer(FIRST, MISSION_PATH);
+  // Its file is the session file its analyses ran; the overview names the analysis by their launches' mission file.
+  const { router } = renderOverviewAt(`/launches/${FIRST}/analysis/results?file=${encodeURIComponent(PROBE_SESSION_FILE)}`, undefined,
+    (url) => (url.pathname === "/api/v1/missions"
+      ? json({ ...listing, items: url.searchParams.get("active") === "true" ? []
+        : [{ ...launchOf(PROBE_1, "2026-12-10T09:00:00Z"), launched_file: PROBES_FILE, source_missions: [FIRST] }] })
+      : answer(url)));
 
   const link = await screen.findByRole("link", { name: /^The overview of mission / });
 
@@ -78,7 +85,7 @@ test("a configuration's analyses link to their results pages, one per launch of 
   const results = analyses.getAllByRole("link", { name: /^The results of .* for launch #1$/ });
 
   const page = router.buildLocation({
-    to: "/launches/$launch/analysis/results", params: { launch: FIRST }, search: { file: PROBES_FILE, launches: [PROBE_1] },
+    to: "/launches/$launch/analysis/results", params: { launch: FIRST }, search: { file: PROBE_SESSION_FILE, launches: [PROBE_1] },
   }).href;
   expect(results.map((each) => each.getAttribute("href"))).toContain(page);
 });

@@ -114,6 +114,9 @@ class AnalysisMission:
     #: The versions of its analyses (`settings_apart`: what its code, config and the leaves it has fix), in the
     #: order first met; none when it has one.
     versions: tuple[Version, ...] = ()
+    #: The analysis session files its analyses of `quantity` ran, by name (none: not known, or a launch that ran one
+    #: names none): what a results page is of.
+    files: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -208,7 +211,7 @@ def analyses_of(graph: ConfigurationGraph, launches: Sequence[str], views: Seque
                 pass
             except ReportError as error:
                 notes.append(f"{view.batch_id}: its analyses cannot be read: {error}")
-        shown, versions = None, ()
+        shown, versions, files = None, (), ()
         if here:
             # One analysis mission's data that cannot be read takes back what it added and says so; the page stands.
             kept = (len(entries), len(analysed), dict(runs), asked_index)
@@ -259,6 +262,7 @@ def analyses_of(graph: ConfigurationGraph, launches: Sequence[str], views: Seque
                         notes.append(f"its {shown} cannot be read: {error}")
                         values = None
                     if values is not None:
+                        files = tuple(sorted({cell.file for cell in values.cells if cell.file}))
                         made, asked_runs = _placed(graph, values.cells, seeds, placed, experiment_node,
                                                    {key: index_of[(shown, key)] for key in order},
                                                    asked_key)
@@ -270,13 +274,13 @@ def analyses_of(graph: ConfigurationGraph, launches: Sequence[str], views: Seque
                 del entries[kept[0]:], analysed[kept[1]:]
                 runs.clear()
                 runs.update(kept[2])
-                asked_index, shown, versions = kept[3], None, ()
+                asked_index, shown, versions, files = kept[3], None, (), ()
                 notes.append(f"its analyses cannot be read: {type(error).__name__}: {error}")
                 logging.getLogger(__name__).warning("the analyses of %s cannot be read", file, exc_info=True)
         missions.append(AnalysisMission(
             file=file, launches=tuple(view.batch_id for view, _ in members), here=tuple(here),
             reads=tuple((view.batch_id, reads) for view, reads in members), quantity=shown, problems=tuple(notes),
-            versions=versions))
+            versions=versions, files=files))
         problems += [f"{file or 'an analysis mission'}: {note}" for note in notes]
     return Analyses(tuple(missions), tuple(entries), tuple(analysed), asked_index, runs, tuple(problems))
 

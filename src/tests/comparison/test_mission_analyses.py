@@ -546,3 +546,25 @@ def test_an_analysis_is_asked_for_by_the_settings_it_has_those_its_sessions_lack
             for own in (entry["settings"], had)]
         assert all(answer.status_code == 200 for answer in answers)
         assert [answer.json()["analysis"]["entry"] for answer in answers] == [index, index]
+
+
+def test_an_analysis_mission_says_the_session_files_its_results_are_read_by(analysed_sweep):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from naavik.bridge.api import BridgeSettings, create_app
+    from naavik.bridge.api.auth import new_token
+
+    sweep, _ = analysed_sweep
+    token = new_token()
+    api = TestClient(create_app(BridgeSettings(repository=sweep.root), token=token, port=8790),
+                     base_url="http://127.0.0.1:8790", headers={"Authorization": f"Bearer {token}"})
+
+    (mission,) = api.get("/api/v1/missions/overview", params={"file": "batch.yaml"}).json()["analyses"]
+
+    assert mission["files"] == ["configs/probe.yaml"]
+    quantities = "/api/v1/presentation/analysis/quantities"
+    read = api.get(quantities, params={"mission": mission["here"], "analysis": mission["files"][0]})
+    assert read.status_code == 200, read.text
+    assert set(read.json()["launches"]) == set(mission["here"])
+    assert api.get(quantities, params={"mission": mission["here"], "analysis": mission["file"]}).status_code != 200

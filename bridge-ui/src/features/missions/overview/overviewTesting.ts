@@ -106,7 +106,7 @@ export function analysedAnswer(change: Partial<Overview> = {}): Overview {
   });
   return overviewAnswer({
     analyses: [{ file: "campaigns/vit/missions/probes.yaml", launches: [PROBE_1, PROBE_2], here: [PROBE_1, PROBE_2],
-      reads: { [PROBE_1]: [FIRST], [PROBE_2]: [SECOND] }, quantity: "probe/acc", problems: [], versions: [] }],
+      reads: { [PROBE_1]: [FIRST], [PROBE_2]: [SECOND] }, quantity: "probe/acc", problems: [], versions: [], files: [PROBE_SESSION_FILE] }],
     analysis_entries: [entry({ "probe.depth": 1 }, 3), entry({ "probe.depth": 2 }, 1)],
     analysed: [along(1, 0, [0.5, 0.66]), along(2, 0, [0.52, 0.6]), along(3, 0, [0.55, 0.62]), along(3, 1, [0.4, 0.45])],
     ...change,
@@ -114,6 +114,8 @@ export function analysedAnswer(change: Partial<Overview> = {}): Overview {
 }
 
 export const PROBES_FILE = "campaigns/vit/missions/probes.yaml";
+/** The analysis session file the probes ran. */
+export const PROBE_SESSION_FILE = "configs/probe.yaml";
 
 /** An analysis mission's overview (`probes.yaml`, #1 PROBE_1 read FIRST, #2 PROBE_2 read SECOND): its configurations
  * on the training's, `source lr` and its own `depth`; A0 as written (0.60), A1 lr 3e-4 (0.64), A2 depth 12 (0.66),

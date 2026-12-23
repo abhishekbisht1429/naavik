@@ -20877,6 +20877,14 @@
             "type": "array",
             "title": "Versions",
             "default": []
+          },
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Files",
+            "default": []
           }
         },
         "type": "object",
@@ -20887,7 +20895,8 @@
           "reads",
           "quantity",
           "problems",
-          "versions"
+          "versions",
+          "files"
         ],
         "title": "OverviewAnalysisMissionView",
         "description": "A mission file whose launches analysed these launches' checkpoints: its launches (the first first), those\nread here (the rest: fetch them), the launches each read, the quantity `analysed` shows of it."

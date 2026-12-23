@@ -219,6 +219,8 @@ class OverviewAnalysisMissionView(ApiModel):
     #: The versions of its analyses, in the order first met (none when it has one): what each fixes (its code,
     #: config file and the leaves it has or lacks) and which of those differ from the version before.
     versions: list[OverviewAnalysisVersionView] = []
+    #: The analysis session files its analyses of `quantity` ran (none: not known): what a results page is of.
+    files: list[str] = []
 
 
 class OverviewAnalysisEntryView(ApiModel):
@@ -454,7 +456,8 @@ def _analyses(found, spread) -> dict:
                                         quantity=mission.quantity, problems=list(mission.problems),
                                         versions=[OverviewAnalysisVersionView(settings=dict(version.settings),
                                                                               differs=list(version.differs))
-                                                  for version in mission.versions])
+                                                  for version in mission.versions],
+                                        files=list(mission.files))
             for mission in analyses.missions],
         analysis_entries=[OverviewAnalysisEntryView(
             file=entry.file, quantity=entry.quantity, kind=entry.kind, entries=list(entry.entries), role=entry.role,

@@ -6797,6 +6797,11 @@ export interface components {
              * @default []
              */
             versions: components["schemas"]["OverviewAnalysisVersionView"][];
+            /**
+             * Files
+             * @default []
+             */
+            files: string[];
         };
         /**
          * OverviewAnalysisOutcomeView

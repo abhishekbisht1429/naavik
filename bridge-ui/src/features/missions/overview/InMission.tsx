@@ -42,7 +42,7 @@ export function AnalysedFrom({ launch }: { launch: Model<"Mission"> }) {
         <Text key={source} size="sm" c="dimmed" span>
           <AnchorLink to="/launches/$launch" params={{ launch: source }} size="sm" ff="monospace">{source}</AnchorLink>
           {" · "}
-          <AnchorLink to="/launches/$launch/analysis/results" params={{ launch: source }} search={{ file, launches: [launch.mission] }} size="sm"
+          <AnchorLink to="/launches/$launch/analysis/results" params={{ launch: source }} search={{ file: "", launches: [launch.mission] }} size="sm"
             aria-label={`The results of these analyses of ${source}`}>
             the results ↗
           </AnchorLink>
