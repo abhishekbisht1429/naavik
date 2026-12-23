@@ -9,6 +9,7 @@ import { Checkbox, Popover, SegmentedControl, Select, Stack, Text } from "@manti
 import { useMemo, useState } from "react";
 
 import { FetchMetrics } from "../../comparisons/FetchMetrics";
+import { TagChooser } from "./TagChooser";
 import { useTags } from "../../home/tags";
 import { analysisOutcomeText, askingEntry, entryText, higherIsBetter, launchReads, ownText, readsText } from "./analyses";
 import { fileShort, type Overview, type OverviewAsked, READINGS, readingText, stateCounts } from "./overview";
@@ -58,6 +59,16 @@ export function OverviewHeader({ overview, file, asked, onAsk, allLaunches, laun
   );
 }
 
+/** Fetch one launch's metrics, followed in place (the button becomes its progress): `Fetch #2`, its id beneath. */
+function FetchLaunch({ launch, number }: { launch: string; number: number | undefined }) {
+  return (
+    <div className="mo-fetch">
+      <FetchMetrics mission={launch} label={`Fetch #${number ?? "?"}`} inPlace size="xs" />
+      <span className="mo-dim mo-mono" title={launch}>{launch}</span>
+    </div>
+  );
+}
+
 function FetchAll({ launches, launchNumbers }: { launches: string[]; launchNumbers: ReadonlyMap<string, number> }) {
   return (
     <Popover position="bottom-start" withinPortal>
@@ -69,9 +80,7 @@ function FetchAll({ launches, launchNumbers }: { launches: string[]; launchNumbe
       <Popover.Dropdown>
         <Stack gap="xs" aria-label="Launches not here">
           <Text size="sm">These ran elsewhere: their runs are read from copies fetched here (metrics only).</Text>
-          {launches.map((launch) => (
-            <FetchMetrics key={launch} mission={launch} label={`Fetch #${launchNumbers.get(launch)} (${launch})`} />
-          ))}
+          {launches.map((launch) => <FetchLaunch key={launch} launch={launch} number={launchNumbers.get(launch)} />)}
         </Stack>
       </Popover.Dropdown>
     </Popover>
@@ -148,7 +157,6 @@ function OutcomePicker({ overview, asked, onAsk, launchNumbers }: Pick<HeaderPro
   const shown = analysisOutcomeText(overview)
     ?? (outcome ? `${outcome.tag} · ${readingText(outcome.reading)} · ${outcome.higher_is_better ? "higher is better" : "lower is better"}` : "none");
   const tags = overview.tags;
-  const many = tags.length > 9;
   return (
     <Popover opened={opened} onChange={setOpened} position="bottom-end" withinPortal width={entries.length ? 600 : 380}>
       <Popover.Target>
@@ -162,20 +170,8 @@ function OutcomePicker({ overview, asked, onAsk, launchNumbers }: Pick<HeaderPro
           {outcome && (
             <div role="group" aria-label="From its own sessions">
               <div className="mo-title">From its own sessions</div>
-              <div className="mo-choices">
-                {(many ? tags.slice(0, 9) : tags).map((tag) => (
-                  <button key={tag} type="button" className="mo-choice" aria-pressed={!analysis && tag === outcome.tag}
-                    onClick={() => ownAsk({ metric: tag, higherIsBetter: !/loss|err|perplexity/i.test(tag) })}>
-                    {!analysis && tag === outcome.tag ? "✓ " : ""}{tag}
-                  </button>
-                ))}
-              </div>
-              {many && (
-                <Select size="xs" mt={4} searchable placeholder={`… ${tags.length - 9} more metrics`} aria-label="More metrics"
-                  data={tags.slice(9)} value={!analysis && tags.slice(9).includes(outcome.tag) ? outcome.tag : null}
-                  comboboxProps={{ withinPortal: false }}
-                  onChange={(tag) => tag && ownAsk({ metric: tag, higherIsBetter: !/loss|err|perplexity/i.test(tag) })} />
-              )}
+              <TagChooser tags={tags} chosen={!analysis ? outcome.tag : null} label="its own sessions' metrics"
+                onChoose={(tag) => ownAsk({ metric: tag, higherIsBetter: !/loss|err|perplexity/i.test(tag) })} />
             </div>
           )}
           {overview.analyses.map((mission) => {
@@ -203,8 +199,8 @@ function OutcomePicker({ overview, asked, onAsk, launchNumbers }: Pick<HeaderPro
                   {mine.length === 0 && <span className="mo-dim" style={{ fontSize: 12 }}>{missing.length ? "its launches are not here: fetch them to read what they recorded" : "nothing recorded that reads here"}</span>}
                 </div>
                 {missing.length > 0 && (
-                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 4 }}>
-                    {missing.map((launch) => <FetchMetrics key={launch} mission={launch} label={`Fetch #${mission.launches.indexOf(launch) + 1} (${launch})`} />)}
+                  <div className="mo-fetches">
+                    {missing.map((launch) => <FetchLaunch key={launch} launch={launch} number={mission.launches.indexOf(launch) + 1} />)}
                   </div>
                 )}
               </div>

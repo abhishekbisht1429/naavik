@@ -7,7 +7,7 @@
 import { useMemo } from "react";
 
 import { type EffectPanel, settingEffects } from "./effects";
-import { type Overview, scoreColour, scoreFormat, scoreRange, scoring, valueText } from "./overview";
+import { type Overview, scoreColour, scoreFormat, scoreRange, scoring, shortText, valueText } from "./overview";
 
 const BACKGROUND = "#05060b";
 const DIM = "#7f8bb0";
@@ -72,7 +72,7 @@ function Panel({ panel, overview, names, selected, onSelect, lit }: SettingEffec
           <g key={`value-${at}`}>
             <line x1={x(at)} x2={x(at)} y1={TOP} y2={HEIGHT - BOTTOM} stroke="#1c2540" />
             <text x={x(at)} y={HEIGHT - 8} fontSize={10.5} fill={DIM} textAnchor="middle" fontFamily={MONO}>
-              {(() => { const text = valueText(value); return text.length > 13 ? `${text.slice(0, 12)}…` : text; })()}
+              {shortText(valueText(value), 13)}
             </text>
           </g>
         ))}

@@ -4,12 +4,14 @@
  * do with it: pick its checkpoints, compare it with another configuration,
  * launch it again. */
 
+import { AnchorLink } from "../../../ui/links";
+import { ValueChange } from "./ValueChange";
 import { Menu } from "@mantine/core";
 import { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 
-import { useCurves } from "../../../api/presentation";
-import { CurvesFigure, useFigurePreferences } from "../../../ui/figures";
+import { type Curves, useCurves } from "../../../api/presentation";
+import { CurvesFigure, useFigurePreferences, withGroupNames } from "../../../ui/figures";
 import { comparisonQuery } from "../../comparisons/search";
 import { CHECKPOINT_COLOURS, CheckpointChart } from "./CheckpointChart";
 import {
@@ -18,7 +20,7 @@ import {
 } from "./analyses";
 import {
   differences, fileShort, type Overview, originText, scoreColour, scoreFormat, scoreRange, scoredBy, scoring, settingNames,
-  startNames, valueText,
+  startNames,
 } from "./overview";
 
 export interface SelectedProps {
@@ -109,9 +111,7 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
             {changed.map((difference) => (
               <div key={difference.fact} style={{ display: "contents" }}>
                 <span title={difference.address}>{difference.name}</span>
-                <span className="mo-mono" style={{ fontWeight: 700 }}>
-                  {valueText(difference.written.value, difference.written.present)} → {valueText(difference.value.value, difference.value.present)}
-                </span>
+                <ValueChange written={difference.written} value={difference.value} />
                 <span className="mo-badge" title={difference.value.origin?.at ?? undefined}>{originText(difference.value.origin)}</span>
               </div>
             ))}
@@ -132,7 +132,10 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
                     {state === "running" ? <circle cx={5} cy={5} r={4} fill="none" stroke={runColour} strokeWidth={1.5} />
                       : <circle cx={5} cy={5} r={4} fill={state === "failed" ? "#ff3355" : runColour} />}
                   </svg>
-                  <span className="mo-mono">#{launchNumbers.get(run.launch)} {run.name} seed {String(run.seed ?? "–")}</span>
+                  <AnchorLink to="/launches/$launch/experiments/$" params={{ launch: run.launch, _splat: run.name }} className="mo-mono mo-open"
+                    title="Open its experiment page" aria-label={`Open #${launchNumbers.get(run.launch) ?? "?"} ${run.name}`}>
+                    #{launchNumbers.get(run.launch)} {run.name} seed {String(run.seed ?? "–")} ↗
+                  </AnchorLink>
                   <span className="mo-mono" style={{ textAlign: "right", color: state === "failed" ? "#ff3355" : state ? "#5ce1ff" : undefined }}>
                     {state ? `${state}${run.value !== null && run.value !== undefined ? ` · ${format(run.value)}` : ""}`
                       : run.value !== null && run.value !== undefined ? format(run.value) : "not read"}
@@ -146,7 +149,7 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
 
       {(tag && launches.length > 0) || along.length > 0 ? (
         <div style={{ display: "grid", gridTemplateColumns: along.length && tag && launches.length ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)", gap: 10 }}>
-          {tag && launches.length > 0 && <RunCurves tag={tag} launches={launches} runs={runs.filter((run) => launches.includes(run.launch))}
+          {tag && launches.length > 0 && <RunCurves tag={tag} launches={launches} runs={runs.filter((run) => launches.includes(run.launch))} name={names[index]!}
             label={along.length ? `${tag} along training (its own sessions)` : undefined} />}
           {along.length > 0 && <AnalysedCurves overview={overview} along={along} />}
         </div>
@@ -180,7 +183,9 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
 }
 
 /** Its runs' curves of `tag`: each run's, and their band. */
-function RunCurves({ tag, launches, runs, label }: { tag: string; launches: string[]; runs: Overview["experiments"]; label?: string }) {
+function RunCurves({ tag, launches, runs, label, name }: {
+  tag: string; launches: string[]; runs: Overview["experiments"]; label?: string; name: string;
+}) {
   const [{ pointsPerLine }] = useFigurePreferences();
   // Grouped by seed (a band) unless its sessions cannot be: then a line each.
   const [grouped, setGrouped] = useState(true);
@@ -193,10 +198,16 @@ function RunCurves({ tag, launches, runs, label }: { tag: string; launches: stri
   return (
     <div aria-label={`${tag} over training`}>
       <div className="mo-dim" style={{ fontSize: 11.5, marginBottom: 2 }}>{label ?? `${tag} over training`}</div>
-      {curves.data ? <CurvesFigure curves={curves.data} label={`${tag} of the selected configuration`} />
+      {curves.data ? <CurvesFigure curves={namedCurves(curves.data, name)} label={`${tag} of the selected configuration`} />
         : <span className="mo-dim" style={{ fontSize: 12 }}>{curves.isError ? "its curves cannot be read" : "reading its curves…"}</span>}
     </div>
   );
+}
+
+/** Its runs' seed groups named by the configuration (`A2`, or `A2 G2` when its runs make more than one). */
+function namedCurves(curves: Curves, name: string): Curves {
+  const many = new Set(curves.bands.map((band) => band.group)).size > 1;
+  return withGroupNames(curves, (group) => (many ? `${name} ${group}` : name));
 }
 
 /** Its values along training, an analysis configuration each (of the quantity each analysis mission shows): the one

@@ -30,14 +30,15 @@ import { TrainingVsAnalysis } from "./TrainingVsAnalysis";
 import { WhatItRecorded } from "./WhatItRecorded";
 
 export function MissionOverview({ file, name, onOpenFile }: { file: string; name: string; onOpenFile?: () => void }) {
-  const [asked, setAsked] = useState<OverviewAsked>({});
+  // Kept while the page is open (tabs unmount it): what was asked, and every launch it has.
+  const [asked, setAsked] = useKept<OverviewAsked>(`missionOverview:asked:${file}`, {});
   const query = useMemo(() => overviewQuery(file, asked), [file, asked]);
   const overview = useDomain("/api/v1/missions/overview", { params: { query } },
     { refetchOnWindowFocus: false, placeholderData: keepPreviousData });
-  const [allLaunches, setAllLaunches] = useState<string[]>([]);
+  const [allLaunches, setAllLaunches] = useKept<string[]>(`missionOverview:launches:${file}`, []);
   useEffect(() => {
     if (overview.data && !asked.launches?.length) setAllLaunches(overview.data.launches.map((launch) => launch.launch));
-  }, [overview.data, asked.launches]);
+  }, [overview.data, asked.launches, setAllLaunches]);
   return (
     <div className="mission-overview" aria-label="Mission overview" aria-busy={overview.isFetching || undefined}>
       <Loading query={overview}>
@@ -64,7 +65,7 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
   const names = useMemo(() => configurationNames(overview), [overview]);
   const numbers = useMemo(() => numbersOf({ launches: allLaunches.length ? allLaunches.map((launch) => ({ launch })) as Overview["launches"] : overview.launches }),
     [allLaunches, overview.launches]);
-  const [chosen, setChosen] = useState<number | null>(null);
+  const [chosen, setChosen] = useKept<number | null>(`missionOverview:chosen:${file}`, null);
   const [hoveredLaunch, setHoveredLaunch] = useState<string | null>(null);
   const [comparing, setComparing] = useState(false);
   // The configurations as the mission ring or as a tree: kept per mission file.

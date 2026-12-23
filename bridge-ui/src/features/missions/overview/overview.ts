@@ -167,6 +167,20 @@ export function settingNames(facts: readonly (Pick<OverviewFact, "component" | "
 }
 
 /** A value in short: numbers as written briefly (3e-4, 2000, 0.05), lists and maps as JSON. */
+/** Text in at most about `room` characters, for a label or a row: a path by its last parts
+ * (`…/checkpoints/1950`), other long text cut in the middle. Show the whole (`title`) where it is shortened. */
+export function shortText(text: string, room = 32): string {
+  if (text.length <= room) return text;
+  if (text.includes("/")) {
+    const parts = text.split("/");
+    let kept = parts.pop()!;
+    while (parts.length && kept.length + parts[parts.length - 1]!.length + 3 <= room) kept = `${parts.pop()}/${kept}`;
+    if (kept.length + 2 <= room) return `…/${kept}`;
+  }
+  const head = Math.ceil((room - 1) / 2);
+  return `${text.slice(0, head)}…${text.slice(text.length - (room - 1 - head))}`;
+}
+
 export function valueText(value: unknown, present = true): string {
   if (!present) return "(none)";
   if (typeof value === "number") {
@@ -249,7 +263,7 @@ export function linkChanges(overview: Pick<Overview, "facts" | "configurations" 
   from: number, to: number, names: readonly string[] = settingNames(overview.facts)): string[] {
   const at = (fact: number) => {
     const value = overview.facts[fact]!.values[to]!;
-    return `${names[fact]} → ${valueText(value.value, value.present)}`;
+    return `${names[fact]} → ${shortText(valueText(value.value, value.present))}`;
   };
   const file = !link.file.length ? []
     : link.file.length === 1 ? [at(link.file[0]!)]

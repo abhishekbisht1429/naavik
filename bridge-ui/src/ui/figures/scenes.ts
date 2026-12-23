@@ -29,6 +29,16 @@ function line(id: string, name: string, colour: string, points: [number, number 
   return { kind: "line", id, name, legend: id, colour, points, width: 2, marked: points.length <= MARKED_UNDER, joined: true, readOut: true, ...more } as ScenePart;
 }
 
+/** `curves` with its seed groups named by `name` (a group is named `G1`, `G2`… by the summary): where the reader
+ * knows the runs by another name, as a configuration's (`A2`), its band and mean are called that. */
+export function withGroupNames(curves: Curves, name: (group: string) => string): Curves {
+  return {
+    ...curves,
+    bands: curves.bands.map((band) => ({ ...band, group: name(band.group) })),
+    lines: curves.lines.map((line) => (line.group === null || line.group === undefined ? line : { ...line, group: name(line.group) })),
+  };
+}
+
 /** Which colour slot each line and band takes: a seed group that has a band
  * is one identity (its members are thin lines of its colour), any other
  * session is its own. */
@@ -77,7 +87,8 @@ export function curvesScene(curves: Curves, look: Look): Scene {
     legend.push({ key, name: each.session_id, colour });
   }
   return {
-    dimensions: 2, axes: { x: { name: "iteration", scale: "linear", whole: true }, y: valueAxis("", look) }, parts, legend,
+    // The y axis says what it is, as the x axis does.
+    dimensions: 2, axes: { x: { name: "iteration", scale: "linear", whole: true }, y: valueAxis(curves.quantity, look) }, parts, legend,
     readOut: "along x", zoom: "x", overview: curves.bucket_width > 1, colourScale: null, look: frame(look),
   };
 }

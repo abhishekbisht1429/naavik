@@ -4,6 +4,8 @@
  * (what each read), and what to do with it: open the training mission, compare it, analyse again, pick
  * checkpoints to analyse. */
 
+import { AnchorLink } from "../../../ui/links";
+import { ValueChange } from "./ValueChange";
 import { Menu } from "@mantine/core";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -11,7 +13,7 @@ import { alongCheckpoints, iterationSpan, launchReads, namesText, provenanceText
 import { CHECKPOINT_COLOURS, CheckpointChart } from "./CheckpointChart";
 import {
   differences, fileShort, type Overview, scoreColour, scoreFormat, scoreRange, scoredBy, scoring, settingNames,
-  startNames, valueText,
+  shortText, startNames, valueText,
 } from "./overview";
 import type { SelectedProps } from "./SelectedConfiguration";
 
@@ -78,7 +80,7 @@ export function SelectedAnalysis({ overview, index, names, launchNumbers, file, 
           <br />
           <span className="mo-dim">
             the analysis of {trainedFiles.map(fileShort).join(", ") || "the training"}: {start.source_file ? fileShort(start.source_file) : "?"}
-            {sourceChanges.map((difference) => `, ${difference.name.replace(/^source /, "")} ${valueText(difference.value.value, difference.value.present)}`).join("")}
+            {sourceChanges.map((difference) => `, ${difference.name.replace(/^source /, "")} ${shortText(valueText(difference.value.value, difference.value.present))}`).join("")}
             {score && runnerUp ? ` · ${rank === 0 ? "2nd best" : "best"}: ${format(runnerUp.mean)} (${names[runnerUp.at]})` : ""}
           </span>
         </span>
@@ -90,9 +92,7 @@ export function SelectedAnalysis({ overview, index, names, launchNumbers, file, 
           {changed.map((difference) => (
             <div key={difference.fact} style={{ display: "contents" }}>
               <span title={difference.address}>{difference.name}{overview.facts[difference.fact]?.source ? "" : " (its own)"}</span>
-              <span className="mo-mono" style={{ fontWeight: 700 }}>
-                {valueText(difference.written.value, difference.written.present)} → {valueText(difference.value.value, difference.value.present)}
-              </span>
+              <ValueChange written={difference.written} value={difference.value} />
               <span className="mo-dim" style={{ fontSize: 11.5, textAlign: "right" }} title={difference.value.origin?.at ?? undefined}>
                 {provenanceText(overview, index, difference, launchNumbers, file)}
               </span>
@@ -157,7 +157,8 @@ function ItsExperiments({ overview, experiments, launchNumbers, file }: {
         const span = iterationSpan(iterations);
         return (
           <div key={launch} className="mo-experiments-row">
-            <span className="mo-mono" style={{ color: "#5ce1ff", fontWeight: 700 }}>{mission} #{launchNumbers.get(launch) ?? "?"}</span>
+            <AnchorLink to="/launches/$launch" params={{ launch }} className="mo-mono mo-open" style={{ color: "#5ce1ff", fontWeight: 700 }}
+              title="Open its launch page">{mission} #{launchNumbers.get(launch) ?? "?"} ↗</AnchorLink>
             <span className="mo-mono">
               {namesText(mine.map((experiment) => experiment.name))}{reads.get(launch) ? ` ← ${reads.get(launch)}` : ""}
               <br />

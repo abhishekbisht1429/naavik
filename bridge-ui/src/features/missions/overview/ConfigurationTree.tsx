@@ -13,7 +13,7 @@ import { useKept } from "../../../ui/kept";
 import {
   ADDABLE, configurationRuns, configurationTree, leafConfiguration, nodeValue, offeredLevels,
 } from "./configurationTree";
-import { type Overview, scoreColour, scoreFormat, scoreRange, scoring, valueText } from "./overview";
+import { type Overview, scoreColour, scoreFormat, scoreRange, scoring, shortText, valueText } from "./overview";
 
 const BACKGROUND = "#05060b";
 const DIM = "#7f8bb0";
@@ -213,7 +213,8 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
           <g key={`node-${node.id}`} opacity={faded(node.runs) ? 0.2 : 1} aria-label={`${made.names.get(node.level!) ?? node.level} ${valueText(nodeValue(made, node))}`}>
             <circle cx={x(node.depth)} cy={y(row)} r={3.6} fill="#dfe6ff" />
             <text x={x(node.depth)} y={y(row) - 8} fontSize={10.5} fill="#dfe6ff" textAnchor="middle" fontFamily={MONO}>
-              {valueText(nodeValue(made, node))}
+              {shortText(valueText(nodeValue(made, node)), 20)}
+              <title>{valueText(nodeValue(made, node))}</title>
             </text>
           </g>
         ))}
@@ -271,7 +272,8 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
           <g key={`leafvalue-${node.id}`} opacity={faded(node.runs) ? 0.2 : 1}>
             {node.depth < depth && <circle cx={x(node.depth)} cy={y(row)} r={3.6} fill="#dfe6ff" />}
             <text x={x(node.depth)} y={y(row) - (node.depth < depth ? 8 : 14)} fontSize={10.5} fill="#dfe6ff" textAnchor="middle" fontFamily={MONO}>
-              {valueText(nodeValue(made, node))}
+              {shortText(valueText(nodeValue(made, node)), 20)}
+              <title>{valueText(nodeValue(made, node))}</title>
             </text>
           </g>
         ))}

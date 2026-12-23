@@ -8,7 +8,7 @@ import { useElementSize } from "@mantine/hooks";
 import { type ReactNode, useMemo, useState } from "react";
 
 import {
-  linkChanges, linkEnds, type Overview, scoreColour, scoreFormat, scoreRange, scoredBy, settingNames, startNames, valueText,
+  linkChanges, linkEnds, type Overview, scoreColour, scoreFormat, scoreRange, scoredBy, settingNames, shortText, startNames, valueText,
   verdictText,
 } from "./overview";
 import { arrowhead, linkShape, placeLabels, ringLayout } from "./ringLayout";
@@ -118,7 +118,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
     const configuration = configurations[index]!;
     const changes = configuration.changes.map((fact) => {
       const value = overview.facts[fact]!.values[index]!;
-      return `${settings[fact]} → ${valueText(value.value, value.present)}`;
+      return `${settings[fact]} → ${shortText(valueText(value.value, value.present), 48)}`;
     });
     const score = configuration.score;
     return [

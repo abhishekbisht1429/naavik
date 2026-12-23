@@ -15,7 +15,7 @@ import { ago, at, size } from "../../ui/format";
 import { AnchorLink, ButtonLink } from "../../ui/links";
 import { LogLines } from "../logs/Log";
 import { Loading } from "../../ui/Loading";
-import { StateBadge } from "../../ui/StateBadge";
+import { StateBadge, stateLabel, stateTone } from "../../ui/StateBadge";
 import {
   type Amount, followedAt, foldOperationLog,
   type FollowedAt, resultLines, summaryLines, } from "./describe";
@@ -225,6 +225,59 @@ function Question({ operation, asked }: { operation: string; asked: Asked }) {
   );
 }
 
+/** What an operation's end changes: once it is seen to end, what other screens show is asked again; once it is seen
+ * to have succeeded, `onSucceeded` is told (once). */
+function useOperationEnds(state: string | undefined, onSucceeded?: () => void) {
+  const queries = useQueryClient();
+  const running = useRef(false);
+  useEffect(() => {
+    if (state === "running") running.current = true;
+    else if (state !== undefined && running.current) {
+      running.current = false;
+      void markChanged(queries);
+    }
+  }, [state, queries]);
+  const told = useRef(false);
+  useEffect(() => {
+    if (state === "succeeded" && !told.current) {
+      told.current = true;
+      onSucceeded?.();
+    }
+  }, [state, onSucceeded]);
+}
+
+/** An operation in one line, in the place of the button that started it: how far it is (its step under way, as
+ * the operation panel's bars show it), how it ended, and Details (the whole panel: `onDetails`). `onAgain`: offered
+ * once it did not succeed. */
+export function OperationProgress({ operation, label, onDetails, onAgain, onSucceeded }: {
+  operation: string; label: string; onDetails: () => void; onAgain?: () => void; onSucceeded?: () => void;
+}) {
+  const record = useOperationRecord(operation);
+  const state = record.data?.state;
+  useOperationEnds(state, onSucceeded);
+  const url = streamUrl("/api/v1/operations/{operation}/events", { path: { operation } });
+  const log = useStream(url, foldOperationLog, EMPTY_LOG);
+  const amounts = log.state.amounts;
+  const step = amounts.find((amount) => !amount.finished) ?? amounts[amounts.length - 1];
+  const ended = state === undefined || state === "running" ? null : { text: stateLabel(state), color: stateTone(state) };
+  const counted = step && !step.checking && step.total ? (100 * step.done) / step.total : null;
+  const value = ended ? 100 : step?.finished ? 100 : counted ?? 100;
+  const said = ended ? `${label}: ${ended.text}` : step ? step.text : `${label}…`;
+  return (
+    <Stack gap={3} style={{ minWidth: 180, maxWidth: "100%" }} role="status" aria-label={`${label}: ${ended ? ended.text : "under way"}`}>
+      <Group gap={6} justify="space-between" wrap="nowrap">
+        <Text size="xs" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={said}>{said}</Text>
+        <Group gap={4} wrap="nowrap">
+          {ended && state !== "succeeded" && onAgain && <Button size="compact-xs" variant="subtle" onClick={onAgain}>Again</Button>}
+          <Button size="compact-xs" variant="subtle" onClick={onDetails}>Details</Button>
+        </Group>
+      </Group>
+      <Progress value={value} size="sm" color={ended?.color} animated={!ended} striped={!ended && counted === null}
+        aria-label={said} />
+    </Stack>
+  );
+}
+
 /** The operation's record, read again while it runs (one query, wherever it is shown). */
 function useOperationRecord(operation: string) {
   return useDomain(
@@ -303,29 +356,11 @@ export function OperationPanel({ operation, onSucceeded }: {
   onSucceeded?: () => void;
 }) {
   const record = useOperationRecord(operation);
-  const succeeded = record.data?.state === "succeeded";
   const isLaunch = record.data?.kind === "launch";
   const logTitle = isLaunch ? "Launch log" : "Operation log";
   /** A launch whose mission is made shows itself as it goes on that mission's page. */
   const onMissionPage = isLaunch && Boolean(record.data?.mission);
-  // An operation seen to end has changed what other screens show.
-  const queries = useQueryClient();
-  const state = record.data?.state;
-  const running = useRef(false);
-  useEffect(() => {
-    if (state === "running") running.current = true;
-    else if (state !== undefined && running.current) {
-      running.current = false;
-      void markChanged(queries);
-    }
-  }, [state, queries]);
-  const told = useRef(false);
-  useEffect(() => {
-    if (succeeded && !told.current) {
-      told.current = true;
-      onSucceeded?.();
-    }
-  }, [succeeded, onSucceeded]);
+  useOperationEnds(record.data?.state, onSucceeded);
   return (
     <Loading query={record}>
       {(data) => (

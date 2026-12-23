@@ -11,7 +11,7 @@ import { fakeRenderers } from "./renderers/fake";
 import { RenderersContext } from "./renderers/registry";
 import type { Scene, SceneBand, SceneDots, SceneGrid, SceneLine } from "./scene";
 import { pathsOf, withoutHidden, xExtent } from "./scene";
-import { acrossGridScene, acrossScene, curveSlots, curvesScene, drawnAsPoints, gridScene, histogramScene, linesScene, MOST_CLASSES, scatterScene, stripScene } from "./scenes";
+import { acrossGridScene, acrossScene, curveSlots, curvesScene, withGroupNames, drawnAsPoints, gridScene, histogramScene, linesScene, MOST_CLASSES, scatterScene, stripScene } from "./scenes";
 import { figureTheme, seriesColor, withAlpha } from "./theme";
 
 afterEach(cleanup);
@@ -707,4 +707,16 @@ test("where a curve's values are not finite it is broken, marked and read out as
   expect(inside.rows).toEqual([{ colour: figureTheme("light").notFinite, value: "20 not finite", name: "run, iterations 11–30" }]);
   // A hidden line's marks go with it.
   expect(withoutHidden(gone, new Set(["line:run"])).parts).toEqual([]);
+});
+
+test("curves: the y axis is named by the quantity drawn, as the x axis by the iteration", () => {
+  const scene = curvesScene({ ...CURVES, quantity: "KL" }, look);
+  expect([scene.axes.x.name, scene.axes.y.name]).toEqual(["iteration", "KL"]);
+});
+
+test("curves' seed groups can be named as the reader knows their runs: its band, mean and members alike", () => {
+  const named = withGroupNames(CURVES, (group) => `A2 ${group}`);
+  const scene = curvesScene(named, look);
+  expect(scene.legend.map((entry) => entry.name)).toContain("A2 G1 mean");
+  expect(named.lines.filter((line) => line.group !== null).every((line) => line.group!.startsWith("A2 "))).toBe(true);
 });

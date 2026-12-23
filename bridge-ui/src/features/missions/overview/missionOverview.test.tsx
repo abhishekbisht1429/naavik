@@ -319,7 +319,7 @@ test("an analysis mission's page: its configurations on the training it read, wh
   expect(changed).toMatch(/source lr1e-3 → 3e-4/);
   expect(changed).toMatch(/depth \(its own\)6 → 12/);
   const experiments = selected.getByLabelText("Its experiments").textContent!;
-  expect(experiments).toMatch(/probes #2eval\/probe\/012–015 ← sweep\.yaml #2/);
+  expect(experiments).toMatch(/probes #2 ↗eval\/probe\/012–015 ← sweep\.yaml #2/);
   expect(experiments).toMatch(/probes\/lr\/000, 001 · 10k–20k/);
   expect(selected.getByRole("img", { name: "probe/acc of A3 along training" })).toBeTruthy();
 
@@ -365,4 +365,44 @@ test("what an analysis mission's analyses recorded, of the configuration selecte
   expect(acc.getByLabelText("probe/acc at the latest checkpoint").textContent).toBe("0.700");
   expect(recorded.getByRole("img", { name: "feature_norm: 2 entries at 2 checkpoints" })).toBeTruthy();
   expect(within(recorded.getByLabelText("feature_norm recorded")).getByText(/12 entries → one, or their mean/)).toBeTruthy();
+});
+
+// -- kept, linked, said in full ----------------------------------------------------------------------
+
+test("the outcome asked is kept while the mission's other tabs are looked at", async () => {
+  const bridge = renderAt(`/missions/${PATH}`);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Outcome" }));
+  fireEvent.click(await screen.findByRole("button", { name: "train/loss" }));
+  await waitFor(() => expect(overviewAsked(bridge.asked).at(-1)!.searchParams.get("metric")).toBe("train/loss:min"));
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+
+  fireEvent.click(screen.getByRole("tab", { name: "Launches" }));
+  expect(await screen.findByRole("region", { name: "Launches" })).toBeTruthy();
+  const before = overviewAsked(bridge.asked).length;
+  fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
+
+  expect(await screen.findByLabelText("The mission in short")).toBeTruthy();
+  await waitFor(() => expect(overviewAsked(bridge.asked).length).toBeGreaterThanOrEqual(before));
+  expect(overviewAsked(bridge.asked).at(-1)!.searchParams.get("metric")).toBe("train/loss:min");
+});
+
+test("each run of the selected configuration opens its experiment's page", async () => {
+  renderAt(`/missions/${PATH}`);
+
+  const runs = within(await screen.findByLabelText("Its runs"));
+  const link = runs.getByRole("link", { name: "Open #2 probes/attn-lr/000" });
+  expect(link.getAttribute("href")).toBe(`/launches/${SECOND}/experiments/probes/attn-lr/000`);
+});
+
+test("many metrics are grouped by what they begin with, each named whole, and searched", async () => {
+  const tags = ["val/acc", ...Array.from({ length: 10 }, (_, at) => `optimizer/param_group_${at}/lr`)];
+  renderAt(`/missions/${PATH}`, () => overviewAnswer({ tags }));
+
+  fireEvent.click(await screen.findByRole("button", { name: "Outcome" }));
+  const group = await screen.findByRole("group", { name: "optimizer/" });
+  expect(within(group).getByRole("button", { name: "optimizer/param_group_7/lr" }).textContent).toBe("param_group_7/lr");
+  fireEvent.change(screen.getByRole("textbox", { name: "Search its own sessions' metrics" }), { target: { value: "group_3" } });
+  expect(within(screen.getByRole("group", { name: "From its own sessions" })).getAllByRole("button").map((button) => button.getAttribute("aria-label")))
+    .toEqual(["optimizer/param_group_3/lr"]);
 });

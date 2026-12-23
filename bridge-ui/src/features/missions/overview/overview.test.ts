@@ -2,8 +2,9 @@ import { expect, test } from "vitest";
 
 import {
   bestSoFar, configurationNames, differences, linkChanges, linkEnds, overviewQuery, scoreColour, SCORE_RAMP, settingNames,
-  startNames, valueText, variedText, verdictText,
+  shortText, startNames, valueText, variedText, verdictText,
 } from "./overview";
+import { tagGroups } from "./TagChooser";
 import { overviewAnswer } from "./overviewTesting";
 
 test("a configuration is named by its session file's letter, its own as written first", () => {
@@ -87,4 +88,21 @@ test("the overview is asked its outcome and launches", () => {
 
   expect(query).toMatchObject({ file: "m.yaml", metric: "train/loss:min", reading: "best", launch: ["a", "b"] });
   expect(overviewQuery("m.yaml", { reading: "last", launches: [] })).not.toHaveProperty("metric");
+});
+
+test("long values are said in short: a path by its last parts, other text cut in the middle", () => {
+  const path = "/root/project/tmp/missions/checkpoint-copies/b2f75ac91b478e534d6fcbe105/tasks/job_0/sessions/s1/checkpoints/1950";
+  expect(shortText(path)).toBe("…/sessions/s1/checkpoints/1950");
+  expect(shortText(path, 20)).toBe("…/checkpoints/1950");
+  expect(shortText("short")).toBe("short");
+  const long = "a".repeat(20) + "b".repeat(20);
+  expect(shortText(long, 11)).toBe("aaaaa…bbbbb");
+  expect(shortText("/" + "x".repeat(40), 12)).toHaveLength(12);         // a last part too long itself: cut too
+});
+
+test("tags are grouped by the first part two or more share; the others whole, first", () => {
+  expect(tagGroups(["val/acc", "optimizer/lr", "loss", "optimizer/momentum"])).toEqual([
+    { prefix: "", tags: [{ tag: "val/acc", shown: "val/acc" }, { tag: "loss", shown: "loss" }] },
+    { prefix: "optimizer/", tags: [{ tag: "optimizer/lr", shown: "lr" }, { tag: "optimizer/momentum", shown: "momentum" }] },
+  ]);
 });

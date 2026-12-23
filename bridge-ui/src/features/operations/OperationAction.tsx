@@ -12,18 +12,7 @@ import { at } from "../../ui/format";
 import { summaryLines } from "./describe";
 import { OperationPanel } from "./OperationPanel";
 
-export function OperationAction<K extends OperationKind>({
-  kind,
-  request,
-  label,
-  color,
-  variant = "light",
-  size,
-  disabled = false,
-  disabledReason,
-  trigger,
-  onSucceeded,
-}: {
+export interface OperationActionProps<K extends OperationKind> {
   kind: K;
   request: OperationRequest<K>;
   label: string;
@@ -37,7 +26,23 @@ export function OperationAction<K extends OperationKind>({
   trigger?: (prepare: (request: OperationRequest<K>) => void, preparing: boolean) => ReactNode;
   /** Called when the operation it started has succeeded. */
   onSucceeded?: () => void;
-}) {
+  /** Called with the operation it started, which it then does not follow itself (no drawer): `OperationInPlace`. */
+  onStarted?: (operation: string) => void;
+}
+
+export function OperationAction<K extends OperationKind>({
+  kind,
+  request,
+  label,
+  color,
+  variant = "light",
+  size,
+  disabled = false,
+  disabledReason,
+  trigger,
+  onSucceeded,
+  onStarted,
+}: OperationActionProps<K>) {
   const { prepare, run } = useOperation(kind);
   const fetchDatasets = useOperation("fetch-datasets");
   const [following, setFollowing] = useState<{ operation: string; fetched: boolean } | null>(null);
@@ -158,7 +163,8 @@ export function OperationAction<K extends OperationKind>({
                     activeRun.mutate(shown.prepared, {
                       onSuccess: (started) => {
                         close();
-                        setFollowing({ operation: started.operation, fetched: fetchingDatasets });
+                        if (onStarted && !fetchingDatasets) onStarted(started.operation);
+                        else setFollowing({ operation: started.operation, fetched: fetchingDatasets });
                       },
                     })
                   }
