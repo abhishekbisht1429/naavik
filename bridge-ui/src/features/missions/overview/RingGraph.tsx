@@ -2,7 +2,9 @@
  * ring of its level round what every session file shares (the middle), at
  * the angle of the configuration it grew from; each linked to those it
  * differs from least, the arrow toward the better, the path to the best
- * glowing. Hovering a dot says what it is; clicking selects it. */
+ * glowing. Hovering a dot says what it is and names the changes on its links;
+ * clicking selects it. No text is written over another (`placeRingTexts`):
+ * one with no free place is left out, and the tip by the pointer says it. */
 
 import { memo, type ReactNode, useCallback, useMemo, useState } from "react";
 
@@ -11,7 +13,7 @@ import { useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
 
 import { Halo, glowStrokes } from "./glow";
 import { BEST_COLOUR, cautionsSay, CODE_COLOUR, drawnEnds, inkOn, launchesText, linkChanges, type Overview, SCORE_RAMP, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, startNames, valueNames, valueText, verdictSays, verdictText } from "./overview";
-import { arrowhead, linkShape, placeDotNames, placeLabels, ringLayout } from "./ringLayout";
+import { arrowhead, type Box, heightWithKeys, type LinkShape, linkShape, placeRingTexts, ringLayout, type RingPlaces, type Size } from "./ringLayout";
 import { runStateCounts, runStateText, runsOfConfigurations } from "./runStates";
 import { StateArcs, Wave } from "./StateMarks";
 import { plural } from "../describe";
@@ -28,8 +30,18 @@ export function startColour(start: number): string {
 const BACKGROUND = "#05060b";
 const DIM = "#7f8bb0";
 const MONO = "var(--mantine-font-family-monospace)";
-/** A label's letters' width, in pixels (monospace at 9.5px). */
+/** A letter's width in each text the ring writes, in pixels (monospace: a change at 9.5px bold, a dot's name at 10px,
+ * its file at 11px bold, a ring's name at 9px, the mission's at 12px bold), as wide as a browser draws them at most;
+ * and how high each text's box is. */
 const LETTER = 5.9;
+const NAME_LETTER = 6.1;
+const FILE_LETTER = 7;
+const RING_LETTER = 6;
+const MISSION_LETTER = 7.2;
+const NAME_HIGH = 13;
+const FILE_HIGH = 14;
+/** "★ best", as it is drawn. */
+const STAR: Size = { width: 46, height: 15 };
 
 interface Hover {
   x: number;
@@ -58,11 +70,27 @@ export interface RingGraphProps {
 
 const NONE: ReadonlySet<number> = new Set();
 
+/** What the ring writes while a dot is hovered (or none is): what each dot's name says (`file`: a starting dot's
+ * file under it, null for none; left out where only the name has room), the links whose changes it writes, and where
+ * each text is, if it has a place. */
+interface Written {
+  said: (index: number) => { name: string; file: string | null };
+  changes: { index: number; from: number; to: number; text: string; colour: string; dim: boolean; shape: LinkShape }[];
+  places: RingPlaces;
+}
+
 export function RingGraph(props: RingGraphProps) {
   const { overview } = props;
   const { ref, width: measured } = useSettledWidth();
   const width = Math.max(420, measured || 760);
-  const height = Math.round(Math.min(780, Math.max(520, width * 0.86)));
+  const by = scoredBy(overview);
+  const files = useMemo(() => startNames(overview), [overview]);
+  // The ring in the drawing's top, as high as its width asks; the drawing higher where a key would be under the ring.
+  const ringHeight = Math.round(Math.min(780, Math.max(520, width * 0.86)));
+  const keys = keySizes(overview.kind === "analysis", files, width);
+  const height = heightWithKeys(width, ringHeight, keys);
+  // Where the session files' key ends: the drawing's bottom, or the legend's top when it is over it.
+  const filesEnd = height - keys.lift;
   // What the pointer is over, said by it: kept here, so moving over the drawing draws the tip again, not the drawing.
   const [hover, setHover] = useState<Hover | null>(null);
   const zoomed = useSvgZoom(width, height);
@@ -71,8 +99,6 @@ export function RingGraph(props: RingGraphProps) {
     setHover({ x: event.clientX - box.left + 14, y: event.clientY - box.top + 10, lines });
   }, []);
   const unsay = useCallback(() => setHover(null), []);
-  const by = scoredBy(overview);
-  const files = useMemo(() => startNames(overview), [overview]);
 
   return (
     <div ref={ref} style={{ position: "relative", width: "100%" }}>
@@ -80,17 +106,17 @@ export function RingGraph(props: RingGraphProps) {
         role="img" aria-label="Configurations on the mission ring"
         style={{ display: "block", cursor: zoomed.zoomed ? "grab" : undefined }} onMouseLeave={unsay}>
         <g transform={zoomed.transform} ref={zoomed.group}>
-          <RingDrawing {...props} width={width} height={height} say={say} unsay={unsay} />
+          <RingDrawing {...props} width={width} height={height} ringHeight={ringHeight} say={say} unsay={unsay} />
         </g>
         <Legend x={LEGEND_X} y={height - 20} unscored={by.unscored} analysisMission={overview.kind === "analysis"} backdrop={zoomed.zoomed} />
         {overview.starts.length > 1 && zoomed.zoomed && (() => {
-          const box = filesBox(files, width, height)!;
+          const box = filesBox(files, width, filesEnd)!;
           return <rect x={box.x} y={box.y} width={box.width} height={box.height} rx={6} fill={BACKGROUND} fillOpacity={0.88} />;
         })()}
         {overview.starts.length > 1 && overview.starts.map((_, index) => (
           <g key={`file-${index}`}>
-            <rect x={width - 25} y={height - 25 - (overview.starts.length - 1 - index) * 18} width={10} height={10} rx={2} fill={startColour(index)} />
-            <text x={width - 32} y={height - 16 - (overview.starts.length - 1 - index) * 18} fontSize={11} fill={startColour(index)} fontFamily={MONO}
+            <rect x={width - 25} y={filesEnd - 25 - (overview.starts.length - 1 - index) * 18} width={10} height={10} rx={2} fill={startColour(index)} />
+            <text x={width - 32} y={filesEnd - 16 - (overview.starts.length - 1 - index) * 18} fontSize={11} fill={startColour(index)} fontFamily={MONO}
               textAnchor="end">{files[index]}</text>
           </g>
         ))}
@@ -108,8 +134,9 @@ export function RingGraph(props: RingGraphProps) {
 /** What the ring zooms: drawn again only when what it shows changes (a dot hovered or selected, a launch lit), not
  * as the pointer moves, the tip follows it or a zoom settles. */
 const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, mission, colour, selected, onSelect, lit, hidden = NONE,
-  onMiddle, width, height, say, unsay }: RingGraphProps & {
-  width: number; height: number;
+  onMiddle, width, height, ringHeight, say, unsay }: RingGraphProps & {
+  /** The drawing's size, and how high its top that holds the ring is (under it: only keys). */
+  width: number; height: number; ringHeight: number;
   /** Say `lines` by the pointer (an event over the drawing), and say nothing. */
   say: (event: React.MouseEvent, lines: ReactNode[]) => void; unsay: () => void;
 }) {
@@ -126,8 +153,8 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
     const runs = configurations.map((configuration) => configuration.experiments.length);
     return ringLayout(configurations.map((configuration, index) => ({
       level: configuration.level, parent: configuration.parent ?? null, start: configuration.start, runs: runs[index]!,
-    })), width, height, (a, b) => signature[a]!.localeCompare(signature[b]!) || a - b);
-  }, [configurations, overview.facts, width, height]);
+    })), width, ringHeight, (a, b) => signature[a]!.localeCompare(signature[b]!) || a - b);
+  }, [configurations, overview.facts, width, ringHeight]);
   const range = scoreRange(overview);
   const format = useMemo(() => scoreFormat(configurations.flatMap((configuration) => (configuration.score ? [configuration.score.mean] : []))),
     [configurations]);
@@ -153,47 +180,64 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
       const verdict = scored ? verdictText(link, to, format) : "";
       // An arrowhead toward the better, when a verdict names one; on the path, toward the best, whatever it passes.
       const arrow = hot || (link.better !== null && link.better !== undefined && scored);
-      return { link, index, from, to, shape, scored, hot, colour, text: verdict ? `${words} ${verdict}` : words, arrow };
+      return { link, index, from, to, shape, scored, hot, colour, words, text: verdict ? `${words} ${verdict}` : words, arrow };
     });
   }, [overview, layout, levels, configurations, settings, format]);
-  const links = drawn.map((item) => ({
-    ...item,
-    // Named where it is looked at: the path to the best, and the links of the dot hovered or selected.
-    named: !ghost(item.link.a) && !ghost(item.link.b)
-      && (item.hot || hovered === item.link.a || hovered === item.link.b || selected === item.link.a || selected === item.link.b),
-    dim: faded(item.link.a) || faded(item.link.b) || ghost(item.link.a) || ghost(item.link.b),
-  }));
-  const labelled = links.filter((item) => item.named && item.text)
-    .sort((a, b) => Number(b.hot) - Number(a.hot));
+  const links = useMemo(() => drawn.map((item) => ({
+    ...item, dim: [item.link.a, item.link.b].some((end) => (lit !== null && !lit.has(end)) || hidden.has(end)),
+  })), [drawn, lit, hidden]);
   const best = overview.best ?? null;
-  const keys = useMemo(() => keyBoxes(overview.kind === "analysis", files, width, height), [overview.kind, files, width, height]);
-  // A starting dot's file under it: when there is one file (more: the legend names them), or the dot is looked at.
-  const fileUnder = (index: number) => overview.starts[configurations[index]!.start]?.configuration === index
-    && (overview.starts.length === 1 || hovered === index || selected === index);
-  // What each dot says by it: its name (with its launches), a starting point's file under that; ★ best over the best.
-  const nameOf = (index: number) => {
-    const configuration = configurations[index]!;
-    const launches = launchesText(configuration.launches.map((launch) => launchNumbers.get(launch)));
-    // Why it has no score: said by the dot looked at (the others: the grey dot and the legend say it).
-    const lookedAt = hovered === index || selected === index;
-    const said = !lookedAt ? "" : configuration.experiments.length === 0 ? (overview.kind === "analysis" ? " · not analysed" : " · not run")
-      : configuration.score?.mean === undefined && by.analysis ? ` · ${by.unscored}` : "";
-    return { name: `${names[index]}${launches ? ` ${launches}` : ""}${said}`, file: fileUnder(index) ? files[configuration.start] ?? "" : null };
-  };
-  const starred = best === null ? [] : [{ x: layout.dots[best]!.x - 26, y: layout.dots[best]!.y - layout.dots[best]!.r - 24, width: 52, height: 14 }];
-  // Where each name is written: clear of every dot and of the others, those looked at first (always written), then
-  // the best, the starting points and the rest, each where it is free or not at all (its dot says it when hovered).
-  const looked = [selected, hovered].filter((index): index is number => index !== null && index !== undefined);
-  const order = [...new Set([...looked, ...(best === null ? [] : [best]),
-    ...configurations.flatMap((configuration, index) => (overview.starts[configuration.start]?.configuration === index ? [index] : [])),
-    ...configurations.map((_, index) => index)])].filter((index) => !ghost(index));
-  const namePlaces = placeDotNames(order.map((index) => {
-    const { name, file } = nameOf(index);
-    return { index, width: Math.max(name.length * 6, (file?.length ?? 0) * 7), height: file === null ? 13 : 27, givesWay: !looked.includes(index) };
-  }), layout.dots, [...starred, ...keys], { width, height });
-  const boxes = placeLabels(labelled.map((item) => ({ middle: item.shape.middle, width: item.text.length * LETTER + 12, height: 15 })),
-    layout.dots, [...namePlaces.values(), ...starred, ...keys], { width, height });
+  // Every text of the ring with `looked` hovered (null: none), each where it is free: worked out once for each dot
+  // while what is drawn stays, so the tip can say what a hover leaves out before the drawing is drawn with it.
+  const writtenWith = useMemo(() => {
+    const starts = overview.starts.map((start) => start.configuration);
+    const keys = keyBoxes(overview.kind === "analysis", files, width, height);
+    const unscored = scoredBy(overview);
+    const kept = new Map<number | null, Written>();
+    return (looked: number | null): Written => {
+      const had = kept.get(looked);
+      if (had) return had;
+      // What a dot says by it: its name with its launches, and why it has no score when it is looked at (the
+      // others: the grey dot and the legend say it); a starting dot's file under that, when there is one file (more:
+      // their key names them) or the dot is looked at.
+      const said = (index: number) => {
+        const configuration = configurations[index]!;
+        const lookedAt = looked === index || selected === index;
+        const launches = launchesText(configuration.launches.map((launch) => launchNumbers.get(launch)));
+        const why = !lookedAt ? "" : configuration.experiments.length === 0 ? (overview.kind === "analysis" ? " · not analysed" : " · not run")
+          : configuration.score?.mean === undefined && unscored.analysis ? ` · ${unscored.unscored}` : "";
+        const file = starts[configuration.start] === index && (starts.length === 1 || lookedAt) ? files[configuration.start] ?? "" : null;
+        return { name: `${names[index]}${launches ? ` ${launches}` : ""}${why}`, file };
+      };
+      // The changes of the hovered dot's links, none of a link faded away.
+      const changes = looked === null ? [] : links.filter((item) => !item.dim && item.text && (item.link.a === looked || item.link.b === looked));
+      const shown = configurations.map((_, index) => index).filter((index) => !hidden.has(index));
+      const places = placeRingTexts(layout, {
+        mission: { width: mission.length * MISSION_LETTER + 20, height: 18 },
+        best: best === null || hidden.has(best) ? null : { dot: best, ...STAR },
+        // Among the dots not looked at, the best's name first.
+        names: [...shown.filter((index) => index === best), ...shown.filter((index) => index !== best)].map((index) => {
+          const { name, file } = said(index);
+          const alone = { width: name.length * NAME_LETTER + 2, height: NAME_HIGH };
+          return file === null ? { dot: index, ...alone }
+            : { dot: index, width: Math.max(alone.width, file.length * FILE_LETTER), height: NAME_HIGH + FILE_HIGH, alone };
+        }),
+        changes: changes.map((item) => ({ link: item.index, middle: item.shape.middle, width: item.text.length * LETTER + 12, height: 15 })),
+        rings: layout.rings.map((_, index) => ({ width: ringName(index).length * RING_LETTER + 4, height: 12 })),
+      }, {
+        hovered: looked, selected, starts,
+        links: links.filter((item) => !item.dim).map((item) => ({ shape: item.shape, path: item.hot })),
+        keys,
+      }, { width, height });
+      const made = { said, changes, places };
+      kept.set(looked, made);
+      return made;
+    };
+  }, [overview, configurations, layout, links, files, names, launchNumbers, mission, selected, hidden, best, width, height]);
+  const written = writtenWith(hovered);
 
+  // A link's change with the way it goes: `A0 → A1: lr → 3e-4`.
+  const changeSays = (from: number, to: number, change: string) => `${names[from]} → ${names[to]}: ${change}`;
   const dotLines = (index: number): ReactNode[] => {
     const configuration = configurations[index]!;
     const changes = configuration.changes.map((fact) => {
@@ -201,8 +245,11 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
       return `${settings[fact]} → ${shortText(valueOf(value.value, value.present), 48)}`;
     });
     const score = configuration.score;
+    // Its links' changes that the ring has no free place for while it is hovered.
+    const hovering = writtenWith(index);
+    const unwritten = hovering.changes.filter((item) => !hovering.places.changes.has(item.index));
     return [
-      <b key="name">{names[index]} · {files[configuration.start]}{configuration.level > 1 ? ` · level ${configuration.level}` : " as written"}</b>,
+      <b key="name">{names[index]} · {files[configuration.start]}{configuration.level > 1 ? ` · level ${configuration.level}` : " as written"}{best === index ? " · ★ best" : ""}</b>,
       configuration.experiments.length === 0 ? "no experiment ran it"
         : score ? `${by.tag} ${format(score.mean)}${score.std !== null && score.std !== undefined ? ` ±${format(score.std)}` : ""} ${by.over(score.n)}`
           : by.analysis ? "not analysed: no analysis of its checkpoints with this entry" : "no finished run with the outcome",
@@ -216,23 +263,25 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
       ...(best === index && overview.rivals.length
         ? [`best by its mean only: not clearly better than ${overview.rivals.slice(0, 4).map((rival) => names[rival]).join(", ")}${overview.rivals.length > 4 ? ` and ${overview.rivals.length - 4} more` : ""}`]
         : overview.rivals.includes(index) ? ["not clearly worse than the best"] : []),
+      ...(unwritten.length ? [<i key="unwritten">no room on the ring for:</i>, ...unwritten.map((item) => changeSays(item.from, item.to, item.text))] : []),
     ];
   };
 
   return (
     <>
         {layout.rings.map((radius, index) => {
-          // Its name, small and on one line out from the middle: how far from its own starting dot.
-          const angle = (208 * Math.PI) / 180;
-          const [bx, by] = [layout.cx + radius * Math.cos(angle), layout.cy + radius * Math.sin(angle)];
+          // Its name, small, on its ring where it is free: how far from its own starting dot.
+          const place = written.places.rings.get(index);
           return (
             <g key={`ring-${index}`} aria-label={`Level ${index + 1}`}>
+              <title>{ringSays(index)}</title>
               <circle cx={layout.cx} cy={layout.cy} r={radius} fill="none" stroke={colour} strokeOpacity={0.17} strokeDasharray="2 5" />
-              <text x={bx} y={by + 3} fontSize={9} fill={DIM} fillOpacity={0.75} textAnchor="middle" fontFamily={MONO}
-                stroke={BACKGROUND} strokeWidth={3} paintOrder="stroke">
-                {ringName(index)}
-                <title>{ringSays(index)}</title>
-              </text>
+              {place && (
+                <text x={place.x + place.width / 2} y={place.y + 9} fontSize={9} fill={DIM} fillOpacity={0.75} textAnchor="middle" fontFamily={MONO}
+                  stroke={BACKGROUND} strokeWidth={3} paintOrder="stroke">
+                  {ringName(index)}
+                </text>
+              )}
             </g>
           );
         })}
@@ -240,8 +289,8 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
           <circle key={`outer-glow-${glow.strokeWidth}`} cx={layout.cx} cy={layout.cy} r={layout.outer} fill="none" stroke={colour} {...glow} />
         ))}
         <circle cx={layout.cx} cy={layout.cy} r={layout.outer} fill="none" stroke={colour} strokeWidth={2.5} strokeOpacity={0.85} />
-        <rect x={layout.cx - (mission.length * 7.2 + 20) / 2} y={layout.cy - layout.outer - 9} width={mission.length * 7.2 + 20} height={18} rx={9} fill={BACKGROUND} />
-        <text x={layout.cx} y={layout.cy - layout.outer + 4} fontSize={12} fill={colour} textAnchor="middle" fontWeight={700} fontFamily={MONO}>{mission}</text>
+        <rect {...written.places.mission} rx={9} fill={BACKGROUND} />
+        <text x={layout.cx} y={written.places.mission.y + 13} fontSize={12} fill={colour} textAnchor="middle" fontWeight={700} fontFamily={MONO}>{mission}</text>
         {overview.starts.map((start, index) => {
           const dot = layout.dots[start.configuration]!;
           return <line key={`spoke-${index}`} x1={layout.cx} y1={layout.cy} x2={dot.x} y2={dot.y} stroke={colour} strokeOpacity={0.45} strokeDasharray="2 3" />;
@@ -256,7 +305,7 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
           <text x={layout.cx} y={layout.cy - 1} fontSize={10.5} fill={colour} textAnchor="middle" fontWeight={700}>shared</text>
           <text x={layout.cx} y={layout.cy + 12} fontSize={10} fill={colour} textAnchor="middle" fontFamily={MONO}>{shared}</text>
         </g>
-        {links.map(({ link, index, shape, colour: stroke, hot, scored, dim, arrow }) => {
+        {links.map(({ link, index, from, to, words, shape, colour: stroke, hot, scored, dim, arrow }) => {
           const width = hot ? 2.3 : link.kind === "setting" || !scored ? 1.2 : 1.7;
           const opacity = dim ? 0.08 : hot ? 0.95 : !scored ? 0.4 : link.kind === "setting" ? 0.45 : 0.8;
           // The path through configurations with no score yet: dashed, as such links are.
@@ -264,7 +313,8 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
             : link.kind === "several" ? "6 4" : !scored ? "2 3" : link.verdict === "one_run" ? "4 3" : undefined;
           return (
             <g key={`link-${index}`} aria-label={`Link ${names[link.a]} – ${names[link.b]}`} data-kind={link.kind} data-path={hot || undefined}
-              onMouseMove={(event) => say(event, [<b key="t">{names[link.a]} – {names[link.b]}</b>, verdictSays(link, names, format, by.tag), ...cautionsSay(link)])}
+              onMouseMove={(event) => say(event, [<b key="t">{names[link.a]} – {names[link.b]}</b>, ...(words ? [changeSays(from, to, words)] : []),
+                verdictSays(link, names, format, by.tag), ...cautionsSay(link)])}
               onMouseLeave={unsay}>
               <path d={shape.d} fill="none" stroke="transparent" strokeWidth={10} />
               {hot && !dim && glowStrokes(width, opacity).map((glow) => (
@@ -287,8 +337,8 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
           const hollow = configuration.experiments.length === 0;
           const score = configuration.score?.mean;
           const fill = range ? scoreColour(score, range.worst, range.best) : scoreColour(score, 0, 1);
-          const place = namePlaces.get(index);
-          const said = nameOf(index);
+          const place = written.places.names.get(index);
+          const said = written.said(index);
           const dim = faded(index);
           const away = ghost(index);
           return (
@@ -330,19 +380,20 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
                   {said.name}
                 </text>
               )}
-              {place && said.file !== null && (
-                <text x={place.x + place.width / 2} y={place.y + 24} fontSize={11} fill={ring} textAnchor="middle" fontWeight={700} fontFamily={MONO}>
+              {place && said.file !== null && place.height > NAME_HIGH && (
+                <text x={place.x + place.width / 2} y={place.y + NAME_HIGH + 11} fontSize={11} fill={ring} textAnchor="middle" fontWeight={700} fontFamily={MONO}>
                   {said.file}
                 </text>
               )}
-              {best === index && !away && (
-                <text x={dot.x} y={dot.y - dot.r - 12} fontSize={11.5} fill={BEST_COLOUR} textAnchor="middle" fontWeight={700}>★ best</text>
+              {best === index && written.places.best && (
+                <text x={written.places.best.x + STAR.width / 2} y={written.places.best.y + 12} fontSize={11.5} fill={BEST_COLOUR} textAnchor="middle" fontWeight={700}>★ best</text>
               )}
             </g>
           );
         })}
-        {labelled.map((item, position) => {
-          const box = boxes[position]!;
+        {written.changes.map((item) => {
+          const box = written.places.changes.get(item.index);
+          if (!box) return null;
           const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
           const { middle } = item.shape;
           // Moved well off its link: a thin line back to it.
@@ -394,24 +445,39 @@ function middleLines(overview: Overview, settings: readonly string[], files: rea
 }
 
 const LEGEND_X = 18;
+/** How wide the legend is from there: its longest row (what rings a dot), as a browser draws it at most. */
+const LEGEND_WIDE = 276;
 
 /** The legend's rows of link kinds, under its two rows of what a dot says. */
 const legendRows = (analysisMission: boolean) => (analysisMission ? 3 : 2) + 3;
 
-/** Where the legend is drawn (its rows' last at `y`) and the session files' key (more than one file), in the
- * drawing as it is first shown: kept clear of names and labels, as a dot is. */
-function keyBoxes(analysisMission: boolean, files: readonly string[], width: number, height: number) {
-  const top = height - 20 - (legendRows(analysisMission) - 1) * 16 - 2 * 18 - 12;
-  const legend = { x: LEGEND_X - 8, y: top, width: 230, height: height - top };
-  const both = filesBox(files, width, height);
-  return both ? [legend, both] : [legend];
+/** How far each key reaches from its bottom corner of the drawing, sideways and up: the legend's (left), and the
+ * session files' (right; none for one file). In a drawing too narrow for the two side by side the files' key is over
+ * the legend, `lift` (the legend's height) above the drawing's bottom. */
+function keySizes(analysisMission: boolean, files: readonly string[], width: number): { left: Size; right: Size | null; lift: number } {
+  const left = { width: LEGEND_X + LEGEND_WIDE, height: 20 + (legendRows(analysisMission) - 1) * 16 + 2 * 18 + 12 };
+  if (files.length < 2) return { left, right: null, lift: 0 };
+  const wide = 4 + filesWide(files);
+  const lift = left.width + wide > width ? left.height : 0;
+  return { left, right: { width: wide, height: 32 + (files.length - 1) * 18 + lift }, lift };
 }
 
-/** Where the key of the session files is drawn, by the drawing's bottom right; none for one file. */
-function filesBox(files: readonly string[], width: number, height: number) {
+/** Where the keys are drawn, in the drawing as it is first shown: nothing of the ring is written over them. */
+function keyBoxes(analysisMission: boolean, files: readonly string[], width: number, height: number): Box[] {
+  const { left, right } = keySizes(analysisMission, files, width);
+  return [{ x: 0, y: height - left.height, ...left }, ...(right ? [{ x: width - right.width, y: height - right.height, ...right }] : [])];
+}
+
+/** How wide the key of the session files is: its longest name and its mark. */
+function filesWide(files: readonly string[]): number {
+  return Math.max(...files.map((file) => file.length)) * FILE_LETTER + 36;
+}
+
+/** Where the key of the session files is drawn, by the drawing's right edge, ending at `end`; none for one file. */
+function filesBox(files: readonly string[], width: number, end: number) {
   if (files.length < 2) return null;
-  const wide = Math.max(...files.map((file) => file.length)) * 6.8 + 36;
-  return { x: width - 4 - wide, y: height - 32 - (files.length - 1) * 18, width: wide, height: files.length * 18 + 6 };
+  const wide = filesWide(files);
+  return { x: width - 4 - wide, y: end - 32 - (files.length - 1) * 18, width: wide, height: files.length * 18 + 6 };
 }
 
 function Legend({ x, y, unscored, analysisMission, backdrop }: {
@@ -437,7 +503,7 @@ function Legend({ x, y, unscored, analysisMission, backdrop }: {
   const dots = top - 2 * 18;
   return (
     <g aria-label="Legend">
-      {backdrop && <rect x={x - 8} y={dots - 12} width={230} height={rows.length * 16 + 2 * 18 + 8} rx={6} fill={BACKGROUND} fillOpacity={0.88} />}
+      {backdrop && <rect x={x - 8} y={dots - 12} width={LEGEND_WIDE + 8} height={rows.length * 16 + 2 * 18 + 8} rx={6} fill={BACKGROUND} fillOpacity={0.88} />}
       <g aria-label="Inside a dot: its score, lighter is better">
         {SCORE_RAMP.map((colour, at) => <rect key={colour} x={x + at * 5.6} y={dots - 5} width={5.6} height={10} fill={colour} />)}
         <text x={x + 36} y={dots + 4} fontSize={11} fill={DIM}>inside: the score, lighter is better</text>

@@ -2,10 +2,11 @@
  * (1: a starting point, n: n − 1 settings changed from its own), at the angle
  * of a radial tree (each starting point's configurations grown out from it:
  * the leaves spread evenly round the circle, a configuration between those
- * that grew from it); and how each link is drawn (along its ring when both
- * ends are on one, else straight) and where its words go. Pure. */
+ * that grew from it); how each link is drawn (along its ring when both
+ * ends are on one, else straight); and where each of its texts is written,
+ * none over another (`placeRingTexts`). Pure. */
 
-import { type NameBox, placeNames } from "../../../ui/graphs";
+import { type NameAsked, type NameBox, type NameLine, type NameTaken, placeNames, placesRound } from "../../../ui/graphs";
 
 export interface RingNode {
   level: number;
@@ -44,9 +45,7 @@ const FIRST_ANGLE = Math.PI;
 /** Each configuration's place in a `width` × `height` drawing; siblings in the order `order` gives (lower first). */
 export function ringLayout(nodes: readonly RingNode[], width: number, height: number,
   order: (a: number, b: number) => number = (a, b) => a - b): RingLayout {
-  const cx = width / 2;
-  const cy = height / 2 + 4;
-  const outer = Math.max(60, Math.min(width, height) / 2 - 28);
+  const { cx, cy, outer } = ringCircle(width, height);
   const levels = Math.max(1, ...nodes.map((node) => node.level));
   const middle = Math.min(27, outer * 0.12);
   const first = Math.min(outer * 0.3, middle + 58);
@@ -103,6 +102,31 @@ export function ringLayout(nodes: readonly RingNode[], width: number, height: nu
   return { cx, cy, outer, rings, middle, dots };
 }
 
+/** The mission's ring in a `width` × `height` drawing: its middle and its radius. */
+function ringCircle(width: number, height: number): { cx: number; cy: number; outer: number } {
+  return { cx: width / 2, cy: height / 2 + 4, outer: Math.max(60, Math.min(width, height) / 2 - 28) };
+}
+
+export interface Size {
+  width: number;
+  height: number;
+}
+
+/** How far the keys stay from the mission's ring (its glow). */
+const KEY_GAP = 10;
+
+/** How high a drawing `width` wide is that holds the ring, laid out in its top `height`, and the keys in its bottom
+ * corners (`left`, `right`: how far each reaches from its corner, sideways and up): `height` where they are clear of
+ * the mission's ring beside it; more where the ring would run over one, which is under it then. */
+export function heightWithKeys(width: number, height: number, keys: { left?: Size | null; right?: Size | null }): number {
+  const { cx, cy, outer } = ringCircle(width, height);
+  const clear = outer + KEY_GAP;
+  // `across`: how far the key's near edge is from the ring's middle, sideways (none: it reaches under the middle).
+  const needs = (key: Size | null | undefined, across: number) => (!key || across >= clear ? height
+    : Math.ceil(cy + Math.sqrt(clear * clear - Math.max(0, across) ** 2) + key.height));
+  return Math.max(height, needs(keys.left, cx - (keys.left?.width ?? 0)), needs(keys.right, width - (keys.right?.width ?? 0) - cx));
+}
+
 function normal(angle: number): number {
   const turn = 2 * Math.PI;
   return ((angle % turn) + turn) % turn;
@@ -117,6 +141,8 @@ export interface LinkShape {
   middle: { x: number; y: number; nx: number; ny: number };
   /** Its length. */
   length: number;
+  /** Points along it, from its start to its tip: what its line passes (an arc: closely enough to follow it). */
+  points: { x: number; y: number }[];
 }
 
 /** A link from `from` to `to`: along their ring when both are on one (the short way round), else straight. */
@@ -139,6 +165,8 @@ export function linkShape(layout: RingLayout, from: number, to: number, levels: 
       tip: { x: ex, y: ey, ux: Math.cos(tangent), uy: Math.sin(tangent) },
       middle: { x: layout.cx + radius * Math.cos(half), y: layout.cy + radius * Math.sin(half), nx: Math.cos(half), ny: Math.sin(half) },
       length: Math.abs(delta) * radius,
+      // The same way round as it is drawn: its end told from its start, not from the other dot's own angle.
+      points: arcPoints(layout.cx, layout.cy, radius, start, a.angle + delta - way * ((b.r + 6) / radius)),
     };
   }
   const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
@@ -153,8 +181,20 @@ export function linkShape(layout: RingLayout, from: number, to: number, levels: 
     tip: { x: ex, y: ey, ux, uy },
     middle: { x: mx, y: my, nx: -uy * away, ny: ux * away },
     length: Math.hypot(ex - sx, ey - sy),
+    points: [{ x: sx, y: sy }, { x: ex, y: ey }],
   };
 }
+
+/** Points along the arc round (`cx`, `cy`) from angle `from` to `to`: one about every `ARC_STEP` pixels. */
+function arcPoints(cx: number, cy: number, radius: number, from: number, to: number): { x: number; y: number }[] {
+  const parts = Math.max(1, Math.ceil((Math.abs(to - from) * radius) / ARC_STEP));
+  return Array.from({ length: parts + 1 }, (_, index) => {
+    const angle = from + ((to - from) * index) / parts;
+    return { x: cx + radius * Math.cos(angle), y: cy + radius * Math.sin(angle) };
+  });
+}
+
+const ARC_STEP = 10;
 
 export interface Box {
   x: number;
@@ -163,76 +203,136 @@ export interface Box {
   height: number;
 }
 
-/** A dot's name to write (`index`: its dot), as wide and high as it takes, and whether it gives way. */
-export interface DotName {
-  index: number;
-  width: number;
-  height: number;
-  givesWay: boolean;
+/** What the ring writes, each as wide and high as it is drawn. */
+export interface RingTexts {
+  /** The mission's name on its ring: the ground it is written on. */
+  mission: Size;
+  /** "★ best" by the best dot (null: there is none). */
+  best: ({ dot: number } & Size) | null;
+  /** The dots' names, of the dots that have one. A starting dot's with its file under it: `alone`, its name's own
+   * size, as it is written where the two have no place. */
+  names: readonly ({ dot: number; alone?: Size } & Size)[];
+  /** The changes written by links (the hovered dot's): each by its link's number, with that link's middle. */
+  changes: readonly ({ link: number; middle: LinkShape["middle"] } & Size)[];
+  /** Each ring's name, from the first ring. */
+  rings: readonly Size[];
 }
 
-/** How far round a dot its own marks reach (its ring, its runs' arcs): no other's name over them. */
+/** What the texts are written round, and what is looked at. */
+export interface RingDrawn {
+  hovered: number | null;
+  selected: number | null;
+  /** The starting dots: their names say their files, and a spoke joins each to the middle. */
+  starts: readonly number[];
+  /** The links drawn (one faded away is none): `path` those of the path to the best, which no name runs through;
+   * through another, only a name with no place off it. */
+  links: readonly { shape: LinkShape; path: boolean }[];
+  /** What is drawn over the ring's corners (its keys). */
+  keys: readonly Box[];
+}
+
+/** Where each text is written (by its dot, its link, its ring), as large as it is there; one with no free place is
+ * not in it. */
+export interface RingPlaces {
+  mission: Box;
+  best: Box | null;
+  names: Map<number, Box>;
+  changes: Map<number, Box>;
+  rings: Map<number, Box>;
+}
+
+/** How far round a dot its own marks reach (its ring, its runs' arcs), and the selected one's (the ring round it):
+ * nothing is written over them. */
 const MARKS = 4;
-
-/** Where each dot's name is written: under its dot, else over it, to its right or to its left, at the first place
- * clear of every dot and its marks, of `blocked` and of the names written before it (in the order given) and inside
- * the drawing; one that gives way is left out where none is (its dot says it when hovered), one that does not is
- * written under its dot. */
-export function placeDotNames(asked: readonly DotName[], dots: readonly PlacedDot[], blocked: readonly Box[],
-  drawing: { width: number; height: number }): Map<number, Box> {
-  const edges = (box: Box): NameBox => ({ left: box.x, right: box.x + box.width, top: box.y, bottom: box.y + box.height });
-  const taken = [...dots.map((dot) => edges({ x: dot.x - dot.r - MARKS, y: dot.y - dot.r - MARKS, width: 2 * (dot.r + MARKS), height: 2 * (dot.r + MARKS) })),
-    ...blocked.map(edges)];
-  const placesOf = ({ index, width, height }: DotName): NameBox[] => {
-    const { x, y, r } = dots[index]!;
-    const away = r + MARKS + 2;
-    return [
-      { x: x - width / 2, y: y + away, width, height },
-      { x: x - width / 2, y: y - away - height, width, height },
-      { x: x + away + 2, y: y - height / 2, width, height },
-      { x: x - away - 2 - width, y: y - height / 2, width, height },
-    ].map(edges);
-  };
-  const written = placeNames(asked.map((name) => ({ of: name.index, places: placesOf(name), givesWay: name.givesWay })), taken, drawing);
-  return new Map(written.map(({ of, at }) => [of, { x: at.left, y: at.top, width: at.right - at.left, height: at.bottom - at.top }]));
-}
-
-/** Where each label goes: at its link's middle, else the nearest spot off it (along the link's normal, slid along the
- * link) that covers no dot, no `blocked` box (what is written by the dots) and no earlier label (labels first in
- * `labels` are placed first); with no such spot, the one covering least, dots counting most. */
-export function placeLabels(labels: readonly { middle: LinkShape["middle"]; width: number; height: number }[],
-  dots: readonly PlacedDot[], blocked: readonly Box[] = [], drawing?: { width: number; height: number }): Box[] {
-  const placed: Box[] = [...blocked];
-  const own: Box[] = [];
-  const shared = (box: Box, other: Box) => Math.max(0, Math.min(box.x + box.width, other.x + other.width) - Math.max(box.x, other.x))
-    * Math.max(0, Math.min(box.y + box.height, other.y + other.height) - Math.max(box.y, other.y));
-  // Words over words are as unreadable as words over a dot: both weigh alike.
-  // Words out of the drawing are not read at all: what of them is out weighs as words over words.
-  const out = (box: Box) => (drawing ? box.width * box.height - shared(box, { x: 0, y: 0, ...drawing }) : 0);
-  const covered = (box: Box) => out(box) + placed.reduce((sum, other) => sum + shared(box, other), 0)
-    + dots.reduce((sum, dot) => sum + shared(box, { x: dot.x - dot.r - 2, y: dot.y - dot.r - 2, width: 2 * dot.r + 4, height: 2 * dot.r + 4 }), 0);
-  for (const { middle, width, height } of labels) {
-    const at = (shift: number, slide: number): Box => ({
-      x: middle.x + middle.nx * shift - middle.ny * slide - width / 2,
-      y: middle.y + middle.ny * shift + middle.nx * slide - height / 2, width, height,
-    });
-    const tries = SHIFTS.flatMap((shift) => [0, width * 0.35, -width * 0.35, width * 0.7, -width * 0.7].map((slide) => ({ shift, slide })))
-      .sort((one, other) => Math.hypot(one.shift, one.slide) - Math.hypot(other.shift, other.slide));
-    let chosen = at(0, 0);
-    let least = Infinity;
-    for (const { shift, slide } of tries) {
-      const box = at(shift, slide);
-      const cover = covered(box);
-      if (cover < least) [chosen, least] = [box, cover];
-      if (cover === 0) break;
-    }
-    placed.push(chosen);
-    own.push(chosen);
-  }
-  return own;
-}
-
+const SELECTED_MARKS = 11;
+/** From a dot's marks to its name. */
+const NAME_GAP = 2;
+/** How near a line a name may come: the path to the best, and another; and how near the mission's ring any text. */
+const LINE_REACH = 3;
+const FAINT_REACH = 1.5;
+const RING_GAP = 5;
+/** The texts in the order they choose their places: what is first is never left out for what is after it. */
+const FIRST = { fixed: 6, hovered: 5, selected: 4, change: 3, start: 2, ring: 1, name: 0 } as const;
+/** Where a ring's name is first tried (up and to the left, on a line out from the middle), and how far round its
+ * ring it then moves, to either side in turn. */
+const RING_NAME_ANGLE = (208 * Math.PI) / 180;
+const RING_NAME_STEP = (14 * Math.PI) / 180;
+/** How far off its link's middle a change is tried: along the way off it, and slid along the link. */
 const SHIFTS = [0, 13, -13, 26, -26, 40, -40, 56, -56, 74, -74, 94, -94];
+const SLIDES = [0, 0.35, -0.35, 0.7, -0.7];
+
+type RingText = { kind: "mission" } | { kind: "best" } | { kind: "name"; dot: number } | { kind: "change"; link: number } | { kind: "ring"; ring: number };
+
+/** Where every text of the ring is written, none over another, over a dot (its marks with it), the middle or a key,
+ * nor past the drawing's edge (`drawing`'s size): the mission's name on its ring; then, each at the first of its
+ * places that is free and left out when none is, "★ best" (over its dot, else round it), the hovered dot's name and
+ * the selected one's (under the dot, else round it), the changes (at their link's middle, else the nearest spot off
+ * it), the starting dots' names, the rings' names (each on its ring, moved round it) and the other dots' names.
+ * A name not on a ground of its own (all but the mission's and the changes) is inside the mission's ring and keeps
+ * off the path to the best, and off the other links and the spokes where it has a place clear of them; a change
+ * crosses the mission's ring only where it has no place inside it. */
+export function placeRingTexts(layout: RingLayout, texts: RingTexts, drawn: RingDrawn, drawing: Size): RingPlaces {
+  const { cx, cy, outer, dots } = layout;
+  const edges = (box: Box): NameBox => ({ left: box.x, right: box.x + box.width, top: box.y, bottom: box.y + box.height });
+  const round = (x: number, y: number, r: number): NameBox => ({ left: x - r, right: x + r, top: y - r, bottom: y + r });
+  const centred = (x: number, y: number, size: Size): NameBox => edges({ x: x - size.width / 2, y: y - size.height / 2, ...size });
+  const marks = (dot: number) => dots[dot]!.r + (dot === drawn.selected ? SELECTED_MARKS : MARKS);
+  const taken: NameTaken[] = [
+    ...dots.map((dot, index) => round(dot.x, dot.y, marks(index))),
+    round(cx, cy, layout.middle + MARKS),
+    ...drawn.keys.map(edges),
+    ...drawn.links.map(({ shape, path }): NameLine => ({ points: shape.points, reach: path ? LINE_REACH : FAINT_REACH, faint: !path })),
+    ...drawn.starts.map((start): NameLine => ({ points: [{ x: cx, y: cy }, dots[start]!], reach: FAINT_REACH, faint: true })),
+  ];
+  const starts = new Set(drawn.starts);
+  /** `place` is inside the mission's ring, clear of its line. */
+  const within = (place: NameBox) => [place.left, place.right].every((x) => [place.top, place.bottom]
+    .every((y) => Math.hypot(x - cx, y - cy) <= outer - RING_GAP));
+  const roundDot = (dot: number, size: Size) => placesRound(dots[dot]!, marks(dot) + NAME_GAP, size.width, size.height).filter(within);
+  const mission = centred(cx, cy - outer, texts.mission);
+  const asked: NameAsked<RingText>[] = [{ of: { kind: "mission" }, places: [mission], givesWay: false, overLines: true, priority: FIRST.fixed }];
+  if (texts.best) {
+    const { x, y } = dots[texts.best.dot]!;
+    // Over its dot first, then as a name is tried.
+    const places = roundDot(texts.best.dot, texts.best);
+    const over = places.filter((place) => place.bottom < y && place.left < x && place.right > x);
+    asked.push({ of: { kind: "best" }, places: [...over, ...places.filter((place) => !over.includes(place))], givesWay: true, priority: FIRST.fixed });
+  }
+  for (const name of texts.names) {
+    asked.push({
+      of: { kind: "name", dot: name.dot }, places: [...roundDot(name.dot, name), ...(name.alone ? roundDot(name.dot, name.alone) : [])], givesWay: true,
+      priority: name.dot === drawn.hovered ? FIRST.hovered : name.dot === drawn.selected ? FIRST.selected : starts.has(name.dot) ? FIRST.start : FIRST.name,
+    });
+  }
+  for (const { link, middle, width, height } of texts.changes) {
+    const near = SHIFTS.flatMap((shift) => SLIDES.map((slide) => ({ shift, slide: slide * width })))
+      .sort((one, other) => Math.hypot(one.shift, one.slide) - Math.hypot(other.shift, other.slide))
+      .map(({ shift, slide }) => centred(middle.x + middle.nx * shift - middle.ny * slide, middle.y + middle.ny * shift + middle.nx * slide, { width, height }));
+    // On its own ground, it may cross the mission's ring: only where it has no place inside it.
+    asked.push({ of: { kind: "change", link }, givesWay: true, overLines: true, priority: FIRST.change, places: [...near.filter(within), ...near.filter((place) => !within(place))] });
+  }
+  texts.rings.forEach((size, ring) => {
+    const radius = layout.rings[ring]!;
+    const turns = Math.floor(Math.PI / RING_NAME_STEP);
+    const angles = [RING_NAME_ANGLE, ...Array.from({ length: turns }, (_, index) => [1, -1].map((side) => RING_NAME_ANGLE + side * (index + 1) * RING_NAME_STEP)).flat()];
+    asked.push({
+      of: { kind: "ring", ring }, givesWay: true, priority: FIRST.ring,
+      places: angles.map((angle) => centred(cx + radius * Math.cos(angle), cy + radius * Math.sin(angle), size)),
+    });
+  });
+
+  const sized = (at: NameBox): Box => ({ x: at.left, y: at.top, width: at.right - at.left, height: at.bottom - at.top });
+  const places: RingPlaces = { mission: sized(mission), best: null, names: new Map(), changes: new Map(), rings: new Map() };
+  for (const { of, at } of placeNames(asked, taken, drawing)) {
+    const box = sized(at);
+    if (of.kind === "mission") continue;
+    if (of.kind === "best") places.best = box;
+    else if (of.kind === "name") places.names.set(of.dot, box);
+    else if (of.kind === "change") places.changes.set(of.link, box);
+    else places.rings.set(of.ring, box);
+  }
+  return places;
+}
 
 /** The arrowhead at `tip`: a triangle pointing along it. */
 export function arrowhead(tip: LinkShape["tip"], size = 7): string {

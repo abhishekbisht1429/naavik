@@ -477,17 +477,36 @@ test("many metrics are grouped by what they begin with, each named whole, and se
 
 // -- the ring and the tree, looked into ---------------------------------------------------------
 
-test("a link's change is named where it is looked at: the path to the best, and the selected or hovered dot's links", async () => {
+test("a link's change is named where it is looked at: the hovered dot's links, none at rest", async () => {
   renderAt(`/missions/${PATH}`);
   const ring = within(await screen.findByRole("img", { name: "Configurations on the mission ring" }));
   const labels = () => ring.queryAllByLabelText(/^Label /).length;
 
-  // The best (B1) selected: its two links named, A0's not.
-  expect(labels()).toBe(2);
+  // At rest none is named: not the path to the best's, nor the selected dot's (B1). A0 hovered: its two links'.
+  expect(labels()).toBe(0);
   fireEvent.mouseEnter(ring.getByRole("button", { name: /^A0 / }));
-  expect(labels()).toBe(4);
-  fireEvent.mouseLeave(ring.getByRole("button", { name: /^A0 / }));
   expect(labels()).toBe(2);
+  fireEvent.mouseLeave(ring.getByRole("button", { name: /^A0 / }));
+  expect(labels()).toBe(0);
+});
+
+test("a link's tip names its change, the way the link goes, over its verdict", async () => {
+  renderAt(`/missions/${PATH}`);
+  const ring = within(await screen.findByRole("img", { name: "Configurations on the mission ring" }));
+
+  fireEvent.mouseMove(ring.getByLabelText("Link A0 – A1"));
+
+  const lines = [...(await screen.findByRole("tooltip")).children].map((line) => line.textContent);
+  expect(lines[0]).toBe("A0 – A1");
+  expect(lines[1]).toBe("A0 → A1: lr → 3e-4");
+  expect(lines[2]).toMatch(/^A1 better by 0\.030/);
+  // The session file's link: its change, then its verdict and what else may explain it.
+  fireEvent.mouseMove(ring.getByLabelText("Link A1 – B1"));
+  await waitFor(() => expect(screen.getByRole("tooltip").textContent).toMatch(/^A1 – B1/));
+  expect([...screen.getByRole("tooltip").children].map((line) => line.textContent)).toEqual([
+    "A1 – B1", "A1 → B1: frozen → [\"head.*\"]", "B1 better by 0.020 ±0.002, past the 0.005 its noise allows",
+    "their runs are of different code (more than one commit)",
+  ]);
 });
 
 test("the rings are named quietly by how far out they are: as written, then +1 setting changed", async () => {
