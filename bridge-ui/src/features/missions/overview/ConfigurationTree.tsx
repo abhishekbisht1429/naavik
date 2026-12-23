@@ -16,7 +16,7 @@ import { StateArcs, Wave } from "./StateMarks";
 import {
   ADDABLE, configurationRuns, configurationTree, leafConfiguration, nodeValue, offeredLevels,
 } from "./configurationTree";
-import { type Overview, scoreColour, scoreFormat, scoreRange, scoring, shortText, valueText } from "./overview";
+import { type Overview, scoreColour, scoreFormat, scoreRange, scoring, shortText, valueNames } from "./overview";
 
 const BACKGROUND = "#05060b";
 const DIM = "#7f8bb0";
@@ -55,6 +55,7 @@ export interface ConfigurationTreeProps {
 const NONE: ReadonlySet<number> = new Set();
 
 export function ConfigurationTree({ overview, mission, colour, names, launchNumbers, selected, onSelect, lit, hidden = NONE }: ConfigurationTreeProps) {
+  const text = useMemo(() => valueNames(overview), [overview]);
   const { ref, width: measured } = useElementSize();
   const width = Math.max(560, measured || 900);
   // The levels as the reader ordered them and those added (job, recipe): kept per mission file.
@@ -244,11 +245,11 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
         })}
         {/* The inner nodes: a dot and its value above it. */}
         {layout.nodes.filter(({ node }) => node.depth > 0 && node.run === null).map(({ node, y: row }) => (
-          <g key={`node-${node.id}`} opacity={faded(node.runs) ? fadeTo(node.runs, 0.2) : 1} aria-label={`${made.names.get(node.level!) ?? node.level} ${valueText(nodeValue(made, node))}`}>
+          <g key={`node-${node.id}`} opacity={faded(node.runs) ? fadeTo(node.runs, 0.2) : 1} aria-label={`${made.names.get(node.level!) ?? node.level} ${text(nodeValue(made, node))}`}>
             <circle cx={x(node.depth)} cy={y(row)} r={3.6} fill="#dfe6ff" />
             <text x={x(node.depth)} y={y(row) - 8} fontSize={10.5} fill="#dfe6ff" textAnchor="middle" fontFamily={MONO}>
-              {shortText(valueText(nodeValue(made, node)), fits(column - 10, 10.5))}
-              <title>{valueText(nodeValue(made, node))}</title>
+              {shortText(text(nodeValue(made, node)), fits(column - 10, 10.5))}
+              <title>{text(nodeValue(made, node))}</title>
             </text>
           </g>
         ))}
@@ -313,8 +314,8 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
           <g key={`leafvalue-${node.id}`} opacity={faded(node.runs) ? fadeTo(node.runs, 0.2) : 1}>
             {node.depth < depth && <circle cx={x(node.depth)} cy={y(row)} r={3.6} fill="#dfe6ff" />}
             <text x={x(node.depth)} y={y(row) - (node.depth < depth ? 8 : 14)} fontSize={10.5} fill="#dfe6ff" textAnchor="middle" fontFamily={MONO}>
-              {shortText(valueText(nodeValue(made, node)), fits(column - 10, 10.5))}
-              <title>{valueText(nodeValue(made, node))}</title>
+              {shortText(text(nodeValue(made, node)), fits(column - 10, 10.5))}
+              <title>{text(nodeValue(made, node))}</title>
             </text>
           </g>
         ))}

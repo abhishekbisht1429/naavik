@@ -8,7 +8,7 @@
 import { useMemo } from "react";
 
 import { type EffectPanel, settingEffects } from "./effects";
-import { type Overview, scoreColour, scoreFormat, scoreRange, scoring, shortText, valueText } from "./overview";
+import { type Overview, scoreColour, scoreFormat, scoreRange, scoring, shortText, valueNames } from "./overview";
 
 const BACKGROUND = "#05060b";
 const DIM = "#7f8bb0";
@@ -54,6 +54,7 @@ function Panel({ panel, overview, names, selected, onSelect, lit }: SettingEffec
   const score = (index: number) => overview.configurations[index]?.score?.mean ?? null;
   const faded = (index: number) => lit !== null && !lit.has(index);
   const sign = scoring(overview)?.higher_is_better === false ? "−" : "+";
+  const text = useMemo(() => valueNames(overview), [overview]);
   return (
     <div className="mo-subpanel" role="group" aria-label={`What ${panel.name} does`}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
@@ -61,7 +62,7 @@ function Panel({ panel, overview, names, selected, onSelect, lit }: SettingEffec
           <div style={{ fontWeight: 700, fontSize: 13 }}>{panel.name}</div>
           <div className="mo-dim" style={{ fontSize: 11.5 }} aria-label={`${panel.name} in its pairs`}>
             {panel.winner
-              ? `${valueText(panel.winner.value)} better in ${panel.winner.wins} of ${panel.winner.of} pair${panel.winner.of === 1 ? "" : "s"}`
+              ? `${shortText(text(panel.winner.value), 24)} better in ${panel.winner.wins} of ${panel.winner.of} pair${panel.winner.of === 1 ? "" : "s"}`
               : `${panel.pairs.length} pair${panel.pairs.length === 1 ? "" : "s"}, none told apart`}
           </div>
         </div>
@@ -85,7 +86,7 @@ function Panel({ panel, overview, names, selected, onSelect, lit }: SettingEffec
           <g key={`value-${at}`}>
             <line x1={x(at)} x2={x(at)} y1={TOP} y2={HEIGHT - BOTTOM} stroke="#1c2540" />
             <text x={x(at)} y={HEIGHT - 8} fontSize={10.5} fill={DIM} textAnchor="middle" fontFamily={MONO}>
-              {shortText(valueText(value), 13)}
+              {shortText(text(value), 13)}
             </text>
           </g>
         ))}
@@ -107,7 +108,7 @@ function Panel({ panel, overview, names, selected, onSelect, lit }: SettingEffec
               style={{ cursor: "pointer", outline: "none" }} opacity={faded(configuration) ? 0.2 : 1}
               onClick={() => onSelect(configuration)}
               onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(configuration); } }}>
-              <title>{`${names[configuration]} · ${valueText(panel.values[at])} · ${format(value)}`}</title>
+              <title>{`${names[configuration]} · ${text(panel.values[at])} · ${format(value)}`}</title>
               <circle cx={x(at)} cy={y(value)} r={5.5} fill={range ? scoreColour(value, range.worst, range.best) : DIM}
                 stroke={chosen ? "#ffffff" : BACKGROUND} strokeWidth={chosen ? 2 : 1.5} />
             </g>

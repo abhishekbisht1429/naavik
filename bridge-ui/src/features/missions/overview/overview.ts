@@ -4,6 +4,8 @@
  * Pure: everything the overview's figures say, worked out from the answer. */
 
 import type { Model } from "../../../api/models";
+import { shortNumber } from "../../../ui/axis";
+import { missionNameOf } from "../../launches/launchIds";
 
 export type Overview = Model<"MissionOverviewView">;
 export type OverviewConfiguration = Model<"OverviewConfigurationView">;
@@ -11,7 +13,7 @@ export type OverviewLink = Model<"OverviewLinkView">;
 export type OverviewLaunch = Model<"OverviewLaunchView">;
 export type OverviewExperiment = Model<"OverviewExperimentView">;
 export type OverviewFact = Model<"OverviewFactView">;
-export type OverviewValue = Model<"ComparedValueView">;
+export type OverviewValue = Model<"OverviewValueView">;
 export type OverviewOutcome = Model<"OverviewOutcomeView">;
 
 /** How a run's points are read, as the outcome picker offers them. */
@@ -293,11 +295,12 @@ export function linkEnds(link: OverviewLink, configurations: readonly OverviewCo
 
 /** What changes along a link from `from` to `to`, named: each setting with its value at `to`, and the session file
  * (by the one setting that tells the files apart, else by the files' names). */
-export function linkChanges(overview: Pick<Overview, "facts" | "configurations" | "starts">, link: OverviewLink,
+export function linkChanges(overview: Pick<Overview, "facts" | "configurations" | "starts" | "launches">, link: OverviewLink,
   from: number, to: number, names: readonly string[] = settingNames(overview.facts)): string[] {
+  const text = valueNames(overview);
   const at = (fact: number) => {
     const value = overview.facts[fact]!.values[to]!;
-    return `${names[fact]} → ${shortText(valueText(value.value, value.present))}`;
+    return `${names[fact]} → ${shortText(text(value.value, value.present))}`;
   };
   const file = !link.file.length ? []
     : link.file.length === 1 ? [at(link.file[0]!)]
@@ -421,7 +424,7 @@ export interface Difference {
   fact: number;
   name: string;
   address: string;
-  written: OverviewValue;
+  written: Pick<OverviewValue, "value" | "present" | "default" | "origin">;
   value: OverviewValue;
 }
 
@@ -530,4 +533,31 @@ export function launchesText(numbers: readonly (number | undefined)[]): string {
     start = end + 1;
   }
   return [...runs, ...(numbers.length > known.length && numbers.some((number) => number === undefined) ? ["#?"] : [])].join(" ");
+}
+
+/** A checkpoint a value is the path of (the core's `source`), in short: its launch (`#3`, this mission's; another
+ * mission's by its name), its run (`sweep/001`), and the iteration (`@30k`) or, a folder named by when it was saved,
+ * that (`saved Dec 18 17:20`). */
+export function checkpointText(source: NonNullable<OverviewValue["source"]>, numbers: ReadonlyMap<string, number>): string {
+  const number = numbers.get(source.launch);
+  const launch = number === undefined ? missionNameOf(source.launch) : `#${number}`;
+  const run = source.experiment.split("/").slice(-2).join("/");
+  const saved = /^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})/.exec(source.checkpoint);
+  const when = source.iteration !== null ? `@${shortNumber(source.iteration)}`
+    : saved ? `saved ${new Date(Date.UTC(+saved[1]!, +saved[2]! - 1, +saved[3]!)).toLocaleDateString("en", { month: "short", day: "numeric", timeZone: "UTC" })} ${saved[4]}:${saved[5]}`
+      : source.checkpoint;
+  return `${launch} ${run} ${when}`;
+}
+
+/** How the overview writes a setting's value: `valueText`, a checkpoint's path (one the core told: `source`) by
+ * `checkpointText`, the same path alike wherever it is written. */
+export function valueNames(overview: Pick<Overview, "facts" | "launches">): (value: unknown, present?: boolean) => string {
+  const numbers = launchNumbers(overview);
+  const named = new Map<string, string>();
+  for (const fact of overview.facts) {
+    for (const each of fact.values) {
+      if (each.source && typeof each.value === "string" && !named.has(each.value)) named.set(each.value, checkpointText(each.source, numbers));
+    }
+  }
+  return (value, present = true) => (present && typeof value === "string" && named.get(value)) || valueText(value, present);
 }

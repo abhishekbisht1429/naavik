@@ -13,10 +13,28 @@ from fastapi import APIRouter, Depends, Query, Request
 from naavik.bridge.api.errors import ApiError
 from naavik.bridge.api.model import ApiModel
 from naavik.bridge.api.v1.comparisons import ComparedValueView, OriginView
+from naavik.comparison.checkpoint_paths import checkpoint_of
 from naavik.bridge.api.v1.routing import Reading, Reported, domain_route
 
 router = APIRouter(tags=["missions"])
 
+
+
+class CheckpointSourceView(ApiModel):
+    """The checkpoint a value is the path of (`comparison.checkpoint_paths.CheckpointSource`): its launch, its
+    experiment, the iteration (null: its folder is named by when it was saved) and its folder's name."""
+
+    launch: str
+    experiment: str
+    iteration: int | None
+    checkpoint: str
+
+
+class OverviewValueView(ComparedValueView):
+    """A configuration's value of a setting (`ComparedValueView`), and the checkpoint it is the path of (null: it
+    is not one's, as far as the launches known here tell)."""
+
+    source: CheckpointSourceView | None = None
 
 class OverviewOutcomeView(ApiModel):
     """What runs are scored by: a metric, how its points are read (`last`,
@@ -98,7 +116,7 @@ class OverviewFactView(ApiModel):
     path: list[str]
     address: str
     common: bool
-    values: list[ComparedValueView]
+    values: list[OverviewValueView]
     #: A setting of the training the analyses read (an analysis mission's), not of their own.
     source: bool = False
 
@@ -325,8 +343,14 @@ class MissionOverviewView(Reported):
 
         graph, scored = found.graph, found.scored
 
-        def value(item) -> ComparedValueView:
-            return ComparedValueView.model_validate(item, from_attributes=True)
+        folders = getattr(found, "folders", {})
+
+        def value(item) -> OverviewValueView:
+            source = checkpoint_of(item.value, folders) if item.present else None
+            return OverviewValueView.model_validate(item, from_attributes=True).model_copy(update={
+                "source": None if source is None else CheckpointSourceView(
+                    launch=source.launch, experiment=source.experiment, iteration=source.iteration,
+                    checkpoint=source.checkpoint)})
 
         def spread(item) -> SpreadView | None:
             return None if item is None else SpreadView(mean=item.mean, std=item.std, n=item.n)

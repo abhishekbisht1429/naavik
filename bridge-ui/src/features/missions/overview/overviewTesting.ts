@@ -4,7 +4,7 @@
 import type { Overview, OverviewExperiment, OverviewValue } from "./overview";
 
 const value = (written: unknown, kind = "session", file: string | null = null): OverviewValue => ({
-  value: written, present: true, default: false, origin: { kind, file, at: null, as_written: null },
+  value: written, present: true, default: false, origin: { kind, file, at: null, as_written: null }, source: null,
 });
 
 const spread = (mean: number) => ({ mean, std: 0.002, n: 2 });

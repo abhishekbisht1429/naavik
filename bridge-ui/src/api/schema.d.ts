@@ -4012,6 +4012,21 @@ export interface components {
             would_do: string[];
         };
         /**
+         * CheckpointSourceView
+         * @description The checkpoint a value is the path of (`comparison.checkpoint_paths.CheckpointSource`): its launch, its
+         *     experiment, the iteration (null: its folder is named by when it was saved) and its folder's name.
+         */
+        CheckpointSourceView: {
+            /** Launch */
+            launch: string;
+            /** Experiment */
+            experiment: string;
+            /** Iteration */
+            iteration: number | null;
+            /** Checkpoint */
+            checkpoint: string;
+        };
+        /**
          * CheckpointView
          * @description A complete checkpoint (`services.checkpoints.FoundCheckpoint`), from
          *     its manifest.
@@ -6900,7 +6915,7 @@ export interface components {
             /** Common */
             common: boolean;
             /** Values */
-            values: components["schemas"]["ComparedValueView"][];
+            values: components["schemas"]["OverviewValueView"][];
             /**
              * Source
              * @default false
@@ -7057,6 +7072,21 @@ export interface components {
             file: string | null;
             /** Number */
             number: number;
+        };
+        /**
+         * OverviewValueView
+         * @description A configuration's value of a setting (`ComparedValueView`), and the checkpoint it is the path of (null: it
+         *     is not one's, as far as the launches known here tell).
+         */
+        OverviewValueView: {
+            /** Value */
+            value: unknown;
+            /** Present */
+            present: boolean;
+            /** Default */
+            default: boolean;
+            origin: components["schemas"]["OriginView"] | null;
+            source: components["schemas"]["CheckpointSourceView"] | null;
         };
         /** Page[OperationView] */
         Page_OperationView_: {

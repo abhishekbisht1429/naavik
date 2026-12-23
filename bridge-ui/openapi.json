@@ -13066,6 +13066,42 @@
         "title": "Checked",
         "description": "Whether an edit launches as it is (the compiler's every check, the\nconfigs checked with the repository's code in their own process): its\nproblems, each where it is, or what launching it would do."
       },
+      "CheckpointSourceView": {
+        "properties": {
+          "launch": {
+            "type": "string",
+            "title": "Launch"
+          },
+          "experiment": {
+            "type": "string",
+            "title": "Experiment"
+          },
+          "iteration": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iteration"
+          },
+          "checkpoint": {
+            "type": "string",
+            "title": "Checkpoint"
+          }
+        },
+        "type": "object",
+        "required": [
+          "launch",
+          "experiment",
+          "iteration",
+          "checkpoint"
+        ],
+        "title": "CheckpointSourceView",
+        "description": "The checkpoint a value is the path of (`comparison.checkpoint_paths.CheckpointSource`): its launch, its\nexperiment, the iteration (null: its folder is named by when it was saved) and its folder's name."
+      },
       "CheckpointView": {
         "properties": {
           "path": {
@@ -21177,7 +21213,7 @@
           },
           "values": {
             "items": {
-              "$ref": "#/components/schemas/ComparedValueView"
+              "$ref": "#/components/schemas/OverviewValueView"
             },
             "type": "array",
             "title": "Values"
@@ -21618,6 +21654,51 @@
         ],
         "title": "OverviewTrainedView",
         "description": "A training launch an analysis mission read: the file it was launched from, its number among that file's."
+      },
+      "OverviewValueView": {
+        "properties": {
+          "value": {
+            "title": "Value"
+          },
+          "present": {
+            "type": "boolean",
+            "title": "Present"
+          },
+          "default": {
+            "type": "boolean",
+            "title": "Default"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OriginView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckpointSourceView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "present",
+          "default",
+          "origin",
+          "source"
+        ],
+        "title": "OverviewValueView",
+        "description": "A configuration's value of a setting (`ComparedValueView`), and the checkpoint it is the path of (null: it\nis not one's, as far as the launches known here tell)."
       },
       "Page_OperationView_": {
         "properties": {

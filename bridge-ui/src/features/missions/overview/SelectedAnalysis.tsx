@@ -13,7 +13,7 @@ import { ValueChange } from "./ValueChange";
 
 import { alongCheckpoints, iterationSpan, launchReads, namesText, provenanceText, stepText } from "./analyses";
 import { CHECKPOINT_COLOURS, CheckpointChart } from "./CheckpointChart";
-import { differences, fileShort, type Overview, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, standing, startNames, valueText } from "./overview";
+import { differences, fileShort, type Overview, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, standing, startNames, valueNames, valueText } from "./overview";
 import type { SelectedProps } from "./SelectedConfiguration";
 
 export function SelectedAnalysis({ overview, index, names, launchNumbers, file, comparing, onCompare, compared, onCloseCompare }: SelectedProps) {
@@ -88,7 +88,7 @@ export function SelectedAnalysis({ overview, index, names, launchNumbers, file, 
           {changed.map((difference) => (
             <div key={difference.fact} style={{ display: "contents" }}>
               <span title={difference.address}>{difference.name}{overview.facts[difference.fact]?.source ? "" : " (its own)"}</span>
-              <ValueChange written={difference.written} value={difference.value} />
+              <ValueChange written={difference.written} value={difference.value} text={valueNames(overview)} />
               <span className="mo-dim" style={{ fontSize: 11.5, textAlign: "right" }} title={difference.value.origin?.at ?? undefined}>
                 {provenanceText(overview, index, difference, launchNumbers, file)}
               </span>

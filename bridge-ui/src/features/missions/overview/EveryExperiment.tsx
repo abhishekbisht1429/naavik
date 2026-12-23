@@ -13,7 +13,7 @@ import { type PointerEvent as ReactPointerEvent, useMemo, useState } from "react
 import { movedLevel } from "../../launches/experimentTree";
 import { useKept } from "../../../ui/kept";
 import { experimentLines, keptLines } from "./effects";
-import { type Overview, scoreColour, scoreFormat, scoreRange, valueText } from "./overview";
+import { type Overview, scoreColour, scoreFormat, scoreRange, valueNames } from "./overview";
 
 const DIM = "#7f8bb0";
 const MONO = "var(--mantine-font-family-monospace)";
@@ -36,6 +36,7 @@ export interface EveryExperimentProps {
 }
 
 export function EveryExperiment({ overview, mission, names, launchNumbers, selected, onSelect, lit }: EveryExperimentProps) {
+  const valueOf = useMemo(() => valueNames(overview), [overview]);
   const { ref, width: measured } = useElementSize();
   const width = Math.max(560, measured || 1100);
   const { axes, lines } = useMemo(() => experimentLines(overview, mission), [overview, mission]);
@@ -136,7 +137,7 @@ export function EveryExperiment({ overview, mission, names, launchNumbers, selec
           const ticks: { at: number; text: string }[] = axis.values
             ? axis.values.map((value, at) => ({
               at: axis.values!.length === 1 ? 0.5 : at / (axis.values!.length - 1),
-              text: axis.key === "launch" ? `#${launchNumbers.get(String(value)) ?? "?"}` : valueText(value),
+              text: axis.key === "launch" ? `#${launchNumbers.get(String(value)) ?? "?"}` : valueOf(value),
             }))
             : axis.range ? [0, 0.5, 1].map((at) => ({ at, text: format(axis.range![0] + (axis.range![1] - axis.range![0]) * at) })) : [];
           const last = index === axes.length - 1;

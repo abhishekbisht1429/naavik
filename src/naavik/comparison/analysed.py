@@ -26,6 +26,7 @@ from typing import Any, Mapping, Sequence
 
 from naavik.comparison.effective import EffectiveConfig
 from naavik.comparison.overview import FINISHED, ConfigurationGraph, Run, Spread
+from naavik.comparison.checkpoint_paths import launch_folders
 from naavik.comparison.settings_apart import Version, settings_apart
 
 #: Which checkpoint a configuration's value is at: its latest analysed, or its best.
@@ -527,7 +528,8 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
         problems=tuple(problems) + graph.problems, kind="analysis", experiment_values=values, training_read=training_read,
         sources={experiment: (read[experiment], checkpoints[experiment]) for experiment in graph.experiments
                  if experiment in read},
-        trained=trained, field=field, part=part, quantities=tuple(quantities))
+        trained=trained, field=field, part=part, quantities=tuple(quantities),
+        folders=launch_folders([*views, *training_views]))
 
 
 def _analysis_runs(graph, cells, read, experiment_node, values: dict, Point) -> dict:

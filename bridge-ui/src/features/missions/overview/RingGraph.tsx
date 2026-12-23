@@ -9,7 +9,7 @@ import { type ReactNode, useMemo, useState } from "react";
 
 import { useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
 
-import { inkOn, launchesText, linkChanges, linkEnds, type Overview, SCORE_RAMP, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, startNames, valueText, verdictSays, verdictText } from "./overview";
+import { inkOn, launchesText, linkChanges, valueNames, linkEnds, type Overview, SCORE_RAMP, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, startNames, valueText, verdictSays, verdictText } from "./overview";
 import { arrowhead, linkShape, placeDotNames, placeLabels, ringLayout } from "./ringLayout";
 import { runStateCounts, runStateText, runsOfConfigurations } from "./runStates";
 import { StateArcs, Wave } from "./StateMarks";
@@ -57,6 +57,7 @@ export interface RingGraphProps {
 const NONE: ReadonlySet<number> = new Set();
 
 export function RingGraph({ overview, names, launchNumbers, mission, colour, selected, onSelect, lit, hidden = NONE, onMiddle }: RingGraphProps) {
+  const valueOf = useMemo(() => valueNames(overview), [overview]);
   const { ref, width: measured } = useElementSize();
   const width = Math.max(420, measured || 760);
   const height = Math.round(Math.min(780, Math.max(520, width * 0.86)));
@@ -139,7 +140,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
     const configuration = configurations[index]!;
     const changes = configuration.changes.map((fact) => {
       const value = overview.facts[fact]!.values[index]!;
-      return `${settings[fact]} → ${shortText(valueText(value.value, value.present), 48)}`;
+      return `${settings[fact]} → ${shortText(valueOf(value.value, value.present), 48)}`;
     });
     const score = configuration.score;
     return [

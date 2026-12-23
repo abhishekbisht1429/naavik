@@ -32,6 +32,7 @@ from typing import Any, Iterable, Mapping, Sequence
 from naavik.comparison.config import (
     SEEDS, ConfigComparison, Fact, Value, _as_written_key, config_comparison, same_configuration)
 from naavik.comparison.effective import CHECKPOINT, LAUNCH, EffectiveConfig, written_session_files
+from naavik.comparison.checkpoint_paths import launch_folders
 
 #: How a run's points of the outcome's metric are read (`reporting`'s fields):
 #: its last point, its best, the mean of its last `Outcome.last_n`.
@@ -767,6 +768,9 @@ class MissionOverview:
     experiment_values: Mapping[str, tuple[float | None, int | None]] = field(default_factory=dict)
     #: Of an analysis overview: each analysis experiment's training experiment and the checkpoint it analysed.
     sources: Mapping[str, tuple[str, int]] = field(default_factory=dict)
+    #: The folder of each launch known here (by folder: its launch), to tell which checkpoint a value is the path of
+    #: (`checkpoint_paths.checkpoint_of`).
+    folders: Mapping[str, str] = field(default_factory=dict)
     #: Of an analysis overview: the training launches read, each with the file it was launched from and its number
     #: among that file's launches (the first 1).
     trained: tuple[tuple[str, str | None, int], ...] = ()
@@ -864,7 +868,7 @@ def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None =
     return MissionOverview(
         launches=tuple(launches), graph=graph, tags=tags, outcome=outcome, scored=shown, states=states, statuses=statuses,
         problems=tuple(problems) + graph.problems + found.problems, analyses=found, analysis=asked,
-        training_scored=training)
+        training_scored=training, folders=launch_folders([*views, *analysing]))
 
 
 def _receipts_dir(view):

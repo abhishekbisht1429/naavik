@@ -18,7 +18,7 @@ import {
   valueAt,
 } from "./analyses";
 import { ResultsLinks } from "./ResultsLinks";
-import { differences, fileShort, originText, type Overview, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, standing, startNames } from "./overview";
+import { differences, fileShort, originText, type Overview, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, standing, startNames, valueNames } from "./overview";
 import { analysisMissionNames, entryName, entryShort, entryTitle } from "./analysisNames";
 
 export interface SelectedProps {
@@ -111,7 +111,7 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
             {changed.map((difference) => (
               <div key={difference.fact} style={{ display: "contents" }}>
                 <span title={difference.address}>{difference.name}</span>
-                <ValueChange written={difference.written} value={difference.value} />
+                <ValueChange written={difference.written} value={difference.value} text={valueNames(overview)} />
                 <span className="mo-badge" title={difference.value.origin?.at ?? undefined}>{originText(difference.value.origin)}</span>
               </div>
             ))}
