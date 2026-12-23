@@ -77,3 +77,8 @@ export function againLink(file: string, overview: Pick<Overview, "facts">, chang
     search: { edit: true as const, again: { job: again.job, name: again.name, config_file: again.sessionFile, overrides } },
   };
 }
+
+/** The mission page's list of `file`'s launches (its Launches tab). */
+export function launchesTabLink(file: string) {
+  return { to: "/missions/$" as const, params: { _splat: file }, search: { tab: "launches" as const } };
+}

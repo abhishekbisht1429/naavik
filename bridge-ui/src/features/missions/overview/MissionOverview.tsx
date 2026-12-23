@@ -19,7 +19,7 @@ import "./overview.css";
 import {
   BEST_COLOUR, configurationNames, launchNumbers as numbersOf, type Overview, type OverviewAsked, overviewQuery,
 } from "./overview";
-import type { OverviewAt } from "./overviewAddress";
+import { launchesTabLink, type OverviewAt } from "./overviewAddress";
 import { askingEntry, shownEntry } from "./analyses";
 import { ResultsLinks } from "./ResultsLinks";
 import { OverviewHeader } from "./OverviewHeader";
@@ -34,6 +34,7 @@ import { SettingEffects } from "./SettingEffects";
 import { Timeline, TimelineLegend } from "./Timeline";
 import { TrainingVsAnalysis } from "./TrainingVsAnalysis";
 import { WhatItRecorded } from "./WhatItRecorded";
+import { Link } from "@tanstack/react-router";
 
 export function MissionOverview({ file, name, onOpenFile, at = NOWHERE, onAt }: {
   file: string; name: string; onOpenFile?: () => void;
@@ -181,6 +182,9 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile, at
         <div className="mo-panel-head">
           <span className="mo-title">How the mission went</span>
           <TimelineLegend />
+          <Link className="mo-link" {...launchesTabLink(file)} title="Every launch of the mission, in a list: its state, attempts, host and file version">
+            all launches ↗
+          </Link>
         </div>
         <Timeline overview={overview} launchNumbers={numbers} hoveredLaunch={hoveredLaunch} onHoverLaunch={setHoveredLaunch}
           onSelectConfiguration={select} />

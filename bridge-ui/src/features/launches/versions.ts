@@ -19,12 +19,23 @@ function time(created: string | null): number {
   return Number.isNaN(parsed) ? Number.POSITIVE_INFINITY : parsed;
 }
 
+/** `launches` oldest first: by when each was launched, then by ID; one whose time is not known counts as launched
+ * last. The core orders a mission's launches so too (`comparison.overview`), so a launch's number is the same
+ * wherever it is said. */
+export function oldestFirst<T extends Pick<LaunchedVersion, "mission" | "created">>(launches: readonly T[]): T[] {
+  return [...launches].sort((a, b) => time(a.created) - time(b.created) || a.mission.localeCompare(b.mission));
+}
+
+/** Each launch's number in its mission by its ID: #1 the oldest. */
+export function launchNumbersOf(launches: readonly Pick<LaunchedVersion, "mission" | "created">[]): Map<string, number> {
+  return new Map(oldestFirst(launches).map((launch, index) => [launch.mission, index + 1]));
+}
+
 /** Each launch's version label by its ID; `current`: the file's version now (null: not known). Launches
  * whose time is not known count as launched last. */
 export function versionLabels(launches: LaunchedVersion[], current: string | null): Map<string, VersionLabel> {
   const numbers = new Map<string, number>();
-  const oldestFirst = [...launches].sort((a, b) => time(a.created) - time(b.created) || a.mission.localeCompare(b.mission));
-  for (const launch of oldestFirst) {
+  for (const launch of oldestFirst(launches)) {
     const version = launch.mission_file_version ?? null;
     if (version !== null && !numbers.has(version)) numbers.set(version, numbers.size + 1);
   }

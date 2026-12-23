@@ -127,6 +127,7 @@ export function configurationNames(overview: Pick<Overview, "configurations" | "
 
 /** Each launch's number, from 1 in the order launched. */
 export function launchNumbers(overview: Pick<Overview, "launches">): Map<string, number> {
+  // The core sends a mission's launches oldest first, the order `launchNumbersOf` gives a listing in another order.
   return new Map(overview.launches.map((launch, index) => [launch.launch, index + 1]));
 }
 

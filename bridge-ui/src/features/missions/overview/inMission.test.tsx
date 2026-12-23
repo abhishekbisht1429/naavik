@@ -5,7 +5,7 @@ import type { Model } from "../../../api/models";
 import { json, liveEventStream } from "../../../api/testing";
 import { overviewLink } from "./overviewAddress";
 import { launchOf, MISSION_PATH, renderOverviewAt } from "./overviewPageTesting";
-import { analysedAnswer, FIRST, PROBE_1, PROBE_SESSION_FILE, PROBES_FILE } from "./overviewTesting";
+import { analysedAnswer, FIRST, PROBE_1, PROBE_SESSION_FILE, PROBES_FILE, SECOND } from "./overviewTesting";
 
 afterEach(cleanup);
 
@@ -130,4 +130,26 @@ test("a launch said by its number is a link to its page, in the selected configu
 
   expect(number.getAttribute("href")).toMatch(/^\/launches\/[^/?]+$/);
   expect(label.getAttribute("href")).toBe(number.getAttribute("href"));
+});
+
+test("the overview's timeline links to the mission's list of its launches", async () => {
+  renderOverviewAt(`/missions/${MISSION_PATH}`, () => analysedAnswer());
+  const went = within(await screen.findByRole("region", { name: "How the mission went" }));
+
+  const all = new URL(went.getByRole("link", { name: /^all launches/ }).getAttribute("href")!, "http://here");
+
+  expect(all.pathname).toBe(`/missions/${MISSION_PATH}`);
+  expect(all.searchParams.get("tab")).toBe("launches");
+});
+
+test("a mission's launches are numbered in the order they were launched, whatever their IDs", async () => {
+  // The older launch's ID sorts after the newer's.
+  const answer = JSON.parse(JSON.stringify(analysedAnswer()).replaceAll(FIRST, "zz-older").replaceAll(SECOND, "aa-newer"));
+  renderOverviewAt(`/missions/${MISSION_PATH}`, () => answer);
+  const timeline = within(await screen.findByRole("img", { name: "How the mission went" }));
+
+  const labels = timeline.getAllByRole("link", { name: /^Launch #\d+'s page$/ });
+
+  expect(labels.map((label) => label.getAttribute("aria-label"))).toEqual(["Launch #1's page", "Launch #2's page"]);
+  expect(labels[0]!.getAttribute("href")).toBe("/launches/zz-older");
 });

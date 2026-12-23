@@ -459,3 +459,18 @@ test("a job's recipes are a tree: each varied setting with its values, the combi
   expect(changes.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
     "data_manager: num_workers=8", "session_config.noteremoved"]);
 });
+
+test("each launch in a mission's list is numbered as the overview numbers it, oldest first, and links to it lit there", async () => {
+  renderAt(`/missions/${PATH}?tab=launches`, missionAnswers(LAUNCHES));
+
+  const table = await screen.findByRole("table", { name: "Launches" });
+  const row = (id: string) => within(within(table).getByRole("link", { name: id }).closest("tr")!);
+  const first = row("sweep-old").getByRole("link", { name: "Launch #1 on the overview" });
+  const last = row("sweep-new").getByRole("link", { name: "Launch #3 on the overview" });
+
+  const lit = (link: HTMLElement) => new URL(link.getAttribute("href")!, "http://here");
+  expect(lit(first).pathname).toBe(`/missions/${PATH}`);
+  expect(lit(first).searchParams.get("tab")).toBe("overview");
+  expect(lit(first).searchParams.get("launch")).toBe("sweep-old");
+  expect(lit(last).searchParams.get("launch")).toBe("sweep-new");
+});
