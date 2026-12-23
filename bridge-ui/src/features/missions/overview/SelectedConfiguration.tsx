@@ -4,17 +4,15 @@
  * do with it: pick its checkpoints, compare it with another configuration,
  * launch it again. */
 
-import { AnchorLink } from "../../../ui/links";
-import { ValueChange } from "./ValueChange";
-import { runStateColour, runStateText } from "./runStates";
 import { Menu } from "@mantine/core";
-import { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 
-import { type Curves, useCurves } from "../../../api/presentation";
-import { CurvesFigure, useFigurePreferences, withGroupNames } from "../../../ui/figures";
-import { comparisonQuery } from "../../comparisons/search";
+import { AnchorLink } from "../../../ui/links";
 import { CHECKPOINT_COLOURS, CheckpointChart } from "./CheckpointChart";
+import { ComparePair } from "./ComparePair";
+import { namedAs, RunCurves } from "./RunCurves";
+import { runStateColour, runStateText } from "./runStates";
+import { ValueChange } from "./ValueChange";
 import {
   type AnalysedAlong, analysedFormat, analysedOf, analysisLaunchNumbers, entryText, ownText, readsText, spanText, stepText,
   valueAt,
@@ -34,9 +32,12 @@ export interface SelectedProps {
   /** Picking another configuration to compare with: on while it is. */
   comparing: boolean;
   onCompare: () => void;
+  /** The configuration it is compared with, in place (null: none). */
+  compared: number | null;
+  onCloseCompare: () => void;
 }
 
-export function SelectedConfiguration({ overview, index, names, launchNumbers, file, comparing, onCompare }: SelectedProps) {
+export function SelectedConfiguration({ overview, index, names, launchNumbers, file, comparing, onCompare, compared, onCloseCompare }: SelectedProps) {
   const navigate = useNavigate();
   const configuration = overview.configurations[index]!;
   const settings = settingNames(overview.facts);
@@ -151,7 +152,8 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
 
       {(tag && launches.length > 0) || along.length > 0 ? (
         <div style={{ display: "grid", gridTemplateColumns: along.length && tag && launches.length ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)", gap: 10 }}>
-          {tag && launches.length > 0 && <RunCurves tag={tag} launches={launches} runs={runs.filter((run) => launches.includes(run.launch))} name={names[index]!}
+          {tag && launches.length > 0 && <RunCurves tag={tag} runs={runs.filter((run) => launches.includes(run.launch))}
+            named={(curves) => namedAs(curves, () => names[index]!)} figureLabel={`${tag} of the selected configuration`}
             label={along.length ? `${tag} along training (its own sessions)` : undefined} />}
           {along.length > 0 && <AnalysedCurves overview={overview} along={along} />}
         </div>
@@ -180,36 +182,9 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
           aria-pressed={comparing}>{comparing ? "Click another configuration…" : "Compare with…"}</button>
         <button type="button" className="mo-button" onClick={launchAgain}>Launch again with…</button>
       </div>
+      {compared !== null && compared !== index && <ComparePair overview={overview} a={index} b={compared} names={names} onClose={onCloseCompare} />}
     </section>
   );
-}
-
-/** Its runs' curves of `tag`: each run's, and their band. */
-function RunCurves({ tag, launches, runs, label, name }: {
-  tag: string; launches: string[]; runs: Overview["experiments"]; label?: string; name: string;
-}) {
-  const [{ pointsPerLine }] = useFigurePreferences();
-  // Grouped by seed (a band) unless its sessions cannot be: then a line each.
-  const [grouped, setGrouped] = useState(true);
-  const query = {
-    ...comparisonQuery({ mission: launches, run: [], metric: [], seed_groups: grouped, experiment: runs.map((run) => `${run.launch}/${run.name}`) }),
-    quantity: tag, max_points: pointsPerLine,
-  };
-  const curves = useCurves(query);
-  useEffect(() => { if (curves.isError && grouped) setGrouped(false); }, [curves.isError, grouped]);
-  return (
-    <div aria-label={`${tag} over training`}>
-      <div className="mo-dim" style={{ fontSize: 11.5, marginBottom: 2 }}>{label ?? `${tag} over training`}</div>
-      {curves.data ? <CurvesFigure curves={namedCurves(curves.data, name)} label={`${tag} of the selected configuration`} />
-        : <span className="mo-dim" style={{ fontSize: 12 }}>{curves.isError ? "its curves cannot be read" : "reading its curves…"}</span>}
-    </div>
-  );
-}
-
-/** Its runs' seed groups named by the configuration (`A2`, or `A2 G2` when its runs make more than one). */
-function namedCurves(curves: Curves, name: string): Curves {
-  const many = new Set(curves.bands.map((band) => band.group)).size > 1;
-  return withGroupNames(curves, (group) => (many ? `${name} ${group}` : name));
 }
 
 /** Its values along training, an analysis configuration each (of the quantity each analysis mission shows): the one

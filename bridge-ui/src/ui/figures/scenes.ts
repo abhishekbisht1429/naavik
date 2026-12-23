@@ -30,12 +30,17 @@ function line(id: string, name: string, colour: string, points: [number, number 
 }
 
 /** `curves` with its seed groups named by `name` (a group is named `G1`, `G2`… by the summary): where the reader
- * knows the runs by another name, as a configuration's (`A2`), its band and mean are called that. */
-export function withGroupNames(curves: Curves, name: (group: string) => string): Curves {
+ * knows the runs by another name, as a configuration's (`A2`), its band and mean are called that; and its lines by
+ * `session` (each its own: a line is known by it), when given. */
+export function withGroupNames(curves: Curves, name: (group: string) => string, session?: (id: string) => string): Curves {
   return {
     ...curves,
     bands: curves.bands.map((band) => ({ ...band, group: name(band.group) })),
-    lines: curves.lines.map((line) => (line.group === null || line.group === undefined ? line : { ...line, group: name(line.group) })),
+    lines: curves.lines.map((line) => ({
+      ...line,
+      group: line.group === null || line.group === undefined ? line.group : name(line.group),
+      session_id: session ? session(line.session_id) : line.session_id,
+    })),
   };
 }
 

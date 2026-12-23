@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import {
   bestSoFar, configurationNames, differences, linkChanges, linkEnds, overviewQuery, scoreColour, SCORE_RAMP, settingNames,
-  shortText, startNames, valueText, variedText, verdictText,
+  pairDifferences, pairVerdict, shortText, startNames, valueText, variedText, verdictText,
 } from "./overview";
 import { tagGroups } from "./TagChooser";
 import { runStateColour, runStateCounts, runStateText } from "./runStates";
@@ -119,4 +119,27 @@ test("a run's state is told in Home's colours, by Home's names, with its launch'
   expect(runStateText("queued", "queued")).toBe("waiting");
   expect(runStateCounts([{ state: "finished" }, { state: "running" }, { state: "finished" }]))
     .toEqual([{ state: "running", count: 1 }, { state: "finished", count: 2 }]);
+});
+
+test("two configurations' verdict: their link's when they are linked, else by their scores by the same rule", () => {
+  const overview = overviewAnswer();
+  // B1 and B0 are linked (B0 → B1 better by .04): from B1 to B0 the difference is turned round.
+  expect(pairVerdict(overview, 3, 2)).toMatchObject({ verdict: "better", difference: -0.04, better: 3, linked: true });
+  // B1 and A0 are not: by their scores, B1 better by far more than twice the noise.
+  const scored = pairVerdict(overview, 3, 0);
+  expect(scored).toMatchObject({ verdict: "better", better: 3, linked: false, step: null });
+  expect(scored.difference).toBeCloseTo(-0.05);
+  const close = overviewAnswer({ configurations: overview.configurations.map((configuration, index) => (index === 0
+    ? { ...configuration, score: { mean: 0.7495, std: 0.01, n: 2 } } : configuration)) });
+  expect(pairVerdict(close, 3, 0)).toMatchObject({ verdict: "about", better: null });
+  const single = overviewAnswer({ configurations: overview.configurations.map((configuration, index) => (index === 0
+    ? { ...configuration, score: { mean: 0.7, std: null, n: 1 } } : configuration)) });
+  expect(pairVerdict(single, 3, 0)).toMatchObject({ verdict: "one_run", better: 3 });
+});
+
+test("two configurations differ in their session file, first, and in each setting whose values are not the same", () => {
+  const differ = pairDifferences(overviewAnswer(), 0, 3);
+  expect(differ.map((difference) => difference.name)).toEqual(["session file", "lr", "frozen"]);
+  expect(differ[0]).toMatchObject({ from: { value: "train.yaml" }, to: { value: "attn.yaml" } });
+  expect(pairDifferences(overviewAnswer(), 0, 1).map((difference) => difference.name)).toEqual(["lr"]);
 });

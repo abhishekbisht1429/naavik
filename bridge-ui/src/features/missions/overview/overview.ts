@@ -282,6 +282,69 @@ export function verdictText(link: OverviewLink, to: number, format: (value: numb
   return signed;
 }
 
+/** A verdict said in full: which is better and by how much, at the step both reached, against its noise. */
+export function verdictSays(link: Pick<OverviewLink, "verdict" | "difference" | "noise" | "step" | "better">, names: readonly string[], format: (value: number) => string, tag?: string): string {
+  if (link.verdict === "unknown" || link.difference === null || link.difference === undefined) return "no verdict: a side has no finished run";
+  const better = link.better === null || link.better === undefined ? null : names[link.better];
+  const at = link.step !== null && link.step !== undefined ? ` at step ${link.step}, the step both reached` : "";
+  const difference = `${format(Math.abs(link.difference))}${link.noise !== null && link.noise !== undefined ? ` ±${format(link.noise)}` : ""}`;
+  if (link.verdict === "about") return `about equal${at}: ${difference} apart, within twice its noise`;
+  if (link.verdict === "one_run") return `${better} better by ${difference}${at} (${tag ?? "score"}; one run a side: no noise to judge by)`;
+  return `${better} better by ${difference}${at}`;
+}
+
+/** The verdict between configurations `a` and `b` (from `a` to `b`: `difference` is b's less a's): their link's,
+ * when they are linked (at the step both reached); else by their scores, by the same rule (better by more than twice
+ * the difference's noise; one run a side: by their means), `step` null as each is at its own end. */
+export function pairVerdict(overview: Pick<Overview, "links" | "configurations" | "outcome" | "analysis">, a: number, b: number):
+  Pick<OverviewLink, "verdict" | "difference" | "noise" | "step" | "better"> & { linked: boolean } {
+  const link = overview.links.find((each) => (each.a === a && each.b === b) || (each.a === b && each.b === a));
+  if (link) {
+    const sign = link.a === a ? 1 : -1;
+    return { verdict: link.verdict, difference: link.difference === null || link.difference === undefined ? null : sign * link.difference,
+      noise: link.noise, step: link.step, better: link.better, linked: true };
+  }
+  const [first, second] = [overview.configurations[a]?.score, overview.configurations[b]?.score];
+  if (!first || !second) return { verdict: "unknown", difference: null, noise: null, step: null, better: null, linked: false };
+  const difference = second.mean - first.mean;
+  const higher = overview.analysis ? overview.analysis.higher_is_better !== false : overview.outcome?.higher_is_better !== false;
+  const better = difference === 0 ? null : (difference > 0) === higher ? b : a;
+  if (first.std === null || first.std === undefined || second.std === null || second.std === undefined) {
+    return { verdict: "one_run", difference, noise: null, step: null, better, linked: false };
+  }
+  const noise = Math.sqrt(first.std ** 2 / first.n + second.std ** 2 / second.n);
+  return difference !== 0 && Math.abs(difference) > 2 * noise
+    ? { verdict: "better", difference, noise, step: null, better, linked: false }
+    : { verdict: "about", difference, noise, step: null, better: null, linked: false };
+}
+
+/** A value as a row shows it. */
+type Shown = Pick<OverviewValue, "value" | "present">;
+
+/** The settings `a` and `b` differ in, each with its value at `a` and at `b`; first the session file, if theirs differ. */
+export function pairDifferences(overview: Pick<Overview, "facts" | "starts" | "configurations">, a: number, b: number,
+  names: readonly string[] = settingNames(overview.facts)): { name: string; from: Shown; to: Shown }[] {
+  const [left, right] = [overview.configurations[a]!, overview.configurations[b]!];
+  const files = startNames(overview);
+  const file = left.start === right.start ? [] : [{ name: "session file",
+    from: { value: files[left.start], present: true }, to: { value: files[right.start], present: true } }];
+  return [...file, ...overview.facts.flatMap((fact, index) => {
+    const [from, to] = [fact.values[a]!, fact.values[b]!];
+    return valueText(from.value, from.present) === valueText(to.value, to.present) ? [] : [{ name: names[index]!, from, to }];
+  })];
+}
+
+/** Where the Comparisons page compares `configurations`' runs: their launches, their experiments, the outcome. */
+export function comparisonSearch(overview: Pick<Overview, "experiments" | "outcome">, configurations: readonly number[]) {
+  const runs = overview.experiments.filter((experiment) => configurations.includes(experiment.configuration));
+  const outcome = overview.outcome;
+  return {
+    mission: [...new Set(runs.map((run) => run.launch))], run: [] as string[], seed_groups: true,
+    metric: outcome ? [`${outcome.tag}:${outcome.higher_is_better ? "max" : "min"}`] : [],
+    experiment: runs.map((run) => `${run.launch}/${run.name}`),
+  };
+}
+
 /** The link's kind as the legend says it. */
 export function linkKindText(kind: string): string {
   return kind === "file" ? "the session file" : kind === "several" ? "several at once" : "one setting";

@@ -5,7 +5,6 @@
  * every experiment across the settings. Hovering a launch lights its
  * configurations; a configuration selected anywhere is selected everywhere. */
 
-import { useNavigate } from "@tanstack/react-router";
 import { SegmentedControl } from "@mantine/core";
 import { useElementSize, useMediaQuery } from "@mantine/hooks";
 import { keepPreviousData } from "@tanstack/react-query";
@@ -63,13 +62,14 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
   overview: Overview; file: string; name: string; asked: OverviewAsked; onAsk: (asked: OverviewAsked) => void;
   allLaunches: string[]; onOpenFile?: () => void;
 }) {
-  const navigate = useNavigate();
   const names = useMemo(() => configurationNames(overview), [overview]);
   const numbers = useMemo(() => numbersOf({ launches: allLaunches.length ? allLaunches.map((launch) => ({ launch })) as Overview["launches"] : overview.launches }),
     [allLaunches, overview.launches]);
   const [chosen, setChosen] = useKept<number | null>(`missionOverview:chosen:${file}`, null);
   const [hoveredLaunch, setHoveredLaunch] = useState<string | null>(null);
   const [comparing, setComparing] = useState(false);
+  // The configuration compared with the selected one, in place under it.
+  const [compared, setCompared] = useState<number | null>(null);
   // The configurations as the mission ring or as a tree: kept per mission file.
   const [view, setView] = useKept<"graph" | "tree">(`missionOverview:view:${file}`, "graph");
   // An analysis mission's own page: its configurations on the training it read, what its analyses recorded.
@@ -89,19 +89,10 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
   const select = (index: number) => {
     if (comparing && selected !== null && index !== selected) {
       setComparing(false);
-      const runs = overview.experiments.filter((experiment) => experiment.configuration === selected || experiment.configuration === index);
-      const missions = [...new Set(runs.map((run) => run.launch))];
-      const outcome = overview.outcome;
-      void navigate({
-        to: "/comparisons",
-        search: {
-          mission: missions, run: [], seed_groups: true,
-          metric: outcome ? [`${outcome.tag}:${outcome.higher_is_better ? "max" : "min"}`] : [],
-          experiment: runs.map((run) => `${run.launch}/${run.name}`),
-        },
-      });
+      setCompared(index);
       return;
     }
+    setCompared(null);
     setChosen(index);
   };
 
@@ -151,10 +142,10 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
         {selected !== null && split.handle && <SplitHandle {...split.handle} />}
         {selected !== null && (analysisMission ? (
           <SelectedAnalysis overview={overview} index={selected} names={names} launchNumbers={numbers} file={file}
-            comparing={comparing} onCompare={() => setComparing((on) => !on)} />
+            comparing={comparing} onCompare={() => setComparing((on) => !on)} compared={compared} onCloseCompare={() => setCompared(null)} />
         ) : (
           <SelectedConfiguration overview={overview} index={selected} names={names} launchNumbers={numbers} file={file}
-            comparing={comparing} onCompare={() => setComparing((on) => !on)} />
+            comparing={comparing} onCompare={() => setComparing((on) => !on)} compared={compared} onCloseCompare={() => setCompared(null)} />
         ))}
       </div>
       <section className="mo-panel" aria-label="The settings">

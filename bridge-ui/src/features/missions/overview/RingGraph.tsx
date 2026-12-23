@@ -10,7 +10,7 @@ import { type ReactNode, useMemo, useState } from "react";
 import { useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
 
 import {
-  linkChanges, linkEnds, type Overview, scoreColour, scoreFormat, scoreRange, scoredBy, settingNames, shortText, startNames, valueText,
+  linkChanges, linkEnds, type Overview, verdictSays, scoreColour, scoreFormat, scoreRange, scoredBy, settingNames, shortText, startNames, valueText,
   verdictText,
 } from "./overview";
 import { arrowhead, linkShape, placeLabels, ringLayout } from "./ringLayout";
@@ -199,7 +199,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
             : link.kind === "several" ? "6 4" : !scored ? "2 3" : link.verdict === "one_run" ? "4 3" : undefined;
           return (
             <g key={`link-${index}`} aria-label={`Link ${names[link.a]} – ${names[link.b]}`} data-kind={link.kind} data-path={hot || undefined}
-              onMouseMove={(event) => say(event, [<b key="t">{names[link.a]} – {names[link.b]}</b>, linkSays(link, names, format, by.tag)])}
+              onMouseMove={(event) => say(event, [<b key="t">{names[link.a]} – {names[link.b]}</b>, verdictSays(link, names, format, by.tag)])}
               onMouseLeave={() => setHover(null)}>
               <path d={shape.d} fill="none" stroke="transparent" strokeWidth={10} />
               <path d={shape.d} fill="none" stroke={stroke} strokeOpacity={opacity} strokeWidth={width} strokeDasharray={dash}
@@ -318,15 +318,6 @@ function short(text: string): string {
   return text.replace(/^(-?)0\./, "$1.");
 }
 
-function linkSays(link: Overview["links"][number], names: readonly string[], format: (value: number) => string, tag?: string): string {
-  if (link.verdict === "unknown" || link.difference === null || link.difference === undefined) return "no verdict: a side has no finished run";
-  const better = link.better === null || link.better === undefined ? null : names[link.better];
-  const at = link.step !== null && link.step !== undefined ? ` at step ${link.step}, the step both reached` : "";
-  const difference = `${format(Math.abs(link.difference))}${link.noise !== null && link.noise !== undefined ? ` ±${format(link.noise)}` : ""}`;
-  if (link.verdict === "about") return `about equal${at}: ${difference} apart, within twice its noise`;
-  if (link.verdict === "one_run") return `${better} better by ${difference}${at} (${tag ?? "score"}; one run a side: no noise to judge by)`;
-  return `${better} better by ${difference}${at}`;
-}
 
 function middleLines(overview: Overview, settings: readonly string[], files: readonly string[]): ReactNode[] {
   const shown = [

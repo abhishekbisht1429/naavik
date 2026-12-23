@@ -4,10 +4,12 @@
  * (what each read), and what to do with it: open the training mission, compare it, analyse again, pick
  * checkpoints to analyse. */
 
-import { AnchorLink } from "../../../ui/links";
-import { ValueChange } from "./ValueChange";
 import { Menu } from "@mantine/core";
 import { useNavigate } from "@tanstack/react-router";
+
+import { AnchorLink } from "../../../ui/links";
+import { ComparePair } from "./ComparePair";
+import { ValueChange } from "./ValueChange";
 
 import { alongCheckpoints, iterationSpan, launchReads, namesText, provenanceText, stepText } from "./analyses";
 import { CHECKPOINT_COLOURS, CheckpointChart } from "./CheckpointChart";
@@ -17,7 +19,7 @@ import {
 } from "./overview";
 import type { SelectedProps } from "./SelectedConfiguration";
 
-export function SelectedAnalysis({ overview, index, names, launchNumbers, file, comparing, onCompare }: SelectedProps) {
+export function SelectedAnalysis({ overview, index, names, launchNumbers, file, comparing, onCompare, compared, onCloseCompare }: SelectedProps) {
   const navigate = useNavigate();
   const configuration = overview.configurations[index]!;
   const settings = settingNames(overview.facts);
@@ -136,6 +138,7 @@ export function SelectedAnalysis({ overview, index, names, launchNumbers, file, 
           </Menu.Dropdown>
         </Menu>
       </div>
+      {compared !== null && compared !== index && <ComparePair overview={overview} a={index} b={compared} names={names} onClose={onCloseCompare} />}
     </section>
   );
 }

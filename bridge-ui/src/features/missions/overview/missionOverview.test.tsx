@@ -492,3 +492,40 @@ test("the timeline draws a stopped run apart from a running one, says why it sto
     "⟳launched from another commit",
   ]);
 });
+
+// -- two compared in place ----------------------------------------------------------------------
+
+test("compared with another, the selected configuration shows both scores, the verdict, what they differ in, then opens in Comparisons", async () => {
+  const bridge = renderAt(`/missions/${PATH}`);
+  const ring = within(await screen.findByRole("img", { name: "Configurations on the mission ring" }));
+
+  fireEvent.click(screen.getByRole("button", { name: "Compare with…" }));
+  fireEvent.click(ring.getByRole("button", { name: /^A0 / }));
+
+  const compared = within(await screen.findByRole("region", { name: "B1 compared with A0" }));
+  expect(compared.getByLabelText("Their scores").textContent).toMatch(/B1.*0\.750.*A0.*0\.700/);
+  expect(compared.getByLabelText("The verdict").textContent).toMatch(/^B1 better by 0\.050/);
+  expect(compared.getByLabelText("What they differ in").textContent).toMatch(/session file.*attn\.yaml → train\.yaml.*lr.*frozen/);
+  // B1 stays the one selected.
+  expect(ring.getByRole("button", { name: /^B1 / }).getAttribute("aria-pressed")).toBe("true");
+
+  fireEvent.click(compared.getByRole("button", { name: "Open in Comparisons ↗" }));
+  await waitFor(() => expect(bridge.router.state.location.pathname).toBe("/comparisons"));
+  expect(bridge.router.state.location.search).toMatchObject({ mission: [FIRST, SECOND], seed_groups: true, metric: ["val/acc:max"] });
+});
+
+test("a comparison in place is closed, or let go when another configuration is selected", async () => {
+  renderAt(`/missions/${PATH}`);
+  const ring = within(await screen.findByRole("img", { name: "Configurations on the mission ring" }));
+
+  fireEvent.click(screen.getByRole("button", { name: "Compare with…" }));
+  fireEvent.click(ring.getByRole("button", { name: /^A0 / }));
+  fireEvent.click(within(await screen.findByRole("region", { name: "B1 compared with A0" })).getByRole("button", { name: "Close the comparison" }));
+  expect(screen.queryByRole("region", { name: /compared with/ })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Compare with…" }));
+  fireEvent.click(ring.getByRole("button", { name: /^A1 / }));
+  expect(await screen.findByRole("region", { name: "B1 compared with A1" })).toBeTruthy();
+  fireEvent.click(ring.getByRole("button", { name: /^B0 / }));
+  expect(screen.queryByRole("region", { name: /compared with/ })).toBeNull();
+});

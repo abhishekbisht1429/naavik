@@ -394,3 +394,41 @@
   display: inline-flex;
   gap: 5px;
 }
+
+/* Two configurations compared where the first is selected: under its buttons, set apart. */
+.mission-overview .mo-compare {
+  border-top: 1px solid var(--mo-edge);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+}
+
+.mission-overview .mo-compare-head {
+  align-items: baseline;
+  display: flex;
+  gap: 12px;
+}
+
+.mission-overview .mo-compare-head .mo-title {
+  flex: 1;
+}
+
+.mission-overview .mo-verdict {
+  color: var(--mo-text);
+  font-size: 12.5px;
+}
+
+/* A button that reads as a link. */
+.mission-overview .mo-link {
+  background: none;
+  border: 0;
+  color: var(--mo-title);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 0;
+}
+
+.mission-overview .mo-link:hover {
+  text-decoration: underline;
+}
