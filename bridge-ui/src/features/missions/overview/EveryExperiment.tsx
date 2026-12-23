@@ -14,7 +14,7 @@ import { movedLevel } from "../../launches/experimentTree";
 import { shortNumber } from "../../../ui/axis";
 import { useKept } from "../../../ui/kept";
 import { useSettledWidth } from "../../../ui/settledWidth";
-import { glowStrokes } from "./glow";
+import { glowStrokes } from "../../../ui/glow";
 import { experimentLines, keptLines, scaleTicks, STEP_AXIS } from "./effects";
 import { BEST_COLOUR, type Overview, scoreColour, scoreFormat, scoreRange, valueNames } from "./overview";
 

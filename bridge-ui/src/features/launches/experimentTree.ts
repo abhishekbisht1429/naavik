@@ -14,6 +14,12 @@ import { settingLabels } from "./resultsTable";
 import type { Listed } from "./checkpointSelection";
 import { valueText } from "../missions/draft";
 import { shortNumber } from "../../ui/axis";
+import { allExpanded, type TreeNode } from "../../ui/tree/layout";
+
+// The tree's shape and layout are any tree's (`ui/tree/layout`): named here too, where the runs' tree is made.
+export {
+  allExpanded, collapsed, labelRow, movedLevel, parents, type Placed, type TreeLayout, treeLayout, type TreeNode,
+} from "../../ui/tree/layout";
 
 type Listing = Listed["experiments"][number];
 
@@ -59,21 +65,6 @@ export interface TreeRuns {
   /** Levels split by last, after the seeds, unless the levels are put in another order (what a run was
    * analysed with, under the run's own settings). */
   lastLevels?: ReadonlySet<string>;
-}
-
-export interface TreeNode {
-  /** Unique in the tree: the path of `level=value` from the root. */
-  id: string;
-  /** What its level is (a setting, "job", "recipe"); null for the root and for a leaf of its own. */
-  level: string | null;
-  /** Its value of its level, as said ("0.1"); the tree's name for the root; a run's key for a leaf of its own. */
-  label: string;
-  depth: number;
-  children: TreeNode[];
-  /** Every run under it (keys), in the order of the tree. */
-  runs: string[];
-  /** A leaf's run; null for a node with children. */
-  run: string | null;
 }
 
 /** The short name of each setting of a listing (`optimizer:optimizer.kwargs.lr` -> `lr`; a seed is "seed"). */
@@ -185,14 +176,6 @@ export function experimentTree(made: TreeRuns, asked: string[] = []): TreeNode {
   return build(made.runs, new Set(), "", null, made.name, 0);
 }
 
-/** The order of the levels after `level` is moved to place `to` among `levels` (the levels shown, in their
- * order): what `experimentTree` takes as `order`. */
-export function movedLevel(levels: readonly string[], level: string, to: number): string[] {
-  const rest = levels.filter((each) => each !== level);
-  const at = Math.max(0, Math.min(rest.length, to));
-  return [...rest.slice(0, at), level, ...rest.slice(at)];
-}
-
 /** A node told apart from its levels' order: the values on its path, in any order. */
 const valuesOf = (id: string) => id.split("\u0000").filter(Boolean).sort().join("\u0000");
 
@@ -223,84 +206,6 @@ export function firstExpanded(root: TreeNode, shut: (node: TreeNode) => boolean 
   for (let node: TreeNode | undefined = root; node && node.children.length > 0;
     node = node.children.find((child) => !shut(child)) ?? node.children[0]) open.add(node.id);
   return open;
-}
-
-/** Only the root open: "Collapse all". */
-export function collapsed(root: TreeNode): Set<string> {
-  return new Set([root.id]);
-}
-
-/** Every node with children, open: "Expand all". */
-export function allExpanded(root: TreeNode): Set<string> {
-  const ids = new Set<string>();
-  const walk = (node: TreeNode) => {
-    if (node.children.length === 0) return;
-    ids.add(node.id);
-    node.children.forEach(walk);
-  };
-  walk(root);
-  return ids;
-}
-
-export interface Placed {
-  node: TreeNode;
-  /** Its row (a fraction for a parent: the middle of its children's rows). */
-  y: number;
-  /** The rows its shown descendants span [first, last] (its own row for a row). */
-  span: [number, number];
-}
-
-export interface TreeLayout {
-  /** Each shown node, parents before their children. */
-  nodes: Placed[];
-  /** The rows, top down: a leaf, or a collapsed node standing for its runs. */
-  rows: TreeNode[];
-  /** How many depths are shown (columns of the tree). */
-  depth: number;
-  /** Each shown depth's level name, when every node shown there has the same level (null: they differ). */
-  levels: (string | null)[];
-}
-
-/** The tree laid out with `expanded` nodes open: a row per leaf or collapsed node, parents centred on
- * their children. */
-export function treeLayout(root: TreeNode, expanded: ReadonlySet<string>): TreeLayout {
-  const nodes: Placed[] = [];
-  const rows: TreeNode[] = [];
-  let depth = 0;
-  const levels = new Map<number, Set<string | null>>();
-  const place = (node: TreeNode): Placed => {
-    depth = Math.max(depth, node.depth);
-    if (node.depth > 0) levels.set(node.depth, (levels.get(node.depth) ?? new Set()).add(node.level));
-    const at = nodes.length;
-    nodes.push(undefined as unknown as Placed);
-    let placed: Placed;
-    if (node.children.length === 0 || !expanded.has(node.id)) {
-      rows.push(node);
-      placed = { node, y: rows.length - 1, span: [rows.length - 1, rows.length - 1] };
-    } else {
-      const children = node.children.map(place);
-      const first = children[0]!;
-      const last = children.at(-1)!;
-      placed = { node, y: (first.y + last.y) / 2, span: [first.span[0], last.span[1]] };
-    }
-    nodes[at] = placed;
-    return placed;
-  };
-  place(root);
-  const shownLevels = Array.from({ length: depth + 1 }, (_, at) => {
-    if (at === 0) return null;
-    const seen = levels.get(at);
-    return seen && seen.size === 1 ? [...seen][0]! : null;
-  });
-  return { nodes, rows, depth, levels: shownLevels };
-}
-
-/** Where a node's label is drawn so it stays in view: its row, moved inside the shown part of its span
- * (rows [top, bottom]) when its row is scrolled away but some of its children are not. */
-export function labelRow(placed: Placed, top: number, bottom: number): number {
-  const [first, last] = placed.span;
-  if (last < top || first > bottom) return placed.y;
-  return Math.min(Math.max(placed.y, Math.max(first, top)), Math.min(last, bottom));
 }
 
 /** The axis the checkpoints are placed on: share of training (0..1) or training iteration. */
@@ -389,17 +294,6 @@ const STRIP_JOIN = 3;
 export function axisText(kind: AxisKind, at: number): string {
   if (kind === "share") return `${Number((at * 100).toPrecision(3))}%`;
   return shortNumber(at);
-}
-
-/** Each node's parent (the root has none). */
-export function parents(root: TreeNode): Map<string, TreeNode> {
-  const found = new Map<string, TreeNode>();
-  const walk = (node: TreeNode) => node.children.forEach((child) => {
-    found.set(child.id, node);
-    walk(child);
-  });
-  walk(root);
-  return found;
 }
 
 /** The node with `id`, or null. */
