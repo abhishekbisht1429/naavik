@@ -3,6 +3,7 @@
  * combination of their own settings: an entry), each configuration's values
  * along training, and the outcome from analyses the page is scored by. */
 
+import { entryShort } from "./analysisNames";
 import { type AnalysisAsked, type Difference, fileShort, type Overview, originText, scoreFormat } from "./overview";
 
 export type { AnalysisAsked };
@@ -52,7 +53,7 @@ export function analysisOutcomeText(overview: Overview): string | null {
   const entry = overview.analysis_entries[asked.entry];
   const field = asked.field ?? entry?.fields[0] ?? "mean";
   return [
-    `${asked.quantity}${asked.part ? ` [${asked.part}]` : ""}`, entryText(asked), field,
+    `${asked.quantity}${asked.part ? ` [${asked.part}]` : ""}`, entry ? entryShort(overview, entry) : entryText(asked), field,
     asked.checkpoint === "best" ? "best checkpoint" : "latest checkpoint",
     asked.higher_is_better ? "higher is better" : "lower is better",
   ].join(" · ");

@@ -9,7 +9,7 @@ import { type ReactNode, useMemo, useState } from "react";
 
 import { useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
 
-import { inkOn, linkChanges, linkEnds, type Overview, SCORE_RAMP, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, startNames, valueText, verdictSays, verdictText } from "./overview";
+import { inkOn, launchesText, linkChanges, linkEnds, type Overview, SCORE_RAMP, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, startNames, valueText, verdictSays, verdictText } from "./overview";
 import { arrowhead, linkShape, placeDotNames, placeLabels, ringLayout } from "./ringLayout";
 import { runStateCounts, runStateText, runsOfConfigurations } from "./runStates";
 import { StateArcs, Wave } from "./StateMarks";
@@ -110,8 +110,10 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
   // What each dot says by it: its name (with its launches), a starting point's file under that; ★ best over the best.
   const nameOf = (index: number) => {
     const configuration = configurations[index]!;
-    const launches = configuration.launches.map((launch) => `#${launchNumbers.get(launch) ?? "?"}`).join(" ");
-    const said = configuration.experiments.length === 0 ? (overview.kind === "analysis" ? " · not analysed" : " · not run")
+    const launches = launchesText(configuration.launches.map((launch) => launchNumbers.get(launch)));
+    // Why it has no score: said by the dot looked at (the others: the grey dot and the legend say it).
+    const lookedAt = hovered === index || selected === index;
+    const said = !lookedAt ? "" : configuration.experiments.length === 0 ? (overview.kind === "analysis" ? " · not analysed" : " · not run")
       : configuration.score?.mean === undefined && by.analysis ? ` · ${by.unscored}` : "";
     return { name: `${names[index]}${launches ? ` ${launches}` : ""}${said}`, file: fileUnder(index) ? files[configuration.start] ?? "" : null };
   };

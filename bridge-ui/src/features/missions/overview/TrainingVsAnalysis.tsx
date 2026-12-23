@@ -7,9 +7,10 @@
 import { useMemo } from "react";
 
 import {
-  analysedFormat, bestByAnalysis, entryText, higherIsBetter, ordinal, ownText, shownEntry, trainingVsAnalysis,
+  analysedFormat, bestByAnalysis, higherIsBetter, ordinal, shownEntry, trainingVsAnalysis,
 } from "./analyses";
 import { type Overview, scoreFormat } from "./overview";
+import { entryName, entryShort, entryTitle } from "./analysisNames";
 
 const DIM = "#7f8bb0";
 const DOT = "#c9a2ff";
@@ -38,7 +39,7 @@ export function TrainingVsAnalysis({ overview, names, selected, onSelect, lit }:
   }
   const ran = overview.configurations.filter((configuration) => configuration.experiments.length > 0).length;
   if (!paired.length) {
-    return <div className="mo-dim" style={{ fontSize: 12.5, padding: "6px 2px" }}>No configuration analysed by {entryText(described)} has a finished run with {outcome.tag}.</div>;
+    return <div className="mo-dim" style={{ fontSize: 12.5, padding: "6px 2px" }}>No configuration analysed by {entryShort(overview, described)} has a finished run with {outcome.tag}.</div>;
   }
   const best = bestByAnalysis(paired, higher, outcome.higher_is_better);
   const xs = paired.map((item) => item.training);
@@ -57,10 +58,16 @@ export function TrainingVsAnalysis({ overview, names, selected, onSelect, lit }:
   const ticks = (low: number, high: number) => [0.1, 0.5, 0.9].map((share) => low + share * (high - low));
   const faded = (index: number) => lit !== null && !lit.has(index);
   const quantity = `${described.quantity}${overview.analysis?.part ? ` [${overview.analysis.part}]` : ""}`;
+  const named = entryName(overview, described);
   return (
     <div role="group" aria-label="Training vs analysis">
-      <div className="mo-dim" style={{ fontSize: 11.5, marginBottom: 4 }}>
-        a dot per configuration analysed ({paired.length} of {ran}) · up: {quantity} ({ownText(described.settings)}, {checkpoint} checkpoint) · across: {outcome.tag} (its own sessions)
+      <div className="mo-dim" style={{ fontSize: 11.5, marginBottom: 4 }} title={entryTitle(overview, described)}>
+        A dot per configuration both trained and analysed ({paired.length} of {ran})
+        {best && (
+          <>{" · "}<span style={{ color: "#c8d3f5" }} aria-label="Best by the analysis">
+            {names[best.configuration]}: best by {described.quantity}, {best.rank === 1 ? `best by ${outcome.tag} too` : `${ordinal(best.rank)} by ${outcome.tag}`}
+          </span></>
+        )}
       </div>
       <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} width="100%" style={{ display: "block" }}>
         {ticks(y0, y1).map((tick) => (
@@ -74,8 +81,11 @@ export function TrainingVsAnalysis({ overview, names, selected, onSelect, lit }:
         ))}
         <line x1={LEFT} x2={LEFT} y1={TOP} y2={HEIGHT - BOTTOM} stroke="#2a3350" />
         <line x1={LEFT} x2={WIDTH - RIGHT} y1={HEIGHT - BOTTOM} y2={HEIGHT - BOTTOM} stroke="#2a3350" />
-        <text x={LEFT + 6} y={TOP - 8} fontSize={11} fill={DIM}>↑ {quantity} ({ownText(described.settings)})</text>
-        <text x={WIDTH - RIGHT} y={HEIGHT - BOTTOM - 8} fontSize={11} fill={DIM} textAnchor="end">{outcome.tag} (its own sessions) →</text>
+        <text x={LEFT + 6} y={TOP - 8} fontSize={11} fill={DIM}>
+          <title>{entryTitle(overview, described)}</title>
+          ↑ {quantity}{named === "as written" ? "" : ` · ${named}`} · analysis, {checkpoint} checkpoint · {higher ? "higher" : "lower"} is better
+        </text>
+
         {paired.map((item) => {
           const [cx, cy] = [x(item.training), y(item.analysis)];
           const name = names[item.configuration] ?? "?";
@@ -92,12 +102,10 @@ export function TrainingVsAnalysis({ overview, names, selected, onSelect, lit }:
             </g>
           );
         })}
-        {best && (
-          <text x={WIDTH - RIGHT} y={HEIGHT - BOTTOM - 26} fontSize={11.5} fill="#c8d3f5" textAnchor="end" aria-label="Best by the analysis">
-            {names[best.configuration]}: best by {described.quantity}, {best.rank === 1 ? `best by ${outcome.tag} too` : `${ordinal(best.rank)} by ${outcome.tag}`}
-          </text>
-        )}
       </svg>
+      <div className="mo-dim" style={{ fontSize: 11, textAlign: "right" }}>
+        {outcome.tag} · training · {outcome.higher_is_better ? "higher" : "lower"} is better →
+      </div>
     </div>
   );
 }

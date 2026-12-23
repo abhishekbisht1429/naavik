@@ -12,7 +12,8 @@ import { FetchMetrics } from "../../comparisons/FetchMetrics";
 import { runStateColour, runStateText } from "./runStates";
 import { TagChooser } from "./TagChooser";
 import { useTags } from "../../home/tags";
-import { analysisOutcomeText, askingEntry, entryText, higherIsBetter, launchReads, ownText, readsText } from "./analyses";
+import { analysisOutcomeText, askingEntry, higherIsBetter, launchReads, readsText } from "./analyses";
+import { analysisMissionNames, entryName, entryShort, entryTitle } from "./analysisNames";
 import { fileShort, type Overview, type OverviewAsked, READINGS, readingText, stateCounts } from "./overview";
 
 export interface HeaderProps {
@@ -26,6 +27,7 @@ export interface HeaderProps {
 }
 
 export function OverviewHeader({ overview, file, asked, onAsk, allLaunches, launchNumbers }: HeaderProps) {
+  const missionNames = analysisMissionNames(overview);
   const counts = stateCounts(overview.experiments);
   // Each state's count in its colour, done first.
   const states = (["finished", "failed", "running", "stopped", "queued"] as const).flatMap((state) => (counts.get(state)
@@ -47,7 +49,7 @@ export function OverviewHeader({ overview, file, asked, onAsk, allLaunches, laun
           {" · "}{changed.length ? `code changed at ${changed.join(", ")}` : "the same code throughout"}
           {versions.length > 1 ? ` · mission file in ${versions.length} versions` : ""}
           {overview.training_read && ` · ${trainingReadText(overview, overview.training_read)}`}
-          {overview.analyses.length > 0 && ` · analysed by ${overview.analyses.map((mission) => `${fileShort(mission.file ?? "an analysis mission")} (${mission.launches.length} launch${mission.launches.length === 1 ? "" : "es"})`).join(", ")}`}
+          {overview.analyses.length > 0 && ` · analysed by ${overview.analyses.map((mission) => `${missionNames.get(mission.file) ?? "an analysis mission"} (${mission.launches.length} launch${mission.launches.length === 1 ? "" : "es"})`).join(", ")}`}
         </div>
         {notHere.length > 0 && <FetchAll launches={notHere.map((launch) => launch.launch)} launchNumbers={launchNumbers} />}
       </div>
@@ -138,6 +140,7 @@ function LaunchesPicker({ asked, onAsk, allLaunches }: Pick<HeaderProps, "asked"
  * quantity the analyses of the launches' checkpoints recorded (an entry per analysis configuration: read as its
  * fields, at each configuration's latest checkpoint or its best); and which way is better. */
 function OutcomePicker({ overview, asked, onAsk, launchNumbers }: Pick<HeaderProps, "overview" | "asked" | "onAsk" | "launchNumbers">) {
+  const missionNames = analysisMissionNames(overview);
   const [opened, setOpened] = useState(false);
   const outcome = overview.outcome;
   const analysis = overview.analysis;
@@ -180,24 +183,35 @@ function OutcomePicker({ overview, asked, onAsk, launchNumbers }: Pick<HeaderPro
             const mine = entries.flatMap((entry, index) => (entry.file === mission.file ? [{ entry, index }] : []));
             const missing = mission.launches.filter((launch) => !mission.here.includes(launch));
             return (
-              <div key={mission.file ?? ""} role="group" aria-label={`From analyses of its launches: ${fileShort(mission.file ?? "")}`}>
+              <div key={mission.file ?? ""} role="group" aria-label={`From analyses of its launches: ${missionNames.get(mission.file) ?? ""}`}>
                 <div style={{ display: "flex", gap: 10, alignItems: "baseline", flexWrap: "wrap" }}>
                   <span className="mo-title">From analyses of its launches</span>
-                  <span className="mo-note">{fileShort(mission.file ?? "an analysis mission")} ({readsText(mission, launchNumbers)}) · one entry per analysis configuration</span>
+                  <span className="mo-note" title={mission.file ?? undefined}>{missionNames.get(mission.file) ?? "an analysis mission"} ({readsText(mission, launchNumbers)}) · one entry per analysis configuration</span>
                 </div>
                 <div className="mo-entries">
-                  {mine.map(({ entry, index }) => {
-                    const on = analysis?.entry === index;
-                    return (
-                      <button key={index} type="button" className="mo-entry" aria-pressed={on}
-                        aria-label={`${entry.quantity} · ${entryText(entry)}`}
-                        onClick={() => onAsk({ ...asked, analysis: askingEntry(entry, asked.analysis) })}>
-                        <span className="mo-mono">{on ? "✓ " : "\u2002 "}{entry.quantity}</span>
-                        <span className="mo-mono">{ownText(entry.settings)}{entry.entries.length ? ` · ${entry.kind === "family" ? "keys" : "entries"}: ${entry.entries.length}` : ""}</span>
-                        <span className="mo-dim">{entry.configurations} configuration{entry.configurations === 1 ? "" : "s"}{entry.role === "progress" ? " (last: progress)" : ""}</span>
-                      </button>
-                    );
-                  })}
+                  {/* A row per quantity; a chip per configuration of the analysis it was recorded with. */}
+                  {[...new Set(mine.map(({ entry }) => entry.quantity))].map((quantity) => (
+                    <div key={quantity} className="mo-quantity">
+                      <span className="mo-mono mo-quantity-name" title={quantity}>{quantity}</span>
+                      <span className="mo-chips">
+                        {mine.filter(({ entry }) => entry.quantity === quantity).map(({ entry, index }) => {
+                          const on = analysis?.entry === index;
+                          return (
+                            <button key={index} type="button" className="mo-entry" aria-pressed={on}
+                              aria-label={`${entry.quantity} · ${entryShort(overview, entry)}`} title={entryTitle(overview, entry)}
+                              onClick={() => onAsk({ ...asked, analysis: askingEntry(entry, asked.analysis) })}>
+                              {on ? "✓ " : ""}{entryName(overview, entry)}
+                              <span className="mo-dim">
+                                {" · "}{entry.configurations} configuration{entry.configurations === 1 ? "" : "s"}
+                                {entry.entries.length ? ` · ${entry.entries.length} ${entry.kind === "family" ? "keys" : "entries"}` : ""}
+                                {entry.role === "progress" ? " (last: progress)" : ""}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </span>
+                    </div>
+                  ))}
                   {mine.length === 0 && <span className="mo-dim" style={{ fontSize: 12 }}>{missing.length ? "its launches are not here: fetch them to read what they recorded" : "nothing recorded that reads here"}</span>}
                 </div>
                 {missing.length > 0 && (

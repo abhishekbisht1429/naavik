@@ -518,3 +518,16 @@ export function scoredBy(overview: Overview): { tag: string; unscored: string; o
     over: (n) => `over ${n} finished run${n === 1 ? "" : "s"}`,
   };
 }
+
+/** Launch numbers in short, in order, a run of three or more folded: `#1–3 #5` (a number unknown: `#?`). */
+export function launchesText(numbers: readonly (number | undefined)[]): string {
+  const known = [...new Set(numbers.filter((number): number is number => number !== undefined))].sort((a, b) => a - b);
+  const runs: string[] = [];
+  for (let start = 0; start < known.length;) {
+    let end = start;
+    while (end + 1 < known.length && known[end + 1] === known[end]! + 1) end += 1;
+    runs.push(...(end - start >= 2 ? [`#${known[start]}–${known[end]}`] : known.slice(start, end + 1).map((number) => `#${number}`)));
+    start = end + 1;
+  }
+  return [...runs, ...(numbers.length > known.length && numbers.some((number) => number === undefined) ? ["#?"] : [])].join(" ");
+}

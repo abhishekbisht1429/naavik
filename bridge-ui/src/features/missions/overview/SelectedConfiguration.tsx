@@ -14,11 +14,12 @@ import { namedAs, RunCurves } from "./RunCurves";
 import { runStateColour, runStateText } from "./runStates";
 import { ValueChange } from "./ValueChange";
 import {
-  type AnalysedAlong, analysedFormat, analysedOf, analysisLaunchNumbers, entryText, ownText, readsText, spanText, stepText,
+  type AnalysedAlong, analysedFormat, analysedOf, analysisLaunchNumbers, readsText, spanText, stepText,
   valueAt,
 } from "./analyses";
 import { ResultsLinks } from "./ResultsLinks";
 import { differences, fileShort, originText, type Overview, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, standing, startNames } from "./overview";
+import { analysisMissionNames, entryName, entryShort, entryTitle } from "./analysisNames";
 
 export interface SelectedProps {
   overview: Overview;
@@ -54,6 +55,8 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
   const by = scoredBy(overview);
   const along = analysedOf(overview, index);
   const asked = overview.analysis;
+  const askedEntry = asked ? overview.analysis_entries[asked.entry] : undefined;
+  const askedName = askedEntry ? entryName(overview, askedEntry) : null;
   const askedAlong = asked ? along.find((item) => item.entry === asked.entry) : undefined;
   const at = asked && askedAlong ? valueAt(askedAlong, asked.checkpoint as "latest" | "best", asked.higher_is_better) : null;
   const training = overview.training_scores[index];
@@ -82,7 +85,7 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
         </span>
         <span style={{ fontSize: 12.5 }}>
           {score && asked
-            ? <>{by.tag} ({ownText(asked.settings)}) at {asked.checkpoint === "best" ? "its best checkpoint" : "the latest checkpoint"}{at ? ` (${stepText(at.iteration)})` : ""}
+            ? <><span title={askedEntry ? entryTitle(overview, askedEntry) : undefined}>{by.tag}{askedName && askedName !== "as written" ? ` (${askedName})` : ""}</span> at {asked.checkpoint === "best" ? "its best checkpoint" : "the latest checkpoint"}{at ? ` (${stepText(at.iteration)})` : ""}
               {score.std !== null && score.std !== undefined ? ` · ±${format(score.std)} over ${score.n} training runs` : ""}
               {training && overview.outcome ? <> · {overview.outcome.tag} {trainingFormat(training.mean)} from its own sessions</> : null}</>
             : score
@@ -189,11 +192,12 @@ function AnalysedCurves({ overview, along }: { overview: Overview; along: Analys
   const asked = overview.analysis?.entry;
   const ordered = [...along].sort((a, b) => Number(b.entry === asked) - Number(a.entry === asked) || a.entry - b.entry);
   const quantity = overview.analysis_entries[ordered[0]!.entry]?.quantity ?? "";
-  const files = [...new Set(ordered.map((item) => fileShort(overview.analysis_entries[item.entry]?.file ?? "")))];
+  const missions = analysisMissionNames(overview);
+  const files = [...new Set(ordered.map((item) => missions.get(overview.analysis_entries[item.entry]?.file ?? null) ?? ""))];
   const lines = ordered.map((item, order) => {
     const entry = overview.analysis_entries[item.entry];
     return {
-      key: item.entry, label: entry ? ownText(entry.settings) : "", colour: CHECKPOINT_COLOURS[order % CHECKPOINT_COLOURS.length]!,
+      key: item.entry, label: entry ? entryName(overview, entry) : "", colour: CHECKPOINT_COLOURS[order % CHECKPOINT_COLOURS.length]!,
       dashed: order > 0, points: item.points.map((point) => ({ iteration: point.iteration, value: point.value.mean })),
     };
   });
@@ -231,10 +235,10 @@ function Analyses({ overview, along, launchNumbers, analysable, configurationLau
         const format = analysedFormat(overview, item.entry);
         const asked = overview.analysis?.entry === item.entry;
         return (
-          <div key={item.entry} className="mo-analysis-row" aria-label={`${entryText(entry)} ${entry.quantity}`}>
+          <div key={item.entry} className="mo-analysis-row" aria-label={`${entryShort(overview, entry)} ${entry.quantity}`} title={entryTitle(overview, entry)}>
             <div style={{ minWidth: 0 }}>
               <div>
-                <span className="mo-mono" style={{ fontWeight: 700, color: "#fff" }}>{entryText(entry)}</span>
+                <span className="mo-mono" style={{ fontWeight: 700, color: "#fff", overflowWrap: "anywhere" }}>{entryShort(overview, entry)}</span>
                 <span className="mo-mono" style={{ marginLeft: 14, color: "#f5b76b", fontWeight: asked ? 700 : 400 }}>
                   {entry.quantity} {value ? format(value.value) : "–"}
                 </span>
@@ -248,7 +252,7 @@ function Analyses({ overview, along, launchNumbers, analysable, configurationLau
               )}
             </div>
             {entry.file && (
-              <button type="button" className="mo-button" aria-label={`Open ${fileShort(entry.file)}`}
+              <button type="button" className="mo-button" aria-label={`Open ${fileShort(entry.file)}`} title={entry.file}
                 onClick={() => void navigate({ to: "/missions/$", params: { _splat: entry.file! }, search: { tab: "overview" } })}>
                 Open ↗
               </button>
