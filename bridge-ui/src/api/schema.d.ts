@@ -6276,6 +6276,8 @@ export interface components {
             path_links: number[];
             /** Path Improves */
             path_improves: boolean;
+            /** Path Scored */
+            path_scored: boolean;
             /** Path Note */
             path_note: string | null;
             /** Defaults Filled */

@@ -272,6 +272,8 @@ class MissionOverviewView(Reported):
     path_links: list[int]
     #: Every step of the path is better (else it is the shortest, with its worse steps).
     path_improves: bool
+    #: Every configuration on the path has a score (else the shortest through any: drawn so).
+    path_scored: bool
     path_note: str | None
     defaults_filled: bool
     problems: list[str]
@@ -376,6 +378,7 @@ class MissionOverviewView(Reported):
             path=[] if scored is None else list(scored.path),
             path_links=[] if scored is None else list(scored.path_links),
             path_improves=True if scored is None else scored.path_improves,
+            path_scored=True if scored is None else scored.path_scored,
             path_note=None if scored is None else scored.path_note,
             defaults_filled=graph.defaults_filled, problems=list(found.problems), warnings=warnings,
             kind=found.kind, outcome_field=found.field, outcome_part=found.part,

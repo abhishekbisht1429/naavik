@@ -90,6 +90,11 @@
   gap: 12px;
 }
 
+/* With the handle between them, the handle is the gap. */
+.mission-overview .mo-middle:has(> .split-handle) {
+  column-gap: 0;
+}
+
 @media (max-width: 1100px) {
   .mission-overview .mo-middle {
     grid-template-columns: minmax(0, 1fr);

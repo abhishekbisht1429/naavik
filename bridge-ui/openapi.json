@@ -19498,6 +19498,10 @@
             "type": "boolean",
             "title": "Path Improves"
           },
+          "path_scored": {
+            "type": "boolean",
+            "title": "Path Scored"
+          },
           "path_note": {
             "anyOf": [
               {
@@ -19647,6 +19651,7 @@
           "path",
           "path_links",
           "path_improves",
+          "path_scored",
           "path_note",
           "defaults_filled",
           "problems",

@@ -16,7 +16,8 @@ one, however many of its values differ. The outcome sets only what is on it
 verdict (better past twice its noise, about equal, or one run a side;
 runs of unequal length compared at the step both reached), the best, and
 the path to it from a starting point (fewest links, each better; of those
-the one whose smallest gain is largest)."""
+the one whose smallest gain is largest; when no scored configurations join
+it to one, the fewest links through any, said to pass unscored ones)."""
 
 from __future__ import annotations
 
@@ -505,7 +506,9 @@ class Scored:
     path_links: tuple[int, ...] = ()
     #: Every step of the path is better (else it is the shortest anyway, with its worse steps).
     path_improves: bool = True
-    #: Why there is no path, when there is a best.
+    #: Every configuration on the path has a score (else none such joins the best: the shortest through any).
+    path_scored: bool = True
+    #: What to know of the path, when there is a best: why there is none, or that it passes unscored configurations.
     path_note: str | None = None
 
 
@@ -597,7 +600,7 @@ def _with_path(made: Scored, graph: ConfigurationGraph) -> Scored:
                     queue.append(other)
     reached = [start for start in sorted(starts) if start in distance]
     if not reached:
-        return replace(made, path_note="no chain of links joins a starting point to the best")
+        return _through_any(made, best, starts, neighbours)
     shortest = min(distance[start] for start in reached)
     sign = 1 if made.outcome.higher_is_better else -1
 
@@ -638,7 +641,46 @@ def _with_path(made: Scored, graph: ConfigurationGraph) -> Scored:
                 path.append(node)
                 path_links.append(link)
             return replace(made, path=tuple(path), path_links=tuple(path_links), path_improves=improving)
-    return replace(made, path_note="the configurations between a starting point and the best have no score")
+    return _through_any(made, best, starts, neighbours)
+
+
+def _through_any(made: Scored, best: int, starts: set[int], neighbours: dict[int, list[tuple[int, int]]]) -> Scored:
+    """`made` with the shortest path to its best through any configurations, scored or not (none of scored ones
+    joins it): of the shortest, the one through the fewest with no score, then from the first starting point."""
+    from dataclasses import replace
+
+    distance = {best: 0}
+    queue = deque([best])
+    while queue:
+        node = queue.popleft()
+        for other, _ in neighbours.get(node, ()):
+            if other not in distance:
+                distance[other] = distance[node] + 1
+                queue.append(other)
+    reached = [start for start in sorted(starts) if start in distance]
+    if not reached:
+        return replace(made, path_note="no chain of links joins a starting point to the best")
+    # How many with no score lie between each configuration and the best, along the fewest links, and the next step.
+    unscored: dict[int, int] = {best: 0}
+    step: dict[int, tuple[int, int]] = {}
+    for node in sorted(distance, key=distance.get):
+        if node == best:
+            continue
+        for other, link in neighbours.get(node, ()):
+            if distance.get(other) != distance[node] - 1:
+                continue
+            count = unscored[other] + (other != best and made.nodes[other].score is None)
+            if node not in unscored or count < unscored[node]:
+                unscored[node], step[node] = count, (other, link)
+    shortest = min(distance[start] for start in reached)
+    node = min((start for start in reached if distance[start] == shortest), key=lambda start: (unscored[start], start))
+    path, path_links = [node], []
+    while node != best:
+        node, link = step[node]
+        path.append(node)
+        path_links.append(link)
+    return replace(made, path=tuple(path), path_links=tuple(path_links), path_improves=False, path_scored=False,
+                   path_note="through configurations with no score yet")
 
 
 # -- a mission's launches --------------------------------------------------------------------

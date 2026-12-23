@@ -7,12 +7,14 @@
 
 import { useNavigate } from "@tanstack/react-router";
 import { SegmentedControl } from "@mantine/core";
+import { useElementSize, useMediaQuery } from "@mantine/hooks";
 import { keepPreviousData } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 
 import { useDomain } from "../../../api/hooks";
 import { useKept } from "../../../ui/kept";
 import { Loading } from "../../../ui/Loading";
+import { SplitHandle } from "../../../ui/SplitHandle";
 import { missionKindColour } from "../../home/homeGraphStyle";
 import "./overview.css";
 import {
@@ -103,6 +105,7 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
     setChosen(index);
   };
 
+  const split = usePanesSplit(file, selected !== null);
   return (
     <>
       <OverviewHeader overview={overview} file={file} asked={asked} onAsk={onAsk} allLaunches={allLaunches} launchNumbers={numbers} />
@@ -120,7 +123,7 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
         <Timeline overview={overview} launchNumbers={numbers} hoveredLaunch={hoveredLaunch} onHoverLaunch={setHoveredLaunch}
           onSelectConfiguration={select} />
       </section>
-      <div className="mo-middle">
+      <div className="mo-middle" ref={split.ref} style={split.columns ? { gridTemplateColumns: split.columns } : undefined}>
         <section className="mo-panel" aria-label="Configurations">
           <div className="mo-panel-head">
             <span className="mo-title">{analysisMission ? "Analysis configurations" : "Configurations"} · {view === "tree" ? "tree" : "mission ring"}</span>
@@ -130,7 +133,7 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
                 : analysisMission ? "on the training configurations it read · its own changes further out"
                 : overview.analysis
                   ? `coloured by an analysis of their checkpoints · the structure as with ${overview.outcome?.tag ?? "their runs"}`
-                  : "ring n: level n (1 as written, then n − 1 settings changed from its own starting dot)"}
+                  : "each ring: how many settings changed from its own starting dot · hover a dot for what it changes"}
               {hoveredLaunch ? ` · launch #${numbers.get(hoveredLaunch)} lit` : ""}
               {overview.path_note ? ` · ${overview.path_note}` : ""}
             </span>
@@ -145,6 +148,7 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
               selected={selected} onSelect={select} lit={lit} onMiddle={onOpenFile} />
           )}
         </section>
+        {selected !== null && split.handle && <SplitHandle {...split.handle} />}
         {selected !== null && (analysisMission ? (
           <SelectedAnalysis overview={overview} index={selected} names={names} launchNumbers={numbers} file={file}
             comparing={comparing} onCompare={() => setComparing((on) => !on)} />
@@ -183,4 +187,26 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
       </section>
     </>
   );
+}
+
+/** The room shared by the configurations (ring or tree) and the selected one beside it: the selected one's width
+ * set with a handle between them, kept per mission file while the page is open; side by side only where wide. */
+const SELECTED_LEAST = 300;
+const CONFIGURATIONS_LEAST = 600;
+/** As they share it unless set: the configurations 1.65 to the selected one's 1. */
+const SELECTED_SHARE = 1 / 2.65;
+
+function usePanesSplit(file: string, selected: boolean) {
+  const { ref, width } = useElementSize();
+  const side = useMediaQuery("(min-width: 1101px)", true);
+  const [kept, setKept] = useKept<number | null>(`missionOverview:selectedWidth:${file}`, null);
+  if (!selected || !side || !width) return { ref, columns: undefined, handle: null };
+  const max = Math.max(SELECTED_LEAST, width - CONFIGURATIONS_LEAST);
+  const value = Math.max(SELECTED_LEAST, Math.min(max, kept ?? Math.round(width * SELECTED_SHARE)));
+  return {
+    ref,
+    columns: `minmax(0, 1fr) 12px ${value}px`,
+    handle: { label: "Width of the selected configuration", value, min: SELECTED_LEAST, max, edge: "start" as const,
+      onChange: setKept, onReset: () => setKept(null) },
+  };
 }

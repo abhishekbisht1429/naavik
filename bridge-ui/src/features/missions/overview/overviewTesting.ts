@@ -68,6 +68,7 @@ export function overviewAnswer(change: Partial<Overview> = {}): Overview {
     path: [2, 3],
     path_links: [3],
     path_improves: true,
+    path_scored: true,
     path_note: null,
     defaults_filled: true,
     problems: [],

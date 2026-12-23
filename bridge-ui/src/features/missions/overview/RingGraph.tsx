@@ -7,6 +7,8 @@
 import { useElementSize } from "@mantine/hooks";
 import { type ReactNode, useMemo, useState } from "react";
 
+import { useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
+
 import {
   linkChanges, linkEnds, type Overview, scoreColour, scoreFormat, scoreRange, scoredBy, settingNames, shortText, startNames, valueText,
   verdictText,
@@ -57,6 +59,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
   const height = Math.round(Math.min(780, Math.max(520, width * 0.86)));
   const [hover, setHover] = useState<Hover | null>(null);
   const [hovered, setHovered] = useState<number | null>(null);
+  const zoomed = useSvgZoom(width, height);
 
   const configurations = overview.configurations;
   const levels = configurations.map((configuration) => configuration.level);
@@ -89,18 +92,22 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
     const words = [...linkChanges(overview, link, from, to, settings)].join(" + ");
     const verdict = scored ? verdictText(link, to, format) : "";
     const text = verdict ? `${words} ${verdict}` : words;
-    const named = hot || link.kind !== "setting" || hovered === link.a || hovered === link.b || selected === link.a || selected === link.b;
+    // Named where it is looked at: the path to the best, and the links of the dot hovered or selected.
+    const named = hot || hovered === link.a || hovered === link.b || selected === link.a || selected === link.b;
     return { link, index, from, to, shape, scored, hot, colour, text, named, dim: faded(link.a) || faded(link.b) };
   });
   const labelled = links.filter((item) => item.named && item.text)
     .sort((a, b) => Number(b.hot) - Number(a.hot));
   const best = overview.best ?? null;
+  // A starting dot's file under it: when there is one file (more: the legend names them), or the dot is looked at.
+  const fileUnder = (index: number) => overview.starts[configurations[index]!.start]?.configuration === index
+    && (overview.starts.length === 1 || hovered === index || selected === index);
   // What is written by each dot: its name under it, a starting point's file under that, ★ best over the best.
   const written = configurations.flatMap((configuration, index) => {
     const dot = layout.dots[index]!;
     const name = `${names[index]} ${configuration.launches.map((launch) => `#${launchNumbers.get(launch) ?? "?"}`).join(" ")}`;
     const boxes = [{ x: dot.x - (name.length * 6) / 2, y: dot.y + dot.r + 5, width: name.length * 6, height: 13 }];
-    if (overview.starts[configuration.start]?.configuration === index) {
+    if (fileUnder(index)) {
       const file = files[configuration.start] ?? "";
       boxes.push({ x: dot.x - (file.length * 7) / 2, y: dot.y + dot.r + 19, width: file.length * 7, height: 14 });
     }
@@ -136,8 +143,8 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
 
   return (
     <div ref={ref} style={{ position: "relative", width: "100%" }}>
-      <svg width={width} height={height} role="img" aria-label="Configurations on the mission ring" style={{ display: "block" }}
-        onMouseLeave={() => { setHover(null); setHovered(null); }}>
+      <svg ref={zoomed.ref} width={width} height={height} role="img" aria-label="Configurations on the mission ring"
+        style={{ display: "block", cursor: zoomed.zoomed ? "grab" : undefined }} onMouseLeave={() => { setHover(null); setHovered(null); }}>
         <defs>
           <filter id="mo-glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3" /></filter>
           <filter id="mo-thin" x="-20%" y="-20%" width="140%" height="140%">
@@ -150,13 +157,19 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
             <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
           </filter>
         </defs>
+        <g transform={zoomed.transform}>
         {layout.rings.map((radius, index) => {
-          const [bx, by] = [layout.cx + radius * Math.cos((208 * Math.PI) / 180), layout.cy + radius * Math.sin((208 * Math.PI) / 180)];
+          // Its name, small and on one line out from the middle: how far from its own starting dot.
+          const angle = (208 * Math.PI) / 180;
+          const [bx, by] = [layout.cx + radius * Math.cos(angle), layout.cy + radius * Math.sin(angle)];
           return (
             <g key={`ring-${index}`} aria-label={`Level ${index + 1}`}>
               <circle cx={layout.cx} cy={layout.cy} r={radius} fill="none" stroke={colour} strokeOpacity={0.17} strokeDasharray="2 5" />
-              <circle cx={bx} cy={by} r={8} fill="#0a0e18" stroke={colour} strokeOpacity={0.5} />
-              <text x={bx} y={by + 3.5} fontSize={10} fill={colour} textAnchor="middle" fontWeight={700}>{index + 1}</text>
+              <text x={bx} y={by + 3} fontSize={9} fill={DIM} fillOpacity={0.75} textAnchor="middle" fontFamily={MONO}
+                stroke={BACKGROUND} strokeWidth={3} paintOrder="stroke">
+                {ringName(index)}
+                <title>{ringSays(index)}</title>
+              </text>
             </g>
           );
         })}
@@ -177,7 +190,9 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
         {links.map(({ link, index, shape, colour: stroke, hot, scored, dim }) => {
           const width = hot ? 2.3 : link.kind === "setting" || !scored ? 1.2 : 1.7;
           const opacity = dim ? 0.08 : hot ? 0.95 : !scored ? 0.4 : link.kind === "setting" ? 0.45 : 0.8;
-          const dash = link.kind === "several" ? "6 4" : !scored ? "2 3" : link.verdict === "one_run" ? "4 3" : undefined;
+          // The path through configurations with no score yet: dashed, as such links are.
+          const dash = hot ? (overview.path_scored ? undefined : "6 4")
+            : link.kind === "several" ? "6 4" : !scored ? "2 3" : link.verdict === "one_run" ? "4 3" : undefined;
           return (
             <g key={`link-${index}`} aria-label={`Link ${names[link.a]} – ${names[link.b]}`} data-kind={link.kind} data-path={hot || undefined}
               onMouseMove={(event) => say(event, [<b key="t">{names[link.a]} – {names[link.b]}</b>, linkSays(link, names, format, by.tag)])}
@@ -197,7 +212,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
           const hollow = configuration.experiments.length === 0;
           const score = configuration.score?.mean;
           const fill = range ? scoreColour(score, range.worst, range.best) : scoreColour(score, 0, 1);
-          const isStart = overview.starts[configuration.start]?.configuration === index;
+          const isStart = fileUnder(index);
           const launches = configuration.launches.map((launch) => `#${launchNumbers.get(launch) ?? "?"}`).join(" ");
           const dim = faded(index);
           return (
@@ -257,7 +272,13 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
             </g>
           );
         })}
-        <Legend x={18} y={height - 20} unscored={by.unscored} analysisMission={overview.kind === "analysis"} />
+        </g>
+        <Legend x={18} y={height - 20} unscored={by.unscored} analysisMission={overview.kind === "analysis"} backdrop={zoomed.zoomed} />
+        {overview.starts.length > 1 && zoomed.zoomed && (() => {
+          const wide = Math.max(...files.map((file) => file.length)) * 6.8 + 36;
+          return <rect x={width - 4 - wide} y={height - 32 - (overview.starts.length - 1) * 18} width={wide} height={overview.starts.length * 18 + 6}
+            rx={6} fill={BACKGROUND} fillOpacity={0.88} />;
+        })()}
         {overview.starts.length > 1 && overview.starts.map((_, index) => (
           <g key={`file-${index}`}>
             <circle cx={width - 20} cy={height - 20 - (overview.starts.length - 1 - index) * 18} r={6} fill="none" stroke={startColour(index)} strokeWidth={1.6} />
@@ -266,6 +287,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
           </g>
         ))}
       </svg>
+      <ZoomButtons zoom={zoomed} label="the mission ring" style={{ top: 8, right: 8 }} />
       {hover && (
         <div className="mo-tooltip" role="tooltip" style={{ position: "absolute", left: Math.min(hover.x, width - 300), top: hover.y, pointerEvents: "none" }}>
           {hover.lines.map((line, index) => <div key={index}>{line}</div>)}
@@ -273,6 +295,16 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
       )}
     </div>
   );
+}
+
+/** A ring's name: its dots as written (the first), or how many settings they changed from their own starting dot. */
+export function ringName(index: number): string {
+  return index === 0 ? "as written" : `+${index}`;
+}
+
+function ringSays(index: number): string {
+  return index === 0 ? "Level 1: each session file as written (its starting dot)"
+    : `Level ${index + 1}: ${index} setting${index === 1 ? "" : "s"} changed from its own starting dot`;
 }
 
 /** A score without its leading zero (`.761`), to fit in a dot. */
@@ -305,7 +337,11 @@ function middleLines(overview: Overview, settings: readonly string[], files: rea
   ];
 }
 
-function Legend({ x, y, unscored, analysisMission }: { x: number; y: number; unscored: string; analysisMission: boolean }) {
+function Legend({ x, y, unscored, analysisMission, backdrop }: {
+  x: number; y: number; unscored: string; analysisMission: boolean;
+  /** Over a zoomed drawing: on a ground of its own, to be read. */
+  backdrop: boolean;
+}) {
   const rows: [string, string | undefined, string][] = analysisMission ? [
     [LINK_COLOURS.setting, undefined, "a source setting"],
     [LINK_COLOURS.file, undefined, "the other session file"],
@@ -322,6 +358,7 @@ function Legend({ x, y, unscored, analysisMission }: { x: number; y: number; uns
   const top = y - (rows.length - 1) * 16;
   return (
     <g aria-label="Legend">
+      {backdrop && <rect x={x - 8} y={top - 10} width={190} height={rows.length * 16 + 6} rx={6} fill={BACKGROUND} fillOpacity={0.88} />}
       {rows.map(([colour, dash, text], index) => (
         <g key={text}>
           <line x1={x} y1={top + index * 16} x2={x + 28} y2={top + index * 16} stroke={colour} strokeWidth={1.8} strokeDasharray={dash} />

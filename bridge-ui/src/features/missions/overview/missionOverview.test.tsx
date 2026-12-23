@@ -406,3 +406,49 @@ test("many metrics are grouped by what they begin with, each named whole, and se
   expect(within(screen.getByRole("group", { name: "From its own sessions" })).getAllByRole("button").map((button) => button.getAttribute("aria-label")))
     .toEqual(["optimizer/param_group_3/lr"]);
 });
+
+// -- the ring and the tree, looked into ---------------------------------------------------------
+
+test("a link's change is named where it is looked at: the path to the best, and the selected or hovered dot's links", async () => {
+  renderAt(`/missions/${PATH}`);
+  const ring = within(await screen.findByRole("img", { name: "Configurations on the mission ring" }));
+  const labels = () => ring.queryAllByLabelText(/^Label /).length;
+
+  // The best (B1) selected: its two links named, A0's not.
+  expect(labels()).toBe(2);
+  fireEvent.mouseEnter(ring.getByRole("button", { name: /^A0 / }));
+  expect(labels()).toBe(4);
+  fireEvent.mouseLeave(ring.getByRole("button", { name: /^A0 / }));
+  expect(labels()).toBe(2);
+});
+
+test("the rings are named quietly by how far out they are: as written, then +1 setting changed", async () => {
+  renderAt(`/missions/${PATH}`);
+  const ring = within(await screen.findByRole("img", { name: "Configurations on the mission ring" }));
+
+  expect(ring.getByLabelText("Level 1").textContent).toContain("as written");
+  expect(ring.getByLabelText("Level 2").textContent).toContain("+1");
+});
+
+test("a path to the best through configurations with no score yet is drawn anyway, and said so", async () => {
+  renderAt(`/missions/${PATH}`, () => overviewAnswer({ path_scored: false, path_improves: false, path_note: "through configurations with no score yet" }));
+  const ring = within(await screen.findByRole("img", { name: "Configurations on the mission ring" }));
+
+  expect(ring.getByLabelText("Link B0 – B1").getAttribute("data-path")).toBe("true");
+  expect(screen.getByText(/through configurations with no score yet/)).toBeTruthy();
+});
+
+test("the ring and the tree can be zoomed into, and fitted back to the whole", async () => {
+  renderAt(`/missions/${PATH}`);
+  await screen.findByRole("img", { name: "Configurations on the mission ring" });
+  for (const view of ["ring", "tree"] as const) {
+    if (view === "tree") fireEvent.click(screen.getByText("Tree"));
+    const zoom = within(await screen.findByRole("group", { name: `Zoom the ${view === "ring" ? "mission ring" : "tree"}` }));
+    const fit = zoom.getByRole("button", { name: "Fit the whole" }) as HTMLButtonElement;
+    expect(fit.disabled).toBe(true);
+    fireEvent.click(zoom.getByRole("button", { name: "Zoom in" }));
+    await waitFor(() => expect(fit.disabled).toBe(false));
+    fireEvent.click(fit);
+    await waitFor(() => expect(fit.disabled).toBe(true));
+  }
+});

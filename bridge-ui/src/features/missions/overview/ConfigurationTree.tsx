@@ -10,6 +10,7 @@ import { type PointerEvent as ReactPointerEvent, useMemo, useState } from "react
 
 import { allExpanded, movedLevel, treeLayout } from "../../launches/experimentTree";
 import { useKept } from "../../../ui/kept";
+import { useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
 import {
   ADDABLE, configurationRuns, configurationTree, leafConfiguration, nodeValue, offeredLevels,
 } from "./configurationTree";
@@ -22,10 +23,16 @@ const HEADER = 34;
 const ROW = 34;
 /** Room left of the root for the mission's name. */
 const LEFT = 100;
-/** What is drawn after the leaves' column: the bar, the score, the name and launches. */
+/** What is drawn after the leaves' column: the bar (at most, at least), then the score, the name and launches. */
 const BAR = 170;
-const AFTER = BAR + 210;
+const BAR_LEAST = 56;
+const AFTER_BAR = 210;
 const COLUMN_MAX = 150;
+const COLUMN_LEAST = 56;
+/** About how wide a character of the labels' monospace font is, for its size. */
+const CHAR = 0.62;
+/** How many characters of a label `size` pixels high fit in `room` pixels. */
+const fits = (room: number, size: number) => Math.max(4, Math.floor(room / (size * CHAR)));
 
 export interface ConfigurationTreeProps {
   overview: Overview;
@@ -55,11 +62,15 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
   const [drag, setDrag] = useState<{ level: string; x0: number; x: number; adding: boolean } | null>(null);
 
   const depth = Math.max(1, layout.depth);
-  const column = Math.max(70, Math.min(COLUMN_MAX, (width - LEFT - AFTER - 20) / depth));
+  // The columns as wide as there is room for beside a whole bar; short of room, the bar gives way first.
+  const room = width - LEFT - AFTER_BAR - 20;
+  const column = Math.max(COLUMN_LEAST, Math.min(COLUMN_MAX, (room - BAR) / depth));
+  const bar = Math.max(BAR_LEAST, Math.min(BAR, room - column * depth));
   const x = (at: number) => LEFT + at * column;
   const leafX = x(depth);
   const height = HEADER + layout.rows.length * ROW + 10;
   const y = (row: number) => HEADER + row * ROW + ROW / 2;
+  const zoomed = useSvgZoom(width, height);
 
   const range = scoreRange(overview);
   const format = scoreFormat(overview.configurations.flatMap((configuration) => (configuration.score ? [configuration.score.mean] : [])));
@@ -92,7 +103,8 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
     setAdded((now) => now.filter((each) => each !== level));
     setOrder((now) => now.filter((each) => each !== level));
   };
-  const pointerX = (event: ReactPointerEvent) => event.clientX - (event.currentTarget as Element).closest("svg")!.getBoundingClientRect().left;
+  // Where the pointer is across the drawing, zoomed or not.
+  const pointerX = (event: ReactPointerEvent) => zoomed.local(event.clientX, event.clientY).x;
   const onUp = () => {
     if (!drag) return;
     setDrag(null);
@@ -110,7 +122,8 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
 
   return (
     <div ref={ref} style={{ position: "relative", width: "100%" }}>
-      <svg width={width} height={height} role="img" aria-label="Configurations as a tree" style={{ display: "block" }}
+      <svg ref={zoomed.ref} width={width} height={height} role="img" aria-label="Configurations as a tree"
+        style={{ display: "block", cursor: zoomed.zoomed ? "grab" : undefined }}
         onPointerMove={(event) => drag && setDrag({ ...drag, x: pointerX(event) })} onPointerUp={onUp}
         onPointerCancel={() => setDrag(null)} onPointerLeave={() => setDrag(null)}>
         <defs>
@@ -124,17 +137,20 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
             <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
           </filter>
         </defs>
+        <g transform={zoomed.transform}>
         {/* Each level's column: a faint line down it. */}
         {headings.map(({ level, at }) => (
           <line key={`column-${level}`} x1={x(at)} x2={x(at)} y1={HEADER - 4} y2={height - 6} stroke="#1c2540" strokeWidth={1} />
         ))}
         {headings.map(({ level, at }, place) => {
-          const name = made.names.get(level) ?? level;
+          const whole = made.names.get(level) ?? level;
+          // As much of its name as its column holds (the whole on hover).
+          const name = shortText(whole, fits(column - 10 - ((ADDABLE as readonly string[]).includes(level) ? 14 : 0), 11.5));
           const dragging = drag?.level === level && !drag.adding && Math.abs(drag.x - drag.x0) >= 4;
           const removable = (ADDABLE as readonly string[]).includes(level);
           return (
-            <g key={`heading-${level}`} role="button" tabIndex={0} data-level={level} style={{ cursor: dragging ? "grabbing" : "grab", outline: "none" }}
-              aria-label={`Level ${name}: drag it to another column, or Alt and an arrow key, to split by it earlier or later`}
+            <g key={`heading-${level}`} role="button" tabIndex={0} data-level={level} data-no-pan style={{ cursor: dragging ? "grabbing" : "grab", outline: "none" }}
+              aria-label={`Level ${whole}: drag it to another column, or Alt and an arrow key, to split by it earlier or later`}
               transform={dragging ? `translate(${drag.x - drag.x0}, 0)` : undefined}
               onPointerDown={(event) => {
                 if (event.button !== 0) return;
@@ -147,12 +163,12 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
                 event.preventDefault();
                 move(level, place + (event.key === "ArrowLeft" ? -1 : 1));
               }}>
-              <title>{`${name}: drag to split by it earlier or later`}</title>
+              <title>{`${whole}: drag to split by it earlier or later`}</title>
               <rect x={x(at) - 6} y={6} width={name.length * 6.6 + 12 + (removable ? 14 : 0)} height={20} rx={5}
                 fill={dragging ? "#123042" : "transparent"} />
               <text x={x(at)} y={20} fontSize={11.5} fontWeight={700} fill={dragging ? "#5ce1ff" : "#aab6dc"}>{name}</text>
               {removable && (
-                <text x={x(at) + name.length * 6.6 + 4} y={20} fontSize={11} fill={DIM} role="button" aria-label={`Split no more by ${name}`}
+                <text x={x(at) + name.length * 6.6 + 4} y={20} fontSize={11} fill={DIM} role="button" aria-label={`Split no more by ${whole}`}
                   style={{ cursor: "pointer" }} onPointerDown={(event) => event.stopPropagation()}
                   onClick={() => remove(level)}>×</text>
               )}
@@ -164,7 +180,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
           const at = width - 16 - (offered.length - place) * 74;
           const dragging = drag?.level === level && drag.adding;
           return (
-            <g key={`offer-${level}`} role="button" tabIndex={0} aria-label={`Split by ${level} too`} style={{ cursor: "grab", outline: "none" }}
+            <g key={`offer-${level}`} role="button" tabIndex={0} aria-label={`Split by ${level} too`} data-no-pan style={{ cursor: "grab", outline: "none" }}
               transform={dragging ? `translate(${drag.x - drag.x0}, 0)` : undefined}
               onPointerDown={(event) => {
                 if (event.button !== 0) return;
@@ -213,7 +229,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
           <g key={`node-${node.id}`} opacity={faded(node.runs) ? 0.2 : 1} aria-label={`${made.names.get(node.level!) ?? node.level} ${valueText(nodeValue(made, node))}`}>
             <circle cx={x(node.depth)} cy={y(row)} r={3.6} fill="#dfe6ff" />
             <text x={x(node.depth)} y={y(row) - 8} fontSize={10.5} fill="#dfe6ff" textAnchor="middle" fontFamily={MONO}>
-              {shortText(valueText(nodeValue(made, node)), 20)}
+              {shortText(valueText(nodeValue(made, node)), fits(column - 10, 10.5))}
               <title>{valueText(nodeValue(made, node))}</title>
             </text>
           </g>
@@ -222,7 +238,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
         <g>
           <circle cx={x(0)} cy={y(layout.nodes[0]?.y ?? 0)} r={9} fill={BACKGROUND} stroke={colour} strokeWidth={2.2} filter="url(#tree-glow)" />
           <text x={x(0) - 15} y={y(layout.nodes[0]?.y ?? 0) + 4} fontSize={11.5} fill={colour} fontFamily={MONO} fontWeight={700}
-            textAnchor="end">{mission.length > 13 ? `${mission.slice(0, 12)}…` : mission}</text>
+            textAnchor="end">{shortText(mission, fits(LEFT - 21, 11.5))}<title>{mission}</title></text>
         </g>
 
         {layout.rows.map((node, row) => {
@@ -238,7 +254,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
           const cy = y(row);
           const shownScore = running ? "… running" : label;
           // The name after the score, however long the score is written.
-          const nameX = leafX + BAR + 30 + Math.max(62, shownScore.length * (score ? 7.9 : 7)) + 12;
+          const nameX = leafX + bar + 30 + Math.max(62, shownScore.length * (score ? 7.9 : 7)) + 12;
           return (
             <g key={`leaf-${index}`} role="button" tabIndex={0} aria-label={`${names[index]} ${label}`} aria-pressed={chosen}
               opacity={faded(node.runs) ? 0.25 : 1} style={{ cursor: "pointer", outline: "none" }}
@@ -251,12 +267,12 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
               <circle cx={leafX} cy={cy} r={8} fill={BACKGROUND} stroke={score ? tint : "#4b5573"} strokeWidth={2}
                 strokeDasharray={configuration.experiments.length && score ? undefined : "2.5 2"} filter={score ? "url(#tree-glow)" : undefined} />
               {chosen && <circle cx={leafX} cy={cy} r={11.5} fill="none" stroke="#ffffff" strokeWidth={1.4} />}
-              <rect x={leafX + 18} y={cy - 5} width={BAR} height={10} rx={5} fill="#141b2e" />
+              <rect x={leafX + 18} y={cy - 5} width={bar} height={10} rx={5} fill="#141b2e" />
               {(score || running) && (
-                <rect x={leafX + 18} y={cy - 5} width={BAR * barShare((score ?? configuration.so_far!).mean)} height={10} rx={5}
+                <rect x={leafX + 18} y={cy - 5} width={bar * barShare((score ?? configuration.so_far!).mean)} height={10} rx={5}
                   fill={score ? tint : "#4b5573"} fillOpacity={score ? 0.95 : 0.6} />
               )}
-              <text x={leafX + BAR + 30} y={cy + 4} fontSize={score ? 13 : 11.5} fontWeight={700} fill={score ? "#eef2ff" : DIM} fontFamily={MONO}>
+              <text x={leafX + bar + 30} y={cy + 4} fontSize={score ? 13 : 11.5} fontWeight={700} fill={score ? "#eef2ff" : DIM} fontFamily={MONO}>
                 {shownScore}
               </text>
               <text x={nameX} y={cy + 4} fontSize={11} fill={DIM} fontFamily={MONO}>{`${names[index]}  ${launches}`}</text>
@@ -272,12 +288,14 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
           <g key={`leafvalue-${node.id}`} opacity={faded(node.runs) ? 0.2 : 1}>
             {node.depth < depth && <circle cx={x(node.depth)} cy={y(row)} r={3.6} fill="#dfe6ff" />}
             <text x={x(node.depth)} y={y(row) - (node.depth < depth ? 8 : 14)} fontSize={10.5} fill="#dfe6ff" textAnchor="middle" fontFamily={MONO}>
-              {shortText(valueText(nodeValue(made, node)), 20)}
+              {shortText(valueText(nodeValue(made, node)), fits(column - 10, 10.5))}
               <title>{valueText(nodeValue(made, node))}</title>
             </text>
           </g>
         ))}
+        </g>
       </svg>
+      <ZoomButtons zoom={zoomed} label="the tree" style={{ top: 4, left: 8 }} />
     </div>
   );
 }

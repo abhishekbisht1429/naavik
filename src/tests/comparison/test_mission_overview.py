@@ -244,6 +244,27 @@ def test_the_path_is_the_fewest_better_steps_from_a_starting_point_to_the_best(t
     assert worse_first.path == (start, fast, both) and not worse_first.path_improves
 
 
+def test_a_best_joined_to_its_starting_point_only_through_unscored_configurations_has_its_path_said_so(tmp_path):
+    launch = launched(tmp_path, recipe("sweep", overrides=[], vary=[{**LR, "values": [0.001, 0.003]}]),
+                      recipe("frozen", vary=[{**LR, "values": [0.003]}]))
+    graph = graph_of(launch)
+    start, between, best = (node(graph, launch, name) for name in (
+        "probes/sweep/000", "probes/sweep/001", "probes/frozen/000"))
+
+    # The one between has no run with the outcome yet.
+    made = scored(graph, runs_of(launch, {"probes/sweep/000": curve(0.5), "probes/frozen/000": curve(0.8)}),
+                  Outcome("acc", reading="last"))
+
+    assert made.best == best and made.nodes[between].score is None
+    assert made.path == (start, between, best) and not made.path_scored and not made.path_improves
+    assert [graph.links[index] for index in made.path_links] == [link(graph, start, between), link(graph, between, best)]
+    assert "no score" in made.path_note
+
+    joined = scored(graph, runs_of(launch, {"probes/sweep/000": curve(0.5), "probes/sweep/001": curve(0.6),
+                                            "probes/frozen/000": curve(0.8)}), Outcome("acc", reading="last"))
+    assert joined.path == (start, between, best) and joined.path_scored and joined.path_note is None
+
+
 def test_an_outcome_to_start_with_is_a_held_out_metric():
     assert default_outcome(["train/loss", "val/loss", "val/acc"]).tag == "val/acc"
     assert default_outcome(["train/loss", "val/loss"]) == Outcome("val/loss", higher_is_better=False)

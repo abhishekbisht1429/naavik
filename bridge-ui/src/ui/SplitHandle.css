@@ -1,0 +1,24 @@
+/* A bar between two panes: a faint line, brighter while hovered, focused or dragged. */
+.split-handle {
+  align-self: stretch;
+  cursor: col-resize;
+  display: flex;
+  justify-content: center;
+  outline: none;
+  touch-action: none;
+  width: 12px;
+}
+
+.split-handle-line {
+  background: var(--mantine-primary-color-filled);
+  border-radius: 1px;
+  opacity: 0.15;
+  transition: opacity 120ms;
+  width: 2px;
+}
+
+.split-handle:hover .split-handle-line,
+.split-handle:focus-visible .split-handle-line,
+.split-handle[data-dragging] .split-handle-line {
+  opacity: 0.9;
+}
