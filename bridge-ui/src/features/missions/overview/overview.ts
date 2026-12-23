@@ -6,6 +6,7 @@
 import type { Model } from "../../../api/models";
 import { shortNumber } from "../../../ui/axis";
 import { missionNameOf } from "../../launches/launchIds";
+import { shortestNames } from "../../../ui/format";
 
 export type Overview = Model<"MissionOverviewView">;
 export type OverviewConfiguration = Model<"OverviewConfigurationView">;
@@ -185,23 +186,10 @@ export function startNames(overview: Pick<Overview, "starts">): string[] {
 
 /** Each setting's short name: the last part of its path, longer where two would read alike (`optimizer.lr`). */
 export function settingNames(facts: readonly (Pick<OverviewFact, "component" | "path"> & { source?: boolean })[]): string[] {
-  // An analysis mission's settings of the training it read: `source lr`.
-  const tail = (fact: Pick<OverviewFact, "component" | "path"> & { source?: boolean }, parts: number) => {
-    const words = [...(fact.component ? [fact.component] : []), ...fact.path];
-    return `${fact.source ? "source " : ""}${words.slice(Math.max(0, words.length - parts)).join(".")}`;
-  };
-  const parts = facts.map(() => 1);
-  for (let round = 0; round < 6; round += 1) {
-    const seen = new Map<string, number[]>();
-    facts.forEach((fact, index) => {
-      const name = tail(fact, parts[index]!);
-      seen.set(name, [...(seen.get(name) ?? []), index]);
-    });
-    const clashing = [...seen.values()].filter((indices) => indices.length > 1).flat();
-    if (!clashing.length) break;
-    for (const index of clashing) parts[index]! += 1;
-  }
-  return facts.map((fact, index) => tail(fact, parts[index]!));
+  const whole = (fact: Pick<OverviewFact, "component" | "path">) => [...(fact.component ? [fact.component] : []), ...fact.path].join(".");
+  // An analysis mission's settings of the training it read are named apart from its own: `source lr`.
+  const short = new Map([false, true].map((source) => [source, shortestNames(facts.filter((fact) => !!fact.source === source).map(whole))]));
+  return facts.map((fact) => `${fact.source ? "source " : ""}${short.get(!!fact.source)!.get(whole(fact))}`);
 }
 
 /** A value in short: numbers as written briefly (3e-4, 2000, 0.05), lists and maps as JSON. */

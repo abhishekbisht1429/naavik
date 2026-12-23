@@ -5,6 +5,7 @@
 
 import { entryShort } from "./analysisNames";
 import { type AnalysisAsked, askedSettings, type Difference, fileShort, type Overview, originText, scoreFormat } from "./overview";
+import { shortestNames } from "../../../ui/format";
 
 export type { AnalysisAsked };
 
@@ -28,16 +29,12 @@ export function askingEntry(entry: AnalysisEntry, before?: AnalysisAsked): Analy
   };
 }
 
-/** A setting's short name: its last part (`probe.depth` -> `depth`). */
-export function settingShort(name: string): string {
-  return name.split(/[.:]/).pop() || name;
-}
-
 /** An entry's own settings in short (`depth 1, width 64`); none: `as written`. */
 export function ownText(settings: Record<string, unknown>): string {
   const named = Object.entries(settings);
   if (!named.length) return "as written";
-  return named.map(([name, value]) => `${settingShort(name)} ${typeof value === "string" ? value : JSON.stringify(value)}`).join(", ");
+  const short = shortestNames(named.map(([name]) => name));
+  return named.map(([name, value]) => `${short.get(name)} ${typeof value === "string" ? value : JSON.stringify(value)}`).join(", ");
 }
 
 /** An entry in short: `probe.yaml · depth 1`. */

@@ -65,14 +65,20 @@ export function settingText(value: unknown): string {
 /** Each of `names` (dotted settings: `probe.head.depth`) by its shortest tail no other of them ends in
  * (`depth`, or `head.depth` beside `tail.depth`). */
 export function shortestNames(names: readonly string[]): Map<string, string> {
-  const parts = (name: string) => name.split(/[.:]/).filter(Boolean);
-  const short = new Map<string, string>();
-  for (const name of names) {
-    const own = parts(name);
-    let taken = 1;
-    const clashes = () => names.some((other) => other !== name && parts(other).slice(-taken).join(".") === own.slice(-taken).join("."));
-    while (taken < own.length && clashes()) taken += 1;
-    short.set(name, own.length ? own.slice(-taken).join(".") : name);
+  const distinct = [...new Set(names)];
+  const parts = distinct.map((name) => name.split(/[.:]/).filter(Boolean));
+  // How many of the names end so (each ending once a name: endings of different lengths never read alike).
+  const endings = new Map<string, number>();
+  for (const own of parts) {
+    for (let taken = 1; taken <= own.length; taken += 1) {
+      const ending = own.slice(-taken).join(".");
+      endings.set(ending, (endings.get(ending) ?? 0) + 1);
+    }
   }
-  return short;
+  return new Map(distinct.map((name, index) => {
+    const own = parts[index]!;
+    let taken = 1;
+    while (taken < own.length && endings.get(own.slice(-taken).join("."))! > 1) taken += 1;
+    return [name, own.length ? own.slice(-taken).join(".") : name];
+  }));
 }
