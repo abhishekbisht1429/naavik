@@ -370,3 +370,52 @@ def test_the_bridge_gives_an_analysis_missions_overview_on_the_training_it_read(
     (acc,) = recorded.json()["quantities"]
     assert (acc["name"], acc["kind"], acc["field"]) == ("acc", "scalar", "mean")
     assert acc["points"] == [[10, pytest.approx(0.6)], [20, pytest.approx(0.8)]] and acc["grid"] == []
+
+
+def head_varied(root, heads):
+    """The analyses at `root` (`analysis_launch`'s) each varied `probe.head` as a whole: `heads`, one each."""
+    for index, head in enumerate(heads):
+        (root / "tasks" / "eval" / "probe" / f"{index:03d}" / "variant.json").write_text(
+            json.dumps([{"address": {"path": ["probe", "head"]}, "value": head}]))
+
+
+def test_analyses_varying_a_setting_as_a_whole_are_told_apart(tmp_path, receipts):
+    sweep = launched(tmp_path, recipe("sweep", overrides=[], vary=[{**LR, "values": [0.001, 0.003]}]), receipts=receipts)
+    from naavik.launcher.services.source_mission import FETCHED
+
+    fetched = sweep.root / FETCHED
+    fetch(fetched, sweep, {"probes/sweep/000": {"val/acc": [(0, 0.5), (20, 0.6)]},
+                           "probes/sweep/001": {"val/acc": [(0, 0.5), (20, 0.9)]}})
+    root = tmp_path / "here" / "probe-1"
+    slow, fast = "probes/sweep/000", "probes/sweep/001"
+    analysis_launch(sweep.receipts, root, sweep, [(slow, 0.001, 20, 1, 0, 0.4), (slow, 0.001, 20, 1, 0, 0.6),
+                                                  (fast, 0.003, 20, 1, 0, 0.7), (fast, 0.003, 20, 1, 0, 0.9)])
+    linear, wide = {"kind": "linear"}, {"kind": "mlp", "width": 64}
+    head_varied(root, [linear, wide, linear, wide])
+
+    found = overview_of(sweep, fetched)
+
+    shown = [dict(entry.settings) for entry in found.analyses.entries]
+    assert len(shown) == 2 and {"probe.head": linear} in shown and {"probe.head": wide} in shown
+    scored = overview_of(sweep, fetched, analysis=AnalysisAsked(file="probe.yaml", quantity="acc",
+                                                                settings={"probe.head": wide}))
+    assert scored.analysis is not None and scored.scored.outcome.tag == "acc"
+    best = scored.graph.node_of(sweep.experiment(fast))
+    assert scored.scored.best == best and scored.scored.nodes[best].score.mean == pytest.approx(0.9)
+
+
+def test_an_analysis_mission_that_cannot_be_read_says_so_and_the_training_page_stands(analysed_sweep, monkeypatch):
+    import naavik.presentation
+
+    sweep, fetched = analysed_sweep
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("its events are not as written")
+
+    monkeypatch.setattr(naavik.presentation, "analysis_values", broken)
+    found = overview_of(sweep, fetched)
+
+    (mission,) = found.analyses.missions
+    assert any("its events are not as written" in problem for problem in mission.problems)
+    assert found.analyses.entries == () and found.analyses.analysed == ()
+    assert found.outcome.tag == "val/acc" and found.scored.best is not None       # by its own sessions, as before

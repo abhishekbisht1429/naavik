@@ -16,6 +16,7 @@ entry of a family or tensor asked, else their mean."""
 from __future__ import annotations
 
 import json
+import logging
 import math
 import statistics
 import dataclasses
@@ -186,52 +187,62 @@ def analyses_of(graph: ConfigurationGraph, launches: Sequence[str], views: Seque
                 notes.append(f"{view.batch_id}: its analyses cannot be read: {error}")
         shown = None
         if here:
-            selection = Selection(launches=tuple(receipts), fetched=fetched)
+            # One analysis mission's data that cannot be read takes back what it added and says so; the page stands.
+            kept = (len(entries), len(analysed), dict(runs), asked_index)
             try:
-                found = analysis_quantities(selection)
-            except PresentationError as error:
-                notes.append(f"its analyses cannot be read: {error}")
-                found = None
-            if found is not None and found.quantities:
-                seeds = {setting.name for setting in found.settings if setting.of == "analysis" and setting.seed}
-                combos: dict[str, tuple[tuple[tuple[str, Any], ...], set[int]]] = {}
-                for run in found.runs:
-                    experiment = experiment_node(run.launch, run.experiment)
-                    if experiment not in placed:
-                        continue
-                    for each in run.analysed_with or ():
-                        own = own_settings(each.settings, seeds)
-                        combos.setdefault(_key(own), (own, set()))[1].add(graph.node_of(experiment))
-                    if not run.analysed_with:
-                        combos.setdefault(_key(()), ((), set()))[1].add(graph.node_of(experiment))
-                quantities = sorted(found.quantities, key=quantity_order)
-                order = sorted(combos, key=lambda key: (-len(combos[key][1]), key))
-                index_of: dict[tuple[str, str], int] = {}
-                for quantity in quantities:
-                    for key in order:
-                        own, nodes = combos[key]
-                        index_of[(quantity.name, key)] = len(entries)
-                        entries.append(AnalysisEntry(file, quantity.name, quantity.kind, tuple(quantity.entries),
-                                                     quantity.role, tuple(quantity.fields), own, len(nodes)))
-                mine = asked is not None and asked.file == file and any(
-                    quantity.name == asked.quantity for quantity in quantities)
-                shown = asked.quantity if mine else quantities[0].name
-                if mine and (asked.quantity, _key(own_settings(asked.settings))) in index_of:
-                    asked_index = index_of[(asked.quantity, _key(own_settings(asked.settings)))]
+                selection = Selection(launches=tuple(receipts), fetched=fetched)
                 try:
-                    values = analysis_values(selection, shown, field=asked.field if mine else None,
-                                             entry=asked.entry if mine else None)
+                    found = analysis_quantities(selection)
                 except PresentationError as error:
-                    notes.append(f"its {shown} cannot be read: {error}")
-                    values = None
-                if values is not None:
-                    made, asked_runs = _placed(graph, values.cells, seeds, placed, experiment_node,
-                                               {key: index_of[(shown, key)] for key in order},
-                                               _key(own_settings(asked.settings)) if mine else None)
-                    analysed += made
-                    for experiment, points in asked_runs.items():
-                        runs[experiment] = Run(experiment, FINISHED, tuple(
-                            Point(step=iteration, value=value, wall_time=0.0) for iteration, value in points))
+                    notes.append(f"its analyses cannot be read: {error}")
+                    found = None
+                if found is not None and found.quantities:
+                    seeds = {setting.name for setting in found.settings if setting.of == "analysis" and setting.seed}
+                    combos: dict[str, tuple[tuple[tuple[str, Any], ...], set[int]]] = {}
+                    for run in found.runs:
+                        experiment = experiment_node(run.launch, run.experiment)
+                        if experiment not in placed:
+                            continue
+                        for each in run.analysed_with or ():
+                            own = own_settings(each.settings, seeds)
+                            combos.setdefault(_key(own), (own, set()))[1].add(graph.node_of(experiment))
+                        if not run.analysed_with:
+                            combos.setdefault(_key(()), ((), set()))[1].add(graph.node_of(experiment))
+                    quantities = sorted(found.quantities, key=quantity_order)
+                    order = sorted(combos, key=lambda key: (-len(combos[key][1]), key))
+                    index_of: dict[tuple[str, str], int] = {}
+                    for quantity in quantities:
+                        for key in order:
+                            own, nodes = combos[key]
+                            index_of[(quantity.name, key)] = len(entries)
+                            entries.append(AnalysisEntry(file, quantity.name, quantity.kind, tuple(quantity.entries),
+                                                         quantity.role, tuple(quantity.fields), own, len(nodes)))
+                    mine = asked is not None and asked.file == file and any(
+                        quantity.name == asked.quantity for quantity in quantities)
+                    shown = asked.quantity if mine else quantities[0].name
+                    if mine and (asked.quantity, _key(own_settings(asked.settings))) in index_of:
+                        asked_index = index_of[(asked.quantity, _key(own_settings(asked.settings)))]
+                    try:
+                        values = analysis_values(selection, shown, field=asked.field if mine else None,
+                                                 entry=asked.entry if mine else None)
+                    except PresentationError as error:
+                        notes.append(f"its {shown} cannot be read: {error}")
+                        values = None
+                    if values is not None:
+                        made, asked_runs = _placed(graph, values.cells, seeds, placed, experiment_node,
+                                                   {key: index_of[(shown, key)] for key in order},
+                                                   _key(own_settings(asked.settings)) if mine else None)
+                        analysed += made
+                        for experiment, points in asked_runs.items():
+                            runs[experiment] = Run(experiment, FINISHED, tuple(
+                                Point(step=iteration, value=value, wall_time=0.0) for iteration, value in points))
+            except Exception as error:  # noqa: BLE001 (its data is anyone's: any failure reading it is said, not raised)
+                del entries[kept[0]:], analysed[kept[1]:]
+                runs.clear()
+                runs.update(kept[2])
+                asked_index, shown = kept[3], None
+                notes.append(f"its analyses cannot be read: {type(error).__name__}: {error}")
+                logging.getLogger(__name__).warning("the analyses of %s cannot be read", file, exc_info=True)
         missions.append(AnalysisMission(
             file=file, launches=tuple(view.batch_id for view, _ in members), here=tuple(here),
             reads=tuple((view.batch_id, reads) for view, reads in members), quantity=shown, problems=tuple(notes)))

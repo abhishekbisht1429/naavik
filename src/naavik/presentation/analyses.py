@@ -137,11 +137,13 @@ def analysis_values(selection: Selection, quantity: str, *, field: str | None = 
     cells, named = [], {}
     for index, ((each, label), placement) in enumerate(zip(analysed.entries(), analysed.reduced.coordinates["placement"])):
         shown = each.shown
-        if shown.analysis not in named:
+        # Its settings may be a list or a mapping (a value varied as a whole): told apart by how they are written.
+        told = linking.told_apart(shown.analysis)
+        if told not in named:
             settings = dict(shown.analysis[1])
-            named[shown.analysis] = (", ".join(f"{key}={value}" for key, value in settings.items())
-                                     or shown.analysis[0] or quantity, settings)
-        name, settings = named[shown.analysis]
+            named[told] = (", ".join(f"{key}={value}" for key, value in settings.items())
+                           or shown.analysis[0] or quantity, settings)
+        name, settings = named[told]
         count = int(said["count"][index])
         cells.append(AnalysisCell(
             analysis=name, settings=settings, launch=shown.trained[0], experiment=shown.trained[1],
