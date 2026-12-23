@@ -509,6 +509,27 @@ test("a link's tip names its change, the way the link goes, over its verdict", a
   ]);
 });
 
+test("the path to the best is said step by step under the ring, which writes no change at rest; a step clicked selects its configuration", async () => {
+  // A0 → B0 → B1, the best.
+  renderAt(`/missions/${PATH}`, () => overviewAnswer({ path: [0, 2, 3], path_links: [1, 3] }));
+  const ring = within(await screen.findByRole("img", { name: "Configurations on the mission ring" }));
+  const steps = within(screen.getByRole("group", { name: "The path to the best" }));
+
+  expect(ring.queryAllByLabelText(/^Label /)).toHaveLength(0);
+  expect(steps.getAllByRole("button").map((step) => step.textContent)).toEqual([
+    expect.stringMatching(/^A0 → B0frozen → \["head\.\*"\]B0 better by 0\.010/),
+    expect.stringMatching(/^B0 → B1lr → 3e-4B1 better by 0\.040/),
+  ]);
+  fireEvent.click(steps.getByRole("button", { name: /^A0 → B0/ }));
+
+  expect(within(screen.getByRole("region", { name: "The selected configuration" })).getByText("B0 · selected")).toBeTruthy();
+  expect(ring.getByRole("button", { name: /^B0 / }).getAttribute("aria-pressed")).toBe("true");
+  // The tree draws its own: the list is the ring's.
+  fireEvent.click(screen.getByRole("radio", { name: "Tree" }));
+  await screen.findByRole("img", { name: "Configurations as a tree" });
+  expect(screen.queryByRole("group", { name: "The path to the best" })).toBeNull();
+});
+
 test("the rings are named quietly by how far out they are: as written, then +1 setting changed", async () => {
   renderAt(`/missions/${PATH}`);
   const ring = within(await screen.findByRole("img", { name: "Configurations on the mission ring" }));

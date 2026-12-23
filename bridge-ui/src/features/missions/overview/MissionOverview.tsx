@@ -27,6 +27,7 @@ import { ResultsLinks } from "./ResultsLinks";
 import { OverviewHeader } from "./OverviewHeader";
 import { ConfigurationTree } from "./ConfigurationTree";
 import { EveryExperiment } from "./EveryExperiment";
+import { PathSteps } from "./PathSteps";
 import { hiddenConfigurations } from "./runStates";
 import { StateHide } from "./StateHide";
 import { RingGraph } from "./RingGraph";
@@ -231,8 +232,11 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
             <ConfigurationTree overview={overview} mission={name} colour={colour} names={names}
               launchNumbers={numbers} selected={selected} onSelect={select} lit={lit} hidden={hidden} />
           ) : (
-            <RingGraph overview={overview} names={names} launchNumbers={numbers} mission={name} colour={colour}
-              selected={selected} onSelect={select} lit={lit} hidden={hidden} onMiddle={onOpenFile} />
+            <>
+              <RingGraph overview={overview} names={names} launchNumbers={numbers} mission={name} colour={colour}
+                selected={selected} onSelect={select} lit={lit} hidden={hidden} onMiddle={onOpenFile} />
+              <PathSteps overview={overview} names={names} selected={selected} onSelect={select} />
+            </>
           )}
         </section>
       )} end={shown} />

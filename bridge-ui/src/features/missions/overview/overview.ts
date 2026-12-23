@@ -334,6 +334,15 @@ export function drawnEnds(overview: Pick<Overview, "links" | "configurations" | 
   return linkEnds(link, overview.configurations);
 }
 
+/** The path to the best a step at a time, from its starting point: each from one configuration on it to the next,
+ * with the link between them (its place in `links`). */
+export function pathSteps(overview: Pick<Overview, "path" | "path_links" | "links">): { from: number; to: number; link: number }[] {
+  return overview.path.slice(1).flatMap((to, at) => {
+    const link = overview.path_links[at];
+    return link === undefined || !overview.links[link] ? [] : [{ from: overview.path[at]!, to, link }];
+  });
+}
+
 /** What changes along a link from `from` to `to`, named: each setting with its value at `to`, and the session file
  * (by the one setting that tells the files apart, else by the files' names). */
 export function linkChanges(overview: Pick<Overview, "facts" | "configurations" | "starts" | "launches">, link: Pick<OverviewLink, "file" | "settings">,

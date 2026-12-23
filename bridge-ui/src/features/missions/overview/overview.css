@@ -192,6 +192,73 @@
   max-width: 340px;
 }
 
+/* The path to the best said step by step, under the ring: quiet, a step a line, its three parts in columns. */
+.mission-overview .mo-path {
+  margin-top: 6px;
+  color: var(--mo-dim);
+  font-size: 11.5px;
+}
+
+.mission-overview .mo-path-title {
+  color: var(--mo-best);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.mission-overview .mo-path ol {
+  display: grid;
+  grid-template-columns: max-content fit-content(45%) minmax(0, 1fr);
+  column-gap: 14px;
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+}
+
+.mission-overview .mo-path li,
+.mission-overview .mo-path-step {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.mission-overview .mo-path-step {
+  align-items: baseline;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+.mission-overview .mo-path-step:hover,
+.mission-overview .mo-path-step:focus-visible {
+  background: rgba(253, 232, 154, 0.07);
+}
+
+.mission-overview .mo-path-ends {
+  color: var(--mo-best);
+  font-family: var(--mantine-font-family-monospace);
+  white-space: nowrap;
+}
+
+/* White is the selected's. */
+.mission-overview .mo-path-step[aria-current="true"] .mo-path-ends {
+  color: #fff;
+  font-weight: 700;
+}
+
+.mission-overview .mo-path-change {
+  color: var(--mo-text);
+  font-family: var(--mantine-font-family-monospace);
+}
+
+.mission-overview .mo-path-caution {
+  color: var(--mo-faint);
+}
+
 .mission-overview .mo-subpanel {
   border: 1px solid #1c2540;
   border-radius: 8px;
