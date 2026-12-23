@@ -9,6 +9,7 @@ import { BridgeProvider } from "../../../api/hooks";
 import type { Model } from "../../../api/models";
 import { fakeBridge, json, liveEventStream } from "../../../api/testing";
 import { routeTree } from "../../../app/router";
+import { BEST_COLOUR } from "./overview";
 import { analysedAnswer, analysisMissionAnswer, FIRST, overviewAnswer, PROBE_1, PROBE_2, PROBES_FILE, SECOND } from "./overviewTesting";
 
 afterEach(cleanup);
@@ -500,6 +501,32 @@ test("a path to the best through configurations with no score yet is drawn anywa
 
   expect(ring.getByLabelText("Link B0 – B1").getAttribute("data-path")).toBe("true");
   expect(screen.getByText(/through configurations with no score yet/)).toBeTruthy();
+});
+
+test("gold is the best's alone: its ★ and the path to it, on the ring and in the tree; white is the selected's", async () => {
+  renderAt(`/missions/${PATH}`);
+  const figure = await screen.findByRole("img", { name: "Configurations on the mission ring" });
+  const ring = within(figure);
+  // What a mark is drawn in: its line's colour, or its arrowhead's.
+  const drawn = (element: Element) => [...element.querySelectorAll("path")]
+    .map((path) => (path.getAttribute("fill") === "none" ? path.getAttribute("stroke") : path.getAttribute("fill") ?? path.getAttribute("stroke")))
+    .filter((colour) => colour !== "transparent" && colour !== null);
+  expect(new Set(drawn(ring.getByLabelText("Link B0 – B1")))).toEqual(new Set([BEST_COLOUR]));
+  expect(ring.getByText("★ best").getAttribute("fill")).toBe(BEST_COLOUR);
+  const legend = within(ring.getByLabelText("Legend")).getByText("the path to the best").parentElement!;
+  expect(legend.querySelector("line")!.getAttribute("stroke")).toBe(BEST_COLOUR);
+
+  fireEvent.click(screen.getByText("Tree"));
+  const tree = await screen.findByRole("img", { name: /tree/i });
+  expect(within(tree).getByText("★ best").getAttribute("fill")).toBe(BEST_COLOUR);
+  expect(tree.querySelectorAll(`path[stroke="${BEST_COLOUR}"]`).length).toBeGreaterThan(0);
+
+  // Every experiment, A0 selected: its lines white, the best's (B1) gold.
+  fireEvent.click(within(tree).getByRole("button", { name: /^A0 / }));
+  fireEvent.click(screen.getByRole("radio", { name: "Every experiment" }));
+  const lines = within(await screen.findByRole("img", { name: "Every experiment across the settings" }));
+  expect(lines.getAllByLabelText(/ of A0$/).flatMap(drawn)).toEqual(["#ffffff", "#ffffff"]);
+  expect(lines.getAllByLabelText(/ of B1$/).flatMap(drawn)).toEqual([BEST_COLOUR, BEST_COLOUR]);
 });
 
 test("the ring and the tree can be zoomed into, and fitted back to the whole", async () => {

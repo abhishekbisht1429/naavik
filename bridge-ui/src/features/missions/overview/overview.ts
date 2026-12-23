@@ -240,6 +240,9 @@ export function scoreFormat(values: readonly number[]): (value: number) => strin
 export const SCORE_RAMP = ["#4a3aa8", "#6a55d8", "#9583f5", "#c3b8ff", "#f1edff"] as const;
 /** A configuration with no score. */
 export const NO_SCORE = "#4b5573";
+/** The best's colour, page-wide: its "★ best" and the path to it. Gold, as no score is (nor a state: yellow waiting is
+ * a ring, never a line or a label); white is the selected's. */
+export const BEST_COLOUR = "#fde89a";
 
 /** The colour of `value` among scores from `worst` to `best` (lower may be better: `worst` above `best`). */
 export function scoreColour(value: number | null | undefined, worst: number, best: number): string {

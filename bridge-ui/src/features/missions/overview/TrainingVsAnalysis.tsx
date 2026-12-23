@@ -9,7 +9,7 @@ import { useMemo } from "react";
 import {
   analysedFormat, bestByAnalysis, higherIsBetter, ordinal, shownEntry, trainingVsAnalysis,
 } from "./analyses";
-import { type Overview, scoreFormat } from "./overview";
+import { BEST_COLOUR, type Overview, scoreFormat } from "./overview";
 import { entryName, entryShort, entryTitle } from "./analysisNames";
 
 const DIM = "#7f8bb0";
@@ -97,7 +97,7 @@ export function TrainingVsAnalysis({ overview, names, selected, onSelect, lit }:
               onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onSelect(item.configuration); }}>
               <circle cx={cx} cy={cy} r={12} fill="transparent" />
               {selected === item.configuration && <circle cx={cx} cy={cy} r={10} fill="none" stroke="#fff" strokeWidth={1.4} />}
-              <circle cx={cx} cy={cy} r={6} fill="#090b14" stroke={best?.configuration === item.configuration ? "#fde89a" : DOT} strokeWidth={2} />
+              <circle cx={cx} cy={cy} r={6} fill="#090b14" stroke={best?.configuration === item.configuration ? BEST_COLOUR : DOT} strokeWidth={2} />
               <text x={cx + 11} y={cy + 4} fontSize={11} fill="#c8d3f5" fontWeight={700} fontFamily={MONO}>{name}</text>
             </g>
           );

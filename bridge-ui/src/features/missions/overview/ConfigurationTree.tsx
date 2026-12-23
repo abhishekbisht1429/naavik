@@ -2,7 +2,7 @@
  * differ in (a heading dragged moves its level; a job or a recipe dragged
  * in, or clicked, adds it), the branches from the mission on the left, a
  * leaf per configuration on the right with its score as a bar, its name and
- * the launches it ran in; the branch to the best thicker. Hovering a leaf
+ * the launches it ran in; the branch to the best thicker, in the best's gold. Hovering a leaf
  * lights its row; clicking selects it. */
 
 import { useElementSize } from "@mantine/hooks";
@@ -16,7 +16,7 @@ import { StateArcs, Wave } from "./StateMarks";
 import {
   ADDABLE, configurationRuns, configurationTree, leafConfiguration, nodeValue, offeredLevels,
 } from "./configurationTree";
-import { type Overview, scoreColour, scoreFormat, scoreRange, scoring, shortText, valueNames } from "./overview";
+import { BEST_COLOUR, type Overview, scoreColour, scoreFormat, scoreRange, scoring, shortText, valueNames } from "./overview";
 
 const BACKGROUND = "#05060b";
 const DIM = "#7f8bb0";
@@ -226,7 +226,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
           const middle = (x0 + x1) / 2;
           return (
             <path key={`branch-${node.id}`} d={`M${x0},${y0} C${middle},${y0} ${middle},${y1} ${x1},${y1}`} fill="none"
-              stroke={range ? scoreColour(score, range.worst, range.best) : DIM} strokeWidth={onPath ? 2.8 : 1.4}
+              stroke={onPath ? BEST_COLOUR : range ? scoreColour(score, range.worst, range.best) : DIM} strokeWidth={onPath ? 2.8 : 1.4}
               strokeOpacity={faded(node.runs) ? fadeTo(node.runs, 0.12) : onPath ? 0.95 : 0.6} filter={onPath ? "url(#tree-line-glow)" : undefined} />
           );
         })}
@@ -236,7 +236,8 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
           return (
             <g key={`on-${node.id}`} opacity={faded(node.runs) ? fadeTo(node.runs, 0.12) : 0.55}>
               <line x1={x(node.depth)} x2={leafX} y1={y(row)} y2={y(row)}
-                stroke={range ? scoreColour(score, range.worst, range.best) : DIM} strokeWidth={pathNodes.has(node.id) ? 2.4 : 1.2} />
+                stroke={pathNodes.has(node.id) ? BEST_COLOUR : range ? scoreColour(score, range.worst, range.best) : DIM}
+                strokeWidth={pathNodes.has(node.id) ? 2.4 : 1.2} />
               {Array.from({ length: depth - node.depth - 1 }, (_, step) => (
                 <circle key={step} cx={x(node.depth + step + 1)} cy={y(row)} r={1.6} fill="#3b4a73" />
               ))}
@@ -304,7 +305,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
               <text x={nameX} y={cy + 4} fontSize={11} fill={DIM} fontFamily={MONO}>{`${names[index]}  ${launches}`}</text>
               {best === index && (
                 <text x={nameX + (names[index]!.length + launches.length + 2) * 6.7 + 10} y={cy + 4} fontSize={11.5}
-                  fill="#fde89a" fontWeight={700}>★ best</text>
+                  fill={BEST_COLOUR} fontWeight={700}>★ best</text>
               )}
             </g>
           );

@@ -9,13 +9,13 @@ import { type ReactNode, useMemo, useState } from "react";
 
 import { useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
 
-import { inkOn, launchesText, linkChanges, valueNames, linkEnds, type Overview, SCORE_RAMP, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, startNames, valueText, verdictSays, verdictText } from "./overview";
+import { BEST_COLOUR, inkOn, launchesText, linkChanges, linkEnds, type Overview, SCORE_RAMP, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, startNames, valueNames, valueText, verdictSays, verdictText } from "./overview";
 import { arrowhead, linkShape, placeDotNames, placeLabels, ringLayout } from "./ringLayout";
 import { runStateCounts, runStateText, runsOfConfigurations } from "./runStates";
 import { StateArcs, Wave } from "./StateMarks";
 
-/** Each link kind's colour; the path's; and a link whose ends have no score. */
-export const LINK_COLOURS = { setting: "#8fb4ff", file: "#c9a2ff", several: "#f5b76b", path: "#5ce1ff", unscored: "#4b5573", own: "#5b8cff" } as const;
+/** Each link kind's colour; the path's (the best's gold); and a link whose ends have no score. */
+export const LINK_COLOURS = { setting: "#8fb4ff", file: "#c9a2ff", several: "#f5b76b", path: BEST_COLOUR, unscored: "#4b5573", own: "#5b8cff" } as const;
 /** Each starting point's colour (its file's), in order, round again past them. */
 export const START_COLOURS = ["#8fb4ff", "#c9a2ff", "#6ee7c8", "#f5b76b", "#ff8fb1", "#a3e635"] as const;
 
@@ -272,7 +272,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
                 </text>
               )}
               {best === index && !away && (
-                <text x={dot.x} y={dot.y - dot.r - 12} fontSize={11.5} fill="#fde89a" textAnchor="middle" fontWeight={700}>★ best</text>
+                <text x={dot.x} y={dot.y - dot.r - 12} fontSize={11.5} fill={BEST_COLOUR} textAnchor="middle" fontWeight={700}>★ best</text>
               )}
             </g>
           );

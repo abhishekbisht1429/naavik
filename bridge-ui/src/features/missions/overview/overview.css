@@ -8,7 +8,7 @@
   --mo-text: #c8d3f5;
   --mo-dim: #7f8bb0;
   --mo-faint: #4b5573;
-  --mo-best: #fde89a;
+  /* --mo-best: the best's gold, set from `BEST_COLOUR` (overview.ts). */
   --mo-path: #5ce1ff;
   background: var(--mo-ground);
   color: var(--mo-text);

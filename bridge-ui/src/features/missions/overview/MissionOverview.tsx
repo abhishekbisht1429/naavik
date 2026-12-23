@@ -8,7 +8,7 @@
 import { SegmentedControl } from "@mantine/core";
 import { useElementSize, useMediaQuery } from "@mantine/hooks";
 import { keepPreviousData } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 
 import { useDomain } from "../../../api/hooks";
 import { useKept } from "../../../ui/kept";
@@ -17,7 +17,7 @@ import { SplitHandle } from "../../../ui/SplitHandle";
 import { missionKindColour } from "../../home/homeGraphStyle";
 import "./overview.css";
 import {
-  configurationNames, launchNumbers as numbersOf, type Overview, type OverviewAsked, overviewQuery,
+  BEST_COLOUR, configurationNames, launchNumbers as numbersOf, type Overview, type OverviewAsked, overviewQuery,
 } from "./overview";
 import type { OverviewAt } from "./overviewAddress";
 import { askingEntry, shownEntry } from "./analyses";
@@ -70,7 +70,8 @@ export function MissionOverview({ file, name, onOpenFile, at = NOWHERE, onAt }: 
     else onAt?.({ analysis: undefined });
   }, [at.analysis, overview.data]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <div className="mission-overview" aria-label="Mission overview" aria-busy={overview.isFetching || undefined}>
+    <div className="mission-overview" aria-label="Mission overview" aria-busy={overview.isFetching || undefined}
+      style={{ "--mo-best": BEST_COLOUR } as CSSProperties}>
       <Loading query={overview}>
         {(data) => data.launches.length === 0 && !asked.launches?.length
           ? <span className="mo-dim">No launch of this mission yet: launch it from the Mission file tab.</span>

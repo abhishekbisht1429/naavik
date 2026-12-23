@@ -1,8 +1,9 @@
 /** Every experiment across the settings (parallel coordinates): an axis per
  * launch, session file and setting the configurations differ in, each growing
  * upwards, the step each outcome was read at, and last the outcome (its own:
- * in the scores' colours, saying which way is better); a line per experiment through its values; the selected
- * configuration's lines glowing. Dragging along an axis keeps the lines inside
+ * in the scores' colours, saying which way is better); a line per experiment
+ * through its values (the best's in its gold); the selected configuration's
+ * lines glowing white. Dragging along an axis keeps the lines inside
  * that part of it (on several axes: inside all); a click on an axis lets it
  * go. An axis' name dragged sideways (or Alt and an arrow) moves it among the
  * others. A line clicked selects its configuration. */
@@ -14,7 +15,7 @@ import { movedLevel } from "../../launches/experimentTree";
 import { shortNumber } from "../../../ui/axis";
 import { useKept } from "../../../ui/kept";
 import { experimentLines, keptLines, scaleTicks, STEP_AXIS } from "./effects";
-import { type Overview, scoreColour, scoreFormat, scoreRange, valueNames } from "./overview";
+import { BEST_COLOUR, type Overview, scoreColour, scoreFormat, scoreRange, valueNames } from "./overview";
 
 const DIM = "#7f8bb0";
 const MONO = "var(--mantine-font-family-monospace)";
@@ -23,7 +24,8 @@ const [TOP, BOTTOM, LEFT, RIGHT] = [42, 18, 46, 64];
 const OUTCOME = "#5ce1ff";
 /** How far a name moves before it is dragged, not clicked (px). */
 const DRAG_FROM = 4;
-const SELECTED = "#fde68a";
+/** The selected configuration's lines: white, as the selected is page-wide (gold is the best's). */
+const SELECTED = "#ffffff";
 
 export interface EveryExperimentProps {
   overview: Overview;
@@ -117,7 +119,8 @@ export function EveryExperiment({ overview, mission, names, launchNumbers, selec
           const experiment = overview.experiments[line.experiment]!;
           const chosen = line.configuration === selected;
           const out = (kept !== null && !kept.has(line.experiment)) || (lit !== null && !lit.has(line.configuration));
-          const tint = range ? scoreColour(overview.configurations[line.configuration]?.score?.mean ?? experiment.value, range.worst, range.best) : DIM;
+          const tint = line.configuration === overview.best ? BEST_COLOUR
+            : range ? scoreColour(overview.configurations[line.configuration]?.score?.mean ?? experiment.value, range.worst, range.best) : DIM;
           const d = path(line.at);
           return (
             <g key={experiment.experiment} style={{ cursor: "pointer" }} onClick={() => onSelect(line.configuration)}
