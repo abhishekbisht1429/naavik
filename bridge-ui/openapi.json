@@ -23521,6 +23521,17 @@
           "differs": {
             "type": "boolean",
             "title": "Differs"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
           }
         },
         "type": "object",
@@ -23528,7 +23539,8 @@
           "group",
           "name",
           "values",
-          "differs"
+          "differs",
+          "unit"
         ],
         "title": "RecordFactView",
         "description": "One thing the runs' records say (`comparison.records.RecordFact`): of each experiment, in their order."

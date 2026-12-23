@@ -11,6 +11,7 @@
  * them again. */
 
 import { Accordion, Alert, Button, Code, CopyButton, Group, List, MultiSelect, SegmentedControl, Stack, Switch, TagsInput, Text, Title } from "@mantine/core";
+import { useMemo } from "react";
 
 import { useDomain, usePaged } from "../../api/hooks";
 import { DataTable, columnsOf } from "../../ui/DataTable";
@@ -22,6 +23,7 @@ import { AcrossCheckpointsSection } from "./AcrossCheckpointsSection";
 import { ConfigLens } from "./ConfigLens";
 import { CurvesSection } from "./CurvesSection";
 import { FetchMetrics, NotFetched } from "./FetchMetrics";
+import { ExperimentsOverview } from "../missions/overview/MissionOverview";
 import { RecordsLens } from "./RecordsLens";
 import { type ComparisonSearch, comparisonQuery, comparisonSearch, hasSources, type Lens, LENSES, missionsToFetch, targetsOf } from "./search";
 import {
@@ -172,20 +174,25 @@ function Sources({ search, onSearch }: { search: ComparisonSearch; onSearch: (se
       ) : (
         search.mission.map((mission) => <Experiments key={mission} mission={mission} search={search} onSearch={onSearch} />)
       )}
-      <TagsInput
-        label="Metrics"
-        description="tag, or tag:min / tag:max for its best"
-        placeholder={search.metric.length ? undefined : "every tag"}
-        value={search.metric}
-        onChange={(metric) => onSearch({ ...search, metric })}
-        miw={240}
-      />
-      <Switch
-        label="Seed groups"
-        checked={search.seed_groups}
-        onChange={(event) => onSearch({ ...search, seed_groups: event.currentTarget.checked })}
-        mb={8}
-      />
+      {/* How the outcomes are read: of that lens alone. */}
+      {lensOf(search) === "outcomes" && (
+        <>
+          <TagsInput
+            label="Metrics"
+            description="tag, or tag:min / tag:max for its best"
+            placeholder={search.metric.length ? undefined : "every tag"}
+            value={search.metric}
+            onChange={(metric) => onSearch({ ...search, metric })}
+            miw={240}
+          />
+          <Switch
+            label="Seed groups"
+            checked={search.seed_groups}
+            onChange={(event) => onSearch({ ...search, seed_groups: event.currentTarget.checked })}
+            mb={8}
+          />
+        </>
+      )}
     </Group>
   );
 }
@@ -310,12 +317,25 @@ const LENS_NAMES: Record<Lens, string> = {
 
 /** The lenses offered: every one of launches' experiments; of recorded runs alone, their outcomes. */
 function lensesOf(search: ComparisonSearch): Lens[] {
-  return targetsOf(search).length && !search.run.length ? LENSES.filter((lens) => lens !== "overview") : [LENSES[0]];
+  return targetsOf(search).length && !search.run.length ? [...LENSES] : [LENSES[0]];
+}
+
+/** The experiments picked as a mission's launches are overviewed: their configurations on the ring or as a tree,
+ * each scored, the best and the way to it, what each setting does. */
+function OverviewLens({ targets }: { targets: readonly string[] }) {
+  const named = targets.join(" ");
+  const of = useMemo(() => ({ targets: named ? named.split(" ") : [] }), [named]);
+  return <ExperimentsOverview of={of} name="compared" />;
+}
+
+/** The lens looked at: the one the address names when it is offered, else the outcomes. */
+function lensOf(search: ComparisonSearch): Lens {
+  return search.lens && lensesOf(search).includes(search.lens) ? search.lens : LENSES[0];
 }
 
 function Lenses({ search, onSearch }: Searched) {
   const offered = lensesOf(search);
-  const lens = search.lens && offered.includes(search.lens) ? search.lens : LENSES[0];
+  const lens = lensOf(search);
   const targets = targetsOf(search);
   return (
     <Stack>
@@ -328,7 +348,8 @@ function Lenses({ search, onSearch }: Searched) {
           style={{ alignSelf: "flex-start" }}
         />
       )}
-      {lens === "config" ? <ConfigLens targets={targets} />
+      {lens === "overview" ? <OverviewLens targets={targets} />
+        : lens === "config" ? <ConfigLens targets={targets} />
         : lens === "code" || lens === "cost" ? <RecordsLens targets={targets} lens={lens} />
           : <Summarized search={search} onSearch={onSearch} />}
     </Stack>

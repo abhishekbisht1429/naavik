@@ -12,9 +12,10 @@ type Quantity = Model<"RecordedQuantityView">;
 const MONO = "var(--mantine-font-family-monospace)";
 
 export function WhatItRecorded({ file, experiments, name, outcome }: {
-  file: string; experiments: readonly string[]; name: string; outcome: string | null;
+  /** The analysis mission file; null: the experiments' launches, of any file. */
+  file: string | null; experiments: readonly string[]; name: string; outcome: string | null;
 }) {
-  const recorded = useDomain("/api/v1/missions/overview/recorded", { params: { query: { file, experiment: [...experiments] } } },
+  const recorded = useDomain("/api/v1/missions/overview/recorded", { params: { query: { ...(file ? { file } : {}), experiment: [...experiments] } } },
     { refetchOnWindowFocus: false, enabled: experiments.length > 0 });
   if (!experiments.length) return <div className="mo-dim" style={{ fontSize: 12.5 }}>{name} has no analysis experiment: nothing recorded.</div>;
   if (recorded.isPending) return <div className="mo-dim" style={{ fontSize: 12.5 }}>reading what {name}'s analyses recorded…</div>;

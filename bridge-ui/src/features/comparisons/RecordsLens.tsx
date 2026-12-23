@@ -53,7 +53,13 @@ export function RecordsTable({ records, groups, lens }: { records: Records; grou
 export function RecordsLens({ targets, lens }: { targets: readonly string[]; lens: "code" | "cost" }) {
   const query = { params: { query: { target: [...targets] } } };
   const records = useDomain("/api/v1/comparisons/records", query, { refetchOnWindowFocus: false });
-  // Its columns are the Config lens's: the groups of the same configuration.
+  // Its columns are the Config lens's (the groups of the same configuration): drawn once those are known, an
+  // experiment each when they cannot be.
   const config = useDomain("/api/v1/comparisons/config", query, { refetchOnWindowFocus: false });
-  return <Loading query={records}>{(found) => <RecordsTable records={found} groups={config.data?.groups ?? []} lens={lens} />}</Loading>;
+  const settled = config.data !== undefined || config.error !== null;
+  return (
+    <Loading query={{ data: settled ? records.data : undefined, error: records.error }}>
+      {(found) => <RecordsTable records={found} groups={config.data?.groups ?? []} lens={lens} />}
+    </Loading>
+  );
 }

@@ -343,6 +343,11 @@ can be looked at through other lenses too, picked above the tables and kept
 in the address; a graph [tag](../concepts/tags.md) can be picked beside
 launches, for the experiments it selects, whatever launches they are of:
 
+- **Overview**: the [mission overview](08-missions.md) of what is picked,
+  whatever mission files its launches are of: their configurations on the
+  ring or as a tree, each scored, the best and the way to it, the selected
+  one with its runs and curves, what each setting does. A mission's own
+  Overview tab is this view of every launch of its file.
 - **Config**: what their configs differ in, by what they mean
   ([comparing](../concepts/comparing.md)): a column per group of the same
   configuration (*G1*, its experiments under it), each setting that differs
@@ -356,7 +361,8 @@ launches, for the experiments it selects, whatever launches they are of:
   hours and GPU-hours, how the latest ended.
 
 A column says the value its experiments agree on, else *varies (n)* (the
-values its tooltip).
+values its tooltip); what adds up (runs, hours) is summed over them. The
+metrics and seed groups above belong to Outcomes and show with it.
 
 Like the command, it reads only what is on this machine. A launch that ran
 elsewhere and is not fetched yet is named with a "Fetch its metrics" button:

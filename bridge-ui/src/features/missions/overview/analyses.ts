@@ -199,7 +199,7 @@ export function namesText(names: readonly string[]): string {
  * in the training launches its runs read (`vary in batch #1, #3`), one of its own in the analysis mission's
  * launches (`vary in probes #2`); as its file has it, that file (`probe.yaml`). */
 export function provenanceText(overview: Overview, index: number, difference: Difference,
-  launchNumbers: ReadonlyMap<string, number>, file: string): string {
+  launchNumbers: ReadonlyMap<string, number>, file: string | null): string {
   const origin = difference.value.origin;
   if (origin?.kind === "session" || origin?.kind === "include") return origin.file ? fileShort(origin.file) : originText(origin);
   const stem = (path: string) => fileShort(path).replace(/\.ya?ml$/, "");
@@ -213,7 +213,7 @@ export function provenanceText(overview: Overview, index: number, difference: Di
     return trained.length ? `${originText(origin)} in ${files.join(", ") || "the training"} ${numbers(trained.map((item) => item.number))}` : originText(origin);
   }
   const own = configuration.launches.flatMap((launch) => (launchNumbers.has(launch) ? [launchNumbers.get(launch)!] : []));
-  return own.length ? `${originText(origin)} in ${stem(file)} ${numbers(own)}` : originText(origin);
+  return own.length ? `${originText(origin)} in ${file ? stem(file) : "launch"} ${numbers(own)}` : originText(origin);
 }
 
 /** The results pages of `file`'s analyses (`mission`, as the overview lists it) of `trained` (training launches),

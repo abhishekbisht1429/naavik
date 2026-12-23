@@ -1,4 +1,5 @@
-/** A mission's launches at once (the mission page's Overview): the header
+/** A mission's launches at once (the mission page's Overview), or the
+ * experiments picked on the Comparisons page (of any missions): the header
  * with the outcome and launches picked for the whole page, how the mission
  * went (a column per launch), the configurations on the mission ring or as a
  * tree with the one selected beside them, and what each setting does or
@@ -17,7 +18,8 @@ import { SplitHandle } from "../../../ui/SplitHandle";
 import { missionKindColour } from "../../home/homeGraphStyle";
 import "./overview.css";
 import {
-  BEST_COLOUR, configurationNames, launchNumbers as numbersOf, type Overview, type OverviewAsked, overviewQuery,
+  BEST_COLOUR, configurationNames, launchesFile, launchNumbers as numbersOf, ofKey, type Overview, type OverviewAsked,
+  type OverviewOf, overviewQuery,
 } from "./overview";
 import { launchesTabLink, type OverviewAt } from "./overviewAddress";
 import { askingEntry, shownEntry } from "./analyses";
@@ -37,13 +39,20 @@ import { WhatItRecorded } from "./WhatItRecorded";
 import { Link } from "@tanstack/react-router";
 import { plural } from "../describe";
 
-export function MissionOverview({ file, name, onOpenFile, at = NOWHERE, onAt }: {
-  file: string; name: string; onOpenFile?: () => void;
+export function MissionOverview({ file, ...rest }: Omit<Parameters<typeof ExperimentsOverview>[0], "of"> & { file: string }) {
+  return <ExperimentsOverview of={file} {...rest} />;
+}
+
+/** The overview of a mission file's launches, or of the experiments targets name (`of`); `name`: what the ring's
+ * middle and the tree's root call them. */
+export function ExperimentsOverview({ of, name, onOpenFile, at = NOWHERE, onAt }: {
+  of: OverviewOf; name: string; onOpenFile?: () => void;
   /** Where it opens (its page's address: a link's); `onAt`: where it is now, for the address. */
   at?: OverviewAt; onAt?: (at: OverviewAt) => void;
 }) {
+  const keptBy = ofKey(of);
   // Kept while the page is open (tabs unmount it): what was asked, and every launch it has.
-  const [asked, setAsked] = useKept<OverviewAsked>(`missionOverview:asked:${file}`, {});
+  const [asked, setAsked] = useKept<OverviewAsked>(`missionOverview:asked:${keptBy}`, {});
   // What the address scores it by (a link's, or one copied), over what was kept; a choice here goes to the address.
   const addressed = at.scored ? JSON.stringify(at.scored) : null;
   useEffect(() => {
@@ -53,10 +62,10 @@ export function MissionOverview({ file, name, onOpenFile, at = NOWHERE, onAt }: 
     setAsked(next);
     onAt?.({ scored: scoredOf(next), ...also });
   };
-  const query = useMemo(() => overviewQuery(file, asked), [file, asked]);
+  const query = useMemo(() => overviewQuery(of, asked), [keptBy, asked]); // eslint-disable-line react-hooks/exhaustive-deps
   const overview = useDomain("/api/v1/missions/overview", { params: { query } },
     { refetchOnWindowFocus: false, placeholderData: keepPreviousData });
-  const [allLaunches, setAllLaunches] = useKept<string[]>(`missionOverview:launches:${file}`, []);
+  const [allLaunches, setAllLaunches] = useKept<string[]>(`missionOverview:launches:${keptBy}`, []);
   useEffect(() => {
     if (overview.data && !asked.launches?.length) setAllLaunches(overview.data.launches.map((launch) => launch.launch));
   }, [overview.data, asked.launches, setAllLaunches]);
@@ -76,8 +85,9 @@ export function MissionOverview({ file, name, onOpenFile, at = NOWHERE, onAt }: 
       style={{ "--mo-best": BEST_COLOUR } as CSSProperties}>
       <Loading query={overview}>
         {(data) => data.launches.length === 0 && !asked.launches?.length
-          ? <span className="mo-dim">No launch of this mission yet: launch it from the Mission file tab.</span>
-          : <Drawn overview={data} file={file} name={name} asked={asked} onAsk={ask} allLaunches={allLaunches} onOpenFile={onOpenFile}
+          ? <span className="mo-dim">{typeof of === "string" ? "No launch of this mission yet: launch it from the Mission file tab."
+            : "Nothing picked is an experiment of a launch here."}</span>
+          : <Drawn overview={data} of={of} name={name} asked={asked} onAsk={ask} allLaunches={allLaunches} onOpenFile={onOpenFile}
             at={at} onAt={onAt} />}
       </Loading>
     </div>
@@ -105,13 +115,16 @@ const BOTTOM_TITLES: Record<Bottom, string> = {
   recorded: "What its analyses recorded",
 };
 
-function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile, at, onAt }: {
-  overview: Overview; file: string; name: string; asked: OverviewAsked; onAsk: (asked: OverviewAsked) => void;
+function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, onAt }: {
+  overview: Overview; of: OverviewOf; name: string; asked: OverviewAsked; onAsk: (asked: OverviewAsked) => void;
   allLaunches: string[]; onOpenFile?: () => void; at: OverviewAt; onAt?: (at: OverviewAt) => void;
 }) {
+  // What its choices are kept by; the mission file it is of (null: of experiments picked, of any files).
+  const keptBy = ofKey(of);
+  const mission = typeof of === "string" ? of : null;
   const names = useMemo(() => configurationNames(overview), [overview]);
   const numbers = useMemo(() => numbersOf(overview), [overview]);
-  const [chosen, setChosen] = useKept<number | null>(`missionOverview:chosen:${file}`, null);
+  const [chosen, setChosen] = useKept<number | null>(`missionOverview:chosen:${keptBy}`, null);
   const [hoveredLaunch, setHoveredLaunch] = useState<string | null>(null);
   // The launch the address lights (a launch page's link): lit until another is hovered, or it is let go.
   const pinnedLaunch = at.launch && overview.launches.some((launch) => launch.launch === at.launch) ? at.launch : null;
@@ -119,16 +132,16 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile, at
   const [comparing, setComparing] = useState(false);
   // The configuration compared with the selected one, in place under it.
   const [compared, setCompared] = useState<number | null>(null);
-  // The configurations as the mission ring or as a tree: kept per mission file.
-  const [view, setView] = useKept<"graph" | "tree">(`missionOverview:view:${file}`, "graph");
-  // The states hidden (by name), kept per mission file: the configurations none of whose runs is shown, faint.
-  const [hiddenStates, setHiddenStates] = useKept<string[]>(`missionOverview:hidden:${file}`, []);
+  // The configurations as the mission ring or as a tree: kept per overview.
+  const [view, setView] = useKept<"graph" | "tree">(`missionOverview:view:${keptBy}`, "graph");
+  // The states hidden (by name), kept per overview: the configurations none of whose runs is shown, faint.
+  const [hiddenStates, setHiddenStates] = useKept<string[]>(`missionOverview:hidden:${keptBy}`, []);
   const hidden = useMemo(() => hiddenConfigurations(overview.configurations.length, overview.experiments, hiddenStates),
     [overview.configurations.length, overview.experiments, hiddenStates]);
   // An analysis mission's own page: its configurations on the training it read, what its analyses recorded.
   const analysisMission = overview.kind === "analysis";
   const colour = missionKindColour(analysisMission ? "analysis" : "training");
-  const [kept, setBottom] = useKept<Bottom>(`missionOverview:bottom:${file}`, analysisMission ? "recorded" : "effects");
+  const [kept, setBottom] = useKept<Bottom>(`missionOverview:bottom:${keptBy}`, analysisMission ? "recorded" : "effects");
   // Training vs analysis only while something is analysed; what its analyses recorded only of an analysis mission.
   const analysed = overview.analysed.length > 0;
   const bottom: Bottom = (kept === "analysis" && !analysed) || (kept === "recorded" && !analysisMission) ? "effects" : kept;
@@ -159,15 +172,17 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile, at
 
   // What a launch hovered (on the timeline) does not change, kept as drawn: lighting its configurations draws only them.
   const header = useMemo(() => (
-    <OverviewHeader overview={overview} file={file} asked={asked} onAsk={onAsk} allLaunches={allLaunches} launchNumbers={numbers} />
-  ), [overview, file, asked, onAsk, allLaunches, numbers]);
+    <OverviewHeader overview={overview} file={mission} asked={asked} onAsk={onAsk} allLaunches={allLaunches} launchNumbers={numbers} />
+  ), [overview, mission, asked, onAsk, allLaunches, numbers]);
+  // The mission file the selected one's launches are of: where it is launched again.
+  const selectedFile = mission ?? (selected === null ? null : launchesFile(overview, overview.configurations[selected]!.launches));
   const shown = useMemo(() => (selected === null ? null : analysisMission ? (
-    <SelectedAnalysis overview={overview} asked={asked} index={selected} names={names} launchNumbers={numbers} file={file}
+    <SelectedAnalysis overview={overview} asked={asked} index={selected} names={names} launchNumbers={numbers} file={selectedFile}
       comparing={comparing} onCompare={() => setComparing((on) => !on)} compared={compared} onCloseCompare={() => setCompared(null)} />
   ) : (
-    <SelectedConfiguration overview={overview} asked={asked} index={selected} names={names} launchNumbers={numbers} file={file}
+    <SelectedConfiguration overview={overview} asked={asked} index={selected} names={names} launchNumbers={numbers} file={selectedFile}
       comparing={comparing} onCompare={() => setComparing((on) => !on)} compared={compared} onCloseCompare={() => setCompared(null)} />
-  )), [selected, analysisMission, overview, asked, names, numbers, file, comparing, compared]);
+  )), [selected, analysisMission, overview, asked, names, numbers, selectedFile, comparing, compared]);
 
   return (
     <>
@@ -178,18 +193,20 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile, at
           <ul style={{ margin: "4px 0" }}>{overview.problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>
         </details>
       )}
-      <section className="mo-panel" aria-label="How the mission went">
+      <section className="mo-panel" aria-label={mission ? "How the mission went" : "How the launches went"}>
         <div className="mo-panel-head">
-          <span className="mo-title">How the mission went</span>
+          <span className="mo-title">{mission ? "How the mission went" : "How the launches went"}</span>
           <TimelineLegend />
-          <Link className="mo-link" {...launchesTabLink(file)} title="Every launch of the mission, in a list: its state, attempts, host and file version">
-            all launches ↗
-          </Link>
+          {mission && (
+            <Link className="mo-link" {...launchesTabLink(mission)} title="Every launch of the mission, in a list: its state, attempts, host and file version">
+              all launches ↗
+            </Link>
+          )}
         </div>
         <Timeline overview={overview} launchNumbers={numbers} hoveredLaunch={hoveredLaunch} onHoverLaunch={setHoveredLaunch}
           onSelectConfiguration={select} />
       </section>
-      <SplitPanes file={file} start={(
+      <SplitPanes keptBy={keptBy} start={(
         <section className="mo-panel" aria-label="Configurations">
           <div className="mo-panel-head">
             <span className="mo-title">{analysisMission ? "Analysis configurations" : "Configurations"} · {view === "tree" ? "tree" : "mission ring"}</span>
@@ -236,7 +253,7 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile, at
               ...(analysed ? [{ value: "analysis", label: "Training vs analysis" }] : [])]} />
         </div>
         {bottom === "recorded" ? (
-          <WhatItRecorded file={file} name={selected !== null ? names[selected]! : "it"} outcome={overview.outcome?.tag ?? null}
+          <WhatItRecorded file={mission} name={selected !== null ? names[selected]! : "it"} outcome={overview.outcome?.tag ?? null}
             experiments={selected !== null ? overview.configurations[selected]!.experiments : []} />
         ) : bottom === "analysis" ? (
           <>
@@ -257,8 +274,8 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile, at
 /** The configurations (ring or tree, `start`) and the selected one beside them (`end`; null: none), side by side
  * with a handle between them that shares their width. What they hold is drawn by the page and given: the handle
  * dragged draws this again (their columns), not the page, and the drawings lay themselves out once it rests. */
-function SplitPanes({ file, start, end }: { file: string; start: ReactNode; end: ReactNode | null }) {
-  const split = usePanesSplit(file, end !== null);
+function SplitPanes({ keptBy, start, end }: { keptBy: string; start: ReactNode; end: ReactNode | null }) {
+  const split = usePanesSplit(keptBy, end !== null);
   return (
     <div className="mo-middle" ref={split.ref} style={split.columns ? { gridTemplateColumns: split.columns } : undefined}>
       {start}
@@ -269,16 +286,16 @@ function SplitPanes({ file, start, end }: { file: string; start: ReactNode; end:
 }
 
 /** The room shared by the configurations (ring or tree) and the selected one beside it: the selected one's width
- * set with a handle between them, kept per mission file while the page is open; side by side only where wide. */
+ * set with a handle between them, kept per overview (`keptBy`) while the page is open; side by side only where wide. */
 const SELECTED_LEAST = 300;
 const CONFIGURATIONS_LEAST = 600;
 /** As they share it unless set: the configurations 1.65 to the selected one's 1. */
 const SELECTED_SHARE = 1 / 2.65;
 
-function usePanesSplit(file: string, selected: boolean) {
+function usePanesSplit(keptBy: string, selected: boolean) {
   const { ref, width } = useElementSize();
   const side = useMediaQuery("(min-width: 1101px)", true);
-  const [kept, setKept] = useKept<number | null>(`missionOverview:selectedWidth:${file}`, null);
+  const [kept, setKept] = useKept<number | null>(`missionOverview:selectedWidth:${keptBy}`, null);
   if (!selected || !side || !width) return { ref, columns: undefined, handle: null };
   const max = Math.max(SELECTED_LEAST, width - CONFIGURATIONS_LEAST);
   const value = Math.max(SELECTED_LEAST, Math.min(max, kept ?? Math.round(width * SELECTED_SHARE)));

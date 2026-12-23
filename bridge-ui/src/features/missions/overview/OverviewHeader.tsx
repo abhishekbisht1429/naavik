@@ -17,12 +17,13 @@ import { TagChooser } from "./TagChooser";
 import { useTags } from "../../home/tags";
 import { analysisOutcomeText, askingEntry, launchReads, readsText } from "./analyses";
 import { analysisMissionNames, entryName, entryShort, entryTitle } from "./analysisNames";
-import { askedSettings, fileShort, type Overview, type OverviewAsked, READINGS, readingText } from "./overview";
+import { askedSettings, fileShort, launchFiles, type Overview, type OverviewAsked, READINGS, readingText } from "./overview";
 import { plural } from "../describe";
 
 export interface HeaderProps {
   overview: Overview;
-  file: string;
+  /** The mission file it is of; null: of experiments picked (of any files: its launches' files are named). */
+  file: string | null;
   asked: OverviewAsked;
   onAsk: (asked: OverviewAsked) => void;
   /** Every launch of the mission (the launches picker's choices), whatever is picked. */
@@ -43,7 +44,7 @@ export function OverviewHeader({ overview, file, asked, onAsk, allLaunches, laun
   return (
     <header style={{ display: "flex", justifyContent: "space-between", gap: 16, flexWrap: "wrap", alignItems: "flex-start" }}>
       <div style={{ minWidth: 0 }}>
-        <div className="mo-file">{file}</div>
+        <div className="mo-file">{file ?? (launchFiles(overview).join(" · ") || "what is compared")}</div>
         <div className="mo-dim" style={{ fontSize: 12.5 }} aria-label="The mission in short">
           {overview.kind === "analysis" ? `analysis mission · ${readsInShort(overview, launchNumbers)}` : `${plural(overview.launches.length, "launch", "launches")}`}
           {" · "}{overview.experiments.length} experiments

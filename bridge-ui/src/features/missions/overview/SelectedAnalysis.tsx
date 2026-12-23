@@ -45,7 +45,7 @@ export function SelectedAnalysis({ overview, asked, index, names, launchNumbers,
   const sources = [...new Map(experiments.flatMap((experiment) => (experiment.source ? [[experiment.source.experiment, experiment.source] as const] : []))).values()];
 
   // Its own settings only: the training it read is a source, picked again.
-  const analyseAgain = againLink(file, overview, changed.filter((difference) => !overview.facts[difference.fact]?.source),
+  const analyseAgain = file === null ? null : againLink(file, overview, changed.filter((difference) => !overview.facts[difference.fact]?.source),
     { job: job ?? "again", name: `again-${names[index]!.toLowerCase()}`, sessionFile: start.session_file });
 
   return (
@@ -104,7 +104,7 @@ export function SelectedAnalysis({ overview, asked, index, names, launchNumbers,
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <button type="button" className="mo-button" data-active={comparing || undefined} onClick={onCompare}
           aria-pressed={comparing}>{comparing ? "Click another configuration…" : "Compare with…"}</button>
-        <Link className="mo-button" {...analyseAgain}>Analyse again with…</Link>
+        {analyseAgain && <Link className="mo-button" {...analyseAgain}>Analyse again with…</Link>}
         <Menu position="bottom-start" withinPortal>
           <Menu.Target>
             <button type="button" className="mo-button" disabled={sources.length === 0}>Pick checkpoints</button>
@@ -128,10 +128,10 @@ export function SelectedAnalysis({ overview, asked, index, names, launchNumbers,
 /** Its experiments by launch: their names in short, what each launch's read (the training's file and launch,
  * its runs), over which checkpoints. */
 function ItsExperiments({ overview, experiments, launchNumbers, file }: {
-  overview: Overview; experiments: Overview["experiments"]; launchNumbers: ReadonlyMap<string, number>; file: string;
+  overview: Overview; experiments: Overview["experiments"]; launchNumbers: ReadonlyMap<string, number>; file: string | null;
 }) {
   const reads = launchReads(overview);
-  const mission = fileShort(file).replace(/\.ya?ml$/, "");
+  const mission = file ? fileShort(file).replace(/\.ya?ml$/, "") : "launch";
   const byLaunch = new Map<string, Overview["experiments"]>();
   for (const experiment of experiments) byLaunch.set(experiment.launch, [...(byLaunch.get(experiment.launch) ?? []), experiment]);
   return (

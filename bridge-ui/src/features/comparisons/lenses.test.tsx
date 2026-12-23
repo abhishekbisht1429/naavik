@@ -8,6 +8,7 @@ import { bridgeClient } from "../../api/client";
 import { BridgeProvider } from "../../api/hooks";
 import { fakeBridge, json, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
+import { overviewAnswer } from "../missions/overview/overviewTesting";
 import { agreed, type ConfigCompared, hoursText, lensColumns, lensFacts, type Records, recordText } from "./lenses";
 import { cellText } from "./LensTable";
 import { comparisonQuery, comparisonSearch, hasSources, targetsOf } from "./search";
@@ -43,11 +44,11 @@ const CONFIG: ConfigCompared = {
 const RECORDS: Records = {
   experiments: [A, B, C], attempts: [1, 2, 0], not_here: [], problems: [],
   facts: [
-    { group: "code", name: "commit", values: ["c1", "c1", null], differs: false },
-    { group: "environment", name: "torch", values: ["2.13", "2.14", null], differs: true },
-    { group: "cost", name: "runs", values: [1, 2, null], differs: true },
-    { group: "cost", name: "GPU-hours", values: [1.5, 2.0, null], differs: true },
-    { group: "cost", name: "ended", values: ["ok", "ok", null], differs: false },
+    { group: "code", name: "commit", values: ["c1", "c1", null], differs: false, unit: null },
+    { group: "environment", name: "torch", values: ["2.13", "2.14", null], differs: true, unit: null },
+    { group: "cost", name: "runs", values: [1, 2, null], differs: true, unit: "count" },
+    { group: "cost", name: "GPU-hours", values: [1.5, 2.0, null], differs: true, unit: "hours" },
+    { group: "cost", name: "ended", values: ["ok", "ok", null], differs: false, unit: null },
   ],
 };
 
@@ -150,6 +151,10 @@ test("the lens looked at is kept in the address; code and cost read the runs' re
   expect(cells(cost, "cost GPU-hours")).toEqual(["3.5 h", "—"]);
   expect(cells(cost, "cost runs")).toEqual(["3", "—"]);
   expect(sent.filter((request) => request.url.pathname === "/api/v1/comparisons/summary")).toHaveLength(0);   // outcomes not looked at
+  // How outcomes are read (their metrics, seed groups) is asked only where they are looked at.
+  expect(screen.queryByRole("switch", { name: "Seed groups" })).toBeNull();
+  fireEvent.click(within(screen.getByRole("radiogroup", { name: "What is looked at" })).getByRole("radio", { name: "Outcomes" }));
+  expect(await screen.findByRole("switch", { name: "Seed groups" })).toBeTruthy();
 });
 
 test("a tag picked is compared by what it selects; a launch of it that is not here is offered to fetch", async () => {
@@ -169,4 +174,28 @@ test("recorded runs alone have their outcomes to look at: no other lens is offer
   renderAt("/comparisons?run=4f2a", () => undefined);
   await screen.findByRole("heading", { name: "Comparisons" });
   await waitFor(() => expect(screen.queryByRole("radiogroup", { name: "What is looked at" })).toBeNull());
+});
+
+test("the Overview lens shows what is picked as a mission's launches are overviewed, whatever files they are of", async () => {
+  const base = overviewAnswer();
+  const files = ["missions/first.yaml", "missions/second.yaml"];
+  const overview = { ...base, file: null, targets: ["launch:sweep-1", "launch:sweep-2"],
+    launches: base.launches.map((launch, at) => ({ ...launch, file: files[at % 2]! })) };
+  const { sent } = renderAt("/comparisons?mission=sweep-1&mission=sweep-2&lens=overview",
+    (url) => (url.pathname === "/api/v1/missions/overview" ? json(overview) : undefined));
+
+  const shown = within(await screen.findByLabelText("Mission overview"));
+  expect(await shown.findByRole("region", { name: "How the launches went" })).toBeTruthy();
+  expect(shown.getByText("missions/first.yaml · missions/second.yaml")).toBeTruthy();       // the files its launches are of
+  expect(shown.queryByRole("link", { name: /all launches/ })).toBeNull();                   // no one mission's list of launches
+  expect(shown.getByRole("region", { name: "Configurations" })).toBeTruthy();
+  // The selected configuration is launched again from the mission file its own launch is of.
+  const selected = within(shown.getByRole("region", { name: "The selected configuration" }));
+  const best = overview.configurations[overview.best!]!;
+  const file = overview.launches.filter((launch) => best.launches.includes(launch.launch)).at(-1)!.file;
+  expect(selected.getByRole("link", { name: "Launch again with…" }).getAttribute("href")).toContain(`/missions/${file}`);
+
+  const asked = sent.find((request) => request.url.pathname === "/api/v1/missions/overview")!;
+  expect(asked.url.searchParams.getAll("target")).toEqual(["launch:sweep-1", "launch:sweep-2"]);
+  expect(asked.url.searchParams.get("file")).toBeNull();
 });

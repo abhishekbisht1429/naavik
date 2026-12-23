@@ -60,9 +60,26 @@ export function overviewOf(overview: Pick<Overview, "file" | "targets">): Overvi
   return overview.file ?? { targets: overview.targets };
 }
 
+/** What a reader's choices about an overview of `of` are kept by. */
+export function ofKey(of: OverviewOf): string {
+  return typeof of === "string" ? of : of.targets.join(" ");
+}
+
 /** What a reader's choices about `overview` are kept by. */
 export function overviewKey(overview: Pick<Overview, "file" | "targets">): string {
-  return overview.file ?? overview.targets.join(" ");
+  return ofKey(overviewOf(overview));
+}
+
+/** The mission file `launches` (of `overview`) were launched from: that of the latest of them whose file is known
+ * (null: of none). */
+export function launchesFile(overview: Pick<Overview, "launches">, launches: readonly string[]): string | null {
+  const known = overview.launches.filter((launch) => launches.includes(launch.launch) && launch.file);
+  return known.length ? known[known.length - 1]!.file ?? null : null;
+}
+
+/** The mission files `overview`'s launches were launched from, each once, in the launches' order. */
+export function launchFiles(overview: Pick<Overview, "launches">): string[] {
+  return [...new Set(overview.launches.flatMap((launch) => (launch.file ? [launch.file] : [])))];
 }
 
 export function overviewQuery(of: OverviewOf, asked: OverviewAsked) {

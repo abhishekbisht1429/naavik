@@ -7593,6 +7593,8 @@ export interface components {
             values: unknown[];
             /** Differs */
             differs: boolean;
+            /** Unit */
+            unit: string | null;
         };
         /**
          * RecordedQuantityView

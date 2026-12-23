@@ -14,6 +14,9 @@ from naavik.comparison.effective import parts_of
 #: The groups of facts, in the order they are told.
 CODE, WHERE, ENVIRONMENT, DEVICES, COST = "code", "where", "environment", "devices", "cost"
 
+#: What a fact's values count, when they add up over experiments (several experiments' is their sum).
+HOURS, COUNT = "hours", "count"
+
 
 @dataclass(frozen=True)
 class RecordFact:
@@ -22,6 +25,8 @@ class RecordFact:
     group: str
     name: str
     values: tuple[Any, ...]
+    #: What its values count when they add up over experiments (`HOURS`, `COUNT`); None: they are said, not added.
+    unit: str | None = None
 
     @property
     def differs(self) -> bool:
@@ -78,9 +83,12 @@ def experiment_records(experiments: Iterable[str], *, receipts_dir: str | Path |
             runs_of.setdefault(f"{launch}/{run.launch.get('task')}", []).append(run)
 
     rows: dict[tuple[str, str], list] = {}
+    units: dict[tuple[str, str], str] = {}
 
-    def say(at: int, group: str, name: str, value: Any) -> None:
+    def say(at: int, group: str, name: str, value: Any, unit: str | None = None) -> None:
         rows.setdefault((group, name), [None] * len(experiments))[at] = value
+        if unit:
+            units[(group, name)] = unit
 
     attempts = []
     for at, experiment in enumerate(experiments):
@@ -103,16 +111,16 @@ def experiment_records(experiments: Iterable[str], *, receipts_dir: str | Path |
         ranks = [facts for _, facts in sorted(latest.ranks.items())]
         say(at, DEVICES, "devices", _devices(ranks))
         say(at, DEVICES, "workers", next((facts.get("world_size") for facts in ranks if facts.get("world_size")), None))
-        say(at, COST, "runs", len(its))
+        say(at, COST, "runs", len(its), COUNT)
         hours = [run_hours(run)[0] for run in its]
         say(at, COST, "hours", sum(each for each in hours if each is not None) if any(
-            each is not None for each in hours) else None)
+            each is not None for each in hours) else None, HOURS)
         gpu_hours = [gpus_used(run) * each for run, each in zip(its, hours) if each is not None]
-        say(at, COST, "GPU-hours", sum(gpu_hours) if gpu_hours else None)
+        say(at, COST, "GPU-hours", sum(gpu_hours) if gpu_hours else None, HOURS)
         finished = latest.finished or {}
         say(at, COST, "ended", finished.get("status") or latest.state)
     order = {group: place for place, group in enumerate((CODE, WHERE, ENVIRONMENT, DEVICES, COST))}
-    facts = tuple(RecordFact(group, name, tuple(values))
+    facts = tuple(RecordFact(group, name, tuple(values), units.get((group, name)))
                   for (group, name), values in sorted(rows.items(), key=lambda item: order[item[0][0]]))
     return ExperimentRecords(experiments, facts, tuple(attempts), tuple(not_here), tuple(problems))
 

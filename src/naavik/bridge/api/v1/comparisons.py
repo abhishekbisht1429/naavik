@@ -432,6 +432,9 @@ class RecordFactView(FromDomain):
     values: list[Any]
     #: The experiments with a record do not all say the same.
     differs: bool
+    #: What its values count when they add up over experiments (`hours`, `count`: several experiments' is their
+    #: sum); null: they are said, not added.
+    unit: str | None
 
 
 class RecordsView(FromDomain):

@@ -35,8 +35,8 @@ export interface SelectedProps {
   index: number;
   names: readonly string[];
   launchNumbers: ReadonlyMap<string, number>;
-  /** The mission file (for Launch again with...). */
-  file: string;
+  /** The mission file its launches are of (for Launch again with...); null: not known. */
+  file: string | null;
   /** Picking another configuration to compare with: on while it is. */
   comparing: boolean;
   onCompare: () => void;
@@ -70,7 +70,7 @@ export function SelectedConfiguration({ overview, asked, index, names, launchNum
   const training = overview.training_scores[index];
   const trainingFormat = scoreFormat(overview.training_scores.flatMap((each) => (each ? [each.mean] : [])));
 
-  const launchAgain = againLink(file, overview, changed,
+  const launchAgain = file === null ? null : againLink(file, overview, changed,
     { job: job ?? "again", name: `again-${names[index]!.toLowerCase()}`, sessionFile: start.session_file });
 
   return (
@@ -184,7 +184,7 @@ export function SelectedConfiguration({ overview, asked, index, names, launchNum
         </Menu>
         <button type="button" className="mo-button" data-active={comparing || undefined} onClick={onCompare}
           aria-pressed={comparing}>{comparing ? "Click another configuration…" : "Compare with…"}</button>
-        <Link className="mo-button" {...launchAgain}>Launch again with…</Link>
+        {launchAgain && <Link className="mo-button" {...launchAgain}>Launch again with…</Link>}
       </div>
       {compared !== null && compared !== index && <ComparePair overview={overview} asked={asked} a={index} b={compared} names={names} onClose={onCloseCompare} />}
     </section>

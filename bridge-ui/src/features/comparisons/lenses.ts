@@ -57,14 +57,14 @@ export function lensFacts(records: Records, lens: "code" | "cost"): RecordFact[]
   return records.facts.filter((fact) => (fact.group === "cost") === (lens === "cost"));
 }
 
-/** What a column says of a record's fact: what its experiments agree on; of a cost counted in numbers (runs,
- * hours, GPU-hours), their sum. Experiments with no record of it are left out (a dash for none). */
+/** What a column says of a record's fact: what its experiments agree on; of one whose values add up (it has a
+ * `unit`: runs counted, hours), their sum. Experiments with no record of it are left out (a dash for none). */
 export function recordText(fact: RecordFact, column: LensColumn): { text: string; varies: string[] } {
   const values = column.places.map((place) => fact.values[place]).filter((value) => value !== null && value !== undefined);
   if (!values.length) return { text: "—", varies: [] };
-  if (fact.group === "cost" && values.every((value) => typeof value === "number")) {
+  if (fact.unit && values.every((value) => typeof value === "number")) {
     const sum = (values as number[]).reduce((total, value) => total + value, 0);
-    return { text: fact.name === "runs" ? String(sum) : hoursText(sum), varies: [] };
+    return { text: fact.unit === "hours" ? hoursText(sum) : valueText(sum), varies: [] };
   }
   return agreed(values.map((value) => (typeof value === "boolean" ? (value ? "yes" : "no") : valueText(value))));
 }

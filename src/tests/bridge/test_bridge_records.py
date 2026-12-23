@@ -4,7 +4,7 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from naavik.comparison.records import CODE, COST, ENVIRONMENT, experiment_records  # noqa: E402
+from naavik.comparison.records import CODE, COST, COUNT, ENVIRONMENT, HOURS, experiment_records  # noqa: E402
 from tests.hpc.test_end_to_end import environment  # noqa: F401,E402 (fixture)
 from tests.launcher.test_host_end_to_end import here  # noqa: F401,E402 (fixture)
 from tests.launcher.test_mission_runs import mission, registry  # noqa: F401,E402 (fixtures)
@@ -27,6 +27,9 @@ def test_each_experiments_records_say_its_code_environment_and_cost(mission):  #
     assert facts[(COST, "runs")].values == (1, 1)
     assert all(value is not None and value >= 0 for value in facts[(COST, "hours")].values)
     assert facts[(COST, "ended")].values == ("ok",) * 2
+    # What adds up over experiments says what it counts; the rest is said, not added.
+    assert (facts[(COST, "runs")].unit, facts[(COST, "hours")].unit, facts[(COST, "ended")].unit) == (COUNT, HOURS, None)
+    assert facts[(CODE, "commit")].unit is None
     # The groups come in the order they are told: the code first, the cost last.
     groups = list(dict.fromkeys(fact.group for fact in found.facts))
     assert groups[0] == CODE and groups[-1] == COST
