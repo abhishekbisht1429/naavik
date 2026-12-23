@@ -4,7 +4,7 @@
  * first when there are several (its own settings then only where a recipe
  * changed them); a job and a recipe only when the reader adds them. Pure. */
 
-import { experimentTree, type TreeNode, type TreeRuns } from "../../launches/experimentTree";
+import { experimentTree, jobAndRecipe, type TreeNode, type TreeRuns } from "../../launches/experimentTree";
 import { type Overview, settingNames, startNames } from "./overview";
 
 export const FILE_LEVEL = "session file";
@@ -19,16 +19,15 @@ export const factLevel = (fact: number) => `fact:${fact}`;
 /** Each configuration's jobs and recipes, from its experiments' names (`job/recipe/NNN`): "a | b" where they differ;
  * null: none (it ran nothing, or its names are of another form). */
 export function jobsAndRecipes(overview: Pick<Overview, "configurations" | "experiments">): Record<"job" | "recipe", (string | null)[]> {
-  const parts = new Map(overview.experiments.map((experiment) => [experiment.experiment, experiment.name.split("/")]));
-  const of = (index: number, part: 0 | 1) => {
+  const named = new Map(overview.experiments.map((experiment) => [experiment.experiment, jobAndRecipe(experiment.name)]));
+  const of = (index: number, part: "job" | "recipe") => {
     const found = [...new Set(overview.configurations[index]!.experiments
-      .map((experiment) => parts.get(experiment))
-      .flatMap((names) => (names && names.length === 3 ? [names[part]!] : [])))].sort();
+      .flatMap((experiment) => { const said = named.get(experiment); return said ? [said[part]] : []; }))].sort();
     return found.length ? found.join(" | ") : null;
   };
   return {
-    job: overview.configurations.map((_, index) => of(index, 0)),
-    recipe: overview.configurations.map((_, index) => of(index, 1)),
+    job: overview.configurations.map((_, index) => of(index, "job")),
+    recipe: overview.configurations.map((_, index) => of(index, "recipe")),
   };
 }
 

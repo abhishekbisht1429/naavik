@@ -24,6 +24,7 @@ import { ResultsLinks } from "./ResultsLinks";
 import { differences, fileShort, originText, type Overview, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, standing, startNames, valueNames } from "./overview";
 import { analysisMissionNames, entryName, entryShort, entryTitle, namesApart } from "./analysisNames";
 import { launchPage, runPage } from "../../home/pages";
+import { jobAndRecipe } from "../../launches/experimentTree";
 
 export interface SelectedProps {
   overview: Overview;
@@ -54,7 +55,7 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
   const tag = overview.outcome?.tag;
   const launches = configuration.launches.filter((launch) => overview.launches.find((each) => each.launch === launch)?.here);
   const start = overview.starts[configuration.start]!;
-  const job = runs[0]?.name.split("/")[0];
+  const job = runs[0] ? jobAndRecipe(runs[0].name)?.job : undefined;
   const by = scoredBy(overview);
   const along = analysedOf(overview, index);
   const asked = overview.analysis;

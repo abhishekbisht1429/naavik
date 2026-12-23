@@ -17,6 +17,7 @@ import { differences, fileShort, type Overview, scoreColour, scoredBy, scoreForm
 import type { SelectedProps } from "./SelectedConfiguration";
 import { againLink, overviewLink } from "./overviewAddress";
 import { launchPage } from "../../home/pages";
+import { jobAndRecipe } from "../../launches/experimentTree";
 
 export function SelectedAnalysis({ overview, index, names, launchNumbers, file, comparing, onCompare, compared, onCloseCompare }: SelectedProps) {
   const configuration = overview.configurations[index]!;
@@ -39,7 +40,7 @@ export function SelectedAnalysis({ overview, index, names, launchNumbers, file, 
   const latest = along.length ? along[along.length - 1]! : null;
   const checkpoint = overview.outcome?.reading === "best" ? "best" : "latest";
   const { rank, other: runnerUp } = standing(overview, index);
-  const job = experiments[0]?.name.split("/")[0];
+  const job = experiments[0] ? jobAndRecipe(experiments[0].name)?.job : undefined;
   const sources = [...new Map(experiments.flatMap((experiment) => (experiment.source ? [[experiment.source.experiment, experiment.source] as const] : []))).values()];
 
   // Its own settings only: the training it read is a source, picked again.

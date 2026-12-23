@@ -85,8 +85,15 @@ export function levelNames(listed: Listed): Map<string, string> {
 
 /** An experiment's job and recipe as levels, from its name (`job/recipe/number`; none for another form). */
 export function experimentLevels(experiment: string): [string, unknown][] {
+  const named = jobAndRecipe(experiment);
+  return named ? [[JOB, named.job], [RECIPE, named.recipe]] : [];
+}
+
+/** The job and the recipe an experiment's name says (`job/recipe/NNN`, perhaps longer); null for a name of
+ * another form. */
+export function jobAndRecipe(experiment: string): { job: string; recipe: string } | null {
   const parts = experiment.split("/");
-  return parts.length >= 3 ? [[JOB, parts[0]], [RECIPE, parts[1]]] : [];
+  return parts.length >= 3 ? { job: parts[0]!, recipe: parts[1]! } : null;
 }
 
 /** A launch's checkpoint listing as runs: each experiment, its job and recipe (from its name) and the
