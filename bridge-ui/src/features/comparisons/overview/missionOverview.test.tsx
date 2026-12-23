@@ -509,6 +509,53 @@ test("a link's tip names its change, the way the link goes, over its verdict", a
   ]);
 });
 
+test("a hovered dot's changes that the ring has no room for are said by its tip: the first of them, and how many more", async () => {
+  // A0 with 90 more configurations grown from it, each a long change away: more words than its ring holds.
+  const base = overviewAnswer();
+  const grown = Array.from({ length: 90 }, (_, index) => 4 + index);
+  const frozen = (index: number) => [`encoder.layers.${index}.attention.*`, `encoder.layers.${index}.mlp.*`];
+  const overview = overviewAnswer({
+    configurations: [...base.configurations, ...grown.map((index) => ({
+      ...base.configurations[1]!, experiments: [], score: null, changes: [1], parent: 0, rank: null, key: `train-${index}`,
+    }))],
+    facts: base.facts.map((fact, at) => ({
+      ...fact, values: [...fact.values, ...grown.map((index) => (at === 1 ? { ...fact.values[0]!, value: frozen(index) } : fact.values[0]!))],
+    })),
+    links: [...base.links, ...grown.map((index) => ({ ...base.links[0]!, b: index, settings: [1], verdict: "unknown", difference: null, better: null }))],
+    training_scores: [...base.training_scores, ...grown.map(() => null)],
+    training_ranks: [...base.training_ranks, ...grown.map(() => null)],
+  });
+  renderAt(`/missions/${PATH}`, () => overview);
+  const ring = within(await screen.findByRole("img", { name: "Configurations on the mission ring" }));
+  const a0 = ring.getByRole("button", { name: /^A0 / });
+
+  fireEvent.mouseEnter(a0);
+  fireEvent.mouseMove(a0);
+
+  // Its 92 links: each change written by its link, or counted by the tip.
+  const written = ring.queryAllByLabelText(/^Label /).length;
+  const lines = [...(await screen.findByRole("tooltip")).children].map((line) => line.textContent!);
+  const at = lines.findIndex((line) => line.startsWith("no room on the ring for"));
+  const left = Number(/^no room on the ring for (\d+) changes on its links:$/.exec(lines[at]!)![1]);
+  expect(written).toBeGreaterThan(0);
+  expect(left).toBeGreaterThan(6);
+  expect(written + left).toBe(92);
+  // The first six said one by one, the way each goes; the rest counted.
+  expect(lines.slice(at + 1)).toHaveLength(7);
+  for (const line of lines.slice(at + 1, at + 7)) expect(line).toMatch(/^A0 → A\d+: frozen → \["encoder\.layers/);
+  expect(lines.at(-1)).toBe(`and ${left - 6} more: a link hovered says its own`);
+  // None of what is written is over another.
+  const boxes = ring.queryAllByLabelText(/^Label /).map((label) => {
+    const rect = label.querySelector("rect")!;
+    const [x, y, wide, high] = ["x", "y", "width", "height"].map((name) => Number(rect.getAttribute(name)));
+    return { x: x!, y: y!, wide: wide!, high: high! };
+  });
+  expect(boxes.every((box) => box.wide > 0 && box.high > 0 && Number.isFinite(box.x + box.y))).toBe(true);
+  boxes.forEach((box, index) => boxes.slice(index + 1).forEach((other) => {
+    expect(box.x < other.x + other.wide && other.x < box.x + box.wide && box.y < other.y + other.high && other.y < box.y + box.high).toBe(false);
+  }));
+});
+
 test("the path to the best is said step by step under the ring, which writes no change at rest; a step clicked selects its configuration", async () => {
   // A0 → B0 → B1, the best.
   renderAt(`/missions/${PATH}`, () => overviewAnswer({ path: [0, 2, 3], path_links: [1, 3] }));

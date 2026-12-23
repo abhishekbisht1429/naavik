@@ -40,6 +40,8 @@ const RING_LETTER = 6;
 const MISSION_LETTER = 7.2;
 const NAME_HIGH = 13;
 const FILE_HIGH = 14;
+/** How many of the changes the ring has no room for a dot's tip says one by one (a link's own tip says each). */
+const UNWRITTEN_SAID = 6;
 /** "★ best", as it is drawn. */
 const STAR: Size = { width: 46, height: 15 };
 
@@ -263,7 +265,11 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
       ...(best === index && overview.rivals.length
         ? [`best by its mean only: not clearly better than ${overview.rivals.slice(0, 4).map((rival) => names[rival]).join(", ")}${overview.rivals.length > 4 ? ` and ${overview.rivals.length - 4} more` : ""}`]
         : overview.rivals.includes(index) ? ["not clearly worse than the best"] : []),
-      ...(unwritten.length ? [<i key="unwritten">no room on the ring for:</i>, ...unwritten.map((item) => changeSays(item.from, item.to, item.text))] : []),
+      ...(unwritten.length ? [
+        <i key="unwritten">no room on the ring for {plural(unwritten.length, "change")} on its links:</i>,
+        ...unwritten.slice(0, UNWRITTEN_SAID).map((item) => changeSays(item.from, item.to, item.text)),
+        ...(unwritten.length > UNWRITTEN_SAID ? [`and ${unwritten.length - UNWRITTEN_SAID} more: a link hovered says its own`] : []),
+      ] : []),
     ];
   };
 
