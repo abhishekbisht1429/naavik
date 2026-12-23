@@ -48,9 +48,13 @@ export interface ConfigurationTreeProps {
   onSelect: (index: number) => void;
   /** The configurations lit (a launch hovered): the rest fade; null: all shown. */
   lit: ReadonlySet<number> | null;
+  /** The configurations hidden (by their runs' states): left faint where they are, not to be clicked. */
+  hidden?: ReadonlySet<number>;
 }
 
-export function ConfigurationTree({ overview, mission, colour, names, launchNumbers, selected, onSelect, lit }: ConfigurationTreeProps) {
+const NONE: ReadonlySet<number> = new Set();
+
+export function ConfigurationTree({ overview, mission, colour, names, launchNumbers, selected, onSelect, lit, hidden = NONE }: ConfigurationTreeProps) {
   const { ref, width: measured } = useElementSize();
   const width = Math.max(560, measured || 900);
   // The levels as the reader ordered them and those added (job, recipe): kept per mission file.
@@ -79,19 +83,19 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
   const range = scoreRange(overview);
   const format = scoreFormat(overview.configurations.flatMap((configuration) => (configuration.score ? [configuration.score.mean] : [])));
   const higher = scoring(overview)?.higher_is_better !== false;
-  // The bar's length: the worst a short bar, the best the whole of it.
-  const barShare = (value: number) => {
-    if (!range) return 0;
-    const [low, high] = [Math.min(range.worst, range.best), Math.max(range.worst, range.best)];
-    const span = high - low || Math.abs(high) || 1;
-    const share = (value - (low - span * 0.25)) / (span * 1.25);
-    return Math.min(1, Math.max(0.04, higher ? share : 1 - share + 0.2));
-  };
+  // Where a score sits on its track: the least score at its start, the most at its end (larger further right, as every
+  // axis of the page grows; which way is better is said over the tracks).
+  const [least, most] = range ? [Math.min(range.worst, range.best), Math.max(range.worst, range.best)] : [0, 1];
+  const along = (value: number) => (most === least ? 0.5 : Math.min(1, Math.max(0, (value - least) / (most - least))));
+  const by = scoring(overview);
   const best = overview.best ?? null;
   const scoreOf = (index: number) => overview.configurations[index]?.score?.mean ?? null;
   const branchScore = (runs: readonly string[]) => runs.map(Number).map(scoreOf).filter((value): value is number => value !== null)
     .reduce<number | null>((found, value) => (found === null || (higher ? value > found : value < found) ? value : found), null);
-  const faded = (runs: readonly string[]) => lit !== null && !runs.some((run) => lit.has(Number(run)));
+  // Hidden (every configuration under it): fainter still than faded.
+  const away = (runs: readonly string[]) => runs.length > 0 && runs.every((run) => hidden.has(Number(run)));
+  const faded = (runs: readonly string[]) => away(runs) || (lit !== null && !runs.some((run) => lit.has(Number(run))));
+  const fadeTo = (runs: readonly string[], opacity: number) => (away(runs) ? opacity * 0.4 : opacity);
 
   // The headings: each shown depth's level; dragged to move it (or a job or recipe dragged in to add it).
   const headings = layout.levels.flatMap((level, at) => (level === null ? [] : [{ level, at }]));
@@ -141,7 +145,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
             <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
           </filter>
         </defs>
-        <g transform={zoomed.transform}>
+        <g transform={zoomed.transform} ref={zoomed.group}>
         {/* Each level's column: a faint line down it. */}
         {headings.map(({ level, at }) => (
           <line key={`column-${level}`} x1={x(at)} x2={x(at)} y1={HEADER - 4} y2={height - 6} stroke="#1c2540" strokeWidth={1} />
@@ -179,6 +183,16 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
             </g>
           );
         })}
+        {/* Over the scores' tracks: what they are, which way is better, and their ends. */}
+        {by && range && (
+          <g aria-label={`Scores: ${by.tag}, ${format(least)} to ${format(most)}, ${by.higher_is_better ? "higher" : "lower"} is better`} pointerEvents="none">
+            <text x={leafX + 18} y={13} fontSize={10} fill={DIM} fontFamily={MONO}>
+              {`${shortText(by.tag, 14)} · ${by.higher_is_better ? "higher is better →" : "← lower is better"}`}
+            </text>
+            <text x={leafX + 18} y={27} fontSize={9.5} fill={DIM} fontFamily={MONO}>{format(least)}</text>
+            <text x={leafX + 18 + bar} y={27} fontSize={9.5} fill={DIM} fontFamily={MONO} textAnchor="end">{format(most)}</text>
+          </g>
+        )}
         {/* A job or a recipe to split by too: dragged onto the headings, or clicked. */}
         {offered.filter((level) => !shown.includes(level)).map((level, place) => {
           const at = width - 16 - (offered.length - place) * 74;
@@ -212,14 +226,14 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
           return (
             <path key={`branch-${node.id}`} d={`M${x0},${y0} C${middle},${y0} ${middle},${y1} ${x1},${y1}`} fill="none"
               stroke={range ? scoreColour(score, range.worst, range.best) : DIM} strokeWidth={onPath ? 2.8 : 1.4}
-              strokeOpacity={faded(node.runs) ? 0.12 : onPath ? 0.95 : 0.6} filter={onPath ? "url(#tree-line-glow)" : undefined} />
+              strokeOpacity={faded(node.runs) ? fadeTo(node.runs, 0.12) : onPath ? 0.95 : 0.6} filter={onPath ? "url(#tree-line-glow)" : undefined} />
           );
         })}
         {/* A leaf before the last column: a straight line on to it. */}
         {layout.nodes.filter(({ node }) => node.run !== null && node.depth < depth).map(({ node, y: row }) => {
           const score = branchScore(node.runs);
           return (
-            <g key={`on-${node.id}`} opacity={faded(node.runs) ? 0.12 : 0.55}>
+            <g key={`on-${node.id}`} opacity={faded(node.runs) ? fadeTo(node.runs, 0.12) : 0.55}>
               <line x1={x(node.depth)} x2={leafX} y1={y(row)} y2={y(row)}
                 stroke={range ? scoreColour(score, range.worst, range.best) : DIM} strokeWidth={pathNodes.has(node.id) ? 2.4 : 1.2} />
               {Array.from({ length: depth - node.depth - 1 }, (_, step) => (
@@ -230,7 +244,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
         })}
         {/* The inner nodes: a dot and its value above it. */}
         {layout.nodes.filter(({ node }) => node.depth > 0 && node.run === null).map(({ node, y: row }) => (
-          <g key={`node-${node.id}`} opacity={faded(node.runs) ? 0.2 : 1} aria-label={`${made.names.get(node.level!) ?? node.level} ${valueText(nodeValue(made, node))}`}>
+          <g key={`node-${node.id}`} opacity={faded(node.runs) ? fadeTo(node.runs, 0.2) : 1} aria-label={`${made.names.get(node.level!) ?? node.level} ${valueText(nodeValue(made, node))}`}>
             <circle cx={x(node.depth)} cy={y(row)} r={3.6} fill="#dfe6ff" />
             <text x={x(node.depth)} y={y(row) - 8} fontSize={10.5} fill="#dfe6ff" textAnchor="middle" fontFamily={MONO}>
               {shortText(valueText(nodeValue(made, node)), fits(column - 10, 10.5))}
@@ -261,7 +275,8 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
           const nameX = leafX + bar + 30 + Math.max(62, shownScore.length * (score ? 7.9 : 7)) + 12;
           return (
             <g key={`leaf-${index}`} role="button" tabIndex={0} aria-label={`${names[index]} ${label}`} aria-pressed={chosen}
-              opacity={faded(node.runs) ? 0.25 : 1} style={{ cursor: "pointer", outline: "none" }}
+              opacity={faded(node.runs) ? fadeTo(node.runs, 0.25) : 1} style={{ cursor: "pointer", outline: "none" }}
+              pointerEvents={away(node.runs) ? "none" : undefined} data-hidden={away(node.runs) || undefined}
               onClick={() => onSelect(index)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(index); } }}
               onMouseEnter={() => setHovered(index)} onMouseLeave={() => setHovered(null)}>
               <title>{`${names[index]} · ${label}${score ? ` over ${score.n} finished run${score.n === 1 ? "" : "s"}` : ""} · launches ${launches || "none"}`}</title>
@@ -269,15 +284,19 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
                 fill={chosen ? "#0f1d33" : hovered === index ? "#0c1527" : "transparent"}
                 stroke={chosen ? "#5ce1ff" : "none"} strokeOpacity={0.35} strokeDasharray={chosen ? "4 3" : undefined} />
               {runsOf.get(index)?.some((run) => run.state === "running") && <Wave cx={leafX} cy={cy} r={10} />}
-              <circle cx={leafX} cy={cy} r={8} fill={BACKGROUND} stroke={score ? tint : "#4b5573"} strokeWidth={2}
-                strokeDasharray={configuration.experiments.length && score ? undefined : "2.5 2"} filter={score ? "url(#tree-glow)" : undefined} />
-              <StateArcs cx={leafX} cy={cy} r={11.5} runs={runsOf.get(index) ?? []} />
+              {/* As on the ring: inside, its score; round it, only where not every run is done, its runs' states. */}
+              {score ? <circle cx={leafX} cy={cy} r={7} fill={tint} stroke={BACKGROUND} strokeWidth={1.5} filter="url(#tree-glow)" />
+                : configuration.experiments.length ? <circle cx={leafX} cy={cy} r={7} fill="#161c2e" />
+                : <circle cx={leafX} cy={cy} r={7} fill={BACKGROUND} stroke="#5f6a8c" strokeWidth={1.4} strokeDasharray="2.5 2" />}
+              <StateArcs cx={leafX} cy={cy} r={10} runs={runsOf.get(index) ?? []} />
               {chosen && <circle cx={leafX} cy={cy} r={14} fill="none" stroke="#ffffff" strokeWidth={1.4} />}
-              <rect x={leafX + 18} y={cy - 5} width={bar} height={10} rx={5} fill="#141b2e" />
-              {(score || running) && (
-                <rect x={leafX + 18} y={cy - 5} width={bar * barShare((score ?? configuration.so_far!).mean)} height={10} rx={5}
-                  fill={score ? tint : "#4b5573"} fillOpacity={score ? 0.95 : 0.6} />
-              )}
+              <rect x={leafX + 18} y={cy - 2} width={bar} height={4} rx={2} fill="#141b2e" />
+              {(score || running) && (() => {
+                const at = leafX + 18 + bar * along((score ?? configuration.so_far!).mean);
+                return score
+                  ? <circle cx={at} cy={cy} r={5.5} fill={tint} stroke={BACKGROUND} strokeWidth={1.5} aria-label={`${names[index]} on the scores' track`} />
+                  : <circle cx={at} cy={cy} r={5} fill="none" stroke="#7f8bb0" strokeWidth={1.4} strokeDasharray="2 2" />;
+              })()}
               <text x={leafX + bar + 30} y={cy + 4} fontSize={score ? 13 : 11.5} fontWeight={700} fill={score ? "#eef2ff" : DIM} fontFamily={MONO}>
                 {shownScore}
               </text>
@@ -291,7 +310,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
         })}
         {/* The leaves' values (and a dot where a leaf is before the last column): over their rows. */}
         {layout.nodes.filter(({ node }) => node.run !== null && node.depth > 0 && node.level !== null).map(({ node, y: row }) => (
-          <g key={`leafvalue-${node.id}`} opacity={faded(node.runs) ? 0.2 : 1}>
+          <g key={`leafvalue-${node.id}`} opacity={faded(node.runs) ? fadeTo(node.runs, 0.2) : 1}>
             {node.depth < depth && <circle cx={x(node.depth)} cy={y(row)} r={3.6} fill="#dfe6ff" />}
             <text x={x(node.depth)} y={y(row) - (node.depth < depth ? 8 : 14)} fontSize={10.5} fill="#dfe6ff" textAnchor="middle" fontFamily={MONO}>
               {shortText(valueText(nodeValue(made, node)), fits(column - 10, 10.5))}

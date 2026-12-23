@@ -22,6 +22,8 @@ import {
 import { OverviewHeader } from "./OverviewHeader";
 import { ConfigurationTree } from "./ConfigurationTree";
 import { EveryExperiment } from "./EveryExperiment";
+import { hiddenConfigurations } from "./runStates";
+import { StateHide } from "./StateHide";
 import { RingGraph } from "./RingGraph";
 import { SelectedAnalysis } from "./SelectedAnalysis";
 import { SelectedConfiguration } from "./SelectedConfiguration";
@@ -72,6 +74,10 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
   const [compared, setCompared] = useState<number | null>(null);
   // The configurations as the mission ring or as a tree: kept per mission file.
   const [view, setView] = useKept<"graph" | "tree">(`missionOverview:view:${file}`, "graph");
+  // The states hidden (by name), kept per mission file: the configurations none of whose runs is shown, faint.
+  const [hiddenStates, setHiddenStates] = useKept<string[]>(`missionOverview:hidden:${file}`, []);
+  const hidden = useMemo(() => hiddenConfigurations(overview.configurations.length, overview.experiments, hiddenStates),
+    [overview.configurations.length, overview.experiments, hiddenStates]);
   // An analysis mission's own page: its configurations on the training it read, what its analyses recorded.
   const analysisMission = overview.kind === "analysis";
   const colour = missionKindColour(analysisMission ? "analysis" : "training");
@@ -131,12 +137,13 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
             <SegmentedControl size="xs" value={view} onChange={(value) => setView(value as "graph" | "tree")} aria-label="Configurations as"
               data={[{ value: "graph", label: "Graph" }, { value: "tree", label: "Tree" }]} />
           </div>
+          <StateHide configurations={overview.configurations.length} experiments={overview.experiments} hidden={hiddenStates} onChange={setHiddenStates} />
           {view === "tree" ? (
             <ConfigurationTree overview={overview} mission={name} colour={colour} names={names}
-              launchNumbers={numbers} selected={selected} onSelect={select} lit={lit} />
+              launchNumbers={numbers} selected={selected} onSelect={select} lit={lit} hidden={hidden} />
           ) : (
             <RingGraph overview={overview} names={names} launchNumbers={numbers} mission={name} colour={colour}
-              selected={selected} onSelect={select} lit={lit} onMiddle={onOpenFile} />
+              selected={selected} onSelect={select} lit={lit} hidden={hidden} onMiddle={onOpenFile} />
           )}
         </section>
         {selected !== null && split.handle && <SplitHandle {...split.handle} />}

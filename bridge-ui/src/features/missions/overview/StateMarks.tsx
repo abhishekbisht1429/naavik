@@ -4,7 +4,7 @@
 
 import { useEffect, useRef } from "react";
 
-import { lessMotion, PULSE_KEYFRAMES, PULSE_MS } from "../../../ui/graphs";
+import { lessMotion } from "../../../ui/graphs";
 import { runStateColour, runStateCounts, type RunState } from "./runStates";
 
 /** A run's mark at its value: done, a dot of its score's colour; running or stopped, a hollow diamond of its state's
@@ -44,8 +44,13 @@ export function StateArcs({ cx, cy, r, runs }: { cx: number; cy: number; r: numb
   );
 }
 
-/** Waves out of a running dot, in the running colour: Home's pulse, twice, half a beat apart; one still ring where
- * less motion is asked. */
+/** How long one wave takes to go out (ms): slow, so a page of running dots stays calm. */
+const WAVE_MS = 3200;
+/** A wave: from just round the dot, out a little, fading. */
+const WAVE_KEYFRAMES: Keyframe[] = [{ transform: "scale(0.85)", opacity: 0.6 }, { transform: "scale(1.9)", opacity: 0 }];
+
+/** Waves out of a running dot, in the running colour: two, half a wave apart (gentler than Home's pulse); one still
+ * ring where less motion is asked. */
 export function Wave({ cx, cy, r }: { cx: number; cy: number; r: number }) {
   const first = useRef<SVGCircleElement>(null);
   const second = useRef<SVGCircleElement>(null);
@@ -53,7 +58,7 @@ export function Wave({ cx, cy, r }: { cx: number; cy: number; r: number }) {
   useEffect(() => {
     if (still) return;
     const made = [first.current, second.current].map((circle, at) => (circle && typeof circle.animate === "function"
-      ? circle.animate(PULSE_KEYFRAMES, { duration: PULSE_MS, iterations: Infinity, easing: "ease-out", delay: (at * PULSE_MS) / 2 })
+      ? circle.animate(WAVE_KEYFRAMES, { duration: WAVE_MS, iterations: Infinity, easing: "ease-out", delay: (at * WAVE_MS) / 2 })
       : null));
     return () => made.forEach((animation) => animation?.cancel());
   }, [still]);

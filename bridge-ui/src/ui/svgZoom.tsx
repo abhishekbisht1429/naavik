@@ -6,10 +6,14 @@
 import { ActionIcon, Group, Tooltip } from "@mantine/core";
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
 
+import "./svgZoom.css";
+
 /** How long the hint stays after a plain wheel (ms). */
 const HINT_MS = 1400;
 /** How far a press moves before it is a drag, not a click (px). */
 const DRAG_FROM = 4;
+/** How long after its last step a zoom or a move has ended (ms): until then only the drawing's transform changes. */
+const SETTLED_MS = 160;
 
 /** Where the drawing is shown: its scale, and where its corner is. */
 interface View { k: number; x: number; y: number }
@@ -18,8 +22,9 @@ const WHOLE: View = { k: 1, x: 0, y: 0 };
 export interface SvgZoom {
   /** Give it to the `<svg>`. */
   ref: (svg: SVGSVGElement | null) => void;
-  /** For the `<g>` that holds what zooms. */
+  /** For the `<g>` that holds what zooms: its transform, and its ref (moved directly while a zoom or a move goes on). */
   transform: string;
+  group: (group: SVGGElement | null) => void;
   zoomed: boolean;
   scale: number;
   fit: () => void;
@@ -34,8 +39,34 @@ export function useSvgZoom(width: number, height: number, most = 6): SvgZoom {
   const [svg, setSvg] = useState<SVGSVGElement | null>(null);
   const [view, setView] = useState<View>(WHOLE);
   const [hinted, setHinted] = useState(false);
+  // The view as it is now: while a zoom or a move goes on, ahead of `view` (what the page draws by), which catches up
+  // once it settles; so each step moves the drawing alone, not the page drawn again (with many dots, slow).
   const now = useRef(view);
-  now.current = view;
+  const group = useRef<SVGGElement | null>(null);
+  const frame = useRef(0);
+  const settling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const settle = useCallback((next: View) => {
+    cancelAnimationFrame(frame.current);
+    clearTimeout(settling.current);
+    now.current = next;
+    svg?.removeAttribute("data-moving");
+    setView(next);
+  }, [svg]);
+  const step = useCallback((next: View) => {
+    now.current = next;
+    // While it moves its blurs rest (each drawn again at every scale): marked on the drawing, they come back after.
+    svg?.setAttribute("data-moving", "");
+    if (!frame.current) {
+      frame.current = requestAnimationFrame(() => {
+        frame.current = 0;
+        const { k, x, y } = now.current;
+        group.current?.setAttribute("transform", `translate(${x},${y}) scale(${k})`);
+      });
+    }
+    clearTimeout(settling.current);
+    settling.current = setTimeout(() => settle(now.current), SETTLED_MS);
+  }, [svg, settle]);
+  useEffect(() => () => { cancelAnimationFrame(frame.current); clearTimeout(settling.current); }, []);
 
   /** `view` kept to the whole drawing: never smaller, never past an edge. */
   const kept = useCallback((next: View): View => {
@@ -46,11 +77,11 @@ export function useSvgZoom(width: number, height: number, most = 6): SvgZoom {
   const zoomAt = useCallback((factor: number, at: { x: number; y: number }) => {
     const from = now.current;
     const k = Math.max(1, Math.min(most, from.k * factor));
-    setView(kept({ k, x: at.x - ((at.x - from.x) * k) / from.k, y: at.y - ((at.y - from.y) * k) / from.k }));
-  }, [kept, most]);
+    step(kept({ k, x: at.x - ((at.x - from.x) * k) / from.k, y: at.y - ((at.y - from.y) * k) / from.k }));
+  }, [kept, most, step]);
 
   // Fitted again when what it draws changes size.
-  useEffect(() => setView(WHOLE), [width, height]);
+  useEffect(() => settle(WHOLE), [width, height]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!svg) return;
@@ -93,14 +124,14 @@ export function useSvgZoom(width: number, height: number, most = 6): SvgZoom {
         const middle = { x: (a!.x + b!.x) / 2, y: (a!.y + b!.y) / 2 };
         const from = pinch.view;
         const k = Math.max(1, Math.min(most, from.k * (spread() / Math.max(1, pinch.distance))));
-        setView(kept({ k, x: middle.x - ((middle.x - from.x) * k) / from.k, y: middle.y - ((middle.y - from.y) * k) / from.k }));
+        step(kept({ k, x: middle.x - ((middle.x - from.x) * k) / from.k, y: middle.y - ((middle.y - from.y) * k) / from.k }));
         return;
       }
       if (!press) return;
       const at = inBox(event);
       if (!press.moved && Math.hypot(at.x - press.x, at.y - press.y) < DRAG_FROM) return;
       if (!press.moved) { press.moved = true; svg.setPointerCapture?.(event.pointerId); }
-      setView(kept({ ...press.view, x: press.view.x + at.x - press.x, y: press.view.y + at.y - press.y }));
+      step(kept({ ...press.view, x: press.view.x + at.x - press.x, y: press.view.y + at.y - press.y }));
     };
     const onUp = (event: PointerEvent) => {
       pointers.delete(event.pointerId);
@@ -115,7 +146,7 @@ export function useSvgZoom(width: number, height: number, most = 6): SvgZoom {
     };
     const onDouble = (event: MouseEvent) => {
       if ((event.target as Element | null)?.closest?.("[data-no-pan], [role='button']")) return;
-      setView(WHOLE);
+      settle(WHOLE);
     };
     svg.addEventListener("wheel", onWheel, { passive: false });
     svg.addEventListener("pointerdown", onDown);
@@ -132,17 +163,23 @@ export function useSvgZoom(width: number, height: number, most = 6): SvgZoom {
       svg.removeEventListener("pointercancel", onUp);
       svg.removeEventListener("dblclick", onDouble);
     };
-  }, [svg, kept, zoomAt, most]);
+  }, [svg, kept, zoomAt, most, step, settle]);
 
-  const fit = useCallback(() => setView(WHOLE), []);
-  const zoomBy = useCallback((factor: number) => zoomAt(factor, { x: width / 2, y: height / 2 }), [zoomAt, width, height]);
+  const fit = useCallback(() => settle(WHOLE), [settle]);
+  // A button's zoom is one step: shown at once.
+  const zoomBy = useCallback((factor: number) => {
+    zoomAt(factor, { x: width / 2, y: height / 2 });
+    settle(now.current);
+  }, [zoomAt, settle, width, height]);
   const local = useCallback((clientX: number, clientY: number) => {
     const box = svg?.getBoundingClientRect();
-    return { x: (clientX - (box?.left ?? 0) - view.x) / view.k, y: (clientY - (box?.top ?? 0) - view.y) / view.k };
-  }, [svg, view]);
+    const { k, x, y } = now.current;
+    return { x: (clientX - (box?.left ?? 0) - x) / k, y: (clientY - (box?.top ?? 0) - y) / k };
+  }, [svg]);
+  const setGroup = useCallback((element: SVGGElement | null) => { group.current = element; }, []);
 
   return {
-    ref: setSvg, transform: `translate(${view.x},${view.y}) scale(${view.k})`, zoomed: view.k > 1.001, scale: view.k,
+    ref: setSvg, transform: `translate(${view.x},${view.y}) scale(${view.k})`, group: setGroup, zoomed: view.k > 1.001, scale: view.k,
     fit, zoomBy, local, hinted,
   };
 }

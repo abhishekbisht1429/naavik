@@ -177,7 +177,7 @@ test("the bottom: what each setting does, or every experiment, a part of an axis
   const figure = await screen.findByRole("img", { name: "Every experiment across the settings" });
   const all = within(figure);
   expect(all.getAllByLabelText(/ of [AB]\d$/)).toHaveLength(8);
-  // Kept: the top of the outcome's axis (the plot spans 34 to 232 down the drawing).
+  // Kept: the top of the outcome's axis (the plot spans 42 to 232 down the drawing).
   fireEvent.pointerDown(all.getByRole("slider", { name: "Keep a part of val/acc" }), { button: 0, clientY: 34, pointerId: 1 });
   fireEvent.pointerMove(figure, { clientY: 60, pointerId: 1 });
   fireEvent.pointerUp(figure, { clientY: 60, pointerId: 1 });
@@ -185,6 +185,52 @@ test("the bottom: what each setting does, or every experiment, a part of an axis
   expect(all.getAllByLabelText(/ of [AB]\d kept$/).every((line) => /of B1 kept$/.test(line.getAttribute("aria-label")!))).toBe(true);
   expect(all.getAllByLabelText(/ left out$/)).toHaveLength(6);
   expect(all.getByLabelText("val/acc kept")).toBeTruthy();
+});
+
+test("every experiment's axes grow upwards and move among each other; the outcome, last, says which way is better", async () => {
+  renderAt(`/missions/${PATH}`);
+  fireEvent.click(await screen.findByRole("radio", { name: "Every experiment" }));
+  const all = within(await screen.findByRole("img", { name: "Every experiment across the settings" }));
+  const order = () => all.getAllByRole("button", { name: /: drag it sideways/ }).map((axis) => axis.getAttribute("aria-label")!.split(":")[0]);
+  expect(order()).toEqual(["Axis launch", "Axis session file", "Axis lr"]);
+  expect(all.getByLabelText("Outcome val/acc, higher is better")).toBeTruthy();
+
+  fireEvent.keyDown(all.getByRole("button", { name: /^Axis lr:/ }), { key: "ArrowLeft", altKey: true });
+
+  await waitFor(() => expect(order()).toEqual(["Axis launch", "Axis lr", "Axis session file"]));
+  const labels = all.getAllByLabelText(/^(Axis|Outcome) /).map((axis) => axis.getAttribute("aria-label")!);
+  expect(labels[labels.length - 1]).toMatch(/^Outcome val\/acc/);
+});
+
+test("a state hidden leaves the configurations none of whose runs is shown faint where they are, and not to be clicked", async () => {
+  const base = overviewAnswer();
+  renderAt(`/missions/${PATH}`, () => overviewAnswer({
+    experiments: base.experiments.map((experiment) => (experiment.configuration === 3 ? { ...experiment, state: "failed", status: "failed" } : experiment)),
+  }));
+  const states = within(await screen.findByRole("group", { name: "Show configurations by their runs' states" }));
+  expect(screen.queryAllByRole("button", { name: /\(hidden\)$/ })).toHaveLength(0);
+
+  fireEvent.click(states.getByRole("button", { name: "failed" }));
+
+  const hidden = await screen.findAllByRole("button", { name: /\(hidden\)$/ });
+  expect(hidden).toHaveLength(1);
+  expect(hidden[0]!.getAttribute("aria-label")).toMatch(/^B1 /);
+  expect(states.getByRole("button", { name: "failed" }).getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(states.getByRole("button", { name: "failed" }));
+  await waitFor(() => expect(screen.queryAllByRole("button", { name: /\(hidden\)$/ })).toHaveLength(0));
+});
+
+test("in the tree a larger score sits further along its track, whichever way is better, the tracks saying which", async () => {
+  const base = overviewAnswer();
+  renderAt(`/missions/${PATH}`, () => overviewAnswer({ outcome: { ...base.outcome!, higher_is_better: false } }));
+  fireEvent.click(await screen.findByRole("radio", { name: "Tree" }));
+
+  expect(await screen.findByLabelText(/^Scores: val\/acc, .* lower is better$/)).toBeTruthy();
+  const at = (name: string) => Number(screen.getByLabelText(`${name} on the scores' track`).getAttribute("cx"));
+  const scores = base.configurations.map((configuration) => configuration.score!.mean);
+  const [lowest, highest] = [scores.indexOf(Math.min(...scores)), scores.indexOf(Math.max(...scores))];
+  const names = ["A0", "A1", "B0", "B1"];
+  expect(at(names[highest]!)).toBeGreaterThan(at(names[lowest]!));
 });
 
 const PROBES = "campaigns/vit/missions/probes.yaml";

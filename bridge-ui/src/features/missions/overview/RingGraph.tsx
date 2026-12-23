@@ -9,10 +9,7 @@ import { type ReactNode, useMemo, useState } from "react";
 
 import { useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
 
-import {
-  linkChanges, linkEnds, type Overview, verdictSays, scoreColour, scoreFormat, scoreRange, scoredBy, settingNames, shortText, startNames, valueText,
-  verdictText,
-} from "./overview";
+import { inkOn, linkChanges, linkEnds, type Overview, SCORE_RAMP, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, startNames, valueText, verdictSays, verdictText } from "./overview";
 import { arrowhead, linkShape, placeDotNames, placeLabels, ringLayout } from "./ringLayout";
 import { runStateCounts, runStateText, runsOfConfigurations } from "./runStates";
 import { StateArcs, Wave } from "./StateMarks";
@@ -51,11 +48,15 @@ export interface RingGraphProps {
   onSelect: (index: number) => void;
   /** The configurations lit (a launch hovered): the rest fade; null: all shown. */
   lit: ReadonlySet<number> | null;
+  /** The configurations hidden (by their runs' states): left faint where they are, unnamed and not to be clicked. */
+  hidden?: ReadonlySet<number>;
   /** Clicking the middle. */
   onMiddle?: () => void;
 }
 
-export function RingGraph({ overview, names, launchNumbers, mission, colour, selected, onSelect, lit, onMiddle }: RingGraphProps) {
+const NONE: ReadonlySet<number> = new Set();
+
+export function RingGraph({ overview, names, launchNumbers, mission, colour, selected, onSelect, lit, hidden = NONE, onMiddle }: RingGraphProps) {
   const { ref, width: measured } = useElementSize();
   const width = Math.max(420, measured || 760);
   const height = Math.round(Math.min(780, Math.max(520, width * 0.86)));
@@ -82,6 +83,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
   const shared = overview.shared.length + overview.facts.filter((_, index) => overview.facts[index]!.common).length;
 
   const faded = (index: number) => lit !== null && !lit.has(index);
+  const ghost = (index: number) => hidden.has(index);
   const runsOf = useMemo(() => runsOfConfigurations(overview.experiments), [overview.experiments]);
   const links = overview.links.map((link, index) => {
     const { from, to } = linkEnds(link, configurations);
@@ -96,8 +98,8 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
     const verdict = scored ? verdictText(link, to, format) : "";
     const text = verdict ? `${words} ${verdict}` : words;
     // Named where it is looked at: the path to the best, and the links of the dot hovered or selected.
-    const named = hot || hovered === link.a || hovered === link.b || selected === link.a || selected === link.b;
-    return { link, index, from, to, shape, scored, hot, colour, text, named, dim: faded(link.a) || faded(link.b) };
+    const named = !ghost(link.a) && !ghost(link.b) && (hot || hovered === link.a || hovered === link.b || selected === link.a || selected === link.b);
+    return { link, index, from, to, shape, scored, hot, colour, text, named, dim: faded(link.a) || faded(link.b) || ghost(link.a) || ghost(link.b) };
   });
   const labelled = links.filter((item) => item.named && item.text)
     .sort((a, b) => Number(b.hot) - Number(a.hot));
@@ -119,7 +121,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
   const looked = [selected, hovered].filter((index): index is number => index !== null && index !== undefined);
   const order = [...new Set([...looked, ...(best === null ? [] : [best]),
     ...configurations.flatMap((configuration, index) => (overview.starts[configuration.start]?.configuration === index ? [index] : [])),
-    ...configurations.map((_, index) => index)])];
+    ...configurations.map((_, index) => index)])].filter((index) => !ghost(index));
   const namePlaces = placeDotNames(order.map((index) => {
     const { name, file } = nameOf(index);
     return { index, width: Math.max(name.length * 6, (file?.length ?? 0) * 7), height: file === null ? 13 : 27, givesWay: !looked.includes(index) };
@@ -168,7 +170,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
             <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
           </filter>
         </defs>
-        <g transform={zoomed.transform}>
+        <g transform={zoomed.transform} ref={zoomed.group}>
         {layout.rings.map((radius, index) => {
           // Its name, small and on one line out from the middle: how far from its own starting dot.
           const angle = (208 * Math.PI) / 180;
@@ -226,35 +228,38 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
           const place = namePlaces.get(index);
           const said = nameOf(index);
           const dim = faded(index);
+          const away = ghost(index);
           return (
-            <g key={`dot-${index}`} className="mo-dot" role="button" tabIndex={0} opacity={dim ? 0.18 : 1}
-              aria-label={`${names[index]}${score !== undefined ? ` ${format(score)}` : hollow ? " no experiment" : ` ${by.unscored}`}`}
+            <g key={`dot-${index}`} className="mo-dot" role="button" tabIndex={away ? -1 : 0} opacity={away ? 0.07 : dim ? 0.18 : 1}
+              pointerEvents={away ? "none" : undefined} data-hidden={away || undefined}
+              aria-label={`${names[index]}${score !== undefined ? ` ${format(score)}` : hollow ? " no experiment" : ` ${by.unscored}`}${away ? " (hidden)" : ""}`}
               aria-pressed={selected === index} data-level={configuration.level} data-x={dot.x.toFixed(1)} data-y={dot.y.toFixed(1)}
               onClick={() => onSelect(index)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onSelect(index); }}
               onMouseEnter={() => setHovered(index)} onMouseMove={(event) => say(event, dotLines(index))}
               onMouseLeave={() => { setHover(null); setHovered(null); }}>
-              {runsOf.get(index)?.some((run) => run.state === "running") && <Wave cx={dot.x} cy={dot.y} r={dot.r + 4} />}
+              {!away && runsOf.get(index)?.some((run) => run.state === "running") && <Wave cx={dot.x} cy={dot.y} r={dot.r + 4} />}
+              {/* Inside: its score (a disc in the scores' colours; none: dark, "–"); around it, only where not every run is
+                  done: its runs' states. Nothing else rings a dot but the selection, outside that. */}
               {hollow ? (
-                <circle className="mo-dot-ring" cx={dot.x} cy={dot.y} r={dot.r} fill="#090b14" stroke={ring} strokeWidth={1.6} strokeDasharray="3 3" />
+                <circle className="mo-dot-ring" cx={dot.x} cy={dot.y} r={dot.r} fill="#090b14" stroke="#5f6a8c" strokeWidth={1.4} strokeDasharray="3 3" />
               ) : score === undefined ? (
                 <>
-                  <circle cx={dot.x} cy={dot.y} r={dot.r + 5} fill="none" stroke={ring} strokeWidth={1.2} strokeOpacity={0.4} />
-                  <circle className="mo-dot-ring" cx={dot.x} cy={dot.y} r={dot.r} fill="#090b14" stroke="#4b5573" strokeWidth={2} />
+                  <circle className="mo-dot-ring" cx={dot.x} cy={dot.y} r={dot.r} fill="#161c2e" stroke={BACKGROUND} strokeWidth={1.5} />
                   <text x={dot.x} y={dot.y + 4} fontSize={12} fill={DIM} textAnchor="middle" fontWeight={700} fontFamily={MONO}>–</text>
                 </>
               ) : (
                 <>
-                  <circle cx={dot.x} cy={dot.y} r={dot.r + 9} fill={fill} fillOpacity={0.3} filter="url(#mo-glow)" />
-                  <circle cx={dot.x} cy={dot.y} r={dot.r + 5} fill="none" stroke={ring} strokeWidth={1.2} strokeOpacity={0.6} />
-                  <circle className="mo-dot-ring" cx={dot.x} cy={dot.y} r={dot.r} fill="#090b14" stroke={fill} strokeWidth={2.3} />
-                  <text x={dot.x} y={dot.y + 4} fontSize={Math.max(8, Math.min(11.5, dot.r * 0.75))} fill="#fff" textAnchor="middle" fontWeight={700}
+                  <circle cx={dot.x} cy={dot.y} r={dot.r + 6} fill={fill} fillOpacity={0.22} filter="url(#mo-glow)" />
+                  <circle className="mo-dot-ring" cx={dot.x} cy={dot.y} r={dot.r} fill={fill} stroke={BACKGROUND} strokeWidth={1.5} />
+                  <text x={dot.x} y={dot.y + 4} fontSize={Math.max(8, Math.min(11.5, dot.r * 0.75))} fill={inkOn(fill)} textAnchor="middle" fontWeight={700}
                     fontFamily={MONO}>{short(format(score))}</text>
                 </>
               )}
-              <StateArcs cx={dot.x} cy={dot.y} r={dot.r + 7.5} runs={runsOf.get(index) ?? []} />
-              {selected === index && <circle cx={dot.x} cy={dot.y} r={dot.r + 10} fill="none" stroke="#fff" strokeWidth={1.6} strokeOpacity={0.85} />}
+              <StateArcs cx={dot.x} cy={dot.y} r={dot.r + 4.5} runs={runsOf.get(index) ?? []} />
+              {selected === index && <circle cx={dot.x} cy={dot.y} r={dot.r + 9} fill="none" stroke="#fff" strokeWidth={1.6} strokeOpacity={0.85} />}
               {place && (
-                <text x={place.x + place.width / 2} y={place.y + 10} fontSize={10} fill={score === undefined ? "#5f6a8c" : DIM} textAnchor="middle" fontFamily={MONO}>
+                <text x={place.x + place.width / 2} y={place.y + 10} fontSize={10} textAnchor="middle" fontFamily={MONO}
+                  fill={overview.starts.length > 1 ? ring : score === undefined ? "#5f6a8c" : DIM} fillOpacity={overview.starts.length > 1 && score === undefined ? 0.7 : 1}>
                   {said.name}
                 </text>
               )}
@@ -263,7 +268,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
                   {said.file}
                 </text>
               )}
-              {best === index && (
+              {best === index && !away && (
                 <text x={dot.x} y={dot.y - dot.r - 12} fontSize={11.5} fill="#fde89a" textAnchor="middle" fontWeight={700}>★ best</text>
               )}
             </g>
@@ -295,7 +300,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
         })()}
         {overview.starts.length > 1 && overview.starts.map((_, index) => (
           <g key={`file-${index}`}>
-            <circle cx={width - 20} cy={height - 20 - (overview.starts.length - 1 - index) * 18} r={6} fill="none" stroke={startColour(index)} strokeWidth={1.6} />
+            <rect x={width - 25} y={height - 25 - (overview.starts.length - 1 - index) * 18} width={10} height={10} rx={2} fill={startColour(index)} />
             <text x={width - 32} y={height - 16 - (overview.starts.length - 1 - index) * 18} fontSize={11} fill={startColour(index)} fontFamily={MONO}
               textAnchor="end">{files[index]}</text>
           </g>
@@ -360,10 +365,21 @@ function Legend({ x, y, unscored, analysisMission, backdrop }: {
     [LINK_COLOURS.unscored, "2 3", `${unscored}: no head`],
     [LINK_COLOURS.path, undefined, "the path to the best"],
   );
+  // Over the links: what a dot says, inside it and round it.
   const top = y - (rows.length - 1) * 16;
+  const dots = top - 2 * 18;
   return (
     <g aria-label="Legend">
-      {backdrop && <rect x={x - 8} y={top - 10} width={190} height={rows.length * 16 + 6} rx={6} fill={BACKGROUND} fillOpacity={0.88} />}
+      {backdrop && <rect x={x - 8} y={dots - 12} width={230} height={rows.length * 16 + 2 * 18 + 8} rx={6} fill={BACKGROUND} fillOpacity={0.88} />}
+      <g aria-label="Inside a dot: its score, lighter is better">
+        {SCORE_RAMP.map((colour, at) => <rect key={colour} x={x + at * 5.6} y={dots - 5} width={5.6} height={10} fill={colour} />)}
+        <text x={x + 36} y={dots + 4} fontSize={11} fill={DIM}>inside: the score, lighter is better</text>
+      </g>
+      <g aria-label="Round a dot: how its runs stand, where not all are done">
+        <circle cx={x + 14} cy={dots + 18} r={4} fill="#9583f5" />
+        <StateArcs cx={x + 14} cy={dots + 18} r={7} runs={[{ state: "failed" }, { state: "running" }, { state: "stopped" }]} />
+        <text x={x + 36} y={dots + 22} fontSize={11} fill={DIM}>round it: its runs, where not all done</text>
+      </g>
       {rows.map(([colour, dash, text], index) => (
         <g key={text}>
           <line x1={x} y1={top + index * 16} x2={x + 28} y2={top + index * 16} stroke={colour} strokeWidth={1.8} strokeDasharray={dash} />

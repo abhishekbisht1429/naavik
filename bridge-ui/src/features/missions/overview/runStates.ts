@@ -43,3 +43,31 @@ export function runsOfConfigurations<T extends { configuration: number }>(experi
   for (const experiment of experiments) runs.set(experiment.configuration, [...(runs.get(experiment.configuration) ?? []), experiment]);
   return runs;
 }
+
+/** What a configuration with no run yet is, among the states it may be hidden by. */
+export const NOT_RUN = "not run";
+/** The states shown or hidden: a run's (by its name: done, running, …), or `NOT_RUN`. */
+export const SHOWN_STATES: readonly string[] = [...RUN_STATES.map((state) => NAMES[state]), NOT_RUN];
+
+/** Each state's name, colour and how many it counts (runs; configurations with none, for `NOT_RUN`), those with
+ * none left out. */
+export function shownStateCounts(configurations: number, experiments: readonly { configuration: number; state?: string | null }[]):
+  { name: string; colour: string; count: number }[] {
+  const runs = runsOfConfigurations(experiments);
+  const notRun = Array.from({ length: configurations }, (_, index) => index).filter((index) => !runs.get(index)?.length).length;
+  return [...runStateCounts(experiments).map(({ state, count }) => ({ name: NAMES[state], colour: runStateColour(state), count })),
+    ...(notRun ? [{ name: NOT_RUN, colour: "#5f6a8c", count: notRun }] : [])];
+}
+
+/** The configurations hidden when the states `hidden` are (by name): those none of whose runs is in a state shown
+ * (one with no run: when `NOT_RUN` is hidden). */
+export function hiddenConfigurations(configurations: number, experiments: readonly { configuration: number; state?: string | null }[],
+  hidden: readonly string[]): Set<number> {
+  if (!hidden.length) return new Set();
+  const runs = runsOfConfigurations(experiments);
+  const shown = (state: string | null | undefined) => !hidden.includes(known(state) ? NAMES[state] : "state not known");
+  return new Set(Array.from({ length: configurations }, (_, index) => index).filter((index) => {
+    const own = runs.get(index) ?? [];
+    return own.length ? !own.some((run) => shown(run.state)) : hidden.includes(NOT_RUN);
+  }));
+}

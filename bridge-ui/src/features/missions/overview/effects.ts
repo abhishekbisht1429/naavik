@@ -99,8 +99,10 @@ export interface Axis {
   name: string;
   /** Its values bottom up (a category axis), or null: the outcome's (a scale). */
   values: unknown[] | null;
-  /** The outcome's range, its worse end first (bottom). */
+  /** The outcome's range, its least first (bottom): values grow upwards on every axis alike. */
   range?: [number, number];
+  /** The outcome's: which way is better (up: higher). */
+  better?: "up" | "down";
 }
 
 export interface ExperimentLine {
@@ -127,11 +129,9 @@ export function experimentLines(overview: Overview, mission: string): { axes: Ax
     })),
   ];
   const read = overview.experiments.map((experiment) => experiment.value).filter((value): value is number => value !== null && value !== undefined);
-  const range: [number, number] | undefined = read.length
-    ? (scoring(overview)?.higher_is_better === false ? [Math.max(...read), Math.min(...read)] : [Math.min(...read), Math.max(...read)])
-    : undefined;
+  const range: [number, number] | undefined = read.length ? [Math.min(...read), Math.max(...read)] : undefined;
   const by = scoring(overview);
-  if (by) axes.push({ key: "outcome", name: by.tag, values: null, range });
+  if (by) axes.push({ key: "outcome", name: by.tag, values: null, range, better: by.higher_is_better ? "up" : "down" });
   const spot = (values: unknown[], value: unknown) => {
     const at = values.findIndex((each) => key(each) === key(value));
     return at < 0 ? null : values.length === 1 ? 0.5 : at / (values.length - 1);
@@ -143,8 +143,8 @@ export function experimentLines(overview: Overview, mission: string): { axes: Ax
       if (axis.key === "launch") return spot(axis.values!, experiment.launch);
       if (axis.key === "outcome") {
         if (experiment.value === null || experiment.value === undefined || !axis.range) return null;
-        const [worse, better] = axis.range;
-        return worse === better ? 0.5 : (experiment.value - worse) / (better - worse);
+        const [least, most] = axis.range;
+        return least === most ? 0.5 : (experiment.value - least) / (most - least);
       }
       return spot(axis.values!, made.runs[experiment.configuration]?.values.get(axis.key));
     }),

@@ -1,20 +1,27 @@
 /** Every experiment across the settings (parallel coordinates): an axis per
- * launch, session file and setting the configurations differ in and the
- * outcome (better at the top), a line per experiment through its values;
- * the selected configuration's lines glowing. Dragging along an axis keeps
- * the lines inside that part of it (on several axes: inside all); a click on
- * an axis lets it go. A line clicked selects its configuration. */
+ * launch, session file and setting the configurations differ in, each growing
+ * upwards, and last the outcome (its own: in the scores' colours, saying which
+ * way is better); a line per experiment through its values; the selected
+ * configuration's lines glowing. Dragging along an axis keeps the lines inside
+ * that part of it (on several axes: inside all); a click on an axis lets it
+ * go. An axis' name dragged sideways (or Alt and an arrow) moves it among the
+ * others. A line clicked selects its configuration. */
 
 import { useElementSize } from "@mantine/hooks";
 import { type PointerEvent as ReactPointerEvent, useMemo, useState } from "react";
 
+import { movedLevel } from "../../launches/experimentTree";
+import { useKept } from "../../../ui/kept";
 import { experimentLines, keptLines } from "./effects";
 import { type Overview, scoreColour, scoreFormat, scoreRange, valueText } from "./overview";
 
 const DIM = "#7f8bb0";
 const MONO = "var(--mantine-font-family-monospace)";
 const HEIGHT = 250;
-const [TOP, BOTTOM, LEFT, RIGHT] = [34, 18, 46, 64];
+const [TOP, BOTTOM, LEFT, RIGHT] = [42, 18, 46, 64];
+const OUTCOME = "#5ce1ff";
+/** How far a name moves before it is dragged, not clicked (px). */
+const DRAG_FROM = 4;
 const SELECTED = "#fde68a";
 
 export interface EveryExperimentProps {
@@ -35,8 +42,24 @@ export function EveryExperiment({ overview, mission, names, launchNumbers, selec
   const [ranges, setRanges] = useState<Map<string, [number, number]>>(new Map());
   const [brushing, setBrushing] = useState<{ axis: string; from: number; to: number } | null>(null);
   const kept = useMemo(() => (ranges.size ? keptLines(lines, axes, ranges) : null), [lines, axes, ranges]);
+  // The axes in the order asked (the outcome last, always): each axis' index in `axes` at its place.
+  const [asked, setAsked] = useKept<string[]>(`missionOverview:axes:${mission}`, []);
+  const movable = axes.filter((axis) => axis.key !== "outcome").map((axis) => axis.key);
+  const order = [...asked.filter((key) => movable.includes(key)), ...movable.filter((key) => !asked.includes(key))];
+  const placed = [...order, ...axes.filter((axis) => axis.key === "outcome").map((axis) => axis.key)]
+    .map((key) => axes.findIndex((axis) => axis.key === key));
+  const [moving, setMoving] = useState<{ key: string; x0: number; x: number } | null>(null);
+  const moveAxis = (key: string, to: number) => setAsked(movedLevel(order, key, to));
 
-  const x = (axis: number) => (axes.length === 1 ? width / 2 : LEFT + (axis / (axes.length - 1)) * (width - LEFT - RIGHT));
+  const spacing = axes.length === 1 ? 0 : (width - LEFT - RIGHT) / (axes.length - 1);
+  const x = (place: number) => (axes.length === 1 ? width / 2 : LEFT + place * spacing);
+  const pointerX = (event: ReactPointerEvent) => event.clientX - (event.currentTarget as Element).closest("svg")!.getBoundingClientRect().left;
+  const endMove = () => {
+    if (!moving) return;
+    const from = order.indexOf(moving.key);
+    if (Math.abs(moving.x - moving.x0) >= DRAG_FROM && spacing > 0) moveAxis(moving.key, Math.round(from + (moving.x - moving.x0) / spacing));
+    setMoving(null);
+  };
   const y = (at: number) => TOP + (1 - at) * (HEIGHT - TOP - BOTTOM);
   const share = (pixel: number) => Math.min(1, Math.max(0, 1 - (pixel - TOP) / (HEIGHT - TOP - BOTTOM)));
   const range = scoreRange(overview);
@@ -55,9 +78,10 @@ export function EveryExperiment({ overview, mission, names, launchNumbers, selec
   const path = (at: readonly (number | null)[]) => {
     let d = "";
     let open = false;
-    at.forEach((value, axis) => {
-      if (value === null) { open = false; return; }
-      d += `${open ? "L" : "M"}${x(axis)},${y(value)} `;
+    placed.forEach((axis, place) => {
+      const value = at[axis];
+      if (value === null || value === undefined) { open = false; return; }
+      d += `${open ? "L" : "M"}${x(place)},${y(value)} `;
       open = true;
     });
     return d.trim();
@@ -67,13 +91,24 @@ export function EveryExperiment({ overview, mission, names, launchNumbers, selec
   return (
     <div ref={ref} style={{ position: "relative", width: "100%" }}>
       <svg width={width} height={HEIGHT} role="img" aria-label="Every experiment across the settings" style={{ display: "block" }}
-        onPointerMove={(event) => brushing && setBrushing({ ...brushing, to: share(pointerY(event)) })}
-        onPointerUp={endBrush} onPointerLeave={endBrush}>
+        onPointerMove={(event) => {
+          if (brushing) setBrushing({ ...brushing, to: share(pointerY(event)) });
+          if (moving) setMoving({ ...moving, x: pointerX(event) });
+        }}
+        onPointerUp={() => { endBrush(); endMove(); }} onPointerLeave={() => { endBrush(); endMove(); }}>
         <defs>
           <filter id="pc-glow" filterUnits="userSpaceOnUse" x={0} y={0} width={width} height={HEIGHT}>
             <feGaussianBlur stdDeviation="2.4" result="blur" />
             <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
           </filter>
+          {range && (
+            <linearGradient id="pc-outcome" x1={0} y1={1} x2={0} y2={0}>
+              {[0, 0.25, 0.5, 0.75, 1].map((at) => {
+                const [least, most] = range.worst < range.best ? [range.worst, range.best] : [range.best, range.worst];
+                return <stop key={at} offset={at} stopColor={scoreColour(least + (most - least) * at, range.worst, range.best)} />;
+              })}
+            </linearGradient>
+          )}
         </defs>
         {ordered.map((line) => {
           const experiment = overview.experiments[line.experiment]!;
@@ -92,7 +127,11 @@ export function EveryExperiment({ overview, mission, names, launchNumbers, selec
             </g>
           );
         })}
-        {axes.map((axis, index) => {
+        {placed.map((axisAt, index) => {
+          const axis = axes[axisAt]!;
+          const outcome = axis.key === "outcome";
+          const place = order.indexOf(axis.key);
+          const shifted = moving?.key === axis.key && Math.abs(moving.x - moving.x0) >= DRAG_FROM ? moving.x - moving.x0 : 0;
           const kept = brushing?.axis === axis.key ? [brushing.from, brushing.to] as const : ranges.get(axis.key);
           const ticks: { at: number; text: string }[] = axis.values
             ? axis.values.map((value, at) => ({
@@ -102,11 +141,39 @@ export function EveryExperiment({ overview, mission, names, launchNumbers, selec
             : axis.range ? [0, 0.5, 1].map((at) => ({ at, text: format(axis.range![0] + (axis.range![1] - axis.range![0]) * at) })) : [];
           const last = index === axes.length - 1;
           return (
-            <g key={axis.key} aria-label={`Axis ${axis.name}`}>
-              <line x1={x(index)} x2={x(index)} y1={TOP} y2={HEIGHT - BOTTOM} stroke="#3b4a73" strokeWidth={1.2} />
-              <text x={x(index)} y={TOP - 14} fontSize={11.5} fontWeight={700} fill="#dfe6ff" textAnchor={last ? "end" : index === 0 ? "start" : "middle"}>
-                {axis.name}
-              </text>
+            <g key={axis.key} aria-label={`Axis ${axis.name}`} transform={shifted ? `translate(${shifted}, 0)` : undefined}>
+              {outcome && range
+                ? <rect x={x(index) - 3} y={TOP} width={6} height={HEIGHT - TOP - BOTTOM} rx={3} fill="url(#pc-outcome)" opacity={0.85} aria-label={`${axis.name}: the scores' colours`} />
+                : <line x1={x(index)} x2={x(index)} y1={TOP} y2={HEIGHT - BOTTOM} stroke={shifted ? "#5ce1ff" : "#3b4a73"} strokeWidth={1.2} />}
+              {outcome ? (
+                <g aria-label={`Outcome ${axis.name}, ${axis.better === "down" ? "lower" : "higher"} is better`}>
+                  <text x={x(index)} y={TOP - 22} fontSize={11.5} fontWeight={700} fill={OUTCOME} textAnchor="end">{axis.name}</text>
+                  <text x={x(index)} y={TOP - 9} fontSize={10} fill={OUTCOME} fillOpacity={0.8} textAnchor="end">
+                    {axis.better === "down" ? "lower is better ↓" : "higher is better ↑"}
+                  </text>
+                </g>
+              ) : (
+                <g role="button" tabIndex={0} style={{ cursor: shifted ? "grabbing" : "grab", outline: "none" }}
+                  aria-label={`Axis ${axis.name}: drag it sideways, or Alt and an arrow key, to move it`}
+                  onPointerDown={(event: ReactPointerEvent<SVGGElement>) => {
+                    if (event.button !== 0) return;
+                    (event.currentTarget.ownerSVGElement as Element | null)?.setPointerCapture?.(event.pointerId);
+                    const at = pointerX(event);
+                    setMoving({ key: axis.key, x0: at, x: at });
+                  }}
+                  onKeyDown={(event) => {
+                    if (!event.altKey || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
+                    event.preventDefault();
+                    moveAxis(axis.key, place + (event.key === "ArrowLeft" ? -1 : 1));
+                  }}>
+                  <title>{`${axis.name}: drag sideways to move it`}</title>
+                  <rect x={x(index) - (index === 0 ? 4 : axis.name.length * 3.4 + 6)} y={TOP - 30} width={axis.name.length * 6.8 + 12} height={20} rx={5}
+                    fill={shifted ? "#123042" : "transparent"} />
+                  <text x={x(index)} y={TOP - 16} fontSize={11.5} fontWeight={700} fill={shifted ? "#5ce1ff" : "#dfe6ff"} textAnchor={index === 0 ? "start" : "middle"}>
+                    {axis.name}
+                  </text>
+                </g>
+              )}
               {ticks.map((tick) => (
                 <g key={`${axis.key}-${tick.at}`}>
                   <rect x={x(index) - 2.5} y={y(tick.at) - 2.5} width={5} height={5} fill="#8fa3e0" />

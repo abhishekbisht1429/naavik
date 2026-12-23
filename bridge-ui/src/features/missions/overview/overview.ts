@@ -233,7 +233,9 @@ export function scoreFormat(values: readonly number[]): (value: number) => strin
 }
 
 /** The colours scores are drawn in, worst to best: one ramp (violet, magenta, orange, yellow). */
-export const SCORE_RAMP = ["#7c3aed", "#d9468f", "#f2734a", "#f5b13d", "#fde68a"] as const;
+// One hue, darker worse to lighter better: none of the states' colours (red failed, orange stopped, …), so a score is
+// never read as a state.
+export const SCORE_RAMP = ["#4a3aa8", "#6a55d8", "#9583f5", "#c3b8ff", "#f1edff"] as const;
 /** A configuration with no score. */
 export const NO_SCORE = "#4b5573";
 
@@ -245,6 +247,12 @@ export function scoreColour(value: number | null | undefined, worst: number, bes
   const low = Math.floor(place);
   const high = Math.min(SCORE_RAMP.length - 1, low + 1);
   return mix(SCORE_RAMP[low]!, SCORE_RAMP[high]!, place - low);
+}
+
+/** The letters' colour on `ground` (a `#rrggbb`): dark on a light one, white on a dark one. */
+export function inkOn(ground: string): string {
+  const [r, g, b] = [1, 3, 5].map((at) => parseInt(ground.slice(at, at + 2), 16) / 255);
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 0.55 ? "#05060b" : "#ffffff";
 }
 
 function mix(a: string, b: string, share: number): string {

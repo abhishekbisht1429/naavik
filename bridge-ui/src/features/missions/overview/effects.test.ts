@@ -32,7 +32,7 @@ test("a pair about equal is no win: the winner is no longer better in all, and n
   expect(lr.gain).toBeNull();
 });
 
-test("every experiment is a line through launch, session file, settings and outcome, the better at the top", () => {
+test("every experiment is a line through launch, session file, settings and outcome, each growing upwards", () => {
   const overview = overviewAnswer();
 
   const { axes, lines } = experimentLines(overview, "sweep.yaml");
@@ -46,8 +46,11 @@ test("every experiment is a line through launch, session file, settings and outc
   expect(worst.at[0]).toBe(0);
   expect(best.at[0]).toBe(1);
 
+  // Lower better: the least still at the bottom, the axis saying better is down.
   const lower = experimentLines(overviewAnswer({ outcome: { ...overview.outcome!, higher_is_better: false } }), "sweep.yaml");
-  expect(lower.lines.find((line) => line.experiment === worst.experiment)!.at[3]).toBeCloseTo(1, 6);
+  expect(lower.lines.find((line) => line.experiment === worst.experiment)!.at[3]).toBeCloseTo(0, 6);
+  expect(lower.axes[3]!.better).toBe("down");
+  expect(axes[3]!.better).toBe("up");
 });
 
 test("a part of an axis kept keeps the lines inside it; on two axes, those inside both", () => {

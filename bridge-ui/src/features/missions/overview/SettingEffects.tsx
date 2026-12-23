@@ -1,8 +1,9 @@
 /** What each setting does: a panel per setting some configurations differ
- * in alone; a dot per such configuration at its score over the setting's
- * values, a line joining each pair (the rest held equal); which value wins
- * its pairs, and by how much when it wins them all. A dot clicked selects
- * its configuration. */
+ * in alone; a dot per such configuration at its score (growing upwards, as
+ * every axis of the page; the outcome named over it, with which way is better)
+ * over the setting's values, a line joining each pair (the rest held equal);
+ * which value wins its pairs, and by how much when it wins them all. A dot
+ * clicked selects its configuration. */
 
 import { useMemo } from "react";
 
@@ -13,7 +14,7 @@ const BACKGROUND = "#05060b";
 const DIM = "#7f8bb0";
 const MONO = "var(--mantine-font-family-monospace)";
 const [WIDTH, HEIGHT] = [300, 168];
-const [LEFT, RIGHT, TOP, BOTTOM] = [46, 46, 12, 26];
+const [LEFT, RIGHT, TOP, BOTTOM] = [52, 46, 24, 26];
 
 export interface SettingEffectsProps {
   overview: Overview;
@@ -39,14 +40,15 @@ export function SettingEffects({ overview, names, selected, onSelect, lit }: Set
 function Panel({ panel, overview, names, selected, onSelect, lit }: SettingEffectsProps & { panel: EffectPanel }) {
   const range = scoreRange(overview);
   const format = scoreFormat(overview.configurations.flatMap((configuration) => (configuration.score ? [configuration.score.mean] : [])));
-  // Better at the top: the worst at the bottom of every panel alike.
-  const [worst, best] = range ? [range.worst, range.best] : [0, 1];
-  const pad = Math.abs(best - worst) * 0.1 || Math.abs(best) * 0.05 || 1;
+  // The least at the bottom, as on every axis of the page (which way is better: said over it), every panel alike.
+  const [least, most] = range ? [Math.min(range.worst, range.best), Math.max(range.worst, range.best)] : [0, 1];
+  const pad = (most - least) * 0.1 || Math.abs(most) * 0.05 || 1;
   const y = (value: number) => {
-    const share = worst === best ? 0.5 : (value - worst) / (best - worst);
-    const [low, high] = [-pad / Math.abs(best - worst || 1), 1 + pad / Math.abs(best - worst || 1)];
-    return TOP + (1 - (share - low) / (high - low)) * (HEIGHT - TOP - BOTTOM);
+    const [low, high] = [least - pad, most + pad];
+    return TOP + (1 - (value - low) / (high - low)) * (HEIGHT - TOP - BOTTOM);
   };
+  const by = scoring(overview);
+  const ticks = range ? (least === most ? [least] : [least, (least + most) / 2, most]) : [];
   const x = (at: number) => (panel.values.length === 1 ? WIDTH / 2 : LEFT + (at / (panel.values.length - 1)) * (WIDTH - LEFT - RIGHT));
   const placed = new Map(panel.dots.map((dot) => [dot.configuration, dot.at]));
   const score = (index: number) => overview.configurations[index]?.score?.mean ?? null;
@@ -68,6 +70,17 @@ function Panel({ panel, overview, names, selected, onSelect, lit }: SettingEffec
         )}
       </div>
       <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} width="100%" role="img" aria-label={`${panel.name}: a dot per configuration at its score, a line per pair`}>
+        {by && (
+          <text x={4} y={11} fontSize={10} fill={DIM} fontFamily={MONO} aria-label={`Up the side: ${by.tag}, ${by.higher_is_better ? "higher" : "lower"} is better`}>
+            {`y: ${shortText(by.tag, 18)} · ${by.higher_is_better ? "higher is better ↑" : "lower is better ↓"}`}
+          </text>
+        )}
+        {ticks.map((value) => (
+          <g key={`tick-${value}`}>
+            <line x1={LEFT - 8} x2={WIDTH - RIGHT + 8} y1={y(value)} y2={y(value)} stroke="#141b30" />
+            <text x={LEFT - 12} y={y(value) + 3.5} fontSize={9.5} fill={DIM} textAnchor="end" fontFamily={MONO}>{format(value)}</text>
+          </g>
+        ))}
         {panel.values.map((value, at) => (
           <g key={`value-${at}`}>
             <line x1={x(at)} x2={x(at)} y1={TOP} y2={HEIGHT - BOTTOM} stroke="#1c2540" />

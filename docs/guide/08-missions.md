@@ -406,15 +406,20 @@ its sessions, the last value or the best, which way is better), and **Graph
 configuration: its score, what differs from its session file, its runs and
 curves, **Compare with…** and **Launch again with…**. Below: **What each
 setting does** (pairs that differ in one setting only), **Every experiment**
-(a line per experiment across its settings) and, when the mission's
+(a line per experiment across its settings; drag an axis' name sideways to move
+it, the outcome staying last; every axis grows upwards) and, when the mission's
 checkpoints were analysed, **Training vs analysis**.
 
 The ring and the tree zoom with Ctrl (⌘ on a Mac) and the wheel, or a pinch;
 a plain wheel still scrolls the page. Drag to move round, double-click (or
 **Fit the whole**) to see it all again. The bar between the drawing and the
 selected configuration drags to share the width (double-click: back to its
-first share). A configuration's runs are marked by state, in Home's colours:
-a wave round a dot still running, arcs for its runs not done, and on **How
+first share). Inside a dot is its score (lighter is better; in the tree, a
+mark further along its track is a larger score, and the heading says which way
+is better). Round a dot, only where not every run is done, are its runs'
+states, in Home's colours: a wave round a dot still running, arcs for its runs
+not done. The state pills over the drawing hide configurations by their runs'
+states (one none of whose runs is shown stays faint where it is), and on **How
 the mission went** a diamond for a run running or stopped part way
 (interrupted, preempted, cancelled) and a cross for one that failed. Each run
 opens its experiment page (↗). **Compare with…** and a second dot compare the
