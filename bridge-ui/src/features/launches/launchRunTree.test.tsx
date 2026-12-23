@@ -69,7 +69,7 @@ function analysed(id: string, experiment: string, iteration: number, file: strin
 const SUMMARY: Model<"SummaryView"> = {
   metrics: [{ tag: "acc", direction: null }], last_n: null, fields: ["last", "best"],
   columns: [], groups: null, seed_keys: [], shared: {}, unknown_config_sessions: [], ignored_keys: [], sort: null, problems: [],
-  tensorboard_command: null,
+  not_here: [], tensorboard_command: null,
   sources: [{ mission: "eval-1", path: "/repo/hpc-results/eval-1", fetched: true, host: null, fetched_at: null }],
   sessions: [
     analysed("eval/probe/000", "lr1/s1", 4, PROBE),

@@ -53,7 +53,7 @@ const SUMMARY: Model<"SummaryView"> = {
   ignored_keys: [],
   sort: null,
   problems: ["lr0.3/s1: loss is not written by this session"],
-  sources: [],
+  sources: [], not_here: [],
   tensorboard_command: null,
 };
 

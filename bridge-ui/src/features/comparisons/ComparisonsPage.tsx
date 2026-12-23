@@ -1,12 +1,16 @@
-/** Sessions compared, as `summarize` compares them: the missions and runs
- * picked (kept in the address), a table of seed groups and one of the
- * sessions (the hyperparameters that differ, then each metric), the config
- * they share, and the problems the bridge found. A mission that ran
+/** Experiments compared: the launches, experiments, graph tags and runs
+ * picked (kept in the address), looked at through one lens at a time (kept
+ * there too). Outcomes: their sessions as `summarize` compares them, a
+ * table of seed groups and one of the sessions (the hyperparameters that
+ * differ, then each metric), their curves, the config they share, and the
+ * problems the bridge found. The other lenses are of launches' experiments
+ * (`targetsOf`): what their configs differ in, what their runs recorded of
+ * the code and the machine, and what they cost. A mission that ran
  * elsewhere is read from its fetched copy: the page offers to fetch its
  * metrics (the Fetch operation, without checkpoints or logs), and to fetch
  * them again. */
 
-import { Accordion, Alert, Button, Code, CopyButton, Group, List, MultiSelect, Stack, Switch, TagsInput, Text, Title } from "@mantine/core";
+import { Accordion, Alert, Button, Code, CopyButton, Group, List, MultiSelect, SegmentedControl, Stack, Switch, TagsInput, Text, Title } from "@mantine/core";
 
 import { useDomain, usePaged } from "../../api/hooks";
 import { DataTable, columnsOf } from "../../ui/DataTable";
@@ -15,9 +19,11 @@ import { Loading } from "../../ui/Loading";
 import { REFRESH_MS } from "../launches/LaunchesPage";
 import { InMission } from "../missions/overview/InMission";
 import { AcrossCheckpointsSection } from "./AcrossCheckpointsSection";
+import { ConfigLens } from "./ConfigLens";
 import { CurvesSection } from "./CurvesSection";
 import { FetchMetrics, NotFetched } from "./FetchMetrics";
-import { type ComparisonSearch, comparisonQuery, comparisonSearch, hasSources, missionsToFetch } from "./search";
+import { RecordsLens } from "./RecordsLens";
+import { type ComparisonSearch, comparisonQuery, comparisonSearch, hasSources, type Lens, LENSES, missionsToFetch, targetsOf } from "./search";
 import {
   type GroupRow,
   type SessionRow,
@@ -116,12 +122,33 @@ function Experiments({ mission, search, onSearch }: { mission: string } & Search
   );
 }
 
+/** The checkout's graph tags: the experiments each selects are compared, of whatever launches. */
+function Tags({ search, onSearch }: Searched) {
+  const tags = useDomain("/api/v1/tags", {}, { refetchOnWindowFocus: false });
+  const picked = search.tag ?? [];
+  const names = [...new Set([...picked, ...(tags.data?.items ?? []).map((tag) => tag.name)])];
+  if (!names.length) return null;
+  return (
+    <MultiSelect
+      label="Tags"
+      placeholder={picked.length ? undefined : "the experiments a tag selects"}
+      data={names}
+      value={picked}
+      onChange={(tag) => onSearch(comparisonSearch({ ...search, tag }))}
+      searchable
+      clearable
+      miw={220}
+    />
+  );
+}
+
 function Sources({ search, onSearch }: { search: ComparisonSearch; onSearch: (search: ComparisonSearch) => void }) {
   const missions = usePaged("/api/v1/missions", {});
   // What is picked stays offered, though it is not on the lists' first pages.
   const missionIds = [...new Set([...search.mission, ...missions.items.map((item) => item.mission)])];
   return (
     <Group align="flex-end" wrap="wrap">
+      {search.run.length === 0 && <Tags search={search} onSearch={onSearch} />}
       <MultiSelect
         label="Launches"
         placeholder={search.mission.length ? undefined : "pick launches"}
@@ -264,7 +291,48 @@ function Summarized({ search, onSearch }: Searched) {
   const summary = useDomain("/api/v1/comparisons/summary", { params: { query: comparisonQuery(search) } }, { refetchInterval: REFRESH_MS });
   const toFetch = missionsToFetch(summary.error, search.mission);
   if (toFetch.length > 0) return <NotFetched missions={toFetch} />;
-  return <Loading query={summary}>{(data) => <Comparison summary={data} search={search} onSearch={onSearch} />}</Loading>;
+  return (
+    <Loading query={summary}>
+      {(data) => (
+        <Stack>
+          {/* Launches a tag reaches whose runs are not here: what is here is compared, the rest offered. */}
+          {(data.not_here ?? []).length > 0 && <NotFetched missions={data.not_here ?? []} />}
+          <Comparison summary={data} search={search} onSearch={onSearch} />
+        </Stack>
+      )}
+    </Loading>
+  );
+}
+
+const LENS_NAMES: Record<Lens, string> = {
+  outcomes: "Outcomes", overview: "Overview", config: "Config", code: "Code & environment", cost: "Cost",
+};
+
+/** The lenses offered: every one of launches' experiments; of recorded runs alone, their outcomes. */
+function lensesOf(search: ComparisonSearch): Lens[] {
+  return targetsOf(search).length && !search.run.length ? LENSES.filter((lens) => lens !== "overview") : [LENSES[0]];
+}
+
+function Lenses({ search, onSearch }: Searched) {
+  const offered = lensesOf(search);
+  const lens = search.lens && offered.includes(search.lens) ? search.lens : LENSES[0];
+  const targets = targetsOf(search);
+  return (
+    <Stack>
+      {offered.length > 1 && (
+        <SegmentedControl
+          aria-label="What is looked at"
+          data={offered.map((value) => ({ value, label: LENS_NAMES[value] }))}
+          value={lens}
+          onChange={(value) => onSearch(comparisonSearch({ ...search, lens: value }))}
+          style={{ alignSelf: "flex-start" }}
+        />
+      )}
+      {lens === "config" ? <ConfigLens targets={targets} />
+        : lens === "code" || lens === "cost" ? <RecordsLens targets={targets} lens={lens} />
+          : <Summarized search={search} onSearch={onSearch} />}
+    </Stack>
+  );
 }
 
 export function ComparisonsPage({ search, onSearch }: { search: ComparisonSearch; onSearch: (search: ComparisonSearch) => void }) {
@@ -273,7 +341,7 @@ export function ComparisonsPage({ search, onSearch }: { search: ComparisonSearch
       <Title order={3}>Comparisons</Title>
       <Sources search={search} onSearch={onSearch} />
       {hasSources(search) ? (
-        <Summarized search={search} onSearch={onSearch} />
+        <Lenses search={search} onSearch={onSearch} />
       ) : (
         <Text size="sm" c="dimmed">
           Pick missions to compare their sessions.

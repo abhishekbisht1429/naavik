@@ -13,7 +13,7 @@ import { AnchorLink } from "../../ui/links";
 import { launchPage } from "../home/pages";
 
 const COMPARED_PATHS: readonly unknown[] = ["/api/v1/comparisons/summary", "/api/v1/presentation/curves", "/api/v1/presentation/across",
-  "/api/v1/missions/overview", "/api/v1/missions/overview/recorded"];
+  "/api/v1/comparisons/records", "/api/v1/missions/overview", "/api/v1/missions/overview/recorded"];
 
 /** What analyses measured (the results page's), asked under paths of their own. */
 const ANALYSIS_PATHS = "/api/v1/presentation/analysis/";

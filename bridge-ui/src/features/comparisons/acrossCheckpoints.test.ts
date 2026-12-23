@@ -43,7 +43,7 @@ const BASE: Summary = {
   ignored_keys: [],
   sort: null,
   problems: [],
-  sources: [],
+  sources: [], not_here: [],
   tensorboard_command: null,
 };
 

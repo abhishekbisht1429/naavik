@@ -10,6 +10,10 @@ export interface ComparisonSearch {
   /** Only these experiments of their missions (`<mission>/<experiment>`); a
    * mission with none here: all of its. */
   experiment?: string[];
+  /** Graph tags: the experiments each selects, of whatever launches. */
+  tag?: string[];
+  /** What is looked at of them (none: their outcomes). */
+  lens?: Lens;
   /** Recorded runs, by id or its start (from an address; the page picks missions). */
   run: string[];
   /** Tags to report, `tag[:min|:max]`; none: every tag. */
@@ -21,6 +25,12 @@ export interface ComparisonSearch {
   /** Also the mean of each tag's last N points. */
   last_n?: number;
 }
+
+/** What a comparison is looked at through: the outcomes of its sessions; its configurations seen at once (as a
+ * mission's overview shows its launches'); what their configs differ in; what their runs recorded of the code and
+ * the machine; and what they cost. */
+export const LENSES = ["outcomes", "overview", "config", "code", "cost"] as const;
+export type Lens = (typeof LENSES)[number];
 
 function texts(value: unknown): string[] {
   const given = Array.isArray(value) ? value : value === undefined ? [] : [value];
@@ -39,6 +49,9 @@ export function comparisonSearch(search: Record<string, unknown>): ComparisonSea
   // Only of the missions compared, and not beside runs (their sessions have no mission's name).
   const experiment = texts(search.experiment).filter((name) => found.mission.some((mission) => name.startsWith(`${mission}/`)));
   if (experiment.length && !found.run.length) found.experiment = experiment;
+  const tag = texts(search.tag);
+  if (tag.length && !found.run.length) found.tag = tag;
+  if (LENSES.includes(search.lens as Lens) && search.lens !== LENSES[0]) found.lens = search.lens as Lens;
   const curve = texts(search.curve);
   if (curve.length) found.curve = curve;
   const lastN = Number(search.last_n);
@@ -48,7 +61,20 @@ export function comparisonSearch(search: Record<string, unknown>): ComparisonSea
 
 /** Whether it names anything to compare. */
 export function hasSources(search: ComparisonSearch): boolean {
-  return search.mission.length + search.run.length > 0;
+  return search.mission.length + search.run.length + (search.tag?.length ?? 0) > 0;
+}
+
+/** What it compares, as the bridge and `naavik compare` name it: each tag, each experiment picked, and every
+ * launch none is picked of (recorded runs are no target: they are no launch's experiments). */
+export function targetsOf(search: ComparisonSearch): string[] {
+  const picked = search.experiment ?? [];
+  return [
+    ...(search.tag ?? []).map((name) => `tag:${name}`),
+    ...search.mission.flatMap((mission) => {
+      const mine = picked.filter((name) => name.startsWith(`${mission}/`));
+      return mine.length ? mine.map((name) => `experiment:${name}`) : [`launch:${mission}`];
+    }),
+  ];
 }
 
 /** The globs of the session ids of the experiments picked: an experiment's
@@ -65,8 +91,17 @@ function included(search: ComparisonSearch): string[] {
   });
 }
 
-/** The query `/comparisons/summary` (and `/curves`) takes for it. */
-export function comparisonQuery(search: ComparisonSearch) {
+/** The query `/comparisons/summary` (and `/curves`) takes for it. With a tag the bridge works out the sessions
+ * (`target`): which launches a tag's experiments are of is its to say. */
+export function comparisonQuery(search: ComparisonSearch): {
+  mission?: string[]; target?: string[]; run: string[]; metric: string[]; seed_groups: boolean; include?: string[]; last_n?: number;
+} {
+  if (search.tag?.length) {
+    return {
+      target: targetsOf(search), run: search.run, metric: search.metric, seed_groups: search.seed_groups,
+      ...(search.last_n !== undefined ? { last_n: search.last_n } : {}),
+    };
+  }
   return {
     mission: search.mission,
     run: search.run,

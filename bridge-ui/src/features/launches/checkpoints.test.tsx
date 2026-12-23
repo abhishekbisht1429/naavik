@@ -330,7 +330,7 @@ function analysisSession(id: string, experiment: string, iteration: number, acc:
 const ANALYSED: Model<"SummaryView"> = {
   metrics: [{ tag: "acc", direction: null }, { tag: "loss", direction: null }], last_n: null, fields: ["last", "best"],
   columns: [], groups: null, seed_keys: [], shared: {}, unknown_config_sessions: [], ignored_keys: [], sort: null, problems: [],
-  tensorboard_command: null,
+  not_here: [], tensorboard_command: null,
   sources: [{ mission: "eval-1", path: "/repo/hpc-results/eval-1", fetched: true, host: null, fetched_at: null }],
   sessions: [analysisSession("eval/test/000", "lr1/s1", 4, 0.71, 0.3), analysisSession("eval/test/001", "lr2/s1", 4, 0.64, 0.5)],
 };
