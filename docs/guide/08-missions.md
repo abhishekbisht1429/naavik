@@ -409,6 +409,20 @@ setting does** (pairs that differ in one setting only), **Every experiment**
 (a line per experiment across its settings) and, when the mission's
 checkpoints were analysed, **Training vs analysis**.
 
+The ring and the tree zoom with Ctrl (⌘ on a Mac) and the wheel, or a pinch;
+a plain wheel still scrolls the page. Drag to move round, double-click (or
+**Fit the whole**) to see it all again. The bar between the drawing and the
+selected configuration drags to share the width (double-click: back to its
+first share). A configuration's runs are marked by state, in Home's colours:
+a wave round a dot still running, arcs for its runs not done, and on **How
+the mission went** a diamond for a run running or stopped part way
+(interrupted, preempted, cancelled) and a cross for one that failed. Each run
+opens its experiment page (↗). **Compare with…** and a second dot compare the
+two in place: their scores, the verdict and what they differ in, with their
+curves; **Open in Comparisons ↗** takes the pair to the Comparisons page. A
+path to the best that goes through configurations with no score yet is
+drawn dashed and says so.
+
 An analysis mission whose `from_mission` reads this mission's launches is
 listed in the header (*analysed by probes.yaml*), and **Outcome** offers
 what its analyses recorded (*probe/acc · probes.yaml · depth 12*): the dots
