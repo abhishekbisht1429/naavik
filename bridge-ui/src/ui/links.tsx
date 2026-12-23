@@ -1,4 +1,4 @@
-/** Mantine's anchor, button, icon button and nav link as the router's links, so every
+/** Mantine's anchor, button, icon button, nav link and menu item as the router's links, so every
  * link's address and params are checked against the routes (TanStack
  * Router's pattern for Mantine: a plain component first, then the link). */
 
@@ -10,6 +10,8 @@ import {
   Button,
   type ButtonProps,
   Group,
+  Menu,
+  type MenuItemProps,
   NavLink,
   type NavLinkProps,
 } from "@mantine/core";
@@ -33,15 +35,21 @@ function MantineActionIcon(props: ActionIconProps & Native & { ref?: Ref<HTMLAnc
 function MantineNavLink(props: NavLinkProps & Native & { ref?: Ref<HTMLAnchorElement> }) {
   return <NavLink component="a" {...props} />;
 }
+function MantineMenuItem(props: MenuItemProps & Native & { ref?: Ref<HTMLAnchorElement> }) {
+  return <Menu.Item component="a" {...props} />;
+}
 
 const LinkedAnchor = createLink(MantineAnchor);
 const LinkedButton = createLink(MantineButton);
 const LinkedNavLink = createLink(MantineNavLink);
 const LinkedActionIcon = createLink(MantineActionIcon);
+const LinkedMenuItem = createLink(MantineMenuItem);
 
 export const AnchorLink: LinkComponent<typeof MantineAnchor> = (props) => <LinkedAnchor {...props} />;
 export const ButtonLink: LinkComponent<typeof MantineButton> = (props) => <LinkedButton {...props} />;
 export const NavLinkLink: LinkComponent<typeof MantineNavLink> = (props) => <LinkedNavLink {...props} />;
+/** A menu's item as a link (in a `Menu.Dropdown`): it closes the menu as any item does. */
+export const MenuItemLink: LinkComponent<typeof MantineMenuItem> = (props) => <LinkedMenuItem {...props} />;
 /** An icon as a link: give it an `aria-label`, also shown on hover. */
 export const ActionIconLink: LinkComponent<typeof MantineActionIcon> = (props) => <LinkedActionIcon {...props} />;
 /** What a link that shows its page where it is (in a panel, a dialog) on a plain click is given: the page tabs

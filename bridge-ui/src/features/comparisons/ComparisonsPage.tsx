@@ -13,6 +13,7 @@ import { DataTable, columnsOf } from "../../ui/DataTable";
 import { at, valueText } from "../../ui/format";
 import { Loading } from "../../ui/Loading";
 import { REFRESH_MS } from "../launches/LaunchesPage";
+import { InMission } from "../missions/overview/InMission";
 import { AcrossCheckpointsSection } from "./AcrossCheckpointsSection";
 import { CurvesSection } from "./CurvesSection";
 import { FetchMetrics, NotFetched } from "./FetchMetrics";
@@ -87,24 +88,28 @@ function Experiments({ mission, search, onSearch }: { mission: string } & Search
   const mine = chosen.filter((name) => name.startsWith(`${mission}/`)).map((name) => name.slice(mission.length + 1));
   const names = [...new Set([...mine, ...(status.data?.experiments ?? []).map((item) => item.name)])];
   return (
-    <MultiSelect
-      label={`Experiments of ${mission}`}
-      placeholder={mine.length ? undefined : "all of them"}
-      error={status.error ? `Could not read experiments: ${status.error.message}` : undefined}
-      data={names}
-      value={mine}
-      onChange={(picked) =>
-        onSearch(
-          comparisonSearch({
-            ...search,
-            experiment: [...chosen.filter((name) => !name.startsWith(`${mission}/`)), ...picked.map((name) => `${mission}/${name}`)],
-          }),
-        )
-      }
-      searchable
-      clearable
-      miw={240}
-    />
+    <Stack gap={4}>
+      <MultiSelect
+        label={`Experiments of ${mission}`}
+        placeholder={mine.length ? undefined : "all of them"}
+        error={status.error ? `Could not read experiments: ${status.error.message}` : undefined}
+        data={names}
+        value={mine}
+        onChange={(picked) =>
+          onSearch(
+            comparisonSearch({
+              ...search,
+              experiment: [...chosen.filter((name) => !name.startsWith(`${mission}/`)), ...picked.map((name) => `${mission}/${name}`)],
+            }),
+          )
+        }
+        searchable
+        clearable
+        miw={240}
+      />
+      {/* Up to the mission it is a launch of: its overview, on the first run picked of it. */}
+      <InMission launch={mission} experiment={mine[0]} />
+    </Stack>
   );
 }
 

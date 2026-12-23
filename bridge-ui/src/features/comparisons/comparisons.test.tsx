@@ -11,6 +11,8 @@ import { fakeBridge, json, type Sent } from "../../api/testing";
 
 type Asked = Sent & { url: URL };
 import { routeTree } from "../../app/router";
+import { overviewLink } from "../missions/overview/overviewAddress";
+import { launchOf } from "../missions/overview/overviewPageTesting";
 
 afterEach(cleanup);
 
@@ -271,4 +273,19 @@ test("sessions that analysed no checkpoints, or all at one iteration, are not dr
   renderAt("/comparisons?mission=sweep-1", (url) => (url.pathname === "/api/v1/comparisons/summary" ? json(SUMMARY) : undefined));
   await screen.findByRole("table", { name: "Sessions" });
   expect(screen.queryByLabelText("Across checkpoints")).toBeNull();
+});
+
+test("each launch compared links up to its mission's overview, opened on the first run picked of it", async () => {
+  const file = "campaigns/vit/missions/sweep.yaml";
+  const status = {
+    mission: { ...launchOf("sweep-1", "2026-12-01T09:00:00Z"), launched_file: file, file_now: file },
+    host: { transport: "ssh", name: "cluster" }, problem: null, warnings: [], experiments: [], steps: [],
+  };
+  const { router } = renderAt("/comparisons?mission=sweep-1&experiment=sweep-1%2Fprobes%2Flr%2F001&metric=loss%3Amin", (url) =>
+    url.pathname === "/api/v1/comparisons/summary" ? json(SUMMARY) : url.pathname === "/api/v1/missions/sweep-1" ? json(status) : undefined,
+  );
+
+  const up = await screen.findByRole("link", { name: /^The overview of mission / });
+
+  expect(up.getAttribute("href")).toBe(router.buildLocation(overviewLink(file, { experiment: "sweep-1/probes/lr/001" })).href);
 });

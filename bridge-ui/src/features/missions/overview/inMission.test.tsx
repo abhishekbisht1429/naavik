@@ -89,3 +89,18 @@ test("a configuration's analyses link to their results pages, one per launch of 
   }).href;
   expect(results.map((each) => each.getAttribute("href"))).toContain(page);
 });
+
+test("the selected configuration's ways out are links: its analyses' missions, the checkpoints to analyse", async () => {
+  const { router } = renderOverviewAt(`/missions/${MISSION_PATH}`, () => analysedAnswer());
+  const ring = within(await screen.findByRole("img", { name: "Configurations on the mission ring" }));
+  fireEvent.click(ring.getByRole("button", { name: /^A1 / }));
+  const selected = within(await screen.findByRole("region", { name: "The selected configuration" }));
+
+  const open = selected.getAllByRole("link", { name: "Open probes.yaml" })[0]!;
+  expect(open.getAttribute("href")).toBe(router.buildLocation(overviewLink(PROBES_FILE)).href);
+
+  fireEvent.click(selected.getByRole("button", { name: "Analyse checkpoints…" }));
+  const items = await screen.findAllByRole("menuitem");
+  expect(items.length).toBeGreaterThan(0);
+  for (const item of items) expect(item.getAttribute("href")).toMatch(/^\/launches\/[^/?]+\?analyseExperiment=/);
+});

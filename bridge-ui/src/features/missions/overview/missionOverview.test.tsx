@@ -315,8 +315,8 @@ test("scored by an analysis: a configuration not analysed is said so; the select
 
   fireEvent.click(ring.getByRole("button", { name: /^B1 / }));
   const b1 = within(screen.getByRole("region", { name: "The selected configuration" }));
-  expect(b1.getAllByRole("button", { name: "Open probes.yaml" })).toHaveLength(2);           // depth 1 and depth 2
-  fireEvent.click(b1.getAllByRole("button", { name: "Open probes.yaml" })[0]!);
+  expect(b1.getAllByRole("link", { name: "Open probes.yaml" })).toHaveLength(2);           // depth 1 and depth 2
+  fireEvent.click(b1.getAllByRole("link", { name: "Open probes.yaml" })[0]!);
   await waitFor(() => expect(router.state.location.pathname).toBe(`/missions/${PROBES}`));
 });
 
@@ -388,7 +388,7 @@ test("an analysis mission's page: its configurations on the training it read, wh
   expect(experiments).toMatch(/probes\/lr\/000, 001 · 10k–20k/);
   expect(selected.getByRole("img", { name: "probe/acc of A3 along training" })).toBeTruthy();
 
-  fireEvent.click(selected.getByRole("button", { name: "Open in sweep.yaml" }));
+  fireEvent.click(selected.getByRole("link", { name: "Open in sweep.yaml" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/missions/${PATH}`));
 });
 
@@ -632,7 +632,7 @@ test("compared with another, the selected configuration shows both scores, the v
   // B1 stays the one selected.
   expect(ring.getByRole("button", { name: /^B1 / }).getAttribute("aria-pressed")).toBe("true");
 
-  fireEvent.click(compared.getByRole("button", { name: "Open in Comparisons ↗" }));
+  fireEvent.click(compared.getByRole("link", { name: "Open in Comparisons ↗" }));
   await waitFor(() => expect(bridge.router.state.location.pathname).toBe("/comparisons"));
   expect(bridge.router.state.location.search).toMatchObject({ mission: [FIRST, SECOND], seed_groups: true, metric: ["val/acc:max"] });
 });

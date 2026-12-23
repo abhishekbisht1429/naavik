@@ -5,9 +5,9 @@
  * launch it again. */
 
 import { Menu } from "@mantine/core";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 
-import { AnchorLink } from "../../../ui/links";
+import { AnchorLink, MenuItemLink } from "../../../ui/links";
 import { CHECKPOINT_COLOURS, CheckpointChart } from "./CheckpointChart";
 import { ComparePair } from "./ComparePair";
 import { namedAs, RunCurves } from "./RunCurves";
@@ -17,6 +17,7 @@ import {
   type AnalysedAlong, analysedFormat, analysedOf, analysisLaunchNumbers, readsText, spanText, stepText,
   valueAt,
 } from "./analyses";
+import { overviewLink } from "./overviewAddress";
 import { ResultsLinks } from "./ResultsLinks";
 import { differences, fileShort, originText, type Overview, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, standing, startNames, valueNames } from "./overview";
 import { analysisMissionNames, entryName, entryShort, entryTitle, namesApart } from "./analysisNames";
@@ -170,10 +171,10 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
           <Menu.Dropdown>
             <Menu.Label>Its checkpoints, by experiment</Menu.Label>
             {runs.map((run) => (
-              <Menu.Item key={run.experiment}
-                onClick={() => void navigate({ to: "/launches/$launch", params: { launch: run.launch }, search: { analyseExperiment: run.name } })}>
+              <MenuItemLink key={run.experiment} to="/launches/$launch" params={{ launch: run.launch }}
+                search={{ analyseExperiment: run.name }}>
                 #{launchNumbers.get(run.launch)} {run.name}
-              </Menu.Item>
+              </MenuItemLink>
             ))}
           </Menu.Dropdown>
         </Menu>
@@ -220,7 +221,6 @@ function Analyses({ overview, along, launchNumbers, analysable, configurationLau
   /** The training launches it ran in: its results pages are theirs. */
   configurationLaunches: readonly string[];
 }) {
-  const navigate = useNavigate();
   const numbers = analysisLaunchNumbers(overview);
   const checkpoint = (overview.analysis?.checkpoint ?? "latest") as "latest" | "best";
   return (
@@ -256,10 +256,9 @@ function Analyses({ overview, along, launchNumbers, analysable, configurationLau
               )}
             </div>
             {entry.file && (
-              <button type="button" className="mo-button" aria-label={`Open ${fileShort(entry.file)}`} title={entry.file}
-                onClick={() => void navigate({ to: "/missions/$", params: { _splat: entry.file! }, search: { tab: "overview" } })}>
+              <Link className="mo-button" aria-label={`Open ${fileShort(entry.file)}`} title={entry.file} {...overviewLink(entry.file)}>
                 Open ↗
-              </button>
+              </Link>
             )}
           </div>
         );

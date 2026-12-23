@@ -450,6 +450,9 @@
   padding: 0;
 }
 
+/* A link that looks like a button or a quiet link: no underline but where a link is hovered. */
+.mission-overview a.mo-button, .mission-overview a.mo-link { display: inline-block; text-decoration: none; }
+
 .mission-overview .mo-link:hover {
   text-decoration: underline;
 }

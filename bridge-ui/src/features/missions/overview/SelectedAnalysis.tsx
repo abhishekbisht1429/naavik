@@ -5,9 +5,9 @@
  * checkpoints to analyse. */
 
 import { Menu } from "@mantine/core";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 
-import { AnchorLink } from "../../../ui/links";
+import { AnchorLink, MenuItemLink } from "../../../ui/links";
 import { ComparePair } from "./ComparePair";
 import { ValueChange } from "./ValueChange";
 
@@ -15,6 +15,7 @@ import { alongCheckpoints, iterationSpan, launchReads, namesText, provenanceText
 import { CHECKPOINT_COLOURS, CheckpointChart } from "./CheckpointChart";
 import { differences, fileShort, type Overview, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, standing, startNames, valueNames, valueText } from "./overview";
 import type { SelectedProps } from "./SelectedConfiguration";
+import { overviewLink } from "./overviewAddress";
 
 export function SelectedAnalysis({ overview, index, names, launchNumbers, file, comparing, onCompare, compared, onCloseCompare }: SelectedProps) {
   const navigate = useNavigate();
@@ -58,10 +59,9 @@ export function SelectedAnalysis({ overview, index, names, launchNumbers, file, 
         <span className="mo-title">{names[index]} · selected</span>
         <span className="mo-note" style={{ flex: 1 }}>{configuration.experiments.length ? "an analysis configuration" : "not analysed"}</span>
         {trainedFiles.map((trained) => (
-          <button key={trained} type="button" className="mo-button" data-tone="go" aria-label={`Open in ${fileShort(trained)}`}
-            onClick={() => void navigate({ to: "/missions/$", params: { _splat: trained }, search: { tab: "overview" } })}>
+          <Link key={trained} className="mo-button" data-tone="go" aria-label={`Open in ${fileShort(trained)}`} {...overviewLink(trained)}>
             Open in {fileShort(trained)} ↗
-          </button>
+          </Link>
         ))}
       </div>
       <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
@@ -124,10 +124,10 @@ export function SelectedAnalysis({ overview, index, names, launchNumbers, file, 
           <Menu.Dropdown>
             <Menu.Label>The training runs it read</Menu.Label>
             {sources.map((source) => (
-              <Menu.Item key={source.experiment}
-                onClick={() => void navigate({ to: "/launches/$launch", params: { launch: source.launch }, search: { analyseExperiment: source.name } })}>
+              <MenuItemLink key={source.experiment} to="/launches/$launch" params={{ launch: source.launch }}
+                search={{ analyseExperiment: source.name }}>
                 {source.name}
-              </Menu.Item>
+              </MenuItemLink>
             ))}
           </Menu.Dropdown>
         </Menu>

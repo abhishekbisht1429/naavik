@@ -3,7 +3,7 @@
  * over training on one chart: their runs' curves, or an analysis's values at each checkpoint; the Comparisons page
  * a click away. */
 
-import { useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 
 import { alongCheckpoints } from "./analyses";
 import { CHECKPOINT_COLOURS, CheckpointChart } from "./CheckpointChart";
@@ -16,7 +16,6 @@ import { ValueChange } from "./ValueChange";
 export function ComparePair({ overview, a, b, names, onClose }: {
   overview: Overview; a: number; b: number; names: readonly string[]; onClose: () => void;
 }) {
-  const navigate = useNavigate();
   const by = scoredBy(overview);
   const configurations = overview.configurations;
   const format = scoreFormat(configurations.flatMap((configuration) => (configuration.score ? [configuration.score.mean] : [])));
@@ -32,9 +31,7 @@ export function ComparePair({ overview, a, b, names, onClose }: {
     <section className="mo-compare" aria-label={`${names[a]} compared with ${names[b]}`}>
       <div className="mo-compare-head">
         <span className="mo-title">{names[a]} · {names[b]}</span>
-        <button type="button" className="mo-link" onClick={() => void navigate({ to: "/comparisons", search: comparedRuns(overview, [a, b]) })}>
-          Open in Comparisons ↗
-        </button>
+        <Link className="mo-link" to="/comparisons" search={comparedRuns(overview, [a, b])}>Open in Comparisons ↗</Link>
         <button type="button" className="mo-link" aria-label="Close the comparison" onClick={onClose}>×</button>
       </div>
       <div className="mo-rows" style={{ gridTemplateColumns: "auto minmax(0, 1fr)" }} aria-label="Their scores">
