@@ -389,7 +389,7 @@ test("an analysis mission's page: its configurations on the training it read, wh
   const experiments = selected.getByLabelText("Its experiments").textContent!;
   expect(experiments).toMatch(/probes #2 ↗eval\/probe\/012–015 ← sweep\.yaml #2/);
   expect(experiments).toMatch(/probes\/lr\/000, 001 · 10k–20k/);
-  expect(selected.getByRole("img", { name: "probe/acc of A3 along training" })).toBeTruthy();
+  expect(selected.getByRole("figure", { name: "probe/acc of A3 along training" })).toBeTruthy();
 
   fireEvent.click(selected.getByRole("link", { name: "Open in sweep.yaml" }));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/missions/${PATH}`));

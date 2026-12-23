@@ -723,6 +723,18 @@ test("curves named alike by the reader stay apart: each line and each group its 
   expect(new Set(named.bands.map((band) => band.group)).size).toBe(CURVES.bands.length);
 });
 
+test("a seed group of one run is that run: one line of its own, no mean of one beside it", () => {
+  const alone: Curves = {
+    ...CURVES, lines: CURVES.lines.filter((line) => line.session_id === "a/s1"),
+    bands: [{ ...CURVES.bands[0]!, members: 1 }],
+  };
+  const scene = curvesScene(alone, look);
+  expect(scene.parts.map((part) => part.id)).toEqual(["line:a/s1"]);
+  expect(scene.legend.map((entry) => entry.name)).toEqual(["a/s1"]);
+  const [run] = scene.parts as SceneLine[];
+  expect([run!.colour, run!.width]).toEqual([seriesColor(0, "light"), 2]);                 // drawn as a run of its own is
+});
+
 test("curves' seed groups can be named as the reader knows their runs: its band, mean and members alike", () => {
   const named = withGroupNames(CURVES, (group) => `A2 ${group}`);
   const scene = curvesScene(named, look);

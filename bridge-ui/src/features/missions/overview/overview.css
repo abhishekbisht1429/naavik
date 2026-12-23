@@ -457,9 +457,9 @@
   text-decoration: underline;
 }
 
-/* A small chart's lines, named under it when their names are long. */
-.mo-chart-key { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 4px; font-family: var(--mantine-font-family-monospace); font-size: 10.5px; font-weight: 700; }
-.mo-chart-key span { display: inline-flex; align-items: center; gap: 4px; }
+/* A panel's charts: each as wide as the panel, side by side only where each gets room to be read. */
+.mo-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 10px; }
+.mo-charts > * { min-width: 0; }
 
 /* A name in running text that is a page (a launch's number, a session file): the text's own colour, a dotted
    underline until it is hovered. */

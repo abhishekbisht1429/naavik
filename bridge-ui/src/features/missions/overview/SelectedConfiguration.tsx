@@ -6,9 +6,11 @@
 
 import { Menu } from "@mantine/core";
 import { Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 
 import { AnchorLink, MenuItemLink } from "../../../ui/links";
-import { CHECKPOINT_COLOURS, CheckpointChart } from "./CheckpointChart";
+import { FigureHeight } from "../../../ui/figures";
+import { ALONG_HEIGHT, type AlongLine, AlongTraining, drawnAlong } from "./AlongTraining";
 import { ComparePair } from "./ComparePair";
 import { namedAs, RunCurves } from "./RunCurves";
 import { runStateColour, runStateText, type RunState } from "./runStates";
@@ -20,7 +22,7 @@ import {
 import { LaunchNumbers } from "./LaunchNumber";
 import { againLink, overviewLink } from "./overviewAddress";
 import { ResultsLinks } from "./ResultsLinks";
-import { differences, fileShort, originText, type Overview, type OverviewAsked, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, standing, startNames, valueNames } from "./overview";
+import { differences, fileShort, originText, type Overview, type OverviewAsked, runLabels, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, standing, startNames, valueNames } from "./overview";
 import { analysisMissionNames, entryName, entryShort, entryTitle, namesApart } from "./analysisNames";
 import { launchPage, runPage } from "../../home/pages";
 import { jobAndRecipe } from "../../launches/experimentTree";
@@ -154,14 +156,11 @@ export function SelectedConfiguration({ overview, asked, index, names, launchNum
         </div>
       )}
 
-      {(tag && launches.length > 0) || along.length > 0 ? (
-        <div style={{ display: "grid", gridTemplateColumns: along.length && tag && launches.length ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)", gap: 10 }}>
-          {tag && launches.length > 0 && <RunCurves tag={tag} runs={runs.filter((run) => launches.includes(run.launch))}
-            named={(curves) => namedAs(curves, () => names[index]!)} figureLabel={`${tag} of the selected configuration`}
-            label={along.length ? `${tag} along training (its own sessions)` : undefined} />}
-          {along.length > 0 && <AnalysedCurves overview={overview} along={along} />}
-        </div>
-      ) : null}
+      <Charts overview={overview} along={along} trained={tag && launches.length > 0 ? (
+        <RunCurves tag={tag} runs={runs.filter((run) => launches.includes(run.launch))}
+          named={(curves) => namedAs(curves, () => names[index]!, runLabels(overview, runs, names).label)} figureLabel={`${tag} of the selected configuration`}
+          label={along.length ? `${tag} along training (its own sessions)` : undefined} />
+      ) : null} />
 
       {(along.length > 0 || overview.analyses.length > 0) && (
         <Analyses overview={overview} along={along} launchNumbers={launchNumbers} analysable={runs.length > 0}
@@ -192,31 +191,36 @@ export function SelectedConfiguration({ overview, asked, index, names, launchNum
   );
 }
 
+/** Its charts, each as wide as the panel, side by side only where both have room: what scores the page first (the
+ * analyses of its checkpoints when an analysis does, else its runs' own curves). */
+function Charts({ overview, along, trained }: { overview: Overview; along: AnalysedAlong[]; trained: ReactNode }) {
+  const lines = analysedLines(overview, along);
+  const analysed = drawnAlong(lines.lines) ? (
+    <AlongTraining lines={lines.lines} quantity={lines.quantity} label={`${lines.quantity} along training`}
+      heading={`${lines.quantity} at its checkpoints`} detail={lines.files.join(", ")} />
+  ) : null;
+  if (!trained && !analysed) return null;
+  // Two charts are one height, to be read across.
+  const curves = trained && <FigureHeight height={analysed ? ALONG_HEIGHT : null}>{trained}</FigureHeight>;
+  return <div className="mo-charts">{overview.analysis ? <>{analysed}{curves}</> : <>{curves}{analysed}</>}</div>;
+}
+
 /** Its values along training, an analysis configuration each (of the quantity each analysis mission shows): the one
- * scoring the page solid and first, the others dashed; each named at its end. */
-function AnalysedCurves({ overview, along }: { overview: Overview; along: AnalysedAlong[] }) {
+ * scoring the page first; of more than one analysis mission, each says whose. */
+function analysedLines(overview: Overview, along: AnalysedAlong[]): { lines: AlongLine[]; quantity: string; files: string[] } {
   const asked = overview.analysis?.entry;
   const ordered = [...along].sort((a, b) => Number(b.entry === asked) - Number(a.entry === asked) || a.entry - b.entry);
-  const quantity = overview.analysis_entries[ordered[0]!.entry]?.quantity ?? "";
+  const quantity = ordered.length ? overview.analysis_entries[ordered[0]!.entry]?.quantity ?? "" : "";
   const missions = analysisMissionNames(overview);
   const files = [...new Set(ordered.map((item) => missions.get(overview.analysis_entries[item.entry]?.file ?? null) ?? ""))];
   // Of more than one analysis mission: each line says whose, by what tells their names apart (`(2026-12-23)`).
   const apart = new Map(files.length > 1 ? files.map((file, index) => [file, namesApart(files)[index]!]) : []);
-  const lines = ordered.map((item, order) => {
+  const lines = ordered.map((item) => {
     const entry = overview.analysis_entries[item.entry];
     const whose = entry ? apart.get(missions.get(entry.file ?? null) ?? "") : undefined;
-    return {
-      key: item.entry, label: entry ? `${whose ? `${whose} ` : ""}${entryName(overview, entry)}` : "",
-      colour: CHECKPOINT_COLOURS[order % CHECKPOINT_COLOURS.length]!,
-      dashed: order > 0, points: item.points.map((point) => ({ iteration: point.iteration, value: point.value.mean })),
-    };
+    return { name: entry ? `${whose ? `${whose} ` : ""}${entryName(overview, entry)}` : `analysis ${item.entry}`, points: item.points };
   });
-  return (
-    <div aria-label={`${quantity} at its checkpoints`}>
-      <div className="mo-dim" style={{ fontSize: 11.5, marginBottom: 2 }}>{quantity} at its checkpoints ({files.join(", ")})</div>
-      <CheckpointChart lines={lines} format={analysedFormat(overview, ordered[0]!.entry)} label={`${quantity} along training`} />
-    </div>
-  );
+  return { lines, quantity, files };
 }
 
 /** The analyses of its checkpoints: each analysis configuration's value (at its latest checkpoint analysed, or best:

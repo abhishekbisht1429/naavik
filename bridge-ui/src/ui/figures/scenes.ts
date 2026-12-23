@@ -62,9 +62,9 @@ export function withGroupNames(curves: Curves, name: (group: string) => string, 
 
 /** Which colour slot each line and band takes: a seed group that has a band
  * is one identity (its members are thin lines of its colour), any other
- * session is its own. */
+ * session is its own. A band of one run is that run: its group has none. */
 export function curveSlots(curves: Curves): { ofGroup: Map<string, number>; ofSession: Map<string, number> } {
-  const banded = curves.bands.filter((each) => each.buckets.length > 0).map((each) => each.group);
+  const banded = curves.bands.filter((each) => each.buckets.length > 0 && each.members > 1).map((each) => each.group);
   const ofGroup = new Map(banded.map((group, slot) => [group, slot]));
   const ofSession = new Map<string, number>();
   let next = banded.length;

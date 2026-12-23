@@ -1,10 +1,11 @@
-/** Runs' curves of a tag over training, as the Comparisons page reads them (`useCurves`): each run's line and its
- * configuration's band (the runs of one configuration are one seed group, by the rule the overview places them
- * by), the groups named as the reader knows the runs (`namedAs`). */
+/** Runs' curves of a tag over training, as the Comparisons page draws them (`TagCurves`: kept up to date, a long
+ * curve's range asked in full detail when zoomed into): each run's line and its configuration's band (the runs of
+ * one configuration are one seed group, by the rule the overview places them by), the groups named as the reader
+ * knows the runs (`namedAs`). */
 
-import { type Curves, useCurves } from "../../../api/presentation";
-import { CurvesFigure, useFigurePreferences, withGroupNames } from "../../../ui/figures";
-import { comparisonQuery } from "../../comparisons/search";
+import type { Curves } from "../../../api/presentation";
+import { withGroupNames } from "../../../ui/figures";
+import { TagCurves } from "../../comparisons/TagCurves";
 import type { Overview } from "./overview";
 
 type Run = Overview["experiments"][number];
@@ -15,18 +16,14 @@ export function RunCurves({ tag, runs, label, named, figureLabel }: {
   named: (curves: Curves) => Curves;
   figureLabel: string;
 }) {
-  const [{ pointsPerLine }] = useFigurePreferences();
-  const launches = [...new Set(runs.map((run) => run.launch))];
-  const query = {
-    ...comparisonQuery({ mission: launches, run: [], metric: [], seed_groups: true, experiment: runs.map((run) => `${run.launch}/${run.name}`) }),
-    quantity: tag, max_points: pointsPerLine,
+  const search = {
+    mission: [...new Set(runs.map((run) => run.launch))], run: [], metric: [], seed_groups: true,
+    experiment: runs.map((run) => `${run.launch}/${run.name}`),
   };
-  const curves = useCurves(query);
   return (
     <div aria-label={`${tag} over training`}>
       <div className="mo-dim" style={{ fontSize: 11.5, marginBottom: 2 }}>{label ?? `${tag} over training`}</div>
-      {curves.data ? <CurvesFigure curves={named(curves.data)} label={figureLabel} />
-        : <span className="mo-dim" style={{ fontSize: 12 }}>{curves.isError ? "its curves cannot be read" : "reading its curves…"}</span>}
+      <TagCurves tag={tag} search={search} label={figureLabel} named={named} />
     </div>
   );
 }

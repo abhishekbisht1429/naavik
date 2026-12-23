@@ -12,7 +12,7 @@ import { ComparePair } from "./ComparePair";
 import { ValueChange } from "./ValueChange";
 
 import { iterationSpan, launchReads, namesText, provenanceText, stepText } from "./analyses";
-import { CHECKPOINT_COLOURS, CheckpointChart } from "./CheckpointChart";
+import { AlongTraining } from "./AlongTraining";
 import { differences, fileShort, type Overview, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, standing, startNames, valueNames, valueText } from "./overview";
 import type { SelectedProps } from "./SelectedConfiguration";
 import { againLink, overviewLink } from "./overviewAddress";
@@ -95,16 +95,9 @@ export function SelectedAnalysis({ overview, asked, index, names, launchNumbers,
         </div>
       </div>
 
-      {along.length > 0 && (
-        <div aria-label={`${by.tag} along training`}>
-          <div className="mo-dim" style={{ fontSize: 11.5, marginBottom: 2 }}>{by.tag} along training (at each checkpoint's iteration)</div>
-          <CheckpointChart format={format} label={`${by.tag} of ${names[index]} along training`} height={150} lines={[
-            { key: index, label: names[index]!, colour: CHECKPOINT_COLOURS[0], points: along.map((point) => ({ iteration: point.iteration, value: point.value.mean })) },
-            ...(bestAlong.length ? [{ key: best!, label: names[best!]!, colour: CHECKPOINT_COLOURS[1], dashed: true,
-              points: bestAlong.map((point) => ({ iteration: point.iteration, value: point.value.mean })) }] : []),
-          ]} />
-        </div>
-      )}
+      <AlongTraining quantity={by.tag} label={`${by.tag} of ${names[index]} along training`}
+        heading={`${by.tag} along training`} detail="at each checkpoint's iteration"
+        lines={[{ name: names[index]!, points: along }, ...(bestAlong.length ? [{ name: names[best!]!, points: bestAlong }] : [])]} />
 
       {experiments.length > 0 && <ItsExperiments overview={overview} experiments={experiments} launchNumbers={launchNumbers} file={file} />}
 

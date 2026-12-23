@@ -472,8 +472,12 @@ when it was saved, only where two of one run are named; the whole path is its
 tooltip. Two analysis
 missions generated from one draft (`launch-analysis/…-20261221T060128Z.yaml`)
 are told apart by the day they were made, *(Dec 21)*, with the time where
-the day is shared. A small chart names its lines at their ends when the names
-fit there, and otherwise in a key under it. **Results** links each training
+the day is shared. The selected configuration's charts are the figures of
+the other pages (zoom, a read-out under the pointer, a legend that hides
+lines): what scores the page first, each as wide as the panel and side by
+side only where both have room. Values at a single checkpoint are no chart
+(the analyses' row says them), and a single run is one line, with no mean
+of one beside it. **Results** links each training
 launch's analysis results page, read by the session file its analyses ran.
 
 The address says what is shown (`?tab=overview&configuration=…&launch=…`,
