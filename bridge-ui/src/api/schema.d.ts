@@ -6897,6 +6897,8 @@ export interface components {
             value: number | null;
             /** Last Step */
             last_step: number | null;
+            /** Value Step */
+            value_step: number | null;
             source: components["schemas"]["OverviewSourceView"] | null;
         };
         /**

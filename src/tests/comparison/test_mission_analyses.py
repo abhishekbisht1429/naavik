@@ -208,6 +208,34 @@ def test_the_bridge_scores_a_missions_overview_by_an_outcome_from_analyses(analy
                        params={key: value for key, value in params.items() if value is not None}).status_code == 422
 
 
+def test_scored_by_an_analysis_each_run_says_the_checkpoint_its_value_is_of(analysed_sweep):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from naavik.bridge.api import BridgeSettings, create_app
+    from naavik.bridge.api.auth import new_token
+
+    sweep, _ = analysed_sweep
+    token = new_token()
+    api = TestClient(create_app(BridgeSettings(repository=sweep.root), token=token, port=8790),
+                     base_url="http://127.0.0.1:8790", headers={"Authorization": f"Bearer {token}"})
+    first = api.get("/api/v1/missions/overview", params={"file": "batch.yaml"}).json()["analysis_entries"][0]
+
+    def read(checkpoint):
+        answered = api.get("/api/v1/missions/overview", params={
+            "file": "batch.yaml", "analysis": "probe.yaml", "quantity": "acc", "own": json.dumps(first["settings"]),
+            "checkpoint": checkpoint})
+        assert answered.status_code == 200, answered.text
+        return {item["name"]: (item["value"], item["value_step"]) for item in answered.json()["experiments"]}
+
+    # Slow: 0.5 at checkpoint 10, 0.7 at 20; fast: 0.9 at 10, 0.6 at 20; the third not analysed.
+    latest = read("latest")
+    assert latest["probes/sweep/000"] == (pytest.approx(0.7), 20) and latest["probes/sweep/001"] == (pytest.approx(0.6), 20)
+    assert latest["probes/sweep/002"] == (None, None)
+    best = read("best")
+    assert best["probes/sweep/000"] == (pytest.approx(0.7), 20) and best["probes/sweep/001"] == (pytest.approx(0.9), 10)
+
+
 # -- an analysis mission's own page ----------------------------------------------------------------
 
 ITERATIONS = {"path": "session_config.max_iterations"}
@@ -460,3 +488,28 @@ def test_an_analysis_run_again_with_other_code_and_grown_config_is_a_version_apa
     assert len(view["versions"]) == 2 and "code" in view["versions"][1]["differs"]
     assert {(entry["named"]["probe.depth"], entry["version"]) for entry in own["analysis_entries"]} == {
         (1, 0), (1, 1), (2, 0), (2, 1)}
+
+
+def test_an_analysis_missions_experiments_say_the_checkpoint_each_analysed(tmp_path, receipts):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from naavik.bridge.api import BridgeSettings, create_app
+    from naavik.bridge.api.auth import new_token
+    from naavik.launcher.services.source_mission import FETCHED
+
+    sweep = launched(tmp_path, recipe("sweep", overrides=[], vary=[{**LR, "values": [0.001, 0.003]}]), receipts=receipts)
+    probe = probes(tmp_path, receipts, sweep)
+    tasks = [f"probes/probe/{index:03d}" for index in range(8)]
+    for index, task in enumerate(tasks):
+        analysed_run(probe.root / FETCHED, probe, task, sweep, f"probes/sweep/00{index % 2}", 10 if index % 4 < 2 else 20,
+                     0.1 * (index + 1))
+    token = new_token()
+    api = TestClient(create_app(BridgeSettings(repository=probe.root), token=token, port=8790),
+                     base_url="http://127.0.0.1:8790", headers={"Authorization": f"Bearer {token}"})
+
+    for checkpoint in ("latest", "best"):
+        answered = api.get("/api/v1/missions/overview", params={"file": "batch.yaml", "checkpoint": checkpoint})
+        assert answered.status_code == 200, answered.text
+        steps = {item["name"]: item["value_step"] for item in answered.json()["experiments"]}
+        assert steps == {task: 10 if index % 4 < 2 else 20 for index, task in enumerate(tasks)}

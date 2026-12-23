@@ -1,7 +1,7 @@
 /** Every experiment across the settings (parallel coordinates): an axis per
  * launch, session file and setting the configurations differ in, each growing
- * upwards, and last the outcome (its own: in the scores' colours, saying which
- * way is better); a line per experiment through its values; the selected
+ * upwards, the step each outcome was read at, and last the outcome (its own:
+ * in the scores' colours, saying which way is better); a line per experiment through its values; the selected
  * configuration's lines glowing. Dragging along an axis keeps the lines inside
  * that part of it (on several axes: inside all); a click on an axis lets it
  * go. An axis' name dragged sideways (or Alt and an arrow) moves it among the
@@ -11,8 +11,9 @@ import { useElementSize } from "@mantine/hooks";
 import { type PointerEvent as ReactPointerEvent, useMemo, useState } from "react";
 
 import { movedLevel } from "../../launches/experimentTree";
+import { shortNumber } from "../../../ui/axis";
 import { useKept } from "../../../ui/kept";
-import { experimentLines, keptLines } from "./effects";
+import { experimentLines, keptLines, scaleTicks, STEP_AXIS } from "./effects";
 import { type Overview, scoreColour, scoreFormat, scoreRange, valueNames } from "./overview";
 
 const DIM = "#7f8bb0";
@@ -88,6 +89,7 @@ export function EveryExperiment({ overview, mission, names, launchNumbers, selec
     return d.trim();
   };
   const ordered = [...lines].sort((a, b) => Number(a.configuration === selected) - Number(b.configuration === selected));
+  const stepAxis = axes.find((axis) => axis.key === STEP_AXIS);
 
   return (
     <div ref={ref} style={{ position: "relative", width: "100%" }}>
@@ -120,7 +122,7 @@ export function EveryExperiment({ overview, mission, names, launchNumbers, selec
           return (
             <g key={experiment.experiment} style={{ cursor: "pointer" }} onClick={() => onSelect(line.configuration)}
               aria-label={`${experiment.name} of ${names[line.configuration]}${kept !== null ? (kept.has(line.experiment) ? " kept" : " left out") : ""}`}>
-              <title>{`#${launchNumbers.get(experiment.launch) ?? "?"} ${experiment.name} · ${names[line.configuration]}${experiment.value !== null && experiment.value !== undefined ? ` · ${format(experiment.value)}` : ` · ${experiment.state ?? "not read"}`}`}</title>
+              <title>{`#${launchNumbers.get(experiment.launch) ?? "?"} ${experiment.name} · ${names[line.configuration]}${experiment.value !== null && experiment.value !== undefined ? ` · ${format(experiment.value)}` : ` · ${experiment.state ?? "not read"}`}${stepAxis && experiment.value !== null && experiment.value !== undefined && experiment.value_step !== null && experiment.value_step !== undefined ? ` · ${stepAxis.name} ${shortNumber(experiment.value_step)}` : ""}`}</title>
               <path d={d} fill="none" stroke="transparent" strokeWidth={8} />
               <path d={d} fill="none" stroke={chosen ? SELECTED : tint} strokeWidth={chosen ? 2.6 : 1.2}
                 strokeOpacity={out ? 0.06 : chosen ? 0.95 : 0.45} strokeDasharray={experiment.value === null || experiment.value === undefined ? "3 3" : undefined}
@@ -139,7 +141,10 @@ export function EveryExperiment({ overview, mission, names, launchNumbers, selec
               at: axis.values!.length === 1 ? 0.5 : at / (axis.values!.length - 1),
               text: axis.key === "launch" ? `#${launchNumbers.get(String(value)) ?? "?"}` : valueOf(value),
             }))
-            : axis.range ? [0, 0.5, 1].map((at) => ({ at, text: format(axis.range![0] + (axis.range![1] - axis.range![0]) * at) })) : [];
+            : axis.range && axis.key === STEP_AXIS ? scaleTicks(axis.range).map(({ at, value }) => ({ at, text: shortNumber(value) }))
+            // A scale of one value: one tick, where its lines are.
+            : axis.range ? (axis.range[0] === axis.range[1] ? [0.5] : [0, 0.5, 1])
+              .map((at) => ({ at, text: format(axis.range![0] + (axis.range![1] - axis.range![0]) * at) })) : [];
           const last = index === axes.length - 1;
           return (
             <g key={axis.key} aria-label={`Axis ${axis.name}`} transform={shifted ? `translate(${shifted}, 0)` : undefined}>
@@ -167,7 +172,7 @@ export function EveryExperiment({ overview, mission, names, launchNumbers, selec
                     event.preventDefault();
                     moveAxis(axis.key, place + (event.key === "ArrowLeft" ? -1 : 1));
                   }}>
-                  <title>{`${axis.name}: drag sideways to move it`}</title>
+                  <title>{`${axis.name}: ${axis.about ? `${axis.about} · ` : ""}drag sideways to move it`}</title>
                   <rect x={x(index) - (index === 0 ? 4 : axis.name.length * 3.4 + 6)} y={TOP - 30} width={axis.name.length * 6.8 + 12} height={20} rx={5}
                     fill={shifted ? "#123042" : "transparent"} />
                   <text x={x(index)} y={TOP - 16} fontSize={11.5} fontWeight={700} fill={shifted ? "#5ce1ff" : "#dfe6ff"} textAnchor={index === 0 ? "start" : "middle"}>

@@ -378,16 +378,22 @@ class Outcome:
     def read(self, points: Sequence, upto: int | None = None) -> float | None:
         """The reading of `points` (each with `step` and `value`, by step), of
         those up to step `upto` (None: all); None when none is finite."""
-        values = [point.value for point in points
-                  if (upto is None or point.step <= upto) and math.isfinite(point.value)]
-        if not values:
-            return None
+        return self.read_at(points, upto)[0]
+
+    def read_at(self, points: Sequence, upto: int | None = None) -> tuple[float | None, int | None]:
+        """`read`'s reading and the step it is of: the last point's (`last`;
+        `mean_last_n`: the last of the points it averages), the best one's
+        (`best`: the first to reach it); (None, None) when none is finite."""
+        kept = [point for point in points if (upto is None or point.step <= upto) and math.isfinite(point.value)]
+        if not kept:
+            return None, None
         if self.reading == "last":
-            return values[-1]
+            return kept[-1].value, kept[-1].step
         if self.reading == "best":
-            return max(values) if self.higher_is_better else min(values)
-        tail = values[-self.last_n:]
-        return sum(tail) / len(tail)
+            best = (max if self.higher_is_better else min)(kept, key=lambda point: point.value)
+            return best.value, best.step
+        tail = kept[-self.last_n:]
+        return sum(point.value for point in tail) / len(tail), tail[-1].step
 
     def better(self, value: float, than: float) -> bool:
         return value > than if self.higher_is_better else value < than
@@ -471,6 +477,9 @@ class RunScore:
     value: float | None
     #: Its last point's step.
     last_step: int | None
+    #: The step its reading is of (`Outcome.read_at`): its best point's when read by the best; scored by an
+    #: analysis, the iteration of the checkpoint whose value it is. None: no reading.
+    value_step: int | None = None
 
 
 @dataclass(frozen=True)
@@ -549,9 +558,9 @@ def scored(graph: ConfigurationGraph, runs: Mapping[str, Run], outcome: Outcome)
         run = runs.get(experiment)
         points = None if run is None or run.points is None else [
             point for point in run.points if math.isfinite(point.value)]
-        run_scores.append(RunScore(experiment, None if run is None else run.state,
-                                   None if not points else outcome.read(points),
-                                   None if not points else points[-1].step))
+        value, value_step = (None, None) if not points else outcome.read_at(points)
+        run_scores.append(RunScore(experiment, None if run is None else run.state, value,
+                                   None if not points else points[-1].step, value_step))
     by_experiment = {score.experiment: score for score in run_scores}
 
     def finished(node: Configuration) -> list[Run]:

@@ -202,6 +202,24 @@ test("every experiment's axes grow upwards and move among each other; the outcom
   expect(labels[labels.length - 1]).toMatch(/^Outcome val\/acc/);
 });
 
+test("every experiment shows the step its outcome was read at, just before the outcome, and it moves as the others do", async () => {
+  const base = overviewAnswer();
+  renderAt(`/missions/${PATH}`, () => ({ ...base,
+    experiments: base.experiments.map((experiment) => ({ ...experiment, value_step: experiment.launch === FIRST ? 1000 : 2000 })) }));
+  fireEvent.click(await screen.findByRole("radio", { name: "Every experiment" }));
+  const all = within(await screen.findByRole("img", { name: "Every experiment across the settings" }));
+  const order = () => all.getAllByRole("button", { name: /: drag it sideways/ }).map((axis) => axis.getAttribute("aria-label")!.split(":")[0]);
+  expect(order()).toEqual(["Axis launch", "Axis session file", "Axis lr", "Axis step read"]);
+  expect(all.getByLabelText("Axis step read").textContent).toMatch(/1000.*1500.*2000/);
+  expect(all.getAllByLabelText(/ of A0$/)[0]!.textContent).toMatch(/step read 1000$/);
+
+  fireEvent.keyDown(all.getByRole("button", { name: /^Axis step read:/ }), { key: "ArrowLeft", altKey: true });
+
+  await waitFor(() => expect(order()).toEqual(["Axis launch", "Axis session file", "Axis step read", "Axis lr"]));
+  const labels = all.getAllByLabelText(/^(Axis|Outcome) /).map((axis) => axis.getAttribute("aria-label")!);
+  expect(labels[labels.length - 1]).toMatch(/^Outcome val\/acc/);
+});
+
 test("a state hidden leaves the configurations none of whose runs is shown faint where they are, and not to be clicked", async () => {
   const base = overviewAnswer();
   renderAt(`/missions/${PATH}`, () => overviewAnswer({

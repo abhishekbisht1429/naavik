@@ -21156,6 +21156,17 @@
             ],
             "title": "Last Step"
           },
+          "value_step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Step"
+          },
           "source": {
             "anyOf": [
               {
@@ -21178,6 +21189,7 @@
           "status",
           "value",
           "last_step",
+          "value_step",
           "source"
         ],
         "title": "OverviewExperimentView",

@@ -103,6 +103,10 @@ class OverviewExperimentView(ApiModel):
     status: str | None = None
     value: float | None
     last_step: int | None
+    #: The step `value` was read at: its last point's (`last`; `mean_last_n`: the last of the points averaged), its
+    #: best point's (`best`); scored by an analysis (and an analysis experiment's), the iteration of the checkpoint
+    #: whose value it is. Null: no value.
+    value_step: int | None = None
     #: Of an analysis experiment: the training experiment whose checkpoint it analysed (null: not known here).
     source: OverviewSourceView | None = None
 
@@ -368,13 +372,15 @@ class MissionOverviewView(Reported):
         for index, experiment in enumerate(graph.experiments):
             launch, name = parts_of(experiment)
             run = scored.runs[index] if scored is not None else None
-            reading, last_step = (None, None) if run is None else (run.value, run.last_step)
+            reading, last_step, value_step = (None, None, None) if run is None else (run.value, run.last_step, run.value_step)
             if found.kind == "analysis":
                 reading, last_step = found.experiment_values.get(experiment, (None, None))
+                value_step = None if reading is None else last_step       # its own checkpoint's
             source = found.sources.get(experiment)
             experiments.append(OverviewExperimentView(
                 experiment=experiment, launch=launch, name=name, configuration=graph.node_of(experiment),
                 seed=graph.seeds[index], state=found.states.get(experiment), status=found.statuses.get(experiment), value=reading, last_step=last_step,
+                value_step=value_step,
                 source=None if source is None else OverviewSourceView(
                     experiment=source[0], launch=parts_of(source[0])[0], name=parts_of(source[0])[1],
                     iteration=source[1])))

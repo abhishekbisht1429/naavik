@@ -3,6 +3,7 @@
  * the pairs) and every experiment (parallel coordinates: an axis per launch,
  * setting and the outcome, a line per experiment). */
 
+import { niceTicks } from "../../../ui/axis";
 import { configurationRuns, FILE_LEVEL } from "./configurationTree";
 import { type Overview, scoring, settingNames, startNames, valueText } from "./overview";
 
@@ -94,16 +95,21 @@ export function settingEffects(overview: Overview): EffectPanel[] {
 }
 
 export interface Axis {
-  /** `launch`, the session file, a setting (`fact:<n>`), or `outcome`. */
+  /** `launch`, the session file, a setting (`fact:<n>`), the step each outcome was read at (`STEP_AXIS`), or `outcome`. */
   key: string;
   name: string;
-  /** Its values bottom up (a category axis), or null: the outcome's (a scale). */
+  /** What it shows, in a sentence (none: its name says it). */
+  about?: string;
+  /** Its values bottom up (a category axis), or null: a scale's (the outcome's, the step's). */
   values: unknown[] | null;
-  /** The outcome's range, its least first (bottom): values grow upwards on every axis alike. */
+  /** A scale's range, its least first (bottom): values grow upwards on every axis alike. */
   range?: [number, number];
   /** The outcome's: which way is better (up: higher). */
   better?: "up" | "down";
 }
+
+/** The axis of the step (or the checkpoint's iteration) each experiment's outcome was read at. */
+export const STEP_AXIS = "step";
 
 export interface ExperimentLine {
   /** Its place in `overview.experiments`. */
@@ -114,7 +120,8 @@ export interface ExperimentLine {
 }
 
 /** The axes of every experiment's line, launch first, then the session file and the settings the configurations
- * differ in, the outcome last; and each experiment's line through them. */
+ * differ in, the step each outcome was read at (when the answer says it: so they are seen compared at like steps, or
+ * not), the outcome last; and each experiment's line through them. */
 export function experimentLines(overview: Overview, mission: string): { axes: Axis[]; lines: ExperimentLine[] } {
   const made = configurationRuns(overview, mission);
   const names = made.names;
@@ -131,25 +138,53 @@ export function experimentLines(overview: Overview, mission: string): { axes: Ax
   const read = overview.experiments.map((experiment) => experiment.value).filter((value): value is number => value !== null && value !== undefined);
   const range: [number, number] | undefined = read.length ? [Math.min(...read), Math.max(...read)] : undefined;
   const by = scoring(overview);
+  // The step each value was read at: of an experiment with a value (as on the outcome's axis).
+  const stepOf = (experiment: Overview["experiments"][number]) => (experiment.value === null || experiment.value === undefined
+    ? null : experiment.value_step ?? null);
+  const steps = overview.experiments.map(stepOf).filter((step): step is number => step !== null);
+  if (by && steps.length) {
+    axes.push({ key: STEP_AXIS, ...stepAxisName(overview, by.tag), values: null, range: [Math.min(...steps), Math.max(...steps)] });
+  }
   if (by) axes.push({ key: "outcome", name: by.tag, values: null, range, better: by.higher_is_better ? "up" : "down" });
   const spot = (values: unknown[], value: unknown) => {
     const at = values.findIndex((each) => key(each) === key(value));
     return at < 0 ? null : values.length === 1 ? 0.5 : at / (values.length - 1);
   };
+  const share = (value: number | null | undefined, [least, most]: [number, number]) => (value === null || value === undefined ? null
+    : least === most ? 0.5 : (value - least) / (most - least));
   const lines = overview.experiments.map((experiment, index) => ({
     experiment: index,
     configuration: experiment.configuration,
     at: axes.map((axis) => {
       if (axis.key === "launch") return spot(axis.values!, experiment.launch);
-      if (axis.key === "outcome") {
-        if (experiment.value === null || experiment.value === undefined || !axis.range) return null;
-        const [least, most] = axis.range;
-        return least === most ? 0.5 : (experiment.value - least) / (most - least);
-      }
+      if (axis.key === "outcome") return axis.range ? share(experiment.value, axis.range) : null;
+      if (axis.key === STEP_AXIS) return share(stepOf(experiment), axis.range!);
       return spot(axis.values!, made.runs[experiment.configuration]?.values.get(axis.key));
     }),
   }));
   return { axes, lines };
+}
+
+/** The step axis' name, and what it says: the checkpoint's iteration when an analysis of the checkpoints scores
+ * them (or of an analysis mission's own experiments), else the step the runs' own metric was read at. */
+function stepAxisName(overview: Overview, tag: string): { name: string; about: string } {
+  if (overview.analysis) {
+    return { name: "checkpoint iteration", about: `the iteration of the checkpoint whose ${tag} each run is scored by (its ${overview.analysis.checkpoint === "best" ? "best" : "latest analysed"})` };
+  }
+  if (overview.kind === "analysis") return { name: "checkpoint iteration", about: "the iteration of the checkpoint each analysis read" };
+  const reading = overview.outcome?.reading;
+  const which = reading === "best" ? "its best point's" : reading === "last" ? "its last point's"
+    : `the last of the ${overview.outcome?.last_n ?? ""} points averaged`;
+  return { name: "step read", about: `the step each run's ${tag} was read at: ${which}` };
+}
+
+/** Where a scale's ticks go (0 bottom, 1 top) and the values they say: its least and most, and round values between
+ * them clear of those; one in the middle when the scale is one value. */
+export function scaleTicks([least, most]: readonly [number, number], count = 3): { at: number; value: number }[] {
+  if (!(most > least)) return [{ at: 0.5, value: least }];
+  const at = (value: number) => (value - least) / (most - least);
+  const between = niceTicks(least, most, count).filter((value) => at(value) > 0.15 && at(value) < 0.85);
+  return [least, ...between, most].map((value) => ({ at: at(value), value }));
 }
 
 /** The experiments kept by `ranges` (an axis' key to the part of it kept, 0..1 bottom up): those inside every one. */

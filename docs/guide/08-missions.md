@@ -406,8 +406,11 @@ its sessions, the last value or the best, which way is better), and **Graph
 configuration: its score, what differs from its session file, its runs and
 curves, **Compare with…** and **Launch again with…**. Below: **What each
 setting does** (pairs that differ in one setting only), **Every experiment**
-(a line per experiment across its settings; drag an axis' name sideways to move
-it, the outcome staying last; every axis grows upwards) and, when the mission's
+(a line per experiment across its settings, then the step its outcome was read
+at, *step read*: its last point's, or its best point's when read by the best;
+*checkpoint iteration* when an analysis of the checkpoints scores it, so runs
+compared at unlike steps show; drag an axis' name sideways to move it, the
+outcome staying last; every axis grows upwards) and, when the mission's
 checkpoints were analysed, **Training vs analysis**.
 
 The ring and the tree zoom with Ctrl (⌘ on a Mac) and the wheel, or a pinch;

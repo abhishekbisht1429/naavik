@@ -202,6 +202,21 @@ def test_a_run_is_read_by_its_last_point_its_best_or_the_mean_of_its_last_points
         pytest.approx(expected) if reading != "mean_last_n" else pytest.approx((0.7 + 0.6 + 0.4) / 3))
 
 
+@pytest.mark.parametrize("reading, higher, expected", [
+    ("last", True, (0.4, 6)), ("best", True, (0.9, 1)), ("best", False, (0.1, 0)),
+    ("mean_last_n", True, ((0.7 + 0.6 + 0.4) / 3, 6))])
+def test_a_reading_says_the_step_it_is_of(reading, higher, expected):
+    outcome = Outcome("acc", reading=reading, higher_is_better=higher, last_n=3)
+    points = curve(0.1, 0.9, 0.2, 0.5, 0.7, 0.6, 0.4)
+
+    value, step = outcome.read_at(points)
+
+    assert (value, step) == (pytest.approx(expected[0]), expected[1])
+    assert value == pytest.approx(outcome.read(points))
+    assert outcome.read_at(points, upto=0) == (pytest.approx(0.1), 0)
+    assert outcome.read_at(curve(float("nan"))) == (None, None)
+
+
 def test_a_link_is_better_only_past_twice_its_noise(sweep):
     launch, graph, (start, fast, slow) = sweep
     clear = scored(graph, runs_of(launch, {"probes/sweep/000": curve(0.50), "probes/sweep/001": curve(0.52),
@@ -394,3 +409,33 @@ def test_the_bridge_gives_a_missions_overview_scored_by_the_outcome_asked(tmp_pa
 
     refused = api.get("/api/v1/missions/overview", params={"file": "batch.yaml", "reading": "median"})
     assert refused.status_code == 422
+
+
+def test_the_bridge_says_the_step_each_experiments_value_was_read_at(tmp_path, monkeypatch):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from naavik.bridge.api import BridgeSettings, create_app
+    from naavik.bridge.api.auth import new_token
+    from naavik.launcher.services.receipt import default_receipts_dir
+    from naavik.launcher.services.source_mission import FETCHED
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    launch = launched(tmp_path, recipe("sweep", overrides=[], vary=[{**LR, "values": [0.001, 0.003]}]),
+                      receipts=default_receipts_dir())
+    fetch(launch.root / FETCHED, launch, {"probes/sweep/000": {"val/acc": [(0, 0.5), (10, 0.9), (20, 0.7)]},
+                                          "probes/sweep/001": {"val/acc": [(0, 0.6), (10, 0.8), (30, 0.7)]}})
+    token = new_token()
+    api = TestClient(create_app(BridgeSettings(repository=launch.root), token=token, port=8790),
+                     base_url="http://127.0.0.1:8790", headers={"Authorization": f"Bearer {token}"})
+
+    def steps(reading):
+        answered = api.get("/api/v1/missions/overview", params={"file": "batch.yaml", "metric": "val/acc:max",
+                                                                "reading": reading})
+        assert answered.status_code == 200, answered.text
+        return {item["name"]: (item["value_step"], item["last_step"]) for item in answered.json()["experiments"]}
+
+    # The last point's step, read by the last or the mean of the last; the best point's, read by the best.
+    assert steps("last") == {"probes/sweep/000": (20, 20), "probes/sweep/001": (30, 30)}
+    assert steps("mean_last_n") == {"probes/sweep/000": (20, 20), "probes/sweep/001": (30, 30)}
+    assert steps("best") == {"probes/sweep/000": (10, 20), "probes/sweep/001": (10, 30)}
