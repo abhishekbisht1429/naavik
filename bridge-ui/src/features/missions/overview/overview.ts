@@ -241,6 +241,8 @@ export const NO_SCORE = "#4b5573";
 /** The best's colour, page-wide: its "★ best" and the path to it. Gold, as no score is (nor a state: yellow waiting is
  * a ring, never a line or a label); white is the selected's. */
 export const BEST_COLOUR = "#fde89a";
+/** What marks runs of more than one commit: a configuration's, a link's two ends'. */
+export const CODE_COLOUR = "#ffb454";
 
 /** The colour of `value` among scores from `worst` to `best` (lower may be better: `worst` above `best`). */
 export function scoreColour(value: number | null | undefined, worst: number, best: number): string {
@@ -302,7 +304,7 @@ export function drawnEnds(overview: Pick<Overview, "links" | "configurations" | 
 
 /** What changes along a link from `from` to `to`, named: each setting with its value at `to`, and the session file
  * (by the one setting that tells the files apart, else by the files' names). */
-export function linkChanges(overview: Pick<Overview, "facts" | "configurations" | "starts" | "launches">, link: OverviewLink,
+export function linkChanges(overview: Pick<Overview, "facts" | "configurations" | "starts" | "launches">, link: Pick<OverviewLink, "file" | "settings">,
   from: number, to: number, names: readonly string[] = settingNames(overview.facts)): string[] {
   const text = valueNames(overview);
   const at = (fact: number) => {
@@ -326,15 +328,28 @@ export function verdictText(link: OverviewLink, to: number, format: (value: numb
   return signed;
 }
 
-/** A verdict said in full: which is better and by how much, at the step both reached, against its noise. */
+/** A verdict said in full: which is better and by how much, at the step both reached, against its noise and the
+ * margin the noise allows. */
 export function verdictSays(link: Verdict, names: readonly string[], format: (value: number) => string, tag?: string): string {
   if (link.verdict === "unknown" || link.difference === null || link.difference === undefined) return "no verdict: a side has no finished run";
   const better = link.better === null || link.better === undefined ? null : names[link.better];
   const at = link.step !== null && link.step !== undefined ? ` at step ${link.step}, the step both reached` : "";
   const difference = `${format(Math.abs(link.difference))}${link.noise !== null && link.noise !== undefined ? ` ±${format(link.noise)}` : ""}`;
-  if (link.verdict === "about") return `about equal${at}: ${difference} apart, within twice its noise`;
-  if (link.verdict === "one_run") return `${better} better by ${difference}${at} (${tag ?? "score"}; one run a side: no noise to judge by)`;
-  return `${better} better by ${difference}${at}`;
+  const margin = link.margin !== null && link.margin !== undefined ? format(link.margin) : null;
+  if (link.verdict === "about") return `about equal${at}: ${difference} apart${margin ? `, within the ${margin} its noise allows` : ", within its noise"}`;
+  if (link.verdict === "one_run") return `${better} better by ${difference}${at} (${tag ?? "score"}; no configuration ran twice: no noise to judge by)`;
+  return `${better} better by ${difference}${at}${margin ? `, past the ${margin} its noise allows` : ""}`;
+}
+
+/** What else may explain a verdict's difference, each caution in a sentence (`VerdictView.cautions`). */
+export function cautionsSay(link: Pick<Verdict, "cautions">): string[] {
+  const said: Record<string, string> = {
+    code: "their runs are of different code (more than one commit)",
+    data_per_step: "a step is not the same amount of data: the batch size or the processes differ",
+    runs_left_out: "a side has failed or stopped runs, left out of its score",
+    spread_borrowed: "a side has one run: its noise is what the other configurations' seeds show",
+  };
+  return (link.cautions ?? []).map((caution) => said[caution] ?? caution);
 }
 
 /** Two configurations' verdict, from one to the other (`/missions/overview/verdict`). */
@@ -344,8 +359,8 @@ export type Verdict = Model<"VerdictView">;
 export function linkVerdict(overview: Pick<Overview, "links">, a: number, b: number): Verdict | null {
   const link = overview.links.find((each) => (each.a === a && each.b === b) || (each.a === b && each.b === a));
   if (!link) return null;
-  const { verdict, noise, step, better } = link;
-  return { verdict, noise, step, better, difference: link.a === a || link.difference === null ? link.difference : -link.difference };
+  const { verdict, noise, step, better, margin, cautions } = link;
+  return { verdict, noise, step, better, margin, cautions, difference: link.a === a || link.difference === null ? link.difference : -link.difference };
 }
 
 /** A value as a row shows it. */

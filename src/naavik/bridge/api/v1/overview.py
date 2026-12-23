@@ -197,20 +197,75 @@ class OverviewConfigurationView(ApiModel):
     rank: int | None = None
     #: What a link names it by: the same while launches are added (`comparison.overview.configuration_keys`).
     key: str = ""
+    #: The commits its experiments ran, each once: more than one, and the same settings ran on code that may differ.
+    commits: list[str] = []
     #: Of an analysis mission: its values along the checkpoints analysed, over its training runs.
     along: list[OverviewAnalysedPointView] = []
 
 
 class VerdictView(ApiModel):
-    """Two configurations' verdict (`comparison.overview.Verdict`), linked or not: `better` (by more than twice its
-    noise), `about`, `one_run` (a side has one run: the better mean), `unknown`; the difference (the second's less
-    the first's, at `step`: the step both reached, null when their runs ended at one), its noise and the better one."""
+    """Two configurations' verdict (`comparison.outcome.Verdict`), linked or not: `better` (the difference is past
+    its `margin`), `about` (within it), `one_run` (no configuration compared has two runs, so no noise is known:
+    the mean ahead), `unknown`; the difference (the second's less the first's, at `step`: the step both reached,
+    null when their runs ended at one), its noise (the standard error of the difference, from the seed spread of
+    the configurations compared), the margin (the noise times Student's 5% point) and the better one."""
 
     verdict: str
     difference: float | None
     noise: float | None
     step: int | None
     better: int | None
+    margin: float | None = None
+    #: What else may explain the difference: `code` (the runs compared are of more than one commit),
+    #: `data_per_step` (the two differ in a batch's size or the processes: an equal step is not equal data),
+    #: `runs_left_out` (a side has failed or stopped runs, not in its score), `spread_borrowed` (a side has one
+    #: run: its noise is what other configurations' seeds show).
+    cautions: list[str] = []
+
+    @classmethod
+    def of(cls, verdict) -> dict:
+        """`verdict`'s fields (None: not known), for a view that has them."""
+        from naavik.comparison.outcome import UNKNOWN, Verdict
+
+        return VerdictView.model_validate(Verdict(UNKNOWN) if verdict is None else verdict,
+                                          from_attributes=True).model_dump()
+
+
+class SeedSpreadView(ApiModel):
+    """How far runs of one configuration lie apart (`comparison.outcome.SeedSpread`): the verdicts' noise comes
+    from it. `freedom`: the runs past one a configuration it is known from."""
+
+    std: float
+    freedom: int
+
+
+class ValueEffectView(ApiModel):
+    """One value of a setting over the pairs it is in that have a score on both sides: in how many (`of`) its
+    side's mean is ahead (`wins`), in how many of those past the noise (`clear`), and the median of how much
+    better its side is (`gain`; negative: worse)."""
+
+    #: The value (the session file's: its starting point, an index into `starts`).
+    value: Any
+    #: The configurations in the pairs that have it.
+    configurations: list[int]
+    of: int
+    wins: int
+    clear: int
+    gain: float | None
+
+
+class SettingEffectView(ApiModel):
+    """What one setting does (`comparison.outcome.SettingEffect`): the configurations that differ in it alone,
+    paired, and each of its values over those pairs."""
+
+    #: The setting (an index into `facts`); null: the session file.
+    fact: int | None
+    #: The pairs (indices into `links`).
+    pairs: list[int]
+    #: Its values in order: numbers by size, then the rest as written.
+    values: list[ValueEffectView]
+    #: Of `values`, the one ahead in most of its pairs (null: none is ahead in any).
+    winner: int | None
 
 
 class OverviewLinkView(VerdictView):
@@ -348,11 +403,19 @@ class MissionOverviewView(Reported):
     #: Configurations from a starting point to the best, and the links between; empty: none.
     path: list[int]
     path_links: list[int]
-    #: Every step of the path is better (else it is the shortest, with its worse steps).
+    #: Every step of the path is better, past the noise where it is known (else it is the shortest, with its
+    #: steps that are worse or within the noise).
     path_improves: bool
     #: Every configuration on the path has a score (else the shortest through any: drawn so).
     path_scored: bool
     path_note: str | None
+    #: The configurations the best is not clearly better than (its verdict against each is not `better` for it),
+    #: the best of them first: with any, the best is the best by its mean only.
+    rivals: list[int] = []
+    #: The seed spread the verdicts' noise comes from (null: no configuration has two finished runs).
+    seed_spread: SeedSpreadView | None = None
+    #: What each setting does, the session file first.
+    effects: list[SettingEffectView] = []
     defaults_filled: bool
     problems: list[str]
     #: The analysis missions that read these launches' checkpoints, by mission file.
@@ -437,18 +500,14 @@ class MissionOverviewView(Reported):
                 so_far=None if score is None else spread(score.so_far),
                 failed=0 if score is None else score.failed,
                 unread=len(node.experiments) if score is None else score.unread,
-                rank=ranks.get(index), key=keys[index],
+                rank=ranks.get(index), key=keys[index], commits=list(graph.commits_of(index)),
                 along=[OverviewAnalysedPointView(iteration=point.iteration, value=spread(point.value))
                        for point in (found.along[index] if found.along else ())]))
         links = []
         for index, link in enumerate(graph.links):
-            verdict = scored.links[index] if scored is not None else None
             links.append(OverviewLinkView(
                 a=link.a, b=link.b, settings=list(link.settings), file=list(link.file), steps=link.steps,
-                kind=link.kind, verdict="unknown" if verdict is None else verdict.verdict,
-                difference=None if verdict is None else verdict.difference,
-                noise=None if verdict is None else verdict.noise, step=None if verdict is None else verdict.step,
-                better=None if verdict is None else verdict.better))
+                kind=link.kind, **VerdictView.of(None if scored is None else scored.links[index])))
         outcome = found.outcome
         return cls(
             file=file, launches=launches, experiments=experiments,
@@ -478,6 +537,11 @@ class MissionOverviewView(Reported):
             path_improves=True if scored is None else scored.path_improves,
             path_scored=True if scored is None else scored.path_scored,
             path_note=None if scored is None else scored.path_note,
+            rivals=[] if scored is None else list(scored.rivals),
+            seed_spread=None if scored is None or scored.spread is None else
+            SeedSpreadView.model_validate(scored.spread, from_attributes=True),
+            effects=[] if scored is None else
+            [SettingEffectView.model_validate(effect, from_attributes=True) for effect in scored.effects],
             defaults_filled=graph.defaults_filled, problems=list(found.problems), warnings=warnings,
             kind=found.kind, outcome_field=found.field, outcome_part=found.part,
             quantities=[OverviewQuantityView(name=each.name, kind=each.kind, entries=list(each.entries), role=each.role,

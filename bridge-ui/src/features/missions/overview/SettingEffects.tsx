@@ -2,8 +2,8 @@
  * in alone; a dot per such configuration at its score (growing upwards, as
  * every axis of the page; the outcome named over it, with which way is better)
  * over the setting's values, a line joining each pair (the rest held equal);
- * which value wins its pairs, and by how much when it wins them all. A dot
- * clicked selects its configuration. */
+ * which value is ahead in most of its pairs (in how many past the noise), and
+ * by how much at the median. A dot clicked selects its configuration. */
 
 import { useMemo } from "react";
 
@@ -66,7 +66,10 @@ function Panel({ panel, overview, names, selected, onSelect, lit }: SettingEffec
   const placed = new Map(panel.dots.map((dot) => [dot.configuration, dot.at]));
   const score = (index: number) => overview.configurations[index]?.score?.mean ?? null;
   const faded = (index: number) => lit !== null && !lit.has(index);
-  const sign = scoring(overview)?.higher_is_better === false ? "−" : "+";
+  // The winner's gain as the outcome moves: down for one a lower value of is better.
+  const moved = panel.gain === null ? null : scoring(overview)?.higher_is_better === false ? -panel.gain : panel.gain;
+  // Ahead by the means; said apart, those of them past the noise (where any is known).
+  const past = panel.winner && overview.seed_spread && panel.clear < panel.winner.wins ? `, ${panel.clear} past the noise` : "";
   const text = useMemo(() => valueNames(overview), [overview]);
   return (
     <div className="mo-subpanel" role="group" aria-label={`What ${panel.name} does`}>
@@ -76,12 +79,13 @@ function Panel({ panel, overview, names, selected, onSelect, lit }: SettingEffec
           <div className="mo-dim" style={{ fontSize: 11.5 }} aria-label={`${panel.name} in its pairs`}
             title={panel.winner ? valueText(panel.winner.value) : undefined}>
             {panel.winner
-              ? `${shortText(text(panel.winner.value), 24)} better in ${panel.winner.wins} of ${plural(panel.winner.of, "pair")}`
+              ? `${shortText(text(panel.winner.value), 24)} better in ${panel.winner.wins} of ${plural(panel.winner.of, "pair")}${past}`
               : `${plural(panel.pairs.length, "pair")}, none told apart`}
           </div>
         </div>
-        {panel.gain !== null && (
-          <span className="mo-mono" style={{ color: "#5ce1ff", fontWeight: 700, fontSize: 13 }} aria-label={`${panel.name} gain`}>{sign}{format(panel.gain)}</span>
+        {moved !== null && (
+          <span className="mo-mono" style={{ color: "#5ce1ff", fontWeight: 700, fontSize: 13 }} aria-label={`${panel.name} gain`}
+            title="the median over its pairs">{moved < 0 ? "−" : "+"}{format(Math.abs(moved))}</span>
         )}
       </div>
       <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} width="100%" role="img" aria-label={`${panel.name}: a dot per configuration at its score, a line per pair`}>

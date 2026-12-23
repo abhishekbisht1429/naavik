@@ -23,13 +23,20 @@ test("each setting some configurations differ in alone pairs them, and says whic
   expect(lr.dots.map((dot) => [dot.configuration, dot.at]).sort()).toEqual([[0, 1], [1, 0], [2, 1], [3, 0]]);
 });
 
-test("a pair about equal is no win: the winner is no longer better in all, and no gain is claimed", () => {
+test("a panel says what the answer's effect says: the pairs its winner is ahead in, those past the noise apart", () => {
   const base = overviewAnswer();
-  const overview = overviewAnswer({ links: base.links.map((link, index) => (index === 0 ? { ...link, verdict: "about" } : link)) });
+  // Of lr's two pairs, one within the noise: still ahead in both, by the means.
+  const effects = base.effects.map((effect) => (effect.fact === 0
+    ? { ...effect, values: effect.values.map((value, at) => (at === effect.winner ? { ...value, clear: 1 } : value)) } : effect));
 
-  const lr = settingEffects(overview).find((panel) => panel.level === "fact:0")!;
-  expect(lr.winner).toEqual({ value: 0.0003, wins: 1, of: 2 });
-  expect(lr.gain).toBeNull();
+  const lr = settingEffects(overviewAnswer({ effects })).find((panel) => panel.level === "fact:0")!;
+  expect(lr.winner).toEqual({ value: 0.0003, wins: 2, of: 2 });
+  expect(lr.clear).toBe(1);
+  expect(lr.gain).toBeCloseTo(0.035, 6);
+
+  // No value ahead in any pair: no winner, no gain.
+  const none = base.effects.map((effect) => ({ ...effect, winner: null }));
+  expect(settingEffects(overviewAnswer({ effects: none })).map((panel) => [panel.winner, panel.gain])).toEqual([[null, null], [null, null]]);
 });
 
 test("every experiment is a line through launch, session file, settings and outcome, each growing upwards", () => {

@@ -39,57 +39,36 @@ export interface EffectPanel {
   /** Each configuration in a pair: its value's place among `values`. */
   dots: { configuration: number; at: number }[];
   pairs: EffectPair[];
-  /** The value better in most of its pairs: in how many of how many scored ones (null: no pair decided). */
+  /** The value ahead in most of its pairs: in how many of how many scored ones (null: none is ahead in any). */
   winner: { value: unknown; wins: number; of: number } | null;
-  /** The winner's mean gain over its pairs, when it won every one of them (null: it did not, or none). */
+  /** Of the pairs the winner is ahead in, those past the noise. */
+  clear: number;
+  /** How much better the winner is over its pairs, at the median (null: no winner). */
   gain: number | null;
 }
 
-/** A panel per setting some configurations differ in alone (and the session file, when two differ only in it):
- * their pairs are the links one step long. */
+/** A panel per setting some configurations differ in alone (and the session file, when two differ only in it), as
+ * the answer says them (`overview.effects`: the pairs, and which value is ahead in how many): here, where each
+ * value and configuration is drawn. */
 export function settingEffects(overview: Overview): EffectPanel[] {
   const names = settingNames(overview.facts);
   const files = startNames(overview);
-  const valueOf = (level: string, configuration: number): unknown => (level === FILE_LEVEL
-    ? files[overview.configurations[configuration]!.start]
-    : overview.facts[Number(level.slice(5))]!.values[configuration]?.value);
-  const panels = new Map<string, EffectPair[]>();
-  overview.links.forEach((link, index) => {
-    if (link.steps !== 1) return;
-    const level = link.kind === "file" ? FILE_LEVEL : link.settings.length === 1 ? `fact:${link.settings[0]}` : null;
-    if (level === null) return;
-    const better = link.verdict === "better" || link.verdict === "one_run" ? (link.better ?? null) : null;
-    panels.set(level, [...(panels.get(level) ?? []), { a: link.a, b: link.b, link: index, better }]);
-  });
-  const order = (level: string) => (level === FILE_LEVEL ? -1 : Number(level.slice(5)));
-  return [...panels].sort(([a], [b]) => order(a) - order(b)).map(([level, pairs]) => {
-    const members = [...new Set(pairs.flatMap((pair) => [pair.a, pair.b]))];
-    const values = orderedValues(members.map((configuration) => valueOf(level, configuration)));
+  return overview.effects.map((effect) => {
+    const file = effect.fact === null || effect.fact === undefined;
+    // The session file's value is its starting point: shown by its name.
+    const shown = (value: unknown) => (file ? files[value as number] : value);
+    const pairs = effect.pairs.map((index) => {
+      const link = overview.links[index]!;
+      return { a: link.a, b: link.b, link: index, better: link.verdict === "better" || link.verdict === "one_run" ? (link.better ?? null) : null };
+    });
+    const values = orderedValues(effect.values.map((each) => shown(each.value)));
     const place = new Map(values.map((value, at) => [key(value), at]));
-    const dots = members.map((configuration) => ({ configuration, at: place.get(key(valueOf(level, configuration)))! }));
-    // Which value wins its pairs most: of the pairs both of whose ends are scored.
-    const scored = pairs.filter((pair) => overview.configurations[pair.a]!.score && overview.configurations[pair.b]!.score);
-    const tally = new Map<string, { value: unknown; wins: number; of: number; gains: number[] }>();
-    for (const pair of scored) {
-      for (const side of [pair.a, pair.b]) {
-        const value = valueOf(level, side);
-        const entry = tally.get(key(value)) ?? { value, wins: 0, of: 0, gains: [] };
-        entry.of += 1;
-        if (pair.better === side) {
-          entry.wins += 1;
-          const other = side === pair.a ? pair.b : pair.a;
-          entry.gains.push(Math.abs(overview.configurations[side]!.score!.mean - overview.configurations[other]!.score!.mean));
-        }
-        tally.set(key(value), entry);
-      }
-    }
-    const ranked = [...tally.values()].filter((entry) => entry.wins > 0)
-      .sort((x, y) => y.wins - x.wins || y.wins / y.of - x.wins / x.of);
-    const top = ranked[0] ?? null;
+    const dots = effect.values.flatMap((each) => each.configurations.map((configuration) => ({ configuration, at: place.get(key(shown(each.value)))! })));
+    const top = effect.winner === null || effect.winner === undefined ? null : effect.values[effect.winner]!;
     return {
-      level, name: level === FILE_LEVEL ? "session file" : names[Number(level.slice(5))]!, values, dots, pairs,
-      winner: top ? { value: top.value, wins: top.wins, of: top.of } : null,
-      gain: top && top.wins === top.of ? top.gains.reduce((sum, gain) => sum + gain, 0) / top.gains.length : null,
+      level: file ? FILE_LEVEL : `fact:${effect.fact}`, name: file ? "session file" : names[effect.fact!]!, values, dots, pairs,
+      winner: top ? { value: shown(top.value), wins: top.wins, of: top.of } : null,
+      clear: top?.clear ?? 0, gain: top?.gain ?? null,
     };
   });
 }

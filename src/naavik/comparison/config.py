@@ -186,12 +186,14 @@ def same_configuration(found: ConfigComparison, *, apart=SEEDS) -> tuple[tuple[s
     groups: dict[tuple, list[str]] = {}
     facts = [fact for fact in (*found.varying, *found.shared) if (fact.component, fact.path) not in apart]
     for index, experiment in enumerate(found.experiments):
-        key = tuple(_as_written_key(fact.values[index]) for fact in facts)
+        key = tuple(value_key(fact.values[index]) for fact in facts)
         groups.setdefault(key, []).append(experiment)
     return tuple(tuple(group) for group in groups.values())
 
 
-def _as_written_key(value: Value) -> str:
+def value_key(value: Value) -> str:
+    """What two values are equal by, when experiments are compared: the value, a default alike however it
+    came; a path filled in at launch by what was written."""
     origin = value.origin
     if value.present and origin is not None and origin.kind == LAUNCH and origin.as_written is not None:
         return json.dumps(["as written", origin.as_written])

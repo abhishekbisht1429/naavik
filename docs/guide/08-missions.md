@@ -400,15 +400,31 @@ one more setting changed from that file. An arrow joins two configurations
 that differ the least, labelled with what changed and by how much the
 outcome moved; the path to the best is lit in gold, the colour of its ★ best
 (white is the selected one's, page-wide), its arrows pointing along it from
-the session file's dot out to the best, scored or not. A difference counts as better only
-when it is more than twice its noise, and runs of unequal length are compared
-at the step both reached. A run is read as a report reads it: one whose last
-value is not a number has no score by it. **Outcome** picks what scores the dots (a tag of
+the session file's dot out to the best, scored or not. A run is read as a report reads it: one whose last
+value is not a number has no score by it.
+
+**When a difference counts.** A difference is *better* only past its margin:
+the noise of the difference times the 5% point of Student's t. The noise comes
+from how far runs of one configuration lie apart (their seeds), pooled over
+every configuration of the overview, so a pair with one run a side is judged
+by what the others' seeds show; a side whose own runs lie wider apart counts
+by its own. Over equal configurations about one verdict in twenty says
+*better*, whatever the number of runs. When no configuration ran twice there
+is no noise to judge by, and a verdict only says whose mean is ahead. Runs of
+unequal length are compared at the step both reached. A verdict also says
+what else may explain it: the two ran **different code** (more than one
+commit: an orange mark on the arrow, and on a dot whose own runs are of
+several), **a step is not the same amount of data** (the batch size or the
+processes differ), **a side has failed or stopped runs** (left out of its
+score), or **a side has one run** (its noise is borrowed from the others).
+The ★ best is the best mean; when it is not clearly better than some others,
+its panel names them. A step of the path counts as better by the same rule. **Outcome** picks what scores the dots (a tag of
 its sessions, the last value or the best, which way is better), and **Graph
 | Tree** draws the same configurations as a tree. Clicking a dot shows that
 configuration: its score, what differs from its session file, its runs and
 curves, **Compare with…** and **Launch again with…**. Below: **What each
-setting does** (pairs that differ in one setting only), **Every experiment**
+setting does** (the pairs that differ in one setting only: the value ahead in
+most of them, in how many past the noise, and its gain at the median), **Every experiment**
 (a line per experiment across its settings, then the step its outcome was read
 at, *step read*: its last point's, or its best point's when read by the best;
 *checkpoint iteration* when an analysis of the checkpoints scores it, so runs

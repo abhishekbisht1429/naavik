@@ -504,7 +504,8 @@ def test_the_bridge_gives_the_verdict_between_two_configurations_by_the_outcome_
 
     answered = api.get("/api/v1/missions/overview/verdict", params={**asked, "a": keys[link["a"]], "b": keys[link["b"]]})
     assert answered.status_code == 200, answered.text
-    assert answered.json() == {name: link[name] for name in ("verdict", "difference", "noise", "step", "better")}
+    assert answered.json() == {name: link[name] for name in ("verdict", "difference", "noise", "step", "better",
+                                                             "margin", "cautions")}
     assert answered.json()["step"] == 0
     assert api.get("/api/v1/missions/overview/verdict", params={**asked, "a": keys[0], "b": "none"}).status_code == 404
 

@@ -222,7 +222,13 @@ run outside naavik whose uncommitted changes were not kept. A launch's
 experiment's comes from its `record.json` (next to `variant.json`), one run
 outside naavik from the [run registry](13-run-registry.md), matched by its
 session directory. Sessions on different code are never one seed group: a
-group's spread is then seed noise, not a code change. A session whose code
+group's spread is then seed noise, not a code change. The runs of a mission's
+launches (`--mission`, and the control room's charts) are the exception: they
+are grouped as the mission's overview groups them, by what each experiment's
+receipt says it ran, so a band on a chart holds exactly a dot's runs. There
+one configuration run on two commits is one group, whose `code` cell says
+`varies` (the JSON report lists each value under `varies`), and the overview
+marks it. Other `--seed-key` or `--ignore-key` choices keep the rule above. A session whose code
 was not recorded (from before these records) shows `unknown`; when no
 session's code is known, the report is as it was. `--ignore-key code` leaves
 the code out. A config that has a `code` setting of its own is reported as a

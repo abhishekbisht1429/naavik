@@ -20,6 +20,15 @@ function runs(launch: string, configuration: number, name: string, mean: number)
   }));
 }
 
+/** What a setting does, as the core says it: over two pairs that differ in it alone (`pairs`, links), each of its
+ * values with its configurations and whether it is the one ahead in both, by `gain` at the median. */
+const effect = (fact: number | null, pairs: number[], values: [unknown, number[], boolean][], gain: number) => ({
+  fact, pairs, winner: values.findIndex(([, , ahead]) => ahead),
+  values: values.map(([value, configurations, ahead]) => ({
+    value, configurations, of: 2, wins: ahead ? 2 : 0, clear: ahead ? 2 : 0, gain: ahead ? gain : -gain,
+  })),
+});
+
 export function overviewAnswer(change: Partial<Overview> = {}): Overview {
   const experiments = [
     ...runs(FIRST, 0, "probes/base", 0.7), ...runs(FIRST, 1, "probes/lr", 0.73),
@@ -31,12 +40,15 @@ export function overviewAnswer(change: Partial<Overview> = {}): Overview {
     changes: level > 1 ? [0] : [], parent: level > 1 ? index - 1 : null, score: spread(mean), so_far: null, failed: 0, unread: 0,
     // Their places by score (0.7, 0.73, 0.71, 0.75; higher better), as the core ranks them.
     rank: [4, 2, 3, 1][index]!,
-    key: `train-${index}`, along: [],
+    key: `train-${index}`, along: [], commits: [launch === FIRST ? "c1" : "c2"],
   });
   const link = (a: number, b: number, kind: "setting" | "file", difference: number) => ({
     a, b, settings: kind === "setting" ? [0] : [], file: kind === "file" ? [1] : [], steps: 1, kind,
-    verdict: "better", difference, noise: 0.002, step: null, better: difference > 0 ? b : a,
+    verdict: "better", difference, noise: 0.002, step: null, better: difference > 0 ? b : a, margin: 0.0049,
+    // The session files' configurations ran in two launches, each at its own commit.
+    cautions: kind === "file" ? ["code"] : [],
   });
+
   return {
     warnings: [],
     file: "campaigns/vit/missions/sweep.yaml",
@@ -77,6 +89,12 @@ export function overviewAnswer(change: Partial<Overview> = {}): Overview {
     path_improves: true,
     path_scored: true,
     path_note: null,
+    rivals: [],
+    seed_spread: { std: 0.002, freedom: 4 },
+    effects: [
+      effect(null, [1, 2], [[0, [0, 1], false], [1, [2, 3], true]], 0.015),
+      effect(0, [0, 3], [[0.0003, [1, 3], true], [0.001, [0, 2], false]], 0.035),
+    ],
     defaults_filled: true,
     problems: [],
     analyses: [],
@@ -95,7 +113,7 @@ export function overviewAnswer(change: Partial<Overview> = {}): Overview {
 }
 
 /** The verdict from B1 to A0 (not linked), as the bridge gives it. */
-export const VERDICT: Verdict = { verdict: "better", difference: -0.05, noise: 0.002, step: 1950, better: 3 };
+export const VERDICT: Verdict = { verdict: "better", difference: -0.05, noise: 0.002, step: 1950, better: 3, margin: 0.0049, cautions: [] };
 
 export const PROBE_1 = "probe-20261210T090000Z-000000000003";
 export const PROBE_2 = "probe-20261212T090000Z-000000000004";
@@ -153,7 +171,7 @@ export function analysisMissionAnswer(change: Partial<Overview> = {}): Overview 
     score: { mean, std: 0.001, n: 2 }, so_far: null, failed: 0, unread: 0,
     // Their places by score (0.6, 0.64, 0.66, 0.7; higher better), as the core ranks them.
     rank: [4, 3, 2, 1][index]!,
-    key: `probe-${index}`,
+    key: `probe-${index}`, commits: ["c3"],
     // Each checkpoint over its two training runs.
     along: [10000, 20000].map((iteration) => ({ iteration, value: { mean: mean + 0.001 - (iteration === 10000 ? 0.05 : 0), std: 0.0014, n: 2 } })),
   });
@@ -179,10 +197,14 @@ export function analysisMissionAnswer(change: Partial<Overview> = {}): Overview 
     configurations: [configuration(0, 1, [], null, 0.6), configuration(1, 2, [0], 0, 0.64), configuration(2, 2, [1], 0, 0.66),
       configuration(3, 3, [0, 1], 1, 0.7)],
     links: [
-      { a: 0, b: 1, settings: [0], file: [], steps: 1, kind: "setting", verdict: "better", difference: 0.04, noise: 0.002, step: null, better: 1 },
-      { a: 0, b: 2, settings: [1], file: [], steps: 1, kind: "setting", verdict: "better", difference: 0.06, noise: 0.002, step: null, better: 2 },
-      { a: 1, b: 3, settings: [1], file: [], steps: 1, kind: "setting", verdict: "better", difference: 0.06, noise: 0.002, step: null, better: 3 },
-      { a: 2, b: 3, settings: [0], file: [], steps: 1, kind: "setting", verdict: "better", difference: 0.04, noise: 0.002, step: null, better: 3 },
+      { a: 0, b: 1, settings: [0], file: [], steps: 1, kind: "setting", verdict: "better", difference: 0.04, noise: 0.002, step: null, better: 1, margin: 0.0049, cautions: [] },
+      { a: 0, b: 2, settings: [1], file: [], steps: 1, kind: "setting", verdict: "better", difference: 0.06, noise: 0.002, step: null, better: 2, margin: 0.0049, cautions: [] },
+      { a: 1, b: 3, settings: [1], file: [], steps: 1, kind: "setting", verdict: "better", difference: 0.06, noise: 0.002, step: null, better: 3, margin: 0.0049, cautions: [] },
+      { a: 2, b: 3, settings: [0], file: [], steps: 1, kind: "setting", verdict: "better", difference: 0.04, noise: 0.002, step: null, better: 3, margin: 0.0049, cautions: [] },
+    ],
+    effects: [
+      effect(0, [0, 3], [[0.0003, [1, 3], true], [0.001, [0, 2], false]], 0.04),
+      effect(1, [1, 2], [[6, [0, 1], false], [12, [2, 3], true]], 0.06),
     ],
     tags: ["probe/acc", "probe/loss"],
     lower_is_better: ["probe/loss"],

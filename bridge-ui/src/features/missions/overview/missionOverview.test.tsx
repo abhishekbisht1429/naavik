@@ -656,3 +656,45 @@ test("a comparison in place is closed, or let go when another configuration is s
   fireEvent.click(ring.getByRole("button", { name: /^B0 / }));
   expect(screen.queryByRole("region", { name: /compared with/ })).toBeNull();
 });
+
+// -- what else may explain a verdict ------------------------------------------------------------
+
+test("a setting's pairs within the noise are said apart, and code that differs is marked on dots and links and said with the verdict", async () => {
+  const base = overviewAnswer();
+  renderAt(`/missions/${PATH}`, () => overviewAnswer({
+    effects: base.effects.map((effect) => (effect.fact === 0
+      ? { ...effect, values: effect.values.map((value, at) => (at === effect.winner ? { ...value, clear: 1 } : value)) } : effect)),
+    configurations: base.configurations.map((configuration, index) => (index === 1 ? { ...configuration, commits: ["c1", "c2"] } : configuration)),
+    links: base.links.map((link, index) => (index === 0 ? { ...link, cautions: ["code", "spread_borrowed"] } : link)),
+  }));
+
+  const lr = within(await screen.findByRole("group", { name: "What lr does" }));
+  expect(lr.getByLabelText("lr in its pairs").textContent).toBe("3e-4 better in 2 of 2 pairs, 1 past the noise");
+  const ring = within(screen.getByRole("img", { name: "Configurations on the mission ring" }));
+  expect(ring.getAllByLabelText("Ran on 2 commits")).toHaveLength(1);
+  // The link said to differ in code, and the two between the session files (each launched at its own commit).
+  expect(ring.getAllByLabelText("Code differs")).toHaveLength(3);
+
+  // A0 selected, compared with A1: their link's verdict, with what else may explain it.
+  fireEvent.click(ring.getByRole("button", { name: /^A0 / }));
+  fireEvent.click(screen.getByRole("button", { name: "Compare with…" }));
+  fireEvent.click(ring.getByRole("button", { name: /^A1 / }));
+  const compared = within(await screen.findByRole("region", { name: "A0 compared with A1" }));
+  expect(compared.getByLabelText("The verdict").textContent).toMatch(/^A1 better by 0\.030.*past the 0\.005 its noise allows/);
+  expect(within(compared.getByLabelText("What else may explain it")).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    "their runs are of different code (more than one commit)",
+    "a side has one run: its noise is what the other configurations' seeds show",
+  ]);
+});
+
+test("the best says the configurations it is not clearly better than, and each of them that it is not clearly worse", async () => {
+  renderAt(`/missions/${PATH}`, () => overviewAnswer({ rivals: [1] }));
+  const ring = within(await screen.findByRole("img", { name: "Configurations on the mission ring" }));
+
+  const selected = within(screen.getByRole("region", { name: "The selected configuration" }));
+  expect(selected.getByLabelText("Its rivals").textContent).toBe(" · not clearly better than A1");
+  fireEvent.click(ring.getByRole("button", { name: /^A1 / }));
+  await waitFor(() => expect(selected.getByLabelText("Its rivals").textContent).toBe(" · not clearly worse than the best"));
+  fireEvent.click(ring.getByRole("button", { name: /^A0 / }));
+  await waitFor(() => expect(selected.queryByLabelText("Its rivals")).toBeNull());
+});

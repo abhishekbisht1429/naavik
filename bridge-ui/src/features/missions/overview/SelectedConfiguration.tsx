@@ -96,6 +96,14 @@ export function SelectedConfiguration({ overview, asked, index, names, launchNum
           <span className="mo-dim">
             {configuration.launches.length ? <>ran in launches <LaunchNumbers launches={configuration.launches} numbers={launchNumbers} /></> : ""}
             {score && runnerUp ? ` · ${rank === 0 ? "2nd best" : "best"}: ${format(runnerUp.mean)} (${names[runnerUp.at]})` : ""}
+            {/* The best by its mean only, where others are not clearly worse; and each of those says so. */}
+            {overview.best === index && overview.rivals.length
+              ? <span aria-label="Its rivals"> · not clearly better than {overview.rivals.slice(0, 4).map((rival) => names[rival]).join(", ")}
+                {overview.rivals.length > 4 ? ` and ${overview.rivals.length - 4} more` : ""}</span>
+              : overview.rivals.includes(index) ? <span aria-label="Its rivals"> · not clearly worse than the best</span> : null}
+            {configuration.commits.length > 1
+              ? <span aria-label="Its commits"> · ran on {configuration.commits.length} commits ({configuration.commits.map((commit) => commit.slice(0, 7)).join(", ")}): its runs' code may differ</span>
+              : null}
           </span>
         </span>
       </div>

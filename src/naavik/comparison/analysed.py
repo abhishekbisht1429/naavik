@@ -365,7 +365,7 @@ def analysis_graph(training: ConfigurationGraph, own: ConfigurationGraph, read: 
     changes; linked to those it differs from least, the training's settings (`sources`) and its own alike."""
     import numpy as np
 
-    from naavik.comparison.config import Fact, _as_written_key
+    from naavik.comparison.config import Fact, value_key
     from naavik.comparison.effective import LAUNCH
     from naavik.comparison.overview import Configuration, Start, _linked
 
@@ -408,8 +408,8 @@ def analysis_graph(training: ConfigurationGraph, own: ConfigurationGraph, read: 
     written = [training.starts[t].written + own.starts[o].written for t, o in start_keys]
     node_start = [start_index[(training.nodes[t].start, own.nodes[o].start)] for t, o in keys]
     kept = [index for index, fact in enumerate(every)
-            if len({_as_written_key(value) for value in fact.values}
-                   | {_as_written_key(values[index]) for values in written}) > 1]
+            if len({value_key(value) for value in fact.values}
+                   | {value_key(values[index]) for values in written}) > 1]
     renumber = {old: new for new, old in enumerate(kept)}
     facts = [every[index] for index in kept]
     dropped = [index for index in range(len(every)) if index not in renumber]
@@ -419,7 +419,7 @@ def analysis_graph(training: ConfigurationGraph, own: ConfigurationGraph, read: 
     codes: dict[str, int] = {}
 
     def code(value) -> int:
-        return codes.setdefault(_as_written_key(value), len(codes))
+        return codes.setdefault(value_key(value), len(codes))
 
     def filled(value) -> bool:
         return value.present and value.origin is not None and value.origin.kind == LAUNCH and value.origin.as_written is None
@@ -444,7 +444,7 @@ def analysis_graph(training: ConfigurationGraph, own: ConfigurationGraph, read: 
         node=start_node[index], written=tuple(written[index][old] for old in kept),
         source=training.starts[t].session_file, source_version=training.starts[t].version)
         for index, (t, o) in enumerate(start_keys))
-    common = tuple(len({_as_written_key(start.written[index]) for start in starts}) <= 1 for index in range(columns))
+    common = tuple(len({value_key(start.written[index]) for start in starts}) <= 1 for index in range(columns))
     experiments = tuple(experiment for experiment in own.experiments if experiment not in set(unplaced))
     seed_of = dict(zip(own.experiments, own.seeds))
     return ConfigurationGraph(

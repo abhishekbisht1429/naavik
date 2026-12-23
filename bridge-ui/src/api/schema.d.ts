@@ -6349,6 +6349,17 @@ export interface components {
             path_scored: boolean;
             /** Path Note */
             path_note: string | null;
+            /**
+             * Rivals
+             * @default []
+             */
+            rivals: number[];
+            seed_spread: components["schemas"]["SeedSpreadView"] | null;
+            /**
+             * Effects
+             * @default []
+             */
+            effects: components["schemas"]["SettingEffectView"][];
             /** Defaults Filled */
             defaults_filled: boolean;
             /** Problems */
@@ -6951,6 +6962,11 @@ export interface components {
              */
             key: string;
             /**
+             * Commits
+             * @default []
+             */
+            commits: string[];
+            /**
              * Along
              * @default []
              */
@@ -7065,6 +7081,13 @@ export interface components {
             step: number | null;
             /** Better */
             better: number | null;
+            /** Margin */
+            margin: number | null;
+            /**
+             * Cautions
+             * @default []
+             */
+            cautions: string[];
             /** A */
             a: number;
             /** B */
@@ -8008,6 +8031,17 @@ export interface components {
             tag: "null" | "bool" | "int" | "float" | "str";
         };
         /**
+         * SeedSpreadView
+         * @description How far runs of one configuration lie apart (`comparison.outcome.SeedSpread`): the verdicts' noise comes
+         *     from it. `freedom`: the runs past one a configuration it is known from.
+         */
+        SeedSpreadView: {
+            /** Std */
+            std: number;
+            /** Freedom */
+            freedom: number;
+        };
+        /**
          * SelectedView
          * @description A node a tag selects (`tags.Selected`): on it, or under one it is on.
          */
@@ -8317,6 +8351,21 @@ export interface components {
             expected_sha256: string;
             /** Changes */
             changes: components["schemas"]["SettingChange"][];
+        };
+        /**
+         * SettingEffectView
+         * @description What one setting does (`comparison.outcome.SettingEffect`): the configurations that differ in it alone,
+         *     paired, and each of its values over those pairs.
+         */
+        SettingEffectView: {
+            /** Fact */
+            fact: number | null;
+            /** Pairs */
+            pairs: number[];
+            /** Values */
+            values: components["schemas"]["ValueEffectView"][];
+            /** Winner */
+            winner: number | null;
         };
         /**
          * SettingEntryView
@@ -8871,6 +8920,26 @@ export interface components {
             column_labels: string[] | null;
         };
         /**
+         * ValueEffectView
+         * @description One value of a setting over the pairs it is in that have a score on both sides: in how many (`of`) its
+         *     side's mean is ahead (`wins`), in how many of those past the noise (`clear`), and the median of how much
+         *     better its side is (`gain`; negative: worse).
+         */
+        ValueEffectView: {
+            /** Value */
+            value: unknown;
+            /** Configurations */
+            configurations: number[];
+            /** Of */
+            of: number;
+            /** Wins */
+            wins: number;
+            /** Clear */
+            clear: number;
+            /** Gain */
+            gain: number | null;
+        };
+        /**
          * ValueHistogramView
          * @description Counts in equal bins (`presentation.ValueHistogram`).
          */
@@ -9007,9 +9076,11 @@ export interface components {
         };
         /**
          * VerdictView
-         * @description Two configurations' verdict (`comparison.overview.Verdict`), linked or not: `better` (by more than twice its
-         *     noise), `about`, `one_run` (a side has one run: the better mean), `unknown`; the difference (the second's less
-         *     the first's, at `step`: the step both reached, null when their runs ended at one), its noise and the better one.
+         * @description Two configurations' verdict (`comparison.outcome.Verdict`), linked or not: `better` (the difference is past
+         *     its `margin`), `about` (within it), `one_run` (no configuration compared has two runs, so no noise is known:
+         *     the mean ahead), `unknown`; the difference (the second's less the first's, at `step`: the step both reached,
+         *     null when their runs ended at one), its noise (the standard error of the difference, from the seed spread of
+         *     the configurations compared), the margin (the noise times Student's 5% point) and the better one.
          */
         VerdictView: {
             /** Verdict */
@@ -9022,6 +9093,13 @@ export interface components {
             step: number | null;
             /** Better */
             better: number | null;
+            /** Margin */
+            margin: number | null;
+            /**
+             * Cautions
+             * @default []
+             */
+            cautions: string[];
         };
         /** WorkstationFetchDone */
         WorkstationFetchDone: {

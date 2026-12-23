@@ -1,6 +1,6 @@
 /** Two configurations side by side, where the first is selected: both scores and the verdict between them (better
- * by more than twice its noise, about equal, one run a side: their link's, else asked of the bridge, which judges any
- * two by the same rule), the settings they differ in, and both over training on one chart: their runs' curves, or an analysis's values at each checkpoint; the Comparisons page
+ * past the margin its noise allows, about equal, or no noise known: their link's, else asked of the bridge, which
+ * judges any two by the same rule; with what else may explain the difference), the settings they differ in, and both over training on one chart: their runs' curves, or an analysis's values at each checkpoint; the Comparisons page
  * a click away. */
 
 import { Link } from "@tanstack/react-router";
@@ -9,7 +9,7 @@ import { useDomain } from "../../../api/hooks";
 import { alongCheckpoints } from "./analyses";
 import { CHECKPOINT_COLOURS, CheckpointChart } from "./CheckpointChart";
 import {
-  comparedRuns, linkVerdict, type Overview, type OverviewAsked, overviewQuery, pairDifferences, runLabels, scoreColour, scoreFormat, scoreRange, scoredBy, verdictSays,
+  cautionsSay, comparedRuns, linkVerdict, type Overview, type OverviewAsked, overviewQuery, pairDifferences, runLabels, scoreColour, scoreFormat, scoreRange, scoredBy, verdictSays,
 } from "./overview";
 import { namedAs, RunCurves } from "./RunCurves";
 import { ValueChange } from "./ValueChange";
@@ -59,6 +59,11 @@ export function ComparePair({ overview, asked, a, b, names, onClose }: {
         {verdict ? verdictSays(verdict, names, format, by.tag)
           : judged.isError ? "the verdict between them cannot be read" : "reading their verdict…"}
       </div>
+      {verdict && cautionsSay(verdict).length > 0 && (
+        <ul className="mo-dim" aria-label="What else may explain it" style={{ fontSize: 12, margin: 0, paddingLeft: 18 }}>
+          {cautionsSay(verdict).map((caution) => <li key={caution}>{caution}</li>)}
+        </ul>
+      )}
       <div>
         <div className="mo-title" style={{ marginBottom: 4 }}>They differ in</div>
         {differ.length ? (

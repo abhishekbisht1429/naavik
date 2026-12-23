@@ -19860,6 +19860,32 @@
             ],
             "title": "Path Note"
           },
+          "rivals": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Rivals",
+            "default": []
+          },
+          "seed_spread": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SeedSpreadView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "effects": {
+            "items": {
+              "$ref": "#/components/schemas/SettingEffectView"
+            },
+            "type": "array",
+            "title": "Effects",
+            "default": []
+          },
           "defaults_filled": {
             "type": "boolean",
             "title": "Defaults Filled"
@@ -20016,6 +20042,9 @@
           "path_improves",
           "path_scored",
           "path_note",
+          "rivals",
+          "seed_spread",
+          "effects",
           "defaults_filled",
           "problems",
           "analyses",
@@ -21466,6 +21495,14 @@
             "title": "Key",
             "default": ""
           },
+          "commits": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Commits",
+            "default": []
+          },
           "along": {
             "items": {
               "$ref": "#/components/schemas/OverviewAnalysedPointView"
@@ -21489,6 +21526,7 @@
           "unread",
           "rank",
           "key",
+          "commits",
           "along"
         ],
         "title": "OverviewConfigurationView",
@@ -21860,6 +21898,25 @@
             ],
             "title": "Better"
           },
+          "margin": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin"
+          },
+          "cautions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Cautions",
+            "default": []
+          },
           "a": {
             "type": "integer",
             "title": "A"
@@ -21898,6 +21955,8 @@
           "noise",
           "step",
           "better",
+          "margin",
+          "cautions",
           "a",
           "b",
           "settings",
@@ -24480,6 +24539,25 @@
         "title": "ScalarValue",
         "description": "A scalar as text and YAML tag (`edits.ScalarText`)."
       },
+      "SeedSpreadView": {
+        "properties": {
+          "std": {
+            "type": "number",
+            "title": "Std"
+          },
+          "freedom": {
+            "type": "integer",
+            "title": "Freedom"
+          }
+        },
+        "type": "object",
+        "required": [
+          "std",
+          "freedom"
+        ],
+        "title": "SeedSpreadView",
+        "description": "How far runs of one configuration lie apart (`comparison.outcome.SeedSpread`): the verdicts' noise comes\nfrom it. `freedom`: the runs past one a configuration it is known from."
+      },
       "SelectedView": {
         "properties": {
           "node": {
@@ -25175,6 +25253,55 @@
         ],
         "title": "SettingChanges",
         "description": "Changes of the file with content `expected_sha256`."
+      },
+      "SettingEffectView": {
+        "properties": {
+          "fact": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fact"
+          },
+          "pairs": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Pairs"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/ValueEffectView"
+            },
+            "type": "array",
+            "title": "Values"
+          },
+          "winner": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winner"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fact",
+          "pairs",
+          "values",
+          "winner"
+        ],
+        "title": "SettingEffectView",
+        "description": "What one setting does (`comparison.outcome.SettingEffect`): the configurations that differ in it alone,\npaired, and each of its values over those pairs."
       },
       "SettingEntryView": {
         "properties": {
@@ -26610,6 +26737,54 @@
         "title": "ValueCellsView",
         "description": "A grid of values, row by row, and the range its colours span (`presentation.ValueCells`)."
       },
+      "ValueEffectView": {
+        "properties": {
+          "value": {
+            "title": "Value"
+          },
+          "configurations": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Configurations"
+          },
+          "of": {
+            "type": "integer",
+            "title": "Of"
+          },
+          "wins": {
+            "type": "integer",
+            "title": "Wins"
+          },
+          "clear": {
+            "type": "integer",
+            "title": "Clear"
+          },
+          "gain": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gain"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "configurations",
+          "of",
+          "wins",
+          "clear",
+          "gain"
+        ],
+        "title": "ValueEffectView",
+        "description": "One value of a setting over the pairs it is in that have a score on both sides: in how many (`of`) its\nside's mean is ahead (`wins`), in how many of those past the noise (`clear`), and the median of how much\nbetter its side is (`gain`; negative: worse)."
+      },
       "ValueHistogramView": {
         "properties": {
           "edges": {
@@ -27121,6 +27296,25 @@
               }
             ],
             "title": "Better"
+          },
+          "margin": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin"
+          },
+          "cautions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Cautions",
+            "default": []
           }
         },
         "type": "object",
@@ -27129,10 +27323,12 @@
           "difference",
           "noise",
           "step",
-          "better"
+          "better",
+          "margin",
+          "cautions"
         ],
         "title": "VerdictView",
-        "description": "Two configurations' verdict (`comparison.overview.Verdict`), linked or not: `better` (by more than twice its\nnoise), `about`, `one_run` (a side has one run: the better mean), `unknown`; the difference (the second's less\nthe first's, at `step`: the step both reached, null when their runs ended at one), its noise and the better one."
+        "description": "Two configurations' verdict (`comparison.outcome.Verdict`), linked or not: `better` (the difference is past\nits `margin`), `about` (within it), `one_run` (no configuration compared has two runs, so no noise is known:\nthe mean ahead), `unknown`; the difference (the second's less the first's, at `step`: the step both reached,\nnull when their runs ended at one), its noise (the standard error of the difference, from the seed spread of\nthe configurations compared), the margin (the noise times Student's 5% point) and the better one."
       },
       "WorkstationFetchDone": {
         "properties": {

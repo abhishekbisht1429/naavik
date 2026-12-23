@@ -10,7 +10,7 @@ import { useSettledWidth } from "../../../ui/settledWidth";
 import { useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
 
 import { Halo, glowStrokes } from "./glow";
-import { BEST_COLOUR, drawnEnds, inkOn, launchesText, linkChanges, type Overview, SCORE_RAMP, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, startNames, valueNames, valueText, verdictSays, verdictText } from "./overview";
+import { BEST_COLOUR, cautionsSay, CODE_COLOUR, drawnEnds, inkOn, launchesText, linkChanges, type Overview, SCORE_RAMP, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, startNames, valueNames, valueText, verdictSays, verdictText } from "./overview";
 import { arrowhead, linkShape, placeDotNames, placeLabels, ringLayout } from "./ringLayout";
 import { runStateCounts, runStateText, runsOfConfigurations } from "./runStates";
 import { StateArcs, Wave } from "./StateMarks";
@@ -212,6 +212,10 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
       ...(configuration.unread ? [`${configuration.unread} not here: fetch to read`] : []),
       ...(changes.length ? [`changes: ${changes.join(", ")}`] : []),
       ...(configuration.launches.length ? [`launches ${configuration.launches.map((launch) => `#${launchNumbers.get(launch) ?? "?"}`).join(" ")}`] : []),
+      ...(configuration.commits.length > 1 ? [`ran on ${configuration.commits.length} commits (${configuration.commits.map((commit) => commit.slice(0, 7)).join(", ")}): its runs' code may differ`] : []),
+      ...(best === index && overview.rivals.length
+        ? [`best by its mean only: not clearly better than ${overview.rivals.slice(0, 4).map((rival) => names[rival]).join(", ")}${overview.rivals.length > 4 ? ` and ${overview.rivals.length - 4} more` : ""}`]
+        : overview.rivals.includes(index) ? ["not clearly worse than the best"] : []),
     ];
   };
 
@@ -260,7 +264,7 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
             : link.kind === "several" ? "6 4" : !scored ? "2 3" : link.verdict === "one_run" ? "4 3" : undefined;
           return (
             <g key={`link-${index}`} aria-label={`Link ${names[link.a]} – ${names[link.b]}`} data-kind={link.kind} data-path={hot || undefined}
-              onMouseMove={(event) => say(event, [<b key="t">{names[link.a]} – {names[link.b]}</b>, verdictSays(link, names, format, by.tag)])}
+              onMouseMove={(event) => say(event, [<b key="t">{names[link.a]} – {names[link.b]}</b>, verdictSays(link, names, format, by.tag), ...cautionsSay(link)])}
               onMouseLeave={unsay}>
               <path d={shape.d} fill="none" stroke="transparent" strokeWidth={10} />
               {hot && !dim && glowStrokes(width, opacity).map((glow) => (
@@ -269,6 +273,10 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
               <path d={shape.d} fill="none" stroke={stroke} strokeOpacity={opacity} strokeWidth={width} strokeDasharray={dash} />
               {arrow && (
                 <path d={arrowhead(shape.tip)} fill={stroke} fillOpacity={dim ? 0.1 : hot || link.kind !== "setting" ? 1 : 0.55} aria-label="Its arrowhead" />
+              )}
+              {/* The two ran on code that differs: its verdict may be the code's. */}
+              {scored && link.cautions.includes("code") && (
+                <circle cx={shape.middle.x} cy={shape.middle.y} r={2.4} fill={CODE_COLOUR} fillOpacity={dim ? 0.1 : 0.9} stroke={BACKGROUND} strokeWidth={0.8} aria-label="Code differs" />
               )}
             </g>
           );
@@ -310,6 +318,11 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
                 </>
               )}
               <StateArcs cx={dot.x} cy={dot.y} r={dot.r + 4.5} runs={runsOf.get(index) ?? []} />
+              {/* Its runs are of more than one commit: the same settings on code that may differ. */}
+              {configuration.commits.length > 1 && (
+                <circle cx={dot.x + (dot.r + 4.5) * 0.71} cy={dot.y + (dot.r + 4.5) * 0.71} r={3} fill={CODE_COLOUR} stroke={BACKGROUND} strokeWidth={1}
+                  aria-label={`Ran on ${configuration.commits.length} commits`} />
+              )}
               {selected === index && <circle cx={dot.x} cy={dot.y} r={dot.r + 9} fill="none" stroke="#fff" strokeWidth={1.6} strokeOpacity={0.85} />}
               {place && (
                 <text x={place.x + place.width / 2} y={place.y + 10} fontSize={10} textAnchor="middle" fontFamily={MONO}

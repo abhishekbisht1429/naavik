@@ -12,45 +12,28 @@ values, whatever set them), the configuration it grew from, and the links:
 each configuration is linked to those it differs from least (all of them on
 a tie), a difference counting each setting apart and the session file as
 one, however many of its values differ. The outcome sets only what is on it
-(`scored`): each configuration's score over its finished runs, each link's
-verdict (better past twice its noise, about equal, or one run a side;
-runs of unequal length compared at the step both reached), the best, and
-the path to it from a starting point (fewest links, each better; of those
-the one whose smallest gain is largest; when no scored configurations join
-it to one, the fewest links through any, said to pass unscored ones)."""
+(`comparison.outcome.scored`): each configuration's score, each link's
+verdict, the best, the path to it and what each setting does."""
 
 from __future__ import annotations
 
 import json
-import math
-import re
-import statistics
-from collections import deque
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Iterable, Mapping, Sequence
 
-from naavik.comparison.config import SEEDS, Fact, Value, _as_written_key
+from naavik.comparison.config import SEEDS, Fact, Value, value_key
 from naavik.comparison.configurations import configurations
 from naavik.comparison.effective import LAUNCH, EffectiveConfig, is_analysis, written_session_files
 from naavik.comparison.checkpoint_paths import launch_folders
+from naavik.comparison.outcome import (  # noqa: F401  (theirs; kept importable from here)
+    ABOUT, BETTER, FAILED, FINISHED, LAST_N, ONE_RUN, QUEUED, READINGS, RUNNING, STOPPED, UNKNOWN, BestSoFar,
+    ConfigurationScore, Outcome, Run, RunScore, Scored, Spread, Verdict, best_so_far, configuration_score,
+    default_outcome, higher_is_better, pair_verdict, ranked, run_scores, run_state, scored)
 
-#: How a run's points of the outcome's metric are read (`reporting`'s fields):
-#: its last point, its best, the mean of its last `Outcome.last_n`.
-READINGS = ("last", "best", "mean_last_n")
-#: The points `mean_last_n` reads.
-LAST_N = 5
-#: How a run stands (`run_state`): its record says it ended well, it is
-#: running, it stopped part way (interrupted, preempted or cancelled: it can
-#: be resumed), it has not started, it failed.
-FINISHED, RUNNING, STOPPED, QUEUED, FAILED = "finished", "running", "stopped", "queued", "failed"
 #: A link's kinds: one setting apart, the session file apart (one step,
 #: however many of its values differ), several steps at once.
 SETTING, FILE, SEVERAL = "setting", "file", "several"
-#: A link's verdicts: one side better by more than twice the difference's
-#: noise; about equal; one run on a side (no noise to measure, the better
-#: mean said); not known (a side has no finished run with the metric).
-BETTER, ABOUT, ONE_RUN, UNKNOWN = "better", "about", "one_run", "unknown"
 
 
 # -- the structure ---------------------------------------------------------------------------
@@ -145,10 +128,20 @@ class ConfigurationGraph:
     sources: tuple[bool, ...] = ()
     #: Of `shared`, the same.
     shared_sources: tuple[bool, ...] = ()
+    #: Each experiment's commit, in `experiments`' order (None: not known); empty: none is known. The code is not
+    #: a setting: a configuration may hold runs of several (`commits_of`).
+    commits: tuple[str | None, ...] = ()
 
     def node_of(self, experiment: str) -> int:
         """The configuration of `experiment`."""
         return self._nodes_by_experiment[experiment]
+
+    def commits_of(self, node: int) -> tuple[str, ...]:
+        """The commits configuration `node`'s experiments ran, each once in the order met: more than one, and
+        the same settings ran on code that may differ."""
+        commit = dict(zip(self.experiments, self.commits))
+        return tuple(dict.fromkeys(commit[experiment] for experiment in self.nodes[node].experiments
+                                   if commit.get(experiment)))
 
     @property
     def _nodes_by_experiment(self) -> dict[str, int]:
@@ -207,7 +200,7 @@ def configuration_graph(configs: Sequence[EffectiveConfig], *, defaults="catalog
     seed_of = {experiment: seed for group in found.groups for experiment, seed in zip(group.experiments, group.seeds)}
 
     def key(value: Value) -> str:
-        return _as_written_key(value)
+        return value_key(value)
 
     def filled_at_launch(value: Value) -> bool:
         origin = value.origin
@@ -308,7 +301,8 @@ def configuration_graph(configs: Sequence[EffectiveConfig], *, defaults="catalog
     return ConfigurationGraph(
         experiments=tuple(config.experiment for config in placed), seeds=seeds, facts=tuple(kept), common=common,
         shared=tuple(shared), starts=tuple(starts), nodes=nodes, links=links,
-        defaults_filled=found.defaults_filled, problems=tuple(problems))
+        defaults_filled=found.defaults_filled, problems=tuple(problems),
+        commits=tuple(config.commit for config in placed))
 
 
 def _linked(matrix, written_matrix, launch_filled, hollow, start_of, level, start_node: Mapping[int, int]):
@@ -347,75 +341,7 @@ def _linked(matrix, written_matrix, launch_filled, hollow, start_of, level, star
     return tuple(links[pair] for pair in sorted(links)), parents
 
 
-# -- the outcome -----------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Outcome:
-    """What a run is scored by: a metric (`tag`), how its points are read
-    (`READINGS`), and which way is better."""
-
-    tag: str
-    reading: str = "mean_last_n"
-    higher_is_better: bool = True
-    last_n: int = LAST_N
-
-    def __post_init__(self):
-        if self.reading not in READINGS:
-            raise ValueError(f"a reading is one of {', '.join(READINGS)}; got {self.reading!r}")
-        if isinstance(self.last_n, bool) or not isinstance(self.last_n, int) or self.last_n <= 0:
-            raise ValueError(f"last_n must be a positive integer; got {self.last_n!r}")
-
-    def read(self, points: Sequence, upto: int | None = None) -> float | None:
-        """The reading of `points` (each with `step` and `value`, by step), of
-        those up to step `upto` (None: all); None when it is not a finite number."""
-        return self.read_at(points, upto)[0]
-
-    def read_at(self, points: Sequence, upto: int | None = None) -> tuple[float | None, int | None]:
-        """`read`'s reading and the step it is of (`read_many`)."""
-        return self.read_many([points], upto)[0]
-
-    def read_many(self, runs: Sequence[Sequence], upto: int | None = None) -> list[tuple[float | None, int | None]]:
-        """Each of `runs`' readings, as a report reads it (`reporting.summary.read_runs`), and the step it is of."""
-        from naavik.reporting.summary import read_runs
-
-        kept = runs if upto is None else [[point for point in points if point.step <= upto] for points in runs]
-        return read_runs(kept, self.reading, higher_is_better=self.higher_is_better, last_n=self.last_n)
-
-    def better(self, value: float, than: float) -> bool:
-        return value > than if self.higher_is_better else value < than
-
-
-#: What a lower value of is better: words a name has anywhere in it, and those a part of it ends with (`err`,
-#: `grad_norm`; not `interrupted`, `normalized_acc`).
-_LOWER_ANYWHERE = ("loss", "error", "perplexity", "distance")
-_LOWER_ENDING = ("err", "norm")
-
-
-def higher_is_better(name: str) -> bool:
-    """Whether a higher value of `name` (a metric's tag, a quantity an analysis recorded) is better, as its name
-    suggests: lower for a loss, an error, a perplexity, a distance or a norm. The one guess every outcome starts
-    with; who asks may say otherwise."""
-    name = name.lower()
-    return not (any(word in name for word in _LOWER_ANYWHERE)
-                or any(part.endswith(_LOWER_ENDING) for part in re.split(r"[^a-z]+", name)))
-
-
-def default_outcome(tags: Sequence[str], *, reading: str = "mean_last_n") -> Outcome | None:
-    """An outcome to start with, of `tags` (the most written first): a
-    validation metric (val, eval, test) when there is one, an accuracy before
-    a loss; which way is better as its name suggests (`higher_is_better`). None for no tag."""
-    if not tags:
-        return None
-
-    def rank(tag: str) -> tuple:
-        name = tag.lower()
-        held_out = any(word in name for word in ("val", "eval", "test"))
-        kind = 0 if "acc" in name else 1 if "loss" in name else 2
-        return (not held_out, kind)
-
-    tag = min(tags, key=rank)
-    return Outcome(tag, reading=reading, higher_is_better=higher_is_better(tag))
+# -- what names a configuration, and how a launch's runs stand --------------------------------
 
 
 def experiment_statuses(view: Any, experiments: Iterable[str]) -> dict[str, str | None]:
@@ -424,90 +350,6 @@ def experiment_statuses(view: Any, experiments: Iterable[str]) -> dict[str, str 
 
     rows = {row.name: row.state for row in view.rows or () if is_task(row, view.receipt)}
     return {experiment: rows.get(experiment.split("/", 1)[1]) for experiment in experiments}
-
-
-def run_state(state: str | None) -> str | None:
-    """How a run stands (`FINISHED` ... `FAILED`) from its row's state
-    (`services.status`); None when not known."""
-    if state is None:
-        return None
-    if state == "done":
-        return FINISHED
-    if state == "running":
-        return RUNNING
-    from naavik.launcher.services.status import STOPPED_STATES, ended_failing
-
-    if state in STOPPED_STATES:
-        return STOPPED
-    if ended_failing(state):
-        return FAILED
-    return QUEUED
-
-
-@dataclass(frozen=True)
-class Run:
-    """One experiment's run: how it stands (`run_state`; None: not known,
-    scored as finished when it has the metric) and its points of the
-    outcome's metric by step (None: its data is not here)."""
-
-    experiment: str
-    state: str | None
-    points: tuple | None
-
-
-@dataclass(frozen=True)
-class Spread:
-    """Values over runs: their mean, sample standard deviation (None for one), count."""
-
-    mean: float
-    std: float | None
-    n: int
-
-    @classmethod
-    def of(cls, values: Sequence[float]) -> "Spread | None":
-        if not values:
-            return None
-        return cls(statistics.fmean(values), statistics.stdev(values) if len(values) > 1 else None, len(values))
-
-
-@dataclass(frozen=True)
-class RunScore:
-    experiment: str
-    state: str | None
-    #: Its reading (to where it got); None: no point of the metric, or its data is not here.
-    value: float | None
-    #: Its last point's step.
-    last_step: int | None
-    #: The step its reading is of (`Outcome.read_at`): its best point's when read by the best, else its last's;
-    #: scored by an analysis, the iteration of the checkpoint whose value it is. None: no reading.
-    value_step: int | None = None
-
-
-@dataclass(frozen=True)
-class ConfigurationScore:
-    """A configuration's score: over its finished runs (None: none with the
-    metric); its running and stopped runs so far, apart; how many failed,
-    and how many are not read (not here)."""
-
-    score: Spread | None
-    so_far: Spread | None
-    failed: int
-    unread: int
-
-
-@dataclass(frozen=True)
-class Verdict:
-    """Two configurations' (a link's: its ends): the difference of their scores (`b`'s
-    less `a`'s, at `step`: the step both reached, None when their runs
-    ended at one), its noise (the standard error of the difference; None
-    with one run a side), and the better one (`BETTER`: past twice the
-    noise; `ONE_RUN`: by the means)."""
-
-    verdict: str
-    difference: float | None = None
-    noise: float | None = None
-    step: int | None = None
-    better: int | None = None
 
 
 def configuration_keys(graph: ConfigurationGraph) -> tuple[str, ...]:
@@ -520,246 +362,11 @@ def configuration_keys(graph: ConfigurationGraph) -> tuple[str, ...]:
     seen: dict[str, int] = {}
     for index, node in enumerate(graph.nodes):
         start = graph.starts[node.start]
-        changed = sorted([graph.facts[fact].address, _as_written_key(graph.facts[fact].values[index])] for fact in node.changes)
+        changed = sorted([graph.facts[fact].address, value_key(graph.facts[fact].values[index])] for fact in node.changes)
         key = hashlib.sha1(json.dumps([start.session_file, start.version, changed]).encode()).hexdigest()[:12]
         seen[key] = seen.get(key, 0) + 1
         made.append(key if seen[key] == 1 else f"{key}-{seen[key]}")
     return tuple(made)
-
-
-@dataclass(frozen=True)
-class Scored:
-    """`scored`'s answer: the outcome, each run's reading (in
-    `ConfigurationGraph.experiments`' order), each configuration's score, each
-    link's verdict, the best configuration and the path to it."""
-
-    outcome: Outcome
-    runs: tuple[RunScore, ...]
-    nodes: tuple[ConfigurationScore, ...]
-    links: tuple[Verdict, ...]
-    #: The best score with a finished run (ties: more runs, then the first).
-    best: int | None
-    #: Configurations from a starting point to the best, and the links between them; empty: none.
-    path: tuple[int, ...] = ()
-    path_links: tuple[int, ...] = ()
-    #: Every step of the path is better (else it is the shortest anyway, with its worse steps).
-    path_improves: bool = True
-    #: Every configuration on the path has a score (else none such joins the best: the shortest through any).
-    path_scored: bool = True
-    #: What to know of the path, when there is a best: why there is none, or that it passes unscored configurations.
-    path_note: str | None = None
-    #: The configurations with a finished run's score, the best first (by the same rule as `best`).
-    ranking: tuple[int, ...] = ()
-
-
-def scored(graph: ConfigurationGraph, runs: Mapping[str, Run], outcome: Outcome) -> Scored:
-    """`graph` scored by `outcome` over `runs` (by experiment; one not given: not read)."""
-    by_experiment = run_scores(graph, runs, outcome)
-    nodes = []
-    for node in graph.nodes:
-        mine = [by_experiment[experiment] for experiment in node.experiments]
-        nodes.append(ConfigurationScore(
-            score=configuration_score(node, by_experiment),
-            so_far=Spread.of([run.value for run in mine if run.state in (RUNNING, STOPPED) and run.value is not None]),
-            failed=sum(run.state == FAILED for run in mine),
-            unread=sum(experiment not in runs or runs[experiment].points is None for experiment in node.experiments)))
-
-    links = tuple(pair_verdict(graph, runs, outcome, link.a, link.b, by_experiment) for link in graph.links)
-    ranking = ranked([node.score for node in nodes], outcome)
-    best = ranking[0] if ranking else None
-    made = Scored(outcome, tuple(by_experiment[experiment] for experiment in graph.experiments), tuple(nodes), links,
-                  best, ranking=ranking)
-    if best is None:
-        return made
-    return _with_path(made, graph)
-
-
-def run_scores(graph: ConfigurationGraph, runs: Mapping[str, Run], outcome: Outcome) -> dict[str, RunScore]:
-    """Each of `graph`'s experiments' reading of `outcome` (`runs` by experiment; one not given: not read)."""
-    given = [runs.get(experiment) for experiment in graph.experiments]
-    points = [() if run is None or run.points is None else run.points for run in given]
-    return {experiment: RunScore(experiment, None if run is None else run.state, value, of[-1].step if of else None, step)
-            for experiment, run, of, (value, step) in zip(graph.experiments, given, points, outcome.read_many(points))}
-
-
-def configuration_score(node: Configuration, runs: Mapping[str, RunScore]) -> Spread | None:
-    """A configuration's score: over those of its runs (one not in `runs`: left out) that finished with the metric."""
-    mine = [runs[experiment] for experiment in node.experiments if experiment in runs]
-    return Spread.of([run.value for run in mine if run.state in (FINISHED, None) and run.value is not None])
-
-
-def ranked(scores: Sequence[Spread | None], outcome: Outcome) -> tuple[int, ...]:
-    """The places of `scores` (None: none, left out), the best first (ties: more runs, then the first)."""
-    sign = -1 if outcome.higher_is_better else 1
-    return tuple(sorted((index for index, score in enumerate(scores) if score is not None),
-                        key=lambda index: (sign * scores[index].mean, -scores[index].n, index)))
-
-
-@dataclass(frozen=True)
-class BestSoFar:
-    """The best configuration by what some launches found, its score's mean, and by how much that is better than
-    the best before (None: no better, or none before)."""
-
-    configuration: int
-    value: float
-    gain: float | None
-
-
-def best_so_far(graph: ConfigurationGraph, outcome: Outcome,
-                after: Iterable[Mapping[str, RunScore]]) -> tuple[BestSoFar | None, ...]:
-    """The best after each launch, by the rule of `Scored.best`: `after`, each launch's and those before it's
-    readings by experiment. None: none scored yet."""
-    made: list[BestSoFar | None] = []
-    before: float | None = None
-    for runs in after:
-        scores = [configuration_score(node, runs) for node in graph.nodes]
-        first = next(iter(ranked(scores, outcome)), None)
-        if first is None:
-            made.append(None)
-            continue
-        value = scores[first].mean
-        gain = abs(value - before) if before is not None and outcome.better(value, before) else None
-        made.append(BestSoFar(first, value, gain))
-        before = value
-    return tuple(made)
-
-
-def pair_verdict(graph: ConfigurationGraph, runs: Mapping[str, Run], outcome: Outcome, a: int, b: int,
-                 readings: Mapping[str, RunScore] | None = None) -> Verdict:
-    """The verdict between any two configurations of `graph`, linked or not (a link's is this): `b`'s less `a`'s,
-    over their finished runs with the metric, at the step all of them reached. `readings`: the runs' (`run_scores`;
-    None: read here)."""
-    readings = run_scores(graph, runs, outcome) if readings is None else readings
-    value_of = {experiment: reading.value for experiment, reading in readings.items()}
-    finished = [[experiment for experiment in graph.nodes[node].experiments
-                 if value_of[experiment] is not None and readings[experiment].state in (FINISHED, None)]
-                for node in (a, b)]
-    if not all(finished):
-        return Verdict(UNKNOWN)
-    ends = {runs[experiment].points[-1].step for side in finished for experiment in side}
-    step = min(ends) if len(ends) > 1 else None
-    if step is not None:
-        every = [experiment for side in finished for experiment in side]
-        found = outcome.read_many([runs[experiment].points for experiment in every], step)
-        value_of = {experiment: value for experiment, (value, _) in zip(every, found)}
-    left, right = ([value_of[experiment] for experiment in side if value_of[experiment] is not None] for side in finished)
-    if not left or not right:
-        return Verdict(UNKNOWN, step=step)
-    first, second = Spread.of(left), Spread.of(right)
-    difference = second.mean - first.mean
-    better = None if difference == 0 else (b if outcome.better(second.mean, first.mean) else a)
-    if first.std is None or second.std is None:
-        return Verdict(ONE_RUN, difference, None, step, better)
-    noise = math.sqrt(first.std ** 2 / first.n + second.std ** 2 / second.n)
-    if difference != 0 and abs(difference) > 2 * noise:
-        return Verdict(BETTER, difference, noise, step, better)
-    return Verdict(ABOUT, difference, noise, step, None)
-
-
-def _with_path(made: Scored, graph: ConfigurationGraph) -> Scored:
-    """`made` with the path to its best (see the module)."""
-    best = made.best
-    starts = {start.node for start in graph.starts}
-    if best in starts:
-        return replace(made, path=(best,))
-    neighbours: dict[int, list[tuple[int, int]]] = {}
-    for index, link in enumerate(graph.links):
-        neighbours.setdefault(link.a, []).append((link.b, index))
-        neighbours.setdefault(link.b, []).append((link.a, index))
-
-    def through(node: int) -> bool:
-        return node == best or made.nodes[node].score is not None
-
-    distance = {best: 0}
-    queue = deque([best])
-    while queue:
-        node = queue.popleft()
-        for other, _ in neighbours.get(node, ()):
-            if other not in distance and (through(other) or other in starts):
-                distance[other] = distance[node] + 1
-                if through(other):
-                    queue.append(other)
-    reached = [start for start in sorted(starts) if start in distance]
-    if not reached:
-        return _through_any(made, best, starts, neighbours)
-    shortest = min(distance[start] for start in reached)
-    sign = 1 if made.outcome.higher_is_better else -1
-
-    def gain(node: int, other: int, link: int) -> float | None:
-        verdict = made.links[link]
-        if verdict.difference is None:
-            return None
-        return sign * verdict.difference * (1 if graph.links[link].b == other else -1)
-
-    def walk(improving: bool):
-        """For each node, the largest smallest gain on to the best along shortest links, and the next step."""
-        value: dict[int, float] = {best: math.inf}
-        step: dict[int, tuple[int, int]] = {}
-        for node in sorted(distance, key=distance.get):
-            if node == best:
-                continue
-            for other, link in neighbours.get(node, ()):
-                if distance.get(other) != distance[node] - 1 or other not in value:
-                    continue
-                made_gain = gain(node, other, link)
-                if made_gain is None:
-                    made_gain = math.inf if node in starts else None
-                if made_gain is None or (improving and made_gain <= 0):
-                    continue
-                candidate = min(made_gain, value[other])
-                if node not in value or candidate > value[node]:
-                    value[node], step[node] = candidate, (other, link)
-        return value, step
-
-    for improving in (True, False):
-        value, step = walk(improving)
-        ends = [start for start in reached if distance[start] == shortest and start in value]
-        if ends:
-            node = max(ends, key=lambda start: (value[start], -start))
-            path, path_links = [node], []
-            while node != best:
-                node, link = step[node]
-                path.append(node)
-                path_links.append(link)
-            return replace(made, path=tuple(path), path_links=tuple(path_links), path_improves=improving)
-    return _through_any(made, best, starts, neighbours)
-
-
-def _through_any(made: Scored, best: int, starts: set[int], neighbours: dict[int, list[tuple[int, int]]]) -> Scored:
-    """`made` with the shortest path to its best through any configurations, scored or not (none of scored ones
-    joins it): of the shortest, the one through the fewest with no score, then from the first starting point."""
-    distance = {best: 0}
-    queue = deque([best])
-    while queue:
-        node = queue.popleft()
-        for other, _ in neighbours.get(node, ()):
-            if other not in distance:
-                distance[other] = distance[node] + 1
-                queue.append(other)
-    reached = [start for start in sorted(starts) if start in distance]
-    if not reached:
-        return replace(made, path_note="no chain of links joins a starting point to the best")
-    # How many with no score lie between each configuration and the best, along the fewest links, and the next step.
-    unscored: dict[int, int] = {best: 0}
-    step: dict[int, tuple[int, int]] = {}
-    for node in sorted(distance, key=distance.get):
-        if node == best:
-            continue
-        for other, link in neighbours.get(node, ()):
-            if distance.get(other) != distance[node] - 1:
-                continue
-            count = unscored[other] + (other != best and made.nodes[other].score is None)
-            if node not in unscored or count < unscored[node]:
-                unscored[node], step[node] = count, (other, link)
-    shortest = min(distance[start] for start in reached)
-    node = min((start for start in reached if distance[start] == shortest), key=lambda start: (unscored[start], start))
-    path, path_links = [node], []
-    while node != best:
-        node, link = step[node]
-        path.append(node)
-        path_links.append(link)
-    return replace(made, path=tuple(path), path_links=tuple(path_links), path_improves=False, path_scored=False,
-                   path_note="through configurations with no score yet")
 
 
 # -- a mission's launches --------------------------------------------------------------------
@@ -1000,4 +607,4 @@ def _varied(graph: ConfigurationGraph, experiments: Sequence[str]) -> tuple[int,
     placed = set(graph.experiments)
     nodes = sorted({graph.node_of(experiment) for experiment in experiments if experiment in placed})
     return tuple(index for index, fact in enumerate(graph.facts)
-                 if len({_as_written_key(fact.values[node]) for node in nodes}) > 1)
+                 if len({value_key(fact.values[node]) for node in nodes}) > 1)
