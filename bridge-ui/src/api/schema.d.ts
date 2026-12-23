@@ -6825,6 +6825,11 @@ export interface components {
             unread: number;
             /** Rank */
             rank: number | null;
+            /**
+             * Key
+             * @default
+             */
+            key: string;
         };
         /**
          * OverviewExperimentView

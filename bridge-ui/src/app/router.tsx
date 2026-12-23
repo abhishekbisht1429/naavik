@@ -19,6 +19,7 @@ import { HomePage } from "../features/home/HomePage";
 import { HostPage, HostsPage } from "../features/hosts/HostsPage";
 import { MissionFilePage, MissionFilesPage, NewMissionFilePage, type OpenedFrom } from "../features/missions/MissionFilesPage";
 import { MissionPage, type MissionTab } from "../features/missions/MissionPage";
+import { overviewAt, type OverviewAt } from "../features/missions/overview/overviewAddress";
 import { annotationFilters, AnnotationsPage } from "../features/annotations/AnnotationsPage";
 import { type AgainRecipe, againOrNull, type CheckpointRule, type Picks, picksOrNull, ruleOrNull } from "../features/missions/draft";
 import { launchFilters } from "../features/launches/filters";
@@ -454,9 +455,11 @@ const mission = createRoute({
   path: "$", staticData: { title: ({ params }) => `Mission · ${params._splat}`, kind: "mission", name: missionPage, above: itsCampaign, dot: fileDot },
   // `edit`: the builder, on the file (`again`: with that recipe added, the mission overview's Launch again with...);
   // else the mission's page.
-  validateSearch: (search: Record<string, unknown>): { edit?: true; again?: AgainRecipe; tab?: MissionTab } => {
+  // The overview's own (`OverviewAt`: the configuration selected, the launch lit, what it is scored by), on its tab.
+  validateSearch: (search: Record<string, unknown>): { edit?: true; again?: AgainRecipe; tab?: MissionTab } & OverviewAt => {
     if (!(search.edit === true || search.edit === "true")) {
-      return search.tab === "overview" || search.tab === "launches" || search.tab === "file" ? { tab: search.tab } : {};
+      const tab: { tab?: MissionTab } = search.tab === "overview" || search.tab === "launches" || search.tab === "file" ? { tab: search.tab } : {};
+      return search.tab === undefined || search.tab === "overview" ? { ...tab, ...overviewAt(search) } : tab;
     }
     const again = againOrNull(search.again);
     return again ? { edit: true, again } : { edit: true };
@@ -467,10 +470,12 @@ const mission = createRoute({
   },
   component: function Mission() {
     const path = mission.useParams()._splat ?? "";
-    const { edit, again, tab } = mission.useSearch();
+    const { edit, again, tab, ...search } = mission.useSearch();
     const navigate = mission.useNavigate();
+    const at = overviewAt(search);
     return edit ? <MissionFilePage key={`${path}${again ? JSON.stringify(again) : ""}`} path={path} again={again} />
-      : <MissionPage key={path} path={path} tab={tab} onTab={(next) => void navigate({ search: { tab: next }, replace: true })} />;
+      : <MissionPage key={path} path={path} tab={tab} onTab={(next) => void navigate({ search: { tab: next }, replace: true })}
+        at={at} onAt={(next) => void navigate({ search: (now) => ({ ...now, tab: "overview", ...next }), replace: true })} />;
   },
 });
 

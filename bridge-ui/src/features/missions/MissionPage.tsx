@@ -37,6 +37,7 @@ import { missionName } from "./missionName";
 import { type CodeFrom, JobHostChoices, LaunchChoices, useLaunchChoices } from "./LaunchChoices";
 import { experimentColumns, Problems } from "./MissionFilesPage";
 import { MissionOverview } from "./overview/MissionOverview";
+import type { OverviewAt } from "./overview/overviewAddress";
 
 /** A heading with what it is about: `note` shown under it, `more` on its ⓘ. */
 function Heading({ order, title, note, more, toned = false, children }: {
@@ -230,7 +231,9 @@ function HostLaunch({ path, mission, group, split, asked, codeFrom, previewButto
 /** The mission page's tabs, once it has a launch: how its launches went, its launches, its file. */
 export type MissionTab = "overview" | "launches" | "file";
 
-function MissionDetails({ file, tab, onTab }: { file: Model<"MissionFileView">; tab?: MissionTab; onTab: (tab: MissionTab) => void }) {
+function MissionDetails({ file, tab, onTab, at, onAt }: {
+  file: Model<"MissionFileView">; tab?: MissionTab; onTab: (tab: MissionTab) => void; at?: OverviewAt; onAt?: (at: OverviewAt) => void;
+}) {
   // Tabs once it has a launch (the overview first); never launched, its file and launching it, as one page.
   const launched = useDomain("/api/v1/missions", { params: { query: { launched_file: file.path, limit: 1 } } }, { refetchOnWindowFocus: false });
   // A tab named in the address: tabs at once.
@@ -279,7 +282,7 @@ function MissionDetails({ file, tab, onTab }: { file: Model<"MissionFileView">; 
             <Tabs.Tab value="file">Mission file</Tabs.Tab>
           </Tabs.List>
           <Tabs.Panel value="overview" pt="sm">
-            <MissionOverview file={file.path} name={file.path.split("/").pop() ?? file.path} onOpenFile={() => onTab("file")} />
+            <MissionOverview file={file.path} name={file.path.split("/").pop() ?? file.path} onOpenFile={() => onTab("file")} at={at} onAt={onAt} />
           </Tabs.Panel>
           <Tabs.Panel value="launches" pt="sm">
             <Stack>
@@ -396,7 +399,11 @@ function LaunchGenerated({ session }: { session: string }) {
   );
 }
 
-export function MissionPage({ path, tab, onTab }: { path: string; tab?: MissionTab; onTab: (tab: MissionTab) => void }) {
+export function MissionPage({ path, tab, onTab, at, onAt }: {
+  path: string; tab?: MissionTab; onTab: (tab: MissionTab) => void;
+  /** Where its overview opens, and what it says of where it is now (written back to the address). */
+  at?: OverviewAt; onAt?: (at: OverviewAt) => void;
+}) {
   const file = useDomain("/api/v1/mission-files/{path}", { params: { path: { path } } }, { refetchOnWindowFocus: false });
-  return <Loading query={file}>{(data) => <MissionDetails file={data} tab={tab} onTab={onTab} />}</Loading>;
+  return <Loading query={file}>{(data) => <MissionDetails file={data} tab={tab} onTab={onTab} at={at} onAt={onAt} />}</Loading>;
 }

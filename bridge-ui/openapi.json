@@ -20979,6 +20979,11 @@
               }
             ],
             "title": "Rank"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key",
+            "default": ""
           }
         },
         "type": "object",
@@ -20993,7 +20998,8 @@
           "so_far",
           "failed",
           "unread",
-          "rank"
+          "rank",
+          "key"
         ],
         "title": "OverviewConfigurationView",
         "description": "A configuration: experiments equal in every setting but the seed,\nfrom every launch (none: a starting point no experiment ran); its\nstarting point and level (1 and how many settings it changed from it:\n`changes`, indices into `facts`), the one it grew from (`parent`), and\nits score: over its finished runs, its running ones so far, how many\nfailed, how many are not read here."

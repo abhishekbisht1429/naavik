@@ -499,6 +499,23 @@ class Verdict:
     better: int | None = None
 
 
+def configuration_keys(graph: ConfigurationGraph) -> tuple[str, ...]:
+    """Each configuration's key (`graph.nodes`' order), to name it by in a link: the same while launches are added
+    (from its starting point's file and version and the settings it changed from it, with their values as written);
+    two alike (none should be) told apart by a count."""
+    import hashlib
+
+    made: list[str] = []
+    seen: dict[str, int] = {}
+    for index, node in enumerate(graph.nodes):
+        start = graph.starts[node.start]
+        changed = sorted([graph.facts[fact].address, _as_written_key(graph.facts[fact].values[index])] for fact in node.changes)
+        key = hashlib.sha1(json.dumps([start.session_file, start.version, changed]).encode()).hexdigest()[:12]
+        seen[key] = seen.get(key, 0) + 1
+        made.append(key if seen[key] == 1 else f"{key}-{seen[key]}")
+    return tuple(made)
+
+
 @dataclass(frozen=True)
 class Scored:
     """`scored`'s answer: the outcome, each run's reading (in

@@ -151,6 +151,8 @@ class OverviewConfigurationView(ApiModel):
     unread: int
     #: Its place by its score among those with one, 1 the best (ties: more runs, then the first); null: no score.
     rank: int | None = None
+    #: What a link names it by: the same while launches are added (`comparison.overview.configuration_keys`).
+    key: str = ""
 
 
 class OverviewLinkView(ApiModel):
@@ -305,6 +307,7 @@ class MissionOverviewView(Reported):
     @classmethod
     def of(cls, file: str, found, warnings: list[str]) -> "MissionOverviewView":
         from naavik.comparison import parts_of
+        from naavik.comparison.overview import configuration_keys
 
         graph, scored = found.graph, found.scored
 
@@ -339,6 +342,7 @@ class MissionOverviewView(Reported):
                     iteration=source[1])))
         configurations = []
         ranks = {} if scored is None else {configuration: place + 1 for place, configuration in enumerate(scored.ranking)}
+        keys = configuration_keys(graph)
         for index, node in enumerate(graph.nodes):
             score = scored.nodes[index] if scored is not None else None
             configurations.append(OverviewConfigurationView(
@@ -349,7 +353,7 @@ class MissionOverviewView(Reported):
                 so_far=None if score is None else spread(score.so_far),
                 failed=0 if score is None else score.failed,
                 unread=len(node.experiments) if score is None else score.unread,
-                rank=ranks.get(index)))
+                rank=ranks.get(index), key=keys[index]))
         links = []
         for index, link in enumerate(graph.links):
             verdict = scored.links[index] if scored is not None else None

@@ -19,6 +19,7 @@ import "./overview.css";
 import {
   configurationNames, launchNumbers as numbersOf, type Overview, type OverviewAsked, overviewQuery,
 } from "./overview";
+import type { OverviewAt } from "./overviewAddress";
 import { OverviewHeader } from "./OverviewHeader";
 import { ConfigurationTree } from "./ConfigurationTree";
 import { EveryExperiment } from "./EveryExperiment";
@@ -32,9 +33,22 @@ import { Timeline, TimelineLegend } from "./Timeline";
 import { TrainingVsAnalysis } from "./TrainingVsAnalysis";
 import { WhatItRecorded } from "./WhatItRecorded";
 
-export function MissionOverview({ file, name, onOpenFile }: { file: string; name: string; onOpenFile?: () => void }) {
+export function MissionOverview({ file, name, onOpenFile, at = NOWHERE, onAt }: {
+  file: string; name: string; onOpenFile?: () => void;
+  /** Where it opens (its page's address: a link's); `onAt`: where it is now, for the address. */
+  at?: OverviewAt; onAt?: (at: OverviewAt) => void;
+}) {
   // Kept while the page is open (tabs unmount it): what was asked, and every launch it has.
   const [asked, setAsked] = useKept<OverviewAsked>(`missionOverview:asked:${file}`, {});
+  // What the address scores it by (a link's, or one copied), over what was kept; a choice here goes to the address.
+  const addressed = at.scored ? JSON.stringify(at.scored) : null;
+  useEffect(() => {
+    if (at.scored) setAsked((now) => (JSON.stringify(scoredOf(now)) === addressed ? now : { ...at.scored, launches: now.launches }));
+  }, [addressed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ask = (next: OverviewAsked) => {
+    setAsked(next);
+    onAt?.({ scored: scoredOf(next) });
+  };
   const query = useMemo(() => overviewQuery(file, asked), [file, asked]);
   const overview = useDomain("/api/v1/missions/overview", { params: { query } },
     { refetchOnWindowFocus: false, placeholderData: keepPreviousData });
@@ -47,10 +61,18 @@ export function MissionOverview({ file, name, onOpenFile }: { file: string; name
       <Loading query={overview}>
         {(data) => data.launches.length === 0 && !asked.launches?.length
           ? <span className="mo-dim">No launch of this mission yet: launch it from the Mission file tab.</span>
-          : <Drawn overview={data} file={file} name={name} asked={asked} onAsk={setAsked} allLaunches={allLaunches} onOpenFile={onOpenFile} />}
+          : <Drawn overview={data} file={file} name={name} asked={asked} onAsk={ask} allLaunches={allLaunches} onOpenFile={onOpenFile}
+            at={at} onAt={onAt} />}
       </Loading>
     </div>
   );
+}
+
+const NOWHERE: OverviewAt = {};
+
+/** What `asked` scores by (all of it but its launches, the page's own); none: undefined. */
+function scoredOf({ launches: _, ...scored }: OverviewAsked): OverviewAt["scored"] {
+  return Object.keys(scored).length ? scored : undefined;
 }
 
 type Bottom = "effects" | "experiments" | "analysis" | "recorded";
@@ -60,15 +82,18 @@ const BOTTOM_TITLES: Record<Bottom, string> = {
   recorded: "What its analyses recorded",
 };
 
-function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: {
+function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile, at, onAt }: {
   overview: Overview; file: string; name: string; asked: OverviewAsked; onAsk: (asked: OverviewAsked) => void;
-  allLaunches: string[]; onOpenFile?: () => void;
+  allLaunches: string[]; onOpenFile?: () => void; at: OverviewAt; onAt?: (at: OverviewAt) => void;
 }) {
   const names = useMemo(() => configurationNames(overview), [overview]);
   const numbers = useMemo(() => numbersOf({ launches: allLaunches.length ? allLaunches.map((launch) => ({ launch })) as Overview["launches"] : overview.launches }),
     [allLaunches, overview.launches]);
   const [chosen, setChosen] = useKept<number | null>(`missionOverview:chosen:${file}`, null);
   const [hoveredLaunch, setHoveredLaunch] = useState<string | null>(null);
+  // The launch the address lights (a launch page's link): lit until another is hovered, or it is let go.
+  const pinnedLaunch = at.launch && overview.launches.some((launch) => launch.launch === at.launch) ? at.launch : null;
+  const litLaunch = hoveredLaunch ?? pinnedLaunch;
   const [comparing, setComparing] = useState(false);
   // The configuration compared with the selected one, in place under it.
   const [compared, setCompared] = useState<number | null>(null);
@@ -88,9 +113,16 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
   const fallback = overview.best ?? overview.configurations.findIndex((configuration) => configuration.experiments.length > 0);
   const selected = chosen !== null && chosen < overview.configurations.length ? chosen : fallback >= 0 ? fallback : null;
   const lit = useMemo(() => {
-    if (hoveredLaunch === null) return null;
-    return new Set(overview.configurations.flatMap((configuration, index) => (configuration.launches.includes(hoveredLaunch) ? [index] : [])));
-  }, [hoveredLaunch, overview.configurations]);
+    if (litLaunch === null) return null;
+    return new Set(overview.configurations.flatMap((configuration, index) => (configuration.launches.includes(litLaunch) ? [index] : [])));
+  }, [litLaunch, overview.configurations]);
+  // The configuration the address selects (by its key, or by one of its experiments): selected once it is drawn.
+  useEffect(() => {
+    const index = at.experiment
+      ? overview.experiments.find((experiment) => `${experiment.launch}/${experiment.name}` === at.experiment)?.configuration
+      : at.configuration ? overview.configurations.findIndex((configuration) => configuration.key === at.configuration) : undefined;
+    if (index !== undefined && index >= 0) setChosen(index);
+  }, [at.experiment, at.configuration, overview.experiments, overview.configurations, setChosen]);
 
   const select = (index: number) => {
     if (comparing && selected !== null && index !== selected) {
@@ -100,6 +132,7 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
     }
     setCompared(null);
     setChosen(index);
+    onAt?.({ configuration: overview.configurations[index]?.key, experiment: undefined });
   };
 
   const split = usePanesSplit(file, selected !== null);
@@ -131,7 +164,10 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile }: 
                 : overview.analysis
                   ? `coloured by an analysis of their checkpoints · the structure as with ${overview.outcome?.tag ?? "their runs"}`
                   : "each ring: how many settings changed from its own starting dot · hover a dot for what it changes"}
-              {hoveredLaunch ? ` · launch #${numbers.get(hoveredLaunch)} lit` : ""}
+              {litLaunch ? ` · launch #${numbers.get(litLaunch)} lit` : ""}
+              {pinnedLaunch && !hoveredLaunch && onAt && (
+                <> · <button type="button" className="mo-link" onClick={() => onAt({ launch: undefined })}>show every launch</button></>
+              )}
               {overview.path_note ? ` · ${overview.path_note}` : ""}
             </span>
             <SegmentedControl size="xs" value={view} onChange={(value) => setView(value as "graph" | "tree")} aria-label="Configurations as"

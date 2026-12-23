@@ -13,7 +13,7 @@ import yaml
 from naavik import comparison
 from naavik.comparison.overview import (
     ABOUT, BETTER, FAILED, FILE, FINISHED, ONE_RUN, QUEUED, RUNNING, SETTING, SEVERAL, STOPPED, Outcome, Run,
-    configuration_graph, default_outcome, mission_overview, run_state, scored)
+    configuration_graph, configuration_keys, default_outcome, mission_overview, run_state, scored)
 from naavik.launcher.actions.receipts import load_receipt
 from naavik.launcher.services.batches import load_receipts
 from naavik.launcher.services.receipt import recorded_experiments
@@ -61,6 +61,20 @@ def test_a_configuration_holds_the_replicates_of_every_launch(tmp_path):
                                                   second.experiment("probes/sweep/000")}
     assert sorted(graph.seeds[graph.experiments.index(experiment)] for experiment in graph.nodes[fast].experiments
                   ) == [1, 2, 3]
+
+
+def test_a_configuration_keeps_its_key_when_later_launches_add_configurations(tmp_path):
+    first = launched(tmp_path, recipe("sweep", overrides=[], vary=[{**LR, "values": [0.003, 0.0003]}]))
+    second = launched(tmp_path, recipe("sweep", overrides=[], vary=[{**LR, "values": [0.03, 0.003]}]),
+                      root=first.root, receipts=first.receipts, files={"notes.txt": "again"})
+
+    alone, both = graph_of(first), graph_of(first, second)
+
+    key = dict(zip(range(len(alone.nodes)), configuration_keys(alone)))
+    keys = configuration_keys(both)
+    for name in ("probes/sweep/000", "probes/sweep/001"):
+        assert keys[node(both, first, name)] == key[node(alone, first, name)]
+    assert len(set(keys)) == len(both.nodes)
 
 
 def test_a_configuration_is_placed_by_the_settings_it_changed_from_its_session_file_as_written(tmp_path):
