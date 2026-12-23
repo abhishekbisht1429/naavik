@@ -153,3 +153,19 @@ test("a mission's launches are numbered in the order they were launched, whateve
   expect(labels.map((label) => label.getAttribute("aria-label"))).toEqual(["Launch #1's page", "Launch #2's page"]);
   expect(labels[0]!.getAttribute("href")).toBe("/launches/zz-older");
 });
+
+test("a configuration run in many launches names the first few and counts the rest", async () => {
+  const many = Array.from({ length: 20 }, (_, index) => `sweep-${String(index + 1).padStart(2, "0")}`);
+  const answer = analysedAnswer();
+  answer.launches = many.map((launch, index) => ({ ...answer.launches[0]!, launch, created: `2026-12-${String(index + 1).padStart(2, "0")}T09:00:00Z` }));
+  answer.configurations = answer.configurations.map((configuration) => ({ ...configuration, launches: many }));
+  renderOverviewAt(`/missions/${MISSION_PATH}`, () => answer);
+  const ring = within(await screen.findByRole("img", { name: "Configurations on the mission ring" }));
+  fireEvent.click(ring.getByRole("button", { name: /^A1 / }));
+  const selected = within(await screen.findByRole("region", { name: "The selected configuration" }));
+
+  const ran = selected.getByText(/^ran in launches/);
+
+  expect(within(ran).getAllByRole("link")).toHaveLength(8);
+  expect(ran.textContent).toContain("+12 more");
+});

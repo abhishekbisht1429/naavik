@@ -445,6 +445,26 @@ shows below **What its analyses recorded**: every quantity at each checkpoint
 analysed, a family's or tensor's entries as a grid. Analyses not fetched to
 this machine are read once fetched.
 
+A checkpoint an analysis read is named by its launch and run, not its path:
+*#1 sweep/003* (launch #1's run `sweep/003`), with its iteration (*@12k*), or
+when it was saved, only where two of one run are named; the whole path is its
+tooltip. Two analysis
+missions generated from one draft (`launch-analysis/…-20261221T060128Z.yaml`)
+are told apart by the day they were made, *(Dec 21)*, with the time where
+the day is shared. A small chart names its lines at their ends when the names
+fit there, and otherwise in a key under it. **Results** links each training
+launch's analysis results page, read by the session file its analyses ran.
+
+The address says what is shown (`?tab=overview&configuration=…&launch=…`,
+and the outcome), so a copied link opens the same view. Every name that has a
+page links to it: a launch's number (*#3*, on the timeline too) to the launch,
+a run to its experiment page, a session file to its page, an analysis mission
+to its overview. **all launches ↗** on the timeline opens the **Launches**
+tab, which numbers each launch as the overview does (#1 the oldest); its
+number opens the overview with that launch lit. A launch's page, a run's page
+and a launch compared in Comparisons link up to their mission's overview, and
+a campaign's launches grouped by mission file link to theirs.
+
 **A host per job.** Every job runs on the launch host unless **Hosts per
 job** (on a mission of several jobs) gives it another. The jobs on one host
 are launched together, and each host's as a launch of its own, as `naavik
