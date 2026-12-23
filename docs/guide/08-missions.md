@@ -397,10 +397,14 @@ its outcome under its launch, with the best so far as a line. The **mission
 ring** puts a dot per configuration: the settings every session file shares
 in the middle, a first dot per session file as written, and each further ring
 one more setting changed from that file. An arrow joins two configurations
-that differ the least, labelled with what changed and by how much the
-outcome moved; the path to the best is lit in gold, the colour of its ★ best
-(white is the selected one's, page-wide), its arrows pointing along it from
-the session file's dot out to the best, scored or not. A run is read as a report reads it: one whose last
+that differ the least. The ring writes no change at rest, so its text never
+piles up: hover a dot and its arrows say what each changes; hover an arrow
+and its tip says what changed and by how much the outcome moved. The path to
+the best is lit in gold, the colour of its ★ best (white is the selected
+one's, page-wide), its arrows pointing along it from the session file's dot
+out to the best, scored or not; under the ring it is said a step a line
+(*A0 → A2 · lr → 1e-4 · the step's verdict*), and a step clicked selects the
+configuration it leads to. A run is read as a report reads it: one whose last
 value is not a number has no score by it.
 
 A component one configuration has and another lacks is one change (*the
