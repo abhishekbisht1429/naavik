@@ -8,11 +8,12 @@ import sys
 
 from naavik.reporting.render import TABLES, render_csv, render_json, render_markdown
 from naavik.reporting.sessions import ReportError, discover_sessions
-from naavik.reporting.sources import session_roots
+from naavik.reporting.sources import mission_sources, session_roots
 from naavik.reporting.summary import (
     DEFAULT_IGNORED_KEYS,
     DEFAULT_SEED_KEYS,
     summarize_sessions,
+    usual_keys,
 )
 
 #: Exit status when the report was written but has problems and --strict
@@ -91,7 +92,8 @@ def _summarize(args) -> int:
         raise ReportError("--seed-key has no effect with --no-seed-groups")
     if args.table == "groups" and args.no_seed_groups:
         raise ReportError("there is no groups table with --no-seed-groups")
-    roots = list(args.roots) + session_roots(runs=args.runs, missions=args.batch, fetched=args.fetched)
+    sources = mission_sources(args.batch, fetched=args.fetched) if args.batch else []
+    roots = list(args.roots) + session_roots(runs=args.runs) + [source.path for source in sources]
     if not roots:
         raise ReportError("give a ROOT directory or --runs RUN (or --mission MISSION)")
     discovery = discover_sessions(*roots, include=args.include, exclude=args.exclude)
@@ -104,6 +106,12 @@ def _summarize(args) -> int:
                     "report outside the session directories"
                 )
     ignored = [] if args.no_default_ignores else list(DEFAULT_IGNORED_KEYS)
+    same = {}
+    if sources and not args.no_seed_groups and usual_keys(args.seed_key, ignored + args.ignore_key):
+        # A mission's runs are grouped as its overview groups them: by what each ran, as its receipt records it.
+        from naavik.comparison.configurations import run_configurations
+
+        same = run_configurations(sources, discovery.sessions)
     summary = summarize_sessions(
         discovery,
         args.metric,
@@ -113,6 +121,7 @@ def _summarize(args) -> int:
         seed_keys=args.seed_key or DEFAULT_SEED_KEYS,
         ignored_keys=ignored + args.ignore_key,
         sort=args.sort,
+        configurations=same,
     )
     if args.format == "markdown":
         text = render_markdown(summary)

@@ -43,9 +43,9 @@ const SUMMARY: Model<"SummaryView"> = {
     { session_id: "lr0.3/s1", record: record("/c"), hyperparameters: { "optimizer.lr": 0.3, "session_config.rng_seed": 1 }, metrics: {}, group: "G2" },
   ],
   groups: [
-    { name: "G1", hyperparameters: { "optimizer.lr": 0.1 }, members: ["lr0.1/s1", "lr0.1/s2"], seeds: ["1", "2"],
+    { name: "G1", hyperparameters: { "optimizer.lr": 0.1 }, members: ["lr0.1/s1", "lr0.1/s2"], seeds: ["1", "2"], varies: {},
       stats: [{ tag: "loss", field: "best", stats: { mean: 0.6, std: 0.141421, min: 0.5, max: 0.7, n: 2, nonfinite: 0, missing: 0 } }] },
-    { name: "G2", hyperparameters: { "optimizer.lr": 0.3 }, members: ["lr0.3/s1"], seeds: ["1"], stats: [] },
+    { name: "G2", hyperparameters: { "optimizer.lr": 0.3 }, members: ["lr0.3/s1"], seeds: ["1"], varies: {}, stats: [] },
   ],
   seed_keys: ["session_config.rng_seed"],
   shared: { "session_config.max_iterations": 10 },

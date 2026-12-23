@@ -5366,6 +5366,13 @@ export interface components {
             seeds: string[];
             /** Stats */
             stats: components["schemas"]["GroupStatsView"][];
+            /**
+             * Varies
+             * @default {}
+             */
+            varies: {
+                [key: string]: unknown[];
+            };
         };
         /**
          * Host

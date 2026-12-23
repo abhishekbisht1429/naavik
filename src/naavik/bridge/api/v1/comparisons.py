@@ -71,11 +71,20 @@ class Compared:
 
         if not metrics and (self.metrics or self.tags):
             raise ApiError(422, "invalid", "metrics=false compares without any metric: drop metric and tag")
-        roots = session_roots(runs=self.runs, missions=self.missions, fetched=fetch_destination(self.root))
+        from naavik.reporting.summary import usual_keys
+
+        sources = self.sources()
+        roots = session_roots(runs=self.runs) + [source.path for source in sources]
         discovery = discover_sessions(*roots, include=self.include, exclude=self.exclude)
+        same = {}
+        if self.seed_groups and sources and usual_keys(self.seed_keys, self.ignored_keys):
+            # The launches' runs grouped as their overview groups them (the one rule).
+            from naavik.comparison.configurations import run_configurations
+
+            same = run_configurations(sources, discovery.sessions)
         return summarize_sessions(discovery, self.metrics if metrics else None, tags=self.tags, last_n=self.last_n,
                                   group_by_seed=self.seed_groups, seed_keys=self.seed_keys,
-                                  ignored_keys=self.ignored_keys, sort=self.sort)
+                                  ignored_keys=self.ignored_keys, sort=self.sort, configurations=same)
 
 
 # -- the summary -----------------------------------------------------------------------------
@@ -182,11 +191,14 @@ class GroupSummaryView(ApiModel):
     members: list[str]
     seeds: list[str]
     stats: list[GroupStatsView]
+    #: The settings its members do not agree on (their cell in `hyperparameters` is `varies`), each with their
+    #: values: runs of one configuration whose code differs, say.
+    varies: dict[str, list[Any]] = {}
 
     @classmethod
     def of(cls, group) -> "GroupSummaryView":
         return cls(name=group.name, hyperparameters=group.hyperparameters, members=group.members,
-                   seeds=group.seeds,
+                   seeds=group.seeds, varies=group.varies,
                    stats=[GroupStatsView(tag=tag, field=field, stats=StatsView.model_validate(stats))
                           for (tag, field), stats in group.stats.items()])
 

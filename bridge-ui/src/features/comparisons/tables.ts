@@ -36,6 +36,13 @@ export function statsText(stats: Stats | undefined): string {
   return `${valueText(stats.mean)}${spread} (n=${stats.n}${left ? `, ${left} without` : ""})`;
 }
 
+/** A group's cell of a setting: its value; where its members do not agree (runs of one configuration whose code
+ * differs, say), each of their values. */
+export function groupCell(row: GroupRow, name: string): string {
+  const several = row.varies[name];
+  return several ? several.map((value) => valueText(value)).join(" · ") : valueText(row.hyperparameters[name]);
+}
+
 /** The columns shown as hyperparameters: in the groups table, not the seed. */
 export function hyperparameterColumns(summary: Summary, grouped: boolean) {
   return summary.columns.filter((column) => !(grouped && column.seed));

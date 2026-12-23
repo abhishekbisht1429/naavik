@@ -75,7 +75,8 @@ def _selected(selection: Selection) -> _Selected:
         summary = summarize_sessions(
             discovery, None, group_by_seed=selection.seed_groups,
             seed_keys=DEFAULT_SEED_KEYS if selection.seed_keys is None else selection.seed_keys,
-            ignored_keys=DEFAULT_IGNORED_KEYS if selection.ignored_keys is None else selection.ignored_keys)
+            ignored_keys=DEFAULT_IGNORED_KEYS if selection.ignored_keys is None else selection.ignored_keys,
+            configurations=_configurations(selection, sources, discovery))
     except CopiesMissing as error:
         raise NotFetched([MissingLaunch(copy.index, copy.mission, copy.message) for copy in error.missing]) from None
     except ReportError as error:
@@ -86,6 +87,18 @@ def _selected(selection: Selection) -> _Selected:
         while len(_kept) > KEPT_SELECTIONS:
             _kept.popitem(last=False)
     return made
+
+
+def _configurations(selection: Selection, sources, discovery) -> dict[str, str]:
+    """The selected launches' runs, each with its configuration (`comparison.configurations.run_configurations`:
+    the rule the launches' overview groups by), when the selection groups by the usual keys; none otherwise."""
+    from naavik.reporting.summary import usual_keys
+
+    if not (selection.seed_groups and sources and usual_keys(selection.seed_keys, selection.ignored_keys)):
+        return {}
+    from naavik.comparison.configurations import run_configurations
+
+    return run_configurations(sources, discovery.sessions)
 
 
 def _summary(selection: Selection):

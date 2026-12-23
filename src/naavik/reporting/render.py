@@ -141,6 +141,8 @@ def render_json(summary: Summary) -> str:
             "members": group.members,
             "seeds": group.seeds,
             "stats": stats,
+            # What its members do not agree on (runs of one configuration whose code differs, say).
+            **({"varies": group.varies} if group.varies else {}),
         }
 
     document = {

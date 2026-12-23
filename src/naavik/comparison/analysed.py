@@ -22,7 +22,7 @@ import dataclasses
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from naavik.comparison.effective import EffectiveConfig
+from naavik.comparison.effective import EffectiveConfig, is_analysis
 from naavik.comparison.overview import (
     FINISHED, ConfigurationGraph, Outcome, Run, Spread, configuration_score, higher_is_better, ranked, run_scores)
 from naavik.comparison.checkpoint_paths import launch_folders
@@ -146,14 +146,6 @@ def quantity_order(quantity) -> tuple:
     """The order analyses' quantities are offered in, the first an outcome by default: those with one value per
     analysis (no entries to pick from) first, then those the most analyses recorded, then by name."""
     return (bool(quantity.entries), -quantity.analyses, quantity.name)
-
-
-def is_analysis(config: EffectiveConfig) -> bool:
-    """Whether `config` runs an analysis session (`session_type: analysis`)."""
-    session = config.session if isinstance(config.session, dict) else {}
-    sessions = session.get("sessions")
-    entry = sessions[0] if isinstance(sessions, list) and sessions and isinstance(sessions[0], dict) else session
-    return str(entry.get("session_type", "training")).strip() == "analysis"
 
 
 def own_settings(settings: Mapping[str, Any], seeds: set[str] = frozenset()) -> tuple[tuple[str, Any], ...]:

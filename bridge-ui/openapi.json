@@ -16898,6 +16898,15 @@
             },
             "type": "array",
             "title": "Stats"
+          },
+          "varies": {
+            "additionalProperties": {
+              "items": {},
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Varies",
+            "default": {}
           }
         },
         "type": "object",
@@ -16906,7 +16915,8 @@
           "hyperparameters",
           "members",
           "seeds",
-          "stats"
+          "stats",
+          "varies"
         ],
         "title": "GroupSummaryView",
         "description": "Sessions that differ only in their seed (`reporting.GroupSummary`)."

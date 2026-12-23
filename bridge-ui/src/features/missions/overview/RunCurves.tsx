@@ -1,7 +1,6 @@
 /** Runs' curves of a tag over training, as the Comparisons page reads them (`useCurves`): each run's line and its
- * seed group's band, the groups named as the reader knows the runs (`namedAs`). */
-
-import { useEffect, useState } from "react";
+ * configuration's band (the runs of one configuration are one seed group, by the rule the overview places them
+ * by), the groups named as the reader knows the runs (`namedAs`). */
 
 import { type Curves, useCurves } from "../../../api/presentation";
 import { CurvesFigure, useFigurePreferences, withGroupNames } from "../../../ui/figures";
@@ -17,15 +16,12 @@ export function RunCurves({ tag, runs, label, named, figureLabel }: {
   figureLabel: string;
 }) {
   const [{ pointsPerLine }] = useFigurePreferences();
-  // Grouped by seed (a band) unless its sessions cannot be: then a line each.
-  const [grouped, setGrouped] = useState(true);
   const launches = [...new Set(runs.map((run) => run.launch))];
   const query = {
-    ...comparisonQuery({ mission: launches, run: [], metric: [], seed_groups: grouped, experiment: runs.map((run) => `${run.launch}/${run.name}`) }),
+    ...comparisonQuery({ mission: launches, run: [], metric: [], seed_groups: true, experiment: runs.map((run) => `${run.launch}/${run.name}`) }),
     quantity: tag, max_points: pointsPerLine,
   };
   const curves = useCurves(query);
-  useEffect(() => { if (curves.isError && grouped) setGrouped(false); }, [curves.isError, grouped]);
   return (
     <div aria-label={`${tag} over training`}>
       <div className="mo-dim" style={{ fontSize: 11.5, marginBottom: 2 }}>{label ?? `${tag} over training`}</div>
@@ -35,18 +31,12 @@ export function RunCurves({ tag, runs, label, named, figureLabel }: {
   );
 }
 
-/** `curves` with each seed group named by `name` of the runs in it (a line's session is its run), as `A2`; a name
- * with more than one group: `A2 G1`, `A2 G2`; each line by `session`, when given. */
+/** `curves` with each seed group (a configuration's runs) named by `name` of the runs in it (a line's session is its
+ * run), as `A2`; each line by `session`, when given. */
 export function namedAs(curves: Curves, name: (runs: readonly string[]) => string, session?: (id: string) => string): Curves {
   const members = new Map<string, string[]>();
   for (const line of curves.lines) {
     if (line.group !== null && line.group !== undefined) members.set(line.group, [...(members.get(line.group) ?? []), line.session_id]);
   }
-  const named = new Map(curves.bands.map((band) => [band.group, name(members.get(band.group) ?? [])]));
-  const times = new Map<string, number>();
-  for (const each of named.values()) times.set(each, (times.get(each) ?? 0) + 1);
-  return withGroupNames(curves, (group) => {
-    const each = named.get(group) ?? name(members.get(group) ?? []);
-    return (times.get(each) ?? 0) > 1 ? `${each} ${group}` : each;
-  }, session);
+  return withGroupNames(curves, (group) => name(members.get(group) ?? []), session);
 }

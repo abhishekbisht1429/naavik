@@ -30,9 +30,9 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Iterable, Mapping, Sequence
 
-from naavik.comparison.config import (
-    SEEDS, ConfigComparison, Fact, Value, _as_written_key, config_comparison, same_configuration)
-from naavik.comparison.effective import CHECKPOINT, LAUNCH, EffectiveConfig, written_session_files
+from naavik.comparison.config import SEEDS, Fact, Value, _as_written_key
+from naavik.comparison.configurations import configurations
+from naavik.comparison.effective import LAUNCH, EffectiveConfig, is_analysis, written_session_files
 from naavik.comparison.checkpoint_paths import launch_folders
 
 #: How a run's points of the outcome's metric are read (`reporting`'s fields):
@@ -174,17 +174,11 @@ def configuration_graph(configs: Sequence[EffectiveConfig], *, defaults="catalog
     for config, written in zip(configs, written_of):
         if written is not None:
             files.setdefault(written.experiment, written)
-    found = config_comparison([*configs, *files.values()], defaults=defaults)
+    found = configurations(configs, beside=files.values(), defaults=defaults, apart_checkpoints=apart_checkpoints)
     problems = list(found.problems)
-    position = {experiment: index for index, experiment in enumerate(found.experiments)}
+    position = {experiment: index for index, experiment in enumerate(found.comparison.experiments)}
     placed = [config for config in configs if config.experiment in position]
-    experiment_columns = [position[config.experiment] for config in placed]
-
-    every = [fact for fact in (*found.varying, *found.shared)
-             if not (apart_checkpoints and any(value.origin is not None and value.origin.kind == CHECKPOINT
-                                               for value in fact.values))]
-    seed_fact = next((fact for fact in every if (fact.component, fact.path) in SEEDS), None)
-    facts = [fact for fact in every if (fact.component, fact.path) not in SEEDS]
+    facts = [fact for fact in found.facts if (fact.component, fact.path) not in SEEDS]
 
     # The starting points: a file's content as written, once each.
     start_of_file: dict[str, int] = {}
@@ -207,13 +201,10 @@ def configuration_graph(configs: Sequence[EffectiveConfig], *, defaults="catalog
             problems.append(f"{config.experiment}: its session file as written cannot be read; it is placed "
                             "by its own values")
 
-    # The configurations of the experiments.
-    sliced = ConfigComparison(
-        experiments=tuple(config.experiment for config in placed), components=(),
-        varying=tuple(Fact(fact.component, fact.path, tuple(fact.values[column] for column in experiment_columns))
-                      for fact in every), shared=())
-    groups = same_configuration(sliced)
-    member_column = {config.experiment: column for config, column in zip(placed, experiment_columns)}
+    # The configurations of the experiments (`configurations`: the one rule).
+    groups = [group.experiments for group in found.groups]
+    member_column = {config.experiment: position[config.experiment] for config in placed}
+    seed_of = {experiment: seed for group in found.groups for experiment, seed in zip(group.experiments, group.seeds)}
 
     def key(value: Value) -> str:
         return _as_written_key(value)
@@ -313,8 +304,7 @@ def configuration_graph(configs: Sequence[EffectiveConfig], *, defaults="catalog
         starts.append(Start(written.session_file, written.commit, versions[written.session_file], start_node[index],
                             tuple(facts[old].values[written_columns[index]] for old in varying_index)))
     common = tuple(len({key(start.written[index]) for start in starts}) <= 1 for index in range(width))
-    seeds = tuple(None if seed_fact is None or not seed_fact.values[member_column[config.experiment]].present
-                  else seed_fact.values[member_column[config.experiment]].value for config in placed)
+    seeds = tuple(seed_of[config.experiment] for config in placed)
     return ConfigurationGraph(
         experiments=tuple(config.experiment for config in placed), seeds=seeds, facts=tuple(kept), common=common,
         shared=tuple(shared), starts=tuple(starts), nodes=nodes, links=links,
@@ -896,7 +886,7 @@ def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None =
         except HpcError as error:
             problems.append(f"{view.batch_id} is not placed: {error}")
     # An analysis of these launches' own checkpoints is a value of what it analysed, not a configuration.
-    from naavik.comparison.analysed import analyses_of, is_analysis, reading_at
+    from naavik.comparison.analysed import analyses_of, reading_at
 
     configs = [config for config in configs if not is_analysis(config)]
     graph = configuration_graph(configs, defaults=defaults)

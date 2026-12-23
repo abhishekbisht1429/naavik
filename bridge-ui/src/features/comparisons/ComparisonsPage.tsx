@@ -23,6 +23,7 @@ import {
   type SessionRow,
   type Summary,
   fieldHeader,
+  groupCell,
   groupStats,
   hyperparameterColumns,
   sessionValue,
@@ -68,7 +69,7 @@ function groupColumns(summary: Summary) {
     column.accessor("name", { header: "Group" }),
     column.accessor((row) => row.members.length, { id: "members", header: "Sessions", sortFn: "basic" }),
     ...hyperparameterColumns(summary, true).map((hyper) =>
-      column.accessor((row) => valueText(row.hyperparameters[hyper.name]), { id: `h:${hyper.name}`, header: hyper.name }),
+      column.accessor((row) => groupCell(row, hyper.name), { id: `h:${hyper.name}`, header: hyper.name }),
     ),
     ...metricFields(summary).map(({ tag, field, highFirst }) =>
       column.accessor((row) => groupStats(row, tag, field)?.mean ?? undefined, {

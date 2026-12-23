@@ -14,6 +14,8 @@ it was launched). Nothing is compiled again."""
 from __future__ import annotations
 
 import math
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping
@@ -114,16 +116,70 @@ def effective_config(experiment: str, *, receipts_dir: str | Path | None = None)
 
 def effective_configs(experiments: Iterable[str], *, receipts_dir: str | Path | None = None
                       ) -> tuple[EffectiveConfig, ...]:
-    """`effective_config` of each of `experiments`, each launch's receipt and files read once.
+    """`effective_config` of each of `experiments`, each launch's receipt and files read once (and kept while
+    its receipt stays as it is: read, never changed, by whoever asks).
     NotFound for a launch with no receipt here, or an experiment its receipt does not have."""
     launches: dict[str, _Launch] = {}
     found = []
     for experiment in experiments:
         launch, name = parts_of(experiment)
         if launch not in launches:
-            launches[launch] = _Launch(launch, receipts_dir)
+            launches[launch] = _launch(launch, receipts_dir)
         found.append(launches[launch].config(experiment, name))
     return tuple(found)
+
+
+def launch_experiments(launch: str, *, receipts_dir: str | Path | None = None) -> tuple[str, ...]:
+    """The names of the experiments whose sessions the receipt of `launch` records (none: it records none).
+    NotFound for a launch with no receipt here."""
+    return tuple(_launch(launch, receipts_dir).sessions or ())
+
+
+def is_analysis(config: EffectiveConfig) -> bool:
+    """Whether `config` runs an analysis session (`session_type: analysis`)."""
+    session = config.session if isinstance(config.session, dict) else {}
+    sessions = session.get("sessions")
+    entry = sessions[0] if isinstance(sessions, list) and sessions and isinstance(sessions[0], dict) else session
+    return str(entry.get("session_type", "training")).strip() == "analysis"
+
+
+#: How many launches are kept as read (the least recently asked forgotten first), and session files as written.
+KEPT_LAUNCHES = 64
+KEPT_FILES = 256
+#: A launch as read, by its receipt's path and how that file stands: what a launch ran is in its receipt and in
+#: its repository at the commit it ran, so nothing kept is stale while the receipt is as it was.
+_kept_launches: OrderedDict[tuple[str, int, int], "_Launch"] = OrderedDict()
+#: A session file as written, by its repository, commit and path: a commit's files never change.
+_kept_files: OrderedDict[tuple[str, str, str], Any] = OrderedDict()
+_keeping = threading.Lock()
+
+
+def _kept(store: OrderedDict, key, limit: int, make):
+    with _keeping:
+        if key in store:
+            store.move_to_end(key)
+            return store[key]
+    made = make()
+    with _keeping:
+        store[key] = made
+        while len(store) > limit:
+            store.popitem(last=False)
+    return made
+
+
+def _launch(launch: str, receipts_dir) -> "_Launch":
+    """The launch `launch` as read (`_Launch`), kept while its receipt stays as it is."""
+    from naavik.launcher.services.receipt import default_receipts_dir
+
+    path = Path(launch)
+    if not path.is_file():
+        path = Path(receipts_dir or default_receipts_dir()) / f"{launch}.json"
+    try:
+        stands = path.stat()
+    except OSError:
+        return _Launch(launch, receipts_dir)            # no receipt: said as reading it says it
+    return _kept(_kept_launches, (str(path.resolve()), stands.st_mtime_ns, stands.st_size), KEPT_LAUNCHES,
+                 lambda: _Launch(launch, receipts_dir))
 
 
 def written_session_files(configs: Iterable[EffectiveConfig]) -> tuple[EffectiveConfig | None, ...]:
@@ -148,12 +204,16 @@ def written_session_files(configs: Iterable[EffectiveConfig]) -> tuple[Effective
             continue
         if key not in made:
             made[key] = None
-            try:
+
+            def read(config=config):
                 if config.repository not in repositories:
                     repositories[config.repository] = GitRepository(Path(config.repository))
                 repository = repositories[config.repository]
-                resolved = start_resolved_edit(config.session_file, reader=RepositoryFiles(
-                    lambda path, repository=repository, commit=config.commit: repository.read(commit, path)))[1]
+                return start_resolved_edit(config.session_file, reader=RepositoryFiles(
+                    lambda path: repository.read(config.commit, path)))[1]
+
+            try:
+                resolved = _kept(_kept_files, key, KEPT_FILES, read)
             except (HpcError, ValueError, OSError):
                 pass
             else:
@@ -194,6 +254,7 @@ class _Launch:
         self.problems: list[str] = []
         self.manifest = self._mission() if self.sessions is not None else None
         self._resolved: dict[str, Any] = {}
+        self._configs: dict[str, EffectiveConfig] = {}
 
     def _mission(self):
         """The mission file as launched, parsed; None (a problem said) when it cannot be read."""
@@ -222,6 +283,12 @@ class _Launch:
         return self._repository.read(commit, path)
 
     def config(self, experiment: str, name: str) -> EffectiveConfig:
+        """The experiment `name` as it ran, made once."""
+        if name not in self._configs:
+            self._configs[name] = self._config(experiment, name)
+        return self._configs[name]
+
+    def _config(self, experiment: str, name: str) -> EffectiveConfig:
         made = {"experiment": experiment, "launch": self.launch, "name": name,
                 "mission_file": self.content.path, "commit": self.content.commit,
                 "repository": self.receipt.get("repository") if isinstance(self.receipt.get("repository"), str) else None}
