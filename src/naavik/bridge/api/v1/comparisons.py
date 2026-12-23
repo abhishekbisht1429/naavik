@@ -357,7 +357,8 @@ class ComparedComponentView(FromDomain):
 
 class ConfigComparisonView(FromDomain):
     """Experiments' configs compared by what they mean (`comparison.config_comparison`):
-    what varies and what is shared, and the groups of the same configuration but the seed."""
+    what varies, what is shared and what comes with a component not all have, and the groups of the same
+    configuration but the seed."""
 
     experiments: list[str]
     groups: list[list[str]] = []
@@ -366,6 +367,9 @@ class ConfigComparisonView(FromDomain):
     shared: list[FactView]
     defaults_filled: bool
     problems: list[str]
+    #: What comes with a component not every experiment has (its own fact, `the X entry`, is in `varying`): its
+    #: settings, equal in every experiment that has it.
+    within: list[FactView] = []
 
 
 @domain_route(router, "/comparisons/config", ConfigComparisonView)

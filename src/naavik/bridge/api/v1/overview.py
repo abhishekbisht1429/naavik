@@ -389,6 +389,9 @@ class MissionOverviewView(Reported):
     experiments: list[OverviewExperimentView]
     facts: list[OverviewFactView]
     shared: list[SharedFactView]
+    #: What comes with a component not every configuration has (its own fact, `the X entry`, is in `facts`): its
+    #: settings, equal in every configuration that has it, with their value there.
+    within: list[SharedFactView] = []
     starts: list[OverviewStartView]
     configurations: list[OverviewConfigurationView]
     links: list[OverviewLinkView]
@@ -522,6 +525,12 @@ class MissionOverviewView(Reported):
                                    OriginView.model_validate(fact.values[0].origin, from_attributes=True),
                                    source=bool(graph.shared_sources and graph.shared_sources[index]))
                     for index, fact in enumerate(graph.shared) if fact.values],
+            within=[SharedFactView(component=fact.component, path=list(fact.path), address=fact.address,
+                                   value=first.value, present=first.present, default=first.default,
+                                   origin=None if first.origin is None else
+                                   OriginView.model_validate(first.origin, from_attributes=True))
+                    for fact in graph.within
+                    for first in [next((item for item in fact.values if item.present), None)] if first is not None],
             starts=[OverviewStartView(session_file=start.session_file, commit=start.commit, version=start.version,
                                       configuration=start.node, written=[value(item) for item in start.written],
                                       source_file=start.source, source_version=start.source_version)

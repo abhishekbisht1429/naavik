@@ -180,3 +180,9 @@ test("a configuration's standing is the core's rank, measured by the best (the b
   const unscored = overviewAnswer({ configurations: overview.configurations.map((each, at) => (at === 0 ? { ...each, score: null, rank: null } : each)) });
   expect(standing(unscored, 0)).toEqual({ rank: null, other: null });
 });
+
+test("a component not every configuration has is named as its entry, beside its settings", () => {
+  expect(settingNames([
+    { component: "other_model", path: [] }, { component: "other_model", path: ["depth"] }, { component: "optimizer", path: ["optimizer", "kwargs", "lr"] },
+  ])).toEqual(["other_model entry", "depth", "lr"]);
+});

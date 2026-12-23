@@ -106,7 +106,7 @@ def configurations(configs: Iterable[EffectiveConfig], *, beside: Iterable[Effec
     position = {experiment: index for index, experiment in enumerate(found.experiments)}
     placed = [config for config in configs if config.experiment in position]
     columns = [position[config.experiment] for config in placed]
-    facts = tuple(fact for fact in (*found.varying, *found.shared)
+    facts = tuple(fact for fact in found.facts
                   if not (apart_checkpoints and any(value.origin is not None and value.origin.kind == CHECKPOINT
                                                     for value in fact.values)))
     sliced = ConfigComparison(

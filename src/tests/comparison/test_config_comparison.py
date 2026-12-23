@@ -18,7 +18,7 @@ def configs(launch, *names):
 
 
 def facts(found):
-    return {(fact.component, fact.path): fact for fact in (*found.varying, *found.shared)}
+    return {(fact.component, fact.path): fact for fact in found.facts}
 
 
 def no_defaults(config, implementation):

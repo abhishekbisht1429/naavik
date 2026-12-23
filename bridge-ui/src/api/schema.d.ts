@@ -4181,7 +4181,8 @@ export interface components {
         /**
          * ConfigComparisonView
          * @description Experiments' configs compared by what they mean (`comparison.config_comparison`):
-         *     what varies and what is shared, and the groups of the same configuration but the seed.
+         *     what varies, what is shared and what comes with a component not all have, and the groups of the same
+         *     configuration but the seed.
          */
         ConfigComparisonView: {
             /** Experiments */
@@ -4201,6 +4202,11 @@ export interface components {
             defaults_filled: boolean;
             /** Problems */
             problems: string[];
+            /**
+             * Within
+             * @default []
+             */
+            within: components["schemas"]["FactView"][];
         };
         /**
          * ConfigFileGraphView
@@ -6323,6 +6329,11 @@ export interface components {
             facts: components["schemas"]["OverviewFactView"][];
             /** Shared */
             shared: components["schemas"]["SharedFactView"][];
+            /**
+             * Within
+             * @default []
+             */
+            within: components["schemas"]["SharedFactView"][];
             /** Starts */
             starts: components["schemas"]["OverviewStartView"][];
             /** Configurations */

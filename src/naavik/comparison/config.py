@@ -3,17 +3,20 @@ component by component, whatever layout each session file uses, with the
 defaults each component and `session_config` use filled in, numbers compared
 as numbers; each value with where it comes from (`effective`).
 
-A component is matched by its instance name (`impl` or `impl#suffix`), so
-two experiments differ in a component when one has it and the other does
-not, and a component's parameters are compared among the experiments that
-have it: a component replaced by another (a role bound to another
-implementation) shows as one absent and the other present, never as their
-parameters compared one by one. Lists are compared whole."""
+A component is matched by its instance name (`impl` or `impl#suffix`). One
+that not every experiment has is a fact of its own (`the X entry`: there or
+not), and its settings are compared among the experiments that have it: they
+come with it (`ConfigComparison.within`), and never tell apart an experiment
+that has the component from one that has not, however many they are. Where a
+binding names the component (`role_bindings.model: X`), the binding is what
+differs: a component that took another's place is one difference, the
+binding's (`ConfigComparison.counted`). Lists are compared whole."""
 
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from naavik.comparison.effective import DEFAULT, LAUNCH, EffectiveConfig, Origin
@@ -104,6 +107,59 @@ class ConfigComparison:
     #: is now); when not, `problems` says why.
     defaults_filled: bool = False
     problems: tuple[str, ...] = field(default=())
+    #: What comes with a component not every experiment has: its settings equal in every one that has it (and
+    #: its own fact, where a binding of each that has it names it). Told apart by what `varying` holds.
+    within: tuple[Fact, ...] = ()
+
+    @property
+    def facts(self) -> tuple[Fact, ...]:
+        """Every fact: those that differ, those shared, those that come with a component."""
+        return (*self.varying, *self.shared, *self.within)
+
+    def counted(self, fact: Fact, index: int) -> bool:
+        """Whether experiment `index`'s value of `fact` counts when it is compared with another's. Not a setting
+        of a component it does not have: the component's own fact says that, once. Nor the own fact of a
+        component one of its bindings names: the binding says it, so a component that took another's place
+        is one difference."""
+        return _counted(fact, index, self._present, self._bound)
+
+    def differ(self, fact: Fact, a: int, b: int) -> bool:
+        """Whether experiments `a` and `b` are told apart by `fact`: both count, and their values differ (a
+        path filled in at launch compared as written, `value_key`)."""
+        return (self.counted(fact, a) and self.counted(fact, b)
+                and value_key(fact.values[a]) != value_key(fact.values[b]))
+
+    @cached_property
+    def _present(self) -> dict[str, tuple[bool, ...]]:
+        return {component.name: component.present for component in self.components}
+
+    @cached_property
+    def _bound(self) -> tuple[frozenset[str], ...]:
+        return _bound(self.facts, self._present, len(self.experiments))
+
+
+def _bound(facts: Iterable[Fact], present: Mapping[str, Sequence[bool]], count: int) -> tuple[frozenset[str], ...]:
+    """Each experiment's components that one of its bindings names (`role_bindings`, a component's
+    `dependency_bindings`)."""
+    from naavik.components.config import DEPENDENCY_BINDINGS_KEY, ROLE_BINDINGS_KEY
+
+    bound: list[set[str]] = [set() for _ in range(count)]
+    for fact in facts:
+        if fact.path[:1] != ((ROLE_BINDINGS_KEY,) if fact.component is None else (DEPENDENCY_BINDINGS_KEY,)):
+            continue
+        for index, value in enumerate(fact.values):
+            if value.present and isinstance(value.value, str) and value.value in present:
+                bound[index].add(value.value)
+    return tuple(frozenset(names) for names in bound)
+
+
+def _counted(fact: Fact, index: int, present: Mapping[str, Sequence[bool]], bound: Sequence[frozenset[str]]) -> bool:
+    has = present.get(fact.component) if fact.component is not None else None
+    if has is None:
+        return True
+    if fact.path:
+        return has[index]
+    return not (has[index] and fact.component in bound[index])
 
 
 def config_comparison(configs: Sequence[EffectiveConfig], *, defaults: Defaults | str | None = "catalog"
@@ -162,14 +218,25 @@ def config_comparison(configs: Sequence[EffectiveConfig], *, defaults: Defaults 
     unfilled = list(getattr(filled_by, "problems", [])) if filled_by is not None else []
     problems += unfilled
 
+    # A component not every experiment has: a fact of its own, its implementation where it is there.
+    for name, flags in present.items():
+        if not all(flags):
+            rows[(name, ())] = [Value(names[name]) if flag else Value(None, present=False) for flag in flags]
     order = {name: position for position, name in enumerate([None, *present])}
     facts = [Fact(component, path, tuple(values)) for (component, path), values in
-             sorted(rows.items(), key=lambda item: (order[item[0][0]], 0))]
+             sorted(rows.items(), key=lambda item: (order[item[0][0]], bool(item[0][1])))]
+    bound = _bound(facts, present, len(compared))
+    varying, shared, within = [], [], []
+    for fact in facts:
+        counts = [_counted(fact, index, present, bound) for index in range(len(compared))]
+        if len({_key(value) for value, counted in zip(fact.values, counts) if counted}) > 1:
+            varying.append(fact)
+        else:
+            (shared if all(counts) else within).append(fact)
     return ConfigComparison(
         experiments=tuple(config.experiment for config in compared),
         components=tuple(Component(name, names[name], tuple(flags)) for name, flags in present.items()),
-        varying=tuple(fact for fact in facts if fact.varying),
-        shared=tuple(fact for fact in facts if not fact.varying),
+        varying=tuple(varying), shared=tuple(shared), within=tuple(within),
         defaults_filled=filled_by is not None and not unfilled,
         problems=tuple(problems))
 
@@ -184,7 +251,7 @@ def same_configuration(found: ConfigComparison, *, apart=SEEDS) -> tuple[tuple[s
     compared as written (`${path:datasets}/x` is the same whichever host it
     names); then the seeds tell replicates apart. Groups in the order first met."""
     groups: dict[tuple, list[str]] = {}
-    facts = [fact for fact in (*found.varying, *found.shared) if (fact.component, fact.path) not in apart]
+    facts = [fact for fact in found.facts if (fact.component, fact.path) not in apart]
     for index, experiment in enumerate(found.experiments):
         key = tuple(value_key(fact.values[index]) for fact in facts)
         groups.setdefault(key, []).append(experiment)

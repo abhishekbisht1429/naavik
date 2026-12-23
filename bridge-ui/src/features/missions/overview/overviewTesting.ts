@@ -69,6 +69,7 @@ export function overviewAnswer(change: Partial<Overview> = {}): Overview {
     ],
     shared: [{ component: null, path: ["session_config", "max_iterations"], address: "session_config.max_iterations", value: 10,
       present: true, default: false, origin: null, source: false }],
+    within: [],
     starts: [
       { session_file: "configs/train.yaml", commit: "c1", version: 1, configuration: 0, written: [value(0.001), value([])],
         source_file: null, source_version: null },

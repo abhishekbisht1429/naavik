@@ -7,8 +7,9 @@ A TARGET is an experiment (`experiment:<launch id>/<group>/<recipe>/<number>`),
 a launch (`launch:<id>` or the id: its experiments) or a tag (`tag:<name>`:
 the experiments it selects in the checkout at `--repository`, default the
 current folder). What differs is printed first, each value with where it
-comes from; then the experiments of the same configuration but the seed;
-then what they all share.
+comes from (a component not every one has: its entry, once); then what comes
+with such a component (its settings, equal where it is); then the experiments
+of the same configuration but the seed; then what they all share.
 """
 
 from __future__ import annotations
@@ -58,7 +59,8 @@ def as_json(found, groups) -> dict:
             "components": [{"name": item.name, "implementation": item.implementation, "present": list(item.present)}
                            for item in found.components],
             "varying": [fact(item) for item in found.varying], "shared": [fact(item) for item in found.shared],
-            "defaults_filled": found.defaults_filled, "problems": list(found.problems)}
+            "defaults_filled": found.defaults_filled, "problems": list(found.problems),
+            "within": [fact(item) for item in found.within]}
 
 
 def _text(value) -> str:
@@ -89,6 +91,10 @@ def _print(found, groups) -> None:
         for index, value in enumerate(fact.values):
             where = f"  [{value.origin.describe()}]" if value.present and value.origin is not None else ""
             print(f"    {index + 1}  {_text(value)}{where}")
+    if found.within:
+        print(f"\nComes with a component not in every one ({len(found.within)}):")
+        for fact in found.within:
+            print(f"  {fact.address} = {_text(next((value for value in fact.values if value.present), fact.values[0]))}")
     paired = [group for group in groups if len(group) > 1]
     if paired:
         print("\nSame configuration but the seed:")

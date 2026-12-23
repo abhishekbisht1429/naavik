@@ -16,10 +16,16 @@ experiments ran. It compares the settings, not the files' text:
 - **Component by component.** A component is matched by its instance name
   (`optimizer`, `logger#train`), wherever the session lists it: at the top
   level or under a group. So two layouts of one session compare equal. A
-  component one experiment has and another lacks shows as absent there.
-  Its settings are compared only among the experiments that have it. A
-  component replaced by another therefore shows as one absent and the
-  other present, never as their settings compared one by one.
+  component one experiment has and another lacks is **one difference**: a
+  fact of its own, *the `other_model` entry*, there or not. Its settings are
+  compared only among the experiments that have it, and those equal wherever
+  it is **come with it**: they are listed once, and never tell an experiment
+  with the component from one without, however many they are. Where a
+  binding names the component (`role_bindings: {model: other_model}`, or a
+  component's `dependency_bindings`), the binding is what differs: a
+  component that took another's place is then one difference,
+  `role_bindings.model: fine_tuned_model → other_model`. With no binding
+  between them, one removed and one added are two.
 - **Defaults filled in.** A setting a session leaves out is compared as its
   default. So a value set to its default is no difference. The defaults of
   `session_config` are naavik's own. A component's defaults come from its
@@ -35,7 +41,8 @@ experiments ran. It compares the settings, not the files' text:
 The answer lists every component and which experiments have it. It also
 lists every setting (each a *fact*, addressed as mission files address
 it, such as `optimizer: optimizer.kwargs.lr`), split into those that
-**vary** and those all the experiments **share**. Each experiment's value
+**vary**, those all the experiments **share**, and those that come with a
+component not all of them have (`within`). Each experiment's value
 comes with its origin. A setting filled in from its default has the origin
 `default`.
 
@@ -68,8 +75,9 @@ A TARGET is one of these:
 The command prints:
 
 1. **What differs**, each experiment's value with where it comes from.
-2. **The experiments of the same configuration**, apart from the seed.
-3. **What they all share.**
+2. **What comes with a component** not every experiment has.
+3. **The experiments of the same configuration**, apart from the seed.
+4. **What they all share.**
 
 `--json` gives all of it, as the bridge's `/comparisons/config` does.
 

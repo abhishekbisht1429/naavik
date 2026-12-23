@@ -184,12 +184,13 @@ export function startNames(overview: Pick<Overview, "starts">): string[] {
   });
 }
 
-/** Each setting's short name: the last part of its path, longer where two would read alike (`optimizer.lr`). */
+/** Each setting's short name: the last part of its path, longer where two would read alike (`optimizer.lr`); a
+ * component not every configuration has (its own fact: no path) is its `entry`, there or not. */
 export function settingNames(facts: readonly (Pick<OverviewFact, "component" | "path"> & { source?: boolean })[]): string[] {
   const whole = (fact: Pick<OverviewFact, "component" | "path">) => [...(fact.component ? [fact.component] : []), ...fact.path].join(".");
   // An analysis mission's settings of the training it read are named apart from its own: `source lr`.
   const short = new Map([false, true].map((source) => [source, shortestNames(facts.filter((fact) => !!fact.source === source).map(whole))]));
-  return facts.map((fact) => `${fact.source ? "source " : ""}${short.get(!!fact.source)!.get(whole(fact))}`);
+  return facts.map((fact) => `${fact.source ? "source " : ""}${fact.component && !fact.path.length ? `${fact.component} entry` : short.get(!!fact.source)!.get(whole(fact))}`);
 }
 
 /** A value in short: numbers as written briefly (3e-4, 2000, 0.05), lists and maps as JSON. */

@@ -34,6 +34,8 @@ from naavik.comparison.outcome import (  # noqa: F401  (theirs; kept importable 
 #: A link's kinds: one setting apart, the session file apart (one step,
 #: however many of its values differ), several steps at once.
 SETTING, FILE, SEVERAL = "setting", "file", "several"
+#: In the matrix of every configuration's value of every fact: it does not count there (`ConfigComparison.counted`).
+NOT_COUNTED = -1
 
 
 # -- the structure ---------------------------------------------------------------------------
@@ -128,6 +130,9 @@ class ConfigurationGraph:
     sources: tuple[bool, ...] = ()
     #: Of `shared`, the same.
     shared_sources: tuple[bool, ...] = ()
+    #: What comes with a component not every configuration has: its settings equal in every one that has it
+    #: (each with every configuration's value). The component's own fact (`the X entry`) is the one in `facts`.
+    within: tuple[Fact, ...] = ()
     #: Each experiment's commit, in `experiments`' order (None: not known); empty: none is known. The code is not
     #: a setting: a configuration may hold runs of several (`commits_of`).
     commits: tuple[str | None, ...] = ()
@@ -202,6 +207,13 @@ def configuration_graph(configs: Sequence[EffectiveConfig], *, defaults="catalog
     def key(value: Value) -> str:
         return value_key(value)
 
+    compared = found.comparison
+
+    def cell(fact: Fact, column: int) -> str | None:
+        """What `column` is compared by in `fact`; None: it does not count there (`ConfigComparison.counted`: a
+        setting of a component it does not have, a component one of its bindings names)."""
+        return key(fact.values[column]) if compared.counted(fact, column) else None
+
     def filled_at_launch(value: Value) -> bool:
         origin = value.origin
         return value.present and origin is not None and origin.kind == LAUNCH and origin.as_written is None
@@ -214,7 +226,7 @@ def configuration_graph(configs: Sequence[EffectiveConfig], *, defaults="catalog
             value = fact.values[column]
             if filled_at_launch(value):
                 continue
-            if key(value) != key(fact.values[written_columns[start]]):
+            if compared.differ(fact, column, written_columns[start]):
                 made.append(index)
         return made
 
@@ -251,27 +263,30 @@ def configuration_graph(configs: Sequence[EffectiveConfig], *, defaults="catalog
 
     # The facts that differ between configurations or starting points, by node.
     columns = [node["column"] for node in raw_nodes]
-    varying_index, kept, shared = [], [], []
+    varying_index, kept, shared, within = [], [], [], []
     for index, fact in enumerate(facts):
         values = tuple(fact.values[column] for column in columns)
-        keys = {key(value) for value in values} | {key(fact.values[column]) for column in written_columns}
-        if len(keys) > 1:
+        cells = [cell(fact, column) for column in (*columns, *written_columns)]
+        if len(set(cells) - {None}) > 1:
             varying_index.append(index)
             kept.append(Fact(fact.component, fact.path, values))
         else:
-            shared.append(Fact(fact.component, fact.path, values))
+            # Shared by all; or what comes with a component not all of them have.
+            (within if None in cells else shared).append(Fact(fact.component, fact.path, values))
     renumber = {old: new for new, old in enumerate(varying_index)}
 
     count, width = len(raw_nodes), len(kept)
     codes: dict[str, int] = {}
 
-    def code(value: Value) -> int:
-        return codes.setdefault(key(value), len(codes))
+    def code(fact: Fact, column: int) -> int:
+        """`column`'s value of `fact` as a number, equal for equal values; `NOT_COUNTED`: it does not count there."""
+        found_cell = cell(fact, column)
+        return NOT_COUNTED if found_cell is None else codes.setdefault(found_cell, len(codes))
 
     full = [facts[old] for old in varying_index]
-    matrix = np.array([[code(fact.values[column]) for fact in full] for column in columns],
+    matrix = np.array([[code(fact, column) for fact in full] for column in columns],
                       dtype=np.int64).reshape(count, width)
-    written_matrix = np.array([[code(fact.values[column]) for fact in full]
+    written_matrix = np.array([[code(fact, column) for fact in full]
                                for column in (written_columns[node["start"]] for node in raw_nodes)],
                               dtype=np.int64).reshape(count, width)
     launch_filled = np.array([[filled_at_launch(fact.values[column]) for fact in full] for column in columns],
@@ -302,7 +317,7 @@ def configuration_graph(configs: Sequence[EffectiveConfig], *, defaults="catalog
         experiments=tuple(config.experiment for config in placed), seeds=seeds, facts=tuple(kept), common=common,
         shared=tuple(shared), starts=tuple(starts), nodes=nodes, links=links,
         defaults_filled=found.defaults_filled, problems=tuple(problems),
-        commits=tuple(config.commit for config in placed))
+        commits=tuple(config.commit for config in placed), within=tuple(within))
 
 
 def _linked(matrix, written_matrix, launch_filled, hollow, start_of, level, start_node: Mapping[int, int]):
@@ -316,7 +331,8 @@ def _linked(matrix, written_matrix, launch_filled, hollow, start_of, level, star
     links: dict[tuple[int, int], Link] = {}
     parents: list[int | None] = []
     for x in range(count):
-        differ = matrix != matrix[x]
+        # Apart where both count and their values differ (`ConfigComparison.differ`).
+        differ = (matrix != matrix[x]) & (matrix != NOT_COUNTED) & (matrix[x] != NOT_COUNTED)
         # A starting point no experiment ran is not apart from one in what a launch filled in.
         differ &= ~((hollow[:, None] & launch_filled[x][None, :]) | (hollow[x] & launch_filled))
         files_apart = written_matrix != written_matrix[x]

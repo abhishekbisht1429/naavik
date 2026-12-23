@@ -403,6 +403,10 @@ outcome moved; the path to the best is lit in gold, the colour of its ★ best
 the session file's dot out to the best, scored or not. A run is read as a report reads it: one whose last
 value is not a number has no score by it.
 
+A component one configuration has and another lacks is one change (*the
+`other_model` entry*), however many settings it brings; one that took
+another's place where a binding names it (`role_bindings.model`) is one too.
+
 **When a difference counts.** A difference is *better* only past its margin:
 the noise of the difference times the 5% point of Student's t. The noise comes
 from how far runs of one configuration lie apart (their seeds), pooled over
