@@ -21,7 +21,7 @@ import {
 import { LaunchNumbers } from "./LaunchNumber";
 import { againLink, overviewLink } from "./overviewAddress";
 import { ResultsLinks } from "./ResultsLinks";
-import { differences, fileShort, originText, type Overview, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, standing, startNames, valueNames } from "./overview";
+import { differences, fileShort, originText, type Overview, type OverviewAsked, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, standing, startNames, valueNames } from "./overview";
 import { analysisMissionNames, entryName, entryShort, entryTitle, namesApart } from "./analysisNames";
 import { launchPage, runPage } from "../../home/pages";
 import { jobAndRecipe } from "../../launches/experimentTree";
@@ -29,6 +29,8 @@ import { plural } from "../describe";
 
 export interface SelectedProps {
   overview: Overview;
+  /** What the overview was asked with. */
+  asked: OverviewAsked;
   index: number;
   names: readonly string[];
   launchNumbers: ReadonlyMap<string, number>;
@@ -42,7 +44,7 @@ export interface SelectedProps {
   onCloseCompare: () => void;
 }
 
-export function SelectedConfiguration({ overview, index, names, launchNumbers, file, comparing, onCompare, compared, onCloseCompare }: SelectedProps) {
+export function SelectedConfiguration({ overview, asked, index, names, launchNumbers, file, comparing, onCompare, compared, onCloseCompare }: SelectedProps) {
   const configuration = overview.configurations[index]!;
   const settings = settingNames(overview.facts);
   const files = startNames(overview);
@@ -59,11 +61,11 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
   const job = runs[0] ? jobAndRecipe(runs[0].name)?.job : undefined;
   const by = scoredBy(overview);
   const along = analysedOf(overview, index);
-  const asked = overview.analysis;
-  const askedEntry = asked ? overview.analysis_entries[asked.entry] : undefined;
+  const byAnalysis = overview.analysis;
+  const askedEntry = byAnalysis ? overview.analysis_entries[byAnalysis.entry] : undefined;
   const askedName = askedEntry ? entryName(overview, askedEntry) : null;
-  const askedAlong = asked ? along.find((item) => item.entry === asked.entry) : undefined;
-  const at = asked && askedAlong ? valueAt(askedAlong, asked.checkpoint as "latest" | "best", asked.higher_is_better) : null;
+  const askedAlong = byAnalysis ? along.find((item) => item.entry === byAnalysis.entry) : undefined;
+  const at = byAnalysis && askedAlong ? valueAt(askedAlong, byAnalysis.checkpoint as "latest" | "best", byAnalysis.higher_is_better) : null;
   const training = overview.training_scores[index];
   const trainingFormat = scoreFormat(overview.training_scores.flatMap((each) => (each ? [each.mean] : [])));
 
@@ -81,8 +83,8 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
           {score ? format(score.mean) : "–"}
         </span>
         <span style={{ fontSize: 12.5 }}>
-          {score && asked
-            ? <><span title={askedEntry ? entryTitle(overview, askedEntry) : undefined}>{by.tag}{askedName && askedName !== "as written" ? ` (${askedName})` : ""}</span> at {asked.checkpoint === "best" ? "its best checkpoint" : "the latest checkpoint"}{at ? ` (${stepText(at.iteration)})` : ""}
+          {score && byAnalysis
+            ? <><span title={askedEntry ? entryTitle(overview, askedEntry) : undefined}>{by.tag}{askedName && askedName !== "as written" ? ` (${askedName})` : ""}</span> at {byAnalysis.checkpoint === "best" ? "its best checkpoint" : "the latest checkpoint"}{at ? ` (${stepText(at.iteration)})` : ""}
               {score.std !== null && score.std !== undefined ? ` · ±${format(score.std)} over ${score.n} training runs` : ""}
               {training && overview.outcome ? <> · {overview.outcome.tag} {trainingFormat(training.mean)} from its own sessions</> : null}</>
             : score
@@ -178,7 +180,7 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
           aria-pressed={comparing}>{comparing ? "Click another configuration…" : "Compare with…"}</button>
         <Link className="mo-button" {...launchAgain}>Launch again with…</Link>
       </div>
-      {compared !== null && compared !== index && <ComparePair overview={overview} a={index} b={compared} names={names} onClose={onCloseCompare} />}
+      {compared !== null && compared !== index && <ComparePair overview={overview} asked={asked} a={index} b={compared} names={names} onClose={onCloseCompare} />}
     </section>
   );
 }

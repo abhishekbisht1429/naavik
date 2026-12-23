@@ -436,7 +436,7 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
     from naavik.comparison.overview import (
         LaunchFacts, MissionOverview, Outcome, _commit, _receipts_dir, _varied, configuration_graph, experiment_statuses, run_state,
         scored)
-    from naavik.comparison.overview import higher_is_better as as_named
+    from naavik.comparison.overview import higher_is_better as as_named, run_scores, with_best_so_far
     from naavik.launcher.actions.file_and_launch_graph import experiment_node
     from naavik.launcher.errors import HpcError
     from naavik.launcher.services.receipt import recorded_experiments
@@ -526,7 +526,8 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
         except PresentationError as error:
             problems.append(f"its {name} cannot be read: {error}")
             found = None
-        runs = _analysis_runs(graph, [] if found is None else found.cells, read, experiment_node, values, Point)
+        cells = [] if found is None else found.cells
+        runs = _analysis_runs(graph, cells, read, experiment_node, values, Point)
         values = {experiment: (value, checkpoints.get(experiment)) for experiment, (value, _) in values.items()}
         field = field or (wanted.fields[0] if wanted.fields else None)
 
@@ -541,8 +542,14 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
             experiments=of_launch[view.batch_id], varied=_varied(graph, of_launch[view.batch_id]),
             problems=tuple(notes.get(view.batch_id, ()))))
     shown = None if outcome is None else scored(graph, runs or {}, outcome)
+    if shown is not None:
+        # After each launch, a training run stands at the latest checkpoint analysed by then.
+        order_of = {launch.launch: place for place, launch in enumerate(launches)}
+        launches = with_best_so_far(launches, graph, outcome, (run_scores(graph, _analysis_runs(
+            graph, [cell for cell in cells if order_of.get(cell.analysis_launch, len(launches)) <= place], read,
+            experiment_node, {}, Point), outcome) for place in range(len(launches))))
     return MissionOverview(
-        launches=tuple(launches), graph=graph, tags=tags, outcome=outcome, scored=shown,
+        launches=tuple(launches), graph=graph, tags=tags, outcome=outcome, scored=shown, runs=runs or {},
         states={experiment: run_state(status) for experiment, status in statuses.items()}, statuses=statuses,
         problems=tuple(problems) + graph.problems, kind="analysis", experiment_values=values, training_read=training_read,
         sources={experiment: (read[experiment], checkpoints[experiment]) for experiment in graph.experiments

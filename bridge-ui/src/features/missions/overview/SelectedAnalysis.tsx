@@ -20,7 +20,7 @@ import { launchPage } from "../../home/pages";
 import { jobAndRecipe } from "../../launches/experimentTree";
 import { plural } from "../describe";
 
-export function SelectedAnalysis({ overview, index, names, launchNumbers, file, comparing, onCompare, compared, onCloseCompare }: SelectedProps) {
+export function SelectedAnalysis({ overview, asked, index, names, launchNumbers, file, comparing, onCompare, compared, onCloseCompare }: SelectedProps) {
   const configuration = overview.configurations[index]!;
   const settings = settingNames(overview.facts);
   const starts = startNames(overview);
@@ -127,7 +127,7 @@ export function SelectedAnalysis({ overview, index, names, launchNumbers, file, 
           </Menu.Dropdown>
         </Menu>
       </div>
-      {compared !== null && compared !== index && <ComparePair overview={overview} a={index} b={compared} names={names} onClose={onCloseCompare} />}
+      {compared !== null && compared !== index && <ComparePair overview={overview} asked={asked} a={index} b={compared} names={names} onClose={onCloseCompare} />}
     </section>
   );
 }

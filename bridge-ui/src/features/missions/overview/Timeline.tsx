@@ -13,7 +13,7 @@ import { useSettledWidth } from "../../../ui/settledWidth";
 import { runStateText, type RunState } from "./runStates";
 import { RunMark } from "./StateMarks";
 import {
-  bestSoFar, type Overview, scoreColour, scoreFormat, scoreRange, settingNames, variedText,
+  type Overview, scoreColour, scoreFormat, scoreRange, settingNames, variedText,
 } from "./overview";
 
 const DIM = "#7f8bb0";
@@ -61,7 +61,7 @@ const TimelineDrawing = memo(function TimelineDrawing({ overview, launchNumbers,
   const values = overview.experiments.flatMap((experiment) => (experiment.value !== null && experiment.value !== undefined ? [experiment.value] : []));
   const format = scoreFormat(values);
   const range = scoreRange(overview);
-  const steps = bestSoFar(overview);
+  const steps = overview.launches.map((launch) => launch.best_so_far);
   const [left, right, top, bottom] = [56, 24, 24, 60];
   const count = Math.max(1, overview.launches.length);
   const column = (index: number) => left + ((index + 0.5) * (width - left - right)) / count;
@@ -80,16 +80,16 @@ const TimelineDrawing = memo(function TimelineDrawing({ overview, launchNumbers,
             <text x={left - 8} y={y(tick) + 3.5} fontSize={10} fill={DIM} textAnchor="end" fontFamily={MONO}>{format(tick)}</text>
           </g>
         ))}
-        {steps.some((step) => step.value !== null) && (() => {
+        {steps.some((step) => step) && (() => {
           const points: string[] = [];
           steps.forEach((step, index) => {
-            if (step.value === null) return;
+            if (!step) return;
             const [x0, x1] = [column(index) - (index === 0 ? 0 : (width - left - right) / count / 2), column(index) + (width - left - right) / count / 2];
             points.push(`${x0},${y(step.value)}`, `${Math.min(x1, width - right)},${y(step.value)}`);
           });
           return <polyline points={points.join(" ")} fill="none" stroke={PATH} strokeWidth={2} strokeOpacity={0.9} aria-label="The best so far" />;
         })()}
-        {steps.map((step, index) => step.gain !== null && step.value !== null && (
+        {steps.map((step, index) => step && step.gain !== null && (
           <text key={`gain-${index}`} x={column(index)} y={y(step.value) - 8} fontSize={10.5} fill={PATH} textAnchor="middle" fontWeight={700} fontFamily={MONO}>
             +{format(step.gain)}
           </text>

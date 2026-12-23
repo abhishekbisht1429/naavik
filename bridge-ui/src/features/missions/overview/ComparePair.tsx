@@ -1,26 +1,31 @@
 /** Two configurations side by side, where the first is selected: both scores and the verdict between them (better
- * by more than twice its noise, about equal, one run a side: `pairVerdict`), the settings they differ in, and both
- * over training on one chart: their runs' curves, or an analysis's values at each checkpoint; the Comparisons page
+ * by more than twice its noise, about equal, one run a side: their link's, else asked of the bridge, which judges any
+ * two by the same rule), the settings they differ in, and both over training on one chart: their runs' curves, or an analysis's values at each checkpoint; the Comparisons page
  * a click away. */
 
 import { Link } from "@tanstack/react-router";
 
+import { useDomain } from "../../../api/hooks";
 import { alongCheckpoints } from "./analyses";
 import { CHECKPOINT_COLOURS, CheckpointChart } from "./CheckpointChart";
 import {
-  comparedRuns, type Overview, pairDifferences, pairVerdict, runLabels, scoreColour, scoreFormat, scoreRange, scoredBy, verdictSays,
+  comparedRuns, linkVerdict, type Overview, type OverviewAsked, overviewQuery, pairDifferences, runLabels, scoreColour, scoreFormat, scoreRange, scoredBy, verdictSays,
 } from "./overview";
 import { namedAs, RunCurves } from "./RunCurves";
 import { ValueChange } from "./ValueChange";
 
-export function ComparePair({ overview, a, b, names, onClose }: {
-  overview: Overview; a: number; b: number; names: readonly string[]; onClose: () => void;
+export function ComparePair({ overview, asked, a, b, names, onClose }: {
+  overview: Overview; asked: OverviewAsked; a: number; b: number; names: readonly string[]; onClose: () => void;
 }) {
   const by = scoredBy(overview);
   const configurations = overview.configurations;
   const format = scoreFormat(configurations.flatMap((configuration) => (configuration.score ? [configuration.score.mean] : [])));
   const range = scoreRange(overview);
-  const verdict = pairVerdict(overview, a, b);
+  const linked = linkVerdict(overview, a, b);
+  const judged = useDomain("/api/v1/missions/overview/verdict", { params: { query: {
+    ...overviewQuery(overview.file, asked), a: configurations[a]!.key, b: configurations[b]!.key,
+  } } }, { enabled: !linked, refetchOnWindowFocus: false });
+  const verdict = linked ?? judged.data;
   const differ = pairDifferences(overview, a, b);
   const runs = overview.experiments.filter((experiment) => experiment.configuration === a || experiment.configuration === b);
   const { label, configurationOf } = runLabels(overview, runs, names);
@@ -51,8 +56,8 @@ export function ComparePair({ overview, a, b, names, onClose }: {
         })}
       </div>
       <div className="mo-verdict" aria-label="The verdict">
-        {verdictSays(verdict, names, format, by.tag)}
-        {verdict.verdict !== "unknown" && !verdict.linked ? " · each at its own last step" : ""}
+        {verdict ? verdictSays(verdict, names, format, by.tag)
+          : judged.isError ? "the verdict between them cannot be read" : "reading their verdict…"}
       </div>
       <div>
         <div className="mo-title" style={{ marginBottom: 4 }}>They differ in</div>

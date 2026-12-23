@@ -1,7 +1,7 @@
 /** A small mission overview for tests: two session files (train.yaml, attn.yaml, told apart by `frozen`), each run
  * as written and with lr changed, over two launches; attn.yaml with lr 3e-4 (B1) the best. */
 
-import type { Overview, OverviewExperiment, OverviewValue } from "./overview";
+import type { Overview, OverviewExperiment, OverviewValue, Verdict } from "./overview";
 
 const value = (written: unknown, kind = "session", file: string | null = null): OverviewValue => ({
   value: written, present: true, default: false, origin: { kind, file, at: null, as_written: null }, source: null,
@@ -42,9 +42,11 @@ export function overviewAnswer(change: Partial<Overview> = {}): Overview {
     file: "campaigns/vit/missions/sweep.yaml",
     launches: [
       { launch: FIRST, created: "2026-12-01T09:00:00Z", commit: "c1", commit_changed: false, mission_file_version: "v1", state: "done",
-        experiment_states: { done: 4 }, host: "cluster", here: true, experiments: of(0).concat(of(1)).map((e) => e.experiment), varied: [0], problems: [] },
+        experiment_states: { done: 4 }, host: "cluster", here: true, experiments: of(0).concat(of(1)).map((e) => e.experiment), varied: [0], problems: [],
+        best_so_far: { configuration: 1, value: 0.73, gain: null } },
       { launch: SECOND, created: "2026-12-05T09:00:00Z", commit: "c2", commit_changed: true, mission_file_version: "v2", state: "done",
-        experiment_states: { done: 4 }, host: "cluster", here: true, experiments: of(2).concat(of(3)).map((e) => e.experiment), varied: [0], problems: [] },
+        experiment_states: { done: 4 }, host: "cluster", here: true, experiments: of(2).concat(of(3)).map((e) => e.experiment), varied: [0], problems: [],
+        best_so_far: { configuration: 3, value: 0.75, gain: 0.02 } },
     ],
     experiments,
     facts: [
@@ -90,6 +92,9 @@ export function overviewAnswer(change: Partial<Overview> = {}): Overview {
     ...change,
   };
 }
+
+/** The verdict from B1 to A0 (not linked), as the bridge gives it. */
+export const VERDICT: Verdict = { verdict: "better", difference: -0.05, noise: 0.002, step: 1950, better: 3 };
 
 export const PROBE_1 = "probe-20261210T090000Z-000000000003";
 export const PROBE_2 = "probe-20261212T090000Z-000000000004";
@@ -151,9 +156,11 @@ export function analysisMissionAnswer(change: Partial<Overview> = {}): Overview 
     file: PROBES_FILE, kind: "analysis",
     launches: [
       { launch: PROBE_1, created: "2026-12-10T09:00:00Z", commit: "c3", commit_changed: false, mission_file_version: "v1", state: "done",
-        experiment_states: { done: 8 }, host: "cluster", here: true, experiments: of(0).concat(of(1)).map((e) => e.experiment), varied: [0], problems: [] },
+        experiment_states: { done: 8 }, host: "cluster", here: true, experiments: of(0).concat(of(1)).map((e) => e.experiment), varied: [0], problems: [],
+        best_so_far: { configuration: 1, value: 0.64, gain: null } },
       { launch: PROBE_2, created: "2026-12-12T09:00:00Z", commit: "c3", commit_changed: false, mission_file_version: "v1", state: "done",
-        experiment_states: { done: 8 }, host: "cluster", here: true, experiments: of(2).concat(of(3)).map((e) => e.experiment), varied: [0, 1], problems: [] },
+        experiment_states: { done: 8 }, host: "cluster", here: true, experiments: of(2).concat(of(3)).map((e) => e.experiment), varied: [0, 1], problems: [],
+        best_so_far: { configuration: 3, value: 0.7, gain: 0.06 } },
     ],
     experiments,
     facts: [

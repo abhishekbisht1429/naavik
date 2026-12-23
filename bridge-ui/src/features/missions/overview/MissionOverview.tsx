@@ -163,12 +163,12 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile, at
     <OverviewHeader overview={overview} file={file} asked={asked} onAsk={onAsk} allLaunches={allLaunches} launchNumbers={numbers} />
   ), [overview, file, asked, onAsk, allLaunches, numbers]);
   const shown = useMemo(() => (selected === null ? null : analysisMission ? (
-    <SelectedAnalysis overview={overview} index={selected} names={names} launchNumbers={numbers} file={file}
+    <SelectedAnalysis overview={overview} asked={asked} index={selected} names={names} launchNumbers={numbers} file={file}
       comparing={comparing} onCompare={() => setComparing((on) => !on)} compared={compared} onCloseCompare={() => setCompared(null)} />
   ) : (
-    <SelectedConfiguration overview={overview} index={selected} names={names} launchNumbers={numbers} file={file}
+    <SelectedConfiguration overview={overview} asked={asked} index={selected} names={names} launchNumbers={numbers} file={file}
       comparing={comparing} onCompare={() => setComparing((on) => !on)} compared={compared} onCloseCompare={() => setCompared(null)} />
-  )), [selected, analysisMission, overview, names, numbers, file, comparing, compared]);
+  )), [selected, analysisMission, overview, asked, names, numbers, file, comparing, compared]);
 
   return (
     <>

@@ -50,6 +50,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/missions/overview/verdict": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mission Verdict
+         * @description The verdict between any two configurations of a mission's overview (asked as it is), linked or not: from
+         *     `a` to `b`, by the rule of its links' (their finished runs, read at the step all of them reached).
+         */
+        get: operations["mission_verdict_api_v1_missions_overview_verdict_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/missions/overview/recorded": {
         parameters: {
             query?: never;
@@ -3567,6 +3588,19 @@ export interface components {
             stats: components["schemas"]["StatsView"];
         };
         /**
+         * BestSoFarView
+         * @description The best configuration by a launch's runs and those before it (by the rule of `MissionOverviewView.best`),
+         *     its score's mean, and how much better than the best before it (null: no better, or none before).
+         */
+        BestSoFarView: {
+            /** Configuration */
+            configuration: number;
+            /** Value */
+            value: number;
+            /** Gain */
+            gain: number | null;
+        };
+        /**
          * BlockerView
          * @description Something not deleted that depends on what would be: a file or a
          *     launch (`kind`), by path or ID (`name`); `reason`: the relation by which
@@ -6972,18 +7006,26 @@ export interface components {
             varied: number[];
             /** Problems */
             problems: string[];
+            best_so_far: components["schemas"]["BestSoFarView"] | null;
         };
         /**
          * OverviewLinkView
          * @description Two configurations (`a` < `b`), one among those the other differs
          *     from least: the settings apart (`settings`) and the session files' own
          *     (`file`, one step however many); `kind` `setting`, `file` or `several`.
-         *     Its verdict: `better` (by more than twice its noise), `about`,
-         *     `one_run` (a side has one run: the better mean), `unknown`; the
-         *     difference (`b`'s less `a`'s, at `step`: the step both reached, null when
-         *     their runs ended at one), its noise and the better one.
+         *     And its verdict, from `a` to `b`.
          */
         OverviewLinkView: {
+            /** Verdict */
+            verdict: string;
+            /** Difference */
+            difference: number | null;
+            /** Noise */
+            noise: number | null;
+            /** Step */
+            step: number | null;
+            /** Better */
+            better: number | null;
             /** A */
             a: number;
             /** B */
@@ -6996,16 +7038,6 @@ export interface components {
             steps: number;
             /** Kind */
             kind: string;
-            /** Verdict */
-            verdict: string;
-            /** Difference */
-            difference: number | null;
-            /** Noise */
-            noise: number | null;
-            /** Step */
-            step: number | null;
-            /** Better */
-            better: number | null;
         };
         /**
          * OverviewOutcomeView
@@ -8934,6 +8966,24 @@ export interface components {
             /** Value */
             value: unknown;
         };
+        /**
+         * VerdictView
+         * @description Two configurations' verdict (`comparison.overview.Verdict`), linked or not: `better` (by more than twice its
+         *     noise), `about`, `one_run` (a side has one run: the better mean), `unknown`; the difference (the second's less
+         *     the first's, at `step`: the step both reached, null when their runs ended at one), its noise and the better one.
+         */
+        VerdictView: {
+            /** Verdict */
+            verdict: string;
+            /** Difference */
+            difference: number | null;
+            /** Noise */
+            noise: number | null;
+            /** Step */
+            step: number | null;
+            /** Better */
+            better: number | null;
+        };
         /** WorkstationFetchDone */
         WorkstationFetchDone: {
             /**
@@ -9031,6 +9081,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MissionOverviewView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    mission_verdict_api_v1_missions_overview_verdict_get: {
+        parameters: {
+            query: {
+                /** @description A configuration of the overview, by its `key`. */
+                a: string;
+                /** @description Another, by its `key`. */
+                b: string;
+                /** @description The mission file, from the repository's root (its launches: those launched from it). */
+                file: string;
+                /** @description The outcome's metric, `tag[:max|:min]` (which way is better; default max); none: one chosen. */
+                metric?: string | null;
+                /** @description How a run's points are read: `last`, `best`, or `mean_last_n` (of its last 5). */
+                reading?: string;
+                /** @description Only these of its launches (repeatable); none: all. */
+                launch?: string[];
+                /** @description Score by an outcome from analyses instead: the mission file whose launches analysed these launches' checkpoints (with `quantity`). */
+                analysis?: string | null;
+                /** @description That outcome's quantity, `name[:max|:min]` (which way is better; default max). */
+                quantity?: string | null;
+                /** @description The analysis's own settings it ran with, a JSON object by name (its own seed left out; none: none). */
+                own?: string | null;
+                /** @description Of a family or tensor quantity, this entry (a key, a label); none: their mean. */
+                part?: string | null;
+                /** @description How each analysis is read (`mean`, `min`, `max`, `last`); none: its quantity's first. */
+                field?: string | null;
+                /** @description At each configuration's `latest` checkpoint analysed, or its `best`. */
+                checkpoint?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerdictView"];
                 };
             };
             /** @description an error, in the one shape */

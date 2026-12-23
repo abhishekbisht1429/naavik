@@ -11,7 +11,7 @@ import { BridgeProvider } from "../../../api/hooks";
 import type { Model } from "../../../api/models";
 import { fakeBridge, json, liveEventStream } from "../../../api/testing";
 import { routeTree } from "../../../app/router";
-import { FIRST, overviewAnswer, SECOND } from "./overviewTesting";
+import { FIRST, overviewAnswer, SECOND, VERDICT } from "./overviewTesting";
 
 const META = { naavik_version: "0.9", api_version: 1, repository: "/work/repo" };
 export const MISSION_PATH = "campaigns/vit/missions/sweep.yaml";
@@ -41,6 +41,7 @@ export function renderOverviewAt(path: string, overview: (url: URL) => Model<"Mi
     if (url.pathname === "/api/v1/campaigns") return json([]);
     if (url.pathname === "/api/v1/hosts") return json({ warnings: [], items: [] });
     if (url.pathname === "/api/v1/missions/overview") return json(overview(url));
+    if (url.pathname === "/api/v1/missions/overview/verdict") return json(VERDICT);
     if (url.pathname === "/api/v1/missions") {
       return json({ items: [launchOf(SECOND, "2026-12-05T09:00:00Z"), launchOf(FIRST, "2026-12-01T09:00:00Z")], next_cursor: null, unreachable_hosts: [] });
     }

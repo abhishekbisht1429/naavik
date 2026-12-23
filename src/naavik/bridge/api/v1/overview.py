@@ -57,6 +57,15 @@ class SpreadView(ApiModel):
     n: int
 
 
+class BestSoFarView(ApiModel):
+    """The best configuration by a launch's runs and those before it (by the rule of `MissionOverviewView.best`),
+    its score's mean, and how much better than the best before it (null: no better, or none before)."""
+
+    configuration: int
+    value: float
+    gain: float | None
+
+
 class OverviewLaunchView(ApiModel):
     """A launch of the mission (the first launched first): when, its commit
     and file version, how it stands as last observed, whether its runs are
@@ -76,6 +85,8 @@ class OverviewLaunchView(ApiModel):
     #: Indices into `facts`.
     varied: list[int]
     problems: list[str]
+    #: Null: no configuration scored yet by then.
+    best_so_far: BestSoFarView | None = None
 
 
 class OverviewSourceView(ApiModel):
@@ -177,14 +188,23 @@ class OverviewConfigurationView(ApiModel):
     key: str = ""
 
 
-class OverviewLinkView(ApiModel):
+class VerdictView(ApiModel):
+    """Two configurations' verdict (`comparison.overview.Verdict`), linked or not: `better` (by more than twice its
+    noise), `about`, `one_run` (a side has one run: the better mean), `unknown`; the difference (the second's less
+    the first's, at `step`: the step both reached, null when their runs ended at one), its noise and the better one."""
+
+    verdict: str
+    difference: float | None
+    noise: float | None
+    step: int | None
+    better: int | None
+
+
+class OverviewLinkView(VerdictView):
     """Two configurations (`a` < `b`), one among those the other differs
     from least: the settings apart (`settings`) and the session files' own
     (`file`, one step however many); `kind` `setting`, `file` or `several`.
-    Its verdict: `better` (by more than twice its noise), `about`,
-    `one_run` (a side has one run: the better mean), `unknown`; the
-    difference (`b`'s less `a`'s, at `step`: the step both reached, null when
-    their runs ended at one), its noise and the better one."""
+    And its verdict, from `a` to `b`."""
 
     a: int
     b: int
@@ -192,11 +212,6 @@ class OverviewLinkView(ApiModel):
     file: list[int]
     steps: int
     kind: str
-    verdict: str
-    difference: float | None
-    noise: float | None
-    step: int | None
-    better: int | None
 
 
 class OverviewAnalysisVersionView(ApiModel):
@@ -372,7 +387,9 @@ class MissionOverviewView(Reported):
                 commit_changed=before is not None and launch.commit is not None and launch.commit != before,
                 mission_file_version=launch.mission_file_version, state=launch.state,
                 experiment_states=launch.experiment_states, host=launch.host, here=launch.here,
-                experiments=list(launch.experiments), varied=list(launch.varied), problems=list(launch.problems)))
+                experiments=list(launch.experiments), varied=list(launch.varied), problems=list(launch.problems),
+                best_so_far=None if launch.best_so_far is None else
+                BestSoFarView.model_validate(launch.best_so_far, from_attributes=True)))
             before = launch.commit if launch.commit is not None else before
         experiments = []
         for index, experiment in enumerate(graph.experiments):
@@ -485,29 +502,103 @@ def _analyses(found, spread) -> dict:
                          for node in (training.nodes if training is not None else found.graph.nodes)])
 
 
+class OverviewAsk:
+    """What a mission's overview is asked with (the dependency of each route about one): its launches, and what its
+    configurations are scored by."""
+
+    def __init__(self, request: Request,
+                 file: str = Query(..., description="The mission file, from the repository's root (its "
+                                                    "launches: those launched from it)."),
+                 metric: str | None = Query(None, description="The outcome's metric, `tag[:max|:min]` (which "
+                                                              "way is better; default max); none: one chosen."),
+                 reading: str = Query("mean_last_n", description="How a run's points are read: `last`, "
+                                                                 "`best`, or `mean_last_n` (of its last 5)."),
+                 launch: list[str] = Query([], description="Only these of its launches (repeatable); none: all."),
+                 analysis: str | None = Query(None, description="Score by an outcome from analyses instead: the "
+                                                                "mission file whose launches analysed these "
+                                                                "launches' checkpoints (with `quantity`)."),
+                 quantity: str | None = Query(None, description="That outcome's quantity, `name[:max|:min]` "
+                                                                "(which way is better; default max)."),
+                 own: str | None = Query(None, description="The analysis's own settings it ran with, a JSON "
+                                                           "object by name (its own seed left out; none: none)."),
+                 part: str | None = Query(None, description="Of a family or tensor quantity, this entry (a key, "
+                                                            "a label); none: their mean."),
+                 field: str | None = Query(None, description="How each analysis is read (`mean`, `min`, `max`, "
+                                                             "`last`); none: its quantity's first."),
+                 checkpoint: str = Query("latest", description="At each configuration's `latest` checkpoint "
+                                                               "analysed, or its `best`.")) -> None:
+        self.request, self.file, self.metric, self.reading, self.launch = request, file, metric, reading, launch
+        self.analysis, self.quantity, self.own, self.part = analysis, quantity, own, part
+        self.field, self.checkpoint = field, checkpoint
+
+    def found(self, listing: Reading):
+        """The overview asked (`comparison.overview.MissionOverview`)."""
+        from naavik.bridge.api.v1.configs import _root
+        from naavik.comparison.overview import Outcome, mission_overview as overview
+        from naavik.launcher.actions.experiments import fetch_destination
+        from naavik.launcher.actions.listing import list_missions
+
+        root = _root(self.request)
+        tag, higher = _directed(self.metric)
+        try:
+            outcome = None if not tag else Outcome(tag, reading=self.reading, higher_is_better=higher is not False)
+            Outcome("-", reading=self.reading)
+        except ValueError as error:
+            raise ApiError(422, "invalid", str(error)) from None
+        asked = self._analysis_asked()
+        views = list_missions(**listing.arguments, observed=True, launched_file=self.file, repository=root).views
+        if self.launch:
+            views = [view for view in views if view.batch_id in set(self.launch)]
+        fetched = str(fetch_destination(root))
+        if views and all(view.source_missions for view in views):
+            # An analysis mission: its configurations on the training configurations it read.
+            from naavik.comparison.analysed import analysis_overview
+
+            name, higher = _directed(self.quantity)
+            try:
+                return analysis_overview(views, fetched=fetched, training_views=list_missions(**listing.arguments).views,
+                                         quantity=name or None, field=self.field, part=self.part,
+                                         checkpoint=self.checkpoint, higher_is_better=higher)
+            except ValueError as error:
+                raise ApiError(422, "invalid", str(error)) from None
+        ours = {view.batch_id for view in views}
+        analysing = [view for view in list_missions(**listing.arguments).views if ours & set(view.source_missions)]
+        return overview(views, fetched=fetched, outcome=outcome, reading=self.reading, analysing=analysing,
+                        analysis=asked)
+
+    def _analysis_asked(self):
+        """The outcome from analyses asked (`analysed.AnalysisAsked`); None: none."""
+        import json
+
+        from naavik.comparison.analysed import AnalysisAsked
+
+        if self.analysis is None:
+            return None
+        if not self.quantity:
+            raise ApiError(422, "invalid", "an outcome from analyses names its quantity")
+        name, higher = _directed(self.quantity)
+        try:
+            settings = {} if not self.own else json.loads(self.own)
+        except ValueError:
+            settings = None
+        if not isinstance(settings, dict):
+            raise ApiError(422, "invalid", f"own is a JSON object of settings by name; got {self.own!r}")
+        try:
+            return AnalysisAsked(self.analysis, name, settings, entry=self.part, field=self.field,
+                                 checkpoint=self.checkpoint, higher_is_better=higher is not False)
+        except ValueError as error:
+            raise ApiError(422, "invalid", str(error)) from None
+
+
+def _directed(asked: str | None) -> tuple[str | None, bool | None]:
+    """A name as asked, `name[:max|:min]`: the name, and whether higher is better (None: not said)."""
+    if asked and asked.endswith((":max", ":min")):
+        return asked[:-4], asked.endswith(":max")
+    return asked, None
+
+
 @domain_route(router, "/missions/overview", MissionOverviewView)
-def mission_overview(request: Request,
-                     file: str = Query(..., description="The mission file, from the repository's root (its "
-                                                        "launches: those launched from it)."),
-                     metric: str | None = Query(None, description="The outcome's metric, `tag[:max|:min]` (which "
-                                                                  "way is better; default max); none: one chosen."),
-                     reading: str = Query("mean_last_n", description="How a run's points are read: `last`, "
-                                                                     "`best`, or `mean_last_n` (of its last 5)."),
-                     launch: list[str] = Query([], description="Only these of its launches (repeatable); none: all."),
-                     analysis: str | None = Query(None, description="Score by an outcome from analyses instead: the "
-                                                                    "mission file whose launches analysed these "
-                                                                    "launches' checkpoints (with `quantity`)."),
-                     quantity: str | None = Query(None, description="That outcome's quantity, `name[:max|:min]` "
-                                                                    "(which way is better; default max)."),
-                     own: str | None = Query(None, description="The analysis's own settings it ran with, a JSON "
-                                                               "object by name (its own seed left out; none: none)."),
-                     part: str | None = Query(None, description="Of a family or tensor quantity, this entry (a key, "
-                                                                "a label); none: their mean."),
-                     field: str | None = Query(None, description="How each analysis is read (`mean`, `min`, `max`, "
-                                                                 "`last`); none: its quantity's first."),
-                     checkpoint: str = Query("latest", description="At each configuration's `latest` checkpoint "
-                                                                   "analysed, or its `best`."),
-                     listing: Reading = Depends()):
+def mission_overview(ask: OverviewAsk = Depends(), listing: Reading = Depends()):
     """A mission's launches at once: the configurations their experiments
     ran (equal but the seed, across launches), placed by the settings each
     changed from its session file as written and linked to those it differs
@@ -518,59 +609,23 @@ def mission_overview(request: Request,
     mission file: what may be asked of them, each configuration's values
     along training; with `analysis` and `quantity`, the configurations are
     scored by that outcome from analyses (`training_scores`: by the runs' own)."""
-    import json
+    return MissionOverviewView.of(ask.file, ask.found(listing), listing.warnings)
 
-    from naavik.bridge.api.v1.configs import _root
-    from naavik.comparison.analysed import AnalysisAsked
-    from naavik.comparison.overview import Outcome, mission_overview as overview
-    from naavik.launcher.actions.experiments import fetch_destination
-    from naavik.launcher.actions.listing import list_missions
 
-    root = _root(request)
-    tag, _, direction = metric.rpartition(":") if metric and metric.endswith((":max", ":min")) else (metric, "", "")
-    try:
-        outcome = None if not tag else Outcome(tag, reading=reading, higher_is_better=direction != "min")
-        Outcome("-", reading=reading)
-    except ValueError as error:
-        raise ApiError(422, "invalid", str(error)) from None
-    asked = None
-    if analysis is not None:
-        if not quantity:
-            raise ApiError(422, "invalid", "an outcome from analyses names its quantity")
-        name, _, way = quantity.rpartition(":") if quantity.endswith((":max", ":min")) else (quantity, "", "")
-        try:
-            settings = {} if not own else json.loads(own)
-        except ValueError:
-            settings = None
-        if not isinstance(settings, dict):
-            raise ApiError(422, "invalid", f"own is a JSON object of settings by name; got {own!r}")
-        try:
-            asked = AnalysisAsked(analysis, name, settings, entry=part, field=field, checkpoint=checkpoint,
-                                  higher_is_better=way != "min")
-        except ValueError as error:
-            raise ApiError(422, "invalid", str(error)) from None
-    views = list_missions(**listing.arguments, observed=True, launched_file=file, repository=root).views
-    if launch:
-        views = [view for view in views if view.batch_id in set(launch)]
-    if views and all(view.source_missions for view in views):
-        # An analysis mission: its configurations on the training configurations it read.
-        from naavik.comparison.analysed import analysis_overview
+@domain_route(router, "/missions/overview/verdict", VerdictView)
+def mission_verdict(a: str = Query(..., description="A configuration of the overview, by its `key`."),
+                    b: str = Query(..., description="Another, by its `key`."),
+                    ask: OverviewAsk = Depends(), listing: Reading = Depends()):
+    """The verdict between any two configurations of a mission's overview (asked as it is), linked or not: from
+    `a` to `b`, by the rule of its links' (their finished runs, read at the step all of them reached)."""
+    from naavik.comparison.overview import configuration_keys
 
-        name, _, way = (quantity or "").rpartition(":") if (quantity or "").endswith((":max", ":min")) else (quantity, "", "")
-        try:
-            found = analysis_overview(views, fetched=str(fetch_destination(root)),
-                                      training_views=list_missions(**listing.arguments).views,
-                                      quantity=name or None, field=field, part=part, checkpoint=checkpoint,
-                                      higher_is_better=None if not way else way == "max")
-        except ValueError as error:
-            raise ApiError(422, "invalid", str(error)) from None
-        return MissionOverviewView.of(file, found, listing.warnings)
-    ours = {view.batch_id for view in views}
-    analysing = [view for view in list_missions(**listing.arguments).views
-                 if ours & set(view.source_missions)]
-    found = overview(views, fetched=str(fetch_destination(root)), outcome=outcome, reading=reading,
-                     analysing=analysing, analysis=asked)
-    return MissionOverviewView.of(file, found, listing.warnings)
+    found = ask.found(listing)
+    keys = configuration_keys(found.graph)
+    for key in (a, b):
+        if key not in keys:
+            raise ApiError(404, "not_found", f"{ask.file} has no configuration {key!r} among the launches asked")
+    return found.verdict(keys.index(a), keys.index(b))
 
 
 class RecordedQuantityView(ApiModel):

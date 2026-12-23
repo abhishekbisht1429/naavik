@@ -10,7 +10,7 @@ import type { Model } from "../../../api/models";
 import { fakeBridge, json, liveEventStream } from "../../../api/testing";
 import { routeTree } from "../../../app/router";
 import { BEST_COLOUR } from "./overview";
-import { analysedAnswer, analysisMissionAnswer, FIRST, overviewAnswer, PROBE_1, PROBE_2, PROBES_FILE, SECOND } from "./overviewTesting";
+import { analysedAnswer, analysisMissionAnswer, FIRST, overviewAnswer, PROBE_1, PROBE_2, PROBES_FILE, SECOND, VERDICT } from "./overviewTesting";
 
 afterEach(cleanup);
 
@@ -37,6 +37,7 @@ function renderAt(path: string, overview: (url: URL) => Model<"MissionOverviewVi
     if (url.pathname === "/api/v1/campaigns") return json([]);
     if (url.pathname === "/api/v1/hosts") return json({ warnings: [], items: [] });
     if (url.pathname === "/api/v1/missions/overview") return json(overview(url));
+    if (url.pathname === "/api/v1/missions/overview/verdict") return json(VERDICT);
     if (url.pathname === "/api/v1/missions") {
       return json({ items: [launch(SECOND, "2026-12-05T09:00:00Z"), launch(FIRST, "2026-12-01T09:00:00Z")], next_cursor: null, unreachable_hosts: [] });
     }
@@ -347,6 +348,7 @@ function renderProbes(overview: (url: URL) => Model<"MissionOverviewView"> = () 
     if (url.pathname === "/api/v1/hosts") return json({ warnings: [], items: [] });
     if (url.pathname === "/api/v1/missions/overview/recorded") return json(recorded(url));
     if (url.pathname === "/api/v1/missions/overview") return json(overview(url));
+    if (url.pathname === "/api/v1/missions/overview/verdict") return json(VERDICT);
     if (url.pathname === "/api/v1/missions") {
       return json({ items: [PROBE_2, PROBE_1].map((id) => ({ ...launch(id, "2026-12-10T09:00:00Z"), launched_file: PROBES_FILE, file_now: PROBES_FILE,
         source_missions: [FIRST] })), next_cursor: null, unreachable_hosts: [] });
@@ -627,7 +629,9 @@ test("compared with another, the selected configuration shows both scores, the v
 
   const compared = within(await screen.findByRole("region", { name: "B1 compared with A0" }));
   expect(compared.getByLabelText("Their scores").textContent).toMatch(/B1.*0\.750.*A0.*0\.700/);
-  expect(compared.getByLabelText("The verdict").textContent).toMatch(/^B1 better by 0\.050/);
+  await waitFor(() => expect(compared.getByLabelText("The verdict").textContent).toMatch(/^B1 better by 0\.050.* at step 1950/));
+  const judged = bridge.asked.find((url) => url.pathname === "/api/v1/missions/overview/verdict")!;
+  expect([judged.searchParams.get("a"), judged.searchParams.get("b"), judged.searchParams.get("file")]).toEqual(["train-3", "train-0", PATH]);
   expect(compared.getByLabelText("What they differ in").textContent).toMatch(/session file.*attn\.yaml → train\.yaml.*lr.*frozen/);
   // B1 stays the one selected.
   expect(ring.getByRole("button", { name: /^B1 / }).getAttribute("aria-pressed")).toBe("true");

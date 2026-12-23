@@ -26,7 +26,7 @@ import math
 import re
 import statistics
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Iterable, Mapping, Sequence
 
@@ -511,7 +511,7 @@ class ConfigurationScore:
 
 @dataclass(frozen=True)
 class Verdict:
-    """A link's: the difference of its two configurations' scores (`b`'s
+    """Two configurations' (a link's: its ends): the difference of their scores (`b`'s
     less `a`'s, at `step`: the step both reached, None when their runs
     ended at one), its noise (the standard error of the difference; None
     with one run a side), and the better one (`BETTER`: past twice the
@@ -568,43 +568,93 @@ class Scored:
 
 def scored(graph: ConfigurationGraph, runs: Mapping[str, Run], outcome: Outcome) -> Scored:
     """`graph` scored by `outcome` over `runs` (by experiment; one not given: not read)."""
-    run_scores = []
-    for experiment in graph.experiments:
-        run = runs.get(experiment)
-        points = None if run is None or run.points is None else [
-            point for point in run.points if math.isfinite(point.value)]
-        value, value_step = (None, None) if not points else outcome.read_at(points)
-        run_scores.append(RunScore(experiment, None if run is None else run.state, value,
-                                   None if not points else points[-1].step, value_step))
-    by_experiment = {score.experiment: score for score in run_scores}
-
-    def finished(node: Configuration) -> list[Run]:
-        return [runs[experiment] for experiment in node.experiments
-                if experiment in runs and runs[experiment].state in (FINISHED, None)
-                and by_experiment[experiment].value is not None]
-
+    by_experiment = run_scores(graph, runs, outcome)
     nodes = []
     for node in graph.nodes:
         mine = [by_experiment[experiment] for experiment in node.experiments]
         nodes.append(ConfigurationScore(
-            score=Spread.of([run.value for run in mine if run.state in (FINISHED, None) and run.value is not None]),
+            score=_score(node, by_experiment),
             so_far=Spread.of([run.value for run in mine if run.state in (RUNNING, STOPPED) and run.value is not None]),
             failed=sum(run.state == FAILED for run in mine),
             unread=sum(experiment not in runs or runs[experiment].points is None for experiment in node.experiments)))
 
-    links = tuple(_verdict(link, finished(graph.nodes[link.a]), finished(graph.nodes[link.b]), outcome)
-                  for link in graph.links)
-    sign = 1 if outcome.higher_is_better else -1
-    scoredness = [(index, score.score) for index, score in enumerate(nodes) if score.score is not None]
-    ranking = tuple(index for index, _ in sorted(scoredness, key=lambda item: (-sign * item[1].mean, -item[1].n, item[0])))
+    links = tuple(pair_verdict(graph, runs, outcome, link.a, link.b) for link in graph.links)
+    ranking = ranked([node.score for node in nodes], outcome)
     best = ranking[0] if ranking else None
-    made = Scored(outcome, tuple(run_scores), tuple(nodes), links, best, ranking=ranking)
+    made = Scored(outcome, tuple(by_experiment[experiment] for experiment in graph.experiments), tuple(nodes), links,
+                  best, ranking=ranking)
     if best is None:
         return made
     return _with_path(made, graph)
 
 
-def _verdict(link: Link, a: list[Run], b: list[Run], outcome: Outcome) -> Verdict:
+def run_scores(graph: ConfigurationGraph, runs: Mapping[str, Run], outcome: Outcome) -> dict[str, RunScore]:
+    """Each of `graph`'s experiments' reading of `outcome` (`runs` by experiment; one not given: not read)."""
+    made = {}
+    for experiment in graph.experiments:
+        run = runs.get(experiment)
+        points = None if run is None or run.points is None else [
+            point for point in run.points if math.isfinite(point.value)]
+        value, value_step = (None, None) if not points else outcome.read_at(points)
+        made[experiment] = RunScore(experiment, None if run is None else run.state, value,
+                                    None if not points else points[-1].step, value_step)
+    return made
+
+
+def _score(node: Configuration, runs: Mapping[str, RunScore]) -> Spread | None:
+    """A configuration's score: over those of its runs (one not in `runs`: left out) that finished with the metric."""
+    mine = [runs[experiment] for experiment in node.experiments if experiment in runs]
+    return Spread.of([run.value for run in mine if run.state in (FINISHED, None) and run.value is not None])
+
+
+def ranked(scores: Sequence[Spread | None], outcome: Outcome) -> tuple[int, ...]:
+    """The places of `scores` (None: none, left out), the best first (ties: more runs, then the first)."""
+    sign = -1 if outcome.higher_is_better else 1
+    return tuple(sorted((index for index, score in enumerate(scores) if score is not None),
+                        key=lambda index: (sign * scores[index].mean, -scores[index].n, index)))
+
+
+@dataclass(frozen=True)
+class BestSoFar:
+    """The best configuration by what some launches found, its score's mean, and by how much that is better than
+    the best before (None: no better, or none before)."""
+
+    configuration: int
+    value: float
+    gain: float | None
+
+
+def best_so_far(graph: ConfigurationGraph, outcome: Outcome,
+                after: Iterable[Mapping[str, RunScore]]) -> tuple[BestSoFar | None, ...]:
+    """The best after each launch, by the rule of `Scored.best`: `after`, each launch's and those before it's
+    readings by experiment. None: none scored yet."""
+    made: list[BestSoFar | None] = []
+    before: float | None = None
+    for runs in after:
+        scores = [_score(node, runs) for node in graph.nodes]
+        first = next(iter(ranked(scores, outcome)), None)
+        if first is None:
+            made.append(None)
+            continue
+        value = scores[first].mean
+        gain = abs(value - before) if before is not None and outcome.better(value, before) else None
+        made.append(BestSoFar(first, value, gain))
+        before = value
+    return tuple(made)
+
+
+def pair_verdict(graph: ConfigurationGraph, runs: Mapping[str, Run], outcome: Outcome, a: int, b: int) -> Verdict:
+    """The verdict between any two configurations of `graph`, linked or not (a link's is this): `b`'s less `a`'s,
+    over their finished runs with the metric, at the step all of them reached."""
+    def finished(node: Configuration) -> list[Run]:
+        found = (runs[experiment] for experiment in node.experiments if experiment in runs)
+        return [run for run in found if run.state in (FINISHED, None)
+                and any(math.isfinite(point.value) for point in run.points or ())]
+
+    return _verdict(a, b, finished(graph.nodes[a]), finished(graph.nodes[b]), outcome)
+
+
+def _verdict(first_node: int, second_node: int, a: list[Run], b: list[Run], outcome: Outcome) -> Verdict:
     if not a or not b:
         return Verdict(UNKNOWN)
 
@@ -619,7 +669,7 @@ def _verdict(link: Link, a: list[Run], b: list[Run], outcome: Outcome) -> Verdic
         return Verdict(UNKNOWN, step=step)
     first, second = Spread.of(left), Spread.of(right)
     difference = second.mean - first.mean
-    better = None if difference == 0 else (link.b if outcome.better(second.mean, first.mean) else link.a)
+    better = None if difference == 0 else (second_node if outcome.better(second.mean, first.mean) else first_node)
     if first.std is None or second.std is None:
         return Verdict(ONE_RUN, difference, None, step, better)
     noise = math.sqrt(first.std ** 2 / first.n + second.std ** 2 / second.n)
@@ -630,8 +680,6 @@ def _verdict(link: Link, a: list[Run], b: list[Run], outcome: Outcome) -> Verdic
 
 def _with_path(made: Scored, graph: ConfigurationGraph) -> Scored:
     """`made` with the path to its best (see the module)."""
-    from dataclasses import replace
-
     best = made.best
     starts = {start.node for start in graph.starts}
     if best in starts:
@@ -702,8 +750,6 @@ def _with_path(made: Scored, graph: ConfigurationGraph) -> Scored:
 def _through_any(made: Scored, best: int, starts: set[int], neighbours: dict[int, list[tuple[int, int]]]) -> Scored:
     """`made` with the shortest path to its best through any configurations, scored or not (none of scored ones
     joins it): of the shortest, the one through the fewest with no score, then from the first starting point."""
-    from dataclasses import replace
-
     distance = {best: 0}
     queue = deque([best])
     while queue:
@@ -760,6 +806,8 @@ class LaunchFacts:
     #: The settings its configurations differ in (`ConfigurationGraph.facts`, by index).
     varied: tuple[int, ...] = ()
     problems: tuple[str, ...] = ()
+    #: The best configuration by its runs and those of the launches before it (None: none scored yet).
+    best_so_far: BestSoFar | None = None
 
 
 @dataclass(frozen=True)
@@ -774,6 +822,8 @@ class MissionOverview:
     #: The outcome scored by (the one asked; else `default_outcome`); None: no metric to score by.
     outcome: Outcome | None
     scored: Scored | None
+    #: The runs `scored` is over, by experiment (`verdict` reads them again).
+    runs: Mapping[str, Run] = field(default_factory=dict)
     #: Each run's state (`run_state`), by experiment.
     states: Mapping[str, str | None] = field(default_factory=dict)
     #: Each experiment's state as its launch's status says it (`timeout`, `cancelled`); None: not known.
@@ -805,6 +855,12 @@ class MissionOverview:
     part: str | None = None
     #: Of an analysis overview: what its analyses recorded (`presentation.AnalysisQuantity`), the most analyses first.
     quantities: tuple = ()
+
+    def verdict(self, a: int, b: int) -> Verdict:
+        """The verdict between any two of its configurations, by what they are scored by (`pair_verdict`)."""
+        if self.scored is None:
+            return Verdict(UNKNOWN)
+        return pair_verdict(self.graph, self.runs, self.scored.outcome, a, b)
 
 
 def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None = None,
@@ -884,15 +940,33 @@ def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None =
     training = None if outcome is None else scored(graph, runs, outcome)
     found = analyses_of(graph, [view.batch_id for view in views], [*views, *analysing], fetched=fetched,
                         asked=analysis)
-    shown, asked = training, None
+    shown, asked, over = training, None, runs
     if analysis is not None and found.asked is not None:
-        asked = analysis
-        shown = scored(graph, found.runs, Outcome(analysis.quantity, reading="last" if analysis.checkpoint == "latest"
+        asked, over = analysis, found.runs
+        shown = scored(graph, over, Outcome(analysis.quantity, reading="last" if analysis.checkpoint == "latest"
                                                   else "best", higher_is_better=analysis.higher_is_better))
+    if shown is not None:
+        launches = with_best_so_far(launches, graph, shown.outcome, _cumulated(launches, shown))
     return MissionOverview(
-        launches=tuple(launches), graph=graph, tags=tags, outcome=outcome, scored=shown, states=states, statuses=statuses,
+        launches=tuple(launches), graph=graph, tags=tags, outcome=outcome, scored=shown, runs=over, states=states, statuses=statuses,
         problems=tuple(problems) + graph.problems + found.problems, analyses=found, analysis=asked,
         training_scored=training, folders=launch_folders([*views, *analysing]))
+
+
+def with_best_so_far(launches: Sequence[LaunchFacts], graph: ConfigurationGraph, outcome: Outcome,
+                     after: Iterable[Mapping[str, RunScore]]) -> list[LaunchFacts]:
+    """`launches` (the first launched first), each with the best after it (`best_so_far`)."""
+    return [replace(launch, best_so_far=best)
+            for launch, best in zip(launches, best_so_far(graph, outcome, after))]
+
+
+def _cumulated(launches: Sequence[LaunchFacts], made: Scored) -> Iterable[dict[str, RunScore]]:
+    """After each launch, the readings of its experiments and those before."""
+    readings = {run.experiment: run for run in made.runs}
+    so_far: dict[str, RunScore] = {}
+    for launch in launches:
+        so_far.update({experiment: readings[experiment] for experiment in launch.experiments if experiment in readings})
+        yield so_far
 
 
 def _receipts_dir(view):

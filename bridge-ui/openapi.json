@@ -228,6 +228,220 @@
         }
       }
     },
+    "/api/v1/missions/overview/verdict": {
+      "get": {
+        "tags": [
+          "missions"
+        ],
+        "summary": "Mission Verdict",
+        "description": "The verdict between any two configurations of a mission's overview (asked as it is), linked or not: from\n`a` to `b`, by the rule of its links' (their finished runs, read at the step all of them reached).",
+        "operationId": "mission_verdict_api_v1_missions_overview_verdict_get",
+        "parameters": [
+          {
+            "name": "a",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "A configuration of the overview, by its `key`.",
+              "title": "A"
+            },
+            "description": "A configuration of the overview, by its `key`."
+          },
+          {
+            "name": "b",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Another, by its `key`.",
+              "title": "B"
+            },
+            "description": "Another, by its `key`."
+          },
+          {
+            "name": "file",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The mission file, from the repository's root (its launches: those launched from it).",
+              "title": "File"
+            },
+            "description": "The mission file, from the repository's root (its launches: those launched from it)."
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The outcome's metric, `tag[:max|:min]` (which way is better; default max); none: one chosen.",
+              "title": "Metric"
+            },
+            "description": "The outcome's metric, `tag[:max|:min]` (which way is better; default max); none: one chosen."
+          },
+          {
+            "name": "reading",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How a run's points are read: `last`, `best`, or `mean_last_n` (of its last 5).",
+              "default": "mean_last_n",
+              "title": "Reading"
+            },
+            "description": "How a run's points are read: `last`, `best`, or `mean_last_n` (of its last 5)."
+          },
+          {
+            "name": "launch",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Only these of its launches (repeatable); none: all.",
+              "default": [],
+              "title": "Launch"
+            },
+            "description": "Only these of its launches (repeatable); none: all."
+          },
+          {
+            "name": "analysis",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Score by an outcome from analyses instead: the mission file whose launches analysed these launches' checkpoints (with `quantity`).",
+              "title": "Analysis"
+            },
+            "description": "Score by an outcome from analyses instead: the mission file whose launches analysed these launches' checkpoints (with `quantity`)."
+          },
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "That outcome's quantity, `name[:max|:min]` (which way is better; default max).",
+              "title": "Quantity"
+            },
+            "description": "That outcome's quantity, `name[:max|:min]` (which way is better; default max)."
+          },
+          {
+            "name": "own",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The analysis's own settings it ran with, a JSON object by name (its own seed left out; none: none).",
+              "title": "Own"
+            },
+            "description": "The analysis's own settings it ran with, a JSON object by name (its own seed left out; none: none)."
+          },
+          {
+            "name": "part",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Of a family or tensor quantity, this entry (a key, a label); none: their mean.",
+              "title": "Part"
+            },
+            "description": "Of a family or tensor quantity, this entry (a key, a label); none: their mean."
+          },
+          {
+            "name": "field",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "How each analysis is read (`mean`, `min`, `max`, `last`); none: its quantity's first.",
+              "title": "Field"
+            },
+            "description": "How each analysis is read (`mean`, `min`, `max`, `last`); none: its quantity's first."
+          },
+          {
+            "name": "checkpoint",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "At each configuration's `latest` checkpoint analysed, or its `best`.",
+              "default": "latest",
+              "title": "Checkpoint"
+            },
+            "description": "At each configuration's `latest` checkpoint analysed, or its `best`."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerdictView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/missions/overview/recorded": {
       "get": {
         "tags": [
@@ -11967,6 +12181,37 @@
         ],
         "title": "BandPointView"
       },
+      "BestSoFarView": {
+        "properties": {
+          "configuration": {
+            "type": "integer",
+            "title": "Configuration"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value"
+          },
+          "gain": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gain"
+          }
+        },
+        "type": "object",
+        "required": [
+          "configuration",
+          "value",
+          "gain"
+        ],
+        "title": "BestSoFarView",
+        "description": "The best configuration by a launch's runs and those before it (by the rule of `MissionOverviewView.best`),\nits score's mean, and how much better than the best before it (null: no better, or none before)."
+      },
       "BlockerView": {
         "properties": {
           "kind": {
@@ -21376,6 +21621,16 @@
             },
             "type": "array",
             "title": "Problems"
+          },
+          "best_so_far": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BestSoFarView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -21391,43 +21646,14 @@
           "here",
           "experiments",
           "varied",
-          "problems"
+          "problems",
+          "best_so_far"
         ],
         "title": "OverviewLaunchView",
         "description": "A launch of the mission (the first launched first): when, its commit\nand file version, how it stands as last observed, whether its runs are\nread here (else fetch it), its experiments and the settings they differ in."
       },
       "OverviewLinkView": {
         "properties": {
-          "a": {
-            "type": "integer",
-            "title": "A"
-          },
-          "b": {
-            "type": "integer",
-            "title": "B"
-          },
-          "settings": {
-            "items": {
-              "type": "integer"
-            },
-            "type": "array",
-            "title": "Settings"
-          },
-          "file": {
-            "items": {
-              "type": "integer"
-            },
-            "type": "array",
-            "title": "File"
-          },
-          "steps": {
-            "type": "integer",
-            "title": "Steps"
-          },
-          "kind": {
-            "type": "string",
-            "title": "Kind"
-          },
           "verdict": {
             "type": "string",
             "title": "Verdict"
@@ -21475,24 +21701,54 @@
               }
             ],
             "title": "Better"
+          },
+          "a": {
+            "type": "integer",
+            "title": "A"
+          },
+          "b": {
+            "type": "integer",
+            "title": "B"
+          },
+          "settings": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Settings"
+          },
+          "file": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "File"
+          },
+          "steps": {
+            "type": "integer",
+            "title": "Steps"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
           }
         },
         "type": "object",
         "required": [
+          "verdict",
+          "difference",
+          "noise",
+          "step",
+          "better",
           "a",
           "b",
           "settings",
           "file",
           "steps",
-          "kind",
-          "verdict",
-          "difference",
-          "noise",
-          "step",
-          "better"
+          "kind"
         ],
         "title": "OverviewLinkView",
-        "description": "Two configurations (`a` < `b`), one among those the other differs\nfrom least: the settings apart (`settings`) and the session files' own\n(`file`, one step however many); `kind` `setting`, `file` or `several`.\nIts verdict: `better` (by more than twice its noise), `about`,\n`one_run` (a side has one run: the better mean), `unknown`; the\ndifference (`b`'s less `a`'s, at `step`: the step both reached, null when\ntheir runs ended at one), its noise and the better one."
+        "description": "Two configurations (`a` < `b`), one among those the other differs\nfrom least: the settings apart (`settings`) and the session files' own\n(`file`, one step however many); `kind` `setting`, `file` or `several`.\nAnd its verdict, from `a` to `b`."
       },
       "OverviewOutcomeView": {
         "properties": {
@@ -26657,6 +26913,68 @@
           "value"
         ],
         "title": "VariantEntry"
+      },
+      "VerdictView": {
+        "properties": {
+          "verdict": {
+            "type": "string",
+            "title": "Verdict"
+          },
+          "difference": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difference"
+          },
+          "noise": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Noise"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "better": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Better"
+          }
+        },
+        "type": "object",
+        "required": [
+          "verdict",
+          "difference",
+          "noise",
+          "step",
+          "better"
+        ],
+        "title": "VerdictView",
+        "description": "Two configurations' verdict (`comparison.overview.Verdict`), linked or not: `better` (by more than twice its\nnoise), `about`, `one_run` (a side has one run: the better mean), `unknown`; the difference (the second's less\nthe first's, at `step`: the step both reached, null when their runs ended at one), its noise and the better one."
       },
       "WorkstationFetchDone": {
         "properties": {

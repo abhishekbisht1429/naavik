@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
 
 import {
-  bestSoFar, comparedRuns, configurationNames, differences, drawnEnds, linkChanges, linkEnds, type Overview, overviewQuery, scoreColour, SCORE_RAMP, settingNames,
-  pairDifferences, pairVerdict, runLabels, shortText, standing, startNames, valueText, variedText, verdictText,
+  comparedRuns, configurationNames, differences, drawnEnds, linkChanges, linkEnds, linkVerdict, type Overview, overviewQuery, scoreColour, SCORE_RAMP, settingNames,
+  pairDifferences, runLabels, shortText, standing, startNames, valueText, variedText, verdictText,
 } from "./overview";
 import { tagGroups } from "./TagChooser";
 import { runStateColour, runStateCounts, runStateText } from "./runStates";
@@ -74,18 +74,6 @@ test("a configuration's differences are each setting it changed from its session
   expect(differences(overview, 2)).toEqual([]);
 });
 
-test("the best so far steps up by launch, with its gain", () => {
-  const overview = overviewAnswer();
-
-  const steps = bestSoFar(overview);
-  expect(steps.map((step) => step.configuration)).toEqual([1, 3]);
-  expect(steps[0]!.gain).toBeNull();
-  expect(steps[1]!.gain).toBeCloseTo(0.02, 6);
-  // Lower is better: the best is the lowest.
-  const lower = bestSoFar({ ...overview, outcome: { ...overview.outcome!, higher_is_better: false } });
-  expect(lower.map((step) => step.configuration)).toEqual([0, 0]);
-});
-
 test("a launch says what it varied, the session files' own setting as the session file", () => {
   const overview = overviewAnswer();
 
@@ -135,20 +123,12 @@ test("a run's state is told in Home's colours, by Home's names, with its launch'
     .toEqual([{ state: "running", count: 1 }, { state: "finished", count: 2 }]);
 });
 
-test("two configurations' verdict: their link's when they are linked, else by their scores by the same rule", () => {
+test("two linked configurations' verdict is their link's, turned round from the other end; others have none here", () => {
   const overview = overviewAnswer();
   // B1 and B0 are linked (B0 → B1 better by .04): from B1 to B0 the difference is turned round.
-  expect(pairVerdict(overview, 3, 2)).toMatchObject({ verdict: "better", difference: -0.04, better: 3, linked: true });
-  // B1 and A0 are not: by their scores, B1 better by far more than twice the noise.
-  const scored = pairVerdict(overview, 3, 0);
-  expect(scored).toMatchObject({ verdict: "better", better: 3, linked: false, step: null });
-  expect(scored.difference).toBeCloseTo(-0.05);
-  const close = overviewAnswer({ configurations: overview.configurations.map((configuration, index) => (index === 0
-    ? { ...configuration, score: { mean: 0.7495, std: 0.01, n: 2 } } : configuration)) });
-  expect(pairVerdict(close, 3, 0)).toMatchObject({ verdict: "about", better: null });
-  const single = overviewAnswer({ configurations: overview.configurations.map((configuration, index) => (index === 0
-    ? { ...configuration, score: { mean: 0.7, std: null, n: 1 } } : configuration)) });
-  expect(pairVerdict(single, 3, 0)).toMatchObject({ verdict: "one_run", better: 3 });
+  expect(linkVerdict(overview, 3, 2)).toMatchObject({ verdict: "better", difference: -0.04, better: 3 });
+  expect(linkVerdict(overview, 2, 3)).toMatchObject({ verdict: "better", difference: 0.04, better: 3 });
+  expect(linkVerdict(overview, 3, 0)).toBeNull();
 });
 
 test("two configurations differ in their session file, first, and in each setting whose values are not the same", () => {

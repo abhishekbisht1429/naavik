@@ -339,6 +339,23 @@ def test_an_analysis_missions_overview_scores_its_configurations_at_their_latest
     assert best.scored.best == longer and best.scored.nodes[longer].score.mean == pytest.approx(0.2)   # at checkpoint 10
 
 
+def test_the_best_so_far_of_an_analysis_mission_is_by_its_configurations_scores(tmp_path, receipts):
+    sweep = launched(tmp_path, recipe("sweep", overrides=[], vary=[{**LR, "values": [0.001, 0.003]}]), receipts=receipts)
+    probe = probes(tmp_path, receipts, sweep)
+    fetched = tmp_path / "fetched"
+    # The best at its latest checkpoint is not the best over its checkpoints.
+    for index, (checkpoint, acc) in enumerate([(10, 0.1), (10, 0.6), (20, 0.8), (20, 0.7)]):
+        analysed_run(fetched, probe, f"probes/probe/{index:03d}", sweep, f"probes/sweep/00{index % 2}", checkpoint, acc)
+    views = load_receipts(str(receipts))
+
+    found = analysis_overview([view for view in views if view.batch_id == probe.launch], fetched=str(fetched),
+                              training_views=views, defaults=None)
+
+    (launch,) = found.launches
+    assert launch.best_so_far.configuration == found.scored.best
+    assert launch.best_so_far.value == pytest.approx(0.8)
+
+
 def test_an_analysis_mission_whose_runs_are_not_here_places_nothing_and_says_so(tmp_path, receipts):
     sweep = launched(tmp_path, recipe("sweep", overrides=[], vary=[{**LR, "values": [0.001, 0.003]}]), receipts=receipts)
     probe = probes(tmp_path, receipts, sweep)

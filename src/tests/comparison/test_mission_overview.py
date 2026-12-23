@@ -14,7 +14,7 @@ from naavik import comparison
 from naavik.comparison.overview import (
     ABOUT, BETTER, FAILED, FILE, FINISHED, ONE_RUN, QUEUED, RUNNING, SETTING, SEVERAL, STOPPED, Outcome, Run,
     configuration_graph, configuration_keys, default_outcome, higher_is_better,
-    mission_overview, run_state, scored)
+    mission_overview, pair_verdict, run_state, scored)
 from naavik.launcher.actions.receipts import load_receipt
 from naavik.launcher.services.batches import load_receipts
 from naavik.launcher.services.receipt import recorded_experiments
@@ -248,6 +248,19 @@ def test_runs_of_unequal_length_are_compared_at_the_step_both_reached(sweep):
     assert found.best == start                    # its score is where it ended
 
 
+def test_any_two_configurations_have_the_verdict_a_link_between_them_would(sweep):
+    launch, graph, (start, fast, slow) = sweep
+    runs = runs_of(launch, {"probes/sweep/000": curve(0.1, 0.2, 0.3, 0.9), "probes/sweep/002": curve(0.25, 0.25)})
+    outcome = Outcome("acc", reading="last")
+
+    for each, verdict in zip(graph.links, scored(graph, runs, outcome).links):
+        assert pair_verdict(graph, runs, outcome, each.a, each.b) == verdict
+    # Not at each one's own end, where the start is the better.
+    forth, back = (pair_verdict(graph, runs, outcome, *ends) for ends in ((start, fast), (fast, start)))
+    assert (forth.step, forth.better) == (back.step, back.better) == (1, fast)
+    assert forth.difference == pytest.approx(0.05) and back.difference == pytest.approx(-0.05)
+
+
 def test_lower_is_better_turns_every_verdict_round(sweep):
     launch, graph, (start, fast, slow) = sweep
     runs = runs_of(launch, {"probes/sweep/000": curve(0.5), "probes/sweep/002": curve(0.2)})
@@ -377,6 +390,30 @@ def test_a_missions_overview_reads_each_launchs_runs_where_they_are(tmp_path):
     assert addresses(graph, sweep_launch.varied) == {"optimizer: optimizer.kwargs.lr"}
 
 
+def test_the_best_so_far_steps_up_by_launch_to_the_best(tmp_path):
+    first = launched(tmp_path, recipe("sweep", overrides=[], vary=[{**LR, "values": [0.001, 0.003]}]))
+    second = launched(tmp_path, recipe("sweep", overrides=[], vary=[{**LR, "values": [0.01, 0.001]}]),
+                      root=first.root, receipts=first.receipts, files={"notes.txt": "again"})
+    for day, launch in enumerate((first, second), 1):
+        path = first.receipts / f"{launch.launch}.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "created": f"2026-12-0{day}T09:00:00+00:00"}))
+    fetched = tmp_path / "fetched"
+    fetch(fetched, first, {"probes/sweep/000": {"acc": [(0, 0.5)]}, "probes/sweep/001": {"acc": [(0, 0.6)]}})
+    fetch(fetched, second, {"probes/sweep/000": {"acc": [(0, 0.8)]}, "probes/sweep/001": {"acc": [(0, 0.3)]}})
+
+    def overview(higher):
+        return mission_overview(load_receipts(str(first.receipts)), fetched=str(fetched), defaults=None,
+                                outcome=Outcome("acc", reading="last", higher_is_better=higher))
+
+    found = overview(True)
+    steps = [launch.best_so_far for launch in found.launches]
+    assert steps[1].configuration == found.scored.best
+    assert [step.value for step in steps] == pytest.approx([0.6, 0.8])
+    assert steps[0].gain is None and steps[1].gain == pytest.approx(0.2)
+    # A later launch's runs count to the configurations they are of: 0.5 and 0.3.
+    assert overview(False).launches[1].best_so_far.value == pytest.approx(0.4)
+
+
 def test_the_bridge_gives_a_missions_overview_scored_by_the_outcome_asked(tmp_path, monkeypatch):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
@@ -419,6 +456,35 @@ def test_the_bridge_gives_a_missions_overview_scored_by_the_outcome_asked(tmp_pa
 
     refused = api.get("/api/v1/missions/overview", params={"file": "batch.yaml", "reading": "median"})
     assert refused.status_code == 422
+
+
+def test_the_bridge_gives_the_verdict_between_two_configurations_by_the_outcome_asked(tmp_path, monkeypatch):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    from naavik.bridge.api import BridgeSettings, create_app
+    from naavik.bridge.api.auth import new_token
+    from naavik.launcher.services.receipt import default_receipts_dir
+    from naavik.launcher.services.source_mission import FETCHED
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    launch = launched(tmp_path, recipe("sweep", overrides=[], vary=[{**LR, "values": [0.001, 0.003]}]),
+                      receipts=default_receipts_dir())
+    fetch(launch.root / FETCHED, launch, {"probes/sweep/000": {"acc": [(0, 0.2), (1, 0.9)]},
+                                          "probes/sweep/001": {"acc": [(0, 0.6)]}})
+    token = new_token()
+    api = TestClient(create_app(BridgeSettings(repository=launch.root), token=token, port=8790),
+                     base_url="http://127.0.0.1:8790", headers={"Authorization": f"Bearer {token}"})
+    asked = {"file": "batch.yaml", "metric": "acc:max", "reading": "last"}
+    overview = api.get("/api/v1/missions/overview", params=asked).json()
+    (link,) = overview["links"]
+    keys = [configuration["key"] for configuration in overview["configurations"]]
+
+    answered = api.get("/api/v1/missions/overview/verdict", params={**asked, "a": keys[link["a"]], "b": keys[link["b"]]})
+    assert answered.status_code == 200, answered.text
+    assert answered.json() == {name: link[name] for name in ("verdict", "difference", "noise", "step", "better")}
+    assert answered.json()["step"] == 0
+    assert api.get("/api/v1/missions/overview/verdict", params={**asked, "a": keys[0], "b": "none"}).status_code == 404
 
 
 def test_the_bridge_says_the_step_each_experiments_value_was_read_at(tmp_path, monkeypatch):

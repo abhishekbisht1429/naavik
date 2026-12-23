@@ -281,11 +281,6 @@ export function scoreRange(overview: Pick<Overview, "configurations" | "outcome"
   return scoring(overview)?.higher_is_better === false ? { worst: high, best: low } : { worst: low, best: high };
 }
 
-/** Whether `value` is better than `than` by the outcome. */
-export function isBetter(outcome: { higher_is_better: boolean } | null | undefined, value: number, than: number): boolean {
-  return outcome?.higher_is_better === false ? value < than : value > than;
-}
-
 // -- links --------------------------------------------------------------------------------------
 
 /** A link's two ends as drawn: toward the better when its verdict names one, else outward (to the higher level). */
@@ -333,7 +328,7 @@ export function verdictText(link: OverviewLink, to: number, format: (value: numb
 }
 
 /** A verdict said in full: which is better and by how much, at the step both reached, against its noise. */
-export function verdictSays(link: Pick<OverviewLink, "verdict" | "difference" | "noise" | "step" | "better">, names: readonly string[], format: (value: number) => string, tag?: string): string {
+export function verdictSays(link: Verdict, names: readonly string[], format: (value: number) => string, tag?: string): string {
   if (link.verdict === "unknown" || link.difference === null || link.difference === undefined) return "no verdict: a side has no finished run";
   const better = link.better === null || link.better === undefined ? null : names[link.better];
   const at = link.step !== null && link.step !== undefined ? ` at step ${link.step}, the step both reached` : "";
@@ -343,29 +338,15 @@ export function verdictSays(link: Pick<OverviewLink, "verdict" | "difference" | 
   return `${better} better by ${difference}${at}`;
 }
 
-/** The verdict between configurations `a` and `b` (from `a` to `b`: `difference` is b's less a's): their link's,
- * when they are linked (at the step both reached); else by their scores, by the same rule (better by more than twice
- * the difference's noise; one run a side: by their means), `step` null as each is at its own end. */
-export function pairVerdict(overview: Pick<Overview, "links" | "configurations" | "outcome" | "analysis">, a: number, b: number):
-  Pick<OverviewLink, "verdict" | "difference" | "noise" | "step" | "better"> & { linked: boolean } {
+/** Two configurations' verdict, from one to the other (`/missions/overview/verdict`). */
+export type Verdict = Model<"VerdictView">;
+
+/** The verdict from `a` to `b` of the link between them, if they are linked (the bridge gives the same for the pair). */
+export function linkVerdict(overview: Pick<Overview, "links">, a: number, b: number): Verdict | null {
   const link = overview.links.find((each) => (each.a === a && each.b === b) || (each.a === b && each.b === a));
-  if (link) {
-    const sign = link.a === a ? 1 : -1;
-    return { verdict: link.verdict, difference: link.difference === null || link.difference === undefined ? null : sign * link.difference,
-      noise: link.noise, step: link.step, better: link.better, linked: true };
-  }
-  const [first, second] = [overview.configurations[a]?.score, overview.configurations[b]?.score];
-  if (!first || !second) return { verdict: "unknown", difference: null, noise: null, step: null, better: null, linked: false };
-  const difference = second.mean - first.mean;
-  const higher = scoring(overview)?.higher_is_better !== false;
-  const better = difference === 0 ? null : (difference > 0) === higher ? b : a;
-  if (first.std === null || first.std === undefined || second.std === null || second.std === undefined) {
-    return { verdict: "one_run", difference, noise: null, step: null, better, linked: false };
-  }
-  const noise = Math.sqrt(first.std ** 2 / first.n + second.std ** 2 / second.n);
-  return difference !== 0 && Math.abs(difference) > 2 * noise
-    ? { verdict: "better", difference, noise, step: null, better, linked: false }
-    : { verdict: "about", difference, noise, step: null, better: null, linked: false };
+  if (!link) return null;
+  const { verdict, noise, step, better } = link;
+  return { verdict, noise, step, better, difference: link.a === a || link.difference === null ? link.difference : -link.difference };
 }
 
 /** A value as a row shows it. */
@@ -459,40 +440,7 @@ export function originText(origin: { kind: string } | null | undefined): string 
     ?? origin.kind;
 }
 
-// -- the best so far ----------------------------------------------------------------------------
-
-export interface BestSoFar {
-  /** The best configuration's score over the runs of this launch and those before; null: none yet. */
-  value: number | null;
-  configuration: number | null;
-  /** How much better than before this launch (null: no better, or the first). */
-  gain: number | null;
-}
-
-/** After each launch (in order), the best configuration's score over the finished runs of it and those before. */
-export function bestSoFar(overview: Pick<Overview, "launches" | "experiments" | "outcome">): BestSoFar[] {
-  const found: BestSoFar[] = [];
-  const sums = new Map<number, { total: number; n: number }>();
-  let before: number | null = null;
-  for (const launch of overview.launches) {
-    for (const experiment of overview.experiments) {
-      if (experiment.launch !== launch.launch || experiment.value === null || experiment.value === undefined) continue;
-      if (experiment.state !== "finished" && experiment.state !== null && experiment.state !== undefined) continue;
-      const sum = sums.get(experiment.configuration) ?? { total: 0, n: 0 };
-      sums.set(experiment.configuration, { total: sum.total + experiment.value, n: sum.n + 1 });
-    }
-    let best: { value: number; configuration: number } | null = null;
-    for (const [configuration, { total, n }] of sums) {
-      const value = total / n;
-      if (best === null || isBetter(scoring(overview), value, best.value)) best = { value, configuration };
-    }
-    const value = best?.value ?? null;
-    const gain = value !== null && before !== null && isBetter(scoring(overview), value, before) ? Math.abs(value - before) : null;
-    found.push({ value, configuration: best?.configuration ?? null, gain });
-    if (value !== null) before = value;
-  }
-  return found;
-}
+// -- launches ------------------------------------------------------------------------------------
 
 /** The settings its launch varied, named (`lr × warmup`), those its session files tell apart as the session file;
  * "nothing varied" for none. */
