@@ -26,10 +26,61 @@ export const PULSE_KEYFRAMES: Keyframe[] = [{ transform: "scale(0.7)", opacity: 
 /** Whether the reader asked for less motion. */
 export const lessMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+/** Each colour at each opacity asked, as said once: a drawing asks the same few thousands of times a frame. */
+const ALPHAS = new Map<string, Map<number, string>>();
+
 /** `colour` (#rrggbb) at `opacity`. */
 export function alpha(colour: string, opacity: number): string {
-  const [r, g, b] = [1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16));
-  return `rgba(${r}, ${g}, ${b}, ${opacity})`;
+  let ofColour = ALPHAS.get(colour);
+  if (!ofColour || ofColour.size > 64) {
+    if (ALPHAS.size > 512) ALPHAS.clear();
+    ALPHAS.set(colour, ofColour = new Map());
+  }
+  let said = ofColour.get(opacity);
+  if (said === undefined) {
+    const [r, g, b] = [1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16));
+    said = `rgba(${r}, ${g}, ${b}, ${opacity})`;
+    ofColour.set(opacity, said);
+  }
+  return said;
+}
+
+/** The error function, to within 1.5e-7 (Abramowitz and Stegun 7.1.26). */
+function erf(x: number): number {
+  const t = 1 / (1 + 0.3275911 * Math.abs(x));
+  const y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t
+    * Math.exp(-x * x);
+  return x < 0 ? -y : y;
+}
+
+/** How many steps the light round a ring's outline is drawn in, across it. */
+const RING_GLOW_STEPS = 9;
+
+/** The soft light round a ring's outline (its middle at (x, y), `radius` from it, `line` wide, from angle `from` to
+ * `to`), as the canvas's own shadow of that outline blurred by `blur` would be (a Gaussian half `blur` across, as
+ * strong as the outline's `opacity`), under it. Drawn as a gradient across the outline, not as a shadow: the canvas
+ * blurs a shadow anew every time, over all the room the outline takes, so many rings each frame made a drawing slow. */
+export function paintRingGlow(context: CanvasRenderingContext2D, x: number, y: number, radius: number, from: number,
+  to: number, colour: string, opacity: number, line: number, blur: number): void {
+  const spread = blur / 2;
+  if (spread <= 0 || radius <= 0) return;
+  const reach = 3 * spread + line / 2;
+  const [inner, outer] = [Math.max(0, radius - reach), radius + reach];
+  const light = (away: number) => (erf((away + line / 2) / (spread * Math.SQRT2)) - erf((away - line / 2) / (spread * Math.SQRT2))) / 2;
+  const gradient = context.createRadialGradient(x, y, inner, x, y, outer);
+  for (let step = 0; step < RING_GLOW_STEPS; step += 1) {
+    const at = step / (RING_GLOW_STEPS - 1);
+    const strength = step === 0 && inner > 0 || step === RING_GLOW_STEPS - 1 ? 0 : opacity * light(inner + at * (outer - inner) - radius);
+    gradient.addColorStop(at, alpha(colour, Math.round(strength * 1000) / 1000));
+  }
+  context.save();
+  context.beginPath();
+  context.arc(x, y, outer, from, to);
+  context.arc(x, y, inner, to, from, true);
+  context.closePath();
+  context.fillStyle = gradient;
+  context.fill();
+  context.restore();
 }
 
 /** The glow round a dot (`radius` across on the screen) in the lit tags it is in: soft, from a dark gap outside its ring
@@ -58,6 +109,55 @@ export function paintTagGlow(context: CanvasRenderingContext2D, x: number, y: nu
   context.restore();
 }
 
+/** A dot's glow (out to `reach` past its ring; none: 0) and its inside, at (x, y), by their gradients. */
+function paintDotFill(context: CanvasRenderingContext2D, x: number, y: number, radius: number, colour: string, reach: number,
+  hot: boolean, filled: boolean): void {
+  if (reach > 0) {
+    const halo = context.createRadialGradient(x, y, radius, x, y, radius + reach);
+    halo.addColorStop(0, alpha(colour, hot ? 0.7 : 0.55));
+    halo.addColorStop(0.3, alpha(colour, hot ? 0.3 : 0.2));
+    halo.addColorStop(1, alpha(colour, 0));
+    context.beginPath();
+    context.arc(x, y, radius + reach, 0, 2 * Math.PI);
+    context.arc(x, y, radius, 0, 2 * Math.PI, true);
+    context.fillStyle = halo;
+    context.fill();
+  }
+  const inside = context.createRadialGradient(x, y, Math.max(0, radius - 3), x, y, radius);
+  inside.addColorStop(0, alpha(colour, hot ? 0.6 : filled ? 0.35 : 0.05));
+  inside.addColorStop(1, alpha(colour, hot ? 0.85 : filled ? 0.6 : 0.4));
+  context.beginPath();
+  context.arc(x, y, radius, 0, 2 * Math.PI);
+  context.fillStyle = inside;
+  context.fill();
+}
+
+/** The dots' fills drawn so far, by how they look; let go when there are too many (a zoom asks new sizes). */
+const SPRITES = new Map<string, { canvas: HTMLCanvasElement; width: number; ratio: number } | null>();
+const SPRITES_KEPT = 800;
+
+/** A dot's glow and inside drawn once, at the screen's pixel ratio, its size to a quarter pixel; null where no
+ * canvas can be drawn on (a test's document). */
+function dotSprite(colour: string, radius: number, reach: number, hot: boolean, filled: boolean) {
+  const ratio = (typeof window !== "undefined" && window.devicePixelRatio) || 1;
+  const size = Math.round(radius * 4) / 4;
+  const key = `${colour}|${size}|${reach}|${hot ? 1 : 0}${filled ? 1 : 0}|${ratio}`;
+  const kept = SPRITES.get(key);
+  if (kept !== undefined) return kept;
+  if (SPRITES.size >= SPRITES_KEPT) SPRITES.clear();
+  const half = size + reach + 1;
+  const width = Math.ceil(2 * half * ratio);
+  const canvas = typeof document !== "undefined" ? document.createElement("canvas") : null;
+  const drawing = canvas?.getContext?.("2d") ?? null;
+  if (!canvas || !drawing) { SPRITES.set(key, null); return null; }
+  canvas.width = canvas.height = width;
+  drawing.scale(width / (2 * half), width / (2 * half));
+  paintDotFill(drawing, half, half, size, colour, reach, hot, filled);
+  const sprite = { canvas, width, ratio: width / (2 * half) };
+  SPRITES.set(key, sprite);
+  return sprite;
+}
+
 /** A dot at (x, y), `radius` across on the screen: a glow round it, a ring in its colour (dashed when something is
  * missing), a small dot at its middle saying its state, a red ring when something is wrong with it and a white one when
  * lit or the page the reader is at; faint when dimmed. `hot`: hovered; `fine`: a small dot's ring thinner, as wide as
@@ -77,27 +177,18 @@ export function paintNeonDot(context: CanvasRenderingContext2D, x: number, y: nu
   context.save();
   context.globalAlpha = scene.dimmed ? 0.18 : 1;
   context.globalCompositeOperation = "lighter";
-  if (scene.glow === undefined) {
-    const reach = hot || scene.mark === "here" ? 16 : scene.lit || scene.mark ? 12 : 9;
-    const halo = context.createRadialGradient(x, y, radius, x, y, radius + reach);
-    halo.addColorStop(0, alpha(colour, hot ? 0.7 : 0.55));
-    halo.addColorStop(0.3, alpha(colour, hot ? 0.3 : 0.2));
-    halo.addColorStop(1, alpha(colour, 0));
-    context.beginPath();
-    context.arc(x, y, radius + reach, 0, 2 * Math.PI);
-    context.arc(x, y, radius, 0, 2 * Math.PI, true);
-    context.fillStyle = halo;
-    context.fill();
-  }
-  const inside = context.createRadialGradient(x, y, Math.max(0, radius - 3), x, y, radius);
+  // Its glow (none where a tag's glow is under it) and its inside, by their soft gradients: drawn once for each
+  // look a dot may have, then copied (a drawing of hundreds of dots, each frame, makes them anew no more).
+  const reach = scene.glow !== undefined ? 0 : hot || scene.mark === "here" ? 16 : scene.lit || scene.mark ? 12 : 9;
   // One marked is filled, unless its middle says its state.
   const filled = scene.mark !== undefined && scene.centreDot === null;
-  inside.addColorStop(0, alpha(colour, hot ? 0.6 : filled ? 0.35 : 0.05));
-  inside.addColorStop(1, alpha(colour, hot ? 0.85 : filled ? 0.6 : 0.4));
+  const sprite = dotSprite(colour, radius, reach, hot, filled);
+  if (sprite) {
+    const across = sprite.width / sprite.ratio;
+    context.drawImage(sprite.canvas, x - across / 2, y - across / 2, across, across);
+  } else paintDotFill(context, x, y, radius, colour, reach, hot, filled);
   context.beginPath();
   context.arc(x, y, radius, 0, 2 * Math.PI);
-  context.fillStyle = inside;
-  context.fill();
   // Not added to the glows under it: that washes the ring's colour out, and two alike look the same.
   context.globalCompositeOperation = "source-over";
   if (scene.dashed) context.setLineDash([3, 3]);
@@ -171,9 +262,10 @@ const BUSY_LEAST_RADIUS = 16;
 
 /** A glow round a busy dot: `glow` placed and faded for a dimmed dot, its `light` brightening and fading, a little
  * wider when bright (lit, not moving, where less motion is asked). Every glow pulses in step. */
-function busyGlow(): { glow: HTMLElement; light: HTMLElement } {
+function busyGlow(): { glow: HTMLElement; light: HTMLElement; written: Record<string, string> } {
   const glow = document.createElement("div");
-  glow.style.cssText = "position: absolute; pointer-events: none; display: none";
+  // Moved by its transform alone (as the compositor can, with nothing laid out or drawn again), as a drag moves it.
+  glow.style.cssText = "position: absolute; left: 0; top: 0; pointer-events: none; display: none; will-change: transform";
   const light = document.createElement("div");
   light.style.cssText = "position: absolute; inset: 0; border-radius: 50%; opacity: 0.75; mix-blend-mode: screen";
   glow.append(light);
@@ -182,7 +274,7 @@ function busyGlow(): { glow: HTMLElement; light: HTMLElement } {
       { duration: BUSY_BREATH_MS, iterations: Infinity, direction: "alternate", easing: "ease-in-out" });
     breath.startTime = 0;
   }
-  return { glow, light };
+  return { glow, light, written: {} };
 }
 
 export function overDrawing(element: HTMLElement): OverDrawing {
@@ -196,7 +288,7 @@ export function overDrawing(element: HTMLElement): OverDrawing {
     pulse.animate(PULSE_KEYFRAMES, { duration: PULSE_MS, iterations: Infinity, easing: "ease-out" });
   }
   element.append(pulse, words);
-  const glows: { glow: HTMLElement; light: HTMLElement }[] = [];
+  const glows: ReturnType<typeof busyGlow>[] = [];
   let look: SceneLook | null = null;
   return {
     say(lines, x = 0, y = 0) {
@@ -226,16 +318,21 @@ export function overDrawing(element: HTMLElement): OverDrawing {
       const [width, height] = [element.clientWidth, element.clientHeight];
       const shown = dots.filter((dot) => dot.x >= 0 && dot.x <= width && dot.y >= 0 && dot.y <= height);
       while (glows.length < shown.length) { const glow = busyGlow(); glows.push(glow); pulse.after(glow.glow); }
-      glows.forEach(({ glow, light }, at) => {
+      glows.forEach(({ glow, light, written }, at) => {
         const dot = shown[at];
-        glow.style.display = dot ? "block" : "none";
-        if (!dot) { delete glow.dataset.busyOf; return; }
-        glow.dataset.busyOf = dot.id;
+        // Each written only when it changes (as last written, not read back): hundreds of glows written each frame
+        // of a drag, alike, slowed it.
+        const set = (property: "display" | "transform" | "width" | "height" | "opacity", value: string) => {
+          if (written[property] !== value) { written[property] = value; glow.style[property] = value; }
+        };
+        set("display", dot ? "block" : "none");
+        if (!dot) { delete glow.dataset.busyOf; delete written.busyOf; return; }
+        if (written.busyOf !== dot.id) { written.busyOf = dot.id; glow.dataset.busyOf = dot.id; }
         const radius = Math.max(dot.radius + 14, dot.radius * 2.4, BUSY_LEAST_RADIUS);
-        glow.style.left = `${dot.x - radius}px`;
-        glow.style.top = `${dot.y - radius}px`;
-        glow.style.width = glow.style.height = `${2 * radius}px`;
-        glow.style.opacity = dot.dimmed ? "0.15" : "1";
+        set("transform", `translate(${dot.x - radius}px, ${dot.y - radius}px)`);
+        set("width", `${2 * radius}px`);
+        set("height", `${2 * radius}px`);
+        set("opacity", dot.dimmed ? "0.15" : "1");
         // Clear over the dot (its own colours read), brightest just outside it, gone at the edge.
         const clear = Math.round((100 * dot.radius) / radius);
         const background = `radial-gradient(circle closest-side, ${alpha(dot.colour, 0)} ${Math.max(0, clear - 10)}%, `

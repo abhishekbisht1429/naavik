@@ -37,7 +37,7 @@ import { LINE_DASHES } from "../look";
 import { apartFrom, type Point, routeRound } from "./routes";
 import { DEFAULT_FORCES, type Forces, type GraphScene, type SceneDot, type SceneLine, type SceneLook, type SceneRing } from "../scene";
 import { type Box, type NameAsked, placeNames } from "../names";
-import { alpha, lessMotion, NAME_FONT, overDrawing, paintNeonDot, paintTagGlow, RING_STYLES, TOUCH } from "./neon";
+import { alpha, lessMotion, NAME_FONT, overDrawing, paintNeonDot, paintRingGlow, paintTagGlow, RING_STYLES, TOUCH } from "./neon";
 import { radialOrder, spreadRound } from "./hierarchy";
 import type { DrawingStart, GlowAt, GraphDrawing, GraphRenderer, NameAt } from "./renderer";
 
@@ -179,6 +179,8 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
   let lines: Line[] = [];
   let rings: Ring[] = [];
   let ringById = new Map<string, Ring>();
+  /** The rings beside those a dot is in (by the rings it is in, innermost last), in `rings`' order, as found. */
+  let besideOf = new Map<string, Ring[]>();
   let shape = "";
   let view: ZoomTransform = zoomIdentity;
   let hovered: Dot | null = null;
@@ -207,6 +209,16 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
   let disposed = false;
 
   const size = () => ({ width: canvas.clientWidth, height: canvas.clientHeight });
+  /** Whether anything of a box (`left` to `right`, `top` to `bottom` on the screen) is on a drawing `width` by
+   * `height`: what is wholly off it is not drawn, so a big graph zoomed in draws only the part seen. */
+  const onDrawing = (left: number, right: number, top: number, bottom: number, { width, height }: { width: number; height: number }) =>
+    right >= 0 && left <= width && bottom >= 0 && top <= height;
+  /** How far past a dot's edge its drawing reaches: its glow, a lit tag's glow round it. */
+  const DOT_REACH = 40;
+  /** How far past a ring's outline its drawing reaches: its light (the most a ring's is, marked) and its name. */
+  const RING_REACH = 60;
+  /** How far beside its dot a dot's name may reach. */
+  const NAME_REACH = 600;
 
   // -- rings ---------------------------------------------------------------------------------
 
@@ -312,10 +324,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
         }
       }
       for (const dot of dots) {
-        for (const ring of rings) {
-          if (dot.scene.rings.includes(ring.scene.id)) continue;
-          // Only a ring beside the dot's own: one inside a ring the dot is in, or an outermost one.
-          if (ring.scene.parent !== null && !dot.scene.rings.includes(ring.scene.parent)) continue;
+        for (const ring of besideRings(dot)) {
           const dx = dot.x! - ring.x || 0.01;
           const dy = dot.y! - ring.y;
           const apart = Math.hypot(dx, dy);
@@ -327,6 +336,19 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
         }
       }
     };
+  }
+
+  /** The rings a dot is kept out of: only those beside the rings it is in (one inside a ring it is in, or an outermost
+   * one), not in any it is in; found once for every dot in the same rings (each tick asked of every dot). */
+  function besideRings(dot: Dot): Ring[] {
+    const key = dot.scene.rings.join("\u0000");
+    let found = besideOf.get(key);
+    if (!found) {
+      const within = new Set(dot.scene.rings);
+      found = rings.filter((ring) => !within.has(ring.scene.id) && (ring.scene.parent === null || within.has(ring.scene.parent)));
+      besideOf.set(key, found);
+    }
+    return found;
   }
 
   /** Pushes a dot out of the inside of its lane (as it collides) and pulls it back from beyond the lane. */
@@ -814,7 +836,15 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     written = [];
     glows = [];
     arcNames = [];
-    for (const ring of [...rings].sort((a, b) => a.depth - b.depth)) paintRing(ring);
+    for (const ring of [...rings].sort((a, b) => a.depth - b.depth)) {
+      const [x, y] = view.apply([ring.x, ring.y]);
+      const radius = ring.r * view.k;
+      // Not when its outline is wholly off the drawing: beyond it, or round it all (zoomed in, inside the ring).
+      const farthest = Math.hypot(Math.max(Math.abs(x), Math.abs(width - x)), Math.max(Math.abs(y), Math.abs(height - y)));
+      const shown = onDrawing(x - radius - RING_REACH, x + radius + RING_REACH, y - radius - RING_REACH, y + radius + RING_REACH, { width, height })
+        && farthest > radius - RING_REACH;
+      if (shown) paintRing(ring);
+    }
     const lit = hovered;
     const circles = rings.map((ring) => { const [x, y] = view.apply([ring.x, ring.y]); return { id: ring.scene.id, x, y, r: ring.r * view.k }; });
     const ringsStill = circles.length === circlesDrawn.length && circles.every((circle, at) => {
@@ -822,6 +852,13 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
       return circle.id === before.id && circle.x === before.x && circle.y === before.y && circle.r === before.r;
     });
     circlesDrawn = circles;
+    // A line as it goes (`drawn`), when any of it is on the drawing.
+    const paintLine = (line: Line, lit: boolean) => {
+      const way = line.drawn!;
+      const xs = way.map((point) => point.x);
+      const ys = way.map((point) => point.y);
+      if (onDrawing(Math.min(...xs) - 8, Math.max(...xs) + 8, Math.min(...ys) - 8, Math.max(...ys) + 8, { width, height })) drawLine(line, lit);
+    };
     for (const line of lines) {
       const [ax, ay] = view.apply([line.source.x ?? 0, line.source.y ?? 0]);
       const [bx, by] = view.apply([line.target.x ?? 0, line.target.y ?? 0]);
@@ -843,10 +880,16 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
       if (!dot.scene.glow?.length) continue;
       const [x, y] = view.apply([dot.x ?? 0, dot.y ?? 0]);
       const radius = Math.max(1.5, dot.r * view.k);
-      paintTagGlow(context, x, y, radius, dot.scene.glow, dot.scene.dimmed);
+      if (onDrawing(x - radius - DOT_REACH, x + radius + DOT_REACH, y - radius - DOT_REACH, y + radius + DOT_REACH, { width, height })) {
+        paintTagGlow(context, x, y, radius, dot.scene.glow, dot.scene.dimmed);
+      }
       glows.push({ id: dot.id, left: x, top: y, radius, colours: [...dot.scene.glow] });
     }
-    for (const dot of dots) paintDot(dot);
+    for (const dot of dots) {
+      const [x, y] = view.apply([dot.x ?? 0, dot.y ?? 0]);
+      const reach = Math.max(1.5, dot.r * view.k) + DOT_REACH;
+      if (onDrawing(x - reach, x + reach, y - reach, y + reach, { width, height })) paintDot(dot);
+    }
     paintNames();
     const here = dots.find((dot) => dot.scene.mark === "here");
     if (here) {
@@ -874,15 +917,18 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     const span = radius > 24 ? (widths.reduce((sum, each) => sum + each, 0) + 14) / radius : 0;
     // Its name is written only along its arc, when it fits there (hovering the outline says it).
     const onArc = span > 0 && span < Math.PI * 1.2;
-    // The outline, open at the top where the name is written.
-    context.beginPath();
-    context.arc(x, y, radius, -Math.PI / 2 + (onArc ? span / 2 : 0), 3 * Math.PI / 2 - (onArc ? span / 2 : 0));
+    // The outline, open at the top where the name is written, its light round it; its name lit as the outline.
+    const [from, to] = [-Math.PI / 2 + (onArc ? span / 2 : 0), 3 * Math.PI / 2 - (onArc ? span / 2 : 0)];
     const here = ring.scene.mark === "here";
-    context.strokeStyle = alpha(colour, here ? 1 : style.outline);
-    context.lineWidth = here ? style.line + 2 : style.line;
-    context.shadowColor = colour;
-    context.shadowBlur = here ? 28 : style.glow;
+    const [opacity, line, blur] = [here ? 1 : style.outline, here ? style.line + 2 : style.line, here ? 28 : style.glow];
+    paintRingGlow(context, x, y, radius, from, to, colour, opacity, line, blur);
+    context.beginPath();
+    context.arc(x, y, radius, from, to);
+    context.strokeStyle = alpha(colour, opacity);
+    context.lineWidth = line;
     context.stroke();
+    context.shadowColor = colour;
+    context.shadowBlur = blur;
     if (onArc) {
       context.fillStyle = alpha(colour, style.name);
       context.textAlign = "center";
@@ -915,7 +961,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     context.restore();
   }
 
-  function paintLine(line: Line, lit: boolean): void {
+  function drawLine(line: Line, lit: boolean): void {
     const way = line.drawn!;
     const [a, b] = [way[0]!, way.at(-1)!];
     // From rim to rim: no line through a dot's ring; bent, its first and last legs must reach past them.
@@ -967,7 +1013,14 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
    * on their arcs: first those that must be (the hovered one's, the lit ones'), then those that give way, written only
    * where they are free, so a crowded drawing (zoomed out) writes fewer. */
   function paintNames(): void {
-    const named = dots.filter((dot) => dot.scene.named || dot === hovered);
+    // Those on the drawing or near it (a name is written beside its dot, within the drawing): no other could be.
+    const drawing = size();
+    const named = dots.filter((dot) => {
+      if (dot === hovered) return true;
+      if (!dot.scene.named) return false;
+      const [x, y] = view.apply([dot.x ?? 0, dot.y ?? 0]);
+      return onDrawing(x - NAME_REACH, x + NAME_REACH, y - DOT_REACH, y + DOT_REACH, drawing);
+    });
     const gives = (dot: Dot) => dot !== hovered && dot.scene.nameGivesWay === true;
     const taken: Box[] = [...arcNames, ...named.map((dot) => {
       const [x, y] = view.apply([dot.x ?? 0, dot.y ?? 0]);
@@ -1068,6 +1121,7 @@ function mount(element: HTMLElement, start: DrawingStart = {}): GraphDrawing {
     lines = nextLines;
     rings = [...nextRings.values()].filter((ring) => ring.dots.length > 0);
     ringById = new Map(rings.map((ring) => [ring.scene.id, ring]));
+    besideOf = new Map();
     const changed = nextShape !== shape;
     const first = shape === "";
     // Dots moving to other rings or tiers move far: the view follows them again (but not when dots are only
