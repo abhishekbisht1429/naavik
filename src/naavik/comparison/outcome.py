@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
 from naavik.comparison.config import value_key
 
 if TYPE_CHECKING:
-    from naavik.comparison.overview import Configuration, ConfigurationGraph
+    from naavik.comparison.structure import Configuration, ConfigurationGraph
 
 #: How a run's points of the outcome's metric are read (`reporting`'s fields):
 #: its last point, its best, the mean of its last `Outcome.last_n`.

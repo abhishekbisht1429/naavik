@@ -276,10 +276,12 @@ class CatalogDefaults:
     def __init__(self, *, timeout: float = 60) -> None:
         self.timeout = timeout
         self.problems: list[str] = []
+        #: A catalog took too long to read: it may be read the next time (what was made without it is not to keep).
+        self.timed_out = False
         self._catalogs: dict[tuple, Any] = {}
 
     def __call__(self, config: EffectiveConfig, implementation: str) -> Mapping[str, Any] | None:
-        from naavik.components.isolated_project import CatalogError
+        from naavik.components.isolated_project import CatalogError, CatalogTimeout
         from naavik.launcher.errors import NotFound
         from naavik.launcher.framework import session_type_of
 
@@ -302,6 +304,7 @@ class CatalogDefaults:
                     self._catalogs[key] = read_catalog(config.repository, session_type=session_type,
                                                        components_package=key[2], timeout=self.timeout)
                 except CatalogError as error:
+                    self.timed_out = self.timed_out or isinstance(error, CatalogTimeout)
                     self.problems.append(f"defaults are not filled in for {config.repository} "
                                          f"({session_type}): its catalog cannot be read ({error})")
         catalog = self._catalogs[key]

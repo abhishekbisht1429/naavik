@@ -23,8 +23,9 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from naavik.comparison.effective import EffectiveConfig, is_analysis
-from naavik.comparison.overview import (
-    FINISHED, ConfigurationGraph, Outcome, Run, Spread, configuration_score, higher_is_better, ranked, run_scores)
+from naavik.comparison.outcome import (
+    FINISHED, Outcome, Run, Spread, configuration_score, higher_is_better, ranked, run_scores)
+from naavik.comparison.structure import ConfigurationGraph
 from naavik.comparison.checkpoint_paths import launch_folders
 from naavik.reporting.config_paths import same_value
 from naavik.reporting.summary import ABSENT
@@ -367,7 +368,7 @@ def analysis_graph(training: ConfigurationGraph, own: ConfigurationGraph, read: 
 
     from naavik.comparison.config import Fact, value_key
     from naavik.comparison.effective import LAUNCH
-    from naavik.comparison.overview import Configuration, Start, _linked
+    from naavik.comparison.structure import Configuration, Start, linked
 
     problems = list(training.problems) + list(own.problems)
     placed = set(training.experiments)
@@ -432,7 +433,7 @@ def analysis_graph(training: ConfigurationGraph, own: ConfigurationGraph, read: 
     hollow = np.array([not pairs[key] for key in keys], dtype=bool)
     start_of = np.array(node_start, dtype=np.int64)
     level = np.array([training.nodes[t].level + own.nodes[o].level - 1 for t, o in keys], dtype=np.int64)
-    links, parents = _linked(matrix, written_matrix, launch_filled, hollow, start_of, level, start_node)
+    links, parents = linked(matrix, written_matrix, launch_filled, hollow, start_of, level, start_node)
 
     nodes = tuple(Configuration(
         experiments=tuple(pairs[(t, o)]), start=node_start[index], level=int(level[index]),
@@ -465,10 +466,10 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
     known from its run's record: an analysis whose run is not here (fetch it) is not placed."""
     from naavik.comparison import parts_of
     from naavik.comparison.effective import effective_configs
-    from naavik.comparison.overview import (
-        LaunchFacts, MissionOverview, Outcome, _commit, _receipts_dir, _varied, configuration_graph, experiment_statuses, run_state,
-        scored)
-    from naavik.comparison.overview import higher_is_better as as_named, with_best_so_far
+    from naavik.comparison.outcome import higher_is_better as as_named, run_state, scored
+    from naavik.comparison.experiments import experiment_statuses, receipts_dir_of
+    from naavik.comparison.overview import LaunchFacts, MissionOverview, commit_of, with_best_so_far
+    from naavik.comparison.structure import configuration_graph, varied
     from naavik.launcher.actions.file_and_launch_graph import experiment_node
     from naavik.launcher.errors import HpcError
     from naavik.launcher.services.batches import oldest_first
@@ -488,7 +489,7 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
     configs = []
     for view in views:
         try:
-            configs += effective_configs(of_launch[view.batch_id], receipts_dir=_receipts_dir(view))
+            configs += effective_configs(of_launch[view.batch_id], receipts_dir=receipts_dir_of(view))
         except HpcError as error:
             problems.append(f"{view.batch_id} is not placed: {error}")
     own = configuration_graph(configs, defaults=defaults, apart_checkpoints=True)
@@ -534,7 +535,7 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
         launch = view.batch_id
         try:
             t_configs += effective_configs([experiment_node(launch, name) for name in recorded_experiments(view.receipt)],
-                                           receipts_dir=_receipts_dir(view))
+                                           receipts_dir=receipts_dir_of(view))
         except HpcError as error:
             problems.append(f"{launch} is not placed: {error}")
     training = configuration_graph([config for config in t_configs if not is_analysis(config)], defaults=defaults)
@@ -565,10 +566,10 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
     for view in views:
         statuses.update(experiment_statuses(view, of_launch[view.batch_id]))
         launches.append(LaunchFacts(
-            launch=view.batch_id, created=view.created, commit=_commit(view.receipt),
+            launch=view.batch_id, created=view.created, commit=commit_of(view.receipt),
             mission_file_version=view.mission_file_version, state=view.state, experiment_states=view.experiment_states,
             host=None if view.host is None else view.host.host, here=view.batch_id in here,
-            experiments=of_launch[view.batch_id], varied=_varied(graph, of_launch[view.batch_id]),
+            experiments=of_launch[view.batch_id], varied=varied(graph, of_launch[view.batch_id]),
             problems=tuple(notes.get(view.batch_id, ())), number=view.number, version_number=view.version_number))
     shown = None if outcome is None else scored(graph, runs or {}, outcome)
     if shown is not None:

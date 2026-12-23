@@ -78,3 +78,35 @@ def test_the_kept_files_are_bounded_by_their_size(tmp_path, monkeypatch):
     assert parse.calls == 4
     file_stamps.parsed(paths[0], parse)             # the oldest was forgotten
     assert parse.calls == 5
+
+
+def test_a_folders_stamp_changes_when_a_file_under_it_is_written_added_or_removed(tmp_path):
+    (tmp_path / "run" / "events").mkdir(parents=True)
+    log = tmp_path / "run" / "events" / "log"
+    log.write_text("one")
+    stamps = [file_stamps.tree_stamp(tmp_path / "run")]
+
+    assert file_stamps.tree_stamp(tmp_path / "run") == stamps[0]
+    log.write_text("one, two")
+    stamps.append(file_stamps.tree_stamp(tmp_path / "run"))
+    (tmp_path / "run" / "more").write_text("")
+    stamps.append(file_stamps.tree_stamp(tmp_path / "run"))
+    log.unlink()
+    stamps.append(file_stamps.tree_stamp(tmp_path / "run"))
+
+    assert len(set(stamps)) == 4
+    assert file_stamps.tree_stamp(tmp_path / "missing") is None and file_stamps.tree_stamp(tmp_path / "run" / "more") is None
+
+
+def test_a_closed_folder_is_stamped_by_what_is_added_to_it_not_by_what_its_files_hold(tmp_path):
+    kept = tmp_path / "run" / "checkpoints"
+    kept.mkdir(parents=True)
+    (kept / "step_1.pt").write_bytes(b"weights")
+    before = file_stamps.tree_stamp(tmp_path / "run", closed=("checkpoints",))
+
+    (kept / "step_1.pt").write_bytes(b"weights, written again")
+    assert file_stamps.tree_stamp(tmp_path / "run", closed=("checkpoints",)) == before
+    assert file_stamps.tree_stamp(tmp_path / "run") != before
+
+    (kept / "step_2.pt").write_bytes(b"more")
+    assert file_stamps.tree_stamp(tmp_path / "run", closed=("checkpoints",)) != before

@@ -61,7 +61,8 @@ never one configuration.
 ## `naavik compare`
 
 ```
-naavik compare TARGET... [--repository PATH] [--json]
+naavik compare TARGET... [--metric TAG[:min|:max]] [--fetched DIR]
+                         [--repository PATH] [--json]
 ```
 
 A TARGET is one of these:
@@ -80,6 +81,25 @@ The command prints:
 4. **What they all share.**
 
 `--json` gives all of it, as the bridge's `/comparisons/config` does.
+
+When their runs are here (where they ran, or fetched copies in `--fetched`,
+by default where `naavik fetch` run here puts them), it then prints **how
+they did**:
+
+1. **Each configuration's score** by `--metric` (by default a held-out
+   metric their runs write, better the way its name suggests): the mean of
+   its finished runs, and how far they lie apart.
+2. **The best**, and the configurations it is not clearly better than.
+3. **The verdict between each configuration and those it differs from
+   least**, with what else may explain it.
+4. **What each setting does**: over the pairs that differ in it alone, how
+   often each value is better, and how often past the noise.
+
+A difference counts by the rule the mission page's overview uses
+([when a difference counts](../guide/08-missions.md)). With `--json` this is
+under `outcome`, which is left out when no run is here. Experiments of any
+launches can be compared this way: the same code makes a mission's overview
+from all of its launches' experiments.
 
 ## What an experiment ran
 

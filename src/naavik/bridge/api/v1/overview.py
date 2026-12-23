@@ -631,10 +631,10 @@ class OverviewAsk:
         self.analysis, self.quantity, self.own, self.part = analysis, quantity, own, part
         self.field, self.checkpoint = field, checkpoint
 
-    def found(self, listing: Reading):
-        """The overview asked (`comparison.overview.MissionOverview`)."""
+    def _launches(self, listing: Reading):
+        """(the outcome asked, the analysis outcome asked, the launches asked, where fetched copies are)."""
         from naavik.bridge.api.v1.configs import _root
-        from naavik.comparison.overview import Outcome, mission_overview as overview
+        from naavik.comparison.outcome import Outcome
         from naavik.launcher.actions.experiments import fetch_destination
         from naavik.launcher.actions.listing import list_missions
 
@@ -649,7 +649,25 @@ class OverviewAsk:
         views = list_missions(**listing.arguments, observed=True, launched_file=self.file, repository=root).views
         if self.launch:
             views = [view for view in views if view.batch_id in set(self.launch)]
-        fetched = str(fetch_destination(root))
+        return outcome, asked, views, str(fetch_destination(root))
+
+    def compared(self, listing: Reading):
+        """The launches' experiments compared by their runs' own outcome (`comparison.overview.mission_compared`:
+        what the overview is made of, kept between requests), for one who needs no more than that; None when
+        the overview asked is not that (an analysis mission's, or scored by an analysis outcome): ask `found`."""
+        from naavik.comparison.overview import mission_compared
+
+        outcome, asked, views, fetched = self._launches(listing)
+        if asked is not None or (views and all(view.source_missions for view in views)):
+            return None
+        return mission_compared(views, fetched=fetched, outcome=outcome, reading=self.reading)
+
+    def found(self, listing: Reading):
+        """The overview asked (`comparison.overview.MissionOverview`)."""
+        from naavik.comparison.overview import mission_overview as overview
+        from naavik.launcher.actions.listing import list_missions
+
+        outcome, asked, views, fetched = self._launches(listing)
         if views and all(view.source_missions for view in views):
             # An analysis mission: its configurations on the training configurations it read.
             from naavik.comparison.analysed import analysis_overview
@@ -718,9 +736,9 @@ def mission_verdict(a: str = Query(..., description="A configuration of the over
                     ask: OverviewAsk = Depends(), listing: Reading = Depends()):
     """The verdict between any two configurations of a mission's overview (asked as it is), linked or not: from
     `a` to `b`, by the rule of its links' (their finished runs, read at the step all of them reached)."""
-    from naavik.comparison.overview import configuration_keys
+    from naavik.comparison.structure import configuration_keys
 
-    found = ask.found(listing)
+    found = ask.compared(listing) or ask.found(listing)
     keys = configuration_keys(found.graph)
     for key in (a, b):
         if key not in keys:

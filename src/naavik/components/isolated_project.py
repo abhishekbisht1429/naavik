@@ -193,7 +193,7 @@ def _asked(repository, question: str, arguments: dict, timeout: float, what: str
     repository = Path(repository).resolve()
     given = json.dumps({"question": question, **arguments}, sort_keys=True)
     key = (repository, given)
-    state = _code_state(repository)
+    state = code_state(repository)
     with _lock:
         kept = _latest.get(key)
     if kept is not None and state is not None and kept[0] == state and not changed(kept[1]):
@@ -214,10 +214,11 @@ def _asked(repository, question: str, arguments: dict, timeout: float, what: str
     return answer
 
 
-def _code_state(repository: Path) -> str | None:
+def code_state(repository: str | os.PathLike) -> str | None:
     """A hash that changes when the repository's code does: its HEAD, and
     the size and modification time of every file `git status` lists. None
     outside a Git repository (nothing is kept)."""
+    repository = Path(repository)
     def git(*args: str) -> subprocess.CompletedProcess:
         return subprocess.run(["git", *args], cwd=repository, capture_output=True, check=False)
 
