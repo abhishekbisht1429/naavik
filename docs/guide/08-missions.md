@@ -402,7 +402,8 @@ outcome moved; the path to the best is lit in gold, the colour of its ★ best
 (white is the selected one's, page-wide), its arrows pointing along it from
 the session file's dot out to the best, scored or not. A difference counts as better only
 when it is more than twice its noise, and runs of unequal length are compared
-at the step both reached. **Outcome** picks what scores the dots (a tag of
+at the step both reached. A run is read as a report reads it: one whose last
+value is not a number has no score by it. **Outcome** picks what scores the dots (a tag of
 its sessions, the last value or the best, which way is better), and **Graph
 | Tree** draws the same configurations as a tree. Clicking a dot shows that
 configuration: its score, what differs from its session file, its runs and
@@ -428,8 +429,8 @@ states (one none of whose runs is shown stays faint where it is), and on **How
 the mission went** a diamond for a run running or stopped part way
 (interrupted, preempted, cancelled) and a cross for one that failed. Each run
 opens its experiment page (↗). **Compare with…** and a second dot compare the
-two in place: their scores, the verdict and what they differ in, with their
-curves; **Open in Comparisons ↗** takes the pair to the Comparisons page. A
+two in place: their scores, the verdict (by the arrows' rule, whether an
+arrow joins them or not) and what they differ in, with their curves; **Open in Comparisons ↗** takes the pair to the Comparisons page. A
 path to the best that goes through configurations with no score yet is
 drawn dashed and says so.
 
