@@ -31,6 +31,8 @@ const LEFT = 100;
 /** What is drawn after the leaves' column: the bar (at most, at least), then the score, the name and launches. */
 const BAR = 170;
 const BAR_LEAST = 56;
+/** How thick a score's bar is. */
+const BAR_HEIGHT = 10;
 const AFTER_BAR = 210;
 const COLUMN_MAX = 150;
 const COLUMN_LEAST = 56;
@@ -163,8 +165,8 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
   const range = scoreRange(overview);
   const format = scoreFormat(overview.configurations.flatMap((configuration) => (configuration.score ? [configuration.score.mean] : [])));
   const higher = scoring(overview)?.higher_is_better !== false;
-  // Where a score sits on its track: the least score at its start, the most at its end (larger further right, as every
-  // axis of the page grows; which way is better is said over the tracks).
+  // How far a score's bar reaches along its track: the least score at its start, the most at its end (a larger score a
+  // longer bar, as every axis of the page grows; which way is better is said over the tracks).
   const [least, most] = range ? [Math.min(range.worst, range.best), Math.max(range.worst, range.best)] : [0, 1];
   const along = (value: number) => (most === least ? 0.5 : Math.min(1, Math.max(0, (value - least) / (most - least))));
   const best = overview.best ?? null;
@@ -178,7 +180,7 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
   const pathNodes = new Set(best === null ? [] : layout.nodes.filter(({ node }) => node.runs.includes(String(best))).map(({ node }) => node.id));
   /** A node's value, as said: the mission for the root; none for a leaf of its own. */
   const said = (node: TreeNode) => (node.depth === 0 ? mission : node.level === null ? null : text(nodeValue(made, node)));
-  // A leaf's row: its score's mark with its runs' states round it, its score on the track, its name and launches.
+  // A leaf's row: its score's mark with its runs' states round it, its score as a bar on its track, its name and launches.
   const row = (node: TreeNode, { y: cy }: { y: number }) => {
     const index = leafConfiguration(node);
     if (index === null) return null;
@@ -189,7 +191,8 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
     const launches = configuration.launches.map((launch) => `#${launchNumbers.get(launch) ?? "?"}`).join(" ");
     const running = !score && configuration.so_far;
     const label = score ? format(score.mean) : running ? `${format(configuration.so_far!.mean)} so far` : configuration.experiments.length ? "no score" : "not run";
-    const shownScore = running ? "… running" : label;
+    // One with no finished run: "running" while a run of it is; else (stopped part way) its score so far.
+    const shownScore = running && runsOf.get(index)?.some((run) => run.state === "running") ? "… running" : label;
     // The name after the score, however long the score is written.
     const nameX = leafX + bar + 30 + Math.max(62, shownScore.length * (score ? 7.9 : 7)) + 12;
     return (
@@ -214,13 +217,14 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
           : <circle cx={leafX} cy={cy} r={7} fill={BACKGROUND} stroke="#5f6a8c" strokeWidth={1.4} strokeDasharray="2.5 2" />}
         <StateArcs cx={leafX} cy={cy} r={10} runs={runsOf.get(index) ?? []} />
         {chosen && <circle cx={leafX} cy={cy} r={14} fill="none" stroke="#ffffff" strokeWidth={1.4} />}
-        <rect x={leafX + 18} y={cy - 2} width={bar} height={4} rx={2} fill="#141b2e" />
-        {(score || running) && (() => {
-          const at = leafX + 18 + bar * along((score ?? configuration.so_far!).mean);
-          return score
-            ? <circle cx={at} cy={cy} r={5.5} fill={tint} stroke={BACKGROUND} strokeWidth={1.5} aria-label={`${names[index]} on the scores' track`} />
-            : <circle cx={at} cy={cy} r={5} fill="none" stroke="#7f8bb0" strokeWidth={1.4} strokeDasharray="2 2" />;
-        })()}
+        {/* Its score as a bar along its track (the least score: a stub, still seen); one still running: its score so far, fainter. */}
+        <rect x={leafX + 18} y={cy - BAR_HEIGHT / 2} width={bar} height={BAR_HEIGHT} rx={BAR_HEIGHT / 2} fill="#141b2e" />
+        {(score || running) && (
+          <rect x={leafX + 18} y={cy - BAR_HEIGHT / 2} height={BAR_HEIGHT} rx={BAR_HEIGHT / 2}
+            width={Math.max(BAR_HEIGHT, bar * along((score ?? configuration.so_far!).mean))}
+            fill={score ? tint : "#4b5573"} fillOpacity={score ? 0.95 : 0.6}
+            aria-label={score ? `${names[index]} on the scores' track` : undefined} />
+        )}
         <text x={leafX + bar + 30} y={cy + 4} fontSize={score ? 13 : 11.5} fontWeight={700} fill={score ? "#eef2ff" : DIM} fontFamily={MONO}>
           {shownScore}
         </text>

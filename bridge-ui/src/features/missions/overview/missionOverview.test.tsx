@@ -246,7 +246,8 @@ test("in the tree a larger score sits further along its track, whichever way is 
   fireEvent.click(await screen.findByRole("radio", { name: "Tree" }));
 
   expect(await screen.findByLabelText(/^Scores: val\/acc, .* lower is better$/)).toBeTruthy();
-  const at = (name: string) => Number(screen.getByLabelText(`${name} on the scores' track`).getAttribute("cx"));
+  // Where its bar ends.
+  const at = (name: string) => ["x", "width"].reduce((sum, side) => sum + Number(screen.getByLabelText(`${name} on the scores' track`).getAttribute(side)), 0);
   const scores = base.configurations.map((configuration) => configuration.score!.mean);
   const [lowest, highest] = [scores.indexOf(Math.min(...scores)), scores.indexOf(Math.max(...scores))];
   const names = ["A0", "A1", "B0", "B1"];

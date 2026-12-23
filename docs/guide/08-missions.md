@@ -441,7 +441,7 @@ a plain wheel still scrolls the page. Drag to move round, double-click (or
 **Fit the whole**) to see it all again. The bar between the drawing and the
 selected configuration drags to share the width (double-click: back to its
 first share). Inside a dot is its score (lighter is better; in the tree, a
-mark further along its track is a larger score, and the heading says which way
+longer bar along its track is a larger score, and the heading says which way
 is better). Round a dot are its runs' states, in Home's colours (green done, blue
 running, yellow waiting, orange stopped, red failed; an arc each when they
 differ), and a wave round a dot still running. The state pills over the drawing hide configurations by their runs'
