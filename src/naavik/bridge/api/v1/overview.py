@@ -1,12 +1,13 @@
-"""A mission's launches at once (`comparison.overview`): its configurations
-across launches, placed by the settings each changed from its session file
-as written and linked to those it differs from least, each scored by an
-outcome over its runs (local or fetched copies). Read-only, nothing live."""
+"""Launches at once (`comparison.overview`: a mission file's, or those of the
+experiments compared): their configurations across launches, placed by the
+settings each changed from its session file as written and linked to those
+it differs from least, each scored by an outcome over its runs (local or
+fetched copies). Read-only, nothing live."""
 
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Sequence
 
 from fastapi import APIRouter, Depends, Query, Request
 
@@ -72,8 +73,11 @@ class OverviewLaunchView(ApiModel):
     read here (else fetch it), its experiments and the settings they differ in."""
 
     launch: str
-    #: Its number among its file's launches (1 the first launched), whichever are asked; null: not known.
+    #: Its number among its file's launches (1 the first launched), whichever are asked; of launches of more
+    #: than one file (`target`s), among those compared; null: not known.
     number: int | None = None
+    #: The file it was launched from, from its repository's root (null: its receipt records none).
+    file: str | None = None
     created: datetime | None
     commit: str | None
     #: Its commit differs from the launch before it's.
@@ -382,9 +386,13 @@ class OverviewTrainedView(ApiModel):
 
 
 class MissionOverviewView(Reported):
-    """A mission's launches at once (`comparison.overview.mission_overview`)."""
+    """Launches at once (`comparison.overview.mission_overview`): a mission file's, or those of the experiments
+    `targets` name."""
 
-    file: str
+    #: The mission file asked of (null: `targets` were).
+    file: str | None
+    #: What was asked to be compared in place of a file's launches (none: `file` was).
+    targets: list[str] = []
     launches: list[OverviewLaunchView]
     experiments: list[OverviewExperimentView]
     facts: list[OverviewFactView]
@@ -444,7 +452,7 @@ class MissionOverviewView(Reported):
     outcome_part: str | None = None
 
     @classmethod
-    def of(cls, file: str, found, warnings: list[str]) -> "MissionOverviewView":
+    def of(cls, file: str | None, found, warnings: list[str], targets: Sequence[str] = ()) -> "MissionOverviewView":
         from naavik.comparison import parts_of
         from naavik.comparison.overview import configuration_keys, higher_is_better
 
@@ -465,7 +473,7 @@ class MissionOverviewView(Reported):
         launches, before = [], None
         for launch in found.launches:
             launches.append(OverviewLaunchView(
-                launch=launch.launch, number=launch.number, version_number=launch.version_number,
+                launch=launch.launch, number=launch.number, file=launch.file, version_number=launch.version_number,
                 created=launch.created, commit=launch.commit,
                 commit_changed=before is not None and launch.commit is not None and launch.commit != before,
                 mission_file_version=launch.mission_file_version, state=launch.state,
@@ -513,7 +521,7 @@ class MissionOverviewView(Reported):
                 kind=link.kind, **VerdictView.of(None if scored is None else scored.links[index])))
         outcome = found.outcome
         return cls(
-            file=file, launches=launches, experiments=experiments,
+            file=file, targets=list(targets), launches=launches, experiments=experiments,
             facts=[OverviewFactView(component=fact.component, path=list(fact.path), address=fact.address,
                                     common=graph.common[index], values=[value(item) for item in fact.values],
                                     source=bool(graph.sources and graph.sources[index]))
@@ -603,12 +611,16 @@ def _places(scored) -> dict[int, int]:
 
 
 class OverviewAsk:
-    """What a mission's overview is asked with (the dependency of each route about one): its launches, and what its
-    configurations are scored by."""
+    """What an overview is asked with (the dependency of each route about one): a mission file's launches, or the
+    experiments `target`s name (of any files), and what their configurations are scored by."""
 
     def __init__(self, request: Request,
-                 file: str = Query(..., description="The mission file, from the repository's root (its "
-                                                    "launches: those launched from it)."),
+                 file: str | None = Query(None, description="The mission file, from the repository's root (its "
+                                                            "launches: those launched from it)."),
+                 target: list[str] = Query([], description="In place of `file`, what to compare, of any files: "
+                                           "an experiment (`experiment:<launch id>/<name>`), a launch "
+                                           "(`launch:<id>`: its experiments) or a tag (`tag:<name>`: the "
+                                           "experiments it selects); repeatable."),
                  metric: str | None = Query(None, description="The outcome's metric, `tag[:max|:min]` (which "
                                                               "way is better; default max); none: one chosen."),
                  reading: str = Query("mean_last_n", description="How a run's points are read: `last`, "
@@ -628,17 +640,41 @@ class OverviewAsk:
                  checkpoint: str = Query("latest", description="At each configuration's `latest` checkpoint "
                                                                "analysed, or its `best`.")) -> None:
         self.request, self.file, self.metric, self.reading, self.launch = request, file, metric, reading, launch
+        self.target = target
+        if bool(file) == bool(target):
+            raise ApiError(422, "invalid", "an overview is of a mission file (`file`) or of what `target`s name: "
+                                           "give one of them")
         self.analysis, self.quantity, self.own, self.part = analysis, quantity, own, part
         self.field, self.checkpoint = field, checkpoint
 
-    def _launches(self, listing: Reading):
-        """(the outcome asked, the analysis outcome asked, the launches asked, where fetched copies are)."""
+    def views(self, listing: Reading):
+        """(the launches asked, as last observed; of their experiments, those chosen: None, every one)."""
         from naavik.bridge.api.v1.configs import _root
-        from naavik.comparison.outcome import Outcome
-        from naavik.launcher.actions.experiments import fetch_destination
         from naavik.launcher.actions.listing import list_missions
 
         root = _root(self.request)
+        only = None
+        if self.target:
+            from naavik.comparison import parts_of
+            from naavik.comparison.targets import experiments_of
+
+            only = experiments_of(self.target, root=root, receipts_dir=listing.arguments["receipts_dir"])
+            launches = {parts_of(experiment)[0] for experiment in only}
+            views = [view for view in list_missions(**listing.arguments, observed=True).views
+                     if view.batch_id in launches]
+        else:
+            views = list_missions(**listing.arguments, observed=True, launched_file=self.file, repository=root).views
+        if self.launch:
+            views = [view for view in views if view.batch_id in set(self.launch)]
+        return views, only
+
+    def _launches(self, listing: Reading):
+        """(the outcome asked, the analysis outcome asked, the launches asked, where fetched copies are, of the
+        launches' experiments those chosen)."""
+        from naavik.bridge.api.v1.configs import _root
+        from naavik.comparison.outcome import Outcome
+        from naavik.launcher.actions.experiments import fetch_destination
+
         tag, higher = _directed(self.metric)
         try:
             outcome = None if not tag else Outcome(tag, reading=self.reading, higher_is_better=higher is not False)
@@ -646,10 +682,8 @@ class OverviewAsk:
         except ValueError as error:
             raise ApiError(422, "invalid", str(error)) from None
         asked = self._analysis_asked()
-        views = list_missions(**listing.arguments, observed=True, launched_file=self.file, repository=root).views
-        if self.launch:
-            views = [view for view in views if view.batch_id in set(self.launch)]
-        return outcome, asked, views, str(fetch_destination(root))
+        views, only = self.views(listing)
+        return outcome, asked, views, str(fetch_destination(_root(self.request))), only
 
     def compared(self, listing: Reading):
         """The launches' experiments compared by their runs' own outcome (`comparison.overview.mission_compared`:
@@ -657,17 +691,17 @@ class OverviewAsk:
         the overview asked is not that (an analysis mission's, or scored by an analysis outcome): ask `found`."""
         from naavik.comparison.overview import mission_compared
 
-        outcome, asked, views, fetched = self._launches(listing)
+        outcome, asked, views, fetched, only = self._launches(listing)
         if asked is not None or (views and all(view.source_missions for view in views)):
             return None
-        return mission_compared(views, fetched=fetched, outcome=outcome, reading=self.reading)
+        return mission_compared(views, fetched=fetched, outcome=outcome, reading=self.reading, only=only)
 
     def found(self, listing: Reading):
         """The overview asked (`comparison.overview.MissionOverview`)."""
         from naavik.comparison.overview import mission_overview as overview
         from naavik.launcher.actions.listing import list_missions
 
-        outcome, asked, views, fetched = self._launches(listing)
+        outcome, asked, views, fetched, only = self._launches(listing)
         if views and all(view.source_missions for view in views):
             # An analysis mission: its configurations on the training configurations it read.
             from naavik.comparison.analysed import analysis_overview
@@ -676,13 +710,13 @@ class OverviewAsk:
             try:
                 return analysis_overview(views, fetched=fetched, training_views=list_missions(**listing.arguments).views,
                                          quantity=name or None, field=self.field, part=self.part,
-                                         checkpoint=self.checkpoint, higher_is_better=higher)
+                                         checkpoint=self.checkpoint, higher_is_better=higher, only=only)
             except ValueError as error:
                 raise ApiError(422, "invalid", str(error)) from None
         ours = {view.batch_id for view in views}
         analysing = [view for view in list_missions(**listing.arguments).views if ours & set(view.source_missions)]
         return overview(views, fetched=fetched, outcome=outcome, reading=self.reading, analysing=analysing,
-                        analysis=asked)
+                        analysis=asked, only=only)
 
     def _analysis_asked(self):
         """The outcome from analyses asked (`analysed.AnalysisAsked`); None: none."""
@@ -727,7 +761,7 @@ def mission_overview(ask: OverviewAsk = Depends(), listing: Reading = Depends())
     mission file: what may be asked of them, each configuration's values
     along training; with `analysis` and `quantity`, the configurations are
     scored by that outcome from analyses (`training_scores`: by the runs' own)."""
-    return MissionOverviewView.of(ask.file, ask.found(listing), listing.warnings)
+    return MissionOverviewView.of(ask.file, ask.found(listing), listing.warnings, ask.target)
 
 
 @domain_route(router, "/missions/overview/verdict", VerdictView)
@@ -742,7 +776,8 @@ def mission_verdict(a: str = Query(..., description="A configuration of the over
     keys = configuration_keys(found.graph)
     for key in (a, b):
         if key not in keys:
-            raise ApiError(404, "not_found", f"{ask.file} has no configuration {key!r} among the launches asked")
+            raise ApiError(404, "not_found", f"{ask.file or 'what is compared'} has no configuration {key!r} "
+                                             f"among the launches asked")
     return found.verdict(keys.index(a), keys.index(b))
 
 
@@ -771,7 +806,8 @@ class RecordedView(Reported):
 
 @domain_route(router, "/missions/overview/recorded", RecordedView)
 def mission_recorded(request: Request,
-                     file: str = Query(..., description="The analysis mission file, from the repository's root."),
+                     file: str | None = Query(None, description="The analysis mission file, from the repository's "
+                                                                "root (none: the experiments' launches, of any file)."),
                      experiment: list[str] = Query([], description="Its analysis experiments (repeatable; "
                                                                    "`experiment:<launch>/<name>`), say those of a "
                                                                    "configuration of its overview."),
@@ -780,12 +816,17 @@ def mission_recorded(request: Request,
     at each checkpoint they analysed (over them), and a family's or tensor's
     entries at each; read where they ran or from fetched copies."""
     from naavik.bridge.api.v1.configs import _root
+    from naavik.comparison import parts_of
     from naavik.comparison.analysed import recorded
     from naavik.launcher.actions.experiments import fetch_destination
     from naavik.launcher.actions.listing import list_missions
 
     root = _root(request)
-    views = list_missions(**listing.arguments, launched_file=file, repository=root).views
+    if file:
+        views = list_missions(**listing.arguments, launched_file=file, repository=root).views
+    else:
+        launches = {parts_of(each)[0] for each in experiment}
+        views = [view for view in list_missions(**listing.arguments).views if view.batch_id in launches]
     found = recorded(views, experiment, fetched=str(fetch_destination(root)))
     return RecordedView(quantities=[RecordedQuantityView(
         name=item.name, kind=item.kind, role=item.role, fields=list(item.fields), entries=item.entries, field=item.field,

@@ -6311,7 +6311,8 @@ export interface components {
         };
         /**
          * MissionOverviewView
-         * @description A mission's launches at once (`comparison.overview.mission_overview`).
+         * @description Launches at once (`comparison.overview.mission_overview`): a mission file's, or those of the experiments
+         *     `targets` name.
          */
         MissionOverviewView: {
             /**
@@ -6320,7 +6321,12 @@ export interface components {
              */
             warnings: string[];
             /** File */
-            file: string;
+            file: string | null;
+            /**
+             * Targets
+             * @default []
+             */
+            targets: string[];
             /** Launches */
             launches: components["schemas"]["OverviewLaunchView"][];
             /** Experiments */
@@ -7046,6 +7052,8 @@ export interface components {
             launch: string;
             /** Number */
             number: number | null;
+            /** File */
+            file: string | null;
             /** Created */
             created: string | null;
             /** Commit */
@@ -9174,9 +9182,11 @@ export interface operations {
     };
     mission_overview_api_v1_missions_overview_get: {
         parameters: {
-            query: {
+            query?: {
                 /** @description The mission file, from the repository's root (its launches: those launched from it). */
-                file: string;
+                file?: string | null;
+                /** @description In place of `file`, what to compare, of any files: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`: its experiments) or a tag (`tag:<name>`: the experiments it selects); repeatable. */
+                target?: string[];
                 /** @description The outcome's metric, `tag[:max|:min]` (which way is better; default max); none: one chosen. */
                 metric?: string | null;
                 /** @description How a run's points are read: `last`, `best`, or `mean_last_n` (of its last 5). */
@@ -9230,7 +9240,9 @@ export interface operations {
                 /** @description Another, by its `key`. */
                 b: string;
                 /** @description The mission file, from the repository's root (its launches: those launched from it). */
-                file: string;
+                file?: string | null;
+                /** @description In place of `file`, what to compare, of any files: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`: its experiments) or a tag (`tag:<name>`: the experiments it selects); repeatable. */
+                target?: string[];
                 /** @description The outcome's metric, `tag[:max|:min]` (which way is better; default max); none: one chosen. */
                 metric?: string | null;
                 /** @description How a run's points are read: `last`, `best`, or `mean_last_n` (of its last 5). */
@@ -9278,9 +9290,9 @@ export interface operations {
     };
     mission_recorded_api_v1_missions_overview_recorded_get: {
         parameters: {
-            query: {
-                /** @description The analysis mission file, from the repository's root. */
-                file: string;
+            query?: {
+                /** @description The analysis mission file, from the repository's root (none: the experiments' launches, of any file). */
+                file?: string | null;
                 /** @description Its analysis experiments (repeatable; `experiment:<launch>/<name>`), say those of a configuration of its overview. */
                 experiment?: string[];
             };

@@ -48,13 +48,35 @@
           {
             "name": "file",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "description": "The mission file, from the repository's root (its launches: those launched from it).",
               "title": "File"
             },
             "description": "The mission file, from the repository's root (its launches: those launched from it)."
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "In place of `file`, what to compare, of any files: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`: its experiments) or a tag (`tag:<name>`: the experiments it selects); repeatable.",
+              "default": [],
+              "title": "Target"
+            },
+            "description": "In place of `file`, what to compare, of any files: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`: its experiments) or a tag (`tag:<name>`: the experiments it selects); repeatable."
           },
           {
             "name": "metric",
@@ -262,13 +284,35 @@
           {
             "name": "file",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "description": "The mission file, from the repository's root (its launches: those launched from it).",
               "title": "File"
             },
             "description": "The mission file, from the repository's root (its launches: those launched from it)."
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "In place of `file`, what to compare, of any files: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`: its experiments) or a tag (`tag:<name>`: the experiments it selects); repeatable.",
+              "default": [],
+              "title": "Target"
+            },
+            "description": "In place of `file`, what to compare, of any files: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`: its experiments) or a tag (`tag:<name>`: the experiments it selects); repeatable."
           },
           {
             "name": "metric",
@@ -454,13 +498,20 @@
           {
             "name": "file",
             "in": "query",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": "string",
-              "description": "The analysis mission file, from the repository's root.",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The analysis mission file, from the repository's root (none: the experiments' launches, of any file).",
               "title": "File"
             },
-            "description": "The analysis mission file, from the repository's root."
+            "description": "The analysis mission file, from the repository's root (none: the experiments' launches, of any file)."
           },
           {
             "name": "experiment",
@@ -19748,8 +19799,23 @@
             "default": []
           },
           "file": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "File"
+          },
+          "targets": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Targets",
+            "default": []
           },
           "launches": {
             "items": {
@@ -20043,6 +20109,7 @@
         "required": [
           "warnings",
           "file",
+          "targets",
           "launches",
           "experiments",
           "facts",
@@ -20079,7 +20146,7 @@
           "outcome_part"
         ],
         "title": "MissionOverviewView",
-        "description": "A mission's launches at once (`comparison.overview.mission_overview`)."
+        "description": "Launches at once (`comparison.overview.mission_overview`): a mission file's, or those of the experiments\n`targets` name."
       },
       "MissionRunList": {
         "properties": {
@@ -21724,6 +21791,17 @@
             ],
             "title": "Number"
           },
+          "file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File"
+          },
           "created": {
             "anyOf": [
               {
@@ -21849,6 +21927,7 @@
         "required": [
           "launch",
           "number",
+          "file",
           "created",
           "commit",
           "commit_changed",

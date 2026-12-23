@@ -9,7 +9,7 @@ import { useDomain } from "../../../api/hooks";
 import { alongCheckpoints } from "./analyses";
 import { AlongTraining } from "./AlongTraining";
 import {
-  cautionsSay, comparedRuns, linkVerdict, type Overview, type OverviewAsked, overviewQuery, pairDifferences, runLabels, scoreColour, scoreFormat, scoreRange, scoredBy, verdictSays,
+  cautionsSay, comparedRuns, linkVerdict, type Overview, type OverviewAsked, overviewOf, overviewQuery, pairDifferences, runLabels, scoreColour, scoreFormat, scoreRange, scoredBy, verdictSays,
 } from "./overview";
 import { namedAs, RunCurves } from "./RunCurves";
 import { ValueChange } from "./ValueChange";
@@ -23,7 +23,7 @@ export function ComparePair({ overview, asked, a, b, names, onClose }: {
   const range = scoreRange(overview);
   const linked = linkVerdict(overview, a, b);
   const judged = useDomain("/api/v1/missions/overview/verdict", { params: { query: {
-    ...overviewQuery(overview.file, asked), a: configurations[a]!.key, b: configurations[b]!.key,
+    ...overviewQuery(overviewOf(overview), asked), a: configurations[a]!.key, b: configurations[b]!.key,
   } } }, { enabled: !linked, refetchOnWindowFocus: false });
   const verdict = linked ?? judged.data;
   const differ = pairDifferences(overview, a, b);

@@ -5,7 +5,7 @@
  * changed them); a job and a recipe only when the reader adds them. Pure. */
 
 import { experimentTree, jobAndRecipe, type TreeNode, type TreeRuns } from "../../launches/experimentTree";
-import { type Overview, settingNames, startNames } from "./overview";
+import { type Overview, overviewKey, settingNames, startNames } from "./overview";
 
 export const FILE_LEVEL = "session file";
 export const JOB_LEVEL = "job";
@@ -67,7 +67,7 @@ export function configurationRuns(overview: Overview, mission: string, added: re
     }
     return { run: String(index), values, checkpoints: [] };
   });
-  return { name: mission, runs, names, seeds: new Set(), keptAs: overview.file, firstLevels: several ? [FILE_LEVEL] : [] };
+  return { name: mission, runs, names, seeds: new Set(), keptAs: overviewKey(overview), firstLevels: several ? [FILE_LEVEL] : [] };
 }
 
 /** The tree of the configurations, its levels in `order` (none: the session file, then fewest values first). */

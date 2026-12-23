@@ -1,9 +1,10 @@
-"""A mission's launches seen at once (the mission page's overview): their
-experiments compared (`experiments.compare_experiments`: every configuration
-they ran, across launches, placed and joined by `structure`, scored by an
-outcome over its runs by `outcome`), and what is the launches' own: when each
-ran and at which commit and file version, how it stands, the best so far
-after each, and the analyses of their checkpoints (`analysed`)."""
+"""Launches seen at once (the mission page's overview: a mission's; the
+Comparisons page's: those of the experiments chosen): their experiments
+compared (`experiments.compare_experiments`: every configuration they ran,
+across launches, placed and joined by `structure`, scored by an outcome over
+its runs by `outcome`), and what is the launches' own: when each ran and at
+which commit and file version, how it stands, the best so far after each, and
+the analyses of their checkpoints (`analysed`)."""
 
 from __future__ import annotations
 
@@ -46,9 +47,12 @@ class LaunchFacts:
     #: The settings its configurations differ in (`ConfigurationGraph.facts`, by index).
     varied: tuple[int, ...] = ()
     problems: tuple[str, ...] = ()
-    #: Its number among its file's launches, and its file version's (`BatchView.number`, `version_number`).
+    #: Its number among its file's launches, and its file version's (`BatchView.number`, `version_number`); of
+    #: launches of more than one file, its number among them (the first launched 1: `numbered`).
     number: int | None = None
     version_number: int | None = None
+    #: The file it was launched from, from its repository's root (None: its receipt records none).
+    file: str | None = None
     #: The best configuration by its runs and those of the launches before it (None: none scored yet).
     best_so_far: BestSoFar | None = None
 
@@ -109,12 +113,14 @@ class MissionOverview:
         return pair_verdict(self.graph, self.runs, self.scored.outcome, a, b)
 
 
-def launched_experiments(views: Sequence) -> tuple[dict[str, tuple[str, ...]], list[str]]:
+def launched_experiments(views: Sequence, only: Iterable[str] | None = None
+                         ) -> tuple[dict[str, tuple[str, ...]], list[str]]:
     """Each of the launches `views`' experiments (graph ids, as its receipt records them), by launch; and what to
-    know of those that record none."""
+    know of those that record none. `only`: of them, those chosen (None: every one)."""
     from naavik.launcher.actions.file_and_launch_graph import experiment_node
     from naavik.launcher.services.receipt import recorded_experiments
 
+    chosen = None if only is None else set(only)
     of_launch: dict[str, tuple[str, ...]] = {}
     problems = []
     for view in views:
@@ -122,25 +128,34 @@ def launched_experiments(views: Sequence) -> tuple[dict[str, tuple[str, ...]], l
         if not names:
             problems.append(f"{view.batch_id} was launched before receipts recorded its experiments' sessions: "
                             "it is not placed")
-        of_launch[view.batch_id] = tuple(experiment_node(view.batch_id, name) for name in names)
+        its = tuple(experiment_node(view.batch_id, name) for name in names)
+        of_launch[view.batch_id] = its if chosen is None else tuple(each for each in its if each in chosen)
     return of_launch, problems
 
 
+def numbered(views: Sequence) -> dict[str, int | None]:
+    """Each launch's number, as it is said beside the others (`views`, the first launched first): among its
+    file's launches when they are all of one file (as that file's page numbers them), else among these."""
+    if len({(view.repository, view.listed_file) for view in views}) > 1:
+        return {view.batch_id: number for number, view in enumerate(views, 1)}
+    return {view.batch_id: view.number for view in views}
+
+
 def mission_compared(views: Sequence, *, fetched: str, outcome: Outcome | None = None,
-                     reading: str = "mean_last_n", defaults="catalog") -> Compared:
+                     reading: str = "mean_last_n", defaults="catalog", only: Iterable[str] | None = None) -> Compared:
     """The launches `views`' experiments compared (`compare_experiments`): what `mission_overview` is made of,
     for one who needs only that (a pair's verdict by the runs' own outcome)."""
     from naavik.launcher.services.batches import oldest_first
 
     views = oldest_first(view for view in views if view.receipt_path is not None)
-    of_launch, _ = launched_experiments(views)
+    of_launch, _ = launched_experiments(views, only)
     return compare_experiments([experiment for names in of_launch.values() for experiment in names], views,
                                fetched=fetched, outcome=outcome, reading=reading, defaults=defaults)
 
 
 def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None = None,
                      reading: str = "mean_last_n", defaults="catalog", analysing: Sequence = (),
-                     analysis: Any = None) -> MissionOverview:
+                     analysis: Any = None, only: Iterable[str] | None = None) -> MissionOverview:
     """The overview of the launches `views` (`services.batches.BatchView`,
     with their last observations): their experiments' configurations, from
     their receipts, and their runs, read where they ran when that is here,
@@ -152,13 +167,18 @@ def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None =
     checkpoints (`analysed.analyses_of`; an analysis experiment of these
     launches' own is read as such too, never placed as a configuration);
     `analysis` (`analysed.AnalysisAsked`): score the configurations by that
-    analysis outcome instead (`training_scored` keeps `outcome`'s)."""
+    analysis outcome instead (`training_scored` keeps `outcome`'s).
+    `only`: of the launches' experiments, those chosen (graph ids; None:
+    every one): the launches may then be of any files (`numbered`)."""
     from naavik.comparison.analysed import analyses_of, reading_at
     from naavik.launcher.services.batches import oldest_first
 
     views = oldest_first(view for view in views if view.receipt_path is not None)
-    of_launch, problems = launched_experiments(views)
-    compared = mission_compared(views, fetched=fetched, outcome=outcome, reading=reading, defaults=defaults)
+    only = None if only is None else tuple(only)
+    of_launch, problems = launched_experiments(views, only)
+    numbers = numbered(views)
+    compared = mission_compared(views, fetched=fetched, outcome=outcome, reading=reading, defaults=defaults,
+                                only=only)
     graph, training, runs = compared.graph, compared.scored, compared.runs
     launches = [LaunchFacts(
         launch=view.batch_id, created=view.created, commit=commit_of(view.receipt),
@@ -167,7 +187,7 @@ def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None =
         host=None if view.host is None else view.host.host,
         here=compared.here[view.batch_id], experiments=of_launch[view.batch_id],
         varied=varied(graph, of_launch[view.batch_id]), problems=compared.unread[view.batch_id],
-        number=view.number, version_number=view.version_number) for view in views]
+        number=numbers[view.batch_id], version_number=view.version_number, file=view.listed_file) for view in views]
     found = analyses_of(graph, [view.batch_id for view in views], [*views, *analysing], fetched=fetched,
                         asked=analysis)
     shown, asked, over = training, None, runs

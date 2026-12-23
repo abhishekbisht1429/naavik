@@ -51,9 +51,23 @@ export interface RecordedAsked {
   higherIsBetter: boolean;
 }
 
-export function overviewQuery(file: string, asked: OverviewAsked) {
+/** What an overview is of: a mission file's launches (the file), or what targets name (experiments, launches,
+ * tags: of any files). */
+export type OverviewOf = string | { targets: readonly string[] };
+
+/** What `overview` is of, to ask more about it (a pair's verdict). */
+export function overviewOf(overview: Pick<Overview, "file" | "targets">): OverviewOf {
+  return overview.file ?? { targets: overview.targets };
+}
+
+/** What a reader's choices about `overview` are kept by. */
+export function overviewKey(overview: Pick<Overview, "file" | "targets">): string {
+  return overview.file ?? overview.targets.join(" ");
+}
+
+export function overviewQuery(of: OverviewOf, asked: OverviewAsked) {
   return {
-    file,
+    ...(typeof of === "string" ? { file: of } : { target: [...of.targets] }),
     ...(asked.metric ? { metric: `${asked.metric}:${asked.higherIsBetter === false ? "min" : "max"}` } : {}),
     ...(asked.reading ? { reading: asked.reading } : {}),
     ...(asked.launches?.length ? { launch: asked.launches } : {}),

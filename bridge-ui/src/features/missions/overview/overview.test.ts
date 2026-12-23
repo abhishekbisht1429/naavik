@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import {
-  comparedRuns, configurationNames, differences, drawnEnds, linkChanges, linkEnds, linkVerdict, type Overview, overviewQuery, scoreColour, SCORE_RAMP, settingNames,
+  comparedRuns, configurationNames, differences, drawnEnds, linkChanges, linkEnds, linkVerdict, type Overview, overviewKey, overviewOf, overviewQuery, scoreColour, SCORE_RAMP, settingNames,
   pairDifferences, runLabels, shortText, standing, startNames, valueText, variedText, verdictText,
 } from "./overview";
 import { tagGroups } from "./TagChooser";
@@ -185,4 +185,14 @@ test("a component not every configuration has is named as its entry, beside its 
   expect(settingNames([
     { component: "other_model", path: [] }, { component: "other_model", path: ["depth"] }, { component: "optimizer", path: ["optimizer", "kwargs", "lr"] },
   ])).toEqual(["other_model entry", "depth", "lr"]);
+});
+
+test("an overview is asked of a mission file, or of what targets name; a reader's choices are kept by either", () => {
+  expect(overviewQuery("m.yaml", {})).toEqual({ file: "m.yaml" });
+  const targets = ["tag:keep", "launch:sweep-1"];
+  expect(overviewQuery({ targets }, { reading: "last" })).toEqual({ target: targets, reading: "last" });
+  expect(overviewOf({ file: "m.yaml", targets: [] })).toBe("m.yaml");
+  expect(overviewOf({ file: null, targets })).toEqual({ targets });
+  expect(overviewKey({ file: null, targets })).toBe("tag:keep launch:sweep-1");
+  expect(overviewKey({ file: "m.yaml", targets: [] })).toBe("m.yaml");
 });

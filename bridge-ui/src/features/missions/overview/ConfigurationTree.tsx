@@ -21,7 +21,7 @@ import { StateArcs, Wave } from "./StateMarks";
 import {
   ADDABLE, configurationRuns, configurationTree, leafConfiguration, nodeValue, offeredLevels,
 } from "./configurationTree";
-import { BEST_COLOUR, type Overview, scoreColour, scoreFormat, scoreRange, scoring, shortText, valueNames } from "./overview";
+import { BEST_COLOUR, type Overview, overviewKey, scoreColour, scoreFormat, scoreRange, scoring, shortText, valueNames } from "./overview";
 import { plural } from "../describe";
 
 const BACKGROUND = "#05060b";
@@ -58,8 +58,8 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
   const { ref, width: measured } = useSettledWidth();
   const width = Math.max(560, measured || 900);
   // The levels as the reader ordered them and those added (job, recipe): kept per mission file.
-  const [order, setOrder] = useKept<string[]>(`missionTree:order:${overview.file}`, []);
-  const [added, setAdded] = useKept<string[]>(`missionTree:added:${overview.file}`, []);
+  const [order, setOrder] = useKept<string[]>(`missionTree:order:${overviewKey(overview)}`, []);
+  const [added, setAdded] = useKept<string[]>(`missionTree:added:${overviewKey(overview)}`, []);
   const offered = useMemo(() => offeredLevels(overview), [overview]);
   const made = useMemo(() => configurationRuns(overview, mission, added.filter((level) => offered.includes(level))),
     [overview, mission, added, offered]);

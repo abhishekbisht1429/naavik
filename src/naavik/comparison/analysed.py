@@ -457,18 +457,20 @@ def analysis_graph(training: ConfigurationGraph, own: ConfigurationGraph, read: 
 
 def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence = (), quantity: str | None = None,
                       field: str | None = None, part: str | None = None, checkpoint: str = "latest",
-                      higher_is_better: bool | None = None, defaults="catalog"):
+                      higher_is_better: bool | None = None, defaults="catalog", only=None):
     """The overview of an analysis mission's launches `views` (`BatchView`s): their analysis configurations
     placed on the training configurations they read (`analysis_graph`; the training launches among
     `training_views`), scored by `quantity` (None: the one most analyses recorded) read as `field` of `part`,
     at each configuration's `checkpoint` (`latest` analysed, or `best`): a run per training run read, its
     values along the checkpoints analysed (over the analysis's own seeds and repeats). What each analysed is
-    known from its run's record: an analysis whose run is not here (fetch it) is not placed."""
+    known from its run's record: an analysis whose run is not here (fetch it) is not placed. `only`: of the
+    launches' experiments, those chosen (`overview.launched_experiments`)."""
     from naavik.comparison import parts_of
     from naavik.comparison.effective import effective_configs
     from naavik.comparison.outcome import higher_is_better as as_named, run_state, scored
     from naavik.comparison.experiments import experiment_statuses, receipts_dir_of
-    from naavik.comparison.overview import LaunchFacts, MissionOverview, commit_of, with_best_so_far
+    from naavik.comparison.overview import (
+        LaunchFacts, MissionOverview, commit_of, launched_experiments, numbered, with_best_so_far)
     from naavik.comparison.structure import configuration_graph, varied
     from naavik.launcher.actions.file_and_launch_graph import experiment_node
     from naavik.launcher.errors import HpcError
@@ -484,8 +486,9 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
         raise ValueError(f"an analysis outcome's checkpoint is one of {', '.join(CHECKPOINTS)}; got {checkpoint!r}")
     views = oldest_first(view for view in views if view.receipt_path is not None)
     problems: list[str] = []
-    of_launch = {view.batch_id: tuple(experiment_node(view.batch_id, name) for name in recorded_experiments(view.receipt))
-                 for view in views}
+    of_launch, _ = launched_experiments(views, only)
+    placed = {experiment for names in of_launch.values() for experiment in names}
+    numbers = numbered(views)
     configs = []
     for view in views:
         try:
@@ -514,6 +517,8 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
                 if analysed.launch is None or analysed.experiment is None:
                     continue
                 experiment = experiment_node(analysed.launch, analysed.experiment)
+                if experiment not in placed:
+                    continue                                   # not one of those chosen
                 read[experiment] = experiment_node(*analysed.trained)
                 checkpoints[experiment] = analysed.checkpoint
             quantities = sorted(analysis_quantities(selection).quantities, key=quantity_order)
@@ -570,7 +575,8 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
             mission_file_version=view.mission_file_version, state=view.state, experiment_states=view.experiment_states,
             host=None if view.host is None else view.host.host, here=view.batch_id in here,
             experiments=of_launch[view.batch_id], varied=varied(graph, of_launch[view.batch_id]),
-            problems=tuple(notes.get(view.batch_id, ())), number=view.number, version_number=view.version_number))
+            problems=tuple(notes.get(view.batch_id, ())), number=numbers[view.batch_id],
+            version_number=view.version_number, file=view.listed_file))
     shown = None if outcome is None else scored(graph, runs or {}, outcome)
     if shown is not None:
         # After each launch, a training run stands at the latest checkpoint analysed by then.
