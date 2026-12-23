@@ -2542,6 +2542,21 @@
             "description": "A launch, by its ID (repeatable)."
           },
           {
+            "name": "target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here.",
+              "default": [],
+              "title": "Target"
+            },
+            "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here."
+          },
+          {
             "name": "run",
             "in": "query",
             "required": false,
@@ -2824,6 +2839,21 @@
               "title": "Mission"
             },
             "description": "A launch, by its ID (repeatable)."
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here.",
+              "default": [],
+              "title": "Target"
+            },
+            "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here."
           },
           {
             "name": "run",
@@ -7471,6 +7501,21 @@
             "description": "A launch, by its ID (repeatable)."
           },
           {
+            "name": "target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here.",
+              "default": [],
+              "title": "Target"
+            },
+            "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here."
+          },
+          {
             "name": "run",
             "in": "query",
             "required": false,
@@ -7679,6 +7724,21 @@
               "title": "Mission"
             },
             "description": "A launch, by its ID (repeatable)."
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here.",
+              "default": [],
+              "title": "Target"
+            },
+            "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here."
           },
           {
             "name": "run",
@@ -7893,6 +7953,21 @@
               "title": "Mission"
             },
             "description": "A launch, by its ID (repeatable)."
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here.",
+              "default": [],
+              "title": "Target"
+            },
+            "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here."
           },
           {
             "name": "run",
@@ -8157,6 +8232,21 @@
             "description": "A launch, by its ID (repeatable)."
           },
           {
+            "name": "target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here.",
+              "default": [],
+              "title": "Target"
+            },
+            "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here."
+          },
+          {
             "name": "run",
             "in": "query",
             "required": false,
@@ -8383,6 +8473,21 @@
               "title": "Mission"
             },
             "description": "A launch, by its ID (repeatable)."
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here.",
+              "default": [],
+              "title": "Target"
+            },
+            "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here."
           },
           {
             "name": "run",
@@ -8682,6 +8787,21 @@
               "title": "Mission"
             },
             "description": "A launch, by its ID (repeatable)."
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here.",
+              "default": [],
+              "title": "Target"
+            },
+            "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here."
           },
           {
             "name": "run",
@@ -8988,6 +9108,21 @@
               "title": "Mission"
             },
             "description": "A launch, by its ID (repeatable)."
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here.",
+              "default": [],
+              "title": "Target"
+            },
+            "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here."
           },
           {
             "name": "run",
@@ -9806,6 +9941,21 @@
             "description": "A launch, by its ID (repeatable)."
           },
           {
+            "name": "target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here.",
+              "default": [],
+              "title": "Target"
+            },
+            "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here."
+          },
+          {
             "name": "run",
             "in": "query",
             "required": false,
@@ -10065,6 +10215,21 @@
             "description": "A launch, by its ID (repeatable)."
           },
           {
+            "name": "target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here.",
+              "default": [],
+              "title": "Target"
+            },
+            "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here."
+          },
+          {
             "name": "run",
             "in": "query",
             "required": false,
@@ -10291,6 +10456,21 @@
               "title": "Mission"
             },
             "description": "A launch, by its ID (repeatable)."
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here.",
+              "default": [],
+              "title": "Target"
+            },
+            "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here."
           },
           {
             "name": "run",
@@ -26313,6 +26493,14 @@
             "type": "array",
             "title": "Sources"
           },
+          "not_here": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Not Here",
+            "default": []
+          },
           "tensorboard_command": {
             "anyOf": [
               {
@@ -26340,6 +26528,7 @@
           "sort",
           "problems",
           "sources",
+          "not_here",
           "tensorboard_command"
         ],
         "title": "SummaryView",

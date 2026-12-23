@@ -8748,6 +8748,11 @@ export interface components {
             problems: string[];
             /** Sources */
             sources: components["schemas"]["MissionSourceView"][];
+            /**
+             * Not Here
+             * @default []
+             */
+            not_here: string[];
             /** Tensorboard Command */
             tensorboard_command: string | null;
         };
@@ -10299,6 +10304,8 @@ export interface operations {
                 metrics?: boolean;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */
@@ -10387,6 +10394,8 @@ export interface operations {
                 max_points?: number;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */
@@ -13548,6 +13557,8 @@ export interface operations {
                 cursor?: string | null;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */
@@ -13600,6 +13611,8 @@ export interface operations {
             query?: {
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */
@@ -13652,6 +13665,8 @@ export interface operations {
             query?: {
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */
@@ -13712,6 +13727,8 @@ export interface operations {
                 best?: string | null;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */
@@ -13766,6 +13783,8 @@ export interface operations {
                 analysis?: string | null;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */
@@ -13830,6 +13849,8 @@ export interface operations {
                 along?: string;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */
@@ -13894,6 +13915,8 @@ export interface operations {
                 along?: string;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */
@@ -14135,6 +14158,8 @@ export interface operations {
                 along?: string;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */
@@ -14193,6 +14218,8 @@ export interface operations {
                 along?: string;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */
@@ -14251,6 +14278,8 @@ export interface operations {
                 analysis?: string | null;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */

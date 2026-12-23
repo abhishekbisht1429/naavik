@@ -104,3 +104,59 @@ def test_an_overview_is_asked_of_a_file_or_of_targets_never_both_or_neither(brid
     assert both.status_code == 422 and "one of them" in both.text
     unknown = api.get("/api/v1/missions/overview", params={"target": ["nothing-like-a-target!"]})
     assert 400 <= unknown.status_code < 500
+
+
+# -- the sessions of what targets name (`/comparisons/summary?target=`) -----------------------
+
+
+def test_targets_are_known_by_launch_a_launch_named_whole_whatever_else_names_some_of_it(tmp_path):
+    from naavik.comparison.targets import chosen, session_globs
+
+    first = launched(tmp_path, recipe("sweep", overrides=[], vary=[{**LR, "values": [0.001, 0.003]}]))
+    second = launched(tmp_path, recipe("sweep", overrides=[], vary=[{**LR, "values": [0.0003]}]),
+                      root=first.root, receipts=first.receipts, files={"notes.txt": "again"})
+    one = experiments(first)[0]
+
+    picked = chosen([one, f"launch:{second.launch}"], receipts_dir=first.receipts)
+    assert picked.launches == (first.launch, second.launch)
+    assert picked.picks == {first.launch: ("probes/sweep/000",)}
+    # Read together, sessions are named after their launch: the pick's, and every one of the launch named whole.
+    assert session_globs(picked, [first.launch, second.launch]) == [
+        f"{first.launch}/probes/sweep/000", f"{first.launch}/probes/sweep/000/session_*", f"{second.launch}/*"]
+    assert session_globs(picked, [first.launch]) == ["probes/sweep/000", "probes/sweep/000/session_*"]
+    assert session_globs(picked, [second.launch]) == []                  # nothing of it is left out
+
+    whole = chosen([one, first.launch], receipts_dir=first.receipts)
+    assert whole.launches == (first.launch,) and not whole.picks
+
+
+def test_the_bridge_summarizes_the_sessions_of_what_targets_name(bridge):
+    api, launch = bridge
+    every = experiments(launch)
+
+    answered = api.get("/api/v1/comparisons/summary", params={"target": every[:2]})
+    assert answered.status_code == 200, answered.text
+    summary = answered.json()
+    assert sorted(session["session_id"] for session in summary["sessions"]) == ["probes/sweep/000", "probes/sweep/001"]
+    assert summary["not_here"] == [] and [source["mission"] for source in summary["sources"]] == [launch.launch]
+
+    of_launch = api.get("/api/v1/comparisons/summary", params={"target": [f"launch:{launch.launch}"]}).json()
+    by_mission = api.get("/api/v1/comparisons/summary", params={"mission": [launch.launch]}).json()
+    assert of_launch["sessions"] == by_mission["sessions"] and len(of_launch["sessions"]) == 3
+
+
+def test_a_launch_targets_name_that_is_not_here_is_named_not_refused_unless_none_is(bridge, tmp_path):
+    from naavik.launcher.services.receipt import default_receipts_dir
+
+    api, launch = bridge
+    away = launched(tmp_path, recipe("sweep", overrides=[], vary=[{**LR, "values": [0.01]}]),
+                    root=launch.root, receipts=default_receipts_dir(), files={"notes.txt": "elsewhere"})
+
+    both = api.get("/api/v1/comparisons/summary", params={"target": [f"launch:{launch.launch}", f"launch:{away.launch}"]})
+    assert both.status_code == 200, both.text
+    assert both.json()["not_here"] == [away.launch]
+    assert [source["mission"] for source in both.json()["sources"]] == [launch.launch]
+    assert len(both.json()["sessions"]) == 3
+
+    none = api.get("/api/v1/comparisons/summary", params={"target": [f"launch:{away.launch}"]})
+    assert (none.status_code, none.json()["code"]) == (409, "not_fetched")

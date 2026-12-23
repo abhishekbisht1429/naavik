@@ -4,7 +4,7 @@ metric curves (`reporting.curves`)."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Sequence
 
 from fastapi import APIRouter, Depends, Query, Request
 
@@ -21,12 +21,18 @@ class Compared:
     """Which sessions to compare and how (a route's dependency), as
     `summarize` takes them: launches (read where they ran when that is this
     machine, else from the repository's fetched copies; never downloaded)
-    and recorded runs, never a path."""
+    and recorded runs, never a path. With `target`s: the sessions of the
+    experiments they name, of their launches read here; the others are
+    named (`not_here`), not refused."""
 
     def __init__(
             self,
             request: Request,
             mission: list[str] = Query([], description="A launch, by its ID (repeatable)."),
+            target: list[str] = Query([], description="What to compare, as `/comparisons/config` takes it: an "
+                                      "experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or "
+                                      "a tag (`tag:<name>`); repeatable. Their launches not here are left out "
+                                      "(the summary's `not_here`), unless none is here."),
             run: list[str] = Query([], description="A recorded run, by its id or the start of it (repeatable)."),
             include: list[str] = Query([], description="Only sessions whose id matches one of these globs."),
             exclude: list[str] = Query([], description="Not sessions whose id matches one of these globs."),
@@ -42,9 +48,36 @@ class Compared:
             sort: str | None = Query(None, description="Order by this metric (it needs a direction)."),
     ):
         self.root = request.app.state.settings.repository
-        self.missions, self.runs, self.include, self.exclude = mission, run, include, exclude
+        self.missions, self.runs, self.include, self.exclude = list(mission), run, list(include), exclude
         self.metrics, self.tags, self.last_n, self.seed_groups = metric, tag, last_n, seed_groups
         self.seed_keys, self.ignored_keys, self.sort = seed_key, ignore_key, sort
+        #: The targets' launches whose runs are not on this machine (fetch them).
+        self.not_here: list[str] = []
+        if target:
+            self._named(target)
+
+    def _named(self, targets: list[str]) -> None:
+        """Read the sessions `targets` name: their launches here join `missions`, their sessions `include`."""
+        from naavik.comparison.targets import chosen, session_globs
+        from naavik.launcher.actions.experiments import fetch_destination
+        from naavik.reporting.sources import NotFetched, mission_sources
+
+        if self.runs:
+            raise ApiError(422, "invalid", "targets name launches' experiments: compare them without recorded runs")
+        found = chosen(targets, root=self.root)
+        fetched = fetch_destination(self.root)
+        for launch in found.launches:
+            if launch in self.missions:
+                continue
+            try:
+                mission_sources([launch], fetched=fetched)
+            except NotFetched:
+                self.not_here.append(launch)
+            else:
+                self.missions.append(launch)
+        if not self.missions:
+            mission_sources(found.launches, fetched=fetched)          # none is here: refused, naming each
+        self.include += session_globs(found, self.missions)
 
     def sources(self):
         """Where each mission is read (`reporting.sources.mission_sources`)."""
@@ -237,16 +270,18 @@ class SummaryView(ApiModel):
     sort: MetricView | None
     problems: list[str]
     sources: list[MissionSourceView]
+    #: Launches `target`s name whose runs are not on this machine: left out (fetch them).
+    not_here: list[str] = []
     #: The command showing the sessions compared in TensorBoard, each under
     #: its session id (`reporting.sources.tensorboard_command`), of those with
     #: TensorBoard files; None for none.
     tensorboard_command: str | None
 
     @classmethod
-    def of(cls, summary, sources) -> "SummaryView":
+    def of(cls, summary, sources, not_here: Sequence[str] = ()) -> "SummaryView":
         from naavik.reporting.sources import tensorboard_command
 
-        return cls(tensorboard_command=tensorboard_command(
+        return cls(not_here=list(not_here), tensorboard_command=tensorboard_command(
                        {session.session_id: session.record.session_dir for session in summary.sessions
                         if session.record.writers}),         # those with TensorBoard files
                    metrics=[MetricView.model_validate(metric) for metric in summary.metrics],
@@ -270,7 +305,7 @@ def compare_sessions(metrics: bool = Query(True, description="False: without any
     """The sessions of launches (`mission`) and runs (`run`) compared (`summarize`): the
     hyperparameters that differ, each metric per session, and sessions that
     differ only in their seed grouped (mean, std, min, max)."""
-    return SummaryView.of(compared.summary(metrics=metrics), compared.sources())
+    return SummaryView.of(compared.summary(metrics=metrics), compared.sources(), compared.not_here)
 
 
 # -- curves ----------------------------------------------------------------------------------
