@@ -959,7 +959,8 @@ class MissionGpuHours:
     registry: str
 
 
-def _gpus_used(run) -> int:
+def gpus_used(run) -> int:
+    """How many distinct GPUs a run's workers used (`runs.registry.Run`)."""
     used = set()
     for rank, facts in run.ranks.items():
         if str(facts.get("device") or "").startswith("cuda"):
@@ -967,7 +968,9 @@ def _gpus_used(run) -> int:
     return len(used)
 
 
-def _hours_of(run) -> tuple[float | None, bool]:
+def run_hours(run) -> tuple[float | None, bool]:
+    """(how long a run took, in hours: None when nothing of it says; whether it is open-ended: still running, or
+    ended without saying when, counted to the last it recorded)."""
     from datetime import datetime, timezone
 
     from naavik.runs.registry import RUNNING
@@ -1017,8 +1020,8 @@ def mission_gpu_hours(mission: str, *, receipts_dir: Path | None, registry: Path
             report.warning(problem)
         for run in recorded.runs:
             launch = run.launch
-            hours, open_ended = _hours_of(run)
-            gpus = _gpus_used(run)
+            hours, open_ended = run_hours(run)
+            gpus = gpus_used(run)
             found.append(RunGpuHours(run.run_id, launch.get("task"), int(launch.get("attempt") or 1), gpus, run.state,
                                      None if hours is None else gpus * hours, open_ended))
         where = recorded.where

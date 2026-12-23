@@ -754,6 +754,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/comparisons/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare Records
+         * @description What the experiments' runs recorded beside their configs: the code each ran, where, its environment and
+         *     devices (of its latest run), and what it cost over every run of it; read on this machine (where the launch
+         *     ran, or its fetched copy), a launch not here named in `not_here`.
+         */
+        get: operations["compare_records_api_v1_comparisons_records_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/comparisons/curves": {
         parameters: {
             query?: never;
@@ -7559,6 +7581,20 @@ export interface components {
             views: string[];
         };
         /**
+         * RecordFactView
+         * @description One thing the runs' records say (`comparison.records.RecordFact`): of each experiment, in their order.
+         */
+        RecordFactView: {
+            /** Group */
+            group: string;
+            /** Name */
+            name: string;
+            /** Values */
+            values: unknown[];
+            /** Differs */
+            differs: boolean;
+        };
+        /**
          * RecordedQuantityView
          * @description What analyses recorded of one quantity (`comparison.analysed.RecordedQuantity`): its value at each checkpoint
          *     analysed (`points`: [iteration, value]); of a family or tensor, each entry's (its first 16) at each of
@@ -7640,6 +7676,22 @@ export interface components {
             warnings: string[];
             /** Quantities */
             quantities: components["schemas"]["RecordedQuantityView"][];
+        };
+        /**
+         * RecordsView
+         * @description What experiments' runs recorded beside their configs (`comparison.records.ExperimentRecords`).
+         */
+        RecordsView: {
+            /** Experiments */
+            experiments: string[];
+            /** Facts */
+            facts: components["schemas"]["RecordFactView"][];
+            /** Attempts */
+            attempts: number[];
+            /** Not Here */
+            not_here: string[];
+            /** Problems */
+            problems: string[];
         };
         /**
          * ReferenceView
@@ -10372,6 +10424,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConfigComparisonView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    compare_records_api_v1_comparisons_records_get: {
+        parameters: {
+            query: {
+                /** @description What to compare, as `/comparisons/config` takes it; repeatable. */
+                target: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordsView"];
                 };
             };
             /** @description an error, in the one shape */

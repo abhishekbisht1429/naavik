@@ -2790,6 +2790,54 @@
         }
       }
     },
+    "/api/v1/comparisons/records": {
+      "get": {
+        "tags": [
+          "comparisons"
+        ],
+        "summary": "Compare Records",
+        "description": "What the experiments' runs recorded beside their configs: the code each ran, where, its environment and\ndevices (of its latest run), and what it cost over every run of it; read on this machine (where the launch\nran, or its fetched copy), a launch not here named in `not_here`.",
+        "operationId": "compare_records_api_v1_comparisons_records_get",
+        "parameters": [
+          {
+            "name": "target",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What to compare, as `/comparisons/config` takes it; repeatable.",
+              "title": "Target"
+            },
+            "description": "What to compare, as `/comparisons/config` takes it; repeatable."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordsView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/comparisons/curves": {
       "get": {
         "tags": [
@@ -23455,6 +23503,36 @@
         "title": "QuantityView",
         "description": "Something the sessions recorded (`presentation.Quantity`)."
       },
+      "RecordFactView": {
+        "properties": {
+          "group": {
+            "type": "string",
+            "title": "Group"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "values": {
+            "items": {},
+            "type": "array",
+            "title": "Values"
+          },
+          "differs": {
+            "type": "boolean",
+            "title": "Differs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "group",
+          "name",
+          "values",
+          "differs"
+        ],
+        "title": "RecordFactView",
+        "description": "One thing the runs' records say (`comparison.records.RecordFact`): of each experiment, in their order."
+      },
       "RecordedQuantityView": {
         "properties": {
           "name": {
@@ -23765,6 +23843,55 @@
         ],
         "title": "RecordedView",
         "description": "Everything some of an analysis mission's experiments recorded, a quantity each, the most analysed first."
+      },
+      "RecordsView": {
+        "properties": {
+          "experiments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Experiments"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/RecordFactView"
+            },
+            "type": "array",
+            "title": "Facts"
+          },
+          "attempts": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Attempts"
+          },
+          "not_here": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Not Here"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "experiments",
+          "facts",
+          "attempts",
+          "not_here",
+          "problems"
+        ],
+        "title": "RecordsView",
+        "description": "What experiments' runs recorded beside their configs (`comparison.records.ExperimentRecords`)."
       },
       "ReferenceView": {
         "properties": {

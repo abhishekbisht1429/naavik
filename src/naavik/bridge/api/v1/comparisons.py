@@ -422,6 +422,46 @@ def compare_configs(request: Request,
         update={"groups": [list(group) for group in groups]})
 
 
+class RecordFactView(FromDomain):
+    """One thing the runs' records say (`comparison.records.RecordFact`): of each experiment, in their order."""
+
+    #: `code`, `where`, `environment`, `devices` or `cost`.
+    group: str
+    name: str
+    #: Null: the experiment has no record of it.
+    values: list[Any]
+    #: The experiments with a record do not all say the same.
+    differs: bool
+
+
+class RecordsView(FromDomain):
+    """What experiments' runs recorded beside their configs (`comparison.records.ExperimentRecords`)."""
+
+    experiments: list[str]
+    facts: list[RecordFactView]
+    #: How many runs (attempts) each experiment has a record of.
+    attempts: list[int]
+    #: The launches whose records are not on this machine (fetch them).
+    not_here: list[str]
+    problems: list[str]
+
+
+@domain_route(router, "/comparisons/records", RecordsView)
+def compare_records(request: Request,
+                    target: list[str] = Query(..., description="What to compare, as `/comparisons/config` takes "
+                                                                "it; repeatable.")):
+    """What the experiments' runs recorded beside their configs: the code each ran, where, its environment and
+    devices (of its latest run), and what it cost over every run of it; read on this machine (where the launch
+    ran, or its fetched copy), a launch not here named in `not_here`."""
+    from naavik.bridge.api.v1.configs import _root
+    from naavik.comparison.records import experiment_records
+    from naavik.comparison.targets import experiments_of
+    from naavik.launcher.actions.experiments import fetch_destination
+
+    root = _root(request)
+    return experiment_records(experiments_of(target, root=root), fetched=fetch_destination(root))
+
+
 @domain_route(router, "/comparisons/curves", CurvesView)
 def compare_curves(curve: list[str] = Query(..., description="A tag whose curves to give (repeatable)."),
                    max_points: int = Query(DEFAULT_MAX_POINTS, description="The most points of a curve; "
