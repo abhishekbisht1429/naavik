@@ -6,10 +6,13 @@
  * from it. */
 
 import { Checkbox, Popover, SegmentedControl, Select, Stack, Text } from "@mantine/core";
+import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 
 import { FetchMetrics } from "../../comparisons/FetchMetrics";
 import { runStateColour, runStateCounts, runStateText } from "./runStates";
+import { LaunchNumbers } from "./LaunchNumber";
+import { launchPage } from "../../home/pages";
 import { TagChooser } from "./TagChooser";
 import { useTags } from "../../home/tags";
 import { analysisOutcomeText, askingEntry, higherIsBetter, launchReads, readsText } from "./analyses";
@@ -33,7 +36,7 @@ export function OverviewHeader({ overview, file, asked, onAsk, allLaunches, laun
   const states = (["finished", "failed", "running", "stopped", "queued"] as const).flatMap((state) => (counts.get(state)
     ? [<span key={state} style={{ color: runStateColour(state) }}>{counts.get(state)} {runStateText(state)}</span>] : []));
   const unknown = overview.experiments.length - [...counts.values()].reduce((sum, count) => sum + count, 0);
-  const changed = overview.launches.filter((launch) => launch.commit_changed).map((launch) => `#${launchNumbers.get(launch.launch)}`);
+  const changed = overview.launches.filter((launch) => launch.commit_changed).map((launch) => launch.launch);
   const versions = [...new Set(overview.launches.flatMap((launch) => (launch.mission_file_version ? [launch.mission_file_version] : [])))];
   const notHere = overview.launches.filter((launch) => !launch.here);
   return (
@@ -46,7 +49,7 @@ export function OverviewHeader({ overview, file, asked, onAsk, allLaunches, laun
           {states.length || unknown ? <> ({[...states, ...(unknown ? [<span key="unknown">{unknown} state not known</span>] : [])]
             .flatMap((said, at) => (at ? [", ", said] : [said]))})</> : ""}
           {" · "}{overview.configurations.filter((configuration) => configuration.experiments.length).length} {overview.kind === "analysis" ? "analysis " : ""}configurations
-          {" · "}{changed.length ? `code changed at ${changed.join(", ")}` : "the same code throughout"}
+          {" · "}{changed.length ? <>code changed at <LaunchNumbers launches={changed} numbers={launchNumbers} /></> : "the same code throughout"}
           {versions.length > 1 ? ` · mission file in ${versions.length} versions` : ""}
           {overview.training_read && ` · ${trainingReadText(overview, overview.training_read)}`}
           {overview.analyses.length > 0 && ` · analysed by ${overview.analyses.map((mission) => `${missionNames.get(mission.file) ?? "an analysis mission"} (${mission.launches.length} launch${mission.launches.length === 1 ? "" : "es"})`).join(", ")}`}
@@ -68,7 +71,7 @@ function FetchLaunch({ launch, number }: { launch: string; number: number | unde
   return (
     <div className="mo-fetch">
       <FetchMetrics mission={launch} label={`Fetch #${number ?? "?"}`} inPlace size="xs" />
-      <span className="mo-dim mo-mono" title={launch}>{launch}</span>
+      <Link className="mo-dim mo-mono mo-named" {...launchPage(launch)} title={`Open its page: ${launch}`}>{launch}</Link>
     </div>
   );
 }

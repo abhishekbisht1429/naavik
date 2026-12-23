@@ -28,6 +28,8 @@ import {
   sessionValue,
   statsText,
 } from "./tables";
+import { AnchorLink } from "../../ui/links";
+import { launchPage } from "../home/pages";
 
 /** Each metric's fields reported, in order: its tag, the field, and
  * whether higher is better (a `max` metric sorts highest first). */
@@ -172,7 +174,7 @@ function ReadFrom({ summary }: { summary: Summary }) {
       {copies.map((source) => (
         <Group key={source.mission} gap="xs">
           <Text size="sm">
-            <Code>{source.mission}</Code> is read from a copy fetched
+            <AnchorLink {...launchPage(source.mission)} ff="monospace" size="sm">{source.mission}</AnchorLink> is read from a copy fetched
             {source.host ? ` from ${source.host}` : ""}
             {source.fetched_at ? ` at ${at(source.fetched_at)}` : " by hand"}
           </Text>

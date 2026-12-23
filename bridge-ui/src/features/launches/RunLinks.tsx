@@ -7,6 +7,7 @@ import type { Model } from "../../api/models";
 import { ActionGlyph } from "../../ui/actionIcons";
 import { ActionIconLink } from "../../ui/links";
 import { StarToggle, TagBadges } from "../annotations/Annotations";
+import { runPage } from "../home/pages";
 
 type ExperimentState = Model<"ExperimentState">;
 
@@ -20,7 +21,7 @@ export function RunLinks({ mission, run, state }: { mission: string; run: string
     <Group gap={2} wrap="nowrap">
       <StarToggle target={{ mission, experiment: run }} size="sm" />
       <Tooltip multiline maw={460} label={<RunStanding mission={mission} run={run} state={state} />}>
-        <ActionIconLink to="/launches/$launch/experiments/$" params={{ launch: mission, _splat: run }} variant="subtle" size="sm"
+        <ActionIconLink {...runPage(mission, run)} variant="subtle" size="sm"
           aria-label={`Open experiment ${run}`}>
           <ActionGlyph action="open" />
         </ActionIconLink>

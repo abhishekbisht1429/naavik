@@ -6,10 +6,11 @@ import { Accordion, Group, Stack, Text } from "@mantine/core";
 import { useDomain } from "../../api/hooks";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink } from "../../ui/links";
+import { launchPage } from "../home/pages";
 
 function Linked({ missions }: { missions: string[] }) {
   return missions.map((id) => (
-    <AnchorLink key={id} to="/launches/$launch" params={{ launch: id }} ff="monospace" size="sm">
+    <AnchorLink key={id} {...launchPage(id)} ff="monospace" size="sm">
       {id}
     </AnchorLink>
   ));

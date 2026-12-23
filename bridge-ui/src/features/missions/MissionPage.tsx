@@ -22,7 +22,7 @@ import { RenameFile } from "../configs/RenameFile";
 import { fileName } from "../components/SharedFile";
 import { DeleteButton } from "../deletions/DeleteButton";
 import { LocalGraphButton } from "../home/LocalGraph";
-import { fileNodeId } from "../home/pages";
+import { fileNodeId, launchPage } from "../home/pages";
 import { LaunchSession } from "../sessions/LaunchSession";
 import type { Tone } from "../../ui/theme";
 import { OperationAction } from "../operations/OperationAction";
@@ -127,7 +127,7 @@ function MissionSummary({ mission }: { mission: Mission }) {
         <Text size="sm">
           A launch of it starts only once these launches succeeded:{" "}
           {after.map((id, index) => (
-            <span key={id}>{index ? ", " : ""}<AnchorLink to="/launches/$launch" params={{ launch: id }} ff="monospace" size="sm">{id}</AnchorLink></span>
+            <span key={id}>{index ? ", " : ""}<AnchorLink {...launchPage(id)} ff="monospace" size="sm">{id}</AnchorLink></span>
           ))}
         </Text>
       )}

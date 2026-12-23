@@ -66,6 +66,8 @@ import {
   withAfter,
   withJobAdded,
 } from "./draft";
+import { launchPage, sessionPage } from "../home/pages";
+import { SessionLink } from "./JobTree";
 
 /** How long typing settles before the draft is previewed again. */
 export const PREVIEW_AFTER_MS = 400;
@@ -491,7 +493,7 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
       <Title order={3}>{openedPath ? <>Mission · <Code fz="inherit">{openedPath}</Code></> : "New mission"}</Title>
       {baseFile && (
         <Text size="sm" c="dimmed">
-          from the session file <Code>{baseFile}</Code>
+          from the session file <SessionLink path={baseFile} />
         </Text>
       )}
       <TextInput label="Mission file" maw={360} value={path} onChange={(event) => setPath(event.currentTarget.value)} />
@@ -609,7 +611,7 @@ function OpenedFromLink({ analysed, from, openedFrom, campaigns }: {
   analysed: string | null; from: string; openedFrom: OpenedFrom; campaigns: Model<"CampaignView">[];
 }) {
   if (analysed !== null) {
-    return <BackLink to="/launches/$launch" params={{ launch: analysed }}>Back to launch {analysed}</BackLink>;
+    return <BackLink {...launchPage(analysed)}>Back to launch {analysed}</BackLink>;
   }
   const campaign = campaignOf(campaigns, from);
   if (openedFrom === "campaign" && campaign) {
@@ -618,7 +620,7 @@ function OpenedFromLink({ analysed, from, openedFrom, campaigns }: {
   if (openedFrom === "mission") {
     return <BackLink to="/missions/$" params={{ _splat: from }}>Back to its generated mission</BackLink>;
   }
-  return <BackLink to="/sessions/$" params={{ _splat: from }}>Back to session {from.replace(/^.*\//, "").replace(/\.ya?ml$/, "")}</BackLink>;
+  return <BackLink {...sessionPage(from)}>Back to session {from.replace(/^.*\//, "").replace(/\.ya?ml$/, "")}</BackLink>;
 }
 
 /** The builder on a new mission file drafted from the session file `from`,
@@ -676,7 +678,7 @@ function NewAnalysisByRulePage({ from, mission, rule, experiments, host }: {
   if (!rule) {
     return (
       <Alert color="red" title="Could not read the rule">
-        Give the rule again on <AnchorLink to="/launches/$launch" params={{ launch: mission }}>the launch's page</AnchorLink>.
+        Give the rule again on <AnchorLink {...launchPage(mission)}>the launch's page</AnchorLink>.
       </Alert>
     );
   }
@@ -690,7 +692,7 @@ function NewAnalysisPage({ from, mission, picks, host }: { from: string; mission
   if (!picks) {
     return (
       <Alert color="red" title="Could not read the selected checkpoints">
-        Select them again on <AnchorLink to="/launches/$launch" params={{ launch: mission }}>the launch's page</AnchorLink>.
+        Select them again on <AnchorLink {...launchPage(mission)}>the launch's page</AnchorLink>.
       </Alert>
     );
   }
@@ -716,7 +718,7 @@ function FromMission({ origin, runsAfter, onRunsAfter, onRemove }: {
       <Badge variant="light" tt="none">
         from mission
       </Badge>
-      <AnchorLink to="/launches/$launch" params={{ launch: String(id) }} ff="monospace" size="xs">
+      <AnchorLink {...launchPage(String(id))} ff="monospace" size="xs">
         {String(id)}
       </AnchorLink>
       <Text size="xs">
@@ -754,7 +756,7 @@ function GeneratedNotEdited({ session }: { session: string }) {
     <Alert color="violet" title="A generated mission file is not edited" aria-label="Generated mission file">
       <Stack gap="xs">
         <Text size="sm">
-          naavik generates it from the session file <Code>{session}</Code> each time it is launched by itself. Edit
+          naavik generates it from the session file <SessionLink path={session} /> each time it is launched by itself. Edit
           the session file, or save it as a mission file of its own to add recipes, overrides and the values to vary.
         </Text>
         <Group gap="xs">

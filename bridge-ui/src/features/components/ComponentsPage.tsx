@@ -23,6 +23,7 @@ import { InsertChooser } from "../sessions/InsertPicker";
 import { FILE_QUERIES } from "../sessions/SessionList";
 import { categoryOf } from "../sessions/wiring";
 import { useComponentsPackage, useProjectCatalog } from "./projectCatalog";
+import { sessionPage } from "../home/pages";
 
 const SECTIONS = CATEGORIES;
 
@@ -111,7 +112,7 @@ function SessionComponents({ session, campaignShared, repositoryShared, catalog 
               {row.file && <AnchorLink to="/configs/$" params={{ _splat: row.file }} size="xs" ff="monospace">{row.file}</AnchorLink>}
             </Table.Td>
             <Table.Td>
-              <ButtonLink to="/sessions/$" params={{ _splat: session }} search={{ focus: row.instance }}
+              <ButtonLink {...sessionPage(session)} search={{ focus: row.instance }}
                 size="compact-xs" variant="light">Open in canvas</ButtonLink>
             </Table.Td>
           </Table.Tr>

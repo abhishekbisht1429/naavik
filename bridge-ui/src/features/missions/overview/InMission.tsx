@@ -9,6 +9,7 @@ import { AnchorLink } from "../../../ui/links";
 import { useMissionStatus } from "../../launches/status";
 import { useMissionName } from "../missionName";
 import { overviewLink } from "./overviewAddress";
+import { launchPage } from "../../home/pages";
 
 /** "In mission <name>: its configuration ↗" (`experiment` given: that experiment's; else the launch lit; `analysis`
  * given, an analysis mission file: scored by what it recorded). */
@@ -40,7 +41,7 @@ export function AnalysedFrom({ launch }: { launch: Model<"Mission"> }) {
       <Text size="sm" c="dimmed">analyses the checkpoints of</Text>
       {sources.map((source) => (
         <Text key={source} size="sm" c="dimmed" span>
-          <AnchorLink to="/launches/$launch" params={{ launch: source }} size="sm" ff="monospace">{source}</AnchorLink>
+          <AnchorLink {...launchPage(source)} size="sm" ff="monospace">{source}</AnchorLink>
           {" · "}
           <AnchorLink to="/launches/$launch/analysis/results" params={{ launch: source }} search={{ file: "", launches: [launch.mission] }} size="sm"
             aria-label={`The results of these analyses of ${source}`}>

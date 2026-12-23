@@ -12,6 +12,7 @@ import { ActionGlyph } from "../../ui/actionIcons";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink } from "../../ui/links";
 import { blockerText, keptText } from "./deletions";
+import { launchPage } from "../home/pages";
 
 export type DeletionTargets = { files?: string[]; launches?: string[]; campaigns?: string[] };
 
@@ -98,7 +99,7 @@ export function DeletionPlan({ plan }: { plan: Model<"DeletionPlanView"> }) {
             {plan.files.map((path) => <List.Item key={path}><Text span ff="monospace" size="sm">{path}</Text></List.Item>)}
             {plan.launches.map((launch) => (
               <List.Item key={launch}>
-                launch <AnchorLink to="/launches/$launch" params={{ launch }} size="sm" ff="monospace">{launch}</AnchorLink>
+                launch <AnchorLink {...launchPage(launch)} size="sm" ff="monospace">{launch}</AnchorLink>
               </List.Item>
             ))}
           </List>

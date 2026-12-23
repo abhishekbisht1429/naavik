@@ -1,6 +1,6 @@
 import { missionNameOf } from "./launchIds";
 import { Accordion, Autocomplete, Button, Divider, Group, Loader, Paper, SegmentedControl, Stack, Text, Tooltip } from "@mantine/core";
-import { IconAlertTriangle } from "@tabler/icons-react";
+import { IconAlertTriangle, IconArrowUpRight } from "@tabler/icons-react";
 import { useState } from "react";
 
 import { useDomain, usePaged } from "../../api/hooks";
@@ -8,10 +8,12 @@ import type { Model } from "../../api/models";
 import { columnsOf, DataTable } from "../../ui/DataTable";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { ago, at } from "../../ui/format";
-import { AnchorLink } from "../../ui/links";
+import { ActionIconLink, AnchorLink } from "../../ui/links";
 import { StateBadge, stateLabel } from "../../ui/StateBadge";
 import { type LaunchObservation, useLaunchObservation } from "./launchStates";
 import { REFRESH_MS } from "./LaunchesPage";
+import { launchPage } from "../home/pages";
+import { overviewLink } from "../missions/overview/overviewAddress";
 
 type Mission = Model<"Mission">;
 
@@ -51,20 +53,22 @@ interface LaunchGroupOf {
   value: string;
   name: string;
   detail: string | null;
+  /** The mission file the group's launches were launched from (none for a group by name or by value). */
+  file?: string;
   launches: Mission[];
 }
 
-type GroupLabel = { key: unknown; name: string; detail: string | null };
+type GroupLabel = { key: unknown; name: string; detail: string | null; file?: string };
 
 /** `rows` grouped by what `label` says they have in common, in the order of each group's newest launch. */
 function groupedBy(rows: Mission[], label: (row: Mission) => GroupLabel): LaunchGroupOf[] {
   const groups = new Map<string, LaunchGroupOf>();
   for (const row of rows) {
-    const { key, name, detail } = label(row);
+    const { key, name, detail, file } = label(row);
     const value = encodeURIComponent(JSON.stringify(key));
     const group = groups.get(value);
     if (group) group.launches.push(row);
-    else groups.set(value, { value, name, detail, launches: [row] });
+    else groups.set(value, { value, name, detail, ...(file ? { file } : {}), launches: [row] });
   }
   return [...groups.values()];
 }
@@ -81,7 +85,7 @@ function launchedFrom(row: Mission): GroupLabel {
   }
   const slash = file.lastIndexOf("/");
   const detail = [slash > 0 ? file.slice(0, slash) : null, row.campaign].filter(Boolean).join(" · ");
-  return { key: ["file", file], name: file.slice(slash + 1), detail: detail || null };
+  return { key: ["file", file], name: file.slice(slash + 1), detail: detail || null, file };
 }
 
 function valueText(value: unknown): string {
@@ -108,6 +112,21 @@ function useExpanded(values: string[], byDefault: (value: string) => boolean) {
     setChoices((previous) => ({ ...previous, ...Object.fromEntries(values.map((value) => [value, expanded.has(value)])) }));
   };
   return [opened, onChange] as const;
+}
+
+/** A group's header, which opens and closes it; a mission file's group links to its mission's overview beside it
+ * (a link cannot be inside the header's button). */
+function GroupControl({ group }: { group: LaunchGroupOf }) {
+  if (!group.file) return <Accordion.Control><GroupTitle group={group} /></Accordion.Control>;
+  return (
+    <Group gap={0} wrap="nowrap">
+      <Accordion.Control><GroupTitle group={group} /></Accordion.Control>
+      <ActionIconLink {...overviewLink(group.file)} variant="subtle" size="sm" mx="xs"
+        aria-label={`The overview of mission ${group.file}`} title="Open its mission's overview">
+        <IconArrowUpRight size={14} />
+      </ActionIconLink>
+    </Group>
+  );
 }
 
 function GroupTitle({ group }: { group: LaunchGroupOf }) {
@@ -176,7 +195,7 @@ export function statesText(states: Record<string, number> | null | undefined, to
 
 export function LaunchLink({ mission }: { mission: string }) {
   return (
-    <AnchorLink to="/launches/$launch" params={{ launch: mission }} size="sm" ff="monospace"
+    <AnchorLink {...launchPage(mission)} size="sm" ff="monospace"
       style={{ overflowWrap: "anywhere" }}>
       {mission}
     </AnchorLink>
@@ -223,7 +242,7 @@ function GlobalLaunches({ launches, waiting }: LaunchRows) {
             <Accordion multiple order={6}>
               {groupedBy(rows, launchedFrom).map((group) => (
                 <Accordion.Item key={group.value} value={group.value}>
-                  <Accordion.Control><GroupTitle group={group} /></Accordion.Control>
+                  <GroupControl group={group} />
                   <Accordion.Panel><CompactLaunches launches={group.launches} waiting={waiting} /></Accordion.Panel>
                 </Accordion.Item>
               ))}
@@ -245,7 +264,7 @@ function CampaignLaunches({ title, launches, waiting, label }: LaunchGroup & { l
       <Accordion multiple value={opened} onChange={onChange} order={6} transitionDuration={0}>
         {groups.map((group) => (
           <Accordion.Item key={group.value} value={group.value}>
-            <Accordion.Control><GroupTitle group={group} /></Accordion.Control>
+            <GroupControl group={group} />
             <Accordion.Panel>
               <LaunchTable title={group.name} launches={group.launches} waiting={waiting} />
             </Accordion.Panel>

@@ -21,6 +21,7 @@ import { HistoryButton } from "./ConfigHistory";
 import { Form } from "./Form";
 import { Outline } from "./Outline";
 import { addressOf, nodeAt, type Override, type Path, withOverride, withoutOverride } from "./session";
+import { sessionPage } from "../home/pages";
 
 // CodeMirror, only once the YAML view is opened.
 const YamlView = lazy(() => import("./YamlView"));
@@ -65,7 +66,7 @@ function Editor({
   const onReset = (address: string) => setOverrides((items) => withoutOverride(items, address));
   return (
     <Stack>
-      <BackLink to="/sessions/$" params={{ _splat: view.path }} parentNamed>Back to session</BackLink>
+      <BackLink {...sessionPage(view.path)} parentNamed>Back to session</BackLink>
       <Group justify="space-between">
         <Group gap="xs">
           <Title order={3} ff="monospace">
@@ -80,7 +81,7 @@ function Editor({
         <Group gap="sm">
           <HistoryButton kind="session-configs" file={view.path} onRestored={onReload}
             disabled={overrides.length ? "Save or discard the changes first" : null} />
-          <ButtonLink to="/sessions/$" params={{ _splat: view.path }} size="xs" variant="light" leftSection={<IconSitemap size={16} />}>
+          <ButtonLink {...sessionPage(view.path)} size="xs" variant="light" leftSection={<IconSitemap size={16} />}>
             Open canvas
           </ButtonLink>
           <AnchorLink to="/configs" size="sm">

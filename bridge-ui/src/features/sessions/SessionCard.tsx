@@ -14,6 +14,7 @@ import { RenameFile } from "../configs/RenameFile";
 import { DeleteButton } from "../deletions/DeleteButton";
 import { FileRow, fileName, LIST_WIDTH, MissionMark } from "../components/SharedFile";
 import type { ConfigFile } from "./sessions";
+import { sessionPage } from "../home/pages";
 
 /** What a session names in the config graph: the files it includes, the mission files running it. */
 export function sessionReferences(references: Reference[], path: string): { includes: string[]; runBy: string[] } {
@@ -54,7 +55,7 @@ export function SessionCard({ session, references, campaign, pin, folder }: {
           {pin}
           <Stack gap={2} style={{ minWidth: 0 }}>
             <Group gap={6} wrap="nowrap">
-              <AnchorLink to="/sessions/$" params={{ _splat: session.path }} fw={600} title={session.path}
+              <AnchorLink {...sessionPage(session.path)} fw={600} title={session.path}
                 style={{ overflowWrap: "anywhere" }}>
                 {fileName(session.path)}
               </AnchorLink>

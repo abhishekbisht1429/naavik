@@ -12,6 +12,7 @@ import { StateBadge } from "../../ui/StateBadge";
 import { followedAt } from "./describe";
 import {
   FollowLink, OperationPanel, RUNNING_REFRESH_MS, } from "./OperationPanel";
+import { launchPage } from "../home/pages";
 
 const column = columnsOf<Operation>();
 const columns = [
@@ -29,7 +30,7 @@ const columns = [
     header: "Mission",
     cell: (cell) =>
       cell.getValue() ? (
-        <AnchorLink to="/launches/$launch" params={{ launch: cell.getValue() }} ff="monospace" size="sm">
+        <AnchorLink {...launchPage(cell.getValue())} ff="monospace" size="sm">
           {cell.getValue()}
         </AnchorLink>
       ) : (

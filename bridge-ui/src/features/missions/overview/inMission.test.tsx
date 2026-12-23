@@ -117,3 +117,17 @@ test("launching a configuration again is a link to its mission's builder, with w
   expect(again.searchParams.get("edit")).toBe("true");
   expect(JSON.parse(again.searchParams.get("again")!)).toMatchObject({ name: "again-a1" });
 });
+
+test("a launch said by its number is a link to its page, in the selected configuration and on the timeline", async () => {
+  renderOverviewAt(`/missions/${MISSION_PATH}`, () => analysedAnswer());
+  const ring = within(await screen.findByRole("img", { name: "Configurations on the mission ring" }));
+  fireEvent.click(ring.getByRole("button", { name: /^A1 / }));
+  const selected = within(await screen.findByRole("region", { name: "The selected configuration" }));
+
+  const number = selected.getAllByRole("link", { name: /^Launch #\d+'s page$/ })[0]!;
+  const timeline = within(screen.getByRole("img", { name: "How the mission went" }));
+  const label = timeline.getByRole("link", { name: number.getAttribute("aria-label")! });
+
+  expect(number.getAttribute("href")).toMatch(/^\/launches\/[^/?]+$/);
+  expect(label.getAttribute("href")).toBe(number.getAttribute("href"));
+});

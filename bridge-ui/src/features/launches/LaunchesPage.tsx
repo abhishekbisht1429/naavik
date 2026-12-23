@@ -14,6 +14,7 @@ import { AnchorLink } from "../../ui/links";
 import { StateBadge } from "../../ui/StateBadge";
 import { StarToggle, TagBadges } from "../annotations/Annotations";
 import { AGES, type LaunchFilters } from "./filters";
+import { launchPage } from "../home/pages";
 
 export const REFRESH_MS = 10_000;
 
@@ -23,7 +24,7 @@ const columns = [
   column.accessor("mission", {
     header: "Launch",
     cell: (cell) => (
-      <AnchorLink to="/launches/$launch" params={{ launch: cell.getValue() }} ff="monospace" size="sm">
+      <AnchorLink {...launchPage(cell.getValue())} ff="monospace" size="sm">
         {cell.getValue()}
       </AnchorLink>
     ),

@@ -3,12 +3,14 @@
  * the button, and the notice naming the missions not fetched yet. Once a
  * fetch succeeds, every comparison asks again. */
 
-import { Alert, type ButtonProps, Code, Group, Stack, Text } from "@mantine/core";
+import { Alert, type ButtonProps, Group, Stack, Text } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 
 import { OperationAction } from "../operations/OperationAction";
 import { OperationInPlace } from "../operations/OperationInPlace";
+import { AnchorLink } from "../../ui/links";
+import { launchPage } from "../home/pages";
 
 const COMPARED_PATHS: readonly unknown[] = ["/api/v1/comparisons/summary", "/api/v1/presentation/curves", "/api/v1/presentation/across",
   "/api/v1/missions/overview", "/api/v1/missions/overview/recorded"];
@@ -53,7 +55,7 @@ export function NotFetched({ missions }: { missions: string[] }) {
         </Text>
         {missions.map((mission) => (
           <Group key={mission} gap="xs">
-            <Code>{mission}</Code>
+            <AnchorLink {...launchPage(mission)} ff="monospace" size="sm">{mission}</AnchorLink>
             <FetchMetrics mission={mission} label={`Fetch ${mission}'s metrics`} />
           </Group>
         ))}

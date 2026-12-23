@@ -16,6 +16,7 @@ import { CHECKPOINT_COLOURS, CheckpointChart } from "./CheckpointChart";
 import { differences, fileShort, type Overview, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, standing, startNames, valueNames, valueText } from "./overview";
 import type { SelectedProps } from "./SelectedConfiguration";
 import { againLink, overviewLink } from "./overviewAddress";
+import { launchPage } from "../../home/pages";
 
 export function SelectedAnalysis({ overview, index, names, launchNumbers, file, comparing, onCompare, compared, onCloseCompare }: SelectedProps) {
   const configuration = overview.configurations[index]!;
@@ -116,7 +117,7 @@ export function SelectedAnalysis({ overview, index, names, launchNumbers, file, 
           <Menu.Dropdown>
             <Menu.Label>The training runs it read</Menu.Label>
             {sources.map((source) => (
-              <MenuItemLink key={source.experiment} to="/launches/$launch" params={{ launch: source.launch }}
+              <MenuItemLink key={source.experiment} {...launchPage(source.launch)}
                 search={{ analyseExperiment: source.name }}>
                 {source.name}
               </MenuItemLink>
@@ -146,7 +147,7 @@ function ItsExperiments({ overview, experiments, launchNumbers, file }: {
         const span = iterationSpan(iterations);
         return (
           <div key={launch} className="mo-experiments-row">
-            <AnchorLink to="/launches/$launch" params={{ launch }} className="mo-mono mo-open" style={{ color: "#5ce1ff", fontWeight: 700 }}
+            <AnchorLink {...launchPage(launch)} className="mo-mono mo-open" style={{ color: "#5ce1ff", fontWeight: 700 }}
               title="Open its launch page">{mission} #{launchNumbers.get(launch) ?? "?"} ↗</AnchorLink>
             <span className="mo-mono">
               {namesText(mine.map((experiment) => experiment.name))}{reads.get(launch) ? ` ← ${reads.get(launch)}` : ""}

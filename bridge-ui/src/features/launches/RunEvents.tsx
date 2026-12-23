@@ -17,6 +17,7 @@ import { plural } from "../missions/describe";
 import { attemptKind, attemptOutcome, type LaunchAttempt, resourcesText, startedFrom } from "./attempts";
 import { LaunchFailures } from "./Failures";
 import { describe, foldTimeline, RUN_EVENT_TYPES } from "./timeline";
+import { runPage } from "../home/pages";
 
 /** Where the run history is on the launch page (the header's attempt count goes there). */
 export const RUN_HISTORY = "run-history";
@@ -78,7 +79,7 @@ function Attempt({ mission, attempt }: { mission: string; attempt: LaunchAttempt
         <List size="xs" spacing={2}>
           {experiments.map(([name, experiment]) => (
             <List.Item key={name}>
-              <AnchorLink to="/launches/$launch/experiments/$" params={{ launch: mission, _splat: name }} ff="monospace" size="xs">
+              <AnchorLink {...runPage(mission, name)} ff="monospace" size="xs">
                 {name}
               </AnchorLink>{" "}
               <Text span size="xs" c="dimmed">{startedFrom(experiment)}</Text>

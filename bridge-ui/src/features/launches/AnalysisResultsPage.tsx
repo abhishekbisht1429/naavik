@@ -19,7 +19,7 @@ import { useKept, useKeptCopy } from "../../ui/kept";
 import { SlideIn, TabStrip, useSlideFrom } from "../../ui/TabStrip";
 import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { NotFetched } from "../comparisons/FetchMetrics";
-import { missionsToFetch } from "../comparisons/search";
+import { comparisonSearch, missionsToFetch } from "../comparisons/search";
 import { plural } from "../missions/describe";
 import { analysesTree, listedTree } from "./analysedTree";
 import type { Listed } from "./checkpointSelection";
@@ -28,6 +28,8 @@ import { type AxisKind, defaultAxis, runsOfListing, type TreeNode } from "./expe
 import { runAnalyses, runSettings, settingLabels } from "./resultsTable";
 import { ResultsSelection, type SelectionShared } from "./ResultsSelection";
 import { InMission } from "../missions/overview/InMission";
+import { launchPage } from "../home/pages";
+import { SessionLink } from "../missions/JobTree";
 
 /** At most this many analysis launches are read. */
 const ANALYSES_READ = 200;
@@ -271,7 +273,7 @@ export function AnalysisResultsPage({ launch, file, launches: asked = [] }: {
         <Results key={chosen.join(" ")} training={launch} measured={shownMeasured.data} base={{ mission: shown, analysis }} running={pending.length > 0}
           name={own ?? file} keptAs={`results:${launch}:${file}:${chosen.join(",")}`} />
         <Group>
-          <ButtonLink to="/comparisons" search={{ mission: shown, run: [], metric: [], seed_groups: true }} variant="light" size="xs">
+          <ButtonLink to="/comparisons" search={comparisonSearch({ mission: shown })} variant="light" size="xs">
             {own === null ? "Open these launches in Comparisons" : "Open this launch in Comparisons"}
           </ButtonLink>
         </Group>
@@ -280,14 +282,14 @@ export function AnalysisResultsPage({ launch, file, launches: asked = [] }: {
   }
   return (
     <Stack>
-      <BackLink to="/launches/$launch" params={{ launch }} parentNamed>Back to launch {launch}</BackLink>
+      <BackLink {...launchPage(launch)} parentNamed>Back to launch {launch}</BackLink>
       <Title order={3} style={{ overflowWrap: "anywhere" }}>
         Analysis results · <Code fz="inherit">{chosen.length === 1 ? chosen[0] : file}</Code>
       </Title>
       <Text size="sm" c="dimmed">
-        {chosen.length === 1 && <>with <Code fz="inherit">{file}</Code>{" "}</>}
+        {chosen.length === 1 && file && <>with <SessionLink path={file} />{" "}</>}
         of the training{" "}
-        <AnchorLink to="/launches/$launch" params={{ launch }} size="sm" ff="monospace">{launch}</AnchorLink>
+        <AnchorLink {...launchPage(launch)} size="sm" ff="monospace">{launch}</AnchorLink>
         {shownMeasured.data ? ` · ${plural(shownMeasured.data.runs.length, "run")} analysed` : ""}
       </Text>
       <InMission launch={launch} analysis={analysisMission} />
@@ -295,7 +297,7 @@ export function AnalysisResultsPage({ launch, file, launches: asked = [] }: {
         <Group gap={6} aria-label="Analyses not ended">
           <Text size="xs">Waiting or running, shown as they end:</Text>
           {pending.map((item) => (
-            <AnchorLink key={item.mission} to="/launches/$launch" params={{ launch: item.mission }} size="xs" ff="monospace">
+            <AnchorLink key={item.mission} {...launchPage(item.mission)} size="xs" ff="monospace">
               {item.mission}
             </AnchorLink>
           ))}

@@ -7,6 +7,7 @@ import { useDomain } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { ago } from "../../ui/format";
 import { AnchorLink } from "../../ui/links";
+import { launchPage } from "../home/pages";
 
 export type LaunchedFile = Model<"LaunchedFileSummary">;
 
@@ -24,7 +25,7 @@ export function LaunchesInShort({ launched }: { launched: LaunchedFile | undefin
   return (
     <Text size="xs" c="dimmed" span>
       {count} · newest{" "}
-      <AnchorLink to="/launches/$launch" params={{ launch: launched.newest.mission }} size="xs">
+      <AnchorLink {...launchPage(launched.newest.mission)} size="xs">
         {ago(launched.newest.created) || launched.newest.mission}
       </AnchorLink>
     </Text>

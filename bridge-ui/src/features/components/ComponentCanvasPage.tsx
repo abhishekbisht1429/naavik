@@ -34,6 +34,7 @@ import SessionCanvas from "../sessions/SessionCanvas";
 import { categoryOf, type Changes, type Pin, unwire, wire, wiringOf } from "../sessions/wiring";
 import { useComponentsPackage, useProjectCatalog } from "./projectCatalog";
 import { fileName } from "./SharedFile";
+import { sessionPage } from "../home/pages";
 
 type SessionType = "training" | "analysis";
 
@@ -336,7 +337,7 @@ function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessi
             {plan.data.checks.length === 0 && <Text size="sm" c="dimmed">No sessions take this component.</Text>}
             {plan.data.checks.map(({ session, problems }) => (
               <Stack key={session} gap={2}>
-                <AnchorLink to="/sessions/$" params={{ _splat: session }} size="sm">{session}</AnchorLink>
+                <AnchorLink {...sessionPage(session)} size="sm">{session}</AnchorLink>
                 {problems.map((problem, index) => <Text key={index} size="sm" c="red">{problem}</Text>)}
               </Stack>
             ))}
@@ -398,7 +399,7 @@ export function SharedFileCanvasPage({ file, focus }: { file: string; focus?: st
   const { sessionType, deciding } = useSessionType(view.data, file);
   return <Loading query={view}>{(data) => {
     if (hasSessionConfig(data.session))
-      return <Navigate to="/sessions/$" params={{ _splat: data.path }} search={{ focus }} replace />;
+      return <Navigate {...sessionPage(data.path)} search={{ focus }} replace />;
     if (deciding) return <Center p="xl"><Loader size="sm" aria-label="Opening component canvas" /></Center>;
     const focused = data.components.find((item) => item.instance === focus);
     if (focused && componentFile(data, focused) !== data.path)

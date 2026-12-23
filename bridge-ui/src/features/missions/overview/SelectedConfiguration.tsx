@@ -17,10 +17,12 @@ import {
   type AnalysedAlong, analysedFormat, analysedOf, analysisLaunchNumbers, readsText, spanText, stepText,
   valueAt,
 } from "./analyses";
+import { LaunchNumbers } from "./LaunchNumber";
 import { againLink, overviewLink } from "./overviewAddress";
 import { ResultsLinks } from "./ResultsLinks";
 import { differences, fileShort, originText, type Overview, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, standing, startNames, valueNames } from "./overview";
 import { analysisMissionNames, entryName, entryShort, entryTitle, namesApart } from "./analysisNames";
+import { launchPage, runPage } from "../../home/pages";
 
 export interface SelectedProps {
   overview: Overview;
@@ -88,7 +90,7 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
           {configuration.so_far ? <> · running {format(configuration.so_far.mean)} so far</> : null}
           <br />
           <span className="mo-dim">
-            {configuration.launches.length ? `ran in launches ${configuration.launches.map((launch) => `#${launchNumbers.get(launch)}`).join(", ")}` : ""}
+            {configuration.launches.length ? <>ran in launches <LaunchNumbers launches={configuration.launches} numbers={launchNumbers} /></> : ""}
             {score && runnerUp ? ` · ${rank === 0 ? "2nd best" : "best"}: ${format(runnerUp.mean)} (${names[runnerUp.at]})` : ""}
           </span>
         </span>
@@ -125,7 +127,7 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
                     {state === "failed" || !state ? <circle cx={5} cy={5} r={4} fill={stateColour ?? runColour} />
                       : <circle cx={5} cy={5} r={4} fill="none" stroke={stateColour} strokeWidth={1.5} />}
                   </svg>
-                  <AnchorLink to="/launches/$launch/experiments/$" params={{ launch: run.launch, _splat: run.name }} className="mo-mono mo-open"
+                  <AnchorLink {...runPage(run.launch, run.name)} className="mo-mono mo-open"
                     title="Open its experiment page" aria-label={`Open #${launchNumbers.get(run.launch) ?? "?"} ${run.name}`}>
                     #{launchNumbers.get(run.launch)} {run.name} seed {String(run.seed ?? "–")} ↗
                   </AnchorLink>
@@ -162,7 +164,7 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
           <Menu.Dropdown>
             <Menu.Label>Its checkpoints, by experiment</Menu.Label>
             {runs.map((run) => (
-              <MenuItemLink key={run.experiment} to="/launches/$launch" params={{ launch: run.launch }}
+              <MenuItemLink key={run.experiment} {...launchPage(run.launch)}
                 search={{ analyseExperiment: run.name }}>
                 #{launchNumbers.get(run.launch)} {run.name}
               </MenuItemLink>

@@ -15,6 +15,7 @@ import { AnchorLink } from "../../ui/links";
 import { StateBadge } from "../../ui/StateBadge";
 import { AddHost } from "../settings/AddHost";
 import { HostSettingsLink } from "../settings/HostSettingsDialog";
+import { launchPage, runPage } from "../home/pages";
 
 type Host = Model<"HostEntryView">;
 type Gpu = Model<"GpuUsageView">;
@@ -94,7 +95,7 @@ export function HostsPage() {
 function WhatRuns({ mission, node, experiment, name }: { mission: string | null; node?: string | null; experiment: string | null; name?: string | null }) {
   if (mission && experiment) {
     return (
-      <AnchorLink to="/launches/$launch/experiments/$" params={{ launch: mission, _splat: experiment }} ff="monospace" size="sm">
+      <AnchorLink {...runPage(mission, experiment)} ff="monospace" size="sm">
         {experiment}
       </AnchorLink>
     );
@@ -102,7 +103,7 @@ function WhatRuns({ mission, node, experiment, name }: { mission: string | null;
   if (mission) {
     return (
       <Group gap={4}>
-        <AnchorLink to="/launches/$launch" params={{ launch: mission }} ff="monospace" size="sm">
+        <AnchorLink {...launchPage(mission)} ff="monospace" size="sm">
           {mission}
         </AnchorLink>
         {node && <Code>{node}</Code>}

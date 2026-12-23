@@ -3,7 +3,7 @@
  * what, the mission file as it ran it (read when opened), and its own
  * results page. */
 
-import { Badge, Box, Code, Group, Paper, Stack, Text } from "@mantine/core";
+import { Badge, Box, Group, Paper, Stack, Text } from "@mantine/core";
 import { useState } from "react";
 
 import type { Model } from "../../api/models";
@@ -16,6 +16,7 @@ import type { AnalysedReading } from "./launchAnalyses";
 import { StateBadge } from "../../ui/StateBadge";
 import { LaunchLink, statesText } from "./Launches";
 import { FileComparison } from "./MissionLaunches";
+import { SessionLink } from "../missions/JobTree";
 
 type Launch = Model<"Mission">;
 
@@ -50,7 +51,7 @@ function RanCard({ ran, reading, live, listed, training }: {
         <Group gap={6}>
           <Text size="xs" c="dimmed">With</Text>
           {ran.files.length === 0 ? <Text size="xs" c="dimmed">a session file not known yet</Text>
-            : ran.files.map((file) => <Code key={file} fz="xs">{file}</Code>)}
+            : ran.files.map((file) => <SessionLink key={file} path={file} size="xs" />)}
         </Group>
         <Text size="xs" c="dimmed">
           {analysed

@@ -10,6 +10,21 @@ export type NodePage =
   | { to: "/launches/$launch"; params: { launch: string } }
   | { to: "/launches/$launch/experiments/$"; params: { launch: string; _splat: string } };
 
+/** A launch's page. Every link to one is built here, so no page writes the address by hand. */
+export function launchPage(launch: string) {
+  return { to: "/launches/$launch" as const, params: { launch } };
+}
+
+/** The page of `launch`'s experiment `name`. */
+export function runPage(launch: string, name: string) {
+  return { to: "/launches/$launch/experiments/$" as const, params: { launch, _splat: name } };
+}
+
+/** A session file's page (its canvas). */
+export function sessionPage(path: string) {
+  return { to: "/sessions/$" as const, params: { _splat: path } };
+}
+
 const FILE_PAGES: Record<string, "/missions/$" | "/sessions/$" | "/component-files/$" | "/configs/$"> = {
   mission: "/missions/$", session: "/sessions/$", fragment: "/component-files/$", other: "/configs/$", project: "/configs/$",
   requirements: "/configs/$",
@@ -50,9 +65,7 @@ export function pageOf(node: GraphNode): NodePage | null {
     const to = FILE_PAGES[node.kind];
     return to ? { to, params: { _splat: node.data.path } } : null;
   }
-  if (node.data?.type === "launch") return { to: "/launches/$launch", params: { launch: node.data.mission } };
-  if (node.data?.type === "experiment") {
-    return { to: "/launches/$launch/experiments/$", params: { launch: node.data.launch, _splat: node.data.name } };
-  }
+  if (node.data?.type === "launch") return launchPage(node.data.mission);
+  if (node.data?.type === "experiment") return runPage(node.data.launch, node.data.name);
   return null;
 }

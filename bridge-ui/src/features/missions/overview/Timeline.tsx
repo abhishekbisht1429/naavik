@@ -5,6 +5,8 @@
  * launch whose commit differs from the one before is marked; one not here
  * is greyed. Hovering a launch lights its configurations. */
 
+import { Link } from "@tanstack/react-router";
+import { launchPage } from "../../home/pages";
 import { memo, useCallback, useState } from "react";
 
 import { useSettledWidth } from "../../../ui/settledWidth";
@@ -127,9 +129,11 @@ const TimelineDrawing = memo(function TimelineDrawing({ overview, launchNumbers,
               <rect x={x - boxWidth / 2} y={height - bottom + 12} width={boxWidth} height={34} rx={4}
                 fill="#0a0e18" stroke={launch.here ? PATH : "#4b5573"} strokeOpacity={hoveredLaunch === launch.launch ? 0.9 : 0.35}
                 strokeDasharray={launch.here ? undefined : "3 3"} />
-              <text x={x} y={height - bottom + 26} fontSize={11} fill={launch.here ? "#e5ecff" : DIM} textAnchor="middle" fontWeight={700}>
-                {label}{launch.commit_changed ? " ⟳" : ""}
-              </text>
+              <Link {...launchPage(launch.launch)} aria-label={`Launch #${number}'s page`}>
+                <text x={x} y={height - bottom + 26} fontSize={11} fill={launch.here ? "#e5ecff" : DIM} textAnchor="middle" fontWeight={700}>
+                  {label}{launch.commit_changed ? " ⟳" : ""}
+                </text>
+              </Link>
               <text x={x} y={height - bottom + 40} fontSize={10} fill={DIM} textAnchor="middle">
                 {launch.here ? varied : "not fetched"}
               </text>

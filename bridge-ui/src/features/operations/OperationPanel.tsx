@@ -19,6 +19,7 @@ import { StateBadge, stateLabel, stateTone } from "../../ui/StateBadge";
 import {
   type Amount, followedAt, foldOperationLog,
   type FollowedAt, resultLines, summaryLines, } from "./describe";
+import { launchPage } from "../home/pages";
 
 /** A button to the page where what an operation acted on is followed. */
 export function FollowLink({
@@ -369,7 +370,7 @@ export function OperationPanel({ operation, onSucceeded }: {
             <Group gap="xs">
               <Text fw={600}>{data.kind}</Text>
               {data.mission && (
-                <AnchorLink to="/launches/$launch" params={{ launch: data.mission }} ff="monospace" size="sm">
+                <AnchorLink {...launchPage(data.mission)} ff="monospace" size="sm">
                   {data.mission}
                 </AnchorLink>
               )}

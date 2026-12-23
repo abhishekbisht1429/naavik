@@ -9,10 +9,11 @@ import { AnchorLink } from "../../ui/links";
 import { StaticTree, type StaticTreeNode } from "../../ui/StaticTree";
 import { experimentCount, plural } from "./describe";
 import { addressLabel, addressOfRow, type Job, type Recipe, recipeSessionsOf, recipesOf, rowsOf, valueText } from "./draft";
+import { launchPage, sessionPage } from "../home/pages";
 
 /** A session file, opening its canvas (`/configs/$` would edit it as fields). */
-export function SessionLink({ path }: { path: string }) {
-  return <AnchorLink to="/sessions/$" params={{ _splat: path }} ff="monospace" size="sm">{path}</AnchorLink>;
+export function SessionLink({ path, size = "sm" }: { path: string; size?: "xs" | "sm" }) {
+  return <AnchorLink {...sessionPage(path)} ff="monospace" size={size} style={{ overflowWrap: "anywhere" }}>{path}</AnchorLink>;
 }
 
 /** A branch's kind (`runs`, `changes`, ...) then what it says. */
@@ -109,7 +110,7 @@ function recipeNode(recipe: Recipe, index: number): StaticTreeNode {
       label: (
         <Branch kind="analyses">
           <Text size="sm" span>checkpoints of</Text>
-          <AnchorLink to="/launches/$launch" params={{ launch: analyses }} ff="monospace" size="sm">{analyses}</AnchorLink>
+          <AnchorLink {...launchPage(analyses)} ff="monospace" size="sm">{analyses}</AnchorLink>
         </Branch>
       ),
     });

@@ -32,7 +32,7 @@ import { MissionRunPage, RunPage } from "../features/runs/RunPage";
 import { HostSettingsPage } from "../features/settings/SettingsForm";
 import { SessionPage } from "../features/sessions/SessionPage";
 import { KeptStore } from "../ui/kept";
-import { campaignRingId, experimentNodeId, fileNodeId, launchNodeId } from "../features/home/pages";
+import { campaignRingId, experimentNodeId, fileNodeId, launchNodeId, launchPage } from "../features/home/pages";
 import type { Places } from "../features/home/places";
 import { experimentName, launchName } from "../features/launches/launchIds";
 import { missionName } from "../features/missions/missionName";
@@ -150,7 +150,7 @@ const launchAnalysis = createRoute({
   component: function LaunchAnalysis() {
     const { launch: name } = launchAnalysis.useParams();
     const { experiment } = launchAnalysis.useSearch();
-    return <Navigate to="/launches/$launch" params={{ launch: name }} search={experiment ? { analyseExperiment: experiment } : {}} replace />;
+    return <Navigate {...launchPage(name)} search={experiment ? { analyseExperiment: experiment } : {}} replace />;
   },
 });
 
