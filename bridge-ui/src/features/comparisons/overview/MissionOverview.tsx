@@ -38,7 +38,7 @@ import { Timeline, TimelineLegend } from "./Timeline";
 import { TrainingVsAnalysis } from "./TrainingVsAnalysis";
 import { WhatItRecorded } from "./WhatItRecorded";
 import { Link } from "@tanstack/react-router";
-import { plural } from "../describe";
+import { plural } from "../../missions/describe";
 
 export function MissionOverview({ file, ...rest }: Omit<Parameters<typeof ExperimentsOverview>[0], "of"> & { file: string }) {
   return <ExperimentsOverview of={file} {...rest} />;

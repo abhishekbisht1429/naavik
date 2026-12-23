@@ -7,7 +7,7 @@ import { Group, Text } from "@mantine/core";
 import type { Model } from "../../../api/models";
 import { AnchorLink } from "../../../ui/links";
 import { useMissionStatus } from "../../launches/status";
-import { useMissionName } from "../missionName";
+import { useMissionName } from "../../missions/missionName";
 import { overviewLink } from "./overviewAddress";
 import { launchPage } from "../../home/pages";
 

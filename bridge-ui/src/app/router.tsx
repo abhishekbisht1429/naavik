@@ -19,7 +19,7 @@ import { HomePage } from "../features/home/HomePage";
 import { HostPage, HostsPage } from "../features/hosts/HostsPage";
 import { MissionFilePage, MissionFilesPage, NewMissionFilePage, type OpenedFrom } from "../features/missions/MissionFilesPage";
 import { MissionPage, type MissionTab } from "../features/missions/MissionPage";
-import { overviewAt, type OverviewAt } from "../features/missions/overview/overviewAddress";
+import { overviewAt, type OverviewAt } from "../features/comparisons/overview/overviewAddress";
 import { annotationFilters, AnnotationsPage } from "../features/annotations/AnnotationsPage";
 import { type AgainRecipe, againOrNull, type CheckpointRule, type Picks, picksOrNull, ruleOrNull } from "../features/missions/draft";
 import { launchFilters } from "../features/launches/filters";

@@ -36,8 +36,8 @@ import { GeneratedBadge } from "./launchedFiles";
 import { missionName } from "./missionName";
 import { type CodeFrom, JobHostChoices, LaunchChoices, useLaunchChoices } from "./LaunchChoices";
 import { experimentColumns, Problems } from "./MissionFilesPage";
-import { MissionOverview } from "./overview/MissionOverview";
-import type { OverviewAt } from "./overview/overviewAddress";
+import { MissionOverview } from "../comparisons/overview/MissionOverview";
+import type { OverviewAt } from "../comparisons/overview/overviewAddress";
 
 /** A heading with what it is about: `note` shown under it, `more` on its ⓘ. */
 function Heading({ order, title, note, more, toned = false, children }: {

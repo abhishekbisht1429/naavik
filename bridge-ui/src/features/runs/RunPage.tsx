@@ -14,7 +14,7 @@ import { Loading } from "../../ui/Loading";
 import { StateBadge } from "../../ui/StateBadge";
 import { TextBlock } from "../../ui/TextBlock";
 import { AnnotationBar } from "../annotations/Annotations";
-import { InMission } from "../missions/overview/InMission";
+import { InMission } from "../comparisons/overview/InMission";
 import { RecordFields } from "./RecordFields";
 import { launchOf } from "./launch";
 import { launchPage, runPage } from "../home/pages";

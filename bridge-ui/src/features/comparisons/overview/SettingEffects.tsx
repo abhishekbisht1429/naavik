@@ -9,7 +9,7 @@ import { useMemo } from "react";
 
 import { type EffectPanel, settingEffects } from "./effects";
 import { type Overview, scoreColour, scoreFormat, scoreRange, scoring, shortText, valueNames, valueText } from "./overview";
-import { plural } from "../describe";
+import { plural } from "../../missions/describe";
 
 const BACKGROUND = "#05060b";
 const DIM = "#7f8bb0";

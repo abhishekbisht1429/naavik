@@ -18,12 +18,12 @@ import { DataTable, columnsOf } from "../../ui/DataTable";
 import { at, valueText } from "../../ui/format";
 import { Loading } from "../../ui/Loading";
 import { REFRESH_MS } from "../launches/LaunchesPage";
-import { InMission } from "../missions/overview/InMission";
+import { InMission } from "./overview/InMission";
 import { AcrossCheckpointsSection } from "./AcrossCheckpointsSection";
 import { ConfigLens } from "./ConfigLens";
 import { CurvesSection } from "./CurvesSection";
 import { FetchMetrics, NotFetched } from "./FetchMetrics";
-import { ExperimentsOverview } from "../missions/overview/MissionOverview";
+import { ExperimentsOverview } from "./overview/MissionOverview";
 import { RecordsLens } from "./RecordsLens";
 import { type ComparisonSearch, comparisonQuery, comparisonSearch, hasSources, type Lens, LENSES, missionsToFetch, targetsOf } from "./search";
 import {

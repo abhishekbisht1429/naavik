@@ -27,7 +27,7 @@ import { CheckpointsRead } from "./Checkpoints";
 import { type AxisKind, defaultAxis, runsOfListing, type TreeNode } from "./experimentTree";
 import { runAnalyses, runSettings, settingLabels } from "./resultsTable";
 import { ResultsSelection, type SelectionShared } from "./ResultsSelection";
-import { InMission } from "../missions/overview/InMission";
+import { InMission } from "../comparisons/overview/InMission";
 import { launchPage } from "../home/pages";
 import { SessionLink } from "../missions/JobTree";
 

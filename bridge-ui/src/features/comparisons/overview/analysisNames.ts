@@ -8,7 +8,7 @@
 import { missionNameOf } from "../../launches/launchIds";
 import { shortestNames } from "../../../ui/format";
 import { ABSENT, fileShort, type Overview, stampText } from "./overview";
-import { plural } from "../describe";
+import { plural } from "../../missions/describe";
 
 type Entry = Overview["analysis_entries"][number];
 type AnalysisMission = Overview["analyses"][number];

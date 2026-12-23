@@ -7,7 +7,7 @@ import { Accordion, Alert, Code, List, Stack, Text } from "@mantine/core";
 
 import { useDomain } from "../../api/hooks";
 import { Loading } from "../../ui/Loading";
-import { originText } from "../missions/overview/overview";
+import { originText } from "./overview/overview";
 import { agreed, type ComparedFact, comparedText, type ConfigCompared, type LensColumn, lensColumns } from "./lenses";
 import { type LensCell, type LensRow, type LensSection, LensTable } from "./LensTable";
 

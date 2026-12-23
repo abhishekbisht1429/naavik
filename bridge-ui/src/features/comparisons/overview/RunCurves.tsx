@@ -5,7 +5,7 @@
 
 import type { Curves } from "../../../api/presentation";
 import { withGroupNames } from "../../../ui/figures";
-import { TagCurves } from "../../comparisons/TagCurves";
+import { TagCurves } from "../TagCurves";
 import type { Overview } from "./overview";
 
 type Run = Overview["experiments"][number];

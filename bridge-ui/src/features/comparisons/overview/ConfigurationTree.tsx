@@ -22,7 +22,7 @@ import {
   ADDABLE, configurationRuns, configurationTree, leafConfiguration, nodeValue, offeredLevels,
 } from "./configurationTree";
 import { BEST_COLOUR, type Overview, overviewKey, scoreColour, scoreFormat, scoreRange, scoring, shortText, valueNames } from "./overview";
-import { plural } from "../describe";
+import { plural } from "../../missions/describe";
 
 const BACKGROUND = "#05060b";
 const DIM = "#7f8bb0";

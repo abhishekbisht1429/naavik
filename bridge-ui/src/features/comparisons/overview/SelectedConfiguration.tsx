@@ -26,7 +26,7 @@ import { differences, fileShort, originText, type Overview, type OverviewAsked, 
 import { analysisMissionNames, entryName, entryShort, entryTitle, namesApart } from "./analysisNames";
 import { launchPage, runPage } from "../../home/pages";
 import { jobAndRecipe } from "../../launches/experimentTree";
-import { plural } from "../describe";
+import { plural } from "../../missions/describe";
 
 export interface SelectedProps {
   overview: Overview;

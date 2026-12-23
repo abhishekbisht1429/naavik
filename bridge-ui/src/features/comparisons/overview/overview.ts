@@ -7,7 +7,7 @@ import type { Model } from "../../../api/models";
 import { shortNumber } from "../../../ui/axis";
 import { missionNameOf } from "../../launches/launchIds";
 import { shortestNames } from "../../../ui/format";
-import { plural } from "../describe";
+import { plural } from "../../missions/describe";
 
 export type Overview = Model<"MissionOverviewView">;
 export type OverviewConfiguration = Model<"OverviewConfigurationView">;

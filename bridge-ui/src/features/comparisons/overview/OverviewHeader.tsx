@@ -9,7 +9,7 @@ import { Checkbox, Popover, SegmentedControl, Select, Stack, Text } from "@manti
 import { Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 
-import { FetchMetrics } from "../../comparisons/FetchMetrics";
+import { FetchMetrics } from "../FetchMetrics";
 import { runStateColour, runStateCounts, runStateText } from "./runStates";
 import { LaunchNumbers } from "./LaunchNumber";
 import { launchOfNode, launchPage } from "../../home/pages";
@@ -18,7 +18,7 @@ import { useTags } from "../../home/tags";
 import { analysisOutcomeText, askingEntry, launchReads, readsText } from "./analyses";
 import { analysisMissionNames, entryName, entryShort, entryTitle } from "./analysisNames";
 import { askedSettings, fileShort, launchFiles, type Overview, type OverviewAsked, READINGS, readingText } from "./overview";
-import { plural } from "../describe";
+import { plural } from "../../missions/describe";
 
 export interface HeaderProps {
   overview: Overview;

@@ -17,7 +17,7 @@ import { REFRESH_MS } from "./LaunchesPage";
 import { versionLabels, type VersionLabel } from "./versions";
 import { attemptCount, byLastAttempt, lastResumed } from "./attempts";
 import { AnchorLink } from "../../ui/links";
-import { overviewLink } from "../missions/overview/overviewAddress";
+import { overviewLink } from "../comparisons/overview/overviewAddress";
 
 type Launch = Model<"Mission">;
 

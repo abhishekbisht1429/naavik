@@ -13,7 +13,7 @@ import { StateBadge, stateLabel } from "../../ui/StateBadge";
 import { type LaunchObservation, useLaunchObservation } from "./launchStates";
 import { REFRESH_MS } from "./LaunchesPage";
 import { launchPage } from "../home/pages";
-import { overviewLink } from "../missions/overview/overviewAddress";
+import { overviewLink } from "../comparisons/overview/overviewAddress";
 
 type Mission = Model<"Mission">;
 

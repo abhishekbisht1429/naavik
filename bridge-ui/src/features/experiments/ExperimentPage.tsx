@@ -12,7 +12,7 @@ import { ActionGlyph } from "../../ui/actionIcons";
 import { DataTable, columnsOf } from "../../ui/DataTable";
 import { valueText } from "../../ui/format";
 import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
-import { InMission } from "../missions/overview/InMission";
+import { InMission } from "../comparisons/overview/InMission";
 import { Loading } from "../../ui/Loading";
 import { StateBadge, stateLabel } from "../../ui/StateBadge";
 import { TextBlock } from "../../ui/TextBlock";

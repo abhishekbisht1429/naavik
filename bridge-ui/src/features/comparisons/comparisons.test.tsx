@@ -11,8 +11,8 @@ import { fakeBridge, json, type Sent } from "../../api/testing";
 
 type Asked = Sent & { url: URL };
 import { routeTree } from "../../app/router";
-import { overviewLink } from "../missions/overview/overviewAddress";
-import { launchOf } from "../missions/overview/overviewPageTesting";
+import { overviewLink } from "./overview/overviewAddress";
+import { launchOf } from "./overview/overviewPageTesting";
 
 afterEach(cleanup);
 

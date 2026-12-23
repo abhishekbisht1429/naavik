@@ -8,7 +8,7 @@ import { bridgeClient } from "../../api/client";
 import { BridgeProvider } from "../../api/hooks";
 import { fakeBridge, json, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
-import { overviewAnswer } from "../missions/overview/overviewTesting";
+import { overviewAnswer } from "./overview/overviewTesting";
 import { agreed, type ConfigCompared, hoursText, lensColumns, lensFacts, type Records, recordText } from "./lenses";
 import { cellText } from "./LensTable";
 import { comparisonQuery, comparisonSearch, hasSources, targetsOf } from "./search";

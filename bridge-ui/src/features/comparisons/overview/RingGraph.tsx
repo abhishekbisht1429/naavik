@@ -16,7 +16,7 @@ import { BEST_COLOUR, cautionsSay, CODE_COLOUR, drawnEnds, inkOn, launchesText, 
 import { arrowhead, type Box, heightWithKeys, type LinkShape, linkShape, placeRingTexts, ringLayout, type RingPlaces, type Size } from "./ringLayout";
 import { runStateCounts, runStateText, runsOfConfigurations } from "./runStates";
 import { StateArcs, Wave } from "./StateMarks";
-import { plural } from "../describe";
+import { plural } from "../../missions/describe";
 
 /** Each link kind's colour; the path's (the best's gold); and a link whose ends have no score. */
 export const LINK_COLOURS = { setting: "#8fb4ff", file: "#c9a2ff", several: "#f5b76b", path: BEST_COLOUR, unscored: "#4b5573", own: "#5b8cff" } as const;

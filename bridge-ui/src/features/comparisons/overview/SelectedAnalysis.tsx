@@ -18,7 +18,7 @@ import type { SelectedProps } from "./SelectedConfiguration";
 import { againLink, overviewLink } from "./overviewAddress";
 import { launchPage } from "../../home/pages";
 import { jobAndRecipe } from "../../launches/experimentTree";
-import { plural } from "../describe";
+import { plural } from "../../missions/describe";
 
 export function SelectedAnalysis({ overview, asked, index, names, launchNumbers, file, comparing, onCompare, compared, onCloseCompare }: SelectedProps) {
   const configuration = overview.configurations[index]!;
