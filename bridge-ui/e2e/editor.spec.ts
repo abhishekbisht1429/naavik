@@ -90,7 +90,8 @@ test("a session file is edited, checked, launched and its mission followed", asy
   const ofMission = page.getByText("of mission", { exact: false });
   await expect(ofMission).toBeVisible();
   await ofMission.getByRole("link", { name: sessionFile, exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/missions/${sessionFile.replace(/[.]/g, "\\.")}$`));
+  // (It opens on the mission's overview, the launch followed from lit: a query may follow the file.)
+  await expect(page).toHaveURL(new RegExp(`/missions/${sessionFile.replace(/[.]/g, "\\.")}(\\?|$)`));
   await expect(page.getByLabel("Generated from")).toContainText(sessionFile);
   // (The launch page, kept open in its tab, has the badge too, hidden.)
   await expect(page.getByText("generated", { exact: true }).locator("visible=true")).toHaveCount(1);
