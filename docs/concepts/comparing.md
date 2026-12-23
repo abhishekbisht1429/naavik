@@ -102,6 +102,27 @@ under `outcome`, which is left out when no run is here. Experiments of any
 launches can be compared this way: the same code makes a mission's overview
 from all of its launches' experiments.
 
+## Whatever is chosen, one view
+
+A mission's overview and a comparison of chosen experiments are one answer,
+asked two ways: of a mission file (its launches), or of **targets**
+(`experiment:`, `launch:`, `tag:`), whatever files they were launched from.
+Launches of one file keep the numbers that file's page gives them; launches
+of several files are numbered among those compared, and each says its file.
+
+Beside the configs and the scores, `naavik.comparison.records` gives what
+each experiment's runs recorded: its **code** (the commit; whether with
+uncommitted changes), **where** it ran, its **environment** (python, torch,
+CUDA, the packages' hash, the framework's version and commit), its
+**devices**, and its **cost** over every run of it (resumes and restarts:
+how many, their hours, GPU-hours, how the latest ended). The environment and
+devices are its latest run's.
+
+All of it is read on this machine: where a launch ran, or its fetched copy.
+A launch that is not here is named (`here` false in the overview,
+`not_here` in the sessions' summary and the records), so a page shows what
+it has and offers to fetch the rest. Nothing is asked of another host.
+
 ## What an experiment ran
 
 When a launch is made, its receipt records each experiment's resolved
