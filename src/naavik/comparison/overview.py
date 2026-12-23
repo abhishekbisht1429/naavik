@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import statistics
 from collections import deque
 from dataclasses import dataclass, field
@@ -399,10 +400,25 @@ class Outcome:
         return value > than if self.higher_is_better else value < than
 
 
+#: What a lower value of is better: words a name has anywhere in it, and those a part of it ends with (`err`,
+#: `grad_norm`; not `interrupted`, `normalized_acc`).
+_LOWER_ANYWHERE = ("loss", "error", "perplexity", "distance")
+_LOWER_ENDING = ("err", "norm")
+
+
+def higher_is_better(name: str) -> bool:
+    """Whether a higher value of `name` (a metric's tag, a quantity an analysis recorded) is better, as its name
+    suggests: lower for a loss, an error, a perplexity, a distance or a norm. The one guess every outcome starts
+    with; who asks may say otherwise."""
+    name = name.lower()
+    return not (any(word in name for word in _LOWER_ANYWHERE)
+                or any(part.endswith(_LOWER_ENDING) for part in re.split(r"[^a-z]+", name)))
+
+
 def default_outcome(tags: Sequence[str], *, reading: str = "mean_last_n") -> Outcome | None:
     """An outcome to start with, of `tags` (the most written first): a
     validation metric (val, eval, test) when there is one, an accuracy before
-    a loss; lower is better for a loss or an error. None for no tag."""
+    a loss; which way is better as its name suggests (`higher_is_better`). None for no tag."""
     if not tags:
         return None
 
@@ -413,8 +429,7 @@ def default_outcome(tags: Sequence[str], *, reading: str = "mean_last_n") -> Out
         return (not held_out, kind)
 
     tag = min(tags, key=rank)
-    lower = any(word in tag.lower() for word in ("loss", "error", "err", "perplexity"))
-    return Outcome(tag, reading=reading, higher_is_better=not lower)
+    return Outcome(tag, reading=reading, higher_is_better=higher_is_better(tag))
 
 
 def experiment_statuses(view: Any, experiments: Iterable[str]) -> dict[str, str | None]:

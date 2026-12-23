@@ -67,6 +67,7 @@ export function overviewAnswer(change: Partial<Overview> = {}): Overview {
     ],
     links: [link(0, 1, "setting", 0.03), link(0, 2, "file", 0.01), link(1, 3, "file", 0.02), link(2, 3, "setting", 0.04)],
     tags: ["val/acc", "train/loss"],
+    lower_is_better: ["train/loss"],
     outcome: { tag: "val/acc", reading: "mean_last_n", higher_is_better: true, last_n: 5 },
     best: 3,
     path: [2, 3],
@@ -102,7 +103,7 @@ export function analysedAnswer(change: Partial<Overview> = {}): Overview {
   });
   const entry = (settings: Record<string, unknown>, configurations: number) => ({
     file: "campaigns/vit/missions/probes.yaml", quantity: "probe/acc", kind: "scalar", entries: [], role: "sample",
-    fields: ["mean", "min", "max"], settings, configurations, named: settings, version: null,
+    fields: ["mean", "min", "max"], settings, configurations, higher_is_better: true, named: settings, version: null,
   });
   return overviewAnswer({
     analyses: [{ file: "campaigns/vit/missions/probes.yaml", launches: [PROBE_1, PROBE_2], here: [PROBE_1, PROBE_2],
@@ -172,6 +173,7 @@ export function analysisMissionAnswer(change: Partial<Overview> = {}): Overview 
       { a: 2, b: 3, settings: [0], file: [], steps: 1, kind: "setting", verdict: "better", difference: 0.04, noise: 0.002, step: null, better: 3 },
     ],
     tags: ["probe/acc", "probe/loss"],
+    lower_is_better: ["probe/loss"],
     quantities: [
       { name: "probe/acc", kind: "scalar", entries: [], role: "sample", fields: ["mean", "min", "max"] },
       { name: "probe/loss", kind: "scalar", entries: [], role: "progress", fields: ["last", "mean", "min", "max"] },

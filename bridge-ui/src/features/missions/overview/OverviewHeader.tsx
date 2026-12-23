@@ -15,7 +15,7 @@ import { LaunchNumbers } from "./LaunchNumber";
 import { launchOfNode, launchPage } from "../../home/pages";
 import { TagChooser } from "./TagChooser";
 import { useTags } from "../../home/tags";
-import { analysisOutcomeText, askingEntry, higherIsBetter, launchReads, readsText } from "./analyses";
+import { analysisOutcomeText, askingEntry, launchReads, readsText } from "./analyses";
 import { analysisMissionNames, entryName, entryShort, entryTitle } from "./analysisNames";
 import { askedSettings, fileShort, type Overview, type OverviewAsked, READINGS, readingText } from "./overview";
 import { plural } from "../describe";
@@ -179,7 +179,7 @@ function OutcomePicker({ overview, asked, onAsk, launchNumbers }: Pick<HeaderPro
             <div role="group" aria-label="From its own sessions">
               <div className="mo-title">From its own sessions</div>
               <TagChooser tags={tags} chosen={!analysis ? outcome.tag : null} label="its own sessions' metrics"
-                onChoose={(tag) => ownAsk({ metric: tag, higherIsBetter: !/loss|err|perplexity/i.test(tag) })} />
+                onChoose={(tag) => ownAsk({ metric: tag, higherIsBetter: !overview.lower_is_better.includes(tag) })} />
             </div>
           )}
           {overview.analyses.map((mission) => {
@@ -318,7 +318,7 @@ function RecordedPicker({ overview, asked, onAsk }: Pick<HeaderProps, "overview"
             <div className="mo-entries">
               {overview.quantities.map((each) => (
                 <button key={each.name} type="button" className="mo-entry" aria-pressed={each.name === outcome.tag} aria-label={each.name}
-                  onClick={() => ask({ quantity: each.name, field: null, part: null, higherIsBetter: higherIsBetter(each.name) })}>
+                  onClick={() => ask({ quantity: each.name, field: null, part: null, higherIsBetter: !overview.lower_is_better.includes(each.name) })}>
                   <span className="mo-mono">{each.name === outcome.tag ? "✓ " : "\u2002 "}{each.name}</span>
                   <span className="mo-dim">{each.kind}{each.entries.length ? ` · ${each.entries.length} ${each.kind === "family" ? "keys" : "entries"}` : ""}</span>
                   <span className="mo-dim">{each.role === "progress" ? "progress (last)" : "over its samples"}</span>

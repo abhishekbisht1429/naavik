@@ -18,7 +18,7 @@ test("an outcome from analyses is asked by its mission file, quantity, own setti
   // Another entry of the same quantity keeps how it was read; a loss is lower-better.
   const again = askingEntry(analysedAnswer().analysis_entries[0]!, { ...asked, field: "max", checkpoint: "best", higherIsBetter: false });
   expect([again.field, again.checkpoint, again.higherIsBetter]).toEqual(["max", "best", false]);
-  expect(askingEntry({ ...analysedAnswer().analysis_entries[0]!, quantity: "probe/loss" }).higherIsBetter).toBe(false);
+  expect(askingEntry({ ...analysedAnswer().analysis_entries[0]!, quantity: "probe/loss", higher_is_better: false }).higherIsBetter).toBe(false);
 });
 
 test("an entry is named by its file and own settings in short", () => {

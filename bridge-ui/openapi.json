@@ -19495,6 +19495,14 @@
             "type": "array",
             "title": "Tags"
           },
+          "lower_is_better": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Lower Is Better",
+            "default": []
+          },
           "outcome": {
             "anyOf": [
               {
@@ -19682,6 +19690,7 @@
           "configurations",
           "links",
           "tags",
+          "lower_is_better",
           "outcome",
           "best",
           "path",
@@ -20781,6 +20790,11 @@
             "type": "integer",
             "title": "Configurations"
           },
+          "higher_is_better": {
+            "type": "boolean",
+            "title": "Higher Is Better",
+            "default": true
+          },
           "named": {
             "additionalProperties": true,
             "type": "object",
@@ -20809,6 +20823,7 @@
           "fields",
           "settings",
           "configurations",
+          "higher_is_better",
           "named",
           "version"
         ],

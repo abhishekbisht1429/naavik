@@ -6282,6 +6282,11 @@ export interface components {
             links: components["schemas"]["OverviewLinkView"][];
             /** Tags */
             tags: string[];
+            /**
+             * Lower Is Better
+             * @default []
+             */
+            lower_is_better: string[];
             outcome: components["schemas"]["OverviewOutcomeView"] | null;
             /** Best */
             best: number | null;
@@ -6762,6 +6767,11 @@ export interface components {
             };
             /** Configurations */
             configurations: number;
+            /**
+             * Higher Is Better
+             * @default true
+             */
+            higher_is_better: boolean;
             /**
              * Named
              * @default {}

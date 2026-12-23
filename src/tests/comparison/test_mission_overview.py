@@ -13,7 +13,8 @@ import yaml
 from naavik import comparison
 from naavik.comparison.overview import (
     ABOUT, BETTER, FAILED, FILE, FINISHED, ONE_RUN, QUEUED, RUNNING, SETTING, SEVERAL, STOPPED, Outcome, Run,
-    configuration_graph, configuration_keys, default_outcome, mission_overview, run_state, scored)
+    configuration_graph, configuration_keys, default_outcome, higher_is_better,
+    mission_overview, run_state, scored)
 from naavik.launcher.actions.receipts import load_receipt
 from naavik.launcher.services.batches import load_receipts
 from naavik.launcher.services.receipt import recorded_experiments
@@ -328,6 +329,15 @@ def test_an_outcome_to_start_with_is_a_held_out_metric():
     assert default_outcome(["train/loss", "val/loss", "val/acc"]).tag == "val/acc"
     assert default_outcome(["train/loss", "val/loss"]) == Outcome("val/loss", higher_is_better=False)
     assert default_outcome([]) is None
+
+
+@pytest.mark.parametrize("name, higher", [
+    ("val/acc", True), ("probe/normalized_acc", True), ("interrupted_fraction", True),
+    ("train/loss", False), ("test/error_rate", False), ("mean_abs_err", False), ("optimizer/grad_norm", False),
+    ("perplexity", False), ("probe/cosine_distance", False)])
+def test_which_way_is_better_is_guessed_by_name_alike_for_every_outcome(name, higher):
+    assert higher_is_better(name) is higher
+    assert default_outcome([name]).higher_is_better is higher
 
 
 # -- a mission's launches ----------------------------------------------------------------------

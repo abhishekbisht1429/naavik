@@ -237,6 +237,8 @@ class OverviewAnalysisEntryView(ApiModel):
     fields: list[str]
     settings: dict[str, Any]
     configurations: int
+    #: Whether a higher value is better, as its quantity's name suggests: what an outcome of it starts with.
+    higher_is_better: bool = True
     #: Those of its settings that name it among its mission's entries (what varies within a version; the rest are
     #: its version's), and its version (an index into its mission's `versions`; null: it has one).
     named: dict[str, Any] = {}
@@ -306,8 +308,10 @@ class MissionOverviewView(Reported):
     starts: list[OverviewStartView]
     configurations: list[OverviewConfigurationView]
     links: list[OverviewLinkView]
-    #: Every metric its runs read here write, the most written first.
+    #: Every metric its runs read here write, the most written first (an analysis mission's: `quantities`).
     tags: list[str]
+    #: Those of `tags` a lower value of is better, as their names suggest: what an outcome of one starts with.
+    lower_is_better: list[str] = []
     #: Null: nothing to score by (no run read here writes a metric).
     outcome: OverviewOutcomeView | None
     #: The best configuration (null: none has a finished run with the outcome).
@@ -345,7 +349,7 @@ class MissionOverviewView(Reported):
     @classmethod
     def of(cls, file: str, found, warnings: list[str]) -> "MissionOverviewView":
         from naavik.comparison import parts_of
-        from naavik.comparison.overview import configuration_keys
+        from naavik.comparison.overview import configuration_keys, higher_is_better
 
         graph, scored = found.graph, found.scored
 
@@ -428,6 +432,7 @@ class MissionOverviewView(Reported):
                                       source_file=start.source, source_version=start.source_version)
                     for start in graph.starts],
             configurations=configurations, links=links, tags=list(found.tags),
+            lower_is_better=[tag for tag in found.tags if not higher_is_better(tag)],
             outcome=None if outcome is None else OverviewOutcomeView(
                 tag=outcome.tag, reading=outcome.reading, higher_is_better=outcome.higher_is_better,
                 last_n=outcome.last_n),
@@ -447,6 +452,8 @@ class MissionOverviewView(Reported):
 
 
 def _analyses(found, spread) -> dict:
+    from naavik.comparison.overview import higher_is_better
+
     analyses, asked, training = found.analyses, found.analysis, found.training_scored
     entries = [] if analyses is None else analyses.entries
     return dict(
@@ -462,7 +469,7 @@ def _analyses(found, spread) -> dict:
         analysis_entries=[OverviewAnalysisEntryView(
             file=entry.file, quantity=entry.quantity, kind=entry.kind, entries=list(entry.entries), role=entry.role,
             fields=list(entry.fields), settings=dict(entry.settings), configurations=entry.configurations,
-            named=dict(entry.named), version=entry.version)
+            higher_is_better=higher_is_better(entry.quantity), named=dict(entry.named), version=entry.version)
             for entry in entries],
         analysed=[] if analyses is None else [OverviewAnalysedView(
             configuration=item.configuration, entry=item.entry, launches=list(item.launches),

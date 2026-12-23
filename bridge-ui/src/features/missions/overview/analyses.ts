@@ -12,12 +12,7 @@ export type { AnalysisAsked };
 export type AnalysisEntry = Overview["analysis_entries"][number];
 export type AnalysedAlong = Overview["analysed"][number];
 
-/** Whether a higher `quantity` is better, as its name suggests (losses, errors: lower). */
-export function higherIsBetter(quantity: string): boolean {
-  return !/loss|err|perplexity|distance|norm/i.test(quantity);
-}
-
-/** `entry` asked: its first field, at the latest checkpoint, the way its name suggests is better. */
+/** `entry` asked: its first field, at the latest checkpoint, the way the core says is better. */
 export function askingEntry(entry: AnalysisEntry, before?: AnalysisAsked): AnalysisAsked {
   const same = before && before.quantity === entry.quantity && before.file === entry.file;
   return {
@@ -25,7 +20,7 @@ export function askingEntry(entry: AnalysisEntry, before?: AnalysisAsked): Analy
     part: same ? before.part ?? null : null,
     field: same && before.field && entry.fields.includes(before.field) ? before.field : null,
     checkpoint: before?.checkpoint ?? "latest",
-    higherIsBetter: same ? before.higherIsBetter : higherIsBetter(entry.quantity),
+    higherIsBetter: same ? before.higherIsBetter : entry.higher_is_better,
   };
 }
 

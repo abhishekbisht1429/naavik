@@ -7,7 +7,7 @@
 import { useMemo } from "react";
 
 import {
-  analysedFormat, bestByAnalysis, higherIsBetter, ordinal, shownEntry, trainingVsAnalysis,
+  analysedFormat, bestByAnalysis, ordinal, shownEntry, trainingVsAnalysis,
 } from "./analyses";
 import { BEST_COLOUR, type Overview, scoreFormat } from "./overview";
 import { entryName, entryShort, entryTitle } from "./analysisNames";
@@ -30,7 +30,7 @@ export function TrainingVsAnalysis({ overview, names, selected, onSelect, lit }:
   const entry = shownEntry(overview);
   const described = entry === null ? undefined : overview.analysis_entries[entry];
   const checkpoint = (overview.analysis?.checkpoint ?? "latest") as "latest" | "best";
-  const higher = overview.analysis?.higher_is_better ?? (described ? higherIsBetter(described.quantity) : true);
+  const higher = overview.analysis?.higher_is_better ?? described?.higher_is_better ?? true;
   const paired = useMemo(() => (entry === null ? [] : trainingVsAnalysis(overview, entry, checkpoint, higher)),
     [overview, entry, checkpoint, higher]);
   const outcome = overview.outcome;

@@ -436,6 +436,7 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
     from naavik.comparison.overview import (
         LaunchFacts, MissionOverview, Outcome, _commit, _receipts_dir, _varied, configuration_graph, experiment_statuses, run_state,
         scored)
+    from naavik.comparison.overview import higher_is_better as as_named
     from naavik.launcher.actions.file_and_launch_graph import experiment_node
     from naavik.launcher.errors import HpcError
     from naavik.launcher.services.receipt import recorded_experiments
@@ -519,8 +520,7 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
     if name is not None:
         wanted = next(each for each in quantities if each.name == name)
         outcome = Outcome(name, reading="last" if checkpoint == "latest" else "best",
-                          higher_is_better=higher_is_better if higher_is_better is not None
-                          else not any(word in name.lower() for word in ("loss", "err", "perplexity")))
+                          higher_is_better=higher_is_better if higher_is_better is not None else as_named(name))
         try:
             found = analysis_values(selection, name, field=field, entry=part)
         except PresentationError as error:
