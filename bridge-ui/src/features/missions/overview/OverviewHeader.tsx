@@ -12,7 +12,7 @@ import { useMemo, useState } from "react";
 import { FetchMetrics } from "../../comparisons/FetchMetrics";
 import { runStateColour, runStateCounts, runStateText } from "./runStates";
 import { LaunchNumbers } from "./LaunchNumber";
-import { launchPage } from "../../home/pages";
+import { launchOfNode, launchPage } from "../../home/pages";
 import { TagChooser } from "./TagChooser";
 import { useTags } from "../../home/tags";
 import { analysisOutcomeText, askingEntry, higherIsBetter, launchReads, readsText } from "./analyses";
@@ -103,8 +103,7 @@ function LaunchesPicker({ asked, onAsk, allLaunches }: Pick<HeaderProps, "asked"
     const mine = new Set(allLaunches);
     return tags.flatMap((tag) => {
       const launches = [...new Set(tag.members.flatMap((member) => {
-        const [kind, rest = ""] = [member.slice(0, member.indexOf(":")), member.slice(member.indexOf(":") + 1)];
-        const launch = kind === "launch" ? rest : kind === "experiment" ? rest.split("/")[0]! : null;
+        const launch = launchOfNode(member);
         return launch && mine.has(launch) ? [launch] : [];
       }))];
       return launches.length ? [{ name: tag.name, colour: tag.colour, launches }] : [];

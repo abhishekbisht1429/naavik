@@ -45,6 +45,14 @@ export function experimentNodeId(launch: string, experiment: string): string {
   return `experiment:${launch}/${experiment}`;
 }
 
+/** The launch a launch's or one of its experiments' id in that graph (`launchNodeId`, `experimentNodeId`) is of;
+ * null for any other node. */
+export function launchOfNode(id: string): string | null {
+  if (id.startsWith("launch:")) return id.slice("launch:".length);
+  if (id.startsWith("experiment:")) return id.slice("experiment:".length).split("/")[0] || null;
+  return null;
+}
+
 /** The id the campaign `campaign`'s ring has in that graph's drawings (a campaign is no dot: its ring is round its files). */
 export function campaignRingId(campaign: string): string {
   return `campaign:${campaign}`;

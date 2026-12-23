@@ -368,7 +368,7 @@ export function pairVerdict(overview: Pick<Overview, "links" | "configurations" 
   const [first, second] = [overview.configurations[a]?.score, overview.configurations[b]?.score];
   if (!first || !second) return { verdict: "unknown", difference: null, noise: null, step: null, better: null, linked: false };
   const difference = second.mean - first.mean;
-  const higher = overview.analysis ? overview.analysis.higher_is_better !== false : overview.outcome?.higher_is_better !== false;
+  const higher = scoring(overview)?.higher_is_better !== false;
   const better = difference === 0 ? null : (difference > 0) === higher ? b : a;
   if (first.std === null || first.std === undefined || second.std === null || second.std === undefined) {
     return { verdict: "one_run", difference, noise: null, step: null, better, linked: false };

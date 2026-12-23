@@ -11,7 +11,8 @@ import { AnchorLink, MenuItemLink } from "../../../ui/links";
 import { CHECKPOINT_COLOURS, CheckpointChart } from "./CheckpointChart";
 import { ComparePair } from "./ComparePair";
 import { namedAs, RunCurves } from "./RunCurves";
-import { runStateColour, runStateText } from "./runStates";
+import { runStateColour, runStateText, type RunState } from "./runStates";
+import { RunMark } from "./StateMarks";
 import { ValueChange } from "./ValueChange";
 import {
   type AnalysedAlong, analysedFormat, analysedOf, analysisLaunchNumbers, readsText, spanText, stepText,
@@ -116,16 +117,16 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
       {runs.length > 0 && (
         <div>
           <div className="mo-title" style={{ marginBottom: 4 }}>Runs</div>
-          <div className="mo-rows" style={{ gridTemplateColumns: "12px minmax(0, 1fr) auto" }} aria-label="Its runs">
+          <div className="mo-rows" style={{ gridTemplateColumns: "16px minmax(0, 1fr) auto" }} aria-label="Its runs">
             {runs.map((run) => {
               const runColour = range ? scoreColour(run.value, range.worst, range.best) : "#8fb4ff";
               const state = run.state === "finished" || run.state === null || run.state === undefined ? null : run.state;
               const stateColour = state ? runStateColour(state) : undefined;
               return (
                 <div key={run.experiment} style={{ display: "contents" }}>
-                  <svg width={10} height={10} aria-hidden>
-                    {state === "failed" || !state ? <circle cx={5} cy={5} r={4} fill={stateColour ?? runColour} />
-                      : <circle cx={5} cy={5} r={4} fill="none" stroke={stateColour} strokeWidth={1.5} />}
+                  {/* Marked as on the timeline. */}
+                  <svg width={16} height={16} aria-hidden style={{ overflow: "visible" }}>
+                    <RunMark state={(state ?? "finished") as RunState} cx={8} cy={8} colour={runColour} />
                   </svg>
                   <AnchorLink {...runPage(run.launch, run.name)} className="mo-mono mo-open"
                     title="Open its experiment page" aria-label={`Open #${launchNumbers.get(run.launch) ?? "?"} ${run.name}`}>
