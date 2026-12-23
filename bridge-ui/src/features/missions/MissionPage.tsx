@@ -282,7 +282,7 @@ function MissionDetails({ file, tab, onTab, at, onAt }: {
             <Tabs.Tab value="file">Mission file</Tabs.Tab>
           </Tabs.List>
           <Tabs.Panel value="overview" pt="sm">
-            <MissionOverview file={file.path} name={file.path.split("/").pop() ?? file.path} onOpenFile={() => onTab("file")} at={at} onAt={onAt} />
+            <MissionOverview file={file.path} name={name} onOpenFile={() => onTab("file")} at={at} onAt={onAt} />
           </Tabs.Panel>
           <Tabs.Panel value="launches" pt="sm">
             <Stack>

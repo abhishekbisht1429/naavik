@@ -18,6 +18,7 @@ import { useTags } from "../../home/tags";
 import { analysisOutcomeText, askingEntry, higherIsBetter, launchReads, readsText } from "./analyses";
 import { analysisMissionNames, entryName, entryShort, entryTitle } from "./analysisNames";
 import { askedSettings, fileShort, type Overview, type OverviewAsked, READINGS, readingText } from "./overview";
+import { plural } from "../describe";
 
 export interface HeaderProps {
   overview: Overview;
@@ -44,7 +45,7 @@ export function OverviewHeader({ overview, file, asked, onAsk, allLaunches, laun
       <div style={{ minWidth: 0 }}>
         <div className="mo-file">{file}</div>
         <div className="mo-dim" style={{ fontSize: 12.5 }} aria-label="The mission in short">
-          {overview.kind === "analysis" ? `analysis mission · ${readsInShort(overview, launchNumbers)}` : `${overview.launches.length} launch${overview.launches.length === 1 ? "" : "es"}`}
+          {overview.kind === "analysis" ? `analysis mission · ${readsInShort(overview, launchNumbers)}` : `${plural(overview.launches.length, "launch", "launches")}`}
           {" · "}{overview.experiments.length} experiments
           {states.length || unknown ? <> ({[...states, ...(unknown ? [<span key="unknown">{unknown} state not known</span>] : [])]
             .flatMap((said, at) => (at ? [", ", said] : [said]))})</> : ""}
@@ -52,7 +53,7 @@ export function OverviewHeader({ overview, file, asked, onAsk, allLaunches, laun
           {" · "}{changed.length ? <>code changed at <LaunchNumbers launches={changed} numbers={launchNumbers} /></> : "the same code throughout"}
           {versions.length > 1 ? ` · mission file in ${versions.length} versions` : ""}
           {overview.training_read && ` · ${trainingReadText(overview, overview.training_read)}`}
-          {overview.analyses.length > 0 && ` · analysed by ${overview.analyses.map((mission) => `${missionNames.get(mission.file) ?? "an analysis mission"} (${mission.launches.length} launch${mission.launches.length === 1 ? "" : "es"})`).join(", ")}`}
+          {overview.analyses.length > 0 && ` · analysed by ${overview.analyses.map((mission) => `${missionNames.get(mission.file) ?? "an analysis mission"} (${plural(mission.launches.length, "launch", "launches")})`).join(", ")}`}
         </div>
         {notHere.length > 0 && <FetchAll launches={notHere.map((launch) => launch.launch)} launchNumbers={launchNumbers} />}
       </div>
@@ -204,7 +205,7 @@ function OutcomePicker({ overview, asked, onAsk, launchNumbers }: Pick<HeaderPro
                               onClick={() => onAsk({ ...asked, analysis: askingEntry(entry, asked.analysis) })}>
                               {on ? "✓ " : ""}{entryName(overview, entry)}
                               <span className="mo-dim">
-                                {" · "}{entry.configurations} configuration{entry.configurations === 1 ? "" : "s"}
+                                {" · "}{plural(entry.configurations, "configuration")}
                                 {entry.entries.length ? ` · ${entry.entries.length} ${entry.kind === "family" ? "keys" : "entries"}` : ""}
                                 {entry.role === "progress" ? " (last: progress)" : ""}
                               </span>
@@ -276,7 +277,7 @@ function OutcomePicker({ overview, asked, onAsk, launchNumbers }: Pick<HeaderPro
 /** An analysis mission's launches in short: `2 launches (#1 reads batch.yaml #1, #2 reads batch.yaml #2)`. */
 function readsInShort(overview: Overview, launchNumbers: ReadonlyMap<string, number>): string {
   const reads = launchReads(overview);
-  const count = `${overview.launches.length} launch${overview.launches.length === 1 ? "" : "es"}`;
+  const count = `${plural(overview.launches.length, "launch", "launches")}`;
   const said = overview.launches.flatMap((launch) => (reads.has(launch.launch) ? [`#${launchNumbers.get(launch.launch) ?? "?"} reads ${reads.get(launch.launch)}`] : []));
   return said.length ? `${count} (${said.join(", ")})` : count;
 }
@@ -284,7 +285,7 @@ function readsInShort(overview: Overview, launchNumbers: ReadonlyMap<string, num
 /** How many of the training's configurations an analysis mission read: `6 of batch.yaml's 9 configurations read`. */
 function trainingReadText(overview: Overview, [read, of]: readonly [number, number]): string {
   const files = [...new Set(overview.trained.flatMap((item) => (item.file ? [fileShort(item.file)] : [])))];
-  return `${read} of ${files.length === 1 ? `${files[0]}'s` : "the training's"} ${of} configuration${of === 1 ? "" : "s"} read`;
+  return `${read} of ${files.length === 1 ? `${files[0]}'s` : "the training's"} ${plural(of, "configuration")} read`;
 }
 
 /** An analysis mission's outcome: a quantity its analyses recorded, read as one of its fields (of one entry, or

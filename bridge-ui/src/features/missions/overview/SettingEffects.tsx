@@ -9,6 +9,7 @@ import { useMemo } from "react";
 
 import { type EffectPanel, settingEffects } from "./effects";
 import { type Overview, scoreColour, scoreFormat, scoreRange, scoring, shortText, valueNames, valueText } from "./overview";
+import { plural } from "../describe";
 
 const BACKGROUND = "#05060b";
 const DIM = "#7f8bb0";
@@ -75,8 +76,8 @@ function Panel({ panel, overview, names, selected, onSelect, lit }: SettingEffec
           <div className="mo-dim" style={{ fontSize: 11.5 }} aria-label={`${panel.name} in its pairs`}
             title={panel.winner ? valueText(panel.winner.value) : undefined}>
             {panel.winner
-              ? `${shortText(text(panel.winner.value), 24)} better in ${panel.winner.wins} of ${panel.winner.of} pair${panel.winner.of === 1 ? "" : "s"}`
-              : `${panel.pairs.length} pair${panel.pairs.length === 1 ? "" : "s"}, none told apart`}
+              ? `${shortText(text(panel.winner.value), 24)} better in ${panel.winner.wins} of ${plural(panel.winner.of, "pair")}`
+              : `${plural(panel.pairs.length, "pair")}, none told apart`}
           </div>
         </div>
         {panel.gain !== null && (

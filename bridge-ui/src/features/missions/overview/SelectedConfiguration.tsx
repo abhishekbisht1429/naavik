@@ -25,6 +25,7 @@ import { differences, fileShort, originText, type Overview, scoreColour, scoredB
 import { analysisMissionNames, entryName, entryShort, entryTitle, namesApart } from "./analysisNames";
 import { launchPage, runPage } from "../../home/pages";
 import { jobAndRecipe } from "../../launches/experimentTree";
+import { plural } from "../describe";
 
 export interface SelectedProps {
   overview: Overview;
@@ -85,7 +86,7 @@ export function SelectedConfiguration({ overview, index, names, launchNumbers, f
               {score.std !== null && score.std !== undefined ? ` · ±${format(score.std)} over ${score.n} training runs` : ""}
               {training && overview.outcome ? <> · {overview.outcome.tag} {trainingFormat(training.mean)} from its own sessions</> : null}</>
             : score
-              ? <>{tag} · {score.std !== null && score.std !== undefined ? `±${format(score.std)} over ` : ""}{score.n} finished run{score.n === 1 ? "" : "s"}</>
+              ? <>{tag} · {score.std !== null && score.std !== undefined ? `±${format(score.std)} over ` : ""}{plural(score.n, "finished run")}</>
               : asked && configuration.experiments.length ? "not analysed by this entry"
                 : configuration.experiments.length ? "no finished run with the outcome" : "not run"}
           {configuration.failed ? <> · {configuration.failed} failed</> : null}

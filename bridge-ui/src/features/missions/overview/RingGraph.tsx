@@ -14,6 +14,7 @@ import { BEST_COLOUR, drawnEnds, inkOn, launchesText, linkChanges, type Overview
 import { arrowhead, linkShape, placeDotNames, placeLabels, ringLayout } from "./ringLayout";
 import { runStateCounts, runStateText, runsOfConfigurations } from "./runStates";
 import { StateArcs, Wave } from "./StateMarks";
+import { plural } from "../describe";
 
 /** Each link kind's colour; the path's (the best's gold); and a link whose ends have no score. */
 export const LINK_COLOURS = { setting: "#8fb4ff", file: "#c9a2ff", several: "#f5b76b", path: BEST_COLOUR, unscored: "#4b5573", own: "#5b8cff" } as const;
@@ -355,7 +356,7 @@ export function ringName(index: number): string {
 
 function ringSays(index: number): string {
   return index === 0 ? "Level 1: each session file as written (its starting dot)"
-    : `Level ${index + 1}: ${index} setting${index === 1 ? "" : "s"} changed from its own starting dot`;
+    : `Level ${index + 1}: ${plural(index, "setting")} changed from its own starting dot`;
 }
 
 /** A score without its leading zero (`.761`), to fit in a dot. */

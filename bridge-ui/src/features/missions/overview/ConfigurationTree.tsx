@@ -18,6 +18,7 @@ import {
   ADDABLE, configurationRuns, configurationTree, leafConfiguration, nodeValue, offeredLevels,
 } from "./configurationTree";
 import { BEST_COLOUR, type Overview, scoreColour, scoreFormat, scoreRange, scoring, shortText, valueNames } from "./overview";
+import { plural } from "../describe";
 
 const BACKGROUND = "#05060b";
 const DIM = "#7f8bb0";
@@ -302,7 +303,7 @@ const TreeBody = memo(function TreeBody({ overview, mission, colour, names, laun
               pointerEvents={away(node.runs) ? "none" : undefined} data-hidden={away(node.runs) || undefined}
               onClick={() => onSelect(index)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(index); } }}
               onMouseEnter={() => setHovered(index)} onMouseLeave={() => setHovered(null)}>
-              <title>{`${names[index]} · ${label}${score ? ` over ${score.n} finished run${score.n === 1 ? "" : "s"}` : ""} · launches ${launches || "none"}`}</title>
+              <title>{`${names[index]} · ${label}${score ? ` over ${plural(score.n, "finished run")}` : ""} · launches ${launches || "none"}`}</title>
               <rect x={leafX - 14} y={cy - ROW / 2 + 2} width={width - leafX + 8} height={ROW - 4} rx={6}
                 fill={chosen ? "#0f1d33" : hovered === index ? "#0c1527" : "transparent"}
                 stroke={chosen ? "#5ce1ff" : "none"} strokeOpacity={0.35} strokeDasharray={chosen ? "4 3" : undefined} />

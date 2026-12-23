@@ -8,6 +8,7 @@
 import { missionNameOf } from "../../launches/launchIds";
 import { shortestNames } from "../../../ui/format";
 import { ABSENT, fileShort, type Overview, stampText } from "./overview";
+import { plural } from "../describe";
 
 type Entry = Overview["analysis_entries"][number];
 type AnalysisMission = Overview["analyses"][number];
@@ -77,7 +78,7 @@ export function versionText(mission: AnalysisMission, index: number): string {
   const short = shortestNames(differs);
   const listed = differs.slice(0, 6).map((name) => short.get(name) ?? name).join(", ");
   return [`v${index + 1}`, code !== undefined && code !== ABSENT ? `code ${valueOf(code)}` : null,
-    index > 0 && differs.length ? `${differs.length} setting${differs.length === 1 ? "" : "s"} unlike v${index}: ${listed}${differs.length > 6 ? ", …" : ""}` : null,
+    index > 0 && differs.length ? `${plural(differs.length, "setting")} unlike v${index}: ${listed}${differs.length > 6 ? ", …" : ""}` : null,
   ].filter(Boolean).join(" · ");
 }
 

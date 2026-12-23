@@ -18,6 +18,7 @@ import type { SelectedProps } from "./SelectedConfiguration";
 import { againLink, overviewLink } from "./overviewAddress";
 import { launchPage } from "../../home/pages";
 import { jobAndRecipe } from "../../launches/experimentTree";
+import { plural } from "../describe";
 
 export function SelectedAnalysis({ overview, index, names, launchNumbers, file, comparing, onCompare, compared, onCloseCompare }: SelectedProps) {
   const configuration = overview.configurations[index]!;
@@ -65,7 +66,7 @@ export function SelectedAnalysis({ overview, index, names, launchNumbers, file, 
         <span style={{ fontSize: 12.5 }}>
           {score
             ? <>{by.tag} at the {checkpoint} checkpoint{checkpoint === "latest" && latest ? ` (${stepText(latest.iteration)})` : ""}
-              {" · "}{score.std !== null && score.std !== undefined ? `±${format(score.std)} over ` : ""}{score.n} training run{score.n === 1 ? "" : "s"}</>
+              {" · "}{score.std !== null && score.std !== undefined ? `±${format(score.std)} over ` : ""}{plural(score.n, "training run")}</>
             : configuration.experiments.length ? "its analyses are not read here" : "no analysis of this training configuration"}
           <br />
           <span className="mo-dim">

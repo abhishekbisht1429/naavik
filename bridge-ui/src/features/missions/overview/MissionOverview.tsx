@@ -35,6 +35,7 @@ import { Timeline, TimelineLegend } from "./Timeline";
 import { TrainingVsAnalysis } from "./TrainingVsAnalysis";
 import { WhatItRecorded } from "./WhatItRecorded";
 import { Link } from "@tanstack/react-router";
+import { plural } from "../describe";
 
 export function MissionOverview({ file, name, onOpenFile, at = NOWHERE, onAt }: {
   file: string; name: string; onOpenFile?: () => void;
@@ -174,7 +175,7 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile, at
       {header}
       {overview.problems.length > 0 && (
         <details className="mo-dim" style={{ fontSize: 12 }}>
-          <summary>{overview.problems.length} note{overview.problems.length === 1 ? "" : "s"} on what is drawn</summary>
+          <summary>{plural(overview.problems.length, "note")} on what is drawn</summary>
           <ul style={{ margin: "4px 0" }}>{overview.problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>
         </details>
       )}

@@ -7,6 +7,7 @@ import type { Model } from "../../../api/models";
 import { shortNumber } from "../../../ui/axis";
 import { missionNameOf } from "../../launches/launchIds";
 import { shortestNames } from "../../../ui/format";
+import { plural } from "../describe";
 
 export type Overview = Model<"MissionOverviewView">;
 export type OverviewConfiguration = Model<"OverviewConfigurationView">;
@@ -511,19 +512,19 @@ export function scoredBy(overview: Overview): { tag: string; unscored: string; o
     const at = analysis.checkpoint === "best" ? "best" : "latest";
     return {
       tag: `${analysis.quantity}${analysis.part ? ` [${analysis.part}]` : ""}`, unscored: "not analysed", analysis: true,
-      over: (n) => `over ${n} training run${n === 1 ? "" : "s"}, each at its ${at} checkpoint analysed`,
+      over: (n) => `over ${plural(n, "training run")}, each at its ${at} checkpoint analysed`,
     };
   }
   if (overview.kind === "analysis") {
     const at = overview.outcome?.reading === "best" ? "best" : "latest";
     return {
       tag: `${overview.outcome?.tag ?? "score"}${overview.outcome_part ? ` [${overview.outcome_part}]` : ""}`, unscored: "not read", analysis: true,
-      over: (n) => `over ${n} training run${n === 1 ? "" : "s"} read, each at its ${at} checkpoint analysed`,
+      over: (n) => `over ${plural(n, "training run")} read, each at its ${at} checkpoint analysed`,
     };
   }
   return {
     tag: overview.outcome?.tag ?? "score", unscored: "no score", analysis: false,
-    over: (n) => `over ${n} finished run${n === 1 ? "" : "s"}`,
+    over: (n) => `over ${plural(n, "finished run")}`,
   };
 }
 
