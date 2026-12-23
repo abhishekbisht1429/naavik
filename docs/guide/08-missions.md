@@ -842,6 +842,13 @@ ok: 6 experiment(s) in 1 job(s); commit ...
   as `overrides` writes one, such as `session_config.max_iterations`),
   offering the places whose values differ between its launches. A launch
   whose receipt was written before receipts recorded this is "not recorded".
+- **A launch's receipt keeps what tells later what ran.** Beside the
+  sessions: where each value comes from, with each session file as written
+  (`experiment_origins`), and what the launch's own code filled in where a
+  session says nothing (`experiment_defaults`, from the code check; left out
+  when the check is off). Comparisons read them from the receipt, so they
+  need neither the repository as it was nor the code as it was
+  ([what an experiment ran](../concepts/comparing.md#what-an-experiment-ran)).
 
 #### Checkpoint copies: an analysis on another host
 

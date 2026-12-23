@@ -9,9 +9,9 @@ A mission's overview is this over its launches' experiments
 or tags (`targets.experiments_of`) is this over those.
 
 The answer is kept until something it was made from changes: a launch's
-receipt, what its status says, a file of its runs, or the code whose
-defaults are filled in (`KEPT` answers, the longest unasked forgotten
-first). Asked again unchanged, as a page does for every pair it compares,
+receipt, what its status says, a file of its runs, or (for a launch whose
+receipt does not keep what its code filled in) the code whose defaults are
+filled in (`KEPT` answers, the longest unasked forgotten first). Asked again unchanged, as a page does for every pair it compares,
 nothing is read again."""
 
 from __future__ import annotations
@@ -111,7 +111,7 @@ def launches_of(experiments: Iterable[str], *, receipts_dir: str | Path | None =
 
 def _compared(experiments, of_launch, views, fetched, outcome, reading, defaults) -> tuple[Compared, bool]:
     """The answer, and whether it is one to keep (not when a catalog took too long to read: it may be read next time)."""
-    from naavik.comparison.config import CatalogDefaults
+    from naavik.comparison.config import LaunchDefaults
     from naavik.comparison.effective import effective_configs
     from naavik.launcher.errors import HpcError
 
@@ -123,7 +123,7 @@ def _compared(experiments, of_launch, views, fetched, outcome, reading, defaults
             configs += effective_configs(of_launch.get(view.batch_id, ()), receipts_dir=receipts_dir_of(view))
         except HpcError as error:
             problems.append(f"{view.batch_id} is not placed: {error}")
-    filled = CatalogDefaults() if defaults == "catalog" else defaults
+    filled = LaunchDefaults() if defaults == "catalog" else defaults
     graph = configuration_graph([config for config in configs if not is_analysis(config)], defaults=filled)
 
     statuses: dict[str, str | None] = {}
@@ -162,6 +162,7 @@ def _made_from(experiments, views, fetched, outcome, reading, defaults) -> tuple
     """What the answer is made from, to keep it by: None when that cannot be said (then nothing is kept)."""
     from naavik.components.isolated_project import code_state
     from naavik.file_stamps import stamp, tree_stamp
+    from naavik.launcher.services.receipt import recorded_defaults
     from naavik.reporting.sessions import ReportError
     from naavik.reporting.sources import NotFetched, mission_sources
 
@@ -183,7 +184,9 @@ def _made_from(experiments, views, fetched, outcome, reading, defaults) -> tuple
         launches.append((view.batch_id, tuple(receipt), view.state,
                          tuple((row.name, row.state) for row in view.rows or ()), runs))
         repository = view.receipt.get("repository") if isinstance(view.receipt, Mapping) else None
-        if defaults == "catalog" and isinstance(repository, str) and repository not in code:
+        # The code matters only to a launch whose receipt does not keep what its code filled in.
+        asks_code = defaults == "catalog" and recorded_defaults(view.receipt) is None
+        if asks_code and isinstance(repository, str) and repository not in code:
             state = code_state(repository) if Path(repository).is_dir() else "gone"
             if state is None:
                 return None                # not a Git repository: nothing says when its code changes

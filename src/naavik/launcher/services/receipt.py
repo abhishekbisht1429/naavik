@@ -69,9 +69,50 @@ def experiment_sessions(plan: ExecutionPlan) -> dict | None:
     without experiments."""
     if not plan.tasks:
         return None
-    sessions = {task.name: _session_of(task.config) for task in plan.tasks}
-    base = sessions[plan.tasks[0].name]
-    return {"base": base, "changes": {name: _changes(base, session) for name, session in sessions.items()}}
+    return compacted({task.name: _session_of(task.config) for task in plan.tasks})
+
+
+#: The receipt's key of what its experiments' code fills in (`experiment_defaults`).
+EXPERIMENT_DEFAULTS = "experiment_defaults"
+
+
+def compacted(by_name: dict[str, dict]) -> dict:
+    """Mappings by experiment name as a receipt keeps them: the first once (`base`), and each one's changes
+    from it (`changes`, as `experiment_sessions` describes them). Read back by `expanded`."""
+    base = next(iter(by_name.values()))
+    return {"base": base, "changes": {name: _changes(base, value) for name, value in by_name.items()}}
+
+
+def expanded(recorded: dict) -> dict[str, dict]:
+    """What `compacted` kept, by experiment name."""
+    return {name: _changed(recorded["base"], changes) for name, changes in recorded["changes"].items()}
+
+
+def experiment_defaults(plan: ExecutionPlan, defaults: dict[str, dict]) -> dict | None:
+    """What a receipt keeps (`EXPERIMENT_DEFAULTS`) of what its experiments' code fills in where their sessions
+    say nothing (`defaults`, by experiment name: `compile.compiler.CodeFacts.defaults`), kept as their sessions
+    are (`compacted`). None unless every experiment has them: a launch's are known for all or not at all."""
+    if not plan.tasks or any(task.name not in defaults for task in plan.tasks):
+        return None
+    return compacted({task.name: defaults[task.name] for task in plan.tasks})
+
+
+def recorded_defaults(receipt: dict) -> dict[str, dict] | None:
+    """What each experiment's code filled in where its session says nothing, by experiment name, as its receipt
+    keeps it (`experiment_defaults`: `{"session_config": {setting: default}, "components": {implementation:
+    {setting: default}}}`); None when the receipt keeps none (made before receipts did, or its code was not
+    asked), or what it keeps does not read."""
+    recorded = receipt.get(EXPERIMENT_DEFAULTS)
+    if not isinstance(recorded, dict):
+        return None
+    try:
+        found = expanded(recorded)
+    except (KeyError, TypeError, ValueError, IndexError):
+        return None
+    if not all(isinstance(item, dict) and isinstance(item.get("components"), dict)
+               and isinstance(item.get("session_config"), dict) for item in found.values()):
+        return None
+    return found
 
 
 def _session_of(config: dict) -> dict:
@@ -95,7 +136,32 @@ def recorded_sessions(receipt: dict) -> dict[str, dict] | None:
     recorded = receipt.get("experiment_sessions")
     if recorded is None:
         return None
-    return {name: _changed(recorded["base"], changes) for name, changes in recorded["changes"].items()}
+    return expanded(recorded)
+
+
+def what_ran(plan: ExecutionPlan, mission_file, read, *, mission: str | None, defaults: dict[str, dict] | None) -> dict:
+    """What a launch's receipt keeps, beside its experiments' sessions, to tell later what ran without its
+    repository or its code as they were: where each value comes from, with each session file as written
+    (`origins.experiment_origins`), and what the code fills in (`experiment_defaults`). `mission_file`: the
+    mission file as launched, parsed; `read(path)`: a file's bytes at the commit that runs; `mission`: the
+    mission file's path (None: generated); `defaults`: the code check's (None: it was not asked). What cannot be
+    worked out is left out: it is worked out when asked, as for a launch made before receipts kept it."""
+    from naavik.launcher.errors import HpcError
+    from naavik.launcher.services.origins import EXPERIMENT_ORIGINS, experiment_origins
+
+    kept: dict = {}
+    if not plan.tasks:
+        return kept
+    try:
+        origins = experiment_origins(plan.tasks, {task.name: _session_of(task.config) for task in plan.tasks},
+                                     mission_file, read, mission)
+    except (HpcError, ValueError, OSError, KeyError):
+        origins = None
+    if origins is not None:
+        kept[EXPERIMENT_ORIGINS] = origins
+    if defaults and (found := experiment_defaults(plan, defaults)) is not None:
+        kept[EXPERIMENT_DEFAULTS] = found
+    return kept
 
 
 def recorded_experiments(receipt: dict) -> tuple[str, ...]:

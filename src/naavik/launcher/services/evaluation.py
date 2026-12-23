@@ -213,4 +213,8 @@ def evaluate_batch(sha, manifest, managed, tasks, repository, profile):
         result.distributions[name] = tuple(
             TaskDistribution(item["session"], item["component"], item["name"], item["extra"])
             for item in outcome.get("distributions", []))
+        # A task is one session; a framework from before the check said them says none.
+        said = outcome.get("defaults") or [None]
+        if isinstance(said[0], dict):
+            result.defaults[name] = said[0]
     return result

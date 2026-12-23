@@ -1,15 +1,15 @@
 """What an experiment ran: its session as its launch's receipt recorded it
-(`receipt.recorded_sessions`), and where each of its values comes from.
+(`receipt.recorded_sessions`), where each of its values comes from, its
+session file as written, and what its code filled in where the session says
+nothing.
 
-The compiler keeps no origins, so they are worked out after the fact, by
-attribution: the mission file and the experiment's session file (with its
-includes) are read at the commit the launch ran, and each value of the
-recorded session is put down to the last of the compiler's layers that
-wrote its place (`compile.compiler._expand`): the recipe's `vary`, then its
-`from_mission` checkpoint (`into`), then its `overrides`; else the file
-that sets it, when the value is still the file's; else the launch itself
-(host paths, dataset roots, checkpoint references, rewrites filled in when
-it was launched). Nothing is compiled again."""
+A launch keeps all of that in its receipt when it is made
+(`launcher.services.origins`, `receipt.recorded_defaults`), and it is read
+from there: nothing of the repository or of the code as they are now is
+asked. For a launch made before receipts kept it, the origins are worked out
+when asked, by the same attribution (the mission file and the session file
+read at the commit the launch ran, from its repository), and the defaults
+are left to whoever compares (`config.LaunchDefaults`: the code as it is now)."""
 
 from __future__ import annotations
 
@@ -21,41 +21,12 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 from naavik.launcher.errors import HpcError, NotFound
-
-#: The kinds of origin (`Origin.kind`).
-SESSION, INCLUDE, OVERRIDE, VARY, CHECKPOINT, LAUNCH = "session", "include", "override", "vary", "checkpoint", "launch"
-#: A setting the session leaves out, its default filled in (`config.config_comparison`).
-DEFAULT = "default"
-ORIGIN_KINDS = (SESSION, INCLUDE, OVERRIDE, VARY, CHECKPOINT, LAUNCH, DEFAULT)
-
-#: A place in a session: its keys and list positions from the top.
-Place = tuple[str | int, ...]
-
+from naavik.launcher.services.origins import (  # noqa: F401  (theirs; kept importable from here)
+    CHECKPOINT, DEFAULT, INCLUDE, LAUNCH, ORIGIN_KINDS, OVERRIDE, SESSION, VARY, Origin, Place, attributed,
+    recorded_origins, written_origins)
 
 class ComparisonError(HpcError):
     """What was asked cannot be compared: not an experiment's id, or not well formed."""
-
-
-@dataclass(frozen=True)
-class Origin:
-    """Where a value comes from. `kind`: `session` (the experiment's session
-    file), `include` (a file it includes), `override` (the recipe's
-    `overrides`), `vary` (the recipe's `vary`: the sweep), `checkpoint` (the
-    recipe's `from_mission`: the checkpoint's path), `launch` (filled in when
-    launched), `default` (left out, its default filled in when compared). `file`: the file that sets it (the mission file for a
-    recipe's; None for a mission `naavik run` made, or the launch);
-    `at`: where in the mission file (`jobs.G.recipes[R].vary[1]`);
-    `as_written`: a value filled in when launched from a placeholder
-    (`${path:NAME}`, `${dataset:NAME}`), as its file writes it."""
-
-    kind: str
-    file: str | None = None
-    at: str | None = None
-    as_written: str | None = None
-
-    def describe(self) -> str:
-        where = " ".join(part for part in (self.file, self.at) if part)
-        return f"{self.kind} ({where})" if where else self.kind
 
 
 @dataclass(frozen=True)
@@ -80,6 +51,12 @@ class EffectiveConfig:
     #: The repository it was launched from (its root on this machine).
     repository: str | None = None
     problems: tuple[str, ...] = ()
+    #: Its session file as written when it was launched, as its receipt keeps it (an `EffectiveConfig` as
+    #: `written_session_files` gives one); None: its receipt keeps none (read from its repository when asked).
+    as_written: "EffectiveConfig | None" = field(default=None, repr=False)
+    #: What its code filled in where its session says nothing, as its receipt keeps it (`{"session_config":
+    #: {setting: default}, "components": {implementation: {setting: default}}}`); None: its receipt keeps none.
+    defaults: Mapping[str, Any] | None = field(default=None, repr=False)
 
     def origin_of(self, place: Iterable[str | int]) -> Origin | None:
         """The origin of the value at `place`: its own, the nearest value's
@@ -188,7 +165,8 @@ def written_session_files(configs: Iterable[EffectiveConfig]) -> tuple[Effective
     `EffectiveConfig` whose `experiment` is `<session file>@<commit>` and
     `name` empty, each value's origin the file that sets it (`session`,
     `include`; a placeholder `launch`, as written, as an experiment's value
-    filled in from it is). None when that cannot be known: its launch records
+    filled in from it is). As its receipt keeps it (`EffectiveConfig.as_written`);
+    else read from its repository. None when that cannot be known: its launch records
     no session file, commit or repository, or the file cannot be read then."""
     from naavik.config_files.edits import start_resolved_edit
     from naavik.config_files.loading import RepositoryFiles
@@ -199,6 +177,9 @@ def written_session_files(configs: Iterable[EffectiveConfig]) -> tuple[Effective
     found: list[EffectiveConfig | None] = []
     for config in configs:
         key = (config.repository, config.commit, config.session_file)
+        if config.as_written is not None:
+            found.append(made.setdefault(key, config.as_written))
+            continue
         if None in key:
             found.append(None)
             continue
@@ -219,23 +200,14 @@ def written_session_files(configs: Iterable[EffectiveConfig]) -> tuple[Effective
             else:
                 made[key] = EffectiveConfig(
                     experiment=f"{config.session_file}@{config.commit}", launch=config.launch, name="",
-                    session=resolved.session, origins=_written_origins(resolved, config.session_file),
+                    session=resolved.session, origins=written_origins(resolved, config.session_file),
                     mission_file=config.mission_file, session_file=config.session_file, commit=config.commit,
                     repository=config.repository)
         found.append(made[key])
     return tuple(found)
 
 
-def _written_origins(resolved, session_file: str) -> dict[Place, Origin]:
-    origins: dict[Place, Origin] = {}
-    for leaf, value in _leaves(resolved.session):
-        base = resolved.origins.get(leaf)
-        file = base.file if base is not None and base.file else session_file
-        if isinstance(value, str) and "${" in value:
-            origins[leaf] = Origin(LAUNCH, file, as_written=value)
-        else:
-            origins[leaf] = Origin(SESSION if file == session_file else INCLUDE, file)
-    return origins
+_UNREAD = object()
 
 
 class _Launch:
@@ -244,7 +216,7 @@ class _Launch:
     def __init__(self, launch: str, receipts_dir) -> None:
         from naavik.launcher.actions.receipts import load_receipt
         from naavik.launcher.services.mission_file_versions import launched_file
-        from naavik.launcher.services.receipt import recorded_sessions
+        from naavik.launcher.services.receipt import recorded_defaults, recorded_sessions
 
         self.launch = launch
         self._repository = None
@@ -252,9 +224,21 @@ class _Launch:
         self.sessions = recorded_sessions(self.receipt)
         self.content = launched_file(self.receipt)
         self.problems: list[str] = []
-        self.manifest = self._mission() if self.sessions is not None else None
+        #: What the receipt keeps of what ran (None: made before receipts kept it).
+        self.recorded = recorded_origins(self.receipt)
+        self.defaults = recorded_defaults(self.receipt) or {}
+        self._manifest: Any = _UNREAD
         self._resolved: dict[str, Any] = {}
+        self._written: dict[str, EffectiveConfig] = {}
         self._configs: dict[str, EffectiveConfig] = {}
+
+    @property
+    def manifest(self):
+        """The mission file as launched, parsed when first asked (a launch whose receipt keeps its origins never
+        asks); None: it cannot be read (a problem said), or the receipt records no sessions."""
+        if self._manifest is _UNREAD:
+            self._manifest = self._mission() if self.sessions is not None else None
+        return self._manifest
 
     def _mission(self):
         """The mission file as launched, parsed; None (a problem said) when it cannot be read."""
@@ -298,6 +282,11 @@ class _Launch:
         if name not in self.sessions:
             raise NotFound(f"{self.launch} has no experiment {name} (it has: {', '.join(self.sessions)})")
         session = self.sessions[name]
+        made["defaults"] = self.defaults.get(name)
+        if self.recorded is not None and name in self.recorded.origins and name in self.recorded.session_files:
+            session_file = self.recorded.session_files[name]
+            return EffectiveConfig(**made, session=session, origins=self.recorded.origins[name],
+                                   session_file=session_file, as_written=self._as_written(session_file, made))
         if self.manifest is None:
             return EffectiveConfig(**made, session=session, problems=tuple(self.problems))
         group_name, recipe_name, number = name.split("/")
@@ -317,9 +306,21 @@ class _Launch:
             return EffectiveConfig(**made, session=session, problems=(
                 f"where its values come from is not known: {session_file} cannot be read as launched ({error})",))
         mission = None if self.content.generated_from else self.content.path
-        origins = _attributed(session, resolved, recipe, f"jobs.{group_name}.recipes[{recipe_name}]", session_file,
+        origins = attributed(session, resolved, recipe, f"jobs.{group_name}.recipes[{recipe_name}]", session_file,
                               mission)
         return EffectiveConfig(**made, session=session, origins=origins)
+
+    def _as_written(self, session_file: str, made: Mapping) -> EffectiveConfig | None:
+        """The session file `session_file` as the receipt keeps it, one object per file."""
+        if session_file not in self._written:
+            if session_file not in self.recorded.written:
+                return None
+            session, origins = self.recorded.written[session_file]
+            self._written[session_file] = EffectiveConfig(
+                experiment=f"{session_file}@{made['commit']}", launch=self.launch, name="", session=session,
+                origins=origins, mission_file=made["mission_file"], session_file=session_file,
+                commit=made["commit"], repository=made["repository"])
+        return self._written[session_file]
 
     def _resolved_file(self, path: str):
         """A session file and its includes at the launch's commit: the session and each value's file."""
@@ -349,75 +350,3 @@ def _parsed_mission(text: str, path: str, read):
 
         raw = with_project(raw, parse_project(yaml.safe_load(data), project_path), path, project_path)
     return parse_mission_file(raw, path)
-
-
-def _attributed(session: dict, resolved, recipe, at: str, session_file: str, mission: str | None
-                ) -> dict[Place, Origin]:
-    """Each leaf of `session` (an experiment's, as recorded) and its origin (see the module)."""
-    from naavik.config_files import address as addresses
-
-    def places(entries, field_name: str, kind: str) -> list[tuple[Place, Origin]]:
-        found = []
-        for index, entry in enumerate(entries):
-            parsed, _ = addresses.parse_entries([entry], field_name, f"{at}.{kind}", resolved.session)
-            for target, _value in parsed:
-                where = addresses.concrete_path(session, target)
-                if where is not None:
-                    found.append((where, Origin(kind, mission, f"{at}.{'vary' if kind == VARY else 'overrides'}"
-                                                              f"[{index}]")))
-        return found
-
-    # The compiler's last layer first: the first to cover a place wrote its value.
-    layers = places(recipe.matrix, "values", VARY)
-    if recipe.from_mission is not None:
-        target, _ = addresses.parse_address(recipe.from_mission.into, f"{at}.from_mission.into")
-        where = None if target is None else addresses.concrete_path(session, target)
-        if where is not None:
-            layers.append((where, Origin(CHECKPOINT, mission, f"{at}.from_mission ({recipe.from_mission.id})")))
-    layers += places(recipe.overrides, "value", OVERRIDE)
-
-    origins: dict[Place, Origin] = {}
-    for leaf, value in _leaves(session):
-        written = next((origin for where, origin in layers if leaf[:len(where)] == where), None)
-        if written is None:
-            base = resolved.origins.get(leaf)
-            as_written = _at(resolved.session, leaf)
-            if base is not None and base.kind == "base" and _same(as_written, value):
-                written = Origin(SESSION if base.file == session_file else INCLUDE, base.file)
-            elif base is not None and base.kind == "base" and isinstance(as_written, str) and "${" in as_written:
-                written = Origin(LAUNCH, base.file, as_written=as_written)
-            else:
-                written = Origin(LAUNCH)
-        origins[leaf] = written
-    return origins
-
-
-_ABSENT = object()
-
-
-def _leaves(value: Any, place: Place = ()) -> Iterable[tuple[Place, Any]]:
-    """The places of `value`'s scalars and empty containers, with them."""
-    if isinstance(value, Mapping) and value:
-        for key, item in value.items():
-            yield from _leaves(item, (*place, key))
-    elif isinstance(value, list) and value:
-        for index, item in enumerate(value):
-            yield from _leaves(item, (*place, index))
-    else:
-        yield place, value
-
-
-def _at(value: Any, place: Place) -> Any:
-    for key in place:
-        if isinstance(value, Mapping) and key in value:
-            value = value[key]
-        elif isinstance(value, list) and isinstance(key, int) and 0 <= key < len(value):
-            value = value[key]
-        else:
-            return _ABSENT
-    return value
-
-
-def _same(left: Any, right: Any) -> bool:
-    """Equal and of one type (1 is not True, nor 1.0), as receipts tell values apart."""
-    return type(left) is type(right) and left == right

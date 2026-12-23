@@ -216,6 +216,19 @@ def _mission_file_version(repository, commit: str, label: str) -> dict:
     return {MISSION_FILE_VERSION: version} if version else {}
 
 
+def _what_ran(mission: "CompiledMission", plan) -> dict:
+    """What the receipt of a launch of `mission` keeps to tell later what ran (`receipt.what_ran`): where each
+    value comes from and what its code fills in, read at the commit that runs."""
+    from naavik.config_files.campaigns import launched_file
+    from naavik.launcher.services.receipt import what_ran
+
+    generated = mission.label.startswith(SESSION_LAUNCH_LABEL)
+    facts = mission.compiled.code_facts
+    return what_ran(plan, mission.compiled.manifest, lambda path: mission.repository.read(plan.sha, path),
+                    mission=None if generated else launched_file({"manifest": mission.label}),
+                    defaults=None if facts is None else facts.defaults)
+
+
 def _generated_mission_file(label: str, mission: Mapping) -> dict:
     """The receipt's `generated_mission_file` of a launch of a session file by
     itself (its label says so): the text of the mission file it generated,
@@ -1116,6 +1129,7 @@ def launch_mission(profile, mission: CompiledMission, *, review=None, report: Re
             "manifest": mission.label,
             **_mission_file_version(repository, plan.sha, mission.label),
             **_generated_mission_file(mission.label, manifest.raw),
+            **_what_ran(mission, plan),
             **({"description": plan.description} if plan.description else {}),
             **({"selection": plan.selection} if plan.selection else {}),
             **({"after": [{"mission": item.mission, "jobs": list(item.jobs)} for item in after]}

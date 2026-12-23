@@ -153,6 +153,9 @@ class CodeFacts:
     requirements: dict[str, tuple[TaskRequirement, ...]] = field(default_factory=dict)
     #: Task name -> the optional distributions its components need.
     distributions: dict[str, tuple[TaskDistribution, ...]] = field(default_factory=dict)
+    #: Task name -> what its code fills in where its session says nothing (`launcher.evaluate`:
+    #: `{"session_config": {...}, "components": {implementation: {...}}}`); a task whose code did not say: left out.
+    defaults: dict[str, dict] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

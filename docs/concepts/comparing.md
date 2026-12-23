@@ -27,11 +27,12 @@ experiments ran. It compares the settings, not the files' text:
   `role_bindings.model: fine_tuned_model → other_model`. With no binding
   between them, one removed and one added are two.
 - **Defaults filled in.** A setting a session leaves out is compared as its
-  default. So a value set to its default is no difference. The defaults of
-  `session_config` are naavik's own. A component's defaults come from its
-  repository's catalog **as the code is now**, not as it was when the
-  launch ran. When the catalog cannot be read, nothing is filled in and the
-  comparison says why.
+  default. So a value set to its default is no difference. The defaults
+  are those **the launch kept in its receipt**: what its own code filled in
+  when it was launched ([what an experiment ran](#what-an-experiment-ran)).
+  A launch whose receipt keeps none gets the defaults of its repository's
+  catalog **as the code is now**; when that catalog cannot be read, nothing
+  is filled in and the comparison says why.
 - **Numbers as numbers.** `1e-3` equals `0.001`, and `1` equals `1.0`, but
   `true` is not `1`. Lists are compared whole.
 - **Ignored:** what differs between experiments by construction, namely
@@ -121,16 +122,27 @@ comes from**:
 | `launch` | was filled in when it was launched: a host's named paths (`${path:NAME}`), dataset roots, checkpoint references |
 | `default` | was left out, and its default is filled in when compared |
 
-naavik does not record origins when it compiles a launch. They are worked
-out afterwards, by **attribution**. The mission file and the session file
-(with its includes) are read from git at the commit the launch ran. Each
-value is then given to the last layer that wrote its place: the sweep,
-then the checkpoint, then the overrides, else the file that sets it (when
-the value is still the file's), else the launch.
+Origins are worked out by **attribution**. The mission file and the session
+file (with its includes) are read at the commit the launch runs. Each value
+is then given to the last layer that wrote its place: the sweep, then the
+checkpoint, then the overrides, else the file that sets it (when the value
+is still the file's), else the launch.
 
-Two limits:
+A launch does this once, when it is made, and **keeps the answer in its
+receipt**, with two more things: each session file as written (what the
+experiments changed is counted from it), and what the code filled in where
+the session says nothing (each component's defaults, and `session_config`'s,
+as the launch's own code check reports them). What ran can then be compared
+later without the repository as it was at that commit, and whatever the code
+has become since.
+
+Three limits:
 
 - **Launches made before receipts recorded sessions** have no session to
   compare. The comparison says so.
-- **When the repository or the commit is gone,** the session is still
+- **Launches made before receipts kept origins** are attributed when asked,
+  from git. When their repository or commit is gone, the session is still
   known, but where its values come from is not. The comparison says why.
+- **Launches whose receipt keeps no defaults** (made before receipts did, or
+  with the code check off) get the defaults of their repository's code as it
+  is now. `naavik compare` says which it used.

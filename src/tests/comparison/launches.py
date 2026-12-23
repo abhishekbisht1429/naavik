@@ -54,10 +54,12 @@ def recipe(name: str = "frozen", **changes) -> dict:
 
 def launched(tmp_path: Path, *recipes: dict, files: dict | None = None, folder: str = "one",
              config: dict | None = None, datasets: str = "/scratch/datasets", root: Path | None = None,
-             receipts: Path | None = None) -> Launched:
+             receipts: Path | None = None, keeps: bool = False, defaults: dict | None = None) -> Launched:
     """A launch of a mission running `recipes` (default: `recipe()`) on `config` (default: `session()`), from a
     new repository (or the one at `root`, its files written and committed), on a host whose named path
-    `datasets` is `datasets`; its receipt in `receipts` (default: `tmp_path/receipts`)."""
+    `datasets` is `datasets`; its receipt in `receipts` (default: `tmp_path/receipts`). `keeps`: its receipt
+    keeps what ran as a launch made now does (`receipt.what_ran`: where each value comes from; and, with
+    `defaults`, what its code filled in, the same for every experiment); else it is as one made before receipts did."""
     data = manifest(environment={})
     data["groups"]["probes"]["experiments"] = list(recipes or (recipe(),))
     files = {"configs/data.yaml": yaml.safe_dump(DATA), **(files or {})}
@@ -71,9 +73,18 @@ def launched(tmp_path: Path, *recipes: dict, files: dict | None = None, folder: 
     profile["profiles"]["cluster"]["paths"] = {"datasets": datasets}
     compiled = compile_repo(root, profile_data=profile)
     receipts = receipts or tmp_path / "receipts"
+    kept = {}
+    if keeps:
+        from naavik.launcher.ports.repository import GitRepository
+        from naavik.launcher.services.receipt import what_ran
+
+        repository = GitRepository(root)
+        kept = what_ran(compiled.plan, compiled.manifest, lambda path: repository.read(compiled.plan.sha, path),
+                        mission="batch.yaml",
+                        defaults=None if defaults is None else {task.name: defaults for task in compiled.plan.tasks})
     submit(compiled.plan, compiled.manifest.raw, stager=FakeStager(), filesystem=LocalFilesystem(),
            executor=FactsExecutor(compiled.plan), submitter=FakeSubmitter(), receipts_dir=str(receipts),
-           receipt_info={"repository": str(root), "manifest": "batch.yaml"})
+           receipt_info={"repository": str(root), "manifest": "batch.yaml", **kept})
     return Launched(root, receipts, compiled.plan.batch_id)
 
 

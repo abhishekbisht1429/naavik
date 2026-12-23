@@ -103,9 +103,11 @@ class ConfigComparison:
     components: tuple[Component, ...]
     varying: tuple[Fact, ...]
     shared: tuple[Fact, ...]
-    #: Whether every component's defaults are filled in (from the code as it
-    #: is now); when not, `problems` says why.
+    #: Whether every component's defaults are filled in; when not, `problems` says why.
     defaults_filled: bool = False
+    #: Every experiment's defaults are those its launch kept (`EffectiveConfig.defaults`); else some are those of
+    #: the code as it is now, which may have changed since.
+    defaults_kept: bool = False
     problems: tuple[str, ...] = field(default=())
     #: What comes with a component not every experiment has: its settings equal in every one that has it (and
     #: its own fact, where a binding of each that has it names it). Told apart by what `varying` holds.
@@ -165,9 +167,10 @@ def _counted(fact: Fact, index: int, present: Mapping[str, Sequence[bool]], boun
 def config_comparison(configs: Sequence[EffectiveConfig], *, defaults: Defaults | str | None = "catalog"
                       ) -> ConfigComparison:
     """`configs` compared by what they mean (see the module). `defaults`:
-    the components' defaults (`catalog`: each repository's catalog as its
-    code is now, `CatalogDefaults`; None: none filled in). `session_config`'s
-    own defaults are always filled in."""
+    the components' defaults (`catalog`: as each launch's receipt keeps them,
+    else its repository's catalog as its code is now, `LaunchDefaults`; None:
+    none filled in). `session_config`'s own defaults are always filled in (as
+    the receipt keeps them, else the framework's as it is now)."""
     from naavik.components.config import parse_session_config
 
     problems: list[str] = []
@@ -184,7 +187,7 @@ def config_comparison(configs: Sequence[EffectiveConfig], *, defaults: Defaults 
             continue
         compared.append(config)
     if defaults == "catalog":
-        defaults = CatalogDefaults()
+        defaults = LaunchDefaults()
     filled_by = defaults if callable(defaults) else None
 
     rows: dict[tuple[str | None, tuple[str, ...]], list[Value]] = {}
@@ -198,7 +201,7 @@ def config_comparison(configs: Sequence[EffectiveConfig], *, defaults: Defaults 
 
     for index, (config, view) in enumerate(zip(compared, views)):
         for key, entry in view.framework.items():
-            filled = _session_defaults() if key == "session_config" else {}
+            filled = _session_defaults(config) if key == "session_config" else {}
             written = entry if isinstance(entry, Mapping) else None
             for path, value, default in _filled_leaves(written if written is not None else entry, filled, (key,)):
                 origin = (Origin(DEFAULT, at="session_config's default") if default
@@ -238,6 +241,7 @@ def config_comparison(configs: Sequence[EffectiveConfig], *, defaults: Defaults 
         components=tuple(Component(name, names[name], tuple(flags)) for name, flags in present.items()),
         varying=tuple(varying), shared=tuple(shared), within=tuple(within),
         defaults_filled=filled_by is not None and not unfilled,
+        defaults_kept=bool(compared) and all(config.defaults is not None for config in compared),
         problems=tuple(problems))
 
 
@@ -265,6 +269,30 @@ def value_key(value: Value) -> str:
     if value.present and origin is not None and origin.kind == LAUNCH and origin.as_written is not None:
         return json.dumps(["as written", origin.as_written])
     return _key(value)
+
+
+class LaunchDefaults:
+    """Each component's defaults as its launch's receipt keeps them (`EffectiveConfig.defaults`: what its code
+    filled in when it was launched); for a launch whose receipt keeps none, from its repository's catalog as its
+    code is now (`CatalogDefaults`, asked only then). `problems`, `timed_out`: the catalog's."""
+
+    def __init__(self, *, timeout: float = 60) -> None:
+        self._catalog = CatalogDefaults(timeout=timeout)
+
+    @property
+    def problems(self) -> list[str]:
+        return self._catalog.problems
+
+    @property
+    def timed_out(self) -> bool:
+        return self._catalog.timed_out
+
+    def __call__(self, config: EffectiveConfig, implementation: str) -> Mapping[str, Any] | None:
+        if config.defaults is None:
+            return self._catalog(config, implementation)
+        components = config.defaults.get("components")
+        found = components.get(implementation) if isinstance(components, Mapping) else None
+        return found if isinstance(found, Mapping) else None
 
 
 class CatalogDefaults:
@@ -318,16 +346,18 @@ class CatalogDefaults:
 
 
 def schema_defaults(schema: Mapping | None) -> dict[str, Any]:
-    """The settings a component's `config_schema` gives a default, with it."""
-    properties = (schema or {}).get("properties") if isinstance(schema, Mapping) else None
-    if not isinstance(properties, Mapping):
-        return {}
-    return {key: item["default"] for key, item in properties.items() if isinstance(item, Mapping) and "default" in item}
+    """The settings a component's `config_schema` gives a default, with it (`components.json_schema`'s)."""
+    from naavik.components.json_schema import schema_defaults as of_schema
+
+    return of_schema(schema)
 
 
-def _session_defaults() -> dict[str, Any]:
+def _session_defaults(config: EffectiveConfig) -> dict[str, Any]:
+    """`session_config`'s own defaults for `config`: as its receipt keeps them, else the framework's as it is now."""
     from naavik.session.config import describe_session_config
 
+    if config.defaults is not None and isinstance(config.defaults.get("session_config"), Mapping):
+        return dict(config.defaults["session_config"])
     return dict(describe_session_config().optional)
 
 

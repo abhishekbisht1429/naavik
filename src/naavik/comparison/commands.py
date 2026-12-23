@@ -259,7 +259,8 @@ def _print(found, groups, made=None) -> None:
 
     numbers = {experiment: index + 1 for index, experiment in enumerate(found.experiments)}
     print(f"{len(found.experiments)} experiment(s), configs compared by what they mean"
-          + (" (defaults of the code as it is now filled in)" if found.defaults_filled else "") + ":")
+          + (" (defaults filled in, as each launch kept them)" if found.defaults_filled and found.defaults_kept
+             else " (defaults of the code as it is now filled in)" if found.defaults_filled else "") + ":")
     for experiment, number in numbers.items():
         launch, name = parts_of(experiment)
         print(f"  {number}  {launch}/{name}")
