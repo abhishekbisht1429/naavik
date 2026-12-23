@@ -17,15 +17,29 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from naavik.comparison.effective import DEFAULT, LAUNCH, EffectiveConfig, Origin
+from naavik.reporting.config_paths import parse_path, same_value
+from naavik.reporting.summary import DEFAULT_IGNORED_KEYS, DEFAULT_SEED_KEYS
+
+
+
+def _places(keys: Iterable[str]) -> tuple[tuple[str | None, tuple[str, ...]], ...]:
+    """Reporting's config paths `keys` as (component, path within it), None for the session's own entries: a
+    component by its name, wherever a session file lists it (`ddp`, `resources.ddp`)."""
+    made = []
+    for key in keys:
+        path = tuple(str(part) for part in parse_path(key))
+        if path[0] == "session_config":
+            made.append((None, path))
+        else:
+            name, *within = path[1:] if path[0] == "resources" else path
+            made.append((name, tuple(within)))
+    return tuple(dict.fromkeys(made))
+
 
 #: Places that differ between experiments by construction, so they say
-#: nothing about one (each experiment's own folder; the rendezvous a
-#: launch picks), as (component, path): None for the session's own entries.
-IGNORED: tuple[tuple[str | None, tuple[str, ...]], ...] = (
-    (None, ("session_config", "sessions_dir")),
-    ("ddp", ("master_addr",)),
-    ("ddp", ("master_port",)),
-)
+#: nothing about one (`reporting.summary.DEFAULT_IGNORED_KEYS`: each
+#: experiment's own folder; the rendezvous a launch picks), as (component, path).
+IGNORED = _places(DEFAULT_IGNORED_KEYS)
 
 #: What `config_comparison` fills in for a component the session leaves a
 #: setting of out: `defaults(config, implementation)` -> the component's
@@ -160,8 +174,8 @@ def config_comparison(configs: Sequence[EffectiveConfig], *, defaults: Defaults 
         problems=tuple(problems))
 
 
-#: What tells replicates apart: the seed.
-SEEDS: tuple[tuple[str | None, tuple[str, ...]], ...] = ((None, ("session_config", "rng_seed")),)
+#: What tells replicates apart: the seed (`reporting.summary.DEFAULT_SEED_KEYS`).
+SEEDS = _places(DEFAULT_SEED_KEYS)
 
 
 def same_configuration(found: ConfigComparison, *, apart=SEEDS) -> tuple[tuple[str, ...], ...]:
@@ -282,18 +296,5 @@ def _written_path(entry, path: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def _key(value: Value) -> str:
-    """Equal for values that mean the same: numbers as numbers (`1e-3` and
-    `0.001`, `1` and `1.0`), `true` never `1`; absent apart from any value."""
-    return "absent" if not value.present else json.dumps(_normal(value.value), sort_keys=True, default=repr)
-
-
-def _normal(value: Any) -> Any:
-    if isinstance(value, bool) or value is None:
-        return value
-    if isinstance(value, (int, float)):
-        return ["number", float(value)]
-    if isinstance(value, Mapping):
-        return {str(key): _normal(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_normal(item) for item in value]
-    return value
+    """Equal for values that mean the same (`same_value`); absent apart from any value."""
+    return "absent" if not value.present else same_value(value.value)

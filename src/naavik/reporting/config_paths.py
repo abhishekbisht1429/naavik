@@ -87,6 +87,29 @@ def covers(prefix: str, path: str) -> bool:
 
 
 def canonical(value: Any) -> str:
-    """Text equal for equal config values and different for different ones
-    (`1` and `1.0` and `true` stay apart)."""
+    """A config value as text, its maps' keys in order: how one is said (`same_value` tells whether two are equal)."""
     return json.dumps(value, sort_keys=True, default=repr)
+
+
+def same_value(value: Any) -> str:
+    """Text equal for config values that mean the same and different for others: numbers as numbers (`1` and `1.0`,
+    `1e-3` and `0.001`), `true` never `1`, `"1"` never `1`; wherever in a list or map. The one rule every
+    comparison of settings goes by."""
+    return json.dumps(_normal(value), sort_keys=True, default=repr)
+
+
+def _normal(value: Any) -> Any:
+    if isinstance(value, bool) or value is None:
+        return value
+    if isinstance(value, (int, float)):
+        try:
+            number = float(value)
+        except OverflowError:
+            return ["number", value]
+        # An integer no float holds stays itself.
+        return ["number", value if isinstance(value, int) and number != value else number]
+    if isinstance(value, Mapping):
+        return {str(key): _normal(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_normal(item) for item in value]
+    return value

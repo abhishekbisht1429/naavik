@@ -15,6 +15,7 @@ from naavik.reporting.config_paths import (
     covers,
     flatten,
     normalize_path,
+    same_value,
 )
 import re
 
@@ -434,7 +435,7 @@ def _add_trained_values(sessions, flat, ignored, said, seed_keys) -> None:
             value = read(trained, address) if isinstance(trained, dict) else None
             if isinstance(trained, dict) and not is_missing(value):
                 known[session.session_id] = read_off[session.session_id] = value
-        if len({canonical(value) for value in known.values()}) > 1:
+        if len({same_value(value) for value in known.values()}) > 1:
             for session_id, value in read_off.items():
                 flat[session_id][key] = value
 
@@ -518,7 +519,7 @@ def _columns(sessions, flat, seeds, session_seeds) -> tuple[list[Column], dict[s
         labels.update(dict.fromkeys(session.variant))
     tasks = [session for session in sessions if session.task is not None]
     for label in labels:
-        values = {canonical(session.variant.get(label, ABSENT)) for session in tasks}
+        values = {same_value(session.variant.get(label, ABSENT)) for session in tasks}
         # Where the value is can differ between sessions (top level or a group).
         seed = any(
             _is_seed(label, "matrix", session.variant_paths, seeds)
@@ -533,7 +534,7 @@ def _columns(sessions, flat, seeds, session_seeds) -> tuple[list[Column], dict[s
     for config in configs:
         paths.update(dict.fromkeys(config))
     for path in paths:
-        values = {canonical(config.get(path, ABSENT)) for config in configs}
+        values = {same_value(config.get(path, ABSENT)) for config in configs}
         if len(values) > 1:
             seed = any(
                 _is_seed(path, "config", {}, session_seeds[session.session_id])
@@ -618,6 +619,24 @@ def _metric_summaries(asked, last_n) -> list[MetricSummary]:
     return made
 
 
+def read_runs(runs: Sequence[Sequence], reading: str, *, higher_is_better: bool = True,
+              last_n: int | None = None) -> list[tuple[float | None, int | None]]:
+    """Each of `runs` (its points of one metric, in step order) read as a report reads it (`MetricSummary`): its
+    last value, its best, or the mean of the finite ones among its last `last_n`; and the step that is of (the
+    best's, else the last point's). (None, None) when that is not a finite number, or there is no point."""
+    if reading not in FIELDS:
+        raise ValueError(f"a run is read by one of {', '.join(FIELDS)}; got {reading!r}")
+    metric = Metric("read", "max" if higher_is_better else "min")
+    held = [index for index, points in enumerate(runs) if points]
+    summaries = _metric_summaries([(metric, runs[index], 0) for index in held], last_n if reading == "mean_last_n" else None)
+    made: list[tuple[float | None, int | None]] = [(None, None)] * len(runs)
+    for index, summary in zip(held, summaries):
+        value = getattr(summary, reading)
+        if value is not None and math.isfinite(value):
+            made[index] = (value, summary.best_step if reading == "best" else summary.last_step)
+    return made
+
+
 def _starts(runs) -> list[int]:
     """Where each of `runs` begins when they are laid end to end."""
     starts, at = [], 0
@@ -648,11 +667,11 @@ def _groups(summaries, flat, columns, seeds, session_seeds, chosen, last_n, prob
         else:
             key = (
                 tuple(sorted(
-                    (path, canonical(value)) for path, value in config.items()
+                    (path, same_value(value)) for path, value in config.items()
                     if not any(covers(seed, path) for seed in session_seeds[session.session_id])
                 )),
                 tuple(sorted(
-                    (label, canonical(value)) for label, value in session.variant.items()
+                    (label, same_value(value)) for label, value in session.variant.items()
                     if not _is_seed(label, "matrix", session.variant_paths, seeds)
                 )),
             )
@@ -734,7 +753,7 @@ def _distinguishing_seed_texts(seed_parts: list[dict[str, Any]]) -> list[str]:
     if len(seed_parts) < 2:
         return [_format_seeds(parts) for parts in seed_parts]
     common = {path for path in seed_parts[0]
-              if all(path in parts and canonical(parts[path]) == canonical(seed_parts[0][path])
+              if all(path in parts and same_value(parts[path]) == same_value(seed_parts[0][path])
                      for parts in seed_parts)}
     texts = []
     for parts in seed_parts:

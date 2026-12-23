@@ -378,23 +378,19 @@ class Outcome:
 
     def read(self, points: Sequence, upto: int | None = None) -> float | None:
         """The reading of `points` (each with `step` and `value`, by step), of
-        those up to step `upto` (None: all); None when none is finite."""
+        those up to step `upto` (None: all); None when it is not a finite number."""
         return self.read_at(points, upto)[0]
 
     def read_at(self, points: Sequence, upto: int | None = None) -> tuple[float | None, int | None]:
-        """`read`'s reading and the step it is of: the last point's (`last`;
-        `mean_last_n`: the last of the points it averages), the best one's
-        (`best`: the first to reach it); (None, None) when none is finite."""
-        kept = [point for point in points if (upto is None or point.step <= upto) and math.isfinite(point.value)]
-        if not kept:
-            return None, None
-        if self.reading == "last":
-            return kept[-1].value, kept[-1].step
-        if self.reading == "best":
-            best = (max if self.higher_is_better else min)(kept, key=lambda point: point.value)
-            return best.value, best.step
-        tail = kept[-self.last_n:]
-        return sum(point.value for point in tail) / len(tail), tail[-1].step
+        """`read`'s reading and the step it is of (`read_many`)."""
+        return self.read_many([points], upto)[0]
+
+    def read_many(self, runs: Sequence[Sequence], upto: int | None = None) -> list[tuple[float | None, int | None]]:
+        """Each of `runs`' readings, as a report reads it (`reporting.summary.read_runs`), and the step it is of."""
+        from naavik.reporting.summary import read_runs
+
+        kept = runs if upto is None else [[point for point in points if point.step <= upto] for points in runs]
+        return read_runs(kept, self.reading, higher_is_better=self.higher_is_better, last_n=self.last_n)
 
     def better(self, value: float, than: float) -> bool:
         return value > than if self.higher_is_better else value < than
@@ -492,8 +488,8 @@ class RunScore:
     value: float | None
     #: Its last point's step.
     last_step: int | None
-    #: The step its reading is of (`Outcome.read_at`): its best point's when read by the best; scored by an
-    #: analysis, the iteration of the checkpoint whose value it is. None: no reading.
+    #: The step its reading is of (`Outcome.read_at`): its best point's when read by the best, else its last's;
+    #: scored by an analysis, the iteration of the checkpoint whose value it is. None: no reading.
     value_step: int | None = None
 
 
@@ -578,7 +574,7 @@ def scored(graph: ConfigurationGraph, runs: Mapping[str, Run], outcome: Outcome)
             failed=sum(run.state == FAILED for run in mine),
             unread=sum(experiment not in runs or runs[experiment].points is None for experiment in node.experiments)))
 
-    links = tuple(pair_verdict(graph, runs, outcome, link.a, link.b) for link in graph.links)
+    links = tuple(pair_verdict(graph, runs, outcome, link.a, link.b, by_experiment) for link in graph.links)
     ranking = ranked([node.score for node in nodes], outcome)
     best = ranking[0] if ranking else None
     made = Scored(outcome, tuple(by_experiment[experiment] for experiment in graph.experiments), tuple(nodes), links,
@@ -590,15 +586,10 @@ def scored(graph: ConfigurationGraph, runs: Mapping[str, Run], outcome: Outcome)
 
 def run_scores(graph: ConfigurationGraph, runs: Mapping[str, Run], outcome: Outcome) -> dict[str, RunScore]:
     """Each of `graph`'s experiments' reading of `outcome` (`runs` by experiment; one not given: not read)."""
-    made = {}
-    for experiment in graph.experiments:
-        run = runs.get(experiment)
-        points = None if run is None or run.points is None else [
-            point for point in run.points if math.isfinite(point.value)]
-        value, value_step = (None, None) if not points else outcome.read_at(points)
-        made[experiment] = RunScore(experiment, None if run is None else run.state, value,
-                                    None if not points else points[-1].step, value_step)
-    return made
+    given = [runs.get(experiment) for experiment in graph.experiments]
+    points = [() if run is None or run.points is None else run.points for run in given]
+    return {experiment: RunScore(experiment, None if run is None else run.state, value, of[-1].step if of else None, step)
+            for experiment, run, of, (value, step) in zip(graph.experiments, given, points, outcome.read_many(points))}
 
 
 def configuration_score(node: Configuration, runs: Mapping[str, RunScore]) -> Spread | None:
@@ -643,33 +634,30 @@ def best_so_far(graph: ConfigurationGraph, outcome: Outcome,
     return tuple(made)
 
 
-def pair_verdict(graph: ConfigurationGraph, runs: Mapping[str, Run], outcome: Outcome, a: int, b: int) -> Verdict:
+def pair_verdict(graph: ConfigurationGraph, runs: Mapping[str, Run], outcome: Outcome, a: int, b: int,
+                 readings: Mapping[str, RunScore] | None = None) -> Verdict:
     """The verdict between any two configurations of `graph`, linked or not (a link's is this): `b`'s less `a`'s,
-    over their finished runs with the metric, at the step all of them reached."""
-    def finished(node: Configuration) -> list[Run]:
-        found = (runs[experiment] for experiment in node.experiments if experiment in runs)
-        return [run for run in found if run.state in (FINISHED, None)
-                and any(math.isfinite(point.value) for point in run.points or ())]
-
-    return _verdict(a, b, finished(graph.nodes[a]), finished(graph.nodes[b]), outcome)
-
-
-def _verdict(first_node: int, second_node: int, a: list[Run], b: list[Run], outcome: Outcome) -> Verdict:
-    if not a or not b:
+    over their finished runs with the metric, at the step all of them reached. `readings`: the runs' (`run_scores`;
+    None: read here)."""
+    readings = run_scores(graph, runs, outcome) if readings is None else readings
+    value_of = {experiment: reading.value for experiment, reading in readings.items()}
+    finished = [[experiment for experiment in graph.nodes[node].experiments
+                 if value_of[experiment] is not None and readings[experiment].state in (FINISHED, None)]
+                for node in (a, b)]
+    if not all(finished):
         return Verdict(UNKNOWN)
-
-    def finite(run: Run) -> list:
-        return [point for point in run.points if math.isfinite(point.value)]
-
-    ends = [finite(run)[-1].step for run in (*a, *b)]
-    step = min(ends) if len(set(ends)) > 1 else None
-    left = [value for run in a if (value := outcome.read(finite(run), step)) is not None]
-    right = [value for run in b if (value := outcome.read(finite(run), step)) is not None]
+    ends = {runs[experiment].points[-1].step for side in finished for experiment in side}
+    step = min(ends) if len(ends) > 1 else None
+    if step is not None:
+        every = [experiment for side in finished for experiment in side]
+        found = outcome.read_many([runs[experiment].points for experiment in every], step)
+        value_of = {experiment: value for experiment, (value, _) in zip(every, found)}
+    left, right = ([value_of[experiment] for experiment in side if value_of[experiment] is not None] for side in finished)
     if not left or not right:
         return Verdict(UNKNOWN, step=step)
     first, second = Spread.of(left), Spread.of(right)
     difference = second.mean - first.mean
-    better = None if difference == 0 else (second_node if outcome.better(second.mean, first.mean) else first_node)
+    better = None if difference == 0 else (b if outcome.better(second.mean, first.mean) else a)
     if first.std is None or second.std is None:
         return Verdict(ONE_RUN, difference, None, step, better)
     noise = math.sqrt(first.std ** 2 / first.n + second.std ** 2 / second.n)

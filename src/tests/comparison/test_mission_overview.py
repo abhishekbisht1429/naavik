@@ -6,6 +6,7 @@ it differs from least; scored by an outcome over their runs."""
 from __future__ import annotations
 
 import json
+import math
 
 import pytest
 import yaml
@@ -216,6 +217,27 @@ def test_a_reading_says_the_step_it_is_of(reading, higher, expected):
     assert value == pytest.approx(outcome.read(points))
     assert outcome.read_at(points, upto=0) == (pytest.approx(0.1), 0)
     assert outcome.read_at(curve(float("nan"))) == (None, None)
+
+
+@pytest.mark.parametrize("values", [
+    (4.0, 2.0, 3.0, 1.0, 2.0), (4.0, float("nan"), 1.0, float("nan"), 3.0), (4.0, 1.0, 2.0, float("nan"))])
+def test_a_run_reads_the_same_on_the_overview_as_in_a_report(tmp_path, values):
+    from naavik.reporting import discover_sessions, summarize_sessions
+    from tests.reporting.test_session_summary import config, losses, write_session
+
+    write_session(tmp_path, losses(*values), config())
+    (record,) = discover_sessions(str(tmp_path)).sessions
+    (reported,) = summarize_sessions(discover_sessions(str(tmp_path)), ["loss:min"], last_n=3).sessions
+    summary = reported.metrics["loss"]
+
+    for reading in ("last", "best", "mean_last_n"):
+        outcome = Outcome("loss", reading=reading, higher_is_better=False, last_n=3)
+        value, step = outcome.read_at(record.scalars["loss"])
+        said = getattr(summary, reading)
+        # What is not a finite number is no score.
+        assert (value is None and not math.isfinite(said)) or value == pytest.approx(said)
+        if value is not None:
+            assert step == (summary.best_step if reading == "best" else summary.last_step)
 
 
 def test_a_link_is_better_only_past_twice_its_noise(sweep):

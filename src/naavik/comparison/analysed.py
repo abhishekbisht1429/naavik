@@ -15,7 +15,6 @@ entry of a family or tensor asked, else their mean."""
 
 from __future__ import annotations
 
-import json
 import logging
 import math
 import statistics
@@ -27,6 +26,7 @@ from naavik.comparison.effective import EffectiveConfig
 from naavik.comparison.overview import (
     FINISHED, ConfigurationGraph, Outcome, Run, Spread, configuration_score, higher_is_better, ranked, run_scores)
 from naavik.comparison.checkpoint_paths import launch_folders
+from naavik.reporting.config_paths import same_value
 from naavik.reporting.summary import ABSENT
 from naavik.comparison.settings_apart import Version, settings_apart
 
@@ -156,20 +156,13 @@ def is_analysis(config: EffectiveConfig) -> bool:
     return str(entry.get("session_type", "training")).strip() == "analysis"
 
 
-def _same(value: Any) -> Any:
-    """A setting's value as two equal ones share it (1 and 1.0 alike)."""
-    if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return float(value)
-    return value
-
-
 def own_settings(settings: Mapping[str, Any], seeds: set[str] = frozenset()) -> tuple[tuple[str, Any], ...]:
     """An analysis's own settings, by name, its own seeds left out, in order."""
     return tuple(sorted((name, value) for name, value in settings.items() if name not in seeds))
 
 
 def _key(settings: Sequence[tuple[str, Any]]) -> str:
-    return json.dumps([(name, _same(value)) for name, value in settings], sort_keys=True, default=repr)
+    return same_value(settings)
 
 
 def _asked_key(settings: Mapping[str, Any], combos: Mapping[str, tuple]) -> str:

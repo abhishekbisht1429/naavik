@@ -118,7 +118,7 @@ class OverviewExperimentView(ApiModel):
     status: str | None = None
     value: float | None
     last_step: int | None
-    #: The step `value` was read at: its last point's (`last`; `mean_last_n`: the last of the points averaged), its
+    #: The step `value` was read at: its last point's (`last`; `mean_last_n`: the last of the points it is among), its
     #: best point's (`best`); scored by an analysis (and an analysis experiment's), the iteration of the checkpoint
     #: whose value it is. Null: no value.
     value_step: int | None = None
