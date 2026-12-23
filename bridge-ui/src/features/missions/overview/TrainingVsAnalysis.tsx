@@ -31,8 +31,7 @@ export function TrainingVsAnalysis({ overview, names, selected, onSelect, lit }:
   const described = entry === null ? undefined : overview.analysis_entries[entry];
   const checkpoint = (overview.analysis?.checkpoint ?? "latest") as "latest" | "best";
   const higher = overview.analysis?.higher_is_better ?? described?.higher_is_better ?? true;
-  const paired = useMemo(() => (entry === null ? [] : trainingVsAnalysis(overview, entry, checkpoint, higher)),
-    [overview, entry, checkpoint, higher]);
+  const paired = useMemo(() => (entry === null ? [] : trainingVsAnalysis(overview, entry)), [overview, entry]);
   const outcome = overview.outcome;
   if (entry === null || !described || !outcome) {
     return <div className="mo-dim" style={{ fontSize: 12.5, padding: "6px 2px" }}>No configuration is both scored by its runs and analysed.</div>;
@@ -41,7 +40,7 @@ export function TrainingVsAnalysis({ overview, names, selected, onSelect, lit }:
   if (!paired.length) {
     return <div className="mo-dim" style={{ fontSize: 12.5, padding: "6px 2px" }}>No configuration analysed by {entryShort(overview, described)} has a finished run with {outcome.tag}.</div>;
   }
-  const best = bestByAnalysis(paired, higher, outcome.higher_is_better);
+  const best = bestByAnalysis(paired);
   const xs = paired.map((item) => item.training);
   const ys = paired.map((item) => item.analysis);
   const span = (values: number[]) => {
@@ -65,7 +64,7 @@ export function TrainingVsAnalysis({ overview, names, selected, onSelect, lit }:
         A dot per configuration both trained and analysed ({paired.length} of {ran})
         {best && (
           <>{" · "}<span style={{ color: "#c8d3f5" }} aria-label="Best by the analysis">
-            {names[best.configuration]}: best by {described.quantity}, {best.rank === 1 ? `best by ${outcome.tag} too` : `${ordinal(best.rank)} by ${outcome.tag}`}
+            {names[best.configuration]}: best by {described.quantity}, {best.trainingRank === 1 ? `best by ${outcome.tag} too` : `${ordinal(best.trainingRank)} by ${outcome.tag}`}
           </span></>
         )}
       </div>

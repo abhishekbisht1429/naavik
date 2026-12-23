@@ -6348,6 +6348,11 @@ export interface components {
             /** Training Scores */
             training_scores: (components["schemas"]["SpreadView"] | null)[];
             /**
+             * Training Ranks
+             * @default []
+             */
+            training_ranks: (number | null)[];
+            /**
              * Kind
              * @default training
              */
@@ -6776,6 +6781,11 @@ export interface components {
             analyses: string[];
             /** Launches */
             launches: string[];
+            score: components["schemas"]["SpreadView"] | null;
+            /** Rank */
+            rank: number | null;
+            /** Iteration */
+            iteration: number | null;
         };
         /**
          * OverviewAnalysisEntryView
@@ -6920,6 +6930,11 @@ export interface components {
              * @default
              */
             key: string;
+            /**
+             * Along
+             * @default []
+             */
+            along: components["schemas"]["OverviewAnalysedPointView"][];
         };
         /**
          * OverviewExperimentView

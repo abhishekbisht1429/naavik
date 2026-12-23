@@ -573,7 +573,7 @@ def scored(graph: ConfigurationGraph, runs: Mapping[str, Run], outcome: Outcome)
     for node in graph.nodes:
         mine = [by_experiment[experiment] for experiment in node.experiments]
         nodes.append(ConfigurationScore(
-            score=_score(node, by_experiment),
+            score=configuration_score(node, by_experiment),
             so_far=Spread.of([run.value for run in mine if run.state in (RUNNING, STOPPED) and run.value is not None]),
             failed=sum(run.state == FAILED for run in mine),
             unread=sum(experiment not in runs or runs[experiment].points is None for experiment in node.experiments)))
@@ -601,7 +601,7 @@ def run_scores(graph: ConfigurationGraph, runs: Mapping[str, Run], outcome: Outc
     return made
 
 
-def _score(node: Configuration, runs: Mapping[str, RunScore]) -> Spread | None:
+def configuration_score(node: Configuration, runs: Mapping[str, RunScore]) -> Spread | None:
     """A configuration's score: over those of its runs (one not in `runs`: left out) that finished with the metric."""
     mine = [runs[experiment] for experiment in node.experiments if experiment in runs]
     return Spread.of([run.value for run in mine if run.state in (FINISHED, None) and run.value is not None])
@@ -631,7 +631,7 @@ def best_so_far(graph: ConfigurationGraph, outcome: Outcome,
     made: list[BestSoFar | None] = []
     before: float | None = None
     for runs in after:
-        scores = [_score(node, runs) for node in graph.nodes]
+        scores = [configuration_score(node, runs) for node in graph.nodes]
         first = next(iter(ranked(scores, outcome)), None)
         if first is None:
             made.append(None)
@@ -840,6 +840,9 @@ class MissionOverview:
     kind: str = "training"
     #: Of an analysis overview: each analysis experiment's value of the outcome at its checkpoint, and the checkpoint.
     experiment_values: Mapping[str, tuple[float | None, int | None]] = field(default_factory=dict)
+    #: Of an analysis overview: each configuration's values along the checkpoints analysed, over its training runs
+    #: (`analysed.AnalysedPoint`s).
+    along: tuple[tuple, ...] = ()
     #: Of an analysis overview: each analysis experiment's training experiment and the checkpoint it analysed.
     sources: Mapping[str, tuple[str, int]] = field(default_factory=dict)
     #: The folder of each launch known here (by folder: its launch), to tell which checkpoint a value is the path of
@@ -902,7 +905,7 @@ def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None =
         except HpcError as error:
             problems.append(f"{view.batch_id} is not placed: {error}")
     # An analysis of these launches' own checkpoints is a value of what it analysed, not a configuration.
-    from naavik.comparison.analysed import analyses_of, is_analysis
+    from naavik.comparison.analysed import analyses_of, is_analysis, reading_at
 
     configs = [config for config in configs if not is_analysis(config)]
     graph = configuration_graph(configs, defaults=defaults)
@@ -943,8 +946,8 @@ def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None =
     shown, asked, over = training, None, runs
     if analysis is not None and found.asked is not None:
         asked, over = analysis, found.runs
-        shown = scored(graph, over, Outcome(analysis.quantity, reading="last" if analysis.checkpoint == "latest"
-                                                  else "best", higher_is_better=analysis.higher_is_better))
+        shown = scored(graph, over, Outcome(analysis.quantity, reading=reading_at(analysis.checkpoint),
+                                            higher_is_better=analysis.higher_is_better))
     if shown is not None:
         launches = with_best_so_far(launches, graph, shown.outcome, _cumulated(launches, shown))
     return MissionOverview(

@@ -19858,6 +19858,21 @@
             "type": "array",
             "title": "Training Scores"
           },
+          "training_ranks": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Training Ranks",
+            "default": []
+          },
           "kind": {
             "type": "string",
             "title": "Kind",
@@ -19950,6 +19965,7 @@
           "analysed",
           "analysis",
           "training_scores",
+          "training_ranks",
           "kind",
           "quantities",
           "trained",
@@ -20974,6 +20990,38 @@
             },
             "type": "array",
             "title": "Launches"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpreadView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          },
+          "iteration": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iteration"
           }
         },
         "type": "object",
@@ -20982,7 +21030,10 @@
           "entry",
           "points",
           "analyses",
-          "launches"
+          "launches",
+          "score",
+          "rank",
+          "iteration"
         ],
         "title": "OverviewAnalysedView",
         "description": "A configuration as an analysis entry (`analysis_entries`, of the quantity its mission shows) found it\nalong training, and the analysis experiments that did."
@@ -21340,6 +21391,14 @@
             "type": "string",
             "title": "Key",
             "default": ""
+          },
+          "along": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewAnalysedPointView"
+            },
+            "type": "array",
+            "title": "Along",
+            "default": []
           }
         },
         "type": "object",
@@ -21355,7 +21414,8 @@
           "failed",
           "unread",
           "rank",
-          "key"
+          "key",
+          "along"
         ],
         "title": "OverviewConfigurationView",
         "description": "A configuration: experiments equal in every setting but the seed,\nfrom every launch (none: a starting point no experiment ran); its\nstarting point and level (1 and how many settings it changed from it:\n`changes`, indices into `facts`), the one it grew from (`parent`), and\nits score: over its finished runs, its running ones so far, how many\nfailed, how many are not read here."

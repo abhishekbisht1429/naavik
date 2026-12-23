@@ -25,7 +25,8 @@ from datetime import datetime
 from typing import Any, Mapping, Sequence
 
 from naavik.comparison.effective import EffectiveConfig
-from naavik.comparison.overview import FINISHED, ConfigurationGraph, Run, Spread
+from naavik.comparison.overview import (
+    FINISHED, ConfigurationGraph, Outcome, Run, Spread, configuration_score, higher_is_better, ranked, run_scores)
 from naavik.comparison.checkpoint_paths import launch_folders
 from naavik.reporting.summary import ABSENT
 from naavik.comparison.settings_apart import Version, settings_apart
@@ -91,13 +92,20 @@ class AnalysedPoint:
 @dataclass(frozen=True)
 class Analysed:
     """One configuration as one analysis configuration (`entry`, of the quantity its mission shows) found it,
-    along training; and the analysis experiments that did."""
+    along training; and the analysis experiments that did. And its score by them, as an outcome from analyses scores
+    it (each training run at its checkpoint, the latest analysed or the best as asked, then over the runs), whatever
+    the page is scored by."""
 
     configuration: int
     entry: int
     points: tuple[AnalysedPoint, ...]
     analyses: tuple[str, ...]
     launches: tuple[str, ...]
+    score: Spread | None = None
+    #: The checkpoint (its training iteration) `score` is read at; None: its runs' are not one.
+    iteration: int | None = None
+    #: Its place by `score` among the configurations its entry analysed, 1 the best.
+    rank: int | None = None
 
 
 @dataclass(frozen=True)
@@ -263,13 +271,12 @@ def analyses_of(graph: ConfigurationGraph, launches: Sequence[str], views: Seque
                         values = None
                     if values is not None:
                         files = tuple(sorted({cell.file for cell in values.cells if cell.file}))
-                        made, asked_runs = _placed(graph, values.cells, seeds, placed, experiment_node,
-                                                   {key: index_of[(shown, key)] for key in order},
-                                                   asked_key)
-                        analysed += made
-                        for experiment, points in asked_runs.items():
-                            runs[experiment] = Run(experiment, FINISHED, tuple(
-                                Point(step=iteration, value=value, wall_time=0.0) for iteration, value in points))
+                        made, runs_of = _placed(graph, values.cells, seeds, placed, experiment_node,
+                                                {key: index_of[(shown, key)] for key in order}, Point)
+                        outcome = Outcome(shown, reading=reading_at("latest" if asked is None else asked.checkpoint),
+                                          higher_is_better=asked.higher_is_better if mine else higher_is_better(shown))
+                        analysed += _with_scores(graph, made, runs_of, outcome)
+                        runs.update(runs_of.get(index_of.get((shown, asked_key)), {}))
             except Exception as error:  # noqa: BLE001 (its data is anyone's: any failure reading it is said, not raised)
                 del entries[kept[0]:], analysed[kept[1]:]
                 runs.clear()
@@ -285,9 +292,44 @@ def analyses_of(graph: ConfigurationGraph, launches: Sequence[str], views: Seque
     return Analyses(tuple(missions), tuple(entries), tuple(analysed), asked_index, runs, tuple(problems))
 
 
-def _placed(graph, cells, seeds, placed, experiment_node, entry_of: Mapping[str, int], asked: str | None):
-    """`cells` (`AnalysisCell`s) as each configuration's values along training, by analysis configuration; and the
-    `asked` analysis configuration's points by training experiment (each checkpoint's value: over its analyses)."""
+def reading_at(checkpoint: str) -> str:
+    """How a run whose points are its checkpoints analysed is read at its `latest` or its `best` (`Outcome.reading`)."""
+    return "last" if checkpoint == "latest" else "best"
+
+
+def _with_scores(graph, analysed: Sequence[Analysed], runs_of: Mapping[int, Mapping[str, Run]],
+                 outcome: Outcome) -> list[Analysed]:
+    """`analysed`, each scored by `outcome` over its entry's runs (`runs_of`, by training experiment), and ranked
+    among its entry's."""
+    made: dict[tuple[int, int], Analysed] = {}
+    for entry in dict.fromkeys(item.entry for item in analysed):
+        readings = run_scores(graph, runs_of.get(entry, {}), outcome)
+        mine = [item for item in analysed if item.entry == entry]
+        scores = [configuration_score(graph.nodes[item.configuration], readings) for item in mine]
+        for place, index in enumerate(ranked(scores, outcome), 1):
+            node = mine[index].configuration
+            at = {readings[experiment].value_step for experiment in graph.nodes[node].experiments} - {None}
+            made[(entry, node)] = dataclasses.replace(mine[index], score=scores[index], rank=place,
+                                                      iteration=at.pop() if len(at) == 1 else None)
+    return [made.get((item.entry, item.configuration), item) for item in analysed]
+
+
+def along_checkpoints(graph, runs: Mapping[str, Run]) -> tuple[tuple[AnalysedPoint, ...], ...]:
+    """Each configuration of an analysis mission's `graph` along training: at each checkpoint analysed, over its
+    training runs (`runs`: a run per training run, a point per checkpoint)."""
+    made = []
+    for node in graph.nodes:
+        at: dict[int, list[float]] = {}
+        for experiment in node.experiments:
+            for point in (runs[experiment].points or ()) if experiment in runs else ():
+                at.setdefault(point.step, []).append(point.value)
+        made.append(tuple(AnalysedPoint(iteration, Spread.of(values)) for iteration, values in sorted(at.items())))
+    return tuple(made)
+
+
+def _placed(graph, cells, seeds, placed, experiment_node, entry_of: Mapping[str, int], Point):
+    """`cells` (`AnalysisCell`s) as each configuration's values along training, by analysis configuration; and each
+    analysis configuration's (its entry's) runs by training experiment (each checkpoint's value: over its analyses)."""
     by_analysis: dict[tuple, list[float]] = {}           # (own, node, checkpoint, experiment, session) -> its entries
     made_by: dict[tuple, tuple[set, set]] = {}
     for cell in cells:
@@ -307,17 +349,20 @@ def _placed(graph, cells, seeds, placed, experiment_node, entry_of: Mapping[str,
     for (own, node, checkpoint, experiment, _), values in by_analysis.items():
         value = statistics.fmean(values)                  # an analysis's entries: their mean
         at_point.setdefault((own, node, checkpoint), []).append(value)
-        if own == asked:
-            of_run.setdefault((experiment, checkpoint), []).append(value)
+        of_run.setdefault((entry_of[own], experiment, checkpoint), []).append(value)
     points: dict[tuple, list[AnalysedPoint]] = {}
     for (own, node, checkpoint), values in sorted(at_point.items(), key=lambda item: item[0][2]):
         points.setdefault((own, node), []).append(AnalysedPoint(checkpoint, Spread.of(values)))
     made = tuple(Analysed(node, entry_of[own], tuple(found), tuple(sorted(made_by[(own, node)][0])),
                           tuple(sorted(made_by[(own, node)][1])))
                  for (own, node), found in sorted(points.items(), key=lambda item: (item[0][1], entry_of[item[0][0]])))
-    runs: dict[str, list[tuple[int, float]]] = {}
-    for (experiment, checkpoint), values in sorted(of_run.items(), key=lambda item: item[0][1]):
-        runs.setdefault(experiment, []).append((checkpoint, statistics.fmean(values)))
+    along: dict[tuple[int, str], list] = {}
+    for (entry, experiment, checkpoint), values in sorted(of_run.items(), key=lambda item: item[0][2]):
+        along.setdefault((entry, experiment), []).append(
+            Point(step=checkpoint, value=statistics.fmean(values), wall_time=0.0))
+    runs: dict[int, dict[str, Run]] = {}
+    for (entry, experiment), found in along.items():
+        runs.setdefault(entry, {})[experiment] = Run(experiment, FINISHED, tuple(found))
     return made, runs
 
 
@@ -436,7 +481,7 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
     from naavik.comparison.overview import (
         LaunchFacts, MissionOverview, Outcome, _commit, _receipts_dir, _varied, configuration_graph, experiment_statuses, run_state,
         scored)
-    from naavik.comparison.overview import higher_is_better as as_named, run_scores, with_best_so_far
+    from naavik.comparison.overview import higher_is_better as as_named, with_best_so_far
     from naavik.launcher.actions.file_and_launch_graph import experiment_node
     from naavik.launcher.errors import HpcError
     from naavik.launcher.services.receipt import recorded_experiments
@@ -519,7 +564,7 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
     values: dict[str, tuple[float | None, int | None]] = {}
     if name is not None:
         wanted = next(each for each in quantities if each.name == name)
-        outcome = Outcome(name, reading="last" if checkpoint == "latest" else "best",
+        outcome = Outcome(name, reading=reading_at(checkpoint),
                           higher_is_better=higher_is_better if higher_is_better is not None else as_named(name))
         try:
             found = analysis_values(selection, name, field=field, entry=part)
@@ -550,6 +595,7 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
             experiment_node, {}, Point), outcome) for place in range(len(launches))))
     return MissionOverview(
         launches=tuple(launches), graph=graph, tags=tags, outcome=outcome, scored=shown, runs=runs or {},
+        along=along_checkpoints(graph, runs or {}),
         states={experiment: run_state(status) for experiment, status in statuses.items()}, statuses=statuses,
         problems=tuple(problems) + graph.problems, kind="analysis", experiment_values=values, training_read=training_read,
         sources={experiment: (read[experiment], checkpoints[experiment]) for experiment in graph.experiments

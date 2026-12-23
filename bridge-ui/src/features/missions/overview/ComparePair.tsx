@@ -75,7 +75,7 @@ export function ComparePair({ overview, asked, a, b, names, onClose }: {
       {analysis ? (
         <CheckpointChart format={format} label={`${by.tag} of ${names[a]} and ${names[b]} along training`} height={150} lines={[a, b].map((index, at) => ({
           key: index, label: names[index]!, colour: CHECKPOINT_COLOURS[at]!, dashed: at === 1,
-          points: alongCheckpoints(overview, index).map((point) => ({ iteration: point.iteration, value: point.mean })),
+          points: alongCheckpoints(overview, index).map((point) => ({ iteration: point.iteration, value: point.value.mean })),
         }))} />
       ) : tag && runs.length > 0 ? (
         <RunCurves tag={tag} runs={runs} label={`${tag} of both over training`} figureLabel={`${tag} of ${names[a]} and ${names[b]}`}

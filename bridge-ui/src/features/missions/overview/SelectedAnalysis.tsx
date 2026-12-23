@@ -11,7 +11,7 @@ import { AnchorLink, MenuItemLink } from "../../../ui/links";
 import { ComparePair } from "./ComparePair";
 import { ValueChange } from "./ValueChange";
 
-import { alongCheckpoints, iterationSpan, launchReads, namesText, provenanceText, stepText } from "./analyses";
+import { iterationSpan, launchReads, namesText, provenanceText, stepText } from "./analyses";
 import { CHECKPOINT_COLOURS, CheckpointChart } from "./CheckpointChart";
 import { differences, fileShort, type Overview, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, standing, startNames, valueNames, valueText } from "./overview";
 import type { SelectedProps } from "./SelectedConfiguration";
@@ -35,9 +35,9 @@ export function SelectedAnalysis({ overview, asked, index, names, launchNumbers,
   const start = overview.starts[configuration.start]!;
   const trainedFiles = [...new Set(overview.trained.flatMap((item) => (item.file ? [item.file] : [])))];
   const sourceChanges = changed.filter((difference) => overview.facts[difference.fact]?.source);
-  const along = alongCheckpoints(overview, index);
+  const along = configuration.along;
   const best = overview.best;
-  const bestAlong = best !== null && best !== undefined && best !== index ? alongCheckpoints(overview, best) : [];
+  const bestAlong = best !== null && best !== undefined && best !== index ? overview.configurations[best]!.along : [];
   const latest = along.length ? along[along.length - 1]! : null;
   const checkpoint = overview.outcome?.reading === "best" ? "best" : "latest";
   const { rank, other: runnerUp } = standing(overview, index);
@@ -99,9 +99,9 @@ export function SelectedAnalysis({ overview, asked, index, names, launchNumbers,
         <div aria-label={`${by.tag} along training`}>
           <div className="mo-dim" style={{ fontSize: 11.5, marginBottom: 2 }}>{by.tag} along training (at each checkpoint's iteration)</div>
           <CheckpointChart format={format} label={`${by.tag} of ${names[index]} along training`} height={150} lines={[
-            { key: index, label: names[index]!, colour: CHECKPOINT_COLOURS[0], points: along.map((point) => ({ iteration: point.iteration, value: point.mean })) },
+            { key: index, label: names[index]!, colour: CHECKPOINT_COLOURS[0], points: along.map((point) => ({ iteration: point.iteration, value: point.value.mean })) },
             ...(bestAlong.length ? [{ key: best!, label: names[best!]!, colour: CHECKPOINT_COLOURS[1], dashed: true,
-              points: bestAlong.map((point) => ({ iteration: point.iteration, value: point.mean })) }] : []),
+              points: bestAlong.map((point) => ({ iteration: point.iteration, value: point.value.mean })) }] : []),
           ]} />
         </div>
       )}

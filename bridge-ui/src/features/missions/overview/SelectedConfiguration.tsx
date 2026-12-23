@@ -16,7 +16,6 @@ import { RunMark } from "./StateMarks";
 import { ValueChange } from "./ValueChange";
 import {
   type AnalysedAlong, analysedFormat, analysedOf, analysisLaunchNumbers, readsText, spanText, stepText,
-  valueAt,
 } from "./analyses";
 import { LaunchNumbers } from "./LaunchNumber";
 import { againLink, overviewLink } from "./overviewAddress";
@@ -65,7 +64,7 @@ export function SelectedConfiguration({ overview, asked, index, names, launchNum
   const askedEntry = byAnalysis ? overview.analysis_entries[byAnalysis.entry] : undefined;
   const askedName = askedEntry ? entryName(overview, askedEntry) : null;
   const askedAlong = byAnalysis ? along.find((item) => item.entry === byAnalysis.entry) : undefined;
-  const at = byAnalysis && askedAlong ? valueAt(askedAlong, byAnalysis.checkpoint as "latest" | "best", byAnalysis.higher_is_better) : null;
+  const at = askedAlong?.iteration;
   const training = overview.training_scores[index];
   const trainingFormat = scoreFormat(overview.training_scores.flatMap((each) => (each ? [each.mean] : [])));
 
@@ -84,7 +83,7 @@ export function SelectedConfiguration({ overview, asked, index, names, launchNum
         </span>
         <span style={{ fontSize: 12.5 }}>
           {score && byAnalysis
-            ? <><span title={askedEntry ? entryTitle(overview, askedEntry) : undefined}>{by.tag}{askedName && askedName !== "as written" ? ` (${askedName})` : ""}</span> at {byAnalysis.checkpoint === "best" ? "its best checkpoint" : "the latest checkpoint"}{at ? ` (${stepText(at.iteration)})` : ""}
+            ? <><span title={askedEntry ? entryTitle(overview, askedEntry) : undefined}>{by.tag}{askedName && askedName !== "as written" ? ` (${askedName})` : ""}</span> at {byAnalysis.checkpoint === "best" ? "its best checkpoint" : "the latest checkpoint"}{at !== null && at !== undefined ? ` (${stepText(at)})` : ""}
               {score.std !== null && score.std !== undefined ? ` · ±${format(score.std)} over ${score.n} training runs` : ""}
               {training && overview.outcome ? <> · {overview.outcome.tag} {trainingFormat(training.mean)} from its own sessions</> : null}</>
             : score
@@ -220,7 +219,7 @@ function Analyses({ overview, along, launchNumbers, analysable, configurationLau
   configurationLaunches: readonly string[];
 }) {
   const numbers = analysisLaunchNumbers(overview);
-  const checkpoint = (overview.analysis?.checkpoint ?? "latest") as "latest" | "best";
+  const checkpoint = overview.analysis?.checkpoint ?? "latest";
   return (
     <div aria-label="Analyses of its checkpoints">
       <div className="mo-title" style={{ marginBottom: 4 }}>Analyses of its checkpoints</div>
@@ -233,7 +232,6 @@ function Analyses({ overview, along, launchNumbers, analysable, configurationLau
         const entry = overview.analysis_entries[item.entry];
         if (!entry) return null;
         const mission = overview.analyses.find((each) => each.file === entry.file);
-        const value = valueAt(item, checkpoint, overview.analysis?.higher_is_better ?? true);
         const format = analysedFormat(overview, item.entry);
         const asked = overview.analysis?.entry === item.entry;
         return (
@@ -242,12 +240,12 @@ function Analyses({ overview, along, launchNumbers, analysable, configurationLau
               <div>
                 <span className="mo-mono" style={{ fontWeight: 700, color: "#fff", overflowWrap: "anywhere" }}>{entryShort(overview, entry)}</span>
                 <span className="mo-mono" style={{ marginLeft: 14, color: "#f5b76b", fontWeight: asked ? 700 : 400 }}>
-                  {entry.quantity} {value ? format(value.value) : "–"}
+                  {entry.quantity} {item.score ? format(item.score.mean) : "–"}
                 </span>
               </div>
               <div className="mo-dim" style={{ fontSize: 11 }}>
                 {mission ? readsText(mission, launchNumbers, item.launches) : item.launches.map((launch) => `#${numbers.get(launch) ?? "?"}`).join(", ")}
-                {" · "}{spanText(item)}{value && checkpoint === "best" ? ` · best at ${stepText(value.iteration)}` : ""}
+                {" · "}{spanText(item)}{checkpoint === "best" && item.iteration !== null ? ` · best at ${stepText(item.iteration)}` : ""}
               </div>
               {entry.file && (
                 <ResultsLinks overview={overview} file={entry.file} trained={configurationLaunches} launches={item.launches} launchNumbers={launchNumbers} />

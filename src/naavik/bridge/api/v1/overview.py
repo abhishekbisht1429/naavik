@@ -164,6 +164,13 @@ class OverviewStartView(ApiModel):
     source_version: int | None = None
 
 
+class OverviewAnalysedPointView(ApiModel):
+    """A configuration's value at a checkpoint (its training iteration), over its training and analysis seeds."""
+
+    iteration: int
+    value: SpreadView
+
+
 class OverviewConfigurationView(ApiModel):
     """A configuration: experiments equal in every setting but the seed,
     from every launch (none: a starting point no experiment ran); its
@@ -186,6 +193,8 @@ class OverviewConfigurationView(ApiModel):
     rank: int | None = None
     #: What a link names it by: the same while launches are added (`comparison.overview.configuration_keys`).
     key: str = ""
+    #: Of an analysis mission: its values along the checkpoints analysed, over its training runs.
+    along: list[OverviewAnalysedPointView] = []
 
 
 class VerdictView(ApiModel):
@@ -260,13 +269,6 @@ class OverviewAnalysisEntryView(ApiModel):
     version: int | None = None
 
 
-class OverviewAnalysedPointView(ApiModel):
-    """A configuration's value at a checkpoint (its training iteration), over its training and analysis seeds."""
-
-    iteration: int
-    value: SpreadView
-
-
 class OverviewAnalysedView(ApiModel):
     """A configuration as an analysis entry (`analysis_entries`, of the quantity its mission shows) found it
     along training, and the analysis experiments that did."""
@@ -276,6 +278,12 @@ class OverviewAnalysedView(ApiModel):
     points: list[OverviewAnalysedPointView]
     analyses: list[str]
     launches: list[str]
+    #: Its score by the entry, as an outcome of it scores a configuration (each training run at its latest checkpoint
+    #: analysed or its best, as `analysis` asks, else the latest; then over the runs), and its place by it, 1 the best.
+    score: SpreadView | None = None
+    rank: int | None = None
+    #: The checkpoint `score` is read at (null: not one for all its runs).
+    iteration: int | None = None
 
 
 class OverviewAnalysisOutcomeView(ApiModel):
@@ -349,6 +357,8 @@ class MissionOverviewView(Reported):
     analysis: OverviewAnalysisOutcomeView | None
     #: Each configuration's score by `outcome` (the runs' own), whatever they are scored by.
     training_scores: list[SpreadView | None]
+    #: Each configuration's place by it, 1 the best (null: no score).
+    training_ranks: list[int | None] = []
     #: `training`; or `analysis`: an analysis mission's, its configurations on the training configurations it read.
     kind: str = "training"
     #: Of an analysis mission: what its analyses recorded; the training launches it read.
@@ -408,7 +418,7 @@ class MissionOverviewView(Reported):
                     experiment=source[0], launch=parts_of(source[0])[0], name=parts_of(source[0])[1],
                     iteration=source[1])))
         configurations = []
-        ranks = {} if scored is None else {configuration: place + 1 for place, configuration in enumerate(scored.ranking)}
+        ranks = _places(scored)
         keys = configuration_keys(graph)
         for index, node in enumerate(graph.nodes):
             score = scored.nodes[index] if scored is not None else None
@@ -420,7 +430,9 @@ class MissionOverviewView(Reported):
                 so_far=None if score is None else spread(score.so_far),
                 failed=0 if score is None else score.failed,
                 unread=len(node.experiments) if score is None else score.unread,
-                rank=ranks.get(index), key=keys[index]))
+                rank=ranks.get(index), key=keys[index],
+                along=[OverviewAnalysedPointView(iteration=point.iteration, value=spread(point.value))
+                       for point in (found.along[index] if found.along else ())]))
         links = []
         for index, link in enumerate(graph.links):
             verdict = scored.links[index] if scored is not None else None
@@ -473,6 +485,7 @@ def _analyses(found, spread) -> dict:
 
     analyses, asked, training = found.analyses, found.analysis, found.training_scored
     entries = [] if analyses is None else analyses.entries
+    training_places = _places(training)
     return dict(
         analyses=[] if analyses is None else [
             OverviewAnalysisMissionView(file=mission.file, launches=list(mission.launches), here=list(mission.here),
@@ -492,14 +505,21 @@ def _analyses(found, spread) -> dict:
             configuration=item.configuration, entry=item.entry, launches=list(item.launches),
             analyses=list(item.analyses), points=[OverviewAnalysedPointView(iteration=point.iteration,
                                                                             value=spread(point.value))
-                                                  for point in item.points])
+                                                  for point in item.points],
+            score=spread(item.score), rank=item.rank, iteration=item.iteration)
             for item in analyses.analysed],
         analysis=None if asked is None else OverviewAnalysisOutcomeView(
             entry=analyses.asked, file=asked.file, quantity=asked.quantity, settings=dict(asked.settings),
             part=asked.entry, field=asked.field, checkpoint=asked.checkpoint,
             higher_is_better=asked.higher_is_better),
         training_scores=[None if training is None else spread(node.score)
-                         for node in (training.nodes if training is not None else found.graph.nodes)])
+                         for node in (training.nodes if training is not None else found.graph.nodes)],
+        training_ranks=[training_places.get(index) for index in range(len(found.graph.nodes))])
+
+
+def _places(scored) -> dict[int, int]:
+    """Each scored configuration's place by its score, 1 the best."""
+    return {} if scored is None else {configuration: place for place, configuration in enumerate(scored.ranking, 1)}
 
 
 class OverviewAsk:

@@ -56,12 +56,11 @@ export function analysedOf(overview: Overview, configuration: number): AnalysedA
   return overview.analysed.filter((item) => item.configuration === configuration);
 }
 
-/** A configuration's value of an entry: at its latest checkpoint analysed, or its best. */
-export function valueAt(item: AnalysedAlong, checkpoint: "latest" | "best", higher: boolean): { value: number; iteration: number } | null {
-  if (!item.points.length) return null;
-  const pick = checkpoint === "latest" ? item.points[item.points.length - 1]!
-    : item.points.reduce((best, point) => ((higher ? point.value.mean > best.value.mean : point.value.mean < best.value.mean) ? point : best));
-  return { value: pick.value.mean, iteration: pick.iteration };
+/** A configuration along the checkpoints analysed, by what scores the page: an analysis mission's own values, or the
+ * entry's that scores the training. */
+export function alongCheckpoints(overview: Overview, configuration: number): AnalysedAlong["points"] {
+  if (overview.kind === "analysis") return overview.configurations[configuration]!.along;
+  return analysedOf(overview, configuration).find((item) => item.entry === overview.analysis?.entry)?.points ?? [];
 }
 
 /** The entry the analyses' views show: the one asked, else the first with any configuration analysed. */
@@ -108,29 +107,27 @@ export function readsText(mission: Overview["analyses"][number], launchNumbers: 
   }).join(" · ");
 }
 
-/** A dot per configuration both scored by its runs' own outcome and analysed by `entry`: (training, analysis). */
+/** A dot per configuration both scored by its runs' own outcome and analysed by `entry`: (training, analysis), and
+ * its place by each (1 the best). */
 export interface Paired {
   configuration: number;
   training: number;
   analysis: number;
+  trainingRank: number;
+  analysisRank: number;
 }
 
-export function trainingVsAnalysis(overview: Overview, entry: number, checkpoint: "latest" | "best", higher: boolean): Paired[] {
+export function trainingVsAnalysis(overview: Overview, entry: number): Paired[] {
   return overview.analysed.flatMap((item) => {
-    if (item.entry !== entry) return [];
-    const training = overview.training_scores[item.configuration];
-    const found = valueAt(item, checkpoint, higher);
-    return training && found ? [{ configuration: item.configuration, training: training.mean, analysis: found.value }] : [];
+    const [training, trainingRank] = [overview.training_scores[item.configuration], overview.training_ranks[item.configuration]];
+    if (item.entry !== entry || !training || !trainingRank || !item.score || !item.rank) return [];
+    return [{ configuration: item.configuration, training: training.mean, analysis: item.score.mean, trainingRank, analysisRank: item.rank }];
   });
 }
 
-/** The best by the analysis among `paired`, and where its runs' own outcome ranks it (1: best there too). */
-export function bestByAnalysis(paired: readonly Paired[], analysisHigher: boolean, trainingHigher: boolean):
-  { configuration: number; rank: number } | null {
-  if (!paired.length) return null;
-  const best = paired.reduce((top, item) => ((analysisHigher ? item.analysis > top.analysis : item.analysis < top.analysis) ? item : top));
-  const rank = 1 + paired.filter((item) => (trainingHigher ? item.training > best.training : item.training < best.training)).length;
-  return { configuration: best.configuration, rank };
+/** The best by the analysis among `paired` (null: none). */
+export function bestByAnalysis(paired: readonly Paired[]): Paired | null {
+  return paired.length ? paired.reduce((top, item) => (item.analysisRank < top.analysisRank ? item : top)) : null;
 }
 
 /** `1st`, `2nd`, `3rd`, `4th` ... */
@@ -167,19 +164,6 @@ export function launchReads(overview: Overview): Map<string, string> {
     said.set(launch, [...byFile].map(([file, numbers]) => `${file} ${numbers.sort((a, b) => a - b).map((number) => `#${number || "?"}`).join(", ")}`).join(" · "));
   }
   return said;
-}
-
-/** A configuration's values along training: at each checkpoint, the mean of its analysis experiments' values. */
-export function alongCheckpoints(overview: Overview, configuration: number): { iteration: number; mean: number; n: number }[] {
-  const at = new Map<number, number[]>();
-  for (const experiment of overview.experiments) {
-    if (experiment.configuration !== configuration || experiment.value === null || experiment.value === undefined) continue;
-    const iteration = experiment.source?.iteration ?? experiment.last_step;
-    if (iteration === null || iteration === undefined) continue;
-    at.set(iteration, [...(at.get(iteration) ?? []), experiment.value]);
-  }
-  return [...at].sort(([a], [b]) => a - b)
-    .map(([iteration, values]) => ({ iteration, mean: values.reduce((sum, value) => sum + value, 0) / values.length, n: values.length }));
 }
 
 /** Names in short: `probe/000–003, 006` (three or more consecutive numbers as a range). */

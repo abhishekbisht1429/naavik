@@ -143,6 +143,26 @@ def test_the_configurations_are_scored_by_an_analysis_at_their_latest_checkpoint
     assert lower.scored.best == slow and lower.scored.nodes[slow].score.mean == pytest.approx(0.3)
 
 
+def test_each_configuration_analysed_has_the_score_its_entry_would_give_it(analysed_sweep):
+    sweep, fetched = analysed_sweep
+    (depth,) = {name for entry in overview_of(sweep, fetched).analyses.entries for name, _ in entry.settings}
+
+    for checkpoint in ("latest", "best"):
+        for entry, own in enumerate(({depth: 1}, {depth: 2})):
+            found = overview_of(sweep, fetched, analysis=AnalysisAsked("probe.yaml", "acc", own, checkpoint=checkpoint))
+            mine = {item.configuration: item for item in found.analyses.analysed if item.entry == entry}
+            assert {node: item.score for node, item in mine.items()} == {
+                node: score.score for node, score in enumerate(found.scored.nodes) if score.score is not None}
+            assert sorted(mine, key=lambda node: mine[node].rank) == list(found.scored.ranking)
+    # At its best checkpoint, 10; whatever scores the page, the others by what is asked of the analyses.
+    fast = found.graph.node_of(sweep.experiment("probes/sweep/001"))
+    by_first = {item.configuration: item for item in found.analyses.analysed if item.entry == 0}
+    assert (by_first[fast].iteration, by_first[fast].rank) == (10, 1)
+    # Asked of none: each entry's at the latest checkpoint.
+    unasked = {(item.configuration, item.entry): item for item in overview_of(sweep, fetched).analyses.analysed}
+    assert (unasked[(fast, 0)].score.mean, unasked[(fast, 0)].iteration) == (pytest.approx(0.6), 20)
+
+
 def test_an_analysis_outcome_not_found_scores_by_the_runs_own(analysed_sweep):
     sweep, fetched = analysed_sweep
     found = overview_of(sweep, fetched, analysis=AnalysisAsked("probe.yaml", "nothing"))
@@ -354,6 +374,10 @@ def test_the_best_so_far_of_an_analysis_mission_is_by_its_configurations_scores(
     (launch,) = found.launches
     assert launch.best_so_far.configuration == found.scored.best
     assert launch.best_so_far.value == pytest.approx(0.8)
+    # Along training, the last of its values is its score.
+    best = found.along[found.scored.best]
+    assert [point.iteration for point in best] == [10, 20]
+    assert best[-1].value == found.scored.nodes[found.scored.best].score
 
 
 def test_an_analysis_mission_whose_runs_are_not_here_places_nothing_and_says_so(tmp_path, receipts):
