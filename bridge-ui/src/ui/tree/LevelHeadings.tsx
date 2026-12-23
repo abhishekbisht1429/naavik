@@ -6,12 +6,10 @@
 
 import { type PointerEvent as ReactPointerEvent, useState } from "react";
 
-import { clip, fits, HEADING_SIZE, SANS_CHAR, textWidth } from "./frame";
+import { clip, fits, HEADING_BASELINE, HEADING_SIZE, SANS_CHAR, textWidth } from "./frame";
 
 /** How far a press moves before it is a drag, not a click (px). */
 const DRAG_FROM = 4;
-/** Where a heading's name is written down the strip. */
-const BASELINE = 20;
 
 /** A level's heading: its name whole, its column's line, and how much room its name has. */
 export interface Heading {
@@ -103,10 +101,10 @@ export function LevelHeadings({ headings, drag, pointerX, onMove, onRemove, fit 
             <title>{`${whole}: drag to split by it earlier or later`}</title>
             <rect className="heading-box" x={x - width / 2 - 6} y={6} width={width + 12 + (removable ? 14 : 0)} height={20} rx={5}
               fill={dragging ? "var(--tree-drag-fill)" : "transparent"} />
-            <text x={x} y={BASELINE} textAnchor="middle" fontSize={HEADING_SIZE} fontWeight={700}
+            <text x={x} y={HEADING_BASELINE} textAnchor="middle" fontSize={HEADING_SIZE} fontWeight={700}
               fill={dragging ? "var(--tree-drag-ink)" : "var(--tree-heading)"}>{name}</text>
             {removable && onRemove && (
-              <text x={x + width / 2 + 4} y={BASELINE} fontSize={11} fill="var(--tree-dim)" role="button" aria-label={`Split no more by ${whole}`}
+              <text x={x + width / 2 + 4} y={HEADING_BASELINE} fontSize={11} fill="var(--tree-dim)" role="button" aria-label={`Split no more by ${whole}`}
                 style={{ cursor: "pointer" }} onPointerDown={(event) => event.stopPropagation()}
                 onClick={() => onRemove(level)}>×</text>
             )}

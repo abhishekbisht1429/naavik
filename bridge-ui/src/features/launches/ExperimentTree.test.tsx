@@ -367,7 +367,7 @@ test("each run's links are on its own row, also in a tree smaller than its drawi
   show(<ExperimentTree runs={runs} checkpointsLit
     runActions={{ width: 40, render: (run) => <button type="button" aria-label={`Open ${run}`} /> }} />);
 
-  // Where a run's label is drawn, in the drawing's own coordinates: its row's middle.
+  // Where a run's mark is drawn, in the drawing's own coordinates: its row's middle.
   const middleOf = (element: Element, y: number) => {
     let at = y;
     for (let up = element.parentElement; up && up.tagName !== "svg"; up = up.parentElement) {
@@ -380,8 +380,8 @@ test("each run's links are on its own row, also in a tree smaller than its drawi
     const holder = screen.getByRole("button", { name: `Open ${run}` }).closest("foreignObject")!;
     // Nothing above it moves it: Safari would draw its content without that move, a row off.
     for (let up = holder.parentElement; up && up.tagName !== "svg"; up = up.parentElement) expect(up.getAttribute("transform")).toBeNull();
-    const label = screen.getByRole("treeitem", { name: new RegExp(`\\(${run}\\)$`) }).querySelector("text")!;
-    const row = middleOf(label, Number(label.getAttribute("y")) - 4);
+    const mark = screen.getByRole("treeitem", { name: new RegExp(`\\(${run}\\)$`) }).querySelector("circle")!;
+    const row = middleOf(mark, Number(mark.getAttribute("cy")));
     expect(Number(holder.getAttribute("y")) + Number(holder.getAttribute("height")) / 2).toBe(row);
   }
   // The rows are moved: the tree is smaller than its drawing.

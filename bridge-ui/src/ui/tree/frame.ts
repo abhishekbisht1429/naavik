@@ -9,9 +9,10 @@ export const HEADER = 34;
 /** A node's dot and the root's ring (radii). */
 export const NODE_RADIUS = 3.6;
 export const ROOT_RADIUS = 9;
-/** The sizes of a value's label, a heading and the root's name (px). */
+/** The sizes of a value's label, a heading and the root's name (px), and where a heading is written down its strip. */
 export const LABEL_SIZE = 10.5;
 export const HEADING_SIZE = 11.5;
+export const HEADING_BASELINE = 20;
 export const ROOT_SIZE = 11.5;
 export const MONO = "var(--mantine-font-family-monospace)";
 /** About how wide a character is, for its size: of the values' monospace font, and of the headings' own. */
