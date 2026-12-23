@@ -4,12 +4,13 @@
  * differs from least, the arrow toward the better, the path to the best
  * glowing. Hovering a dot says what it is; clicking selects it. */
 
-import { useElementSize } from "@mantine/hooks";
-import { type ReactNode, useMemo, useState } from "react";
+import { memo, type ReactNode, useCallback, useMemo, useState } from "react";
 
+import { useSettledWidth } from "../../../ui/settledWidth";
 import { useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
 
-import { BEST_COLOUR, inkOn, launchesText, linkChanges, linkEnds, type Overview, SCORE_RAMP, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, startNames, valueNames, valueText, verdictSays, verdictText } from "./overview";
+import { Halo, glowStrokes } from "./glow";
+import { BEST_COLOUR, drawnEnds, inkOn, launchesText, linkChanges, type Overview, SCORE_RAMP, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, startNames, valueNames, valueText, verdictSays, verdictText } from "./overview";
 import { arrowhead, linkShape, placeDotNames, placeLabels, ringLayout } from "./ringLayout";
 import { runStateCounts, runStateText, runsOfConfigurations } from "./runStates";
 import { StateArcs, Wave } from "./StateMarks";
@@ -56,19 +57,69 @@ export interface RingGraphProps {
 
 const NONE: ReadonlySet<number> = new Set();
 
-export function RingGraph({ overview, names, launchNumbers, mission, colour, selected, onSelect, lit, hidden = NONE, onMiddle }: RingGraphProps) {
-  const valueOf = useMemo(() => valueNames(overview), [overview]);
-  const { ref, width: measured } = useElementSize();
+export function RingGraph(props: RingGraphProps) {
+  const { overview } = props;
+  const { ref, width: measured } = useSettledWidth();
   const width = Math.max(420, measured || 760);
   const height = Math.round(Math.min(780, Math.max(520, width * 0.86)));
+  // What the pointer is over, said by it: kept here, so moving over the drawing draws the tip again, not the drawing.
   const [hover, setHover] = useState<Hover | null>(null);
-  const [hovered, setHovered] = useState<number | null>(null);
   const zoomed = useSvgZoom(width, height);
+  const say = useCallback((event: React.MouseEvent, lines: ReactNode[]) => {
+    const box = (event.currentTarget as Element).closest("svg")!.getBoundingClientRect();
+    setHover({ x: event.clientX - box.left + 14, y: event.clientY - box.top + 10, lines });
+  }, []);
+  const unsay = useCallback(() => setHover(null), []);
+  const by = scoredBy(overview);
+  const files = useMemo(() => startNames(overview), [overview]);
+
+  return (
+    <div ref={ref} style={{ position: "relative", width: "100%" }}>
+      <svg ref={zoomed.ref} width={width} height={height}
+        role="img" aria-label="Configurations on the mission ring"
+        style={{ display: "block", cursor: zoomed.zoomed ? "grab" : undefined }} onMouseLeave={unsay}>
+        <g transform={zoomed.transform} ref={zoomed.group}>
+          <RingDrawing {...props} width={width} height={height} say={say} unsay={unsay} />
+        </g>
+        <Legend x={18} y={height - 20} unscored={by.unscored} analysisMission={overview.kind === "analysis"} backdrop={zoomed.zoomed} />
+        {overview.starts.length > 1 && zoomed.zoomed && (() => {
+          const wide = Math.max(...files.map((file) => file.length)) * 6.8 + 36;
+          return <rect x={width - 4 - wide} y={height - 32 - (overview.starts.length - 1) * 18} width={wide} height={overview.starts.length * 18 + 6}
+            rx={6} fill={BACKGROUND} fillOpacity={0.88} />;
+        })()}
+        {overview.starts.length > 1 && overview.starts.map((_, index) => (
+          <g key={`file-${index}`}>
+            <rect x={width - 25} y={height - 25 - (overview.starts.length - 1 - index) * 18} width={10} height={10} rx={2} fill={startColour(index)} />
+            <text x={width - 32} y={height - 16 - (overview.starts.length - 1 - index) * 18} fontSize={11} fill={startColour(index)} fontFamily={MONO}
+              textAnchor="end">{files[index]}</text>
+          </g>
+        ))}
+      </svg>
+      <ZoomButtons zoom={zoomed} label="the mission ring" style={{ top: 8, right: 8 }} />
+      {hover && (
+        <div className="mo-tooltip" role="tooltip" style={{ position: "absolute", left: Math.min(hover.x, width - 300), top: hover.y, pointerEvents: "none" }}>
+          {hover.lines.map((line, index) => <div key={index}>{line}</div>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** What the ring zooms: drawn again only when what it shows changes (a dot hovered or selected, a launch lit), not
+ * as the pointer moves, the tip follows it or a zoom settles. */
+const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, mission, colour, selected, onSelect, lit, hidden = NONE,
+  onMiddle, width, height, say, unsay }: RingGraphProps & {
+  width: number; height: number;
+  /** Say `lines` by the pointer (an event over the drawing), and say nothing. */
+  say: (event: React.MouseEvent, lines: ReactNode[]) => void; unsay: () => void;
+}) {
+  const [hovered, setHovered] = useState<number | null>(null);
 
   const configurations = overview.configurations;
-  const levels = configurations.map((configuration) => configuration.level);
+  const levels = useMemo(() => configurations.map((configuration) => configuration.level), [configurations]);
   const settings = useMemo(() => settingNames(overview.facts), [overview.facts]);
   const files = useMemo(() => startNames(overview), [overview]);
+  const valueOf = useMemo(() => valueNames(overview), [overview]);
   const layout = useMemo(() => {
     const signature = configurations.map((configuration) => configuration.changes
       .map((fact) => `${String(fact).padStart(4, "0")}=${JSON.stringify(overview.facts[fact]?.values[0]?.value ?? null)}`).join("|"));
@@ -78,30 +129,40 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
     })), width, height, (a, b) => signature[a]!.localeCompare(signature[b]!) || a - b);
   }, [configurations, overview.facts, width, height]);
   const range = scoreRange(overview);
-  const format = scoreFormat(configurations.flatMap((configuration) => (configuration.score ? [configuration.score.mean] : [])));
-  const onPath = new Set(overview.path_links);
+  const format = useMemo(() => scoreFormat(configurations.flatMap((configuration) => (configuration.score ? [configuration.score.mean] : []))),
+    [configurations]);
   const by = scoredBy(overview);
   const shared = overview.shared.length + overview.facts.filter((_, index) => overview.facts[index]!.common).length;
 
   const faded = (index: number) => lit !== null && !lit.has(index);
   const ghost = (index: number) => hidden.has(index);
   const runsOf = useMemo(() => runsOfConfigurations(overview.experiments), [overview.experiments]);
-  const links = overview.links.map((link, index) => {
-    const { from, to } = linkEnds(link, configurations);
-    const shape = linkShape(layout, from, to, levels);
-    const scored = !!configurations[link.a]!.score && !!configurations[link.b]!.score;
-    const hot = onPath.has(index);
-    // An analysis mission's link of its own settings alone: their colour.
-    const own = link.kind === "setting" && link.settings.every((fact) => overview.facts[fact]?.source === false) && overview.kind === "analysis";
-    const colour = hot ? LINK_COLOURS.path : !scored ? LINK_COLOURS.unscored : own ? LINK_COLOURS.own
-      : LINK_COLOURS[link.kind as "setting" | "file" | "several"] ?? LINK_COLOURS.setting;
-    const words = [...linkChanges(overview, link, from, to, settings)].join(" + ");
-    const verdict = scored ? verdictText(link, to, format) : "";
-    const text = verdict ? `${words} ${verdict}` : words;
+  // Each link as drawn, whatever is looked at: its ends (along the path to the best when on it), shape, colour, words.
+  const drawn = useMemo(() => {
+    const onPath = new Set(overview.path_links);
+    return overview.links.map((link, index) => {
+      const { from, to } = drawnEnds(overview, index);
+      const shape = linkShape(layout, from, to, levels);
+      const scored = !!configurations[link.a]!.score && !!configurations[link.b]!.score;
+      const hot = onPath.has(index);
+      // An analysis mission's link of its own settings alone: their colour.
+      const own = link.kind === "setting" && link.settings.every((fact) => overview.facts[fact]?.source === false) && overview.kind === "analysis";
+      const colour = hot ? LINK_COLOURS.path : !scored ? LINK_COLOURS.unscored : own ? LINK_COLOURS.own
+        : LINK_COLOURS[link.kind as "setting" | "file" | "several"] ?? LINK_COLOURS.setting;
+      const words = [...linkChanges(overview, link, from, to, settings)].join(" + ");
+      const verdict = scored ? verdictText(link, to, format) : "";
+      // An arrowhead toward the better, when a verdict names one; on the path, toward the best, whatever it passes.
+      const arrow = hot || (link.better !== null && link.better !== undefined && scored);
+      return { link, index, from, to, shape, scored, hot, colour, text: verdict ? `${words} ${verdict}` : words, arrow };
+    });
+  }, [overview, layout, levels, configurations, settings, format]);
+  const links = drawn.map((item) => ({
+    ...item,
     // Named where it is looked at: the path to the best, and the links of the dot hovered or selected.
-    const named = !ghost(link.a) && !ghost(link.b) && (hot || hovered === link.a || hovered === link.b || selected === link.a || selected === link.b);
-    return { link, index, from, to, shape, scored, hot, colour, text, named, dim: faded(link.a) || faded(link.b) || ghost(link.a) || ghost(link.b) };
-  });
+    named: !ghost(item.link.a) && !ghost(item.link.b)
+      && (item.hot || hovered === item.link.a || hovered === item.link.b || selected === item.link.a || selected === item.link.b),
+    dim: faded(item.link.a) || faded(item.link.b) || ghost(item.link.a) || ghost(item.link.b),
+  }));
   const labelled = links.filter((item) => item.named && item.text)
     .sort((a, b) => Number(b.hot) - Number(a.hot));
   const best = overview.best ?? null;
@@ -132,10 +193,6 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
   const boxes = placeLabels(labelled.map((item) => ({ middle: item.shape.middle, width: item.text.length * LETTER + 12, height: 15 })),
     layout.dots, [...namePlaces.values(), ...starred]);
 
-  const say = (event: React.MouseEvent, lines: ReactNode[]) => {
-    const box = (event.currentTarget as Element).closest("svg")!.getBoundingClientRect();
-    setHover({ x: event.clientX - box.left + 14, y: event.clientY - box.top + 10, lines });
-  };
   const dotLines = (index: number): ReactNode[] => {
     const configuration = configurations[index]!;
     const changes = configuration.changes.map((fact) => {
@@ -158,22 +215,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
   };
 
   return (
-    <div ref={ref} style={{ position: "relative", width: "100%" }}>
-      <svg ref={zoomed.ref} width={width} height={height} role="img" aria-label="Configurations on the mission ring"
-        style={{ display: "block", cursor: zoomed.zoomed ? "grab" : undefined }} onMouseLeave={() => { setHover(null); setHovered(null); }}>
-        <defs>
-          <filter id="mo-glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3" /></filter>
-          <filter id="mo-thin" x="-20%" y="-20%" width="140%" height="140%">
-            <feGaussianBlur stdDeviation="1.6" result="blur" />
-            <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-          </filter>
-          {/* For links: over the whole drawing (a straight line's own box may have no height or width: a filter of it draws nothing). */}
-          <filter id="mo-line" filterUnits="userSpaceOnUse" x={0} y={0} width={width} height={height}>
-            <feGaussianBlur stdDeviation="1.6" result="blur" />
-            <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-          </filter>
-        </defs>
-        <g transform={zoomed.transform} ref={zoomed.group}>
+    <>
         {layout.rings.map((radius, index) => {
           // Its name, small and on one line out from the middle: how far from its own starting dot.
           const angle = (208 * Math.PI) / 180;
@@ -189,7 +231,10 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
             </g>
           );
         })}
-        <circle cx={layout.cx} cy={layout.cy} r={layout.outer} fill="none" stroke={colour} strokeWidth={2.5} strokeOpacity={0.85} filter="url(#mo-thin)" />
+        {glowStrokes(2.5, 0.85).map((glow) => (
+          <circle key={`outer-glow-${glow.strokeWidth}`} cx={layout.cx} cy={layout.cy} r={layout.outer} fill="none" stroke={colour} {...glow} />
+        ))}
+        <circle cx={layout.cx} cy={layout.cy} r={layout.outer} fill="none" stroke={colour} strokeWidth={2.5} strokeOpacity={0.85} />
         <rect x={layout.cx - (mission.length * 7.2 + 20) / 2} y={layout.cy - layout.outer - 9} width={mission.length * 7.2 + 20} height={18} rx={9} fill={BACKGROUND} />
         <text x={layout.cx} y={layout.cy - layout.outer + 4} fontSize={12} fill={colour} textAnchor="middle" fontWeight={700} fontFamily={MONO}>{mission}</text>
         {overview.starts.map((start, index) => {
@@ -198,12 +243,15 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
         })}
         <g aria-label={`Shared by every session file: ${shared} settings`} role="button" tabIndex={0} className="mo-dot"
           onClick={onMiddle} onKeyDown={(event) => { if (event.key === "Enter") onMiddle?.(); }}
-          onMouseMove={(event) => say(event, middleLines(overview, settings, files))} onMouseLeave={() => setHover(null)}>
-          <circle cx={layout.cx} cy={layout.cy} r={layout.middle} fill={colour} fillOpacity={0.1} stroke={colour} strokeWidth={2} filter="url(#mo-thin)" />
+          onMouseMove={(event) => say(event, middleLines(overview, settings, files))} onMouseLeave={unsay}>
+          {glowStrokes(2).map((glow) => (
+            <circle key={`middle-glow-${glow.strokeWidth}`} cx={layout.cx} cy={layout.cy} r={layout.middle} fill="none" stroke={colour} {...glow} />
+          ))}
+          <circle cx={layout.cx} cy={layout.cy} r={layout.middle} fill={colour} fillOpacity={0.1} stroke={colour} strokeWidth={2} />
           <text x={layout.cx} y={layout.cy - 1} fontSize={10.5} fill={colour} textAnchor="middle" fontWeight={700}>shared</text>
           <text x={layout.cx} y={layout.cy + 12} fontSize={10} fill={colour} textAnchor="middle" fontFamily={MONO}>{shared}</text>
         </g>
-        {links.map(({ link, index, shape, colour: stroke, hot, scored, dim }) => {
+        {links.map(({ link, index, shape, colour: stroke, hot, scored, dim, arrow }) => {
           const width = hot ? 2.3 : link.kind === "setting" || !scored ? 1.2 : 1.7;
           const opacity = dim ? 0.08 : hot ? 0.95 : !scored ? 0.4 : link.kind === "setting" ? 0.45 : 0.8;
           // The path through configurations with no score yet: dashed, as such links are.
@@ -212,12 +260,14 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
           return (
             <g key={`link-${index}`} aria-label={`Link ${names[link.a]} – ${names[link.b]}`} data-kind={link.kind} data-path={hot || undefined}
               onMouseMove={(event) => say(event, [<b key="t">{names[link.a]} – {names[link.b]}</b>, verdictSays(link, names, format, by.tag)])}
-              onMouseLeave={() => setHover(null)}>
+              onMouseLeave={unsay}>
               <path d={shape.d} fill="none" stroke="transparent" strokeWidth={10} />
-              <path d={shape.d} fill="none" stroke={stroke} strokeOpacity={opacity} strokeWidth={width} strokeDasharray={dash}
-                filter={hot ? "url(#mo-line)" : undefined} />
-              {link.better !== null && link.better !== undefined && scored && (
-                <path d={arrowhead(shape.tip)} fill={stroke} fillOpacity={dim ? 0.1 : hot || link.kind !== "setting" ? 1 : 0.55} />
+              {hot && !dim && glowStrokes(width, opacity).map((glow) => (
+                <path key={`glow-${glow.strokeWidth}`} d={shape.d} fill="none" stroke={stroke} strokeDasharray={dash} {...glow} />
+              ))}
+              <path d={shape.d} fill="none" stroke={stroke} strokeOpacity={opacity} strokeWidth={width} strokeDasharray={dash} />
+              {arrow && (
+                <path d={arrowhead(shape.tip)} fill={stroke} fillOpacity={dim ? 0.1 : hot || link.kind !== "setting" ? 1 : 0.55} aria-label="Its arrowhead" />
               )}
             </g>
           );
@@ -239,7 +289,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
               aria-pressed={selected === index} data-level={configuration.level} data-x={dot.x.toFixed(1)} data-y={dot.y.toFixed(1)}
               onClick={() => onSelect(index)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onSelect(index); }}
               onMouseEnter={() => setHovered(index)} onMouseMove={(event) => say(event, dotLines(index))}
-              onMouseLeave={() => { setHover(null); setHovered(null); }}>
+              onMouseLeave={() => { unsay(); setHovered(null); }}>
               {!away && runsOf.get(index)?.some((run) => run.state === "running") && <Wave cx={dot.x} cy={dot.y} r={dot.r + 4} />}
               {/* Inside: its score (a disc in the scores' colours; none: dark, "–"); around it, its runs' states in
                   Home's colours (all done: green). Nothing else rings a dot but the selection, outside that. */}
@@ -252,7 +302,7 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
                 </>
               ) : (
                 <>
-                  <circle cx={dot.x} cy={dot.y} r={dot.r + 6} fill={fill} fillOpacity={0.22} filter="url(#mo-glow)" />
+                  <Halo id={`mo-halo-${index}`} cx={dot.x} cy={dot.y} r={dot.r} spread={10} colour={fill} opacity={0.24} />
                   <circle className="mo-dot-ring" cx={dot.x} cy={dot.y} r={dot.r} fill={fill} stroke={BACKGROUND} strokeWidth={1.5} />
                   <text x={dot.x} y={dot.y + 4} fontSize={Math.max(8, Math.min(11.5, dot.r * 0.75))} fill={inkOn(fill)} textAnchor="middle" fontWeight={700}
                     fontFamily={MONO}>{short(format(score))}</text>
@@ -294,30 +344,9 @@ export function RingGraph({ overview, names, launchNumbers, mission, colour, sel
             </g>
           );
         })}
-        </g>
-        <Legend x={18} y={height - 20} unscored={by.unscored} analysisMission={overview.kind === "analysis"} backdrop={zoomed.zoomed} />
-        {overview.starts.length > 1 && zoomed.zoomed && (() => {
-          const wide = Math.max(...files.map((file) => file.length)) * 6.8 + 36;
-          return <rect x={width - 4 - wide} y={height - 32 - (overview.starts.length - 1) * 18} width={wide} height={overview.starts.length * 18 + 6}
-            rx={6} fill={BACKGROUND} fillOpacity={0.88} />;
-        })()}
-        {overview.starts.length > 1 && overview.starts.map((_, index) => (
-          <g key={`file-${index}`}>
-            <rect x={width - 25} y={height - 25 - (overview.starts.length - 1 - index) * 18} width={10} height={10} rx={2} fill={startColour(index)} />
-            <text x={width - 32} y={height - 16 - (overview.starts.length - 1 - index) * 18} fontSize={11} fill={startColour(index)} fontFamily={MONO}
-              textAnchor="end">{files[index]}</text>
-          </g>
-        ))}
-      </svg>
-      <ZoomButtons zoom={zoomed} label="the mission ring" style={{ top: 8, right: 8 }} />
-      {hover && (
-        <div className="mo-tooltip" role="tooltip" style={{ position: "absolute", left: Math.min(hover.x, width - 300), top: hover.y, pointerEvents: "none" }}>
-          {hover.lines.map((line, index) => <div key={index}>{line}</div>)}
-        </div>
-      )}
-    </div>
+    </>
   );
-}
+});
 
 /** A ring's name: its dots as written (the first), or how many settings they changed from their own starting dot. */
 export function ringName(index: number): string {

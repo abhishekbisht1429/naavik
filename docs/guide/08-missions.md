@@ -399,7 +399,8 @@ in the middle, a first dot per session file as written, and each further ring
 one more setting changed from that file. An arrow joins two configurations
 that differ the least, labelled with what changed and by how much the
 outcome moved; the path to the best is lit in gold, the colour of its ★ best
-(white is the selected one's, page-wide). A difference counts as better only
+(white is the selected one's, page-wide), its arrows pointing along it from
+the session file's dot out to the best, scored or not. A difference counts as better only
 when it is more than twice its noise, and runs of unequal length are compared
 at the step both reached. **Outcome** picks what scores the dots (a tag of
 its sessions, the last value or the best, which way is better), and **Graph

@@ -5,9 +5,9 @@
  * launch whose commit differs from the one before is marked; one not here
  * is greyed. Hovering a launch lights its configurations. */
 
-import { useElementSize } from "@mantine/hooks";
-import { useState } from "react";
+import { memo, useCallback, useState } from "react";
 
+import { useSettledWidth } from "../../../ui/settledWidth";
 import { runStateText, type RunState } from "./runStates";
 import { RunMark } from "./StateMarks";
 import {
@@ -27,11 +27,34 @@ export interface TimelineProps {
   onSelectConfiguration: (index: number) => void;
 }
 
-export function Timeline({ overview, launchNumbers, onHoverLaunch, hoveredLaunch, onSelectConfiguration }: TimelineProps) {
-  const { ref, width: measured } = useElementSize();
+const HEIGHT = 190;
+
+export function Timeline(props: TimelineProps) {
+  const { ref, width: measured } = useSettledWidth();
   const width = Math.max(420, measured || 900);
-  const height = 190;
+  // What the pointer is over, said by it: kept here, so moving over the drawing draws the tip again, not the drawing.
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null);
+  const say = useCallback((event: React.MouseEvent, text: string) => {
+    const box = (event.currentTarget as Element).closest("svg")!.getBoundingClientRect();
+    setTip({ x: event.clientX - box.left + 12, y: event.clientY - box.top + 8, text });
+  }, []);
+  return (
+    <div ref={ref} style={{ position: "relative", width: "100%" }}>
+      <svg width={width} height={HEIGHT} role="img"
+        aria-label="How the mission went" style={{ display: "block" }} onMouseLeave={() => setTip(null)}>
+        <TimelineDrawing {...props} width={width} say={say} />
+      </svg>
+      {tip && (
+        <div className="mo-tooltip" role="tooltip" style={{ position: "absolute", left: Math.min(tip.x, width - 280), top: tip.y, pointerEvents: "none" }}>{tip.text}</div>
+      )}
+    </div>
+  );
+}
+
+/** What the timeline draws: again only when what it shows changes (a launch hovered), not as the pointer moves. */
+const TimelineDrawing = memo(function TimelineDrawing({ overview, launchNumbers, onHoverLaunch, hoveredLaunch, onSelectConfiguration, width, say }:
+  TimelineProps & { width: number; say: (event: React.MouseEvent, text: string) => void }) {
+  const height = HEIGHT;
   const settings = settingNames(overview.facts);
   const values = overview.experiments.flatMap((experiment) => (experiment.value !== null && experiment.value !== undefined ? [experiment.value] : []));
   const format = scoreFormat(values);
@@ -48,8 +71,7 @@ export function Timeline({ overview, launchNumbers, onHoverLaunch, hoveredLaunch
   const spread = Math.min(30, (width - left - right) / count / 3);
 
   return (
-    <div ref={ref} style={{ position: "relative", width: "100%" }}>
-      <svg width={width} height={height} role="img" aria-label="How the mission went" style={{ display: "block" }} onMouseLeave={() => setTip(null)}>
+    <>
         {values.length > 0 && ticks.map((tick) => (
           <g key={`tick-${tick}`}>
             <line x1={left} x2={width - right} y1={y(tick)} y2={y(tick)} stroke="#8c9bc4" strokeOpacity={0.08} />
@@ -88,11 +110,8 @@ export function Timeline({ overview, launchNumbers, onHoverLaunch, hoveredLaunch
                 const cx = x + offset;
                 const configuration = overview.configurations[experiment.configuration];
                 const colour = range ? scoreColour(experiment.value, range.worst, range.best) : "#8fb4ff";
-                const say = `${experiment.name} seed ${String(experiment.seed ?? "–")}: ${experiment.value !== null && experiment.value !== undefined ? format(experiment.value) : "no value"} (${runStateText(experiment.state, experiment.status)})`;
-                const onMove = (event: React.MouseEvent) => {
-                  const box = (event.currentTarget as Element).closest("svg")!.getBoundingClientRect();
-                  setTip({ x: event.clientX - box.left + 12, y: event.clientY - box.top + 8, text: say });
-                };
+                const said = `${experiment.name} seed ${String(experiment.seed ?? "–")}: ${experiment.value !== null && experiment.value !== undefined ? format(experiment.value) : "no value"} (${runStateText(experiment.state, experiment.status)})`;
+                const onMove = (event: React.MouseEvent) => say(event, said);
                 const select = () => configuration && onSelectConfiguration(experiment.configuration);
                 const failed = experiment.state === "failed";
                 if (!failed && (experiment.value === null || experiment.value === undefined)) return null;
@@ -118,13 +137,9 @@ export function Timeline({ overview, launchNumbers, onHoverLaunch, hoveredLaunch
             </g>
           );
         })}
-      </svg>
-      {tip && (
-        <div className="mo-tooltip" role="tooltip" style={{ position: "absolute", left: Math.min(tip.x, width - 280), top: tip.y, pointerEvents: "none" }}>{tip.text}</div>
-      )}
-    </div>
+    </>
   );
-}
+});
 
 /** What the timeline's marks say, each drawn as it is on it. */
 export function TimelineLegend() {

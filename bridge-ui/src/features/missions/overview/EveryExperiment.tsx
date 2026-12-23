@@ -8,12 +8,13 @@
  * go. An axis' name dragged sideways (or Alt and an arrow) moves it among the
  * others. A line clicked selects its configuration. */
 
-import { useElementSize } from "@mantine/hooks";
 import { type PointerEvent as ReactPointerEvent, useMemo, useState } from "react";
 
 import { movedLevel } from "../../launches/experimentTree";
 import { shortNumber } from "../../../ui/axis";
 import { useKept } from "../../../ui/kept";
+import { useSettledWidth } from "../../../ui/settledWidth";
+import { glowStrokes } from "./glow";
 import { experimentLines, keptLines, scaleTicks, STEP_AXIS } from "./effects";
 import { BEST_COLOUR, type Overview, scoreColour, scoreFormat, scoreRange, valueNames } from "./overview";
 
@@ -40,7 +41,7 @@ export interface EveryExperimentProps {
 
 export function EveryExperiment({ overview, mission, names, launchNumbers, selected, onSelect, lit }: EveryExperimentProps) {
   const valueOf = useMemo(() => valueNames(overview), [overview]);
-  const { ref, width: measured } = useElementSize();
+  const { ref, width: measured } = useSettledWidth();
   const width = Math.max(560, measured || 1100);
   const { axes, lines } = useMemo(() => experimentLines(overview, mission), [overview, mission]);
   const [ranges, setRanges] = useState<Map<string, [number, number]>>(new Map());
@@ -90,22 +91,41 @@ export function EveryExperiment({ overview, mission, names, launchNumbers, selec
     });
     return d.trim();
   };
-  const ordered = [...lines].sort((a, b) => Number(a.configuration === selected) - Number(b.configuration === selected));
+  const ordered = useMemo(() => [...lines].sort((a, b) => Number(a.configuration === selected) - Number(b.configuration === selected)),
+    [lines, selected]);
   const stepAxis = axes.find((axis) => axis.key === STEP_AXIS);
+
+  // The lines: drawn again when what they show changes, not as a part of an axis is dragged or an axis moved.
+  const placedKey = placed.join(",");
+  const drawnLines = useMemo(() => ordered.map((line) => {
+    const experiment = overview.experiments[line.experiment]!;
+    const chosen = line.configuration === selected;
+    const out = (kept !== null && !kept.has(line.experiment)) || (lit !== null && !lit.has(line.configuration));
+    const tint = line.configuration === overview.best ? BEST_COLOUR
+      : range ? scoreColour(overview.configurations[line.configuration]?.score?.mean ?? experiment.value, range.worst, range.best) : DIM;
+    const d = path(line.at);
+    return (
+      <g key={experiment.experiment} style={{ cursor: "pointer" }} onClick={() => onSelect(line.configuration)}
+        aria-label={`${experiment.name} of ${names[line.configuration]}${kept !== null ? (kept.has(line.experiment) ? " kept" : " left out") : ""}`}>
+        <title>{`#${launchNumbers.get(experiment.launch) ?? "?"} ${experiment.name} · ${names[line.configuration]}${experiment.value !== null && experiment.value !== undefined ? ` · ${format(experiment.value)}` : ` · ${experiment.state ?? "not read"}`}${stepAxis && experiment.value !== null && experiment.value !== undefined && experiment.value_step !== null && experiment.value_step !== undefined ? ` · ${stepAxis.name} ${shortNumber(experiment.value_step)}` : ""}`}</title>
+        <path d={d} fill="none" stroke="transparent" strokeWidth={8} />
+        {chosen && !out && glowStrokes(2.6, 0.95).map((glow) => <path key={glow.strokeWidth} d={d} fill="none" stroke={SELECTED} {...glow} />)}
+        <path d={d} fill="none" stroke={chosen ? SELECTED : tint} strokeWidth={chosen ? 2.6 : 1.2}
+          strokeOpacity={out ? 0.06 : chosen ? 0.95 : 0.45} strokeDasharray={experiment.value === null || experiment.value === undefined ? "3 3" : undefined} />
+      </g>
+    );
+  }), [ordered, placedKey, width, kept, lit, selected, overview, names, launchNumbers, onSelect]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div ref={ref} style={{ position: "relative", width: "100%" }}>
-      <svg width={width} height={HEIGHT} role="img" aria-label="Every experiment across the settings" style={{ display: "block" }}
+      <svg width={width} height={HEIGHT} role="img"
+        aria-label="Every experiment across the settings" style={{ display: "block" }}
         onPointerMove={(event) => {
           if (brushing) setBrushing({ ...brushing, to: share(pointerY(event)) });
           if (moving) setMoving({ ...moving, x: pointerX(event) });
         }}
         onPointerUp={() => { endBrush(); endMove(); }} onPointerLeave={() => { endBrush(); endMove(); }}>
         <defs>
-          <filter id="pc-glow" filterUnits="userSpaceOnUse" x={0} y={0} width={width} height={HEIGHT}>
-            <feGaussianBlur stdDeviation="2.4" result="blur" />
-            <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-          </filter>
           {range && (
             <linearGradient id="pc-outcome" x1={0} y1={1} x2={0} y2={0}>
               {[0, 0.25, 0.5, 0.75, 1].map((at) => {
@@ -115,24 +135,7 @@ export function EveryExperiment({ overview, mission, names, launchNumbers, selec
             </linearGradient>
           )}
         </defs>
-        {ordered.map((line) => {
-          const experiment = overview.experiments[line.experiment]!;
-          const chosen = line.configuration === selected;
-          const out = (kept !== null && !kept.has(line.experiment)) || (lit !== null && !lit.has(line.configuration));
-          const tint = line.configuration === overview.best ? BEST_COLOUR
-            : range ? scoreColour(overview.configurations[line.configuration]?.score?.mean ?? experiment.value, range.worst, range.best) : DIM;
-          const d = path(line.at);
-          return (
-            <g key={experiment.experiment} style={{ cursor: "pointer" }} onClick={() => onSelect(line.configuration)}
-              aria-label={`${experiment.name} of ${names[line.configuration]}${kept !== null ? (kept.has(line.experiment) ? " kept" : " left out") : ""}`}>
-              <title>{`#${launchNumbers.get(experiment.launch) ?? "?"} ${experiment.name} · ${names[line.configuration]}${experiment.value !== null && experiment.value !== undefined ? ` · ${format(experiment.value)}` : ` · ${experiment.state ?? "not read"}`}${stepAxis && experiment.value !== null && experiment.value !== undefined && experiment.value_step !== null && experiment.value_step !== undefined ? ` · ${stepAxis.name} ${shortNumber(experiment.value_step)}` : ""}`}</title>
-              <path d={d} fill="none" stroke="transparent" strokeWidth={8} />
-              <path d={d} fill="none" stroke={chosen ? SELECTED : tint} strokeWidth={chosen ? 2.6 : 1.2}
-                strokeOpacity={out ? 0.06 : chosen ? 0.95 : 0.45} strokeDasharray={experiment.value === null || experiment.value === undefined ? "3 3" : undefined}
-                filter={chosen && !out ? "url(#pc-glow)" : undefined} />
-            </g>
-          );
-        })}
+        {drawnLines}
         {placed.map((axisAt, index) => {
           const axis = axes[axisAt]!;
           const outcome = axis.key === "outcome";

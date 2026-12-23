@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import {
-  bestSoFar, comparedRuns, configurationNames, differences, linkChanges, linkEnds, type Overview, overviewQuery, scoreColour, SCORE_RAMP, settingNames,
+  bestSoFar, comparedRuns, configurationNames, differences, drawnEnds, linkChanges, linkEnds, type Overview, overviewQuery, scoreColour, SCORE_RAMP, settingNames,
   pairDifferences, pairVerdict, runLabels, shortText, standing, startNames, valueText, variedText, verdictText,
 } from "./overview";
 import { tagGroups } from "./TagChooser";
@@ -49,6 +49,20 @@ test("a link points at the better end and says what changes toward it, and by ho
   expect(verdictText({ ...setting, verdict: "unknown", difference: null }, 1, format)).toBe("");
   // Worse toward b: the arrow turns round.
   expect(linkEnds({ ...setting, difference: -0.03, better: 0 }, overview.configurations)).toEqual({ from: 1, to: 0 });
+});
+
+test("a link on the path to the best is drawn along the path, from the start outwards, whatever its verdict says", () => {
+  const base = overviewAnswer();
+  // A0 → B0 → B1: worse toward B0 (A0 the better end), then not known at all.
+  const links = base.links.map((link, index) => index === 1 ? { ...link, difference: -0.01, better: 0 }
+    : index === 3 ? { ...link, verdict: "unknown", difference: null, better: null } : link);
+  const overview = { ...base, links, path: [0, 2, 3], path_links: [1, 3] };
+
+  expect(drawnEnds(overview, 1)).toEqual({ from: 0, to: 2 });
+  expect(drawnEnds(overview, 3)).toEqual({ from: 2, to: 3 });
+  // Off the path: by its verdict, as ever.
+  expect(drawnEnds(overview, 0)).toEqual(linkEnds(links[0]!, overview.configurations));
+  expect(drawnEnds({ ...overview, links: links.map((link) => ({ ...link, difference: -0.03, better: link.a })) }, 0)).toEqual({ from: 1, to: 0 });
 });
 
 test("a configuration's differences are each setting it changed from its session file as written", () => {

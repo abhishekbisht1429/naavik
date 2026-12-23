@@ -47,6 +47,9 @@ export function useSvgZoom(width: number, height: number, most = 6): SvgZoom {
   const settling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const settle = useCallback((next: View) => {
     cancelAnimationFrame(frame.current);
+    // None pending now: the next step asks a frame again (else a zoom right after a button's, or a fit, moved nothing
+    // until it settled).
+    frame.current = 0;
     clearTimeout(settling.current);
     now.current = next;
     svg?.removeAttribute("data-moving");

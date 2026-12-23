@@ -8,7 +8,7 @@
 import { SegmentedControl } from "@mantine/core";
 import { useElementSize, useMediaQuery } from "@mantine/hooks";
 import { keepPreviousData } from "@tanstack/react-query";
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { useDomain } from "../../../api/hooks";
 import { useKept } from "../../../ui/kept";
@@ -156,10 +156,21 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile, at
     onAt?.({ configuration: overview.configurations[index]?.key, experiment: undefined });
   };
 
-  const split = usePanesSplit(file, selected !== null);
+  // What a launch hovered (on the timeline) does not change, kept as drawn: lighting its configurations draws only them.
+  const header = useMemo(() => (
+    <OverviewHeader overview={overview} file={file} asked={asked} onAsk={onAsk} allLaunches={allLaunches} launchNumbers={numbers} />
+  ), [overview, file, asked, onAsk, allLaunches, numbers]);
+  const shown = useMemo(() => (selected === null ? null : analysisMission ? (
+    <SelectedAnalysis overview={overview} index={selected} names={names} launchNumbers={numbers} file={file}
+      comparing={comparing} onCompare={() => setComparing((on) => !on)} compared={compared} onCloseCompare={() => setCompared(null)} />
+  ) : (
+    <SelectedConfiguration overview={overview} index={selected} names={names} launchNumbers={numbers} file={file}
+      comparing={comparing} onCompare={() => setComparing((on) => !on)} compared={compared} onCloseCompare={() => setCompared(null)} />
+  )), [selected, analysisMission, overview, names, numbers, file, comparing, compared]);
+
   return (
     <>
-      <OverviewHeader overview={overview} file={file} asked={asked} onAsk={onAsk} allLaunches={allLaunches} launchNumbers={numbers} />
+      {header}
       {overview.problems.length > 0 && (
         <details className="mo-dim" style={{ fontSize: 12 }}>
           <summary>{overview.problems.length} note{overview.problems.length === 1 ? "" : "s"} on what is drawn</summary>
@@ -174,7 +185,7 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile, at
         <Timeline overview={overview} launchNumbers={numbers} hoveredLaunch={hoveredLaunch} onHoverLaunch={setHoveredLaunch}
           onSelectConfiguration={select} />
       </section>
-      <div className="mo-middle" ref={split.ref} style={split.columns ? { gridTemplateColumns: split.columns } : undefined}>
+      <SplitPanes file={file} start={(
         <section className="mo-panel" aria-label="Configurations">
           <div className="mo-panel-head">
             <span className="mo-title">{analysisMission ? "Analysis configurations" : "Configurations"} · {view === "tree" ? "tree" : "mission ring"}</span>
@@ -203,15 +214,7 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile, at
               selected={selected} onSelect={select} lit={lit} hidden={hidden} onMiddle={onOpenFile} />
           )}
         </section>
-        {selected !== null && split.handle && <SplitHandle {...split.handle} />}
-        {selected !== null && (analysisMission ? (
-          <SelectedAnalysis overview={overview} index={selected} names={names} launchNumbers={numbers} file={file}
-            comparing={comparing} onCompare={() => setComparing((on) => !on)} compared={compared} onCloseCompare={() => setCompared(null)} />
-        ) : (
-          <SelectedConfiguration overview={overview} index={selected} names={names} launchNumbers={numbers} file={file}
-            comparing={comparing} onCompare={() => setComparing((on) => !on)} compared={compared} onCloseCompare={() => setCompared(null)} />
-        ))}
-      </div>
+      )} end={shown} />
       <section className="mo-panel" aria-label="The settings">
         <div className="mo-panel-head">
           <span className="mo-title">{BOTTOM_TITLES[bottom]}</span>
@@ -244,6 +247,20 @@ function Drawn({ overview, file, name, asked, onAsk, allLaunches, onOpenFile, at
         )}
       </section>
     </>
+  );
+}
+
+/** The configurations (ring or tree, `start`) and the selected one beside them (`end`; null: none), side by side
+ * with a handle between them that shares their width. What they hold is drawn by the page and given: the handle
+ * dragged draws this again (their columns), not the page, and the drawings lay themselves out once it rests. */
+function SplitPanes({ file, start, end }: { file: string; start: ReactNode; end: ReactNode | null }) {
+  const split = usePanesSplit(file, end !== null);
+  return (
+    <div className="mo-middle" ref={split.ref} style={split.columns ? { gridTemplateColumns: split.columns } : undefined}>
+      {start}
+      {end !== null && split.handle && <SplitHandle {...split.handle} />}
+      {end}
+    </div>
   );
 }
 

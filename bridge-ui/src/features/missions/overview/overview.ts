@@ -296,6 +296,17 @@ export function linkEnds(link: OverviewLink, configurations: readonly OverviewCo
   return a.level > b.level ? { from: link.b, to: link.a } : { from: link.a, to: link.b };
 }
 
+/** Link `index`'s ends as drawn: one on the path to the best along it, from its starting point toward the best
+ * (scored or not, better or not); any other by `linkEnds`. */
+export function drawnEnds(overview: Pick<Overview, "links" | "configurations" | "path" | "path_links">, index: number): { from: number; to: number } {
+  const link = overview.links[index]!;
+  if (overview.path_links.includes(index)) {
+    const [a, b] = [overview.path.indexOf(link.a), overview.path.indexOf(link.b)];
+    if (a >= 0 && b >= 0) return a < b ? { from: link.a, to: link.b } : { from: link.b, to: link.a };
+  }
+  return linkEnds(link, overview.configurations);
+}
+
 /** What changes along a link from `from` to `to`, named: each setting with its value at `to`, and the session file
  * (by the one setting that tells the files apart, else by the files' names). */
 export function linkChanges(overview: Pick<Overview, "facts" | "configurations" | "starts" | "launches">, link: OverviewLink,

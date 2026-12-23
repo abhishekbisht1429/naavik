@@ -503,6 +503,37 @@ test("a path to the best through configurations with no score yet is drawn anywa
   expect(screen.getByText(/through configurations with no score yet/)).toBeTruthy();
 });
 
+test("every link of the path to the best points along it, toward the best, scored or not; other links only by a verdict", async () => {
+  // A0 → B0 → B1, B0 with no score yet: no verdict on either of its links.
+  const base = overviewAnswer();
+  const unknown = { verdict: "unknown", difference: null, better: null };
+  renderAt(`/missions/${PATH}`, () => overviewAnswer({
+    configurations: base.configurations.map((configuration, index) => (index === 2 ? { ...configuration, score: null } : configuration)),
+    links: base.links.map((link, index) => (index === 1 || index === 2 || index === 3 ? { ...link, ...unknown } : link)),
+    path: [0, 2, 3], path_links: [1, 3], path_scored: false, path_improves: false, path_note: "through configurations with no score yet",
+  }));
+  const ring = within(await screen.findByRole("img", { name: "Configurations on the mission ring" }));
+  const at = (name: string) => {
+    const dot = ring.getByRole("button", { name: new RegExp(`^${name} `) });
+    return [Number(dot.getAttribute("data-x")), Number(dot.getAttribute("data-y"))] as const;
+  };
+  // Where an arrowhead is: the middle of its corners.
+  const head = (link: string) => {
+    const corners = (ring.getByLabelText(`Link ${link}`).querySelector('[aria-label="Its arrowhead"]')!.getAttribute("d")!.match(/-?[\d.]+/g) ?? []).map(Number);
+    const xs = corners.filter((_, index) => index % 2 === 0);
+    const ys = corners.filter((_, index) => index % 2 === 1);
+    return [xs.reduce((sum, x) => sum + x, 0) / xs.length, ys.reduce((sum, y) => sum + y, 0) / ys.length] as const;
+  };
+  const distance = ([x, y]: readonly [number, number], [u, v]: readonly [number, number]) => Math.hypot(x - u, y - v);
+
+  for (const [from, to] of [["A0", "B0"], ["B0", "B1"]] as const) {
+    expect(distance(head(`${from} – ${to}`), at(to))).toBeLessThan(distance(head(`${from} – ${to}`), at(from)));
+  }
+  // Off the path, no verdict: no arrow; a verdict: its arrow.
+  expect(ring.getByLabelText("Link A1 – B1").querySelector('[aria-label="Its arrowhead"]')).toBeNull();
+  expect(ring.getByLabelText("Link A0 – A1").querySelector('[aria-label="Its arrowhead"]')).not.toBeNull();
+});
+
 test("gold is the best's alone: its ★ and the path to it, on the ring and in the tree; white is the selected's", async () => {
   renderAt(`/missions/${PATH}`);
   const figure = await screen.findByRole("img", { name: "Configurations on the mission ring" });
@@ -525,8 +556,8 @@ test("gold is the best's alone: its ★ and the path to it, on the ring and in t
   fireEvent.click(within(tree).getByRole("button", { name: /^A0 / }));
   fireEvent.click(screen.getByRole("radio", { name: "Every experiment" }));
   const lines = within(await screen.findByRole("img", { name: "Every experiment across the settings" }));
-  expect(lines.getAllByLabelText(/ of A0$/).flatMap(drawn)).toEqual(["#ffffff", "#ffffff"]);
-  expect(lines.getAllByLabelText(/ of B1$/).flatMap(drawn)).toEqual([BEST_COLOUR, BEST_COLOUR]);
+  expect(new Set(lines.getAllByLabelText(/ of A0$/).flatMap(drawn))).toEqual(new Set(["#ffffff"]));
+  expect(new Set(lines.getAllByLabelText(/ of B1$/).flatMap(drawn))).toEqual(new Set([BEST_COLOUR]));
 });
 
 test("the ring and the tree can be zoomed into, and fitted back to the whole", async () => {

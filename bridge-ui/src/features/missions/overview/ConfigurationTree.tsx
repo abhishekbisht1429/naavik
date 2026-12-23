@@ -5,12 +5,13 @@
  * the launches it ran in; the branch to the best thicker, in the best's gold. Hovering a leaf
  * lights its row; clicking selects it. */
 
-import { useElementSize } from "@mantine/hooks";
-import { type PointerEvent as ReactPointerEvent, useMemo, useState } from "react";
+import { memo, type PointerEvent as ReactPointerEvent, useMemo, useState } from "react";
 
-import { allExpanded, movedLevel, treeLayout } from "../../launches/experimentTree";
+import { allExpanded, movedLevel, treeLayout, type TreeLayout, type TreeRuns } from "../../launches/experimentTree";
 import { useKept } from "../../../ui/kept";
+import { useSettledWidth } from "../../../ui/settledWidth";
 import { useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
+import { glowStrokes, Halo } from "./glow";
 import { runsOfConfigurations } from "./runStates";
 import { StateArcs, Wave } from "./StateMarks";
 import {
@@ -55,8 +56,7 @@ export interface ConfigurationTreeProps {
 const NONE: ReadonlySet<number> = new Set();
 
 export function ConfigurationTree({ overview, mission, colour, names, launchNumbers, selected, onSelect, lit, hidden = NONE }: ConfigurationTreeProps) {
-  const text = useMemo(() => valueNames(overview), [overview]);
-  const { ref, width: measured } = useElementSize();
+  const { ref, width: measured } = useSettledWidth();
   const width = Math.max(560, measured || 900);
   // The levels as the reader ordered them and those added (job, recipe): kept per mission file.
   const [order, setOrder] = useKept<string[]>(`missionTree:order:${overview.file}`, []);
@@ -66,7 +66,6 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
     [overview, mission, added, offered]);
   const root = useMemo(() => configurationTree(made, order), [made, order]);
   const layout = useMemo(() => treeLayout(root, allExpanded(root)), [root]);
-  const [hovered, setHovered] = useState<number | null>(null);
   const [drag, setDrag] = useState<{ level: string; x0: number; x: number; adding: boolean } | null>(null);
 
   const depth = Math.max(1, layout.depth);
@@ -77,26 +76,12 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
   const x = (at: number) => LEFT + at * column;
   const leafX = x(depth);
   const height = HEADER + layout.rows.length * ROW + 10;
-  const y = (row: number) => HEADER + row * ROW + ROW / 2;
   const zoomed = useSvgZoom(width, height);
-  const runsOf = useMemo(() => runsOfConfigurations(overview.experiments), [overview.experiments]);
 
   const range = scoreRange(overview);
   const format = scoreFormat(overview.configurations.flatMap((configuration) => (configuration.score ? [configuration.score.mean] : [])));
-  const higher = scoring(overview)?.higher_is_better !== false;
-  // Where a score sits on its track: the least score at its start, the most at its end (larger further right, as every
-  // axis of the page grows; which way is better is said over the tracks).
   const [least, most] = range ? [Math.min(range.worst, range.best), Math.max(range.worst, range.best)] : [0, 1];
-  const along = (value: number) => (most === least ? 0.5 : Math.min(1, Math.max(0, (value - least) / (most - least))));
   const by = scoring(overview);
-  const best = overview.best ?? null;
-  const scoreOf = (index: number) => overview.configurations[index]?.score?.mean ?? null;
-  const branchScore = (runs: readonly string[]) => runs.map(Number).map(scoreOf).filter((value): value is number => value !== null)
-    .reduce<number | null>((found, value) => (found === null || (higher ? value > found : value < found) ? value : found), null);
-  // Hidden (every configuration under it): fainter still than faded.
-  const away = (runs: readonly string[]) => runs.length > 0 && runs.every((run) => hidden.has(Number(run)));
-  const faded = (runs: readonly string[]) => away(runs) || (lit !== null && !runs.some((run) => lit.has(Number(run))));
-  const fadeTo = (runs: readonly string[], opacity: number) => (away(runs) ? opacity * 0.4 : opacity);
 
   // The headings: each shown depth's level; dragged to move it (or a job or recipe dragged in to add it).
   const headings = layout.levels.flatMap((level, at) => (level === null ? [] : [{ level, at }]));
@@ -125,27 +110,13 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
     else move(drag.level, dropPlace(drag.level, drag.x));
   };
 
-  const pathNodes = new Set(best === null ? [] : layout.nodes.filter(({ node }) => node.runs.includes(String(best))).map(({ node }) => node.id));
-  const byId = new Map(layout.nodes.map((placed) => [placed.node.id, placed]));
-  const parentOf = new Map(layout.nodes.flatMap(({ node }) => node.children.map((child) => [child.id, node.id] as const)));
-
   return (
     <div ref={ref} style={{ position: "relative", width: "100%" }}>
-      <svg ref={zoomed.ref} width={width} height={height} role="img" aria-label="Configurations as a tree"
+      <svg ref={zoomed.ref} width={width} height={height}
+        role="img" aria-label="Configurations as a tree"
         style={{ display: "block", cursor: zoomed.zoomed ? "grab" : undefined }}
         onPointerMove={(event) => drag && setDrag({ ...drag, x: pointerX(event) })} onPointerUp={onUp}
         onPointerCancel={() => setDrag(null)} onPointerLeave={() => setDrag(null)}>
-        <defs>
-          <filter id="tree-glow" x="-60%" y="-60%" width="220%" height="220%">
-            <feGaussianBlur stdDeviation="2.6" result="blur" />
-            <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-          </filter>
-          {/* For lines: over the whole drawing (a straight line's own box has no height, a filter of it draws nothing). */}
-          <filter id="tree-line-glow" filterUnits="userSpaceOnUse" x={0} y={0} width={width} height={height}>
-            <feGaussianBlur stdDeviation="2.6" result="blur" />
-            <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
-          </filter>
-        </defs>
         <g transform={zoomed.transform} ref={zoomed.group}>
         {/* Each level's column: a faint line down it. */}
         {headings.map(({ level, at }) => (
@@ -215,6 +186,51 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
           );
         })}
 
+        <TreeBody overview={overview} mission={mission} colour={colour} names={names} launchNumbers={launchNumbers} selected={selected}
+          onSelect={onSelect} lit={lit} hidden={hidden} made={made} layout={layout} width={width} column={column} bar={bar} />
+        </g>
+      </svg>
+      <ZoomButtons zoom={zoomed} label="the tree" style={{ top: 4, left: 8 }} />
+    </div>
+  );
+}
+
+/** The tree's branches, nodes and leaves: drawn again only when what they show changes (a leaf hovered or selected,
+ * a launch lit, another layout), not as a heading is dragged or a zoom settles. */
+const TreeBody = memo(function TreeBody({ overview, mission, colour, names, launchNumbers, selected, onSelect, lit, hidden = NONE,
+  made, layout, width, column, bar }: ConfigurationTreeProps & {
+  made: TreeRuns; layout: TreeLayout; width: number;
+  /** A column's width, and the scores' track's. */
+  column: number; bar: number;
+}) {
+  const [hovered, setHovered] = useState<number | null>(null);
+  const depth = Math.max(1, layout.depth);
+  const x = (at: number) => LEFT + at * column;
+  const leafX = x(depth);
+  const y = (row: number) => HEADER + row * ROW + ROW / 2;
+  const runsOf = useMemo(() => runsOfConfigurations(overview.experiments), [overview.experiments]);
+  const text = useMemo(() => valueNames(overview), [overview]);
+  const range = scoreRange(overview);
+  const format = scoreFormat(overview.configurations.flatMap((configuration) => (configuration.score ? [configuration.score.mean] : [])));
+  const higher = scoring(overview)?.higher_is_better !== false;
+  // Where a score sits on its track: the least score at its start, the most at its end (larger further right, as every
+  // axis of the page grows; which way is better is said over the tracks).
+  const [least, most] = range ? [Math.min(range.worst, range.best), Math.max(range.worst, range.best)] : [0, 1];
+  const along = (value: number) => (most === least ? 0.5 : Math.min(1, Math.max(0, (value - least) / (most - least))));
+  const best = overview.best ?? null;
+  const scoreOf = (index: number) => overview.configurations[index]?.score?.mean ?? null;
+  const branchScore = (runs: readonly string[]) => runs.map(Number).map(scoreOf).filter((value): value is number => value !== null)
+    .reduce<number | null>((found, value) => (found === null || (higher ? value > found : value < found) ? value : found), null);
+  // Hidden (every configuration under it): fainter still than faded.
+  const away = (runs: readonly string[]) => runs.length > 0 && runs.every((run) => hidden.has(Number(run)));
+  const faded = (runs: readonly string[]) => away(runs) || (lit !== null && !runs.some((run) => lit.has(Number(run))));
+  const fadeTo = (runs: readonly string[], opacity: number) => (away(runs) ? opacity * 0.4 : opacity);
+  const pathNodes = new Set(best === null ? [] : layout.nodes.filter(({ node }) => node.runs.includes(String(best))).map(({ node }) => node.id));
+  const byId = new Map(layout.nodes.map((placed) => [placed.node.id, placed]));
+  const parentOf = new Map(layout.nodes.flatMap(({ node }) => node.children.map((child) => [child.id, node.id] as const)));
+
+  return (
+    <>
         {/* The branches: from each node to each of its children, coloured by the best score under it. */}
         {layout.nodes.map(({ node, y: row }) => {
           const parentId = parentOf.get(node.id);
@@ -224,10 +240,14 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
           const score = branchScore(node.runs);
           const onPath = pathNodes.has(node.id);
           const middle = (x0 + x1) / 2;
+          const d = `M${x0},${y0} C${middle},${y0} ${middle},${y1} ${x1},${y1}`;
+          const stroke = onPath ? BEST_COLOUR : range ? scoreColour(score, range.worst, range.best) : DIM;
+          const opacity = faded(node.runs) ? fadeTo(node.runs, 0.12) : onPath ? 0.95 : 0.6;
           return (
-            <path key={`branch-${node.id}`} d={`M${x0},${y0} C${middle},${y0} ${middle},${y1} ${x1},${y1}`} fill="none"
-              stroke={onPath ? BEST_COLOUR : range ? scoreColour(score, range.worst, range.best) : DIM} strokeWidth={onPath ? 2.8 : 1.4}
-              strokeOpacity={faded(node.runs) ? fadeTo(node.runs, 0.12) : onPath ? 0.95 : 0.6} filter={onPath ? "url(#tree-line-glow)" : undefined} />
+            <g key={`branch-${node.id}`}>
+              {onPath && glowStrokes(2.8, opacity).map((glow) => <path key={glow.strokeWidth} d={d} fill="none" stroke={stroke} {...glow} />)}
+              <path d={d} fill="none" stroke={stroke} strokeWidth={onPath ? 2.8 : 1.4} strokeOpacity={opacity} />
+            </g>
           );
         })}
         {/* A leaf before the last column: a straight line on to it. */}
@@ -256,7 +276,8 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
         ))}
         {/* The root: the mission. */}
         <g>
-          <circle cx={x(0)} cy={y(layout.nodes[0]?.y ?? 0)} r={9} fill={BACKGROUND} stroke={colour} strokeWidth={2.2} filter="url(#tree-glow)" />
+          <Halo id="tree-halo-root" cx={x(0)} cy={y(layout.nodes[0]?.y ?? 0)} r={10} spread={7} colour={colour} opacity={0.35} />
+          <circle cx={x(0)} cy={y(layout.nodes[0]?.y ?? 0)} r={9} fill={BACKGROUND} stroke={colour} strokeWidth={2.2} />
           <text x={x(0) - 15} y={y(layout.nodes[0]?.y ?? 0) + 4} fontSize={11.5} fill={colour} fontFamily={MONO} fontWeight={700}
             textAnchor="end">{shortText(mission, fits(LEFT - 21, 11.5))}<title>{mission}</title></text>
         </g>
@@ -287,7 +308,12 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
                 stroke={chosen ? "#5ce1ff" : "none"} strokeOpacity={0.35} strokeDasharray={chosen ? "4 3" : undefined} />
               {runsOf.get(index)?.some((run) => run.state === "running") && <Wave cx={leafX} cy={cy} r={10} />}
               {/* As on the ring: inside, its score; round it, its runs' states in Home's colours. */}
-              {score ? <circle cx={leafX} cy={cy} r={7} fill={tint} stroke={BACKGROUND} strokeWidth={1.5} filter="url(#tree-glow)" />
+              {score ? (
+                <>
+                  <Halo id={`tree-halo-${index}`} cx={leafX} cy={cy} r={7} spread={7} colour={tint} opacity={0.4} />
+                  <circle cx={leafX} cy={cy} r={7} fill={tint} stroke={BACKGROUND} strokeWidth={1.5} />
+                </>
+              )
                 : configuration.experiments.length ? <circle cx={leafX} cy={cy} r={7} fill="#161c2e" />
                 : <circle cx={leafX} cy={cy} r={7} fill={BACKGROUND} stroke="#5f6a8c" strokeWidth={1.4} strokeDasharray="2.5 2" />}
               <StateArcs cx={leafX} cy={cy} r={10} runs={runsOf.get(index) ?? []} />
@@ -320,9 +346,6 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
             </text>
           </g>
         ))}
-        </g>
-      </svg>
-      <ZoomButtons zoom={zoomed} label="the tree" style={{ top: 4, left: 8 }} />
-    </div>
+    </>
   );
-}
+});
