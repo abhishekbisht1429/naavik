@@ -32,12 +32,3 @@ test("a committed mission file is launched from its mission page", async ({ page
   await expect(dialog.getByText("succeeded", { exact: true })).toBeVisible({ timeout: 90_000 });
   await expect(dialog.getByRole("alert").filter({ hasText: "It did" })).toContainText("submitted");
 });
-  await expect(launch).toBeEnabled({ timeout: 30_000 });
-  await launch.click();
-  const dialog = page.getByRole("dialog", { name: "Launch" });
-  await expect(dialog.getByRole("list", { name: "What it would do" })).toContainText("job_0/base/001");
-  await dialog.getByRole("button", { name: "Confirm" }).click();
-  const drawer = page.getByRole("dialog", { name: "Launch" });
-  await expect(drawer.getByText("succeeded", { exact: true })).toBeVisible({ timeout: 90_000 });
-  await expect(drawer.getByRole("alert").filter({ hasText: "It did" })).toContainText("submitted");
-});

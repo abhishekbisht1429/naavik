@@ -28,10 +28,3 @@ test("a committed analysis mission is launched over the picked checkpoint", asyn
   await expect(dialog.getByText("succeeded", { exact: true })).toBeVisible({ timeout: 90_000 });
   await expect(dialog.getByRole("alert").filter({ hasText: "It did" })).toContainText("submitted");
 });
-  await expect(launch).toBeEnabled({ timeout: 30_000 });
-  await launch.click();
-  await page.getByRole("dialog", { name: "Launch" }).getByRole("button", { name: "Confirm" }).click();
-  const drawer = page.getByRole("dialog", { name: "Launch" });
-  await expect(drawer.getByText("succeeded", { exact: true })).toBeVisible({ timeout: 90_000 });
-  await expect(drawer.getByRole("alert").filter({ hasText: "It did" })).toContainText("submitted");
-});
