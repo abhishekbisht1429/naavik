@@ -161,17 +161,57 @@
   align-items: center;
 }
 
-/* In a list of rows (a name beside what is said of it), a name too long for its column (a run's, a setting's, an
-   experiment's) breaks inside it, at any letter where it has no better place: it never runs under what is beside
-   it, nor out of its panel. */
+/* In a list of rows (a name beside what is said of it), a name too long for its column (a setting's, an
+   experiment's, a run's) breaks inside it, at any letter where it has no better place: it never runs under what is
+   beside it, nor out of its panel. */
 .mission-overview .mo-rows,
-.mission-overview .mo-experiments-row {
+.mission-overview .mo-experiments-row,
+.mission-overview .mo-runs {
   overflow-wrap: anywhere;
+  /* A name's column in such a list: what the columns beside it leave, and never less than a third of the row (what
+     is beside it breaks inside its own column then). */
+  --mo-name-track: minmax(34%, 1fr);
 }
 
-/* What is beside a name and is read at a glance (a run's state and score): on one line. */
-.mission-overview .mo-rows .mo-whole {
-  white-space: nowrap;
+/* A run in a list: its mark and name, then how it stands (its state, its score) at the row's right, on one line
+   where both fit. Where they do not, how it stands goes under its name, still at the right, and the name has the
+   whole row to break in: neither is squeezed for the other. */
+.mission-overview .mo-runs {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+}
+
+.mission-overview .mo-run {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+
+.mission-overview .mo-run-name {
+  align-items: flex-start;
+  display: flex;
+  flex: 1 1 auto;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* Its mark: by the first line of its name. */
+.mission-overview .mo-run-name > svg {
+  flex: none;
+  margin-top: 1.5px;
+}
+
+.mission-overview .mo-run-name > a {
+  min-width: 0;
+}
+
+.mission-overview .mo-run-stands {
+  margin-left: auto;
+  max-width: 100%;
+  text-align: right;
 }
 
 .mission-overview svg text {

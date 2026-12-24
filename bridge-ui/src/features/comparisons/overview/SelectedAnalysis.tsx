@@ -79,7 +79,7 @@ export function SelectedAnalysis({ overview, asked, index, names, launchNumbers,
 
       <div>
         <div className="mo-title" style={{ marginBottom: 4 }}>Differs from the files as written</div>
-        <div className="mo-rows" style={{ gridTemplateColumns: "minmax(0, 1fr) auto auto" }} aria-label="Its settings changed">
+        <div className="mo-rows" style={{ gridTemplateColumns: "var(--mo-name-track) minmax(0, auto) minmax(0, auto)" }} aria-label="Its settings changed">
           {changed.map((difference) => (
             <div key={difference.fact} style={{ display: "contents" }}>
               <span title={difference.address}>{difference.name}{overview.facts[difference.fact]?.source ? "" : " (its own)"}</span>

@@ -67,7 +67,7 @@ export function ComparePair({ overview, asked, a, b, names, onClose }: {
       <div>
         <div className="mo-title" style={{ marginBottom: 4 }}>They differ in</div>
         {differ.length ? (
-          <div className="mo-rows" style={{ gridTemplateColumns: "minmax(0, 1fr) minmax(0, auto)" }} aria-label="What they differ in">
+          <div className="mo-rows" style={{ gridTemplateColumns: "var(--mo-name-track) minmax(0, auto)" }} aria-label="What they differ in">
             {differ.map((difference) => (
               <div key={difference.name} style={{ display: "contents" }}>
                 <span>{difference.name}</span>

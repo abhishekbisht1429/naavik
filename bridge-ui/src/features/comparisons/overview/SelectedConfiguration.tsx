@@ -115,7 +115,7 @@ export function SelectedConfiguration({ overview, asked, index, names, launchNum
         {changed.length === 0 ? (
           <span className="mo-dim" style={{ fontSize: 12.5 }}>nothing: the session file as written</span>
         ) : (
-          <div className="mo-rows" style={{ gridTemplateColumns: "minmax(0, 1fr) auto auto" }} aria-label="Its settings changed">
+          <div className="mo-rows" style={{ gridTemplateColumns: "var(--mo-name-track) minmax(0, auto) auto" }} aria-label="Its settings changed">
             {changed.map((difference) => (
               <div key={difference.fact} style={{ display: "contents" }}>
                 <span title={difference.address}>{difference.name}</span>
@@ -130,22 +130,24 @@ export function SelectedConfiguration({ overview, asked, index, names, launchNum
       {runs.length > 0 && (
         <div>
           <div className="mo-title" style={{ marginBottom: 4 }}>Runs</div>
-          <div className="mo-rows" style={{ gridTemplateColumns: "16px minmax(0, 1fr) auto" }} aria-label="Its runs">
+          <div className="mo-runs" aria-label="Its runs">
             {runs.map((run) => {
               const runColour = range ? scoreColour(run.value, range.worst, range.best) : "#8fb4ff";
               const state = run.state === "finished" || run.state === null || run.state === undefined ? null : run.state;
               const stateColour = state ? runStateColour(state) : undefined;
               return (
-                <div key={run.experiment} style={{ display: "contents" }}>
-                  {/* Marked as on the timeline. */}
-                  <svg width={16} height={16} aria-hidden style={{ overflow: "visible" }}>
-                    <RunMark state={(state ?? "finished") as RunState} cx={8} cy={8} colour={runColour} />
-                  </svg>
-                  <AnchorLink {...runPage(run.launch, run.name)} className="mo-mono mo-open"
-                    title="Open its experiment page" aria-label={`Open #${launchNumbers.get(run.launch) ?? "?"} ${run.name}`}>
-                    #{launchNumbers.get(run.launch)} {run.name} seed {String(run.seed ?? "–")} ↗
-                  </AnchorLink>
-                  <span className="mo-mono mo-whole" style={{ textAlign: "right", color: stateColour }}>
+                <div key={run.experiment} className="mo-run">
+                  <span className="mo-run-name">
+                    {/* Marked as on the timeline. */}
+                    <svg width={16} height={16} aria-hidden style={{ overflow: "visible" }}>
+                      <RunMark state={(state ?? "finished") as RunState} cx={8} cy={8} colour={runColour} />
+                    </svg>
+                    <AnchorLink {...runPage(run.launch, run.name)} className="mo-mono mo-open"
+                      title="Open its experiment page" aria-label={`Open #${launchNumbers.get(run.launch) ?? "?"} ${run.name}`}>
+                      #{launchNumbers.get(run.launch)} {run.name} seed {String(run.seed ?? "–")} ↗
+                    </AnchorLink>
+                  </span>
+                  <span className="mo-mono mo-run-stands" style={{ color: stateColour }}>
                     {state ? `${runStateText(state, run.status)}${run.value !== null && run.value !== undefined ? ` · ${format(run.value)}` : ""}`
                       : run.value !== null && run.value !== undefined ? format(run.value) : "not read"}
                   </span>
