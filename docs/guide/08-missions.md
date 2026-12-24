@@ -392,7 +392,7 @@ file now, and two picked compare their files.
 **A mission's overview.** The **Overview** tab draws all of a mission's
 launches as one picture. A *configuration* is the settings an experiment ran
 with, its seed left out; the experiments of one configuration are its runs,
-whichever launch made them. **How the mission went** puts each experiment at
+whichever launch made them. **Mission history** puts each experiment at
 its outcome under its launch, with the best so far as a line. The **mission
 ring** puts a dot per configuration: the settings every session file shares
 in the middle, a first dot per session file as written, and each further ring
@@ -450,8 +450,8 @@ along its track is a larger score, and the heading says which way is better);
 the same colours mark a score wherever the overview draws one. Round a dot are its runs' states, in Home's colours (green done, blue
 running, yellow waiting, orange stopped, red failed; an arc each when they
 differ), and a wave round a dot still running. The state pills over the drawing hide configurations by their runs'
-states (one none of whose runs is shown stays faint where it is), and on **How
-the mission went** a diamond for a run running or stopped part way
+states (one none of whose runs is shown stays faint where it is), and on **Mission
+history** a diamond for a run running or stopped part way
 (interrupted, preempted, cancelled) and a cross for one that failed. Each run
 opens its experiment page (↗). **Compare with…** and a second dot compare the
 two in place: their scores, the verdict (by the arrows' rule, whether an

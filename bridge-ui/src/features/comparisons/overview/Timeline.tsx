@@ -1,4 +1,4 @@
-/** How the mission went: a column per launch, in the order launched, each
+/** A mission's history: a column per launch, in the order launched, each
  * experiment a dot at its outcome (running: a hollow diamond at its value so
  * far; failed: a red cross), the best configuration's score so far as a
  * staircase with each gain on it, and under each launch what it varied. A
@@ -21,6 +21,8 @@ const MONO = "var(--mantine-font-family-monospace)";
 const PATH = "#5ce1ff";
 
 export interface TimelineProps {
+  /** What the drawing is called: its panel's title. */
+  label: string;
   overview: Overview;
   launchNumbers: ReadonlyMap<string, number>;
   /** The launch hovered (its configurations lit elsewhere). */
@@ -43,7 +45,7 @@ export function Timeline(props: TimelineProps) {
   return (
     <div ref={ref} style={{ position: "relative", width: "100%" }}>
       <svg width={width} height={HEIGHT} role="img"
-        aria-label="How the mission went" style={{ display: "block" }} onMouseLeave={() => setTip(null)}>
+        aria-label={props.label} style={{ display: "block" }} onMouseLeave={() => setTip(null)}>
         <TimelineDrawing {...props} width={width} say={say} />
       </svg>
       {tip && (

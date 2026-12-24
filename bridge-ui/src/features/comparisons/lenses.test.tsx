@@ -185,7 +185,7 @@ test("the Overview lens shows what is picked as a mission's launches are overvie
     (url) => (url.pathname === "/api/v1/missions/overview" ? json(overview) : undefined));
 
   const shown = within(await screen.findByLabelText("Mission overview"));
-  expect(await shown.findByRole("region", { name: "How the launches went" })).toBeTruthy();
+  expect(await shown.findByRole("region", { name: "Launch history" })).toBeTruthy();
   expect(shown.getByText("missions/first.yaml · missions/second.yaml")).toBeTruthy();       // the files its launches are of
   expect(shown.queryByRole("link", { name: /all launches/ })).toBeNull();                   // no one mission's list of launches
   expect(shown.getByRole("region", { name: "Configurations" })).toBeTruthy();

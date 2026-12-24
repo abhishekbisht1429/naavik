@@ -71,7 +71,7 @@ test("a launched mission opens on how its launches went: in short, by launch, on
   expect(short.textContent).toMatch(/8 experiments/);
   expect(short.textContent).toMatch(/4 configurations/);
 
-  const went = within(screen.getByRole("img", { name: "How the mission went" }));
+  const went = within(screen.getByRole("img", { name: "Mission history" }));
   expect(went.getByLabelText("Launch #1")).toBeTruthy();
   expect(went.getByLabelText("Launch #2")).toBeTruthy();
 
@@ -128,7 +128,7 @@ test("a mission whose launches are not here says so, and offers to fetch them", 
   });
 
   expect(await screen.findByRole("button", { name: /Fetch/ })).toBeTruthy();
-  expect(within(screen.getByRole("img", { name: "How the mission went" })).getByLabelText("Launch #2").textContent).toMatch(/not fetched/);
+  expect(within(screen.getByRole("img", { name: "Mission history" })).getByLabelText("Launch #2").textContent).toMatch(/not fetched/);
 });
 
 test("the mission file and its launches are tabs of their own", async () => {
@@ -750,7 +750,7 @@ test("a configuration with a run going has waves out of its dot, and every dot w
 
 test("the timeline draws a stopped run apart from a running one, says why it stopped, and its legend draws each mark", async () => {
   renderAt(`/missions/${PATH}`, withStates);
-  const timeline = within(await screen.findByRole("img", { name: "How the mission went" }));
+  const timeline = within(await screen.findByRole("img", { name: "Mission history" }));
 
   expect(timeline.getByLabelText("probes/lr/001 running")).toBeTruthy();
   expect(timeline.getByLabelText("probes/attn/001 stopped (cancelled)")).toBeTruthy();

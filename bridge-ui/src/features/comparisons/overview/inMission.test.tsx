@@ -125,7 +125,7 @@ test("a launch said by its number is a link to its page, in the selected configu
   const selected = within(await screen.findByRole("region", { name: "The selected configuration" }));
 
   const number = selected.getAllByRole("link", { name: /^Launch #\d+'s page$/ })[0]!;
-  const timeline = within(screen.getByRole("img", { name: "How the mission went" }));
+  const timeline = within(screen.getByRole("img", { name: "Mission history" }));
   const label = timeline.getByRole("link", { name: number.getAttribute("aria-label")! });
 
   expect(number.getAttribute("href")).toMatch(/^\/launches\/[^/?]+$/);
@@ -134,7 +134,7 @@ test("a launch said by its number is a link to its page, in the selected configu
 
 test("the overview's timeline links to the mission's list of its launches", async () => {
   renderOverviewAt(`/missions/${MISSION_PATH}`, () => analysedAnswer());
-  const went = within(await screen.findByRole("region", { name: "How the mission went" }));
+  const went = within(await screen.findByRole("region", { name: "Mission history" }));
 
   const all = new URL(went.getByRole("link", { name: /^all launches/ }).getAttribute("href")!, "http://here");
 
@@ -146,7 +146,7 @@ test("a mission's launches are numbered in the order they were launched, whateve
   // The older launch's ID sorts after the newer's.
   const answer = JSON.parse(JSON.stringify(analysedAnswer()).replaceAll(FIRST, "zz-older").replaceAll(SECOND, "aa-newer"));
   renderOverviewAt(`/missions/${MISSION_PATH}`, () => answer);
-  const timeline = within(await screen.findByRole("img", { name: "How the mission went" }));
+  const timeline = within(await screen.findByRole("img", { name: "Mission history" }));
 
   const labels = timeline.getAllByRole("link", { name: /^Launch #\d+'s page$/ });
 

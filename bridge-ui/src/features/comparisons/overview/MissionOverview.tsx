@@ -123,6 +123,8 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
   // What its choices are kept by; the mission file it is of (null: of experiments picked, of any files).
   const keptBy = ofKey(of);
   const mission = typeof of === "string" ? of : null;
+  // What the launches' panel is called: a mission's history, or that of the launches picked.
+  const history = mission ? "Mission history" : "Launch history";
   const names = useMemo(() => configurationNames(overview), [overview]);
   const numbers = useMemo(() => numbersOf(overview), [overview]);
   const [chosen, setChosen] = useKept<number | null>(`missionOverview:chosen:${keptBy}`, null);
@@ -194,9 +196,9 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
           <ul style={{ margin: "4px 0" }}>{overview.problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>
         </details>
       )}
-      <section className="mo-panel" aria-label={mission ? "How the mission went" : "How the launches went"}>
+      <section className="mo-panel" aria-label={history}>
         <div className="mo-panel-head">
-          <span className="mo-title">{mission ? "How the mission went" : "How the launches went"}</span>
+          <span className="mo-title">{history}</span>
           <TimelineLegend />
           {mission && (
             <Link className="mo-link" {...launchesTabLink(mission)} title="Every launch of the mission, in a list: its state, attempts, host and file version">
@@ -204,7 +206,7 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
             </Link>
           )}
         </div>
-        <Timeline overview={overview} launchNumbers={numbers} hoveredLaunch={hoveredLaunch} onHoverLaunch={setHoveredLaunch}
+        <Timeline label={history} overview={overview} launchNumbers={numbers} hoveredLaunch={hoveredLaunch} onHoverLaunch={setHoveredLaunch}
           onSelectConfiguration={select} />
       </section>
       <SplitPanes keptBy={keptBy} start={(
