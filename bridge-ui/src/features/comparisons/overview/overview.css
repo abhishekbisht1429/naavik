@@ -161,6 +161,19 @@
   align-items: center;
 }
 
+/* In a list of rows (a name beside what is said of it), a name too long for its column (a run's, a setting's, an
+   experiment's) breaks inside it, at any letter where it has no better place: it never runs under what is beside
+   it, nor out of its panel. */
+.mission-overview .mo-rows,
+.mission-overview .mo-experiments-row {
+  overflow-wrap: anywhere;
+}
+
+/* What is beside a name and is read at a glance (a run's state and score): on one line. */
+.mission-overview .mo-rows .mo-whole {
+  white-space: nowrap;
+}
+
 .mission-overview svg text {
   user-select: none;
 }

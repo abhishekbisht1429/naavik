@@ -145,7 +145,7 @@ export function SelectedConfiguration({ overview, asked, index, names, launchNum
                     title="Open its experiment page" aria-label={`Open #${launchNumbers.get(run.launch) ?? "?"} ${run.name}`}>
                     #{launchNumbers.get(run.launch)} {run.name} seed {String(run.seed ?? "–")} ↗
                   </AnchorLink>
-                  <span className="mo-mono" style={{ textAlign: "right", color: stateColour }}>
+                  <span className="mo-mono mo-whole" style={{ textAlign: "right", color: stateColour }}>
                     {state ? `${runStateText(state, run.status)}${run.value !== null && run.value !== undefined ? ` · ${format(run.value)}` : ""}`
                       : run.value !== null && run.value !== undefined ? format(run.value) : "not read"}
                   </span>
