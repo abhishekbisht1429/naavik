@@ -20,7 +20,14 @@ test("a committed analysis mission is launched over the picked checkpoint", asyn
   await page.getByLabel(`Mission ${missionFile}`, { exact: true }).locator(`a[href="/missions/${missionFile}"]`).click();
   await page.getByRole("button", { name: "Preview launch" }).click();
   await expect(page.getByRole("table", { name: "Experiments" })).toContainText("cpu/seeds/000 @ 2", { timeout: 60_000 });
-  const launch = page.getByRole("button", { name: "Launch", exact: true });
+  // One box: what it would launch, what launching would do, and Launch, which runs it as shown and is followed there.
+  const dialog = page.getByRole("dialog", { name: "New launch" });
+  const launch = dialog.getByRole("button", { name: "Launch", exact: true });
+  await expect(launch).toBeEnabled({ timeout: 30_000 });
+  await launch.click();
+  await expect(dialog.getByText("succeeded", { exact: true })).toBeVisible({ timeout: 90_000 });
+  await expect(dialog.getByRole("alert").filter({ hasText: "It did" })).toContainText("submitted");
+});
   await expect(launch).toBeEnabled({ timeout: 30_000 });
   await launch.click();
   await page.getByRole("dialog", { name: "Launch" }).getByRole("button", { name: "Confirm" }).click();

@@ -1,18 +1,17 @@
 /** A mission: its file and every launch of it, as one page. How its launches went (their overview, with the
- * list of them folded under its history), then what the file runs and launching it (previewed on request);
- * Edit mission opens the builder. Nothing is compiled on opening. */
+ * list of them folded under its history), then what the file runs, with Preview launch at its end (the launch's
+ * choices, what it would launch and do, in one box); Edit mission opens the builder. Nothing is compiled on
+ * opening. */
 
-import { Badge, Button, Code, Divider, Group, Paper, Stack, Text, Title, Tooltip } from "@mantine/core";
+import { Button, Code, Group, Paper, Stack, Text, Title, Tooltip } from "@mantine/core";
 import { IconInfoCircle } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
-import { useDomain, useDomainPost } from "../../api/hooks";
+import { useDomain } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { ActionGlyph } from "../../ui/actionIcons";
-import { DataTable } from "../../ui/DataTable";
-import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { campaignOf } from "../campaigns/campaigns";
@@ -26,17 +25,14 @@ import { LocalGraphButton } from "../home/LocalGraph";
 import { fileNodeId, launchPage } from "../home/pages";
 import { LaunchSession } from "../sessions/LaunchSession";
 import type { Tone } from "../../ui/theme";
-import { OperationAction } from "../operations/OperationAction";
 import {
   afterOf, baseFileOf, jobsOf, type Mission, recipesOf,
 } from "./draft";
 import { plural, resourcesText, totalExperiments } from "./describe";
-import { groupsText, type HostGroup, hostGroups, hostName } from "./hostGroups";
 import { JobTree, SessionLink } from "./JobTree";
 import { GeneratedBadge } from "./launchedFiles";
 import { missionName } from "./missionName";
-import { type CodeFrom, JobHostChoices, LaunchChoices, useLaunchChoices } from "./LaunchChoices";
-import { experimentColumns, Problems } from "./MissionFilesPage";
+import { PreviewLaunch } from "./LaunchDialog";
 import { MissionOverview } from "../comparisons/overview/MissionOverview";
 import type { OverviewAt } from "../comparisons/overview/overviewAddress";
 
@@ -136,99 +132,6 @@ function MissionSummary({ mission }: { mission: Mission }) {
   );
 }
 
-/** The preview of `group`'s launch of the file at `path` (`split`: only its jobs). */
-function previewDraft(path: string, mission: Mission, group: HostGroup, split: boolean, codeFrom: CodeFrom | null) {
-  return { path, mission, host: group.host, ...(split ? { jobs: group.jobs } : {}), ...(codeFrom ? { code_from: codeFrom } : {}) };
-}
-
-/** Launching the saved file: the host and code chosen, and a host per job when some run elsewhere;
- * previewed when asked, each host's jobs launched once its preview has no problem: one launch per host. */
-function LaunchIt({ path, mission }: { path: string; mission: Mission }) {
-  const choices = useLaunchChoices({ file: path, path, canRemember: true });
-  const { codeFrom } = choices;
-  const jobs = jobsOf(mission).map(([name]) => name);
-  const groups = hostGroups(jobs, choices.host, choices.jobHosts, choices.hostNames);
-  const split = groups.length > 1;
-  const key = JSON.stringify(groups.map((group) => previewDraft(path, mission, group, split, codeFrom)));
-  const [asked, setAsked] = useState<string | null>(null);
-  const [runs, setRuns] = useState<CodeFrom | null>(null);
-  // A preview is of the choices it was asked with; changing them asks again.
-  const current = asked === key;
-  const previewButton = (
-    <Button size="xs" variant="light" onClick={() => setAsked(key)}>Preview launch</Button>
-  );
-  return (
-    <Stack gap="xs">
-      <LaunchChoices choices={choices} runs={current ? runs : null} />
-      {jobs.length > 1 && <JobHostChoices choices={choices} jobs={jobs} />}
-      {jobs.length > 1 && (
-        <Text size="sm" aria-label="What Launch makes">
-          {groupsText(groups)}
-          {split && <Text span size="sm" c="dimmed"> Each is launched separately.</Text>}
-        </Text>
-      )}
-      {split && <Group gap="xs">{previewButton}</Group>}
-      {groups.map((group, index) => (
-        <HostLaunch key={hostName(group.host)} path={path} mission={mission} group={group} split={split} asked={current}
-          codeFrom={codeFrom} previewButton={split ? null : previewButton} onRuns={index === 0 ? setRuns : undefined} />
-      ))}
-    </Stack>
-  );
-}
-
-/** One host's launch: its preview (once asked) and its Launch, enabled when that preview has no
- * problem; `split`: the mission's jobs run on several hosts, so it launches only `group`'s jobs. */
-function HostLaunch({ path, mission, group, split, asked, codeFrom, previewButton, onRuns }: {
-  path: string;
-  mission: Mission;
-  group: HostGroup;
-  split: boolean;
-  asked: boolean;
-  codeFrom: CodeFrom | null;
-  previewButton: ReactNode;
-  onRuns?: (runs: CodeFrom | null) => void;
-}) {
-  const preview = useDomainPost("/api/v1/mission-files/preview", asked ? previewDraft(path, mission, group, split, codeFrom) : null);
-  const problems = asked ? preview.data?.problems ?? [] : [];
-  const ready = asked && preview.isSuccess && !preview.isPlaceholderData && problems.length === 0;
-  const runs = asked && preview.data && !preview.isPlaceholderData ? preview.data.code_from ?? null : null;
-  useEffect(() => onRuns?.(runs), [onRuns, runs]);
-  const where = hostName(group.host);
-  const launch = (
-    <OperationAction kind="launch" variant="filled" size="xs"
-      label={split ? `Launch ${group.jobs.join(", ")} on ${where}` : "Launch"}
-      request={{ mission_file: path, host: group.host, ...(split ? { jobs: group.jobs } : {}), ...(codeFrom ? { code_from: codeFrom } : {}) }}
-      disabled={!ready} disabledReason={asked ? (preview.isFetching ? "Previewing…" : "Preview has problems") : "Preview first"} />
-  );
-  return (
-    <Stack gap="xs" aria-label={split ? `Launch on ${where}` : undefined}>
-      {split ? (
-        <Group justify="space-between" align="center">
-          <Text size="sm" fw={600}>
-            On {where}: <Text span size="sm" fw={400}>job{group.jobs.length === 1 ? "" : "s"} {group.jobs.join(", ")}</Text>
-          </Text>
-          {launch}
-        </Group>
-      ) : (
-        <Group gap="xs">{previewButton}{launch}</Group>
-      )}
-      {asked && preview.isFetching && !preview.data && <Text size="sm" c="dimmed">Previewing…</Text>}
-      {asked && preview.error && <ErrorPanel error={preview.error} title="Preview failed" />}
-      {asked && preview.data && !preview.isPlaceholderData && (
-        <Stack gap="xs" aria-label={split ? `Launch preview on ${where}` : "Launch preview"}>
-          <Text size="sm">
-            It would launch <Badge variant="light" tt="none">{plural(preview.data.experiments.length, "experiment")}</Badge>
-            {preview.data.snapshot ? <> · the working tree as {preview.data.snapshot}</> : null}
-          </Text>
-          <Problems problems={problems} />
-          <DataTable rows={preview.data.experiments} columns={experimentColumns()} rowKey={(row) => row.name}
-            label={split ? `Experiments on ${where}` : "Experiments"} empty="No experiments to preview" />
-        </Stack>
-      )}
-    </Stack>
-  );
-}
-
 /** The parts of a mission's page an address can name (`?tab=`, from when they were tabs): its launches' list
  * unfolded ("launches"), its file's summary in view ("file"); "overview": the page as it opens. */
 export type MissionTab = "overview" | "launches" | "file";
@@ -323,19 +226,14 @@ function MissionDetails({ file, tab, at, onAt }: {
             <summary>{generatedFrom ? "Generated mission YAML" : "Mission YAML"}</summary>
             <Code block>{file.text}</Code>
           </details>
+          {/* Launching it: a box of its own, with the host and code picked there, what it would launch and do. */}
+          <Group justify="flex-end" role="group" aria-label="Launching it">
+            {generatedFrom
+              ? <LaunchGenerated session={generatedFrom} />
+              : <PreviewLaunch path={file.path} mission={file.mission} onLaunched={() => void queries.invalidateQueries()} />}
+          </Group>
         </Panel>
       </div>
-      <Divider size="md" my="sm" label="Launching it" labelPosition="center" data-tone="highlight" />
-      {generatedFrom ? (
-        <Panel title="New launch" tone="highlight"
-          more="Launch the session file by itself, with the host, GPUs, time limit and code you pick: naavik generates the launch's mission file.">
-          <LaunchGenerated session={generatedFrom} />
-        </Panel>
-      ) : (
-        <Panel title="New launch" tone="highlight" more="Launch the mission file as it is committed (or your working tree), on a host you pick.">
-          <LaunchIt path={file.path} mission={file.mission} />
-        </Panel>
-      )}
     </Stack>
   );
 }

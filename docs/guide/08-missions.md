@@ -364,8 +364,12 @@ leaves the editor.
 a mission file (the **Missions** page, `/missions`, or a campaign's
 **Missions** tab, each file with how many launches it has and its newest)
 shows its page, `/missions/PATH`, where nothing is compiled until asked.
-It has three tabs: **Overview** (below), **Launches** (`?tab=launches`) and
-**Mission file** (`?tab=file`: the summary, its versions and **New launch**).
+It is one page: its overview (below), with the list of its launches folded
+under **Mission history**, then its **Mission summary**. **New launch**, in
+the header, brings the summary into view, as the ring's middle does. An
+address that named a tab still opens its part: `?tab=launches` with the list
+unfolded, `?tab=file` with the summary in view. A mission never launched has
+no overview yet: its page is its **Launches** (none) and its summary.
 Its **Mission summary** says what the file runs: its **Session file** (the
 base session config), its **Jobs**, each with the resources every
 experiment of it gets and, as a tree always open, the experiments its
@@ -378,18 +382,25 @@ current file**, or *not launched yet (edited since v2)*), with **Version
 history** (each version a launch ran: when it was first launched, how many
 launches ran it, its file shown or compared with the file now) and **Edit
 mission**, which opens the builder above (`/missions/PATH?edit=true`).
-Below a divider, **New launch** has the host and the code to run,
-**Preview launch** (the experiments it would launch and every problem) and
-**Launch** once the preview has none (the commit runs the file once it is
-committed, and the control room never commits; the working tree runs it as
-it is, and the preview says what its snapshot takes: see
-[Uncommitted work](#uncommitted-work-code_to_run-working_tree)); then its
-**Launches**, each with the version of the file it ran (v1, v2, … in the
-order each was first launched, marked **current file** or **edited
-since**), where one picked shows the file it ran or compares it with the
-file now, and two picked compare their files.
+At its end, **Preview launch** opens one box, **New launch**: the host and
+the code to run; the experiments it would launch and every problem,
+previewed as it opens; once the preview has no problem, the **planned
+actions** (what launching would do, checked again at start); and **Launch**,
+which runs it as shown, with no second box to confirm in (the commit runs
+the file once it is committed, and the control room never commits; the
+working tree runs it as it is, and the preview says what its snapshot takes:
+see [Uncommitted work](#uncommitted-work-code_to_run-working_tree)). A
+choice changed there leaves what is shown as it was, held, until **Preview
+again**, which also reads the same choices anew (after a commit made in a
+terminal, say). The launch is followed in the same box; closing it leaves the
+launch running. Data this machine lacks is downloaded from the same box
+(**Review downloads**), and the launch is planned again once it is there.
+The mission's **Launches**, under **Mission history**, say of each the
+version of the file it ran (v1, v2, … in the order each was first launched,
+marked **current file** or **edited since**); one picked shows the file it
+ran or compares it with the file now, and two picked compare their files.
 
-**A mission's overview.** The **Overview** tab draws all of a mission's
+**A mission's overview.** Its page draws all of a mission's
 launches as one picture. A *configuration* is the settings an experiment ran
 with, its seed left out; the experiments of one configuration are its runs,
 whichever launch made them. **Mission history** puts each experiment at
@@ -491,9 +502,12 @@ The address says what is shown (`?tab=overview&configuration=…&launch=…`,
 and the outcome), so a copied link opens the same view. Every name that has a
 page links to it: a launch's number (*#3*, on the timeline too) to the launch,
 a run to its experiment page, a session file to its page, an analysis mission
-to its overview. **all launches ↗** on the timeline opens the **Launches**
-tab, which numbers each launch as the overview does (#1 the oldest); its
-number opens the overview with that launch lit. A launch's page, a run's page
+to its overview. Under the timeline, a line says how many launches there are
+and how the newest stands; **show the list** unfolds the list of them, which
+numbers each launch as the overview does (#1 the oldest). A row hovered
+lights that launch's configurations, and its number keeps it lit. The list
+does not wait for the overview: where that cannot be read, it stands for the
+history. A launch's page, a run's page
 and a launch compared in Comparisons link up to their mission's overview, and
 a campaign's launches grouped by mission file link to theirs.
 

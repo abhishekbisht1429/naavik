@@ -113,15 +113,16 @@ test("a mission's page says what its file runs, links its campaign and opens the
   expect(runs.getByText("Mission YAML")).toBeTruthy();
 });
 
-test("a mission's page is its summary, then, apart, a new launch and its launches", async () => {
+test("a mission's page is its summary, with launching it at its end, and its launches under its history", async () => {
   renderAt(`/missions/${PATH}?tab=file`, missionAnswers(LAUNCHES));
 
-  // Launched, its file and launching it are the page's last parts; its launches are folded under its history.
+  // Launched, its file is the page's last part, launching it a box opened from its end; its launches are folded
+  // under its history.
   const summary = await screen.findByRole("region", { name: "Mission summary" });
   const regions = screen.getAllByRole("region").map((region) => region.getAttribute("aria-label"));
   expect(regions.filter((name) => ["Mission summary", "New launch", "Launches"].includes(name!)))
-    .toEqual(["Mission summary", "New launch"]);
-  expect(screen.getByRole("separator")).toBeTruthy();
+    .toEqual(["Mission summary"]);
+  expect(within(summary).getByRole("button", { name: "Preview launch" })).toBeTruthy();
   // Each part says what it is: a short note, and more on its ⓘ.
   const parts = within(summary);
   expect(parts.getByRole("heading", { name: "Session file" })).toBeTruthy();
@@ -131,7 +132,7 @@ test("a mission's page is its summary, then, apart, a new launch and its launche
   expect(parts.getByLabelText("About Jobs")).toBeTruthy();
   expect(within(parts.getByLabelText("Job train")).getByRole("heading", { name: "train" })).toBeTruthy();
   // A panel says what it is on its ⓘ.
-  for (const panel of ["Mission summary", "New launch"]) expect(screen.getByLabelText(`About ${panel}`)).toBeTruthy();
+  expect(screen.getByLabelText("About Mission summary")).toBeTruthy();
   fireEvent.click(await screen.findByRole("button", { name: /show the list/ }));
   expect(await screen.findByRole("region", { name: "Launches" })).toBeTruthy();
 });
@@ -277,34 +278,119 @@ test("one launch's file is compared with the file now, or shown as it ran it", a
   expect((await screen.findByLabelText("The file sweep-new ran")).textContent).toContain("name: as it ran");
 });
 
+/** The box Preview launch opens, at the end of the mission's summary. */
+async function openLaunch() {
+  const summary = within(await screen.findByRole("region", { name: "Mission summary" }));
+  fireEvent.click(summary.getByRole("button", { name: "Preview launch" }));
+  return within(await screen.findByRole("dialog", { name: "New launch" }));
+}
+
+const PREPARED = {
+  prepared: "p1", kind: "launch", mission: null, expires: "2026-12-06T12:10:00Z", warnings: [],
+  summary: { kind: "launch", mission: null, session_file: null, mission_file: PATH, host: "cluster", experiments: ["train/lr/000"],
+    would_do: ["submit 1 job on cluster"], copies: [] },
+};
+const STARTED = {
+  operation: "op-1", kind: "launch", mission: null, state: "running", summary: PREPARED.summary,
+  created: "2026-12-06T12:00:00Z", finished: null, cancel_requested: false, result: null, error: null, question: null,
+};
+
 test("a mission is launched from its page once a preview has no problem", async () => {
   let problems: Model<"ErrorProblem">[] = [{ message: `${PATH} is not committed`, kind: "launch_only", location: null }];
   const bridge = renderAt(`/missions/${PATH}`, missionAnswers([], (url) => {
     if (url.pathname === "/api/v1/mission-files/preview") {
       return json({ warnings: [], experiments: [], problems, code_from: "commit", snapshot: null, data_migration: null });
     }
+    if (url.pathname === "/api/v1/operations/launch/prepare") return json(PREPARED);
+    if (url.pathname === "/api/v1/operations/launch" || url.pathname === "/api/v1/operations/op-1") return json(STARTED);
     return undefined;
   }));
+  const asked = (path: string) => bridge.sent.filter((item) => item.url.pathname === path);
 
-  const launchIt = within(await screen.findByRole("region", { name: "New launch" }));
-  const launchButton = () => launchIt.getByRole("button", { name: "Launch" }) as HTMLButtonElement;
-  expect(launchButton().disabled).toBe(true);
   // Nothing is compiled until asked.
-  expect(bridge.sent.some((item) => item.url.pathname === "/api/v1/mission-files/preview")).toBe(false);
+  await screen.findByRole("region", { name: "Mission summary" });
+  expect(asked("/api/v1/mission-files/preview")).toHaveLength(0);
 
-  fireEvent.click(launchIt.getByRole("button", { name: "Preview launch" }));
+  // The box opens previewed.
+  const launchIt = await openLaunch();
+  const launchButton = () => launchIt.getByRole("button", { name: "Launch" }) as HTMLButtonElement;
   expect(await launchIt.findByText(`${PATH} is not committed`)).toBeTruthy();
   expect(launchButton().disabled).toBe(true);
-  const body = bridge.sent.find((item) => item.url.pathname === "/api/v1/mission-files/preview")!.body as Record<string, unknown>;
+  const body = asked("/api/v1/mission-files/preview")[0]!.body as Record<string, unknown>;
   expect(body.path).toBe(PATH);
   expect(body.mission).toEqual(MISSION);
+  // A preview with a problem is not planned.
+  expect(asked("/api/v1/operations/launch/prepare")).toHaveLength(0);
 
   problems = [];
   fireEvent.click(launchIt.getByRole("combobox", { name: "Launch host" }));
   fireEvent.click(await screen.findByRole("option", { name: "cluster", hidden: true }));
   expect(launchButton().disabled).toBe(true);           // a preview is of the choices it was asked with
-  fireEvent.click(launchIt.getByRole("button", { name: "Preview launch" }));
+  fireEvent.click(launchIt.getByRole("button", { name: "Preview again" }));
   await waitFor(() => expect(launchButton().disabled).toBe(false));
+
+  // What launching would do is in the same box, and Launch runs it as shown: no second box to confirm in.
+  expect(within(launchIt.getByRole("list", { name: "What it would do" })).getByText("submit 1 job on cluster")).toBeTruthy();
+  expect(asked("/api/v1/operations/launch/prepare").at(-1)!.body).toEqual({ mission_file: PATH, host: "cluster" });
+  fireEvent.click(launchButton());
+  await waitFor(() => expect(asked("/api/v1/operations/launch").at(-1)?.body).toEqual({ prepared: "p1" }));
+  // The launch is followed where it was started.
+  expect(await launchIt.findByText("Launch plan")).toBeTruthy();
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+});
+
+test("Preview again reads the same choices anew: a problem fixed elsewhere is gone, and the launch is planned", async () => {
+  let problems: Model<"ErrorProblem">[] = [{ message: `${PATH} is not committed`, kind: "launch_only", location: null }];
+  renderAt(`/missions/${PATH}`, missionAnswers([], (url) => {
+    if (url.pathname === "/api/v1/mission-files/preview") {
+      return json({ warnings: [], experiments: [], problems, code_from: "commit", snapshot: null, data_migration: null });
+    }
+    if (url.pathname === "/api/v1/operations/launch/prepare") return json(PREPARED);
+    return undefined;
+  }));
+  const launchIt = await openLaunch();
+  expect(await launchIt.findByText(`${PATH} is not committed`)).toBeTruthy();
+
+  problems = [];                                         // committed, in a terminal
+  fireEvent.click(launchIt.getByRole("button", { name: "Preview again" }));
+
+  await waitFor(() => expect((launchIt.getByRole("button", { name: "Launch" }) as HTMLButtonElement).disabled).toBe(false));
+  expect(launchIt.queryByText(`${PATH} is not committed`)).toBeNull();
+});
+
+test("data this machine lacks is downloaded from the same box, and the launch is planned again once it is there", async () => {
+  const download = {
+    operation: "op-2", kind: "fetch-datasets", mission: null, state: "succeeded", created: "2026-12-06T12:00:00Z", finished: "2026-12-06T12:01:00Z",
+    summary: { kind: "fetch-datasets", would_do: ["Download flowers into /local/flowers"] }, cancel_requested: false, result: null, error: null, question: null,
+  };
+  let here = false;
+  const bridge = renderAt(`/missions/${PATH}`, missionAnswers([], (url) => {
+    if (url.pathname === "/api/v1/mission-files/preview") {
+      return json({ warnings: [], experiments: [], problems: [], code_from: "commit", snapshot: null, data_migration: null });
+    }
+    if (url.pathname === "/api/v1/operations/launch/prepare") {
+      return here ? json(PREPARED) : json({ code: "dataset_fetch_required", message: "Review the missing data", problems: [] }, 409);
+    }
+    if (url.pathname === "/api/v1/operations/fetch-datasets/prepare") {
+      return json({ prepared: "download-review", expires: "2026-12-06T12:00:00Z", summary: download.summary });
+    }
+    if (url.pathname === "/api/v1/operations/fetch-datasets") {
+      here = true;
+      return json(download);
+    }
+    if (url.pathname === "/api/v1/operations/op-2") return json(download);
+    return undefined;
+  }));
+  const launchIt = await openLaunch();
+
+  fireEvent.click(await launchIt.findByRole("button", { name: "Review downloads" }));
+  expect(await launchIt.findByText("Download flowers into /local/flowers")).toBeTruthy();
+  fireEvent.click(launchIt.getByRole("button", { name: "Download on this machine" }));
+
+  await waitFor(() => expect((launchIt.getByRole("button", { name: "Launch" }) as HTMLButtonElement).disabled).toBe(false));
+  expect(within(launchIt.getByRole("list", { name: "What it would do" })).getByText("submit 1 job on cluster")).toBeTruthy();
+  expect(bridge.sent.some((item) => item.url.pathname === "/api/v1/operations/launch")).toBe(false);
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
 });
 
 /** Pick `option` in the select `select`, among its own options (each select's stay in the page). */
@@ -321,10 +407,12 @@ test("a job given another host is launched there, by itself, the other jobs toge
     if (url.pathname === "/api/v1/mission-files/preview") {
       return json({ warnings: [], experiments: [], problems: [], code_from: "commit", snapshot: null, data_migration: null });
     }
+    if (url.pathname === "/api/v1/operations/launch/prepare") return json(PREPARED);
+    if (url.pathname === "/api/v1/operations/launch" || url.pathname === "/api/v1/operations/op-1") return json(STARTED);
     return undefined;
   }, { ...FILE, mission: twoJobs }, ["cluster", "workstation"]));
 
-  const launchIt = within(await screen.findByRole("region", { name: "New launch" }));
+  const launchIt = await openLaunch();
   const plan = () => launchIt.getByLabelText("What Launch makes").textContent;
   expect(plan()).toContain("One launch on the default host.");
   await choose(launchIt.getByRole("combobox", { name: "Launch host" }), "cluster");
@@ -336,19 +424,23 @@ test("a job given another host is launched there, by itself, the other jobs toge
   expect(launchIt.getByText("Hosts per job (split across 2 hosts)")).toBeTruthy();
   const onCluster = () => launchIt.getByRole("button", { name: "Launch train on cluster" }) as HTMLButtonElement;
   const onWorkstation = () => launchIt.getByRole("button", { name: "Launch eval on workstation" }) as HTMLButtonElement;
-  expect(onCluster().disabled).toBe(true);
-  expect(launchIt.queryByRole("button", { name: "Launch" })).toBeNull();
+  // What is shown is of the choices as they were previewed: one launch, held until previewed again.
+  expect((launchIt.getByRole("button", { name: "Launch" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(launchIt.queryByRole("button", { name: "Launch train on cluster" })).toBeNull();
 
   // Each host's jobs are previewed and launched by themselves.
-  fireEvent.click(launchIt.getByRole("button", { name: "Preview launch" }));
+  fireEvent.click(launchIt.getByRole("button", { name: "Preview again" }));
   await waitFor(() => expect(onCluster().disabled).toBe(false));
+  expect(launchIt.queryByRole("button", { name: "Launch" })).toBeNull();
   await waitFor(() => expect(onWorkstation().disabled).toBe(false));
   const previewed = bridge.sent.filter((item) => item.url.pathname === "/api/v1/mission-files/preview")
     .map((item) => item.body as { host: string; jobs?: string[] });
   expect(previewed.map(({ host, jobs }) => [host, jobs])).toEqual(expect.arrayContaining([["cluster", ["train"]], ["workstation", ["eval"]]]));
+  // Each is planned as it is previewed, and launched by its own button.
+  expect(bridge.sent.filter((item) => item.url.pathname === "/api/v1/operations/launch/prepare").map((item) => item.body))
+    .toEqual(expect.arrayContaining([{ mission_file: PATH, host: "cluster", jobs: ["train"] }, { mission_file: PATH, host: "workstation", jobs: ["eval"] }]));
   fireEvent.click(onWorkstation());
-  await waitFor(() => expect(bridge.sent.find((item) => item.url.pathname === "/api/v1/operations/launch/prepare")?.body)
-    .toEqual({ mission_file: PATH, host: "workstation", jobs: ["eval"] }));
+  await waitFor(() => expect(bridge.sent.find((item) => item.url.pathname === "/api/v1/operations/launch")?.body).toEqual({ prepared: "p1" }));
 
   // Given back the launch host, it is launched with the others again.
   await choose(launchIt.getByRole("combobox", { name: "Host for job eval" }), "workstation");
@@ -360,14 +452,14 @@ test("remembered choices keep each job's host for the next visit", async () => {
   const twoJobs = { ...MISSION, after: [], jobs: { train: { recipes: [{ name: "lr" }] }, eval: { recipes: [{ name: "probe" }] } } };
   const answers = missionAnswers([], () => undefined, { ...FILE, mission: twoJobs }, ["cluster", "workstation"]);
   renderAt(`/missions/${PATH}`, answers);
-  let launchIt = within(await screen.findByRole("region", { name: "New launch" }));
+  let launchIt = await openLaunch();
   fireEvent.click(launchIt.getByLabelText("Remember these choices"));
   await choose(launchIt.getByRole("combobox", { name: "Host for job eval" }), "workstation");
   await waitFor(() => expect(launchIt.getByLabelText("What Launch makes").textContent).toContain("eval on workstation"));
   cleanup();
 
   renderAt(`/missions/${PATH}`, answers);
-  launchIt = within(await screen.findByRole("region", { name: "New launch" }));
+  launchIt = await openLaunch();
   await waitFor(() => expect(launchIt.getByLabelText("What Launch makes").textContent)
     .toContain("2 launches: train on the default host; eval on workstation."));
   localStorage.clear();
@@ -439,8 +531,8 @@ test("a generated mission file's page says its session file, edits that and laun
     .toBe(`/missions/new?from=${encodeURIComponent(SESSION_FILE)}&openedFrom=mission`);
   expect(summary.queryByRole("link", { name: "Edit mission" })).toBeNull();
   expect(summary.getByText("Generated mission YAML")).toBeTruthy();
-  // New launch: the session file launched by itself, asked its choices.
-  const launchIt = within(screen.getByRole("region", { name: "New launch" }));
+  // Launching it: the session file launched by itself, asked its choices.
+  const launchIt = within(summary.getByRole("group", { name: "Launching it" }));
   expect(await launchIt.findByRole("button", { name: "Launch" })).toBeTruthy();
   expect(launchIt.queryByLabelText("What Launch makes")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: /show the list/ }));

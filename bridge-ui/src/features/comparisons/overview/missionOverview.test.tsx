@@ -136,7 +136,7 @@ test("the mission's summary and its launches are on its overview's page: the sum
   const history = await screen.findByRole("region", { name: "Mission history" });
   const summary = screen.getByRole("region", { name: "Mission summary" });
   expect(history.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(screen.getByRole("region", { name: "New launch" })).toBeTruthy();
+  expect(within(summary).getByRole("button", { name: "Preview launch" })).toBeTruthy();
 
   // Its launches' list is folded under the timeline until asked for.
   expect(screen.queryByRole("region", { name: "Launches" })).toBeNull();
