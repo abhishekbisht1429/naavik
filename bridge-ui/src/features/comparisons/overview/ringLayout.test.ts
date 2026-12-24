@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { type Box, heightWithKeys, linkShape, placeRingTexts, type RingDrawn, ringLayout, type RingNode, type RingTexts } from "./ringLayout";
+import { arrowhead, type Box, heightWithKeys, linkShape, marksEnd, placeRingTexts, type RingDrawn, ringLayout, type RingNode, type RingTexts } from "./ringLayout";
 
 // Two starting points; the first grown to level 3 along two branches, the second to level 2.
 const NODES: RingNode[] = [
@@ -300,6 +300,36 @@ test("a link's points follow its line from its start to its tip, along its ring 
   const straight = linkShape(layout, 0, 1, LEVELS);
   expect(straight.points).toHaveLength(2);
   expect(near(straight.points[1]!, straight.tip)).toBeLessThan(1e-6);
+});
+
+test("a link's arrowhead stays outside the marks of the dot it arrives at, the selected one's too, and its line ends at the head's back", () => {
+  const layout = ringLayout(NODES, 800, 700);
+  const numbers = (path: string) => [...path.matchAll(/(-?[\d.]+(?:e-?\d+)?),(-?[\d.]+(?:e-?\d+)?)/g)].map((found) => ({ x: Number(found[1]), y: Number(found[2]) }));
+  const far = (point: { x: number; y: number }, dot: number) => Math.hypot(point.x - layout.dots[dot]!.x, point.y - layout.dots[dot]!.y);
+
+  // Along a ring and between rings; nothing selected, the dot arrived at, the dot left.
+  for (const [from, to] of [[1, 2], [2, 1], [0, 1], [1, 3], [5, 6]] as const) {
+    for (const selected of [null, to, from]) {
+      const shape = linkShape(layout, from, to, LEVELS, { selected, head: true });
+      const head = numbers(arrowhead(shape.tip));
+      expect(head).toHaveLength(3);
+      for (const corner of head) expect(far(corner, to)).toBeGreaterThan(marksEnd(layout.dots[to]!.r, selected === to));
+      // The head points at its dot: its point is the nearest of it, where the link ends.
+      expect(far(shape.tip, to)).toBeCloseTo(Math.min(...head.map((corner) => far(corner, to))), 6);
+      // Its line: from outside the marks of the dot it leaves to the head's back, not through the head.
+      const line = numbers(shape.d);
+      const [start, end] = [line[0]!, line.at(-1)!];
+      expect(far(start, from)).toBeGreaterThanOrEqual(marksEnd(layout.dots[from]!.r, selected === from) - 1e-6);
+      expect(far(end, to)).toBeGreaterThan(far(shape.tip, to) + 1);
+      const back = { x: (head[1]!.x + head[2]!.x) / 2, y: (head[1]!.y + head[2]!.y) / 2 };
+      expect(Math.hypot(end.x - back.x, end.y - back.y)).toBeLessThan(0.5);
+    }
+  }
+  // Selecting the dot a link arrives at moves its head out, past the ring round it.
+  expect(far(linkShape(layout, 0, 1, LEVELS, { selected: 1, head: true }).tip, 1)).toBeGreaterThan(far(linkShape(layout, 0, 1, LEVELS, { head: true }).tip, 1));
+  // With no head, the line itself ends at the marks.
+  const bare = linkShape(layout, 0, 1, LEVELS);
+  expect(far(numbers(bare.d).at(-1)!, 1)).toBeGreaterThanOrEqual(marksEnd(layout.dots[1]!.r, false) - 1e-6);
 });
 
 test("the drawing is as high as its ring where the keys fit beside it, and higher where the ring would run over one", () => {

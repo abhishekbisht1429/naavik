@@ -133,51 +133,89 @@ function normal(angle: number): number {
 }
 
 export interface LinkShape {
-  /** The SVG path. */
+  /** The SVG path of its line: from its start to its tip, or to its arrowhead's back when it has one. */
   d: string;
-  /** Where the arrowhead's tip is and the way it points (a unit vector). */
+  /** Where it ends (its arrowhead's point, when it has one) and the way it points there (a unit vector). */
   tip: { x: number; y: number; ux: number; uy: number };
   /** Where its words go first: its middle, and the way off it (a unit vector) if they must move. */
   middle: { x: number; y: number; nx: number; ny: number };
   /** Its length. */
   length: number;
-  /** Points along it, from its start to its tip: what its line passes (an arc: closely enough to follow it). */
+  /** Points along it, from its start to its tip: what it passes, its arrowhead with its line (an arc: closely
+   * enough to follow it). */
   points: { x: number; y: number }[];
 }
 
-/** A link from `from` to `to`: along their ring when both are on one (the short way round), else straight. */
-export function linkShape(layout: RingLayout, from: number, to: number, levels: readonly number[]): LinkShape {
+/** How far round a dot its own marks are (its runs' arcs), and the selected one's (the ring round it): nothing is
+ * written over them, and no link is drawn over them. */
+const MARKS = 4;
+const SELECTED_MARKS = 11;
+/** From there to the point of an arrowhead that arrives at the dot: clear of the marks' own width. */
+const HEAD_GAP = 3;
+/** How long an arrowhead is, from its back to its point. */
+const HEAD = 7;
+
+/** How far from its middle a dot of radius `r` is drawn: its disc and the marks round it, the selected one's too. */
+export function marksEnd(r: number, selected: boolean): number {
+  return r + (selected ? SELECTED_MARKS : MARKS);
+}
+
+/** What a link is drawn with: the dot selected (its marks reach further), and whether it has an arrowhead. */
+export interface LinkEnds {
+  selected?: number | null;
+  head?: boolean;
+}
+
+/** A link from `from` to `to`: along their ring when both are on one (the short way round), else straight. Its line
+ * starts where `from`'s marks end; it ends there at `to`, or, with an arrowhead, its point stops just short of
+ * `to`'s marks and its line at the head's back. Two dots with no room between their marks for that: each end as
+ * much nearer its dot as the room is short. */
+export function linkShape(layout: RingLayout, from: number, to: number, levels: readonly number[], ends: LinkEnds = {}): LinkShape {
   const [a, b] = [layout.dots[from]!, layout.dots[to]!];
+  // How far from each dot's middle the link keeps, and how long its head is.
+  const kept = [marksEnd(a.r, ends.selected === from), marksEnd(b.r, ends.selected === to) + (ends.head ? HEAD_GAP : 0), ends.head ? HEAD : 0] as const;
+  /** Those three as they fit in `room`, each given in what `room` is measured in. */
+  const fitted = (room: number, [start, end, head]: readonly [number, number, number]) => {
+    const fits = Math.min(1, room / (start + end + head));
+    return [start * fits, end * fits, head * fits] as const;
+  };
   if (levels[from] === levels[to]) {
     const radius = layout.rings[levels[from]! - 1]!;
     let delta = normal(b.angle - a.angle);
     if (delta > Math.PI) delta -= 2 * Math.PI;
     const way = delta >= 0 ? 1 : -1;
-    const start = a.angle + way * ((a.r + 4) / radius);
-    const end = b.angle - way * ((b.r + 6) / radius);
-    const [sx, sy] = [layout.cx + radius * Math.cos(start), layout.cy + radius * Math.sin(start)];
-    const [ex, ey] = [layout.cx + radius * Math.cos(end), layout.cy + radius * Math.sin(end)];
+    // How far round the ring a point is that is `reach` away, straight.
+    const round = (reach: number) => 2 * Math.asin(Math.min(1, reach / (2 * radius)));
+    const [before, after, head] = fitted(Math.abs(delta), [round(kept[0]), round(kept[1]), round(kept[2])]);
+    const start = a.angle + way * before;
+    // The same way round as it is drawn: its end told from its start, not from the other dot's own angle.
+    const end = a.angle + delta - way * after;
+    const at = (angle: number): [number, number] => [layout.cx + radius * Math.cos(angle), layout.cy + radius * Math.sin(angle)];
+    const [[sx, sy], [bx, by], [ex, ey]] = [at(start), at(end - way * head), at(end)];
+    // A head lies straight from its back to its point, both on the ring; a line without one ends along the ring.
+    const chord = Math.hypot(ex - bx, ey - by);
     const tangent = end + (way * Math.PI) / 2;
+    const [ux, uy] = chord > 1e-9 ? [(ex - bx) / chord, (ey - by) / chord] : [Math.cos(tangent), Math.sin(tangent)];
     const half = a.angle + delta / 2;
     return {
       // The short way round: never the large arc.
-      d: `M${sx},${sy} A${radius},${radius} 0 0 ${way > 0 ? 1 : 0} ${ex},${ey}`,
-      tip: { x: ex, y: ey, ux: Math.cos(tangent), uy: Math.sin(tangent) },
+      d: `M${sx},${sy} A${radius},${radius} 0 0 ${way > 0 ? 1 : 0} ${bx},${by}`,
+      tip: { x: ex, y: ey, ux, uy },
       middle: { x: layout.cx + radius * Math.cos(half), y: layout.cy + radius * Math.sin(half), nx: Math.cos(half), ny: Math.sin(half) },
       length: Math.abs(delta) * radius,
-      // The same way round as it is drawn: its end told from its start, not from the other dot's own angle.
-      points: arcPoints(layout.cx, layout.cy, radius, start, a.angle + delta - way * ((b.r + 6) / radius)),
+      points: arcPoints(layout.cx, layout.cy, radius, start, end),
     };
   }
   const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
   const [ux, uy] = [(b.x - a.x) / length, (b.y - a.y) / length];
-  const [sx, sy] = [a.x + ux * (a.r + 4), a.y + uy * (a.r + 4)];
-  const [ex, ey] = [b.x - ux * (b.r + 6), b.y - uy * (b.r + 6)];
+  const [before, after, head] = fitted(length, kept);
+  const [sx, sy] = [a.x + ux * before, a.y + uy * before];
+  const [ex, ey] = [b.x - ux * after, b.y - uy * after];
   const [mx, my] = [(sx + ex) / 2, (sy + ey) / 2];
   // Off the line away from the middle of the drawing.
   const away = (mx - layout.cx) * -uy + (my - layout.cy) * ux >= 0 ? 1 : -1;
   return {
-    d: `M${sx},${sy} L${ex},${ey}`,
+    d: `M${sx},${sy} L${ex - ux * head},${ey - uy * head}`,
     tip: { x: ex, y: ey, ux, uy },
     middle: { x: mx, y: my, nx: -uy * away, ny: ux * away },
     length: Math.hypot(ex - sx, ey - sy),
@@ -241,10 +279,6 @@ export interface RingPlaces {
   rings: Map<number, Box>;
 }
 
-/** How far round a dot its own marks reach (its ring, its runs' arcs), and the selected one's (the ring round it):
- * nothing is written over them. */
-const MARKS = 4;
-const SELECTED_MARKS = 11;
 /** From a dot's marks to its name. */
 const NAME_GAP = 2;
 /** How near a line a name may come: the path to the best, and another; and how near the mission's ring any text. */
@@ -276,10 +310,10 @@ export function placeRingTexts(layout: RingLayout, texts: RingTexts, drawn: Ring
   const edges = (box: Box): NameBox => ({ left: box.x, right: box.x + box.width, top: box.y, bottom: box.y + box.height });
   const round = (x: number, y: number, r: number): NameBox => ({ left: x - r, right: x + r, top: y - r, bottom: y + r });
   const centred = (x: number, y: number, size: Size): NameBox => edges({ x: x - size.width / 2, y: y - size.height / 2, ...size });
-  const marks = (dot: number) => dots[dot]!.r + (dot === drawn.selected ? SELECTED_MARKS : MARKS);
+  const marks = (dot: number) => marksEnd(dots[dot]!.r, dot === drawn.selected);
   const taken: NameTaken[] = [
     ...dots.map((dot, index) => round(dot.x, dot.y, marks(index))),
-    round(cx, cy, layout.middle + MARKS),
+    round(cx, cy, marksEnd(layout.middle, false)),
     ...drawn.keys.map(edges),
     ...drawn.links.map(({ shape, path }): NameLine => ({ points: shape.points, reach: path ? LINE_REACH : FAINT_REACH, faint: !path })),
     ...drawn.starts.map((start): NameLine => ({ points: [{ x: cx, y: cy }, dots[start]!], reach: FAINT_REACH, faint: true })),
@@ -334,8 +368,9 @@ export function placeRingTexts(layout: RingLayout, texts: RingTexts, drawn: Ring
   return places;
 }
 
-/** The arrowhead at `tip`: a triangle pointing along it. */
-export function arrowhead(tip: LinkShape["tip"], size = 7): string {
+/** The arrowhead of a link that ends at `tip`: a triangle, its point there, its back where the link's line ends. */
+export function arrowhead(tip: LinkShape["tip"]): string {
   const { x, y, ux, uy } = tip;
-  return `M${x + ux * size},${y + uy * size} L${x - uy * (size * 0.6)},${y + ux * (size * 0.6)} L${x + uy * (size * 0.6)},${y - ux * (size * 0.6)}Z`;
+  const [bx, by, wide] = [x - ux * HEAD, y - uy * HEAD, HEAD * 0.6];
+  return `M${x},${y} L${bx - uy * wide},${by + ux * wide} L${bx + uy * wide},${by - ux * wide}Z`;
 }

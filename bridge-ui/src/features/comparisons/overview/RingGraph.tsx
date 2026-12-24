@@ -171,20 +171,21 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
     const onPath = new Set(overview.path_links);
     return overview.links.map((link, index) => {
       const { from, to } = drawnEnds(overview, index);
-      const shape = linkShape(layout, from, to, levels);
       const scored = !!configurations[link.a]!.score && !!configurations[link.b]!.score;
       const hot = onPath.has(index);
+      // An arrowhead toward the better, when a verdict names one; on the path, toward the best, whatever it passes.
+      const arrow = hot || (link.better !== null && link.better !== undefined && scored);
+      // Clear of its dots' marks, the selected one's too.
+      const shape = linkShape(layout, from, to, levels, { selected, head: arrow });
       // An analysis mission's link of its own settings alone: their colour.
       const own = link.kind === "setting" && link.settings.every((fact) => overview.facts[fact]?.source === false) && overview.kind === "analysis";
       const colour = hot ? LINK_COLOURS.path : !scored ? LINK_COLOURS.unscored : own ? LINK_COLOURS.own
         : LINK_COLOURS[link.kind as "setting" | "file" | "several"] ?? LINK_COLOURS.setting;
       const words = [...linkChanges(overview, link, from, to, settings)].join(" + ");
       const verdict = scored ? verdictText(link, to, format) : "";
-      // An arrowhead toward the better, when a verdict names one; on the path, toward the best, whatever it passes.
-      const arrow = hot || (link.better !== null && link.better !== undefined && scored);
       return { link, index, from, to, shape, scored, hot, colour, words, text: verdict ? `${words} ${verdict}` : words, arrow };
     });
-  }, [overview, layout, levels, configurations, settings, format]);
+  }, [overview, layout, levels, configurations, settings, format, selected]);
   const links = useMemo(() => drawn.map((item) => ({
     ...item, dim: [item.link.a, item.link.b].some((end) => (lit !== null && !lit.has(end)) || hidden.has(end)),
   })), [drawn, lit, hidden]);
