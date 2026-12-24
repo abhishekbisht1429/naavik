@@ -530,9 +530,12 @@ launch with no choices of its own would generate now (the project's run
 defaults); its version is the session file's. **Edit session file** opens
 the session, and **Save as a mission file** starts a regular one from it
 (`/missions/new?from=PATH`): a generated mission file is not edited, and
-`?edit=true` says so. **New launch** launches the session file by itself,
-asking its host, GPUs, time limit and code as the session's **Launch**
-does. A launch of it picked under **Launches** shows the mission file it
+`?edit=true` says so. **Launch**, at the end of its summary, launches the
+session file by itself, as the session's **Launch** does, in one box: its
+host, GPUs, time limit and code; **Preview**, which shows under them what
+launching with them would do; and **Launch**, which runs it as shown and is
+followed there (a choice changed since holds it until **Preview again**). A
+launch of it picked under **Launches** shows the mission file it
 generated, then the session file it was generated from as it was then (a
 launch from before naavik kept the generated text shows only the latter).
 

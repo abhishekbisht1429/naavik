@@ -110,7 +110,7 @@ test("session launch validates engine parameters and sends explicit overrides fo
   await expect(heartbeat).toHaveAttribute("placeholder", "30");
   await poll.fill("0");
   await expect(dialog.getByText("Enter a number greater than zero.")).toBeVisible();
-  const next = dialog.getByRole("button", { name: "Continue" });
+  const next = dialog.getByRole("button", { name: "Preview", exact: true });
   await expect(next).toBeDisabled();
   await poll.fill("");
   await heartbeat.fill("45");
@@ -120,7 +120,10 @@ test("session launch validates engine parameters and sends explicit overrides fo
   const response = await prepared;
   expect(response.ok(), await response.text()).toBeTruthy();
   expect(response.request().postDataJSON().engine_options).toEqual(["--heartbeat-timeout=45"]);
-  await expect(page.getByRole("dialog", { name: "Launch", exact: true })).toBeVisible();
+  // What launching would do is shown in the same box, with Launch: no second box.
+  await expect(dialog.getByRole("list", { name: "What it would do" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Launch", exact: true })).toBeEnabled();
+  await expect(page.getByRole("dialog")).toHaveCount(1);
 });
 
 test("a session opens as its canvas, drawn under the bridge's policy, and a component opens from it", async ({ page }) => {

@@ -1,7 +1,8 @@
-/** Launch a session: first asked what it runs with (host, GPUs, walltime,
- * the code, a note), then shown what that would do, as any operation. */
+/** Launch a session, in one box: what it runs with (host, GPUs, walltime,
+ * the code, a note), then, previewed, what launching that would do, and
+ * Launch, which runs it as shown and is followed there. */
 
-import { ActionIcon, Alert, Button, Checkbox, Group, Modal, NumberInput, Select, Stack, Text, TextInput, Tooltip } from "@mantine/core";
+import { ActionIcon, Alert, Button, Checkbox, Divider, Group, Modal, NumberInput, Select, Stack, Text, TextInput, Tooltip } from "@mantine/core";
 import { useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
@@ -10,7 +11,8 @@ import type { Model } from "../../api/models";
 import { useDebounced } from "../../ui/debounce";
 import { WalltimeInput } from "../../ui/DurationInputs";
 import { ErrorPanel } from "../../ui/ErrorPanel";
-import { OperationAction } from "../operations/OperationAction";
+import { OperationPanel } from "../operations/OperationPanel";
+import { PreparedConfirm, PreparedPlan, usePrepared } from "../operations/prepared";
 import { keepChoices, type KeptLaunchChoices, type LaunchChoices, NO_CHOICES, readChoices } from "./launchChoices";
 
 type Edit = OperationRequest<"launch">["edit"];
@@ -50,13 +52,16 @@ function source(chosen: boolean, otherwise: string, from: string): string {
   return chosen ? `chosen here; otherwise ${otherwise}` : from;
 }
 
-function Choices({ repository, session, edit, onLaunch, onClose }: {
+/** What a launch runs with, and Preview, which asks what launching with them would do (`onPreview`); `previewed`:
+ * asked before, so it asks again; `onChanged`: a choice was changed. */
+function Choices({ repository, session, edit, onPreview, previewed, onChanged }: {
   repository: string;
   session: string;
   /** What is launched: the session its GPUs are checked against. */
   edit: Edit;
-  onLaunch: (choices: LaunchChoices, note: string | null, engineOptions: string[]) => void;
-  onClose: () => void;
+  onPreview: (choices: LaunchChoices, note: string | null, engineOptions: string[]) => void;
+  previewed: boolean;
+  onChanged: () => void;
 }) {
   const hosts = useDomain("/api/v1/hosts", {});
   const [kept] = useState(() => readChoices(repository));
@@ -65,7 +70,10 @@ function Choices({ repository, session, edit, onLaunch, onClose }: {
   const [remember, setRemember] = useState(kept !== null);
   const [note, setNote] = useState("");
   const [engine, setEngine] = useState<Record<string, string | number>>(keptEngine);
-  const change = (part: Partial<LaunchChoices>) => setChoices((current) => ({ ...current, ...part }));
+  const change = (part: Partial<LaunchChoices>) => {
+    setChoices((current) => ({ ...current, ...part }));
+    onChanged();
+  };
   const names = hosts.data?.items.map((item) => item.name);
   // A host kept from before that the hosts file no longer lists.
   const gone = names && choices.host !== null && !names.includes(choices.host) ? choices.host : null;
@@ -130,22 +138,27 @@ function Choices({ repository, session, edit, onLaunch, onClose }: {
             <NumberInput key={option} label={ENGINE_LABELS[option] ?? option} description="Seconds"
               placeholder={String(fallback)} value={engine[option] ?? ""} clampBehavior="none"
               error={engineError(option, engine[option] ?? "")}
-              onChange={(value) => setEngine((current) => ({ ...current, [option]: value }))} />
+              onChange={(value) => {
+                setEngine((current) => ({ ...current, [option]: value }));
+                onChanged();
+              }} />
           ))}
         </Stack>
       </details>}
       {checked.error && (
         <Text size="xs" c="dimmed">The GPUs could not be checked against the session ({checked.error.message}); the launch checks them.</Text>
       )}
-      <TextInput label="Note" placeholder="what this launch is for" value={note} onChange={(event) => setNote(event.currentTarget.value)} />
+      <TextInput label="Note" placeholder="what this launch is for" value={note} onChange={(event) => {
+        setNote(event.currentTarget.value);
+        onChanged();
+      }} />
       <Checkbox label="Build a fresh environment" checked={chosen.fresh_env} onChange={(event) => change({ fresh_env: event.currentTarget.checked })} />
       <Checkbox label="Remember these choices" description="for the next launch, in this browser (engine parameters too; not the note)" checked={remember}
         onChange={(event) => setRemember(event.currentTarget.checked)} />
       <Group justify="flex-end">
-        <Button variant="default" onClick={onClose}>Cancel</Button>
         {/* A remembered host is checked against the hosts file first. */}
         {/* GPUs that do not fit the session are refused here, as the launch would refuse them. */}
-        <Button disabled={hosts.isPending || Boolean(defaults?.refused) || invalidEngine || gpuProblems.length > 0 || (edit !== null && edit !== undefined && unsettled)}
+        <Button variant={previewed ? "default" : "filled"} disabled={hosts.isPending || Boolean(defaults?.refused) || invalidEngine || gpuProblems.length > 0 || (edit !== null && edit !== undefined && unsettled)}
           onClick={() => {
           // Only the options the framework lists: one it no longer takes is neither sent nor kept.
           const chosenEngine = Object.fromEntries(engineFields.flatMap(([option]) =>
@@ -153,10 +166,70 @@ function Choices({ repository, session, edit, onLaunch, onClose }: {
           const kept: KeptLaunchChoices = { ...chosen, engine: chosenEngine };
           keepChoices(repository, remember ? kept : null);
           const engineOptions = Object.entries(chosenEngine).map(([option, value]) => `${option}=${value}`);
-          onLaunch(chosen, note.trim() || null, engineOptions);
+          onPreview(chosen, note.trim() || null, engineOptions);
         }}>
-          Continue
+          {previewed ? "Preview again" : "Preview"}
         </Button>
+      </Group>
+    </Stack>
+  );
+}
+
+/** The box's content: the choices; once previewed, what launching with them would do; Launch, which runs it as
+ * shown; then the launch as it goes, in the same place. A choice changed since the preview holds Launch back until
+ * it is previewed again. */
+function Launching({ repository, edit, onClose }: { repository: string; edit: Edit; onClose: () => void }) {
+  const plan = usePrepared("launch");
+  // What was last previewed, and whether a choice changed since.
+  const [request, setRequest] = useState<OperationRequest<"launch"> | null>(null);
+  const [stale, setStale] = useState(false);
+  // What it started: the launch, or first the download of data this machine lacks.
+  const [started, setStarted] = useState<{ operation: string; fetched: boolean } | null>(null);
+  const close = <Button variant="default" onClick={onClose}>Close</Button>;
+  if (started && !started.fetched) {
+    return (
+      <Stack gap="sm">
+        <OperationPanel operation={started.operation} />
+        <Group justify="flex-end">{close}</Group>
+      </Stack>
+    );
+  }
+  const waiting = request === null ? "Preview first" : plan.preparing ? "Working out what it would do…" : "It cannot be launched as it is";
+  return (
+    <Stack gap="sm">
+      <Choices repository={repository} session={edit?.base_file ?? ""} edit={edit} previewed={request !== null} onChanged={() => setStale(true)}
+        onPreview={(choices, note, engineOptions) => {
+          const asked = { edit, ...choices, note, ...(engineOptions.length ? { engine_options: engineOptions } : {}) };
+          setRequest(asked);
+          setStale(false);
+          setStarted(null);
+          plan.ask(asked);
+        }} />
+      {request !== null && (
+        <>
+          <Divider />
+          <Stack gap="xs" aria-label="Launch plan" style={stale ? { opacity: 0.5 } : undefined}>
+            {started ? (
+              // The download, followed here; done, what launching would do is worked out again.
+              <OperationPanel operation={started.operation} onSucceeded={() => {
+                setStarted(null);
+                plan.ask(request);
+              }} />
+            ) : (
+              <>
+                {plan.preparing && <Text size="sm" c="dimmed">Working out what it would do…</Text>}
+                <PreparedPlan state={plan} />
+              </>
+            )}
+          </Stack>
+        </>
+      )}
+      <Group justify="flex-end">
+        {close}
+        {!started && (
+          <PreparedConfirm state={plan} label="Launch" waiting={waiting} held={stale && request !== null ? "The choices changed: preview again" : undefined}
+            onStarted={(operation, fetched) => setStarted({ operation, fetched })} />
+        )}
       </Group>
     </Stack>
   );
@@ -166,26 +239,20 @@ export function LaunchSession({ edit, disabled = false, iconOnly = false }: { ed
   const meta = useDomain("/api/v1/meta", {}, { staleTime: Infinity });
   const [asking, setAsking] = useState(false);
   return (
-    <OperationAction kind="launch" request={{ edit }} label="Launch" trigger={(prepare, preparing) => (
-      <>
-        {iconOnly ? (
-          <Tooltip label="Launch">
-            <ActionIcon variant="filled" size="sm" aria-label="Launch" disabled={disabled || !meta.data} loading={preparing}
-              onClick={() => setAsking(true)}><ActionGlyph action="launch" size={16} /></ActionIcon>
-          </Tooltip>
-        ) : (
-          <Button variant="filled" size="compact-xs" leftSection={<ActionGlyph action="launch" />} disabled={disabled || !meta.data} loading={preparing} onClick={() => setAsking(true)}>
-            Launch
-          </Button>
-        )}
-        <Modal opened={asking} onClose={() => setAsking(false)} title="Launch with" overlayProps={{ blur: 2 }}>
-          <Choices repository={meta.data?.repository ?? ""} session={edit?.base_file ?? ""} edit={edit} onClose={() => setAsking(false)}
-            onLaunch={(choices, note, engineOptions) => {
-              setAsking(false);
-              prepare({ edit, ...choices, note, ...(engineOptions.length ? { engine_options: engineOptions } : {}) });
-            }} />
-        </Modal>
-      </>
-    )} />
+    <>
+      {iconOnly ? (
+        <Tooltip label="Launch">
+          <ActionIcon variant="filled" size="sm" aria-label="Launch" disabled={disabled || !meta.data}
+            onClick={() => setAsking(true)}><ActionGlyph action="launch" size={16} /></ActionIcon>
+        </Tooltip>
+      ) : (
+        <Button variant="filled" size="compact-xs" leftSection={<ActionGlyph action="launch" />} disabled={disabled || !meta.data} onClick={() => setAsking(true)}>
+          Launch
+        </Button>
+      )}
+      <Modal opened={asking} onClose={() => setAsking(false)} title="Launch with" size="lg" overlayProps={{ blur: 2 }}>
+        <Launching repository={meta.data?.repository ?? ""} edit={edit} onClose={() => setAsking(false)} />
+      </Modal>
+    </>
   );
 }
