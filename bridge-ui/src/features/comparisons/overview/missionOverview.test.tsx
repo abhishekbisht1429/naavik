@@ -509,6 +509,49 @@ test("a link's tip names its change, the way the link goes, over its verdict", a
   ]);
 });
 
+test("the link the pointer is on is lit: drawn again over the others, wider and at full strength, its head with it; no other is", async () => {
+  renderAt(`/missions/${PATH}`);
+  const figure = await screen.findByRole("img", { name: "Configurations on the mission ring" });
+  const ring = within(figure);
+  const looked = () => [...figure.querySelectorAll("[data-looked]")].map((link) => link.getAttribute("aria-label"));
+  // A link's line (over its glow, if it has one) and its arrowhead.
+  const line = (drawn: Element) => [...drawn.querySelectorAll('path[fill="none"]')].filter((path) => path.getAttribute("stroke") !== "transparent").at(-1)!;
+  const head = (drawn: Element) => drawn.querySelector('[aria-label="Its arrowhead"]');
+  const links = [...figure.querySelectorAll('[aria-label^="Link "]')];
+
+  expect(looked()).toEqual([]);
+  expect(figure.querySelector("[data-lit-link]")).toBeNull();
+  // A setting's link, the session file's, and one of the path to the best.
+  for (const name of ["Link A0 – A1", "Link A1 – B1", "Link B0 – B1"]) {
+    const link = ring.getByLabelText(name);
+    const rest = { width: Number(line(link).getAttribute("stroke-width")), glows: link.querySelectorAll('path[fill="none"]').length };
+    fireEvent.mouseEnter(link);
+
+    expect(looked()).toEqual([name]);
+    const lit = figure.querySelector("[data-lit-link]")!;
+    // The same line, in its own colour and dashes: wider, at full strength, glowing more than any link at rest.
+    expect(line(lit).getAttribute("d")).toBe(line(link).getAttribute("d"));
+    expect(line(lit).getAttribute("stroke")).toBe(line(link).getAttribute("stroke"));
+    expect(line(lit).getAttribute("stroke-dasharray")).toBe(line(link).getAttribute("stroke-dasharray"));
+    expect(Number(line(lit).getAttribute("stroke-width"))).toBeGreaterThan(rest.width);
+    expect(line(lit).getAttribute("stroke-opacity")).toBe("1");
+    expect(lit.querySelectorAll('path[fill="none"]').length).toBeGreaterThan(1);
+    // Its head, if it has one, with it.
+    expect(head(lit)?.getAttribute("d") ?? null).toBe(head(link)?.getAttribute("d") ?? null);
+    if (head(lit)) expect(head(lit)!.getAttribute("fill-opacity")).toBe("1");
+    // Over every link, and nothing of it takes the pointer from the link under it.
+    for (const other of links) expect(other.compareDocumentPosition(lit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(lit.getAttribute("pointer-events")).toBe("none");
+    // At rest the link itself is as it was.
+    expect(Number(line(link).getAttribute("stroke-width"))).toBe(rest.width);
+    expect(link.querySelectorAll('path[fill="none"]').length).toBe(rest.glows);
+
+    fireEvent.mouseLeave(link);
+    expect(looked()).toEqual([]);
+    expect(figure.querySelector("[data-lit-link]")).toBeNull();
+  }
+});
+
 test("a hovered dot's changes that the ring has no room for are said by its tip: the first of them, and how many more", async () => {
   // A0 with 90 more configurations grown from it, each a long change away: more words than its ring holds.
   const base = overviewAnswer();

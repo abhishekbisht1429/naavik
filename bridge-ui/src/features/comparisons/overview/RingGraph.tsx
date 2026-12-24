@@ -3,7 +3,8 @@
  * the angle of the configuration it grew from; each linked to those it
  * differs from least, the arrow toward the better, the path to the best
  * glowing. Hovering a dot says what it is and names the changes on its links;
- * clicking selects it. No text is written over another (`placeRingTexts`):
+ * hovering a link lights it and says its change; clicking a dot selects it.
+ * No text is written over another (`placeRingTexts`):
  * one with no free place is left out, and the tip by the pointer says it. */
 
 import { memo, type ReactNode, useCallback, useMemo, useState } from "react";
@@ -143,6 +144,8 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
   say: (event: React.MouseEvent, lines: ReactNode[]) => void; unsay: () => void;
 }) {
   const [hovered, setHovered] = useState<number | null>(null);
+  // The link the pointer is on: lit, so it is plain which one its tip speaks of.
+  const [lookedLink, setLookedLink] = useState<number | null>(null);
 
   const configurations = overview.configurations;
   const levels = useMemo(() => configurations.map((configuration) => configuration.level), [configurations]);
@@ -313,28 +316,30 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
           <text x={layout.cx} y={layout.cy + 12} fontSize={10} fill={colour} textAnchor="middle" fontFamily={MONO}>{shared}</text>
         </g>
         {links.map(({ link, index, from, to, words, shape, colour: stroke, hot, scored, dim, arrow }) => {
-          const width = hot ? 2.3 : link.kind === "setting" || !scored ? 1.2 : 1.7;
-          const opacity = dim ? 0.08 : hot ? 0.95 : !scored ? 0.4 : link.kind === "setting" ? 0.45 : 0.8;
-          // The path through configurations with no score yet: dashed, as such links are.
-          const dash = hot ? (overview.path_scored ? undefined : "6 4")
-            : link.kind === "several" ? "6 4" : !scored ? "2 3" : link.verdict === "one_run" ? "4 3" : undefined;
+          const { width, opacity, dash, head } = linkLook(overview, link, { hot, scored, dim });
           return (
             <g key={`link-${index}`} aria-label={`Link ${names[link.a]} – ${names[link.b]}`} data-kind={link.kind} data-path={hot || undefined}
+              data-looked={(lookedLink === index && !dim) || undefined}
+              onMouseEnter={() => setLookedLink(index)}
               onMouseMove={(event) => say(event, [<b key="t">{names[link.a]} – {names[link.b]}</b>, ...(words ? [changeSays(from, to, words)] : []),
                 verdictSays(link, names, format, by.tag), ...cautionsSay(link)])}
-              onMouseLeave={unsay}>
+              onMouseLeave={() => { unsay(); setLookedLink((was) => (was === index ? null : was)); }}>
               <path d={shape.d} fill="none" stroke="transparent" strokeWidth={10} />
-              {hot && !dim && glowStrokes(width, opacity).map((glow) => (
-                <path key={`glow-${glow.strokeWidth}`} d={shape.d} fill="none" stroke={stroke} strokeDasharray={dash} {...glow} />
-              ))}
-              <path d={shape.d} fill="none" stroke={stroke} strokeOpacity={opacity} strokeWidth={width} strokeDasharray={dash} />
-              {arrow && (
-                <path d={arrowhead(shape.tip)} fill={stroke} fillOpacity={dim ? 0.1 : hot || link.kind !== "setting" ? 1 : 0.55} aria-label="Its arrowhead" />
-              )}
+              <LinkLine shape={shape} colour={stroke} width={width} opacity={opacity} dash={dash} glow={hot && !dim ? opacity : 0} head={arrow ? head : null} />
               {/* The two ran on code that differs: its verdict may be the code's. */}
               {scored && link.cautions.includes("code") && (
                 <circle cx={shape.middle.x} cy={shape.middle.y} r={2.4} fill={CODE_COLOUR} fillOpacity={dim ? 0.1 : 0.9} stroke={BACKGROUND} strokeWidth={0.8} aria-label="Code differs" />
               )}
+            </g>
+          );
+        })}
+        {/* The link looked at, again over every other: wider, at full strength, glowing, its head with it. One
+            faded away stays so. */}
+        {links.filter((item) => item.index === lookedLink && !item.dim).map(({ link, index, shape, colour: stroke, hot, scored, arrow }) => {
+          const { width, dash } = linkLook(overview, link, { hot, scored, dim: false });
+          return (
+            <g key={`looked-${index}`} pointerEvents="none" aria-hidden data-lit-link={index}>
+              <LinkLine shape={shape} colour={stroke} width={width + LIT_WIDER} opacity={1} dash={dash} glow={LIT_GLOW} head={arrow ? 1 : null} />
             </g>
           );
         })}
@@ -419,6 +424,38 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
     </>
   );
 });
+
+/** How much wider the link looked at is drawn than at rest, and how strong its glow is (the path's at rest: 1). */
+const LIT_WIDER = 1.4;
+const LIT_GLOW = 2.4;
+
+/** How a link is drawn at rest: its line's width, strength and dashes, and its arrowhead's strength. */
+function linkLook(overview: Overview, link: Overview["links"][number], { hot, scored, dim }: { hot: boolean; scored: boolean; dim: boolean }) {
+  return {
+    width: hot ? 2.3 : link.kind === "setting" || !scored ? 1.2 : 1.7,
+    opacity: dim ? 0.08 : hot ? 0.95 : !scored ? 0.4 : link.kind === "setting" ? 0.45 : 0.8,
+    // The path through configurations with no score yet: dashed, as such links are.
+    dash: hot ? (overview.path_scored ? undefined : "6 4")
+      : link.kind === "several" ? "6 4" : !scored ? "2 3" : link.verdict === "one_run" ? "4 3" : undefined,
+    head: dim ? 0.1 : hot || link.kind !== "setting" ? 1 : 0.55,
+  };
+}
+
+/** A link as it is drawn: its glow under it (`glow`: how strong, 0 for none), its line, and its arrowhead (`head`:
+ * how strong, null for none). */
+function LinkLine({ shape, colour, width, opacity, dash, glow, head }: {
+  shape: LinkShape; colour: string; width: number; opacity: number; dash: string | undefined; glow: number; head: number | null;
+}) {
+  return (
+    <>
+      {glow > 0 && glowStrokes(width, glow).map((under) => (
+        <path key={`glow-${under.strokeWidth}`} d={shape.d} fill="none" stroke={colour} strokeDasharray={dash} {...under} />
+      ))}
+      <path d={shape.d} fill="none" stroke={colour} strokeOpacity={opacity} strokeWidth={width} strokeDasharray={dash} />
+      {head !== null && <path d={arrowhead(shape.tip)} fill={colour} fillOpacity={head} aria-label="Its arrowhead" />}
+    </>
+  );
+}
 
 /** A ring's name: its dots as written (the first), or how many settings they changed from their own starting dot. */
 export function ringName(index: number): string {
