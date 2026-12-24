@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import {
-  comparedRuns, configurationNames, differences, drawnEnds, linkChanges, linkEnds, linkVerdict, type Overview, overviewKey, overviewOf, overviewQuery, scoreColour, SCORE_RAMP, settingNames,
+  BEST_COLOUR, comparedRuns, configurationNames, differences, drawnEnds, linkChanges, linkEnds, linkVerdict, type Overview, overviewKey, overviewOf, overviewQuery, inkOn, scoreColour, SCORE_RAMP, settingNames,
   pairDifferences, runLabels, shortText, standing, startNames, valueText, variedText, verdictText,
 } from "./overview";
 import { tagGroups } from "./TagChooser";
@@ -85,6 +85,27 @@ test("a launch says what it varied, the session files' own setting as the sessio
 test("scores colour from the worst to the best end of the ramp", () => {
   expect(scoreColour(0.7, 0.7, 0.75)).toBe(SCORE_RAMP[0]);
   expect(scoreColour(0.75, 0.7, 0.75)).toBe(SCORE_RAMP.at(-1));
+});
+
+test("the scores' colours end in the best's gold, each score lighter than a worse one all the way, so they read in grey too", () => {
+  expect(scoreColour(0.75, 0.7, 0.75)).toBe(BEST_COLOUR);
+  // Lower may be better: the best end is the best's then too.
+  expect(scoreColour(0.2, 0.9, 0.2)).toBe(BEST_COLOUR);
+
+  // How light a colour is to the eye (its relative luminance).
+  const light = (colour: string) => {
+    const [r, g, b] = [1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16) / 255)
+      .map((part) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+  const along = Array.from({ length: 101 }, (_, index) => light(scoreColour(index / 100, 0, 1)));
+  along.slice(1).forEach((value, index) => expect(value).toBeGreaterThan(along[index]!));
+  // And the letters written on each are of the ink that stands out on it more: none is lost on its ground.
+  for (let index = 0; index <= 100; index += 1) {
+    const ground = scoreColour(index / 100, 0, 1);
+    const against = (ink: string) => (Math.max(light(ink), light(ground)) + 0.05) / (Math.min(light(ink), light(ground)) + 0.05);
+    expect(against(inkOn(ground))).toBeGreaterThan(3);
+  }
 });
 
 test("the overview is asked its outcome and launches", () => {

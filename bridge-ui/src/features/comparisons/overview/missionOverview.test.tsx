@@ -667,7 +667,7 @@ test("every link of the path to the best points along it, toward the best, score
   expect(ring.getByLabelText("Link A0 – A1").querySelector('[aria-label="Its arrowhead"]')).not.toBeNull();
 });
 
-test("gold is the best's alone: its ★ and the path to it, on the ring and in the tree; white is the selected's", async () => {
+test("gold is the best's: its ★ and the path to it, on the ring and in the tree; white is the selected's", async () => {
   renderAt(`/missions/${PATH}`);
   const figure = await screen.findByRole("img", { name: "Configurations on the mission ring" });
   const ring = within(figure);
@@ -691,6 +691,18 @@ test("gold is the best's alone: its ★ and the path to it, on the ring and in t
   const lines = within(await screen.findByRole("img", { name: "Every experiment across the settings" }));
   expect(new Set(lines.getAllByLabelText(/ of A0$/).flatMap(drawn))).toEqual(new Set(["#ffffff"]));
   expect(new Set(lines.getAllByLabelText(/ of B1$/).flatMap(drawn))).toEqual(new Set([BEST_COLOUR]));
+});
+
+test("the best's own dot is gold inside, where the scores' colours end; a worse one's is not, and none is white", async () => {
+  renderAt(`/missions/${PATH}`);
+  const ring = within(await screen.findByRole("img", { name: "Configurations on the mission ring" }));
+  const inside = (name: string) => ring.getByRole("button", { name: new RegExp(`^${name} `) }).querySelector("circle.mo-dot-ring")!.getAttribute("fill");
+
+  expect(inside("B1")).toBe(BEST_COLOUR);
+  for (const worse of ["A0", "A1"]) {
+    expect(inside(worse)).not.toBe(BEST_COLOUR);
+    expect(inside(worse)!.toLowerCase()).not.toBe("#ffffff");
+  }
 });
 
 test("the ring and the tree can be zoomed into, and fitted back to the whole", async () => {

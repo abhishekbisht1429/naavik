@@ -548,12 +548,12 @@ function Legend({ x, y, unscored, analysisMission, backdrop }: {
   return (
     <g aria-label="Legend">
       {backdrop && <rect x={x - 8} y={dots - 12} width={LEGEND_WIDE + 8} height={rows.length * 16 + 2 * 18 + 8} rx={6} fill={BACKGROUND} fillOpacity={0.88} />}
-      <g aria-label="Inside a dot: its score, lighter is better">
+      <g aria-label="Inside a dot: its score, from violet (the worst) to gold (the best)">
         {SCORE_RAMP.map((colour, at) => <rect key={colour} x={x + at * 5.6} y={dots - 5} width={5.6} height={10} fill={colour} />)}
-        <text x={x + 36} y={dots + 4} fontSize={11} fill={DIM}>inside: the score, lighter is better</text>
+        <text x={x + 36} y={dots + 4} fontSize={11} fill={DIM}>inside: the score, violet to gold (best)</text>
       </g>
       <g aria-label="Round a dot: how its runs stand, in Home's colours">
-        <circle cx={x + 14} cy={dots + 18} r={4} fill="#9583f5" />
+        <circle cx={x + 14} cy={dots + 18} r={4} fill={scoreColour(0.5, 0, 1)} />
         <StateArcs cx={x + 14} cy={dots + 18} r={7} runs={[{ state: "finished" }, { state: "failed" }, { state: "running" }, { state: "stopped" }]} />
         <text x={x + 36} y={dots + 22} fontSize={11} fill={DIM}>round it: its runs, as on Home (done green)</text>
       </g>

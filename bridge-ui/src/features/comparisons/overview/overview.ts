@@ -264,15 +264,18 @@ export function scoreFormat(values: readonly number[]): (value: number) => strin
   return (value) => value.toFixed(digits);
 }
 
-/** The colours scores are drawn in, worst to best: one ramp (violet, magenta, orange, yellow). */
-// One hue, darker worse to lighter better: none of the states' colours (red failed, orange stopped, …), so a score is
-// never read as a state.
-export const SCORE_RAMP = ["#4a3aa8", "#6a55d8", "#9583f5", "#c3b8ff", "#f1edff"] as const;
+/** The best's colour, page-wide: its "★ best", the path to it, and where the scores' colours end (the best's own
+ * disc and bar; the nearer a score is to the best, the nearer its colour to this). Gold, as no state is (yellow
+ * waiting is a ring, never a fill, a line or a label); white is the selected's. */
+export const BEST_COLOUR = "#fde89a";
+/** The colours scores are drawn in, worst to best: from deep violet to the best's gold, by way of orchid, a dusty
+ * rose and sand. */
+// Each lighter than the one before by as much (it reads in grey, and to eyes that tell red from green poorly), and
+// none a state's colour or near one (red failed, orange stopped, blue running, green done, the grey of a state not
+// known): a score is never read as a state.
+export const SCORE_RAMP = ["#4a3aa8", "#8758bd", "#c280ac", "#e3b68e", BEST_COLOUR] as const;
 /** A configuration with no score. */
 export const NO_SCORE = "#4b5573";
-/** The best's colour, page-wide: its "★ best" and the path to it. Gold, as no score is (nor a state: yellow waiting is
- * a ring, never a line or a label); white is the selected's. */
-export const BEST_COLOUR = "#fde89a";
 /** What marks runs of more than one commit: a configuration's, a link's two ends'. */
 export const CODE_COLOUR = "#ffb454";
 
