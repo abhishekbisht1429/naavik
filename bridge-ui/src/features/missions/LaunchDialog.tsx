@@ -75,6 +75,9 @@ function LaunchIt({ path, mission, choices, onClose, onLaunched }: {
   const key = JSON.stringify(groups.map((group) => previewDraft(path, mission, group, split, codeFrom)));
   const [asked, setAsked] = useState<Asked | null>(null);
   const [runs, setRuns] = useState<CodeFrom | null>(null);
+  // The hosts whose launch, of the choices previewed, is started: nothing of theirs is left to preview.
+  const [launching, setLaunching] = useState<Record<string, boolean>>({});
+  const launched = asked !== null && asked.groups.every((group) => launching[hostName(group.host)]);
   const preview = () => setAsked((now) => ({ key, groups, split, codeFrom, at: (now?.at ?? 0) + 1 }));
   // It opens previewed, once the choices it opens with are known (the hosts file read, what was remembered).
   const known = !choices.hosts.isPending && !meta.isPending;
@@ -82,6 +85,16 @@ function LaunchIt({ path, mission, choices, onClose, onLaunched }: {
     if (known && asked === null) preview();
   }, [known]); // eslint-disable-line react-hooks/exhaustive-deps
   const stale = asked !== null && asked.key !== key;
+  if (jobs.length === 0) {
+    return (
+      <Stack gap="sm">
+        <Text size="sm">The mission file has no jobs yet, so there is nothing to launch: Edit mission adds one.</Text>
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose}>Close</Button>
+        </Group>
+      </Stack>
+    );
+  }
   return (
     <Stack gap="sm">
       <LaunchChoices choices={choices} runs={stale ? null : runs} />
@@ -94,12 +107,14 @@ function LaunchIt({ path, mission, choices, onClose, onLaunched }: {
       )}
       <Group gap="xs" justify="flex-end">
         {stale && <Text size="sm" c="dimmed" role="status">The choices changed: what is below is of the earlier ones.</Text>}
-        <Button size="xs" variant={stale ? "filled" : "default"} disabled={!known} onClick={preview}>Preview again</Button>
+        {launched && !stale && <Text size="sm" c="dimmed" role="status">Launched as shown: change a choice to preview another launch.</Text>}
+        <Button size="xs" variant={stale ? "filled" : "default"} disabled={!known || (launched && !stale)} onClick={preview}>Preview again</Button>
       </Group>
       <Divider />
       {asked?.groups.map((group, index) => (
         <HostLaunch key={hostName(group.host)} path={path} mission={mission} group={group} split={asked.split} codeFrom={asked.codeFrom}
-          at={asked.at} stale={stale} onRuns={index === 0 ? setRuns : undefined} onClose={onClose} onLaunched={onLaunched} />
+          at={asked.at} stale={stale} onRuns={index === 0 ? setRuns : undefined} onClose={onClose} onLaunched={onLaunched}
+          onLaunching={(now) => setLaunching((before) => (Boolean(before[hostName(group.host)]) === now ? before : { ...before, [hostName(group.host)]: now }))} />
       ))}
       {(asked === null || asked.split) && (
         <Group justify="flex-end">
@@ -111,9 +126,10 @@ function LaunchIt({ path, mission, choices, onClose, onLaunched }: {
 }
 
 /** One host's launch: its preview, what launching would do once that preview has no problem, and its Launch,
- * which runs it as shown; then the launch as it goes, in the same place. `split`: the mission's jobs run on
- * several hosts, so it launches only `group`'s. `stale`: of choices changed since, so not offered. */
-function HostLaunch({ path, mission, group, split, codeFrom, at, stale, onRuns, onClose, onLaunched }: {
+ * which runs it as shown; then the launch as it goes, in the same place, for as long as the choices previewed are
+ * the ones it was started with (`onLaunching` says so). `split`: the mission's jobs run on several hosts, so it
+ * launches only `group`'s. `stale`: of choices changed since, so not offered. */
+function HostLaunch({ path, mission, group, split, codeFrom, at, stale, onRuns, onClose, onLaunched, onLaunching }: {
   path: string;
   mission: Mission;
   group: HostGroup;
@@ -124,6 +140,7 @@ function HostLaunch({ path, mission, group, split, codeFrom, at, stale, onRuns, 
   onRuns?: (runs: CodeFrom | null) => void;
   onClose: () => void;
   onLaunched?: () => void;
+  onLaunching?: (launching: boolean) => void;
 }) {
   const draft = previewDraft(path, mission, group, split, codeFrom);
   const preview = useDomainPost("/api/v1/mission-files/preview", draft);
@@ -143,10 +160,13 @@ function HostLaunch({ path, mission, group, split, codeFrom, at, stale, onRuns, 
 
   const plan = usePrepared("launch");
   const request = { mission_file: path, host: group.host, ...(split ? { jobs: group.jobs } : {}), ...(codeFrom ? { code_from: codeFrom } : {}) };
-  // What it started: the launch, or first the download of data this machine lacks (of that asking only).
-  const [started, setStarted] = useState<{ operation: string; fetched: boolean; at: number } | null>(null);
-  const launch = started && !started.fetched ? started.operation : null;
+  // What it started: the launch (of these choices: previewed again as they are, it is still theirs), or first the
+  // download of data this machine lacks (of that asking only).
+  const [started, setStarted] = useState<{ operation: string; fetched: boolean; at: number; body: string } | null>(null);
+  const launch = started && !started.fetched && started.body === body ? started.operation : null;
   const download = started?.fetched && started.at === at ? started.operation : null;
+  const launching = launch !== null;
+  useEffect(() => onLaunching?.(launching), [launching]); // eslint-disable-line react-hooks/exhaustive-deps
   // What launching would do, prepared for each preview that has no problem.
   useEffect(() => {
     if (stale || launch || download) return;
@@ -208,7 +228,7 @@ function HostLaunch({ path, mission, group, split, codeFrom, at, stale, onRuns, 
         {close}
         {!download && (
           <PreparedConfirm state={plan} size={split ? "xs" : undefined} label={split ? `Launch ${group.jobs.join(", ")} on ${where}` : "Launch"}
-            waiting={waiting} held={held} onStarted={(operation, fetched) => setStarted({ operation, fetched, at })} />
+            waiting={waiting} held={held} onStarted={(operation, fetched) => setStarted({ operation, fetched, at, body })} />
         )}
       </Group>
     </Stack>

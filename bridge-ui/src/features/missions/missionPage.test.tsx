@@ -393,6 +393,46 @@ test("data this machine lacks is downloaded from the same box, and the launch is
   expect(screen.getAllByRole("dialog")).toHaveLength(1);
 });
 
+test("a launch started in the box stays there: Preview again waits for a choice to change, then previews another launch", async () => {
+  const bridge = renderAt(`/missions/${PATH}`, missionAnswers([], (url) => {
+    if (url.pathname === "/api/v1/mission-files/preview") {
+      return json({ warnings: [], experiments: [], problems: [], code_from: "commit", snapshot: null, data_migration: null });
+    }
+    if (url.pathname === "/api/v1/operations/launch/prepare") return json(PREPARED);
+    if (url.pathname === "/api/v1/operations/launch" || url.pathname === "/api/v1/operations/op-1") return json(STARTED);
+    return undefined;
+  }));
+  const launchIt = await openLaunch();
+  const launchButton = () => launchIt.queryByRole<HTMLButtonElement>("button", { name: "Launch" });
+  const again = () => launchIt.getByRole<HTMLButtonElement>("button", { name: "Preview again" });
+  await waitFor(() => expect(launchButton()?.disabled).toBe(false));
+  fireEvent.click(launchButton()!);
+
+  // Followed in place: nothing of these choices is left to preview, and no second Launch of them is offered.
+  expect(await launchIt.findByText(/Launched as shown/)).toBeTruthy();
+  expect(again().disabled).toBe(true);
+  expect(launchButton()).toBeNull();
+
+  // Other choices are another launch: previewed when asked, with its own Launch.
+  fireEvent.click(launchIt.getByRole("combobox", { name: "Launch host" }));
+  fireEvent.click(await screen.findByRole("option", { name: "cluster", hidden: true }));
+  expect(again().disabled).toBe(false);
+  expect(launchButton()).toBeNull();                    // what is shown is still the launch started
+  fireEvent.click(again());
+  await waitFor(() => expect(launchButton()?.disabled).toBe(false));
+  expect(bridge.sent.filter((item) => item.url.pathname === "/api/v1/operations/launch/prepare").at(-1)!.body)
+    .toEqual({ mission_file: PATH, host: "cluster" });
+});
+
+test("a mission file with no jobs says there is nothing to launch, and asks for no preview", async () => {
+  const bridge = renderAt(`/missions/${PATH}`, missionAnswers([], () => undefined, { ...FILE, mission: { ...MISSION, jobs: {} } }));
+  const launchIt = await openLaunch();
+
+  expect(launchIt.getByText(/no jobs yet, so there is nothing to launch/)).toBeTruthy();
+  expect(launchIt.queryByRole("button", { name: "Launch" })).toBeNull();
+  expect(bridge.sent.some((item) => item.url.pathname === "/api/v1/mission-files/preview")).toBe(false);
+});
+
 /** Pick `option` in the select `select`, among its own options (each select's stay in the page). */
 async function choose(select: HTMLElement, option: string): Promise<void> {
   fireEvent.click(select);
