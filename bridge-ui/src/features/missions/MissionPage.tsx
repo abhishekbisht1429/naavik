@@ -255,7 +255,9 @@ function MissionDetails({ file, tab, at, onAt }: {
   useEffect(() => {
     if (tab === "file" && settled) toSummary();
   }, [tab, settled, toSummary]);
-  const launches = <MissionLaunches file={file.path} currentVersion={file.version ?? null} />;
+  const launches = (onHoverLaunch?: (launch: string | null) => void) => (
+    <MissionLaunches file={file.path} currentVersion={file.version ?? null} onHoverLaunch={onHoverLaunch} />
+  );
   return (
     <Stack>
       {campaign
@@ -293,7 +295,7 @@ function MissionDetails({ file, tab, at, onAt }: {
         <MissionOverview file={file.path} name={name} onOpenFile={toSummary} at={at} onAt={onAt}
           launches={launches} launchesOpen={tab === "launches"} />
       ) : (
-        <Panel title="Launches" tone="highlight" more={LAUNCHES_ARE}>{launches}</Panel>
+        <Panel title="Launches" tone="highlight" more={LAUNCHES_ARE}>{launches()}</Panel>
       )}
       <div ref={summary} style={{ scrollMarginTop: 12 }}>
         <Panel title="Mission summary" tone="primary"

@@ -88,7 +88,11 @@ export function FileComparison({ comparison }: { comparison: Comparison }) {
   );
 }
 
-export function MissionLaunches({ file, currentVersion }: { file: string; currentVersion: string | null }) {
+export function MissionLaunches({ file, currentVersion, onHoverLaunch }: {
+  file: string; currentVersion: string | null;
+  /** Told the launch whose row the pointer is on (null: none): the mission's overview lights it. */
+  onHoverLaunch?: (launch: string | null) => void;
+}) {
   const launches = usePaged("/api/v1/missions", { params: { query: { launched_file: file } } }, { refetchInterval: REFRESH_MS });
   const observation = useLaunchObservation(() => launches.refetch());
   const [picked, setPicked] = useState<string[]>([]);
@@ -149,7 +153,8 @@ export function MissionLaunches({ file, currentVersion }: { file: string; curren
       {launches.isPending ? <Text size="sm" c="dimmed">Loading…</Text> : rows.length === 0 ? (
         <Text size="sm" c="dimmed">Not launched yet</Text>
       ) : (
-        <DataTable rows={rows} columns={columns} rowKey={(launch) => launch.mission} label="Launches" />
+        <DataTable rows={rows} columns={columns} rowKey={(launch) => launch.mission} label="Launches"
+          onHover={onHoverLaunch && ((launch) => onHoverLaunch(launch?.mission ?? null))} />
       )}
       {launches.hasNextPage && (
         <Button variant="light" size="xs" w="fit-content" loading={launches.isFetchingNextPage}

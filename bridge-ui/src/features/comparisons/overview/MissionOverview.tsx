@@ -50,9 +50,10 @@ export function ExperimentsOverview({ of, name, onOpenFile, at = NOWHERE, onAt, 
   of: OverviewOf; name: string; onOpenFile?: () => void;
   /** Where it opens (its page's address: a link's); `onAt`: where it is now, for the address. */
   at?: OverviewAt; onAt?: (at: OverviewAt) => void;
-  /** A mission's launches as its page lists them: folded under its history (`launchesOpen`: the address names the
-   * list, so unfolded). They do not wait for the overview: while it is read, or cannot be, the list is all of it. */
-  launches?: ReactNode; launchesOpen?: boolean;
+  /** A mission's launches as its page lists them (told the launch a row of it is hovered at, which the overview
+   * lights): folded under its history (`launchesOpen`: the address names the list, so unfolded). The list does not
+   * wait for the overview: where that cannot be read, it stands for the history. */
+  launches?: (onHoverLaunch?: (launch: string | null) => void) => ReactNode; launchesOpen?: boolean;
 }) {
   const keptBy = ofKey(of);
   // Kept while the page is open (tabs unmount it): what was asked, and every launch it has.
@@ -84,7 +85,9 @@ export function ExperimentsOverview({ of, name, onOpenFile, at = NOWHERE, onAt, 
     if (asked.analysis?.file !== at.analysis) ask({ ...asked, analysis: askingEntry(entry, asked.analysis) }, { analysis: undefined });
     else onAt?.({ analysis: undefined });
   }, [at.analysis, overview.data]); // eslint-disable-line react-hooks/exhaustive-deps
-  const fold = (said: ReactNode) => launches && <LaunchesFold keptBy={keptBy} said={said} addressed={launchesOpen}>{launches}</LaunchesFold>;
+  const fold = (said: ReactNode, onHoverLaunch?: (launch: string | null) => void) => launches && (
+    <LaunchesFold keptBy={keptBy} said={said} addressed={launchesOpen}>{launches(onHoverLaunch)}</LaunchesFold>
+  );
   // Nothing of it to draw (not read, or no launch in it): its launches' list stands for its history, once that is known.
   const none = !overview.data || !!overview.error || (overview.data.launches.length === 0 && !asked.launches?.length);
   return (
@@ -131,8 +134,9 @@ const BOTTOM_TITLES: Record<Bottom, string> = {
 function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, onAt, fold }: {
   overview: Overview; of: OverviewOf; name: string; asked: OverviewAsked; onAsk: (asked: OverviewAsked) => void;
   allLaunches: string[]; onOpenFile?: () => void; at: OverviewAt; onAt?: (at: OverviewAt) => void;
-  /** The mission's launches as a list, folded under the timeline, given the line that says what they come to. */
-  fold: (said: ReactNode) => ReactNode;
+  /** The mission's launches as a list, folded under the timeline: given the line that says what they come to, and
+   * told the launch a row of it is hovered at. */
+  fold: (said: ReactNode, onHoverLaunch: (launch: string | null) => void) => ReactNode;
 }) {
   // What its choices are kept by; the mission file it is of (null: of experiments picked, of any files).
   const keptBy = ofKey(of);
@@ -188,7 +192,10 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
   };
 
   // The launches' list under the timeline, kept as drawn while the overview is (a launch hovered draws it no more).
-  const launchesList = useMemo(() => fold(launchesSaid(overview, numbers)), [fold, overview, numbers]);
+  const launchesList = useMemo(() => fold(launchesSaid(overview, numbers),
+    // A launch the overview does not draw (not among those shown) lights nothing.
+    (launch) => setHoveredLaunch(launch !== null && overview.launches.some((drawn) => drawn.launch === launch) ? launch : null)),
+  [fold, overview, numbers]);
   // What a launch hovered (on the timeline) does not change, kept as drawn: lighting its configurations draws only them.
   const header = useMemo(() => (
     <OverviewHeader overview={overview} file={mission} asked={asked} onAsk={onAsk} allLaunches={allLaunches} launchNumbers={numbers} />

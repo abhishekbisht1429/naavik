@@ -447,6 +447,20 @@ test("the launches' line under the timeline says how many there are and how the 
   expect(line.getAttribute("aria-expanded")).toBe("false");
 });
 
+test("a launch hovered in the list lights its configurations, as its column of the timeline does", async () => {
+  renderAt(`/missions/${PATH}`);
+  const history = within(await screen.findByRole("region", { name: "Mission history" }));
+  fireEvent.click(history.getByRole("button", { name: /show the list/ }));
+  const row = (await history.findByRole("link", { name: FIRST })).closest("tr")!;
+  const configurations = screen.getByRole("region", { name: "Configurations" });
+  expect(configurations.textContent).not.toMatch(/launch #1 lit/);
+
+  fireEvent.mouseEnter(row);
+  await waitFor(() => expect(configurations.textContent).toMatch(/launch #1 lit/));
+  fireEvent.mouseLeave(row);
+  await waitFor(() => expect(configurations.textContent).not.toMatch(/launch #1 lit/));
+});
+
 test("the outcome asked is kept while the mission's launches are looked at", async () => {
   const bridge = renderAt(`/missions/${PATH}`);
 

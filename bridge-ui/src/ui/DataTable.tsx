@@ -57,6 +57,7 @@ export function DataTable<Row extends RowData>({
   rowKey,
   label,
   maxHeight,
+  onHover,
 }: {
   rows: Row[];
   columns: Columns<Row>;
@@ -66,6 +67,8 @@ export function DataTable<Row extends RowData>({
   /** The most height the table takes (a CSS length): beyond it its rows scroll inside, its header row
    * staying in view. None: as tall as its rows. */
   maxHeight?: string;
+  /** Told the row the pointer is on (null: none). */
+  onHover?: (row: Row | null) => void;
 }) {
   const table = useTable({ features, columns, data: rows, ...(rowKey ? { getRowId: rowKey } : {}) });
   if (rows.length === 0) {
@@ -100,7 +103,7 @@ export function DataTable<Row extends RowData>({
         </Table.Thead>
         <Table.Tbody>
           {table.getRowModel().rows.map((row) => (
-            <Table.Tr key={row.id}>
+            <Table.Tr key={row.id} onMouseEnter={onHover && (() => onHover(row.original))} onMouseLeave={onHover && (() => onHover(null))}>
               {row.getAllCells().map((cell) => (
                 <Table.Td key={cell.id}>
                   {shown(cell.column.columnDef.cell, cell.getContext())}
