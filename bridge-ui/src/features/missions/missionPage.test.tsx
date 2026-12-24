@@ -2,7 +2,7 @@ import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 
 import { bridgeClient } from "../../api/client";
 import { BridgeProvider } from "../../api/hooks";
@@ -116,7 +116,7 @@ test("a mission's page says what its file runs, links its campaign and opens the
 test("a mission's page is its summary, then, apart, a new launch and its launches", async () => {
   renderAt(`/missions/${PATH}?tab=file`, missionAnswers(LAUNCHES));
 
-  // Launched, its file and launching it are one tab, its launches another.
+  // Launched, its file and launching it are the page's last parts; its launches are folded under its history.
   const summary = await screen.findByRole("region", { name: "Mission summary" });
   const regions = screen.getAllByRole("region").map((region) => region.getAttribute("aria-label"));
   expect(regions.filter((name) => ["Mission summary", "New launch", "Launches"].includes(name!)))
@@ -132,9 +132,42 @@ test("a mission's page is its summary, then, apart, a new launch and its launche
   expect(within(parts.getByLabelText("Job train")).getByRole("heading", { name: "train" })).toBeTruthy();
   // A panel says what it is on its ⓘ.
   for (const panel of ["Mission summary", "New launch"]) expect(screen.getByLabelText(`About ${panel}`)).toBeTruthy();
-  fireEvent.click(screen.getByRole("tab", { name: "Launches" }));
+  fireEvent.click(await screen.findByRole("button", { name: /show the list/ }));
   expect(await screen.findByRole("region", { name: "Launches" })).toBeTruthy();
-  expect(screen.getByLabelText("About Launches")).toBeTruthy();
+});
+
+test("New launch, in a launched mission's header, brings its summary into view, as an address that names the file does", async () => {
+  const brought: Element[] = [];
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+    brought.push(this);
+  });
+  const toSummary = () => brought.some((element) => element.contains(screen.getByRole("region", { name: "Mission summary" })));
+  try {
+    renderAt(`/missions/${PATH}`, missionAnswers(LAUNCHES));
+    await screen.findByRole("region", { name: "Mission summary" });
+    expect(toSummary()).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "New launch" }));
+    expect(toSummary()).toBe(true);
+
+    cleanup();
+    brought.length = 0;
+    renderAt(`/missions/${PATH}?tab=file`, missionAnswers(LAUNCHES));
+    await screen.findByRole("region", { name: "Mission summary" });
+    await waitFor(() => expect(toSummary()).toBe(true));
+  } finally {
+    scroll.mockRestore();
+  }
+});
+
+test("a mission whose overview cannot be read still lists its launches, under its history", async () => {
+  // The overview's own request is not answered here.
+  renderAt(`/missions/${PATH}`, missionAnswers(LAUNCHES));
+
+  const history = within(await screen.findByRole("region", { name: "Mission history" }));
+  fireEvent.click(history.getByRole("button", { name: /show the list/ }));
+  const table = await history.findByRole("table", { name: "Launches" });
+  expect(within(table).getByRole("link", { name: "sweep-new" })).toBeTruthy();
+  expect(screen.getByRole("region", { name: "Mission summary" })).toBeTruthy();
 });
 
 test("a mission's summary tags the file's version now, and lists the versions its launches ran", async () => {
@@ -410,7 +443,7 @@ test("a generated mission file's page says its session file, edits that and laun
   const launchIt = within(screen.getByRole("region", { name: "New launch" }));
   expect(await launchIt.findByRole("button", { name: "Launch" })).toBeTruthy();
   expect(launchIt.queryByLabelText("What Launch makes")).toBeNull();
-  fireEvent.click(screen.getByRole("tab", { name: "Launches" }));
+  fireEvent.click(screen.getByRole("button", { name: /show the list/ }));
   expect(await screen.findByRole("link", { name: "small-1" })).toBeTruthy();
 });
 

@@ -474,7 +474,7 @@ const mission = createRoute({
     const navigate = mission.useNavigate();
     const at = overviewAt(search);
     return edit ? <MissionFilePage key={`${path}${again ? JSON.stringify(again) : ""}`} path={path} again={again} />
-      : <MissionPage key={path} path={path} tab={tab} onTab={(next) => void navigate({ search: { tab: next }, replace: true })}
+      : <MissionPage key={path} path={path} tab={tab}
         at={at} onAt={(next) => void navigate({ search: (now) => ({ ...now, tab: "overview", ...next }), replace: true })} />;
   },
 });

@@ -21,12 +21,13 @@ import {
   BEST_COLOUR, configurationNames, launchesFile, launchNumbers as numbersOf, ofKey, type Overview, type OverviewAsked,
   type OverviewOf, overviewQuery,
 } from "./overview";
-import { launchesTabLink, type OverviewAt } from "./overviewAddress";
+import type { OverviewAt } from "./overviewAddress";
 import { askingEntry, shownEntry } from "./analyses";
 import { ResultsLinks } from "./ResultsLinks";
 import { OverviewHeader } from "./OverviewHeader";
 import { ConfigurationTree } from "./ConfigurationTree";
 import { EveryExperiment } from "./EveryExperiment";
+import { LaunchesFold, launchesSaid } from "./LaunchesFold";
 import { PathSteps } from "./PathSteps";
 import { hiddenConfigurations } from "./runStates";
 import { StateHide } from "./StateHide";
@@ -37,7 +38,6 @@ import { SettingEffects } from "./SettingEffects";
 import { Timeline, TimelineLegend } from "./Timeline";
 import { TrainingVsAnalysis } from "./TrainingVsAnalysis";
 import { WhatItRecorded } from "./WhatItRecorded";
-import { Link } from "@tanstack/react-router";
 import { plural } from "../../missions/describe";
 
 export function MissionOverview({ file, ...rest }: Omit<Parameters<typeof ExperimentsOverview>[0], "of"> & { file: string }) {
@@ -46,10 +46,13 @@ export function MissionOverview({ file, ...rest }: Omit<Parameters<typeof Experi
 
 /** The overview of a mission file's launches, or of the experiments targets name (`of`); `name`: what the ring's
  * middle and the tree's root call them. */
-export function ExperimentsOverview({ of, name, onOpenFile, at = NOWHERE, onAt }: {
+export function ExperimentsOverview({ of, name, onOpenFile, at = NOWHERE, onAt, launches, launchesOpen }: {
   of: OverviewOf; name: string; onOpenFile?: () => void;
   /** Where it opens (its page's address: a link's); `onAt`: where it is now, for the address. */
   at?: OverviewAt; onAt?: (at: OverviewAt) => void;
+  /** A mission's launches as its page lists them: folded under its history (`launchesOpen`: the address names the
+   * list, so unfolded). They do not wait for the overview: while it is read, or cannot be, the list is all of it. */
+  launches?: ReactNode; launchesOpen?: boolean;
 }) {
   const keptBy = ofKey(of);
   // Kept while the page is open (tabs unmount it): what was asked, and every launch it has.
@@ -81,16 +84,25 @@ export function ExperimentsOverview({ of, name, onOpenFile, at = NOWHERE, onAt }
     if (asked.analysis?.file !== at.analysis) ask({ ...asked, analysis: askingEntry(entry, asked.analysis) }, { analysis: undefined });
     else onAt?.({ analysis: undefined });
   }, [at.analysis, overview.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const fold = (said: ReactNode) => launches && <LaunchesFold keptBy={keptBy} said={said} addressed={launchesOpen}>{launches}</LaunchesFold>;
+  // Nothing of it to draw (not read, or no launch in it): its launches' list stands for its history, once that is known.
+  const none = !overview.data || !!overview.error || (overview.data.launches.length === 0 && !asked.launches?.length);
   return (
     <div className="mission-overview" aria-label="Mission overview" aria-busy={overview.isFetching || undefined}
       style={{ "--mo-best": BEST_COLOUR } as CSSProperties}>
       <Loading query={overview}>
-        {(data) => data.launches.length === 0 && !asked.launches?.length
-          ? <span className="mo-dim">{typeof of === "string" ? "No launch of this mission yet: launch it from the Mission file tab."
+        {(data) => none
+          ? <span className="mo-dim">{typeof of === "string" ? "No launch of this mission is read here yet."
             : "Nothing picked is an experiment of a launch here."}</span>
           : <Drawn overview={data} of={of} name={name} asked={asked} onAsk={ask} allLaunches={allLaunches} onOpenFile={onOpenFile}
-            at={at} onAt={onAt} />}
+            at={at} onAt={onAt} fold={fold} />}
       </Loading>
+      {none && launches && !overview.isPending && (
+        <section className="mo-panel" aria-label="Mission history">
+          <div className="mo-panel-head"><span className="mo-title">Mission history</span></div>
+          {fold("Its launches")}
+        </section>
+      )}
     </div>
   );
 }
@@ -116,9 +128,11 @@ const BOTTOM_TITLES: Record<Bottom, string> = {
   recorded: "What its analyses recorded",
 };
 
-function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, onAt }: {
+function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, onAt, fold }: {
   overview: Overview; of: OverviewOf; name: string; asked: OverviewAsked; onAsk: (asked: OverviewAsked) => void;
   allLaunches: string[]; onOpenFile?: () => void; at: OverviewAt; onAt?: (at: OverviewAt) => void;
+  /** The mission's launches as a list, folded under the timeline, given the line that says what they come to. */
+  fold: (said: ReactNode) => ReactNode;
 }) {
   // What its choices are kept by; the mission file it is of (null: of experiments picked, of any files).
   const keptBy = ofKey(of);
@@ -173,6 +187,8 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
     onAt?.({ configuration: overview.configurations[index]?.key, experiment: undefined });
   };
 
+  // The launches' list under the timeline, kept as drawn while the overview is (a launch hovered draws it no more).
+  const launchesList = useMemo(() => fold(launchesSaid(overview, numbers)), [fold, overview, numbers]);
   // What a launch hovered (on the timeline) does not change, kept as drawn: lighting its configurations draws only them.
   const header = useMemo(() => (
     <OverviewHeader overview={overview} file={mission} asked={asked} onAsk={onAsk} allLaunches={allLaunches} launchNumbers={numbers} />
@@ -200,14 +216,10 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
         <div className="mo-panel-head">
           <span className="mo-title">{history}</span>
           <TimelineLegend />
-          {mission && (
-            <Link className="mo-link" {...launchesTabLink(mission)} title="Every launch of the mission, in a list: its state, attempts, host and file version">
-              all launches ↗
-            </Link>
-          )}
         </div>
         <Timeline label={history} overview={overview} launchNumbers={numbers} hoveredLaunch={hoveredLaunch} onHoverLaunch={setHoveredLaunch}
           onSelectConfiguration={select} />
+        {launchesList}
       </section>
       <SplitPanes keptBy={keptBy} start={(
         <section className="mo-panel" aria-label="Configurations">

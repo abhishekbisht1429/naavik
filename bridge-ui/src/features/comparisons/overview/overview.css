@@ -597,3 +597,29 @@
 /* A launch's label on the timeline, a link to its page. */
 .mission-overview .mo-launch a text { cursor: pointer; }
 .mission-overview .mo-launch a:hover text { text-decoration: underline; }
+
+/* A mission's launches as a list, folded under its history's timeline: its line, across the panel. */
+.mission-overview .mo-fold {
+  border-top: 1px dashed var(--mo-edge);
+  margin-top: 8px;
+  padding-top: 6px;
+}
+
+.mission-overview .mo-fold-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 2px 0;
+  color: var(--mo-text);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mission-overview .mo-fold-line:hover .mo-link {
+  text-decoration: underline;
+}

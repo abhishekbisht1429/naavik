@@ -1,15 +1,16 @@
-/** A mission: its file and every launch of it. What the file runs, launching it (previewed on request),
- * its launches with the version of the file each ran, and the file itself; Edit mission opens the
- * builder. Nothing is compiled on opening. */
+/** A mission: its file and every launch of it, as one page. How its launches went (their overview, with the
+ * list of them folded under its history), then what the file runs and launching it (previewed on request);
+ * Edit mission opens the builder. Nothing is compiled on opening. */
 
-import { Badge, Button, Code, Divider, Group, Paper, Stack, Tabs, Text, Title, Tooltip } from "@mantine/core";
+import { Badge, Button, Code, Divider, Group, Paper, Stack, Text, Title, Tooltip } from "@mantine/core";
 import { IconInfoCircle } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 
 import { useDomain, useDomainPost } from "../../api/hooks";
 import type { Model } from "../../api/models";
+import { ActionGlyph } from "../../ui/actionIcons";
 import { DataTable } from "../../ui/DataTable";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
@@ -228,17 +229,19 @@ function HostLaunch({ path, mission, group, split, asked, codeFrom, previewButto
   );
 }
 
-/** The mission page's tabs, once it has a launch: how its launches went, its launches, its file. */
+/** The parts of a mission's page an address can name (`?tab=`, from when they were tabs): its launches' list
+ * unfolded ("launches"), its file's summary in view ("file"); "overview": the page as it opens. */
 export type MissionTab = "overview" | "launches" | "file";
 
-function MissionDetails({ file, tab, onTab, at, onAt }: {
-  file: Model<"MissionFileView">; tab?: MissionTab; onTab: (tab: MissionTab) => void; at?: OverviewAt; onAt?: (at: OverviewAt) => void;
+const LAUNCHES_ARE = "All launches of this mission, newest first. Each ran the mission file as it was then: its version (v1, v2, …) says which, and two can be compared.";
+
+function MissionDetails({ file, tab, at, onAt }: {
+  file: Model<"MissionFileView">; tab?: MissionTab; at?: OverviewAt; onAt?: (at: OverviewAt) => void;
 }) {
-  // Tabs once it has a launch (the overview first); never launched, its file and launching it, as one page.
+  // Its overview once it has a launch (or an address names a part of it); never launched, its launches say so.
   const launched = useDomain("/api/v1/missions", { params: { query: { launched_file: file.path, limit: 1 } } }, { refetchOnWindowFocus: false });
-  // A tab named in the address: tabs at once.
-  const tabbed = tab !== undefined || (launched.data?.items.length ?? 0) > 0;
-  const shown: MissionTab = tab ?? "overview";
+  const overviewed = tab !== undefined || (launched.data?.items.length ?? 0) > 0;
+  const settled = overviewed || !launched.isPending;
   const campaigns = useDomain("/api/v1/campaigns", {});
   const campaign = campaignOf(campaigns.data ?? [], file.path);
   const name = missionName(file.path, typeof file.mission.name === "string" ? file.mission.name : null);
@@ -246,23 +249,35 @@ function MissionDetails({ file, tab, onTab, at, onAt }: {
   const generatedFrom = file.generated_from ?? null;
   const queries = useQueryClient();
   const navigate = useNavigate();
+  // Its summary, the page's last part: where New launch and the ring's middle lead, and an address that names the file.
+  const summary = useRef<HTMLDivElement>(null);
+  const toSummary = useCallback(() => summary.current?.scrollIntoView({ behavior: "smooth", block: "start" }), []);
+  useEffect(() => {
+    if (tab === "file" && settled) toSummary();
+  }, [tab, settled, toSummary]);
+  const launches = <MissionLaunches file={file.path} currentVersion={file.version ?? null} />;
   return (
     <Stack>
       {campaign
         ? <BackLink to="/campaigns/$campaign" params={{ campaign: campaign.name }} parentNamed>Back to campaign {campaign.name}</BackLink>
         : <BackLink to="/missions" parentNamed>Back to missions</BackLink>}
-      <Group gap="sm" align="baseline">
-        <Title order={3}>Mission · <Code fz="inherit">{name}</Code></Title>
-        {generatedFrom
-          ? <GeneratedBadge />
-          : (
-            <>
-              <RenameFile path={file.path} onRenamed={(path) => void navigate({ to: "/missions/$", params: { _splat: path } })} />
-              <DeleteButton targets={{ files: [file.path] }} label={fileName(file.path)}
-                onDeleted={() => void navigate({ to: "/missions" })} />
-              <LocalGraphButton around={fileNodeId(file.path)} name={name} />
-            </>
-          )}
+      <Group gap="sm" align="baseline" justify="space-between">
+        <Group gap="sm" align="baseline">
+          <Title order={3}>Mission · <Code fz="inherit">{name}</Code></Title>
+          {generatedFrom
+            ? <GeneratedBadge />
+            : (
+              <>
+                <RenameFile path={file.path} onRenamed={(path) => void navigate({ to: "/missions/$", params: { _splat: path } })} />
+                <DeleteButton targets={{ files: [file.path] }} label={fileName(file.path)}
+                  onDeleted={() => void navigate({ to: "/missions" })} />
+                <LocalGraphButton around={fileNodeId(file.path)} name={name} />
+              </>
+            )}
+        </Group>
+        <Tooltip label="To what the mission file runs, and launching it">
+          <Button size="xs" leftSection={<ActionGlyph action="launch" />} onClick={toSummary}>New launch</Button>
+        </Tooltip>
       </Group>
       <Text size="sm" c="dimmed">
         <Code>{file.path}</Code>
@@ -274,110 +289,50 @@ function MissionDetails({ file, tab, onTab, at, onAt }: {
           Generated from the session file <SessionLink path={generatedFrom} /> each time it is launched by itself.
         </Text>
       )}
-      {launched.isPending && !tabbed ? null : tabbed ? (
-        <Tabs value={shown} onChange={(value) => value && onTab(value as MissionTab)} keepMounted={false} variant="outline">
-          <Tabs.List aria-label="Mission views">
-            <Tabs.Tab value="overview">Overview</Tabs.Tab>
-            <Tabs.Tab value="launches">Launches</Tabs.Tab>
-            <Tabs.Tab value="file">Mission file</Tabs.Tab>
-          </Tabs.List>
-          <Tabs.Panel value="overview" pt="sm">
-            <MissionOverview file={file.path} name={name} onOpenFile={() => onTab("file")} at={at} onAt={onAt} />
-          </Tabs.Panel>
-          <Tabs.Panel value="launches" pt="sm">
-            <Stack>
-            <Panel title="Launches" tone="highlight"
-              more="All launches of this mission, newest first. Each ran the mission file as it was then: its version (v1, v2, …) says which, and two can be compared.">
-              <MissionLaunches file={file.path} currentVersion={file.version ?? null} />
-            </Panel>
-            </Stack>
-          </Tabs.Panel>
-          <Tabs.Panel value="file" pt="sm">
-            <Stack>
-            <Panel title="Mission summary" tone="primary"
-              more={generatedFrom
-                ? "The mission file a launch of the session file by itself generates now, with no choices of its own: the project's run defaults. Each launch's own choices (GPUs, time limit, overrides) are on its launch page."
-                : "What the mission file says to run, read from the file as it is now."}
-              actions={
-                <Group gap="xs">
-                  <VersionTag file={file.path} currentVersion={file.version ?? null} versionOf={generatedFrom ? "session file" : "mission file"} />
-                  {!generatedFrom && (
-                    <HistoryButton kind="mission-files" file={file.path} onRestored={() => queries.invalidateQueries()} />
-                  )}
-                  {generatedFrom ? (
-                    <>
-                      <ButtonLink to="/configs/$" params={{ _splat: generatedFrom }} size="xs" variant="light">Edit session file</ButtonLink>
-                      <ButtonLink to="/missions/new" search={{ from: generatedFrom, openedFrom: "mission" }} size="xs">Save as a mission file</ButtonLink>
-                    </>
-                  ) : (
-                    <ButtonLink to="/missions/$" params={{ _splat: file.path }} search={{ edit: true }} size="xs">Edit mission</ButtonLink>
-                  )}
-                </Group>
-              }>
-              <MissionSummary mission={file.mission} />
-              <details>
-                <summary>{generatedFrom ? "Generated mission YAML" : "Mission YAML"}</summary>
-                <Code block>{file.text}</Code>
-              </details>
-            </Panel>
-            <Divider size="md" my="sm" label="Launching it" labelPosition="center" data-tone="highlight" />
-            {generatedFrom ? (
-              <Panel title="New launch" tone="highlight"
-                more="Launch the session file by itself, with the host, GPUs, time limit and code you pick: naavik generates the launch's mission file.">
-                <LaunchGenerated session={generatedFrom} />
-              </Panel>
-            ) : (
-              <Panel title="New launch" tone="highlight" more="Launch the mission file as it is committed (or your working tree), on a host you pick.">
-                <LaunchIt path={file.path} mission={file.mission} />
-              </Panel>
-            )}
-            </Stack>
-          </Tabs.Panel>
-        </Tabs>
+      {!settled ? null : overviewed ? (
+        <MissionOverview file={file.path} name={name} onOpenFile={toSummary} at={at} onAt={onAt}
+          launches={launches} launchesOpen={tab === "launches"} />
       ) : (
-        <>
-          <Panel title="Mission summary" tone="primary"
-            more={generatedFrom
-              ? "The mission file a launch of the session file by itself generates now, with no choices of its own: the project's run defaults. Each launch's own choices (GPUs, time limit, overrides) are on its launch page."
-              : "What the mission file says to run, read from the file as it is now."}
-            actions={
-              <Group gap="xs">
-                <VersionTag file={file.path} currentVersion={file.version ?? null} versionOf={generatedFrom ? "session file" : "mission file"} />
-                {!generatedFrom && (
-                  <HistoryButton kind="mission-files" file={file.path} onRestored={() => queries.invalidateQueries()} />
-                )}
-                {generatedFrom ? (
-                  <>
-                    <ButtonLink to="/configs/$" params={{ _splat: generatedFrom }} size="xs" variant="light">Edit session file</ButtonLink>
-                    <ButtonLink to="/missions/new" search={{ from: generatedFrom, openedFrom: "mission" }} size="xs">Save as a mission file</ButtonLink>
-                  </>
-                ) : (
-                  <ButtonLink to="/missions/$" params={{ _splat: file.path }} search={{ edit: true }} size="xs">Edit mission</ButtonLink>
-                )}
-              </Group>
-            }>
-            <MissionSummary mission={file.mission} />
-            <details>
-              <summary>{generatedFrom ? "Generated mission YAML" : "Mission YAML"}</summary>
-              <Code block>{file.text}</Code>
-            </details>
-          </Panel>
-          <Divider size="md" my="sm" label="Launching it" labelPosition="center" data-tone="highlight" />
-          {generatedFrom ? (
-            <Panel title="New launch" tone="highlight"
-              more="Launch the session file by itself, with the host, GPUs, time limit and code you pick: naavik generates the launch's mission file.">
-              <LaunchGenerated session={generatedFrom} />
-            </Panel>
-          ) : (
-            <Panel title="New launch" tone="highlight" more="Launch the mission file as it is committed (or your working tree), on a host you pick.">
-              <LaunchIt path={file.path} mission={file.mission} />
-            </Panel>
-          )}
-          <Panel title="Launches" tone="highlight"
-            more="All launches of this mission, newest first. Each ran the mission file as it was then: its version (v1, v2, …) says which, and two can be compared.">
-            <MissionLaunches file={file.path} currentVersion={file.version ?? null} />
-          </Panel>
-        </>
+        <Panel title="Launches" tone="highlight" more={LAUNCHES_ARE}>{launches}</Panel>
+      )}
+      <div ref={summary} style={{ scrollMarginTop: 12 }}>
+        <Panel title="Mission summary" tone="primary"
+          more={generatedFrom
+            ? "The mission file a launch of the session file by itself generates now, with no choices of its own: the project's run defaults. Each launch's own choices (GPUs, time limit, overrides) are on its launch page."
+            : "What the mission file says to run, read from the file as it is now."}
+          actions={
+            <Group gap="xs">
+              <VersionTag file={file.path} currentVersion={file.version ?? null} versionOf={generatedFrom ? "session file" : "mission file"} />
+              {!generatedFrom && (
+                <HistoryButton kind="mission-files" file={file.path} onRestored={() => queries.invalidateQueries()} />
+              )}
+              {generatedFrom ? (
+                <>
+                  <ButtonLink to="/configs/$" params={{ _splat: generatedFrom }} size="xs" variant="light">Edit session file</ButtonLink>
+                  <ButtonLink to="/missions/new" search={{ from: generatedFrom, openedFrom: "mission" }} size="xs">Save as a mission file</ButtonLink>
+                </>
+              ) : (
+                <ButtonLink to="/missions/$" params={{ _splat: file.path }} search={{ edit: true }} size="xs">Edit mission</ButtonLink>
+              )}
+            </Group>
+          }>
+          <MissionSummary mission={file.mission} />
+          <details>
+            <summary>{generatedFrom ? "Generated mission YAML" : "Mission YAML"}</summary>
+            <Code block>{file.text}</Code>
+          </details>
+        </Panel>
+      </div>
+      <Divider size="md" my="sm" label="Launching it" labelPosition="center" data-tone="highlight" />
+      {generatedFrom ? (
+        <Panel title="New launch" tone="highlight"
+          more="Launch the session file by itself, with the host, GPUs, time limit and code you pick: naavik generates the launch's mission file.">
+          <LaunchGenerated session={generatedFrom} />
+        </Panel>
+      ) : (
+        <Panel title="New launch" tone="highlight" more="Launch the mission file as it is committed (or your working tree), on a host you pick.">
+          <LaunchIt path={file.path} mission={file.mission} />
+        </Panel>
       )}
     </Stack>
   );
@@ -399,11 +354,11 @@ function LaunchGenerated({ session }: { session: string }) {
   );
 }
 
-export function MissionPage({ path, tab, onTab, at, onAt }: {
-  path: string; tab?: MissionTab; onTab: (tab: MissionTab) => void;
+export function MissionPage({ path, tab, at, onAt }: {
+  path: string; tab?: MissionTab;
   /** Where its overview opens, and what it says of where it is now (written back to the address). */
   at?: OverviewAt; onAt?: (at: OverviewAt) => void;
 }) {
   const file = useDomain("/api/v1/mission-files/{path}", { params: { path: { path } } }, { refetchOnWindowFocus: false });
-  return <Loading query={file}>{(data) => <MissionDetails file={data} tab={tab} onTab={onTab} at={at} onAt={onAt} />}</Loading>;
+  return <Loading query={file}>{(data) => <MissionDetails file={data} tab={tab} at={at} onAt={onAt} />}</Loading>;
 }

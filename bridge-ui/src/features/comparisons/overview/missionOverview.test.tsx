@@ -63,10 +63,9 @@ const overviewAsked = (asked: URL[]) => asked.filter((url) => url.pathname === "
 test("a launched mission opens on how its launches went: in short, by launch, on its ring, its best selected", async () => {
   renderAt(`/missions/${PATH}`);
 
-  expect((await screen.findByRole("tab", { name: "Overview" })).getAttribute("aria-selected")).toBe("true");
-  expect(screen.getByRole("tab", { name: "Launches" })).toBeTruthy();
-  expect(screen.getByRole("tab", { name: "Mission file" })).toBeTruthy();
+  // The overview is the mission's page, not a tab of it.
   const short = await screen.findByLabelText("The mission in short");
+  expect(screen.queryByRole("tab", { name: "Overview" })).toBeNull();
   expect(short.textContent).toMatch(/2 launches/);
   expect(short.textContent).toMatch(/8 experiments/);
   expect(short.textContent).toMatch(/4 configurations/);
@@ -131,17 +130,19 @@ test("a mission whose launches are not here says so, and offers to fetch them", 
   expect(within(screen.getByRole("img", { name: "Mission history" })).getByLabelText("Launch #2").textContent).toMatch(/not fetched/);
 });
 
-test("the mission file and its launches are tabs of their own", async () => {
-  const bridge = renderAt(`/missions/${PATH}`);
+test("the mission's summary and its launches are on its overview's page: the summary last, the launches under its history", async () => {
+  renderAt(`/missions/${PATH}`);
 
-  fireEvent.click(await screen.findByRole("tab", { name: "Mission file" }));
-  expect(await screen.findByRole("region", { name: "Mission summary" })).toBeTruthy();
+  const history = await screen.findByRole("region", { name: "Mission history" });
+  const summary = screen.getByRole("region", { name: "Mission summary" });
+  expect(history.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.getByRole("region", { name: "New launch" })).toBeTruthy();
-  await waitFor(() => expect(bridge.router.state.location.search).toMatchObject({ tab: "file" }));
 
-  fireEvent.click(screen.getByRole("tab", { name: "Launches" }));
-  expect(await screen.findByRole("region", { name: "Launches" })).toBeTruthy();
-  expect(screen.queryByRole("region", { name: "Mission summary" })).toBeNull();
+  // Its launches' list is folded under the timeline until asked for.
+  expect(screen.queryByRole("region", { name: "Launches" })).toBeNull();
+  fireEvent.click(within(history).getByRole("button", { name: /show the list/ }));
+  expect(await within(history).findByRole("region", { name: "Launches" })).toBeTruthy();
+  expect(screen.getByRole("region", { name: "Mission summary" })).toBeTruthy();
 });
 
 test("the configurations as a tree: a leaf per configuration, a click selects it, a recipe added splits by it", async () => {
@@ -437,7 +438,16 @@ test("what an analysis mission's analyses recorded, of the configuration selecte
 
 // -- kept, linked, said in full ----------------------------------------------------------------------
 
-test("the outcome asked is kept while the mission's other tabs are looked at", async () => {
+test("the launches' line under the timeline says how many there are and how the newest stands", async () => {
+  renderAt(`/missions/${PATH}`);
+
+  const history = within(await screen.findByRole("region", { name: "Mission history" }));
+  const line = history.getByRole("button", { name: /show the list/ });
+  expect(line.textContent).toMatch(/2 launches · newest #2: 4 done · launched /);
+  expect(line.getAttribute("aria-expanded")).toBe("false");
+});
+
+test("the outcome asked is kept while the mission's launches are looked at", async () => {
   const bridge = renderAt(`/missions/${PATH}`);
 
   fireEvent.click(await screen.findByRole("button", { name: "Outcome" }));
@@ -445,10 +455,10 @@ test("the outcome asked is kept while the mission's other tabs are looked at", a
   await waitFor(() => expect(overviewAsked(bridge.asked).at(-1)!.searchParams.get("metric")).toBe("train/loss:min"));
   fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
 
-  fireEvent.click(screen.getByRole("tab", { name: "Launches" }));
+  fireEvent.click(screen.getByRole("button", { name: /show the list/ }));
   expect(await screen.findByRole("region", { name: "Launches" })).toBeTruthy();
   const before = overviewAsked(bridge.asked).length;
-  fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
+  fireEvent.click(screen.getByRole("button", { name: /hide the list/ }));
 
   expect(await screen.findByLabelText("The mission in short")).toBeTruthy();
   await waitFor(() => expect(overviewAsked(bridge.asked).length).toBeGreaterThanOrEqual(before));

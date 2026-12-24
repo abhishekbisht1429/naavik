@@ -132,14 +132,14 @@ test("a launch said by its number is a link to its page, in the selected configu
   expect(label.getAttribute("href")).toBe(number.getAttribute("href"));
 });
 
-test("the overview's timeline links to the mission's list of its launches", async () => {
+test("the overview's history unfolds the mission's list of its launches, under its timeline", async () => {
   renderOverviewAt(`/missions/${MISSION_PATH}`, () => analysedAnswer());
   const went = within(await screen.findByRole("region", { name: "Mission history" }));
 
-  const all = new URL(went.getByRole("link", { name: /^all launches/ }).getAttribute("href")!, "http://here");
+  fireEvent.click(went.getByRole("button", { name: /show the list/ }));
 
-  expect(all.pathname).toBe(`/missions/${MISSION_PATH}`);
-  expect(all.searchParams.get("tab")).toBe("launches");
+  expect(await went.findByRole("region", { name: "Launches" })).toBeTruthy();
+  expect(went.getByRole("img", { name: "Mission history" })).toBeTruthy();
 });
 
 test("a mission's launches are numbered in the order they were launched, whatever their IDs", async () => {

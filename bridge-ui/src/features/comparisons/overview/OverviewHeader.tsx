@@ -44,7 +44,8 @@ export function OverviewHeader({ overview, file, asked, onAsk, allLaunches, laun
   return (
     <header style={{ display: "flex", justifyContent: "space-between", gap: 16, flexWrap: "wrap", alignItems: "flex-start" }}>
       <div style={{ minWidth: 0 }}>
-        <div className="mo-file">{file ?? (launchFiles(overview).join(" · ") || "what is compared")}</div>
+        {/* A mission's own page names its file above; of picked experiments, the files of their launches. */}
+        {file === null && <div className="mo-file">{launchFiles(overview).join(" · ") || "what is compared"}</div>}
         <div className="mo-dim" style={{ fontSize: 12.5 }} aria-label="The mission in short">
           {overview.kind === "analysis" ? `analysis mission · ${readsInShort(overview, launchNumbers)}` : `${plural(overview.launches.length, "launch", "launches")}`}
           {" · "}{overview.experiments.length} experiments
