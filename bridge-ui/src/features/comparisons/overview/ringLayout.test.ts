@@ -332,6 +332,32 @@ test("a link's arrowhead stays outside the marks of the dot it arrives at, the s
   expect(far(numbers(bare.d).at(-1)!, 1)).toBeGreaterThanOrEqual(marksEnd(layout.dots[1]!.r, false) - 1e-6);
 });
 
+test("no name is written over an arrowhead, though it may be over a faint link with no place off them all", () => {
+  const layout = ringLayout(NODES, 800, 700);
+  const numbers = (path: string) => [...path.matchAll(/(-?[\d.]+(?:e-?\d+)?),(-?[\d.]+(?:e-?\d+)?)/g)].map((found) => ({ x: Number(found[1]), y: Number(found[2]) }));
+  const mid = (a: { x: number; y: number }, b: { x: number; y: number }) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const within = (point: { x: number; y: number }, box: Box) => point.x > box.x && point.x < box.x + box.width && point.y > box.y && point.y < box.y + box.height;
+  let written = 0;
+
+  // Every other dot's link arrives at one dot, each with its head: lines all round it, and its name among them.
+  for (const to of NODES.keys()) {
+    const shapes = [...NODES.keys()].filter((from) => from !== to).map((from) => linkShape(layout, from, to, LEVELS, { head: true }));
+    // Each head: its corners, its sides' middles and its own.
+    const heads = shapes.flatMap((shape) => {
+      const [point, left, right] = numbers(arrowhead(shape.tip)) as [{ x: number; y: number }, { x: number; y: number }, { x: number; y: number }];
+      return [point, left, right, mid(point, left), mid(point, right), mid(left, right), mid(point, mid(left, right))];
+    });
+    for (const width of [40, 70, 100, 130]) {
+      const place = placeRingTexts(layout, { ...NO_TEXTS, names: [{ dot: to, width, height: 13 }] },
+        { ...NOTHING_DRAWN, links: shapes.map((shape) => ({ shape, path: false })) }, { width: 800, height: 700 }).names.get(to);
+      if (!place) continue;
+      written += 1;
+      for (const part of heads) expect(within(part, place)).toBe(false);
+    }
+  }
+  expect(written).toBeGreaterThan(0);
+});
+
 test("the drawing is as high as its ring where the keys fit beside it, and higher where the ring would run over one", () => {
   // Wide: the legend is clear of the ring in its corner.
   expect(heightWithKeys(1400, 700, { left: LEGEND })).toBe(700);

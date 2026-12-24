@@ -399,7 +399,9 @@ in the middle, a first dot per session file as written, and each further ring
 one more setting changed from that file. An arrow joins two configurations
 that differ the least. The ring writes no change at rest, so its text never
 piles up: hover a dot and its arrows say what each changes; hover an arrow
-and its tip says what changed and by how much the outcome moved. The path to
+and it lights up, its tip saying what changed and by how much the outcome
+moved. An arrow's head stops short of the dot it points at, clear of the
+marks round it. The path to
 the best is lit in gold, the colour of its ★ best (white is the selected
 one's, page-wide), its arrows pointing along it from the session file's dot
 out to the best, scored or not; under the ring it is said a step a line

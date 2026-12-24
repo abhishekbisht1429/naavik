@@ -137,6 +137,8 @@ export interface LinkShape {
   d: string;
   /** Where it ends (its arrowhead's point, when it has one) and the way it points there (a unit vector). */
   tip: { x: number; y: number; ux: number; uy: number };
+  /** Where its arrowhead's back is, its line ending there (null: it has no arrowhead). */
+  back: { x: number; y: number } | null;
   /** Where its words go first: its middle, and the way off it (a unit vector) if they must move. */
   middle: { x: number; y: number; nx: number; ny: number };
   /** Its length. */
@@ -152,8 +154,9 @@ const MARKS = 4;
 const SELECTED_MARKS = 11;
 /** From there to the point of an arrowhead that arrives at the dot: clear of the marks' own width. */
 const HEAD_GAP = 3;
-/** How long an arrowhead is, from its back to its point. */
+/** How long an arrowhead is, from its back to its point, and how far its back reaches to either side. */
 const HEAD = 7;
+const HEAD_WIDE = HEAD * 0.6;
 
 /** How far from its middle a dot of radius `r` is drawn: its disc and the marks round it, the selected one's too. */
 export function marksEnd(r: number, selected: boolean): number {
@@ -201,6 +204,7 @@ export function linkShape(layout: RingLayout, from: number, to: number, levels: 
       // The short way round: never the large arc.
       d: `M${sx},${sy} A${radius},${radius} 0 0 ${way > 0 ? 1 : 0} ${bx},${by}`,
       tip: { x: ex, y: ey, ux, uy },
+      back: ends.head ? { x: bx, y: by } : null,
       middle: { x: layout.cx + radius * Math.cos(half), y: layout.cy + radius * Math.sin(half), nx: Math.cos(half), ny: Math.sin(half) },
       length: Math.abs(delta) * radius,
       points: arcPoints(layout.cx, layout.cy, radius, start, end),
@@ -217,6 +221,7 @@ export function linkShape(layout: RingLayout, from: number, to: number, levels: 
   return {
     d: `M${sx},${sy} L${ex - ux * head},${ey - uy * head}`,
     tip: { x: ex, y: ey, ux, uy },
+    back: ends.head ? { x: ex - ux * head, y: ey - uy * head } : null,
     middle: { x: mx, y: my, nx: -uy * away, ny: ux * away },
     length: Math.hypot(ex - sx, ey - sy),
     points: [{ x: sx, y: sy }, { x: ex, y: ey }],
@@ -284,6 +289,8 @@ const NAME_GAP = 2;
 /** How near a line a name may come: the path to the best, and another; and how near the mission's ring any text. */
 const LINE_REACH = 3;
 const FAINT_REACH = 1.5;
+/** How near an arrowhead's edge a name may come. */
+const HEAD_CLEAR = 1;
 const RING_GAP = 5;
 /** The texts in the order they choose their places: what is first is never left out for what is after it. */
 const FIRST = { fixed: 6, hovered: 5, selected: 4, change: 3, start: 2, ring: 1, name: 0 } as const;
@@ -303,8 +310,8 @@ type RingText = { kind: "mission" } | { kind: "best" } | { kind: "name"; dot: nu
  * the selected one's (under the dot, else round it), the changes (at their link's middle, else the nearest spot off
  * it), the starting dots' names, the rings' names (each on its ring, moved round it) and the other dots' names.
  * A name not on a ground of its own (all but the mission's and the changes) is inside the mission's ring and keeps
- * off the path to the best, and off the other links and the spokes where it has a place clear of them; a change
- * crosses the mission's ring only where it has no place inside it. */
+ * off the path to the best and every arrowhead, and off the other links and the spokes where it has a place clear of
+ * them; a change crosses the mission's ring only where it has no place inside it. */
 export function placeRingTexts(layout: RingLayout, texts: RingTexts, drawn: RingDrawn, drawing: Size): RingPlaces {
   const { cx, cy, outer, dots } = layout;
   const edges = (box: Box): NameBox => ({ left: box.x, right: box.x + box.width, top: box.y, bottom: box.y + box.height });
@@ -316,6 +323,8 @@ export function placeRingTexts(layout: RingLayout, texts: RingTexts, drawn: Ring
     round(cx, cy, marksEnd(layout.middle, false)),
     ...drawn.keys.map(edges),
     ...drawn.links.map(({ shape, path }): NameLine => ({ points: shape.points, reach: path ? LINE_REACH : FAINT_REACH, faint: !path })),
+    // An arrowhead, of whatever link: as wide as it is, and no name over it.
+    ...drawn.links.flatMap(({ shape }): NameLine[] => (shape.back ? [{ points: [shape.back, shape.tip], reach: HEAD_WIDE + HEAD_CLEAR }] : [])),
     ...drawn.starts.map((start): NameLine => ({ points: [{ x: cx, y: cy }, dots[start]!], reach: FAINT_REACH, faint: true })),
   ];
   const starts = new Set(drawn.starts);
@@ -371,6 +380,6 @@ export function placeRingTexts(layout: RingLayout, texts: RingTexts, drawn: Ring
 /** The arrowhead of a link that ends at `tip`: a triangle, its point there, its back where the link's line ends. */
 export function arrowhead(tip: LinkShape["tip"]): string {
   const { x, y, ux, uy } = tip;
-  const [bx, by, wide] = [x - ux * HEAD, y - uy * HEAD, HEAD * 0.6];
-  return `M${x},${y} L${bx - uy * wide},${by + ux * wide} L${bx + uy * wide},${by - ux * wide}Z`;
+  const [bx, by] = [x - ux * HEAD, y - uy * HEAD];
+  return `M${x},${y} L${bx - uy * HEAD_WIDE},${by + ux * HEAD_WIDE} L${bx + uy * HEAD_WIDE},${by - ux * HEAD_WIDE}Z`;
 }
