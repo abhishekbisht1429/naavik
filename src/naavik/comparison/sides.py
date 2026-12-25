@@ -223,8 +223,8 @@ def compare_sides(sides: Sequence[Side], *, root: str | os.PathLike, fetched: st
                   outcome: Outcome | None = None, reading: str = "mean_last_n", baseline: int = 0,
                   upto: int | None = None, defaults="catalog", graph: "Graph | None" = None) -> Sides:
     """`sides` compared (see the module), of the checkout at `root`. `fetched`, `outcome`, `reading`,
-    `defaults`: as `compare_experiments`'s. `views`: the launches known here (None: those of the experiments
-    named, from `receipts_dir`). `baseline`: the side the others are read against. `upto`: no verdict reads
+    `defaults`: as `compare_experiments`'s. `views`: the launches known here, of which those of the experiments
+    named are read (None: theirs, from `receipts_dir`). `baseline`: the side the others are read against. `upto`: no verdict reads
     further than this step. `graph`: the checkout's file-and-launch graph with its experiments (None: read).
     ComparisonError for a target that names nothing to compare, or no side."""
     sides = tuple(sides)
@@ -255,6 +255,9 @@ def compare_sides(sides: Sequence[Side], *, root: str | os.PathLike, fetched: st
     every = tuple(experiment for mine in counted for experiment in mine)
     if views is None:
         views = launches_of(every, receipts_dir=receipts_dir)
+    else:
+        named_launches = {parts_of(experiment)[0] for experiment in every}
+        views = [view for view in views if view.batch_id in named_launches]
     compared = compare_experiments(every, views, fetched=fetched, outcome=outcome, reading=reading,
                                    defaults=defaults, files=files)
     placed = dict(zip(file_of, compared.graph.placed_files))
@@ -289,6 +292,16 @@ def compare_sides(sides: Sequence[Side], *, root: str | os.PathLike, fetched: st
     return Sides(sides=tuple(made), baseline=baseline, compared=compared, cells=tuple(cells), scores=scores,
                  against=against, differences=_differences(compared, cells, made), shared=shared, upto=upto,
                  problems=tuple(problems) + compared.problems)
+
+
+def node_behind(value: Value) -> str | None:
+    """The node of the checkout's graph that sets `value`: the file its origin names (the session file, a file
+    it includes, the mission file whose recipe overrides or sweeps it). None: no file does (it was filled in when
+    launched, or is the code's default), or the value is absent."""
+    from naavik.launcher.actions.file_and_launch_graph import file_node
+
+    origin = value.origin if value.present else None
+    return file_node(origin.file) if origin is not None and origin.file else None
 
 
 # -- sides set apart, and their cells --------------------------------------------------------

@@ -3119,6 +3119,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/comparisons/sides": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare Sides
+         * @description What was picked, compared as sides: sides share no run (one two sides name counts on the side that names
+         *     it most closely, or on neither when they only overlap); every run that counts and every session file picked
+         *     (as written now, run or not) is placed among the configurations; each side reads against the baseline by what
+         *     meets what.
+         */
+        get: operations["compare_sides_api_v1_comparisons_sides_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3187,6 +3210,28 @@ export interface components {
             mission: string;
             /** Jobs */
             jobs: string[];
+        };
+        /**
+         * AgainstView
+         * @description A side against the baseline: how they are related, and how the side reads: `pair` (a verdict between two
+         *     configurations), `within` (a run among the rest of what it is part of), `matched` (pair by pair),
+         *     `best_of_each` (the verdict between each side's best: it carries the caution `picked_best`), or, with a
+         *     `reason` and no verdict, `same_runs`, `unread`, `not_alternatives`, `analyses`. `apart`: the settings the two
+         *     differ in, each having one value; `mixed`: those varying inside one of them.
+         */
+        AgainstView: {
+            related: components["schemas"]["RelatedView"];
+            /** Reading */
+            reading: string;
+            verdict: components["schemas"]["VerdictView"] | null;
+            matched: components["schemas"]["MatchedView"] | null;
+            within: components["schemas"]["WithinView"] | null;
+            /** Reason */
+            reason: string | null;
+            /** Apart */
+            apart: number[];
+            /** Mixed */
+            mixed: number[];
         };
         /**
          * AnalysedCheckpoint
@@ -4562,22 +4607,6 @@ export interface components {
             category: string;
             /** Target */
             target: string;
-        };
-        /**
-         * DifferenceView
-         * @description How far two tensors are apart (`presentation.Difference`).
-         */
-        DifferenceView: {
-            /** Elements */
-            elements: number;
-            /** Differing */
-            differing: number;
-            /** Nonfinite */
-            nonfinite: number;
-            /** Greatest */
-            greatest: number;
-            /** Mean */
-            mean: number;
         };
         /**
          * Draft
@@ -6002,6 +6031,34 @@ export interface components {
             entries: components["schemas"]["MappingEntry"][];
         };
         /**
+         * MatchedView
+         * @description Two sides' configurations paired, each pair differing in the same settings alone (`facts`; none: the
+         *     same configurations ran on both sides): the pairs (the baseline's cell, the side's), each one's verdict;
+         *     of the pairs with a score on both sides (`of`), those the side is ahead in, those past the noise (`clear`),
+         *     those the baseline is ahead in past it (`behind`); the median of how much better the side is (`gain`); the
+         *     cells of the baseline and of the side with no pair.
+         */
+        MatchedView: {
+            /** Pairs */
+            pairs: number[][];
+            /** Facts */
+            facts: number[];
+            /** Verdicts */
+            verdicts: components["schemas"]["VerdictView"][];
+            /** Of */
+            of: number;
+            /** Ahead */
+            ahead: number;
+            /** Clear */
+            clear: number;
+            /** Behind */
+            behind: number;
+            /** Gain */
+            gain: number | null;
+            /** Unmatched */
+            unmatched: number[][];
+        };
+        /**
          * Meta
          * @description The bridge a client talks to.
          */
@@ -6513,6 +6570,14 @@ export interface components {
             kind: "move_session_settings_into_sessions";
             /** File */
             file: string;
+        };
+        /** NearView */
+        NearView: {
+            /** Cell */
+            cell: number;
+            /** Facts */
+            facts: number[];
+            verdict: components["schemas"]["VerdictView"];
         };
         /**
          * NewCampaign
@@ -7247,6 +7312,22 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /**
+         * PickView
+         * @description One thing picked (`comparison.picks.Pick`): its target; what it is (`experiment`, `launch`, `tag`,
+         *     `mission_file`, `session_file`, `included_file`); its nodes in the file-and-launch graph (a tag's: its
+         *     members); the experiments it stands for.
+         */
+        PickView: {
+            /** Target */
+            target: string;
+            /** Kind */
+            kind: string;
+            /** Nodes */
+            nodes: string[];
+            /** Experiments */
+            experiments: string[];
+        };
         /** PlaceAddress */
         PlaceAddress: {
             /** At */
@@ -7709,6 +7790,22 @@ export interface components {
             relation: string;
             /** At */
             at: (string | number)[] | null;
+        };
+        /**
+         * RelatedView
+         * @description How a side and the baseline are related, as picked (`comparison.picks.Related`): `same` (the same runs),
+         *     `under` (the side's runs are among the baseline's) or `holds` (the reverse), `overlap` (some are both's:
+         *     `common`), `stage` (`stages`), `side_by_side` (under `shared`: graph nodes, the nearest first), `apart`.
+         */
+        RelatedView: {
+            /** Kind */
+            kind: string;
+            /** Common */
+            common: string[];
+            /** Stages */
+            stages: components["schemas"]["StageView"][];
+            /** Shared */
+            shared: string[];
         };
         /**
          * ReleasedJob
@@ -8613,6 +8710,130 @@ export interface components {
             /** Campaign */
             campaign?: string | null;
         };
+        /**
+         * SideCellView
+         * @description A side's runs of one configuration: the configuration (its `key`, as a mission overview of the same
+         *     targets names it), the runs, and their score (null: no finished run with the outcome).
+         */
+        SideCellView: {
+            /** Configuration */
+            configuration: string;
+            /** Experiments */
+            experiments: string[];
+            score: components["schemas"]["SpreadView"] | null;
+        };
+        /**
+         * SideFactView
+         * @description A setting that differs among the configurations placed (`component`, null for the session's own entries,
+         *     and `path` in it; `address` as mission files write it).
+         */
+        SideFactView: {
+            /** Component */
+            component: string | null;
+            /** Path */
+            path: string[];
+            /** Address */
+            address: string;
+        };
+        /**
+         * SideStartView
+         * @description A starting point: a session file as written (one per content: `version`, from 1; `commit` null: as it is
+         *     now, never launched so), and its configuration's `key`.
+         */
+        SideStartView: {
+            /** Session File */
+            session_file: string;
+            /** Commit */
+            commit: string | null;
+            /** Version */
+            version: number;
+            /** Configuration */
+            configuration: string;
+        };
+        /**
+         * SideValueView
+         * @description A value of a setting on a side, and the graph node that sets it (`file:<path>`: the session file, a file
+         *     it includes, the mission file whose recipe overrides or sweeps it; null: none does: filled in when launched,
+         *     or the code's default).
+         */
+        SideValueView: {
+            /** Value */
+            value: unknown;
+            /** Present */
+            present: boolean;
+            /** Default */
+            default: boolean;
+            origin: components["schemas"]["OriginView"] | null;
+            /** Node */
+            node: string | null;
+        };
+        /**
+         * SideView
+         * @description A side as it is compared (`comparison.sides.SideRead`).
+         */
+        SideView: {
+            /** Name */
+            name: string;
+            /** Picks */
+            picks: components["schemas"]["PickView"][];
+            /** Experiments */
+            experiments: string[];
+            /** Elsewhere */
+            elsewhere: string[];
+            /** Unplaced */
+            unplaced: string[];
+            /** Runs */
+            runs: string;
+            /** Shape */
+            shape: string;
+            /** Cells */
+            cells: number[];
+            /** Files */
+            files: (number | null)[];
+            /** Best */
+            best: number | null;
+            /** Low */
+            low: number | null;
+            /** High */
+            high: number | null;
+            /** Not Here */
+            not_here: string[];
+        };
+        /**
+         * SidesView
+         * @description Sides compared (`comparison.sides.compare_sides`). Settings are named by their place in `facts`, cells by
+         *     theirs in `cells` (a verdict's `better` is a cell), starting points by theirs in `starts`.
+         */
+        SidesView: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            outcome: components["schemas"]["OverviewOutcomeView"] | null;
+            /** Tags */
+            tags: string[];
+            /** Sides */
+            sides: components["schemas"]["SideView"][];
+            /** Baseline */
+            baseline: number;
+            /** Upto */
+            upto: number | null;
+            /** Cells */
+            cells: components["schemas"]["SideCellView"][];
+            /** Facts */
+            facts: components["schemas"]["SideFactView"][];
+            /** Starts */
+            starts: components["schemas"]["SideStartView"][];
+            /** Differences */
+            differences: components["schemas"]["naavik__bridge__api__v1__sides__DifferenceView"][];
+            /** Against */
+            against: (components["schemas"]["AgainstView"] | null)[];
+            /** Shared */
+            shared: string[];
+            /** Problems */
+            problems: string[];
+        };
         /** SkippedExperiment */
         SkippedExperiment: {
             /** Task */
@@ -8633,6 +8854,21 @@ export interface components {
             std: number | null;
             /** N */
             n: number;
+        };
+        /**
+         * StageView
+         * @description A launch of one side joined to a launch of the other: `source` was `relation` (`trained_from`,
+         *     `analyses`) `target`; `forward`: `source` is of the side (not of the baseline).
+         */
+        StageView: {
+            /** Relation */
+            relation: string;
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+            /** Forward */
+            forward: boolean;
         };
         /**
          * StatsView
@@ -9138,7 +9374,7 @@ export interface components {
             a: components["schemas"]["RecordedValueView"] | null;
             b: components["schemas"]["RecordedValueView"] | null;
             difference: components["schemas"]["RecordedValueView"] | null;
-            summary: components["schemas"]["DifferenceView"] | null;
+            summary: components["schemas"]["naavik__bridge__api__v1__presentation__DifferenceView"] | null;
             table: components["schemas"]["ComparedTableView"] | null;
             /** Notes */
             notes: string[];
@@ -9179,6 +9415,33 @@ export interface components {
              */
             cautions: string[];
         };
+        /**
+         * WithinView
+         * @description Where a run sits among the rest of what it is part of: its cell and the rest's; of the rest's with a
+         *     score (`of`), those it is ahead of, clearly (`clear`), and those clearly ahead of it (`behind`); its place
+         *     by the mean (1: the best); the rest's configurations it differs from least; and, of a session file picked,
+         *     the settings it changed from the file as written (null: the whole is no session file).
+         */
+        WithinView: {
+            /** Part */
+            part: number;
+            /** Rest */
+            rest: number[];
+            /** Of */
+            of: number;
+            /** Ahead */
+            ahead: number;
+            /** Clear */
+            clear: number;
+            /** Behind */
+            behind: number;
+            /** Place */
+            place: number | null;
+            /** Nearest */
+            nearest: components["schemas"]["NearView"][];
+            /** Changed */
+            changed: number[] | null;
+        };
         /** WorkstationFetchDone */
         WorkstationFetchDone: {
             /**
@@ -9200,6 +9463,36 @@ export interface components {
             mission: null;
             /** Would Do */
             would_do: string[];
+        };
+        /**
+         * DifferenceView
+         * @description How far two tensors are apart (`presentation.Difference`).
+         */
+        naavik__bridge__api__v1__presentation__DifferenceView: {
+            /** Elements */
+            elements: number;
+            /** Differing */
+            differing: number;
+            /** Nonfinite */
+            nonfinite: number;
+            /** Greatest */
+            greatest: number;
+            /** Mean */
+            mean: number;
+        };
+        /**
+         * DifferenceView
+         * @description A setting among the sides: each side's values of it (none: the side has no configuration), and what that
+         *     makes it: `same` (one value on every side), `between` (each side has one, not all the same), `inside` (a
+         *     side has several).
+         */
+        naavik__bridge__api__v1__sides__DifferenceView: {
+            /** Fact */
+            fact: number;
+            /** Kind */
+            kind: string;
+            /** Values */
+            values: components["schemas"]["SideValueView"][][];
         };
     };
     responses: never;
@@ -14714,6 +15007,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TagList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    compare_sides_api_v1_comparisons_sides_get: {
+        parameters: {
+            query: {
+                /** @description A side, `NAME=TARGET[,TARGET...]`: its name and what it is: experiments (`experiment:<launch id>/<name>`), launches (`launch:<id>`), tags (`tag:<name>`), config files (`file:<path>`: a mission file, a session file or a file sessions include); repeatable. */
+                side: string[];
+                /** @description The side the others are read against, by its name (none: the first). */
+                baseline?: string | null;
+                /** @description The outcome's metric, `tag[:max|:min]` (which way is better; default max); none: one chosen. */
+                metric?: string | null;
+                /** @description How a run's points are read: `last`, `best`, or `mean_last_n` (of its last 5). */
+                reading?: string;
+                /** @description Read no verdict further than this step. */
+                step?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SidesView"];
                 };
             };
             /** @description an error, in the one shape */

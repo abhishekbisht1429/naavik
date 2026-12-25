@@ -72,7 +72,11 @@ A TARGET is one of these:
 - a launch: `launch:<ID>`, or the ID alone, meaning its experiments;
 - a tag: `tag:<name>`, the experiments the
   [tag](tags.md#what-a-tag-selects) selects in the checkout at
-  `--repository`.
+  `--repository`;
+- a config file of that checkout: `file:<path>`, the experiments under it
+  in the graph of what was made from what. A mission file stands for the
+  experiments of every launch made from it; a session file, or a file
+  sessions include, for the experiments that ran it.
 
 The command prints:
 
@@ -122,6 +126,66 @@ All of it is read on this machine: where a launch ran, or its fetched copy.
 A launch that is not here is named (`here` false in the overview,
 `not_here` in the sessions' summary and the records), so a page shows what
 it has and offers to fetch the rest. Nothing is asked of another host.
+
+## Sides
+
+Whatever can be picked in the graph can be put on a side and compared with
+another: runs, launches, tags, mission files, session files, the files
+sessions include.
+
+```
+naavik compare --side NAME=TARGET[,TARGET...] --side NAME=TARGET[,TARGET...]
+               [--baseline NAME] [--step N] [--metric TAG[:min|:max]]
+               [--fetched DIR] [--repository PATH] [--json]
+```
+
+A side stands for the experiments under its targets. The first side is the
+baseline unless `--baseline` names another; each other side is read against
+it.
+
+**How two sides are related** is read off the graph before anything is
+compared, and is said first:
+
+| They are | Meaning |
+|---|---|
+| side by side | both hang under something: a launch, a mission file, a session file, a file both include |
+| one part of the other | a run against the launch or file it is of |
+| overlapping | some runs are named by both |
+| a stage | one's launch was trained from, or analyses, the other's |
+| the same | both stand for the same runs |
+| apart | nothing in the checkout joins them |
+
+**Sides share no run.** A run two sides name counts on the side that names
+it most closely: a run against its launch reads as the run against the rest
+of the launch. Named by sides that only overlap, it counts on neither.
+
+**What differs** is each setting that differs among them, with every side's
+values and the file that sets each one: the session file, a file it
+includes, or the mission file whose recipe overrides or sweeps it. A setting
+is the same on every side, different between sides that each have one value
+of it, or varying inside a side. Only sides that differ in one thing alone
+can say what that thing does.
+
+**How the side did** depends on what meets what:
+
+| What meets what | How it is read |
+|---|---|
+| one configuration against one | the verdict, by the rule the overview uses |
+| a run and the rest of what it is part of | where it sits: ahead of how many, past the noise of how many, and its nearest neighbours |
+| a set against a set whose configurations pair up, each pair differing in the same thing alone | pair by pair: in how many the side is ahead, in how many past the noise, and the median gain |
+| sets that do not pair up | the verdict between the best of each, marked as picked: the more were tried, the luckier the best looks |
+
+A mean over unlike configurations is never given as a result.
+
+A **session file** on a side is compared as it is written now, whether
+anything ran it. Two files nobody ran compare by what they say. A run
+against the session file it ran also says what the run changed from the
+file.
+
+Analyses are not read as alternatives to the training they analyse: score
+the training's runs by what the analysis recorded instead
+([the mission page](../guide/08-missions.md)). `--step N` reads no verdict
+further than step N, for runs of different lengths.
 
 ## What an experiment ran
 

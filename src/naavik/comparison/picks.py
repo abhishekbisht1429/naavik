@@ -85,11 +85,12 @@ class Related:
     shared: tuple[str, ...] = ()
 
 
-def checkout_graph(root: str | os.PathLike, *, receipts_dir: str | os.PathLike | None = None) -> "Graph":
-    """The file-and-launch graph of the checkout at `root`, with its launches' experiments."""
+def checkout_graph(root: str | os.PathLike, *, receipts_dir: str | os.PathLike | None = None, files=None) -> "Graph":
+    """The file-and-launch graph of the checkout at `root`, with its launches' experiments. `files`: its config
+    file graph, when already read (`read_file_and_launch_graph`'s)."""
     from naavik.launcher.actions.file_and_launch_graph import read_file_and_launch_graph, with_experiments
 
-    return with_experiments(read_file_and_launch_graph(root, receipts_dir=receipts_dir))
+    return with_experiments(read_file_and_launch_graph(root, files=files, receipts_dir=receipts_dir))
 
 
 def configs_of(experiments: Iterable[str], *, receipts_dir: str | os.PathLike | None = None) -> dict:

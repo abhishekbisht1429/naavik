@@ -1,0 +1,245 @@
+"""Sides compared (`comparison.sides`): what was picked in the checkout's
+graph (experiments, launches, tags, config files), grouped into sides, how
+each side and the baseline are related, what differs between them and how
+the side did against the baseline. Read-only, nothing live."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Query, Request
+
+from naavik.bridge.api.errors import ApiError
+from naavik.bridge.api.model import ApiModel
+from naavik.bridge.api.v1.comparisons import ComparedValueView
+from naavik.bridge.api.v1.overview import OverviewOutcomeView, SpreadView, VerdictView, _directed
+from naavik.bridge.api.v1.routing import Reading, Reported, domain_route
+
+router = APIRouter(tags=["comparisons"])
+
+
+class PickView(ApiModel):
+    """One thing picked (`comparison.picks.Pick`): its target; what it is (`experiment`, `launch`, `tag`,
+    `mission_file`, `session_file`, `included_file`); its nodes in the file-and-launch graph (a tag's: its
+    members); the experiments it stands for."""
+
+    target: str
+    kind: str
+    nodes: list[str]
+    experiments: list[str]
+
+
+class SideView(ApiModel):
+    """A side as it is compared (`comparison.sides.SideRead`)."""
+
+    name: str
+    picks: list[PickView]
+    #: The experiments that count on it; those it names that count on another side or on none (`elsewhere`);
+    #: of those that count, the ones not placed among the configurations (analyses, or what they ran is unknown).
+    experiments: list[str]
+    elsewhere: list[str]
+    unplaced: list[str]
+    #: What its experiments run: `training`, `analysis`, `mixed`, `nothing`.
+    runs: str
+    #: How many configurations it has runs of: `point` (one), `set`, `no_runs`.
+    shape: str
+    #: Its cells (`SidesView.cells`, by index): its runs of each configuration.
+    cells: list[int]
+    #: The session files it picks, as written now: each one's starting point (`SidesView.starts`, by index;
+    #: null: it does not read as a session).
+    files: list[int | None]
+    #: The best of its cells with a score (null: none has one), and the lowest and highest of their means.
+    best: int | None
+    low: float | None
+    high: float | None
+    #: Its launches whose runs are not on this machine (fetch them).
+    not_here: list[str]
+
+
+class SideCellView(ApiModel):
+    """A side's runs of one configuration: the configuration (its `key`, as a mission overview of the same
+    targets names it), the runs, and their score (null: no finished run with the outcome)."""
+
+    configuration: str
+    experiments: list[str]
+    score: SpreadView | None
+
+
+class SideFactView(ApiModel):
+    """A setting that differs among the configurations placed (`component`, null for the session's own entries,
+    and `path` in it; `address` as mission files write it)."""
+
+    component: str | None
+    path: list[str]
+    address: str
+
+
+class SideStartView(ApiModel):
+    """A starting point: a session file as written (one per content: `version`, from 1; `commit` null: as it is
+    now, never launched so), and its configuration's `key`."""
+
+    session_file: str
+    commit: str | None
+    version: int
+    configuration: str
+
+
+class SideValueView(ComparedValueView):
+    """A value of a setting on a side, and the graph node that sets it (`file:<path>`: the session file, a file
+    it includes, the mission file whose recipe overrides or sweeps it; null: none does: filled in when launched,
+    or the code's default)."""
+
+    node: str | None
+
+
+class DifferenceView(ApiModel):
+    """A setting among the sides: each side's values of it (none: the side has no configuration), and what that
+    makes it: `same` (one value on every side), `between` (each side has one, not all the same), `inside` (a
+    side has several)."""
+
+    fact: int
+    kind: str
+    values: list[list[SideValueView]]
+
+
+class StageView(ApiModel):
+    """A launch of one side joined to a launch of the other: `source` was `relation` (`trained_from`,
+    `analyses`) `target`; `forward`: `source` is of the side (not of the baseline)."""
+
+    relation: str
+    source: str
+    target: str
+    forward: bool
+
+
+class RelatedView(ApiModel):
+    """How a side and the baseline are related, as picked (`comparison.picks.Related`): `same` (the same runs),
+    `under` (the side's runs are among the baseline's) or `holds` (the reverse), `overlap` (some are both's:
+    `common`), `stage` (`stages`), `side_by_side` (under `shared`: graph nodes, the nearest first), `apart`."""
+
+    kind: str
+    common: list[str]
+    stages: list[StageView]
+    shared: list[str]
+
+
+class MatchedView(ApiModel):
+    """Two sides' configurations paired, each pair differing in the same settings alone (`facts`; none: the
+    same configurations ran on both sides): the pairs (the baseline's cell, the side's), each one's verdict;
+    of the pairs with a score on both sides (`of`), those the side is ahead in, those past the noise (`clear`),
+    those the baseline is ahead in past it (`behind`); the median of how much better the side is (`gain`); the
+    cells of the baseline and of the side with no pair."""
+
+    pairs: list[list[int]]
+    facts: list[int]
+    verdicts: list[VerdictView]
+    of: int
+    ahead: int
+    clear: int
+    behind: int
+    gain: float | None
+    unmatched: list[list[int]]
+
+
+class NearView(ApiModel):
+    cell: int
+    facts: list[int]
+    verdict: VerdictView
+
+
+class WithinView(ApiModel):
+    """Where a run sits among the rest of what it is part of: its cell and the rest's; of the rest's with a
+    score (`of`), those it is ahead of, clearly (`clear`), and those clearly ahead of it (`behind`); its place
+    by the mean (1: the best); the rest's configurations it differs from least; and, of a session file picked,
+    the settings it changed from the file as written (null: the whole is no session file)."""
+
+    part: int
+    rest: list[int]
+    of: int
+    ahead: int
+    clear: int
+    behind: int
+    place: int | None
+    nearest: list[NearView]
+    changed: list[int] | None
+
+
+class AgainstView(ApiModel):
+    """A side against the baseline: how they are related, and how the side reads: `pair` (a verdict between two
+    configurations), `within` (a run among the rest of what it is part of), `matched` (pair by pair),
+    `best_of_each` (the verdict between each side's best: it carries the caution `picked_best`), or, with a
+    `reason` and no verdict, `same_runs`, `unread`, `not_alternatives`, `analyses`. `apart`: the settings the two
+    differ in, each having one value; `mixed`: those varying inside one of them."""
+
+    related: RelatedView
+    reading: str
+    verdict: VerdictView | None
+    matched: MatchedView | None
+    within: WithinView | None
+    reason: str | None
+    apart: list[int]
+    mixed: list[int]
+
+
+class SidesView(Reported):
+    """Sides compared (`comparison.sides.compare_sides`). Settings are named by their place in `facts`, cells by
+    theirs in `cells` (a verdict's `better` is a cell), starting points by theirs in `starts`."""
+
+    #: Null: nothing to score by (no run read here writes a metric).
+    outcome: OverviewOutcomeView | None
+    #: Every metric the runs read here write, the most written first.
+    tags: list[str]
+    sides: list[SideView]
+    #: The side the others are read against (`sides`, by index).
+    baseline: int
+    #: The step no verdict reads further than (null: each at the step all its runs reached).
+    upto: int | None
+    cells: list[SideCellView]
+    facts: list[SideFactView]
+    starts: list[SideStartView]
+    differences: list[DifferenceView]
+    #: Each side against the baseline (null: the baseline itself), in `sides`' order.
+    against: list[AgainstView | None]
+    #: The experiments sides that only overlap both name: they count on neither.
+    shared: list[str]
+    problems: list[str]
+
+
+@domain_route(router, "/comparisons/sides", SidesView)
+def compare_sides(request: Request,
+                  side: list[str] = Query(..., description="A side, `NAME=TARGET[,TARGET...]`: its name and what "
+                                          "it is: experiments (`experiment:<launch id>/<name>`), launches "
+                                          "(`launch:<id>`), tags (`tag:<name>`), config files (`file:<path>`: a "
+                                          "mission file, a session file or a file sessions include); repeatable."),
+                  baseline: str | None = Query(None, description="The side the others are read against, by its "
+                                                                 "name (none: the first)."),
+                  metric: str | None = Query(None, description="The outcome's metric, `tag[:max|:min]` (which "
+                                                               "way is better; default max); none: one chosen."),
+                  reading: str = Query("mean_last_n", description="How a run's points are read: `last`, `best`, "
+                                                                  "or `mean_last_n` (of its last 5)."),
+                  step: int | None = Query(None, description="Read no verdict further than this step."),
+                  listing: Reading = Depends()):
+    """What was picked, compared as sides: sides share no run (one two sides name counts on the side that names
+    it most closely, or on neither when they only overlap); every run that counts and every session file picked
+    (as written now, run or not) is placed among the configurations; each side reads against the baseline by what
+    meets what."""
+    from naavik.bridge.api.v1.configs import _config_file_graph, _root
+    from naavik.comparison.commands import sides_asked, sides_json
+    from naavik.comparison.outcome import Outcome
+    from naavik.comparison.picks import checkout_graph
+    from naavik.comparison.sides import compare_sides as compared
+    from naavik.launcher.actions.experiments import fetch_destination
+    from naavik.launcher.actions.listing import list_missions
+
+    root = _root(request)
+    sides, base = sides_asked(side, baseline)
+    tag, higher = _directed(metric)
+    try:
+        outcome = None if not tag else Outcome(tag, reading=reading, higher_is_better=higher is not False)
+        Outcome("-", reading=reading)
+    except ValueError as error:
+        raise ApiError(422, "invalid", str(error)) from None
+    receipts = listing.arguments["receipts_dir"]
+    found = compared(sides, root=root, fetched=str(fetch_destination(root)), receipts_dir=receipts,
+                     views=list_missions(**listing.arguments, observed=True).views, outcome=outcome, reading=reading,
+                     baseline=base, upto=step,
+                     graph=checkout_graph(root, receipts_dir=receipts, files=_config_file_graph(request)))
+    return SidesView.model_validate({**sides_json(found), "warnings": listing.warnings})

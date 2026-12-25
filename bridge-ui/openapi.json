@@ -11110,6 +11110,120 @@
           }
         }
       }
+    },
+    "/api/v1/comparisons/sides": {
+      "get": {
+        "tags": [
+          "comparisons"
+        ],
+        "summary": "Compare Sides",
+        "description": "What was picked, compared as sides: sides share no run (one two sides name counts on the side that names\nit most closely, or on neither when they only overlap); every run that counts and every session file picked\n(as written now, run or not) is placed among the configurations; each side reads against the baseline by what\nmeets what.",
+        "operationId": "compare_sides_api_v1_comparisons_sides_get",
+        "parameters": [
+          {
+            "name": "side",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A side, `NAME=TARGET[,TARGET...]`: its name and what it is: experiments (`experiment:<launch id>/<name>`), launches (`launch:<id>`), tags (`tag:<name>`), config files (`file:<path>`: a mission file, a session file or a file sessions include); repeatable.",
+              "title": "Side"
+            },
+            "description": "A side, `NAME=TARGET[,TARGET...]`: its name and what it is: experiments (`experiment:<launch id>/<name>`), launches (`launch:<id>`), tags (`tag:<name>`), config files (`file:<path>`: a mission file, a session file or a file sessions include); repeatable."
+          },
+          {
+            "name": "baseline",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The side the others are read against, by its name (none: the first).",
+              "title": "Baseline"
+            },
+            "description": "The side the others are read against, by its name (none: the first)."
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The outcome's metric, `tag[:max|:min]` (which way is better; default max); none: one chosen.",
+              "title": "Metric"
+            },
+            "description": "The outcome's metric, `tag[:max|:min]` (which way is better; default max); none: one chosen."
+          },
+          {
+            "name": "reading",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "How a run's points are read: `last`, `best`, or `mean_last_n` (of its last 5).",
+              "default": "mean_last_n",
+              "title": "Reading"
+            },
+            "description": "How a run's points are read: `last`, `best`, or `mean_last_n` (of its last 5)."
+          },
+          {
+            "name": "step",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Read no verdict further than this step.",
+              "title": "Step"
+            },
+            "description": "Read no verdict further than this step."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SidesView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -11273,6 +11387,85 @@
         ],
         "title": "AfterMissionView",
         "description": "A launch another runs after, and the jobs of it that one waited for\nwhen it was launched (none: it had ended)."
+      },
+      "AgainstView": {
+        "properties": {
+          "related": {
+            "$ref": "#/components/schemas/RelatedView"
+          },
+          "reading": {
+            "type": "string",
+            "title": "Reading"
+          },
+          "verdict": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VerdictView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "matched": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchedView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "within": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WithinView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "apart": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Apart"
+          },
+          "mixed": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Mixed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "related",
+          "reading",
+          "verdict",
+          "matched",
+          "within",
+          "reason",
+          "apart",
+          "mixed"
+        ],
+        "title": "AgainstView",
+        "description": "A side against the baseline: how they are related, and how the side reads: `pair` (a verdict between two\nconfigurations), `within` (a run among the rest of what it is part of), `matched` (pair by pair),\n`best_of_each` (the verdict between each side's best: it carries the caution `picked_best`), or, with a\n`reason` and no verdict, `same_runs`, `unread`, `not_alternatives`, `analyses`. `apart`: the settings the two\ndiffer in, each having one value; `mixed`: those varying inside one of them."
       },
       "AnalysedCheckpoint": {
         "properties": {
@@ -14944,40 +15137,6 @@
           "target"
         ],
         "title": "DependencyView"
-      },
-      "DifferenceView": {
-        "properties": {
-          "elements": {
-            "type": "integer",
-            "title": "Elements"
-          },
-          "differing": {
-            "type": "integer",
-            "title": "Differing"
-          },
-          "nonfinite": {
-            "type": "integer",
-            "title": "Nonfinite"
-          },
-          "greatest": {
-            "type": "number",
-            "title": "Greatest"
-          },
-          "mean": {
-            "type": "number",
-            "title": "Mean"
-          }
-        },
-        "type": "object",
-        "required": [
-          "elements",
-          "differing",
-          "nonfinite",
-          "greatest",
-          "mean"
-        ],
-        "title": "DifferenceView",
-        "description": "How far two tensors are apart (`presentation.Difference`)."
       },
       "Draft": {
         "properties": {
@@ -18994,6 +19153,85 @@
         ],
         "title": "MappingNode"
       },
+      "MatchedView": {
+        "properties": {
+          "pairs": {
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Pairs"
+          },
+          "facts": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Facts"
+          },
+          "verdicts": {
+            "items": {
+              "$ref": "#/components/schemas/VerdictView"
+            },
+            "type": "array",
+            "title": "Verdicts"
+          },
+          "of": {
+            "type": "integer",
+            "title": "Of"
+          },
+          "ahead": {
+            "type": "integer",
+            "title": "Ahead"
+          },
+          "clear": {
+            "type": "integer",
+            "title": "Clear"
+          },
+          "behind": {
+            "type": "integer",
+            "title": "Behind"
+          },
+          "gain": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gain"
+          },
+          "unmatched": {
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Unmatched"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pairs",
+          "facts",
+          "verdicts",
+          "of",
+          "ahead",
+          "clear",
+          "behind",
+          "gain",
+          "unmatched"
+        ],
+        "title": "MatchedView",
+        "description": "Two sides' configurations paired, each pair differing in the same settings alone (`facts`; none: the\nsame configurations ran on both sides): the pairs (the baseline's cell, the side's), each one's verdict;\nof the pairs with a score on both sides (`of`), those the side is ahead in, those past the noise (`clear`),\nthose the baseline is ahead in past it (`behind`); the median of how much better the side is (`gain`); the\ncells of the baseline and of the side with no pair."
+      },
       "Meta": {
         "properties": {
           "naavik_version": {
@@ -20554,6 +20792,31 @@
         ],
         "title": "MoveSessionSettingsIntoSessionsView",
         "description": "Move the `session_config` a shared file sets, by its path from the\nrepository's root, into every session that gets it from there\n(`session_edit.MoveSessionSettingsIntoSessions`); saved on its own."
+      },
+      "NearView": {
+        "properties": {
+          "cell": {
+            "type": "integer",
+            "title": "Cell"
+          },
+          "facts": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Facts"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/VerdictView"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cell",
+          "facts",
+          "verdict"
+        ],
+        "title": "NearView"
       },
       "NewCampaign": {
         "properties": {
@@ -22562,6 +22825,41 @@
         ],
         "title": "Page[OperationView]"
       },
+      "PickView": {
+        "properties": {
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "nodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Nodes"
+          },
+          "experiments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Experiments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target",
+          "kind",
+          "nodes",
+          "experiments"
+        ],
+        "title": "PickView",
+        "description": "One thing picked (`comparison.picks.Pick`): its target; what it is (`experiment`, `launch`, `tag`,\n`mission_file`, `session_file`, `included_file`); its nodes in the file-and-launch graph (a tag's: its\nmembers); the experiments it stands for."
+      },
       "PlaceAddress": {
         "properties": {
           "at": {
@@ -23950,6 +24248,44 @@
         ],
         "title": "ReferenceView",
         "description": "`source` names `target` by `relation` (includes, runs, uses_project,\ninstalls), written at `at` in `source` (None: not where it is written)."
+      },
+      "RelatedView": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "common": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Common"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/StageView"
+            },
+            "type": "array",
+            "title": "Stages"
+          },
+          "shared": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Shared"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "common",
+          "stages",
+          "shared"
+        ],
+        "title": "RelatedView",
+        "description": "How a side and the baseline are related, as picked (`comparison.picks.Related`): `same` (the same runs),\n`under` (the side's runs are among the baseline's) or `holds` (the reverse), `overlap` (some are both's:\n`common`), `stage` (`stages`), `side_by_side` (under `shared`: graph nodes, the nearest first), `apart`."
       },
       "ReleasedJob": {
         "properties": {
@@ -26141,6 +26477,403 @@
         "title": "SharedFileMove",
         "description": "Shared component files (the repository's paths) and the level to\nmove them to: their campaign's shared components (`campaign`, the\ncampaign's name) or the global ones (`repository`, no campaign)."
       },
+      "SideCellView": {
+        "properties": {
+          "configuration": {
+            "type": "string",
+            "title": "Configuration"
+          },
+          "experiments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Experiments"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpreadView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "configuration",
+          "experiments",
+          "score"
+        ],
+        "title": "SideCellView",
+        "description": "A side's runs of one configuration: the configuration (its `key`, as a mission overview of the same\ntargets names it), the runs, and their score (null: no finished run with the outcome)."
+      },
+      "SideFactView": {
+        "properties": {
+          "component": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Component"
+          },
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Path"
+          },
+          "address": {
+            "type": "string",
+            "title": "Address"
+          }
+        },
+        "type": "object",
+        "required": [
+          "component",
+          "path",
+          "address"
+        ],
+        "title": "SideFactView",
+        "description": "A setting that differs among the configurations placed (`component`, null for the session's own entries,\nand `path` in it; `address` as mission files write it)."
+      },
+      "SideStartView": {
+        "properties": {
+          "session_file": {
+            "type": "string",
+            "title": "Session File"
+          },
+          "commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "configuration": {
+            "type": "string",
+            "title": "Configuration"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_file",
+          "commit",
+          "version",
+          "configuration"
+        ],
+        "title": "SideStartView",
+        "description": "A starting point: a session file as written (one per content: `version`, from 1; `commit` null: as it is\nnow, never launched so), and its configuration's `key`."
+      },
+      "SideValueView": {
+        "properties": {
+          "value": {
+            "title": "Value"
+          },
+          "present": {
+            "type": "boolean",
+            "title": "Present"
+          },
+          "default": {
+            "type": "boolean",
+            "title": "Default"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OriginView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "node": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "present",
+          "default",
+          "origin",
+          "node"
+        ],
+        "title": "SideValueView",
+        "description": "A value of a setting on a side, and the graph node that sets it (`file:<path>`: the session file, a file\nit includes, the mission file whose recipe overrides or sweeps it; null: none does: filled in when launched,\nor the code's default)."
+      },
+      "SideView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "picks": {
+            "items": {
+              "$ref": "#/components/schemas/PickView"
+            },
+            "type": "array",
+            "title": "Picks"
+          },
+          "experiments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Experiments"
+          },
+          "elsewhere": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Elsewhere"
+          },
+          "unplaced": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unplaced"
+          },
+          "runs": {
+            "type": "string",
+            "title": "Runs"
+          },
+          "shape": {
+            "type": "string",
+            "title": "Shape"
+          },
+          "cells": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Cells"
+          },
+          "files": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Files"
+          },
+          "best": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Best"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
+          "not_here": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Not Here"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "picks",
+          "experiments",
+          "elsewhere",
+          "unplaced",
+          "runs",
+          "shape",
+          "cells",
+          "files",
+          "best",
+          "low",
+          "high",
+          "not_here"
+        ],
+        "title": "SideView",
+        "description": "A side as it is compared (`comparison.sides.SideRead`)."
+      },
+      "SidesView": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OverviewOutcomeView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "sides": {
+            "items": {
+              "$ref": "#/components/schemas/SideView"
+            },
+            "type": "array",
+            "title": "Sides"
+          },
+          "baseline": {
+            "type": "integer",
+            "title": "Baseline"
+          },
+          "upto": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upto"
+          },
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/SideCellView"
+            },
+            "type": "array",
+            "title": "Cells"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/SideFactView"
+            },
+            "type": "array",
+            "title": "Facts"
+          },
+          "starts": {
+            "items": {
+              "$ref": "#/components/schemas/SideStartView"
+            },
+            "type": "array",
+            "title": "Starts"
+          },
+          "differences": {
+            "items": {
+              "$ref": "#/components/schemas/naavik__bridge__api__v1__sides__DifferenceView"
+            },
+            "type": "array",
+            "title": "Differences"
+          },
+          "against": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/AgainstView"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Against"
+          },
+          "shared": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Shared"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "warnings",
+          "outcome",
+          "tags",
+          "sides",
+          "baseline",
+          "upto",
+          "cells",
+          "facts",
+          "starts",
+          "differences",
+          "against",
+          "shared",
+          "problems"
+        ],
+        "title": "SidesView",
+        "description": "Sides compared (`comparison.sides.compare_sides`). Settings are named by their place in `facts`, cells by\ntheirs in `cells` (a verdict's `better` is a cell), starting points by theirs in `starts`."
+      },
       "SkippedExperiment": {
         "properties": {
           "task": {
@@ -26201,6 +26934,35 @@
         ],
         "title": "SpreadView",
         "description": "Values over runs: their mean, sample standard deviation (null for one), how many."
+      },
+      "StageView": {
+        "properties": {
+          "relation": {
+            "type": "string",
+            "title": "Relation"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "forward": {
+            "type": "boolean",
+            "title": "Forward"
+          }
+        },
+        "type": "object",
+        "required": [
+          "relation",
+          "source",
+          "target",
+          "forward"
+        ],
+        "title": "StageView",
+        "description": "A launch of one side joined to a launch of the other: `source` was `relation` (`trained_from`,\n`analyses`) `target`; `forward`: `source` is of the side (not of the baseline)."
       },
       "StatsView": {
         "properties": {
@@ -27614,7 +28376,7 @@
           "summary": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/DifferenceView"
+                "$ref": "#/components/schemas/naavik__bridge__api__v1__presentation__DifferenceView"
               },
               {
                 "type": "null"
@@ -27755,6 +28517,83 @@
         "title": "VerdictView",
         "description": "Two configurations' verdict (`comparison.outcome.Verdict`), linked or not: `better` (the difference is past\nits `margin`), `about` (within it), `one_run` (no configuration compared has two runs, so no noise is known:\nthe mean ahead), `unknown`; the difference (the second's less the first's, at `step`: the step both reached,\nnull when their runs ended at one), its noise (the standard error of the difference, from the seed spread of\nthe configurations compared), the margin (the noise times Student's 5% point) and the better one."
       },
+      "WithinView": {
+        "properties": {
+          "part": {
+            "type": "integer",
+            "title": "Part"
+          },
+          "rest": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Rest"
+          },
+          "of": {
+            "type": "integer",
+            "title": "Of"
+          },
+          "ahead": {
+            "type": "integer",
+            "title": "Ahead"
+          },
+          "clear": {
+            "type": "integer",
+            "title": "Clear"
+          },
+          "behind": {
+            "type": "integer",
+            "title": "Behind"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place"
+          },
+          "nearest": {
+            "items": {
+              "$ref": "#/components/schemas/NearView"
+            },
+            "type": "array",
+            "title": "Nearest"
+          },
+          "changed": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "part",
+          "rest",
+          "of",
+          "ahead",
+          "clear",
+          "behind",
+          "place",
+          "nearest",
+          "changed"
+        ],
+        "title": "WithinView",
+        "description": "Where a run sits among the rest of what it is part of: its cell and the rest's; of the rest's with a\nscore (`of`), those it is ahead of, clearly (`clear`), and those clearly ahead of it (`behind`); its place\nby the mean (1: the best); the rest's configurations it differs from least; and, of a session file picked,\nthe settings it changed from the file as written (null: the whole is no session file)."
+      },
       "WorkstationFetchDone": {
         "properties": {
           "kind": {
@@ -27805,6 +28644,70 @@
           "would_do"
         ],
         "title": "WorkstationFetchSummary"
+      },
+      "naavik__bridge__api__v1__presentation__DifferenceView": {
+        "properties": {
+          "elements": {
+            "type": "integer",
+            "title": "Elements"
+          },
+          "differing": {
+            "type": "integer",
+            "title": "Differing"
+          },
+          "nonfinite": {
+            "type": "integer",
+            "title": "Nonfinite"
+          },
+          "greatest": {
+            "type": "number",
+            "title": "Greatest"
+          },
+          "mean": {
+            "type": "number",
+            "title": "Mean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "elements",
+          "differing",
+          "nonfinite",
+          "greatest",
+          "mean"
+        ],
+        "title": "DifferenceView",
+        "description": "How far two tensors are apart (`presentation.Difference`)."
+      },
+      "naavik__bridge__api__v1__sides__DifferenceView": {
+        "properties": {
+          "fact": {
+            "type": "integer",
+            "title": "Fact"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "values": {
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/SideValueView"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Values"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fact",
+          "kind",
+          "values"
+        ],
+        "title": "DifferenceView",
+        "description": "A setting among the sides: each side's values of it (none: the side has no configuration), and what that\nmakes it: `same` (one value on every side), `between` (each side has one, not all the same), `inside` (a\nside has several)."
       }
     }
   }

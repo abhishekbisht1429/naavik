@@ -369,3 +369,107 @@ def test_one_side_alone_is_placed_and_scored_with_nothing_to_read_against(swept)
     assert (side.shape, len(side.cells), found.against) == (SET, 3, (None,))
     assert side.best == side.cells[2] and [each.kind for each in found.differences] == [INSIDE]
     assert THE_SAME not in {each.kind for each in found.differences}
+
+
+# -- `naavik compare --side` ------------------------------------------------------------------
+
+
+@pytest.fixture
+def at_the_prompt(tmp_path, monkeypatch):
+    """Two launches of one mission file on this machine's receipts, the second running three times as long and
+    doing better; and a session file nobody ran. What to give `naavik compare` to read them."""
+    from naavik.launcher.services.receipt import default_receipts_dir
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    short = launched(tmp_path, sweep(), receipts=default_receipts_dir(),
+                     files={"configs/quick.yaml": changed(max_iterations=7)})
+    long = launched(tmp_path, sweep(overrides=[{"path": "session_config.max_iterations", "value": 30}]),
+                    root=short.root, receipts=default_receipts_dir(), files={"notes.txt": "longer"})
+    fetched = tmp_path / "fetched"
+    wrote(fetched, short, [0.60, 0.62, 0.70, 0.72, 0.80, 0.82])
+    wrote(fetched, long, [0.65, 0.67, 0.75, 0.77, 0.85, 0.87])
+    return short, long, ["--repository", str(short.root), "--fetched", str(fetched), "--metric", "val/acc"]
+
+
+def test_naavik_compare_says_how_sides_are_related_what_differs_and_how_they_did(at_the_prompt, capsys):
+    from naavik.cli import main as naavik
+
+    short, long, here = at_the_prompt
+
+    assert naavik(["compare", "--side", f"short=launch:{short.launch}", "--side", f"long=launch:{long.launch}", *here]) == 0
+
+    said = capsys.readouterr().out
+    assert "long against short: long and short are side by side under batch.yaml." in said
+    # What differs, each value with the file that sets it.
+    assert "10 [session: configs/train.yaml]" in said and "30 [override: batch.yaml]" in said
+    assert "3 pairs of configurations, each differing in session_config.max_iterations alone: long ahead in 3 of 3" in said
+    assert "short [lr=0.001] | long [lr=0.001]: long [lr=0.001] better" in said
+
+
+def test_naavik_compare_reads_a_run_where_it_sits_and_files_nobody_ran_by_what_they_say(at_the_prompt, capsys):
+    from naavik.cli import main as naavik
+
+    short, _, here = at_the_prompt
+
+    middle = ",".join(rate(short, 1))
+    assert naavik(["compare", "--side", f"all=launch:{short.launch}", "--side", f"middle={middle}", *here]) == 0
+    said = capsys.readouterr().out
+    assert "middle against all: middle is part of all: read against the rest of it." in said
+    assert "middle is 2 of 3 by its mean: ahead of 1 of 2 others" in said
+
+    assert naavik(["compare", "--side", "ran=file:configs/train.yaml", "--side", "quick=file:configs/quick.yaml", *here]) == 0
+    said = capsys.readouterr().out
+    assert "quick  file:configs/quick.yaml: nothing run" in said
+    assert "7 [session: configs/quick.yaml]" in said and "Nothing was run from quick." in said
+
+
+def test_naavik_compare_gives_sides_as_data_and_reads_against_the_baseline_named(at_the_prompt, capsys):
+    import json
+
+    from naavik.cli import main as naavik
+
+    short, long, here = at_the_prompt
+    sides = ["--side", f"low={','.join(rate(short, 0))}", "--side", f"high={','.join(rate(long, 2))}"]
+
+    assert naavik(["compare", *sides, "--baseline", "high", "--json", *here]) == 0
+
+    found = json.loads(capsys.readouterr().out)
+    assert (found["baseline"], found["outcome"]["tag"]) == (1, "val/acc")
+    assert [side["name"] for side in found["sides"]] == ["low", "high"]
+    (against, none) = found["against"]
+    assert none is None and (against["reading"], against["verdict"]["verdict"]) == ("pair", "better")
+    assert against["verdict"]["better"] == found["sides"][1]["cells"][0]
+    assert sorted(found["facts"][index]["address"] for index in against["apart"]) == [
+        "optimizer: optimizer.kwargs.lr", "session_config.max_iterations"]
+    # Each value names the graph node that sets it.
+    (length,) = [item for item in found["differences"]
+                 if found["facts"][item["fact"]]["address"] == "session_config.max_iterations"]
+    assert [[value["node"] for value in side] for side in length["values"]] == [["file:configs/train.yaml"], ["file:batch.yaml"]]
+    # A cell is a side's runs of a configuration, named as the overview names configurations.
+    assert all(cell["configuration"] and cell["score"]["n"] == 2 for cell in found["cells"])
+
+
+@pytest.mark.parametrize("asked, said", [
+    (["--side", "broken"], "a side is NAME=TARGET"),
+    (["--side", "a=file:batch.yaml", "--side", "a=file:batch.yaml"], "two sides are named 'a'"),
+    (["--side", "a=file:batch.yaml", "--baseline", "b"], "the baseline is one of the sides (a), not 'b'"),
+    (["--side", "a=file:batch.yaml", "launch:whatever"], "sides (--side NAME=TARGET,...) or targets, not both"),
+    (["--side", "a=file:batch.yaml", "--metric", "val/f1"], "no run read here writes 'val/f1'"),
+])
+def test_naavik_compare_refuses_sides_it_cannot_read_with_the_reason(at_the_prompt, capsys, asked, said):
+    from naavik.cli import main as naavik
+
+    assert naavik(["compare", *asked, *at_the_prompt[2][:4]]) == 2
+    assert said in capsys.readouterr().err
+
+
+def test_naavik_compare_takes_a_file_as_a_target(at_the_prompt, capsys):
+    import json
+
+    from naavik.cli import main as naavik
+
+    short, long, here = at_the_prompt
+
+    assert naavik(["compare", "file:batch.yaml", "--json", *here]) == 0
+
+    assert len(json.loads(capsys.readouterr().out)["experiments"]) == 12
