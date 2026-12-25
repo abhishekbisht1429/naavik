@@ -12,7 +12,7 @@ import { ComparePair } from "./ComparePair";
 import { ValueChange } from "./ValueChange";
 
 import { iterationSpan, launchReads, namesText, provenanceText, stepText } from "./analyses";
-import { AlongTraining } from "./AlongTraining";
+import { AlongOrSaid } from "./AlongTraining";
 import { differences, fileShort, type Overview, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, standing, startNames, valueNames, valueText } from "./overview";
 import type { SelectedProps } from "./SelectedConfiguration";
 import { againLink, overviewLink } from "./overviewAddress";
@@ -95,7 +95,7 @@ export function SelectedAnalysis({ overview, asked, index, names, launchNumbers,
         </div>
       </div>
 
-      <AlongTraining quantity={by.tag} label={`${by.tag} of ${names[index]} along training`}
+      <AlongOrSaid quantity={by.tag} label={`${by.tag} of ${names[index]} along training`} format={format}
         heading={`${by.tag} along training`} detail="at each checkpoint's iteration"
         lines={[{ name: names[index]!, points: along }, ...(bestAlong.length ? [{ name: names[best!]!, points: bestAlong }] : [])]} />
 

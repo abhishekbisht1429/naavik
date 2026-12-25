@@ -7,7 +7,7 @@ import { Link } from "@tanstack/react-router";
 
 import { useDomain } from "../../../api/hooks";
 import { alongCheckpoints } from "./analyses";
-import { AlongTraining } from "./AlongTraining";
+import { AlongOrSaid } from "./AlongTraining";
 import {
   cautionsSay, comparedRuns, linkVerdict, type Overview, type OverviewAsked, overviewOf, overviewQuery, pairDifferences, runLabels, scoreColour, scoreFormat, scoreRange, scoredBy, verdictSays,
 } from "./overview";
@@ -78,7 +78,7 @@ export function ComparePair({ overview, asked, a, b, names, onClose }: {
         ) : <span className="mo-dim" style={{ fontSize: 12 }}>nothing they record: only their seeds</span>}
       </div>
       {analysis ? (
-        <AlongTraining quantity={by.tag} label={`${by.tag} of ${names[a]} and ${names[b]} along training`}
+        <AlongOrSaid quantity={by.tag} label={`${by.tag} of ${names[a]} and ${names[b]} along training`} format={format}
           lines={[a, b].map((index) => ({ name: names[index]!, points: alongCheckpoints(overview, index) }))} />
       ) : tag && runs.length > 0 ? (
         <RunCurves tag={tag} runs={runs} label={`${tag} of both over training`} figureLabel={`${tag} of ${names[a]} and ${names[b]}`}

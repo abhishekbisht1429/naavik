@@ -420,6 +420,68 @@ test("scored by an analysis: a configuration not analysed is said so; the select
   await waitFor(() => expect(router.state.location.pathname).toBe(`/missions/${PROBES}`));
 });
 
+/** The overview scored by the probe at depth 1, as the address asks it. */
+const byProbe = (url: URL) => analysedAsked(url.searchParams.get("metric") ? url : new URL(
+  `${url.origin}${url.pathname}?analysis=${PROBES}&own=${encodeURIComponent("{\"probe.depth\":1}")}`));
+
+test("scored by an analysis, the selected configuration's chart is of that quantity at its checkpoints; its own sessions' metric is a second chart, said not to score the page", async () => {
+  renderAt(`/missions/${PATH}`, byProbe);
+  await screen.findByRole("img", { name: /mission ring/i });
+  const selected = within(screen.getByRole("region", { name: "The selected configuration" }));
+  expect(selected.getByText("A1 · selected")).toBeTruthy();
+
+  // What scores the page first: the probe's accuracy at A1's two checkpoints analysed.
+  const outcome = selected.getByRole("figure", { name: "probe/acc along training" });
+  expect(selected.getByLabelText("probe/acc at its checkpoints").textContent).toMatch(/^probe\/acc at its checkpoints \(probes\.yaml\)/);
+  const own = selected.getByLabelText("val/acc over training");
+  expect(own.textContent).toMatch(/^val\/acc along training \(its own sessions: not what scores the page\)/);
+  expect(outcome.compareDocumentPosition(own) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("scored by its runs' own metric, the selected configuration's first chart is of that metric, the analyses' values after it", async () => {
+  renderAt(`/missions/${PATH}`, analysedAsked);
+  const ring = within(await screen.findByRole("img", { name: /mission ring/i }));
+  fireEvent.click(ring.getByRole("button", { name: /^A1 / }));
+  const selected = within(screen.getByRole("region", { name: "The selected configuration" }));
+
+  const own = selected.getByLabelText("val/acc over training");
+  expect(own.textContent).toMatch(/^val\/acc along training \(its own sessions\)/);
+  expect(own.textContent).not.toMatch(/not what scores the page/);
+  expect(own.compareDocumentPosition(selected.getByRole("figure", { name: "probe/acc along training" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("scored by an analysis with one checkpoint analysed, or none: the selected panel and a pair compared say so in words, and no other metric passes for it", async () => {
+  // Each configuration analysed at its 20k checkpoint only.
+  const once = (url: URL) => {
+    const answer = byProbe(url);
+    return { ...answer, analysed: answer.analysed.map((item) => ({ ...item, points: item.points.slice(-1) })) };
+  };
+  renderAt(`/missions/${PATH}`, once);
+  const ring = within(await screen.findByRole("img", { name: /mission ring/i }));
+  const selected = () => within(screen.getByRole("region", { name: "The selected configuration" }));
+
+  // A1, analysed once: its value there, in words; no curve of the probe, and its own metric is not the outcome's.
+  expect(selected().getByText("A1 · selected")).toBeTruthy();
+  expect(selected().getByRole("note", { name: "probe/acc at its checkpoints" }).textContent)
+    .toBe("probe/acc at the one checkpoint analysed (20k): 0.660 · one checkpoint is no curve.");
+  expect(selected().queryByRole("figure", { name: "probe/acc along training" })).toBeNull();
+  expect(selected().getByLabelText("val/acc over training").textContent).toMatch(/not what scores the page/);
+
+  // Compared with B0 in place: both said at that checkpoint.
+  fireEvent.click(selected().getByRole("button", { name: "Compare with…" }));
+  fireEvent.click(ring.getByRole("button", { name: /^B0 / }));
+  const pair = within(await screen.findByRole("region", { name: "A1 compared with B0" }));
+  expect(pair.getByRole("note", { name: "probe/acc of A1 and B0 along training" }).textContent)
+    .toBe("probe/acc at the one checkpoint analysed (20k): A1 0.660, B0 0.600 · one checkpoint is no curve.");
+  expect(pair.queryByLabelText("val/acc over training")).toBeNull();
+  fireEvent.click(pair.getByRole("button", { name: "Close the comparison" }));
+
+  // A0, never analysed: said, with no curve of something else in the outcome's place.
+  fireEvent.click(ring.getByRole("button", { name: /^A0 / }));
+  expect(selected().getByRole("note", { name: "probe/acc at its checkpoints" }).textContent)
+    .toBe("No probe/acc to draw: not analysed, or its analyses are not fetched here.");
+});
+
 test("training vs analysis: a dot per configuration analysed, the best by the analysis ranked by its runs", async () => {
   renderAt(`/missions/${PATH}`, analysedAsked);
 

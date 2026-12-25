@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
 
 import { AnchorLink, MenuItemLink } from "../../../ui/links";
 import { FigureHeight } from "../../../ui/figures";
-import { ALONG_HEIGHT, type AlongLine, AlongTraining, drawnAlong } from "./AlongTraining";
+import { ALONG_HEIGHT, type AlongLine, AlongOrSaid, AlongTraining, drawnAlong } from "./AlongTraining";
 import { ComparePair } from "./ComparePair";
 import { namedAs, RunCurves } from "./RunCurves";
 import { runStateColour, runStateText, type RunState } from "./runStates";
@@ -158,10 +158,12 @@ export function SelectedConfiguration({ overview, asked, index, names, launchNum
         </div>
       )}
 
-      <Charts overview={overview} along={along} trained={tag && launches.length > 0 ? (
+      <Charts overview={overview} along={along} format={format} trained={tag && launches.length > 0 ? (
         <RunCurves tag={tag} runs={runs.filter((run) => launches.includes(run.launch))}
           named={(curves) => namedAs(curves, () => names[index]!, runLabels(overview, runs, names).label)} figureLabel={`${tag} of the selected configuration`}
-          label={along.length ? `${tag} along training (its own sessions)` : undefined} />
+          // Beside an analysis's values it says whose it is; where an analysis scores the page, that it does not.
+          label={byAnalysis ? `${tag} along training (its own sessions: not what scores the page)`
+            : along.length ? `${tag} along training (its own sessions)` : undefined} />
       ) : null} />
 
       {(along.length > 0 || overview.analyses.length > 0) && (
@@ -193,32 +195,41 @@ export function SelectedConfiguration({ overview, asked, index, names, launchNum
   );
 }
 
-/** Its charts, each as wide as the panel, side by side only where both have room: what scores the page first (the
- * analyses of its checkpoints when an analysis does, else its runs' own curves). */
-function Charts({ overview, along, trained }: { overview: Overview; along: AnalysedAlong[]; trained: ReactNode }) {
+/** Its charts, each as wide as the panel, side by side only where both have room: what scores the page first. An
+ * analysis scores it: that quantity at its checkpoints (said in words where there is no line to draw: one
+ * checkpoint, or none analysed), then its own sessions' metric, titled as not the outcome. Its runs score it: their
+ * curves, then what the analyses of its checkpoints found. */
+function Charts({ overview, along, trained, format }: {
+  overview: Overview; along: AnalysedAlong[]; trained: ReactNode; format: (value: number) => string;
+}) {
   const lines = analysedLines(overview, along);
-  const analysed = drawnAlong(lines.lines) ? (
-    <AlongTraining lines={lines.lines} quantity={lines.quantity} label={`${lines.quantity} along training`}
-      heading={`${lines.quantity} at its checkpoints`} detail={lines.files.join(", ")} />
-  ) : null;
+  const chart = { lines: lines.lines, quantity: lines.quantity, label: `${lines.quantity} along training`,
+    heading: `${lines.quantity} at its checkpoints`, detail: lines.files.join(", ") };
+  const analysed = overview.analysis ? <AlongOrSaid {...chart} format={format} />
+    : drawnAlong(lines.lines) ? <AlongTraining {...chart} /> : null;
   if (!trained && !analysed) return null;
   // Two charts are one height, to be read across.
-  const curves = trained && <FigureHeight height={analysed ? ALONG_HEIGHT : null}>{trained}</FigureHeight>;
+  const curves = trained && <FigureHeight height={drawnAlong(lines.lines) ? ALONG_HEIGHT : null}>{trained}</FigureHeight>;
   return <div className="mo-charts">{overview.analysis ? <>{analysed}{curves}</> : <>{curves}{analysed}</>}</div>;
 }
 
-/** Its values along training, an analysis configuration each (of the quantity each analysis mission shows): the one
- * scoring the page first; of more than one analysis mission, each says whose. */
+/** Its values along training, an analysis configuration each. An analysis scores the page: that quantity as its
+ * mission's analysis configurations found it, the one asked first (what another mission shows is another quantity:
+ * its row says it). Else the quantity each analysis mission shows; of more than one mission, each says whose. */
 function analysedLines(overview: Overview, along: AnalysedAlong[]): { lines: AlongLine[]; quantity: string; files: string[] } {
-  const asked = overview.analysis?.entry;
-  const ordered = [...along].sort((a, b) => Number(b.entry === asked) - Number(a.entry === asked) || a.entry - b.entry);
-  const quantity = ordered.length ? overview.analysis_entries[ordered[0]!.entry]?.quantity ?? "" : "";
+  const scored = overview.analysis;
+  const asked = scored?.entry;
+  const entryOf = (item: AnalysedAlong) => overview.analysis_entries[item.entry];
+  const shown = scored ? along.filter((item) => entryOf(item)?.file === scored.file && entryOf(item)?.quantity === scored.quantity) : along;
+  const ordered = [...shown].sort((a, b) => Number(b.entry === asked) - Number(a.entry === asked) || a.entry - b.entry);
+  const quantity = scored ? scoredBy(overview).tag : ordered.length ? entryOf(ordered[0]!)?.quantity ?? "" : "";
   const missions = analysisMissionNames(overview);
-  const files = [...new Set(ordered.map((item) => missions.get(overview.analysis_entries[item.entry]?.file ?? null) ?? ""))];
+  const files = scored ? [missions.get(scored.file ?? null) ?? ""]
+    : [...new Set(ordered.map((item) => missions.get(entryOf(item)?.file ?? null) ?? ""))];
   // Of more than one analysis mission: each line says whose, by what tells their names apart (`(2026-12-23)`).
   const apart = new Map(files.length > 1 ? files.map((file, index) => [file, namesApart(files)[index]!]) : []);
   const lines = ordered.map((item) => {
-    const entry = overview.analysis_entries[item.entry];
+    const entry = entryOf(item);
     const whose = entry ? apart.get(missions.get(entry.file ?? null) ?? "") : undefined;
     return { name: entry ? `${whose ? `${whose} ` : ""}${entryName(overview, entry)}` : `analysis ${item.entry}`, points: item.points };
   });
