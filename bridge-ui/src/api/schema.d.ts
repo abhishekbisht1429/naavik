@@ -4609,6 +4609,22 @@ export interface components {
             target: string;
         };
         /**
+         * DifferenceView
+         * @description How far two tensors are apart (`presentation.Difference`).
+         */
+        DifferenceView: {
+            /** Elements */
+            elements: number;
+            /** Differing */
+            differing: number;
+            /** Nonfinite */
+            nonfinite: number;
+            /** Greatest */
+            greatest: number;
+            /** Mean */
+            mean: number;
+        };
+        /**
          * Draft
          * @description A mission file's mapping as it would be saved at `path` (the
          *     repository's), previewed for `host` (None: the default one); `jobs` /
@@ -8723,6 +8739,20 @@ export interface components {
             score: components["schemas"]["SpreadView"] | null;
         };
         /**
+         * SideDifferenceView
+         * @description A setting among the sides: each side's values of it (none: the side has no configuration), and what that
+         *     makes it: `same` (one value on every side), `between` (each side has one, not all the same), `inside` (a
+         *     side has several).
+         */
+        SideDifferenceView: {
+            /** Fact */
+            fact: number;
+            /** Kind */
+            kind: string;
+            /** Values */
+            values: components["schemas"]["SideValueView"][][];
+        };
+        /**
          * SideFactView
          * @description A setting that differs among the configurations placed (`component`, null for the session's own entries,
          *     and `path` in it; `address` as mission files write it).
@@ -8826,7 +8856,7 @@ export interface components {
             /** Starts */
             starts: components["schemas"]["SideStartView"][];
             /** Differences */
-            differences: components["schemas"]["naavik__bridge__api__v1__sides__DifferenceView"][];
+            differences: components["schemas"]["SideDifferenceView"][];
             /** Against */
             against: (components["schemas"]["AgainstView"] | null)[];
             /** Shared */
@@ -9374,7 +9404,7 @@ export interface components {
             a: components["schemas"]["RecordedValueView"] | null;
             b: components["schemas"]["RecordedValueView"] | null;
             difference: components["schemas"]["RecordedValueView"] | null;
-            summary: components["schemas"]["naavik__bridge__api__v1__presentation__DifferenceView"] | null;
+            summary: components["schemas"]["DifferenceView"] | null;
             table: components["schemas"]["ComparedTableView"] | null;
             /** Notes */
             notes: string[];
@@ -9463,36 +9493,6 @@ export interface components {
             mission: null;
             /** Would Do */
             would_do: string[];
-        };
-        /**
-         * DifferenceView
-         * @description How far two tensors are apart (`presentation.Difference`).
-         */
-        naavik__bridge__api__v1__presentation__DifferenceView: {
-            /** Elements */
-            elements: number;
-            /** Differing */
-            differing: number;
-            /** Nonfinite */
-            nonfinite: number;
-            /** Greatest */
-            greatest: number;
-            /** Mean */
-            mean: number;
-        };
-        /**
-         * DifferenceView
-         * @description A setting among the sides: each side's values of it (none: the side has no configuration), and what that
-         *     makes it: `same` (one value on every side), `between` (each side has one, not all the same), `inside` (a
-         *     side has several).
-         */
-        naavik__bridge__api__v1__sides__DifferenceView: {
-            /** Fact */
-            fact: number;
-            /** Kind */
-            kind: string;
-            /** Values */
-            values: components["schemas"]["SideValueView"][][];
         };
     };
     responses: never;

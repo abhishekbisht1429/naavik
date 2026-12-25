@@ -21,12 +21,16 @@ cell (`outcome.Cell`): the same configuration on two sides is two cells.
 what:
 
 - one configuration against one: the verdict (`outcome`'s rule), `PAIR`;
-- a run among the rest of what it is part of: where it sits, `WITHIN`;
+- a run among the rest of what it is part of: where it sits, `WITHIN` (a part of
+  several configurations reads against the rest as a set does);
 - a set against a set: `MATCHED` where their configurations pair up, each
   pair differing in the same thing alone (nothing: the same configurations
   ran on both sides); else `BEST_OF_EACH`, the verdict between each side's
   best, which says the best was picked (`outcome.PICKED_BEST`). A mean over
   unlike configurations is never a result;
+- a side trained from the other's checkpoints is compared as any other, before and
+  after: every verdict says its score carries the other's training
+  (`outcome.CARRIES_EARLIER`);
 - nothing to judge: the same runs (`SAME_RUNS`); a side with no run, or no
   metric written (`UNREAD`: its settings still compare); an analysis and
   training (`NOT_ALTERNATIVES`: an analysis is about the training it
@@ -50,9 +54,9 @@ from naavik.comparison.config import Fact, Value, value_key
 from naavik.comparison.effective import ComparisonError, is_analysis, parts_of, session_file_now
 from naavik.comparison.experiments import Compared, compare_experiments, launches_of
 from naavik.comparison.outcome import (
-    BETTER, PICKED_BEST, UNKNOWN, Cell, Outcome, Reading, Spread, Verdict, cells_read, ranked)
+    BETTER, CARRIES_EARLIER, PICKED_BEST, UNKNOWN, Cell, Outcome, Reading, Spread, Verdict, cells_read, ranked)
 from naavik.comparison.picks import (
-    HOLDS, SAME, SESSION_FILE, STAGE, UNDER, Pick, Related, checkout_graph, configs_of, picked, related)
+    HOLDS, SAME, SESSION_FILE, STAGE, UNDER, Pick, Related, checkout_graph, configs_of, nodes_of, picked, related)
 
 if TYPE_CHECKING:
     from naavik.graphs import Graph
@@ -282,8 +286,7 @@ def compare_sides(sides: Sequence[Side], *, root: str | os.PathLike, fetched: st
     scores = tuple(None if read is None else read.score(index) for index in range(len(cells)))
     made = [_ranged(side, scores, None if read is None else read.outcome) for side in made]
 
-    whole = [Pick(side.name, "side", tuple(dict.fromkeys(node for pick in mine for node in pick.nodes)), names)
-             for side, mine, names in zip(sides, picks, named)]
+    whole = [Pick(side.name, "side", nodes_of(mine), names) for side, mine, names in zip(sides, picks, named)]
     against = tuple(
         None if index == baseline else _against(
             known, compared, read, cells, scores, made[index], made[baseline],
@@ -358,6 +361,23 @@ def _ranged(side: SideRead, scores: Sequence[Spread | None], outcome: Outcome | 
 def _against(graph, compared: Compared, read: Reading | None, cells: Sequence[Cell],
              scores: Sequence[Spread | None], side: SideRead, base: SideRead, how: Related,
              upto: int | None) -> Against:
+    from naavik.launcher.services.launch_graph import TRAINED_FROM
+
+    found = _read_against(compared, read, cells, scores, side, base, how, upto)
+    if how.kind != STAGE or not any(stage.relation == TRAINED_FROM.name for stage in how.stages):
+        return found
+
+    def carried(verdict: Verdict) -> Verdict:
+        return verdict if verdict.difference is None else replace(verdict, cautions=(*verdict.cautions, CARRIES_EARLIER))
+
+    return replace(found, verdict=None if found.verdict is None else carried(found.verdict),
+                   matched=None if found.matched is None else replace(
+                       found.matched, verdicts=tuple(carried(verdict) for verdict in found.matched.verdicts)))
+
+
+def _read_against(compared: Compared, read: Reading | None, cells: Sequence[Cell],
+                  scores: Sequence[Spread | None], side: SideRead, base: SideRead, how: Related,
+                  upto: int | None) -> Against:
     apart, mixed = _settings_apart(compared, cells, side, base)
     said = {"related": how, "apart": apart, "mixed": mixed}
     from naavik.launcher.services.launch_graph import ANALYSES as ANALYSES_ANOTHER
@@ -374,7 +394,7 @@ def _against(graph, compared: Compared, read: Reading | None, cells: Sequence[Ce
         return Against(reading=ANALYSES, **said, reason=(
             "analyses are compared on their mission's overview, scored by what they recorded"))
     if how.kind == SAME:
-        return Against(reading=SAME_RUNS, **said, reason="the two stand for the same runs")
+        return Against(reading=SAME_RUNS, **said, reason="the two sides stand for the same thing")
     for one in (side, base):
         if one.shape == NO_RUNS:
             return Against(reading=UNREAD, **said, reason=_no_runs(one))
@@ -453,9 +473,13 @@ def _within(compared: Compared, read: Reading, cells: Sequence[Cell], scores: Se
     apart = {other: _apart_in(compared, cells[mine].node, cells[other].node) for other in whole.cells}
     near = sorted(whole.cells, key=lambda other: (len(apart[other]), other))[:NEAREST]
     changed = None
+    graph = compared.graph
     starts = [start for start in whole.files if start is not None]
     if starts:
-        changed = _apart_in(compared, cells[mine].node, compared.graph.starts[starts[0]].node)
+        # Of several session files picked, the one the run was made from.
+        own = graph.starts[graph.nodes[cells[mine].node].start].session_file
+        start = next((start for start in starts if graph.starts[start].session_file == own), starts[0])
+        changed = _apart_in(compared, cells[mine].node, graph.starts[start].node)
     return Within(
         part=mine, rest=whole.cells, of=len(scored), ahead=sum(gains[other] > 0 for other in scored),
         clear=sum(verdicts[other].verdict == BETTER and verdicts[other].better == mine for other in scored),

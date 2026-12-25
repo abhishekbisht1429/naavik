@@ -8,11 +8,11 @@ import pytest
 import yaml
 
 from naavik.comparison import ComparisonError
-from naavik.comparison.outcome import BETTER, PICKED_BEST, UNKNOWN, Outcome
+from naavik.comparison.outcome import BETTER, CARRIES_EARLIER, PICKED_BEST, UNKNOWN, Outcome
 from naavik.comparison.picks import HOLDS, OVERLAP, SIDE_BY_SIDE, STAGE, UNDER
 from naavik.comparison.sides import (
-    ANALYSES, ANALYSIS, BEST_OF_EACH, BETWEEN, INSIDE, MATCHED, NO_RUNS, NOT_ALTERNATIVES, PAIR, POINT, SET, THE_SAME,
-    TRAINING, UNREAD, WITHIN, Side, compare_sides)
+    ANALYSES, ANALYSIS, BEST_OF_EACH, BETWEEN, INSIDE, MATCHED, NO_RUNS, NOT_ALTERNATIVES, PAIR, POINT, SAME_RUNS, SET,
+    THE_SAME, TRAINING, UNREAD, WITHIN, Side, compare_sides)
 from tests.comparison.launches import launched, launched_analysing, recipe, session
 from tests.comparison.test_experiments import LR, SEED, fetch
 
@@ -327,12 +327,38 @@ def test_an_analysis_is_no_alternative_to_the_training_it_analyses(swept, tmp_pa
     assert (among.against[1].reading, among.against[1].verdict) == (ANALYSES, None)
 
 
+def test_a_side_trained_from_the_other_is_compared_and_says_its_score_carries_that_training(again):
+    from naavik.comparison.picks import checkout_graph
+    from naavik.graphs import Edge, Graph
+
+    first, second, fetched = again
+    graph = checkout_graph(first.root, receipts_dir=first.receipts)
+    # The second launch's training started from the first's checkpoints.
+    staged = Graph(graph.schema, graph.nodes,
+                   (*graph.edges, Edge(f"launch:{second.launch}", f"launch:{first.launch}", "trained_from")))
+    sides = Side("base", (f"launch:{first.launch}",)), Side("tuned", (f"launch:{second.launch}",))
+
+    found = compare(first, fetched, *sides, graph=staged)
+    plain = compare(first, fetched, *sides, graph=graph)
+
+    against = found.against[1]
+    assert (against.related.kind, against.reading) == (STAGE, MATCHED)
+    assert [(stage.relation, stage.forward) for stage in against.related.stages] == [("trained_from", True)]
+    assert all(CARRIES_EARLIER in verdict.cautions for verdict in against.matched.verdicts)
+    # Compared as any two launches are, but for what the verdicts say.
+    assert [verdict.difference for verdict in against.matched.verdicts] == [
+        verdict.difference for verdict in plain.against[1].matched.verdicts]
+    assert not any(CARRIES_EARLIER in verdict.cautions for verdict in plain.against[1].matched.verdicts)
+    tuned_best = compare(first, fetched, Side("base", rate(first, 2)), Side("tuned", rate(second, 0)), graph=staged)
+    assert CARRIES_EARLIER in tuned_best.against[1].verdict.cautions
+
+
 def test_the_same_runs_named_twice_are_said_to_be_the_same(swept):
     launch, fetched = swept
 
     found = compare(launch, fetched, Side("launch", (f"launch:{launch.launch}",)), Side("file", ("file:batch.yaml",)))
 
-    assert (found.against[1].reading, found.against[1].verdict) == ("same_runs", None)
+    assert (found.against[1].reading, found.against[1].verdict) == (SAME_RUNS, None)
     assert set(found.shared) == set(found.sides[0].elsewhere) and len(found.shared) == 6
 
 

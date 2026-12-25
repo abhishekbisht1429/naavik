@@ -90,7 +90,7 @@ class SideValueView(ComparedValueView):
     node: str | None
 
 
-class DifferenceView(ApiModel):
+class SideDifferenceView(ApiModel):
     """A setting among the sides: each side's values of it (none: the side has no configuration), and what that
     makes it: `same` (one value on every side), `between` (each side has one, not all the same), `inside` (a
     side has several)."""
@@ -195,7 +195,7 @@ class SidesView(Reported):
     cells: list[SideCellView]
     facts: list[SideFactView]
     starts: list[SideStartView]
-    differences: list[DifferenceView]
+    differences: list[SideDifferenceView]
     #: Each side against the baseline (null: the baseline itself), in `sides`' order.
     against: list[AgainstView | None]
     #: The experiments sides that only overlap both name: they count on neither.

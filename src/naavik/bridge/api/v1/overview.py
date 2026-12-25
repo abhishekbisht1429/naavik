@@ -223,7 +223,8 @@ class VerdictView(ApiModel):
     #: What else may explain the difference: `code` (the runs compared are of more than one commit),
     #: `data_per_step` (the two differ in a batch's size or the processes: an equal step is not equal data),
     #: `runs_left_out` (a side has failed or stopped runs, not in its score), `spread_borrowed` (a side has one
-    #: run: its noise is what other configurations' seeds show).
+    #: run: its noise is what other configurations' seeds show). Of sides compared also `picked_best` (each side's
+    #: best of several was picked) and `carries_earlier` (one side was trained from the other's checkpoints).
     cautions: list[str] = []
 
     @classmethod

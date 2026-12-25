@@ -167,7 +167,8 @@ _READ_BY = {"last": "its last point", "best": "its best point", "mean_last_n": "
 #: What else may explain a difference (`outcome.CAUTIONS`), each in a few words.
 _CAUTIONS = {"code": "different code", "data_per_step": "a step is not the same amount of data",
              "runs_left_out": "failed or stopped runs left out", "spread_borrowed": "a side ran once",
-             "picked_best": "each the best of those tried: the more tried, the luckier the best looks"}
+             "picked_best": "each the best of those tried: the more tried, the luckier the best looks",
+             "carries_earlier": "one was trained from the other's checkpoints: its score carries that training"}
 
 
 def _number(value: float) -> str:
@@ -424,7 +425,7 @@ def _related_says(how, side: str, base: str) -> str:
     from naavik.graphs import joined_id_parts
 
     if how.kind == picks.SAME:
-        return f"{side} and {base} stand for the same runs"
+        return f"{side} and {base} stand for the same {'runs' if how.common else 'thing'}"
     if how.kind in (picks.UNDER, picks.HOLDS):
         part, whole = (side, base) if how.kind == picks.UNDER else (base, side)
         return f"{part} is part of {whole}: read against the rest of it"
@@ -469,7 +470,9 @@ def _print_sides(found) -> None:
               + ("" if found.upto is None else f", read no further than step {found.upto}") + ".")
 
     differing = [item for item in found.differences if item.kind != model.THE_SAME]
-    print("\nDiffer:" if differing else "\nNo setting differs among them.")
+    placed = any(side.cells or any(start is not None for start in side.files) for side in found.sides)
+    print("\nDiffer:" if differing else "\nNo setting differs among them." if placed
+          else "\nNo settings to compare: nothing was run from them, and none is a session file.")
     for item in differing:
         print(f"  {facts[item.fact].address}" + ("  (varies inside a side)" if item.kind == model.INSIDE else ""))
         for side, values in zip(found.sides, item.values):

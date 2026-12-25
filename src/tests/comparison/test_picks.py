@@ -9,7 +9,7 @@ import yaml
 from naavik.comparison import ComparisonError, experiments_of
 from naavik.comparison.picks import (
     APART, EXPERIMENT, HOLDS, INCLUDED_FILE, LAUNCH, MISSION_FILE, OVERLAP, SAME, SESSION_FILE, SIDE_BY_SIDE, STAGE,
-    UNDER, Pick, checkout_graph, lineage, picked, related)
+    TAG, UNDER, Pick, checkout_graph, lineage, picked, related)
 from naavik.graphs import Edge, Graph, Node, Relation, Schema
 from tests.comparison.launches import launched, recipe, session
 
@@ -63,6 +63,22 @@ def test_a_session_file_stands_for_the_experiments_that_ran_it_not_for_all_its_m
     # A file both sessions include stands for the experiments of both.
     data = picked("file:configs/data.yaml", graph, root=launch.root, receipts_dir=launch.receipts)
     assert (data.kind, set(data.experiments)) == (INCLUDED_FILE, set(mission.experiments))
+
+
+def test_a_tag_stands_for_what_it_selects_and_its_nodes_are_what_it_is_on(twice):
+    from naavik import tags
+
+    first, second, graph = twice
+    tags.add(first.root, "keep", [f"launch:{first.launch}", second.experiment("probes/sweep/000")], graph=graph)
+
+    pick = picked("tag:keep", graph, root=first.root, receipts_dir=first.receipts)
+
+    assert (pick.kind, set(pick.nodes)) == (TAG, {f"launch:{first.launch}", second.experiment("probes/sweep/000")})
+    assert set(pick.experiments) == {first.experiment("probes/sweep/000"), first.experiment("probes/sweep/001"),
+                                     second.experiment("probes/sweep/000")}
+    # The tagged launch is all inside the tag: one under the other.
+    launch = picked(f"launch:{first.launch}", graph, receipts_dir=first.receipts)
+    assert related(graph, launch, pick).kind == UNDER
 
 
 def test_a_file_is_a_target_wherever_targets_are_named(twice):
@@ -170,6 +186,17 @@ def test_a_launch_trained_from_another_is_a_stage_after_it_whichever_is_named_fi
     assert backward.stages[0].forward is False
 
 
+def test_a_launch_that_analyses_another_is_a_stage_of_it():
+    graph = drawn(*a_launch("trained", "missions/train.yaml", "configs/train.yaml", "a/x/000"),
+                  *a_launch("probed", "missions/probe.yaml", "configs/probe.yaml", "eval/p/000"),
+                  ("launch:probed", "analyses", "launch:trained"))
+
+    found = related(graph, launch_of(graph, "trained"), launch_of(graph, "probed"))
+
+    assert [(stage.relation, stage.source, stage.forward) for stage in found.stages] == [
+        ("analyses", "launch:probed", False)]
+
+
 def test_a_launch_only_run_after_another_is_no_stage_of_it():
     graph = drawn(*a_launch("early", "missions/one.yaml", "configs/one.yaml", "a/x/000"),
                   *a_launch("late", "missions/two.yaml", "configs/two.yaml", "a/y/000"),
@@ -195,6 +222,7 @@ def test_session_files_nobody_ran_are_side_by_side_under_what_both_include_or_ap
     a, b, c = (Pick(f"file:configs/{name}.yaml", SESSION_FILE, (f"file:configs/{name}.yaml",), ()) for name in "abc")
 
     assert related(graph, a, b) == related(graph, b, a)
+    assert related(graph, a, a).kind == SAME
     assert (related(graph, a, b).kind, related(graph, a, b).shared) == (SIDE_BY_SIDE, ("file:parts/data.yaml",))
     assert related(graph, a, c).kind == APART
 

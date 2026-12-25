@@ -35,7 +35,8 @@ EXPERIMENT, LAUNCH, TAG, MISSION_FILE, SESSION_FILE, INCLUDED_FILE = (
 #: The picks that are files with settings of their own to compare (a mission file's are its plan).
 FILE_KINDS = (MISSION_FILE, SESSION_FILE, INCLUDED_FILE)
 
-#: How two picks are related (`Related.kind`), in the order they are looked for: they stand for the same runs;
+#: How two picks are related (`Related.kind`), in the order they are looked for: they stand for the same runs
+#: (or, with no run, are the same nodes);
 #: the first's runs are among the second's (`UNDER`) or the reverse (`HOLDS`); some runs are both's; a launch
 #: of one was trained from, or analyses, a launch of the other; both hang under something (`Related.shared`);
 #: nothing joins them.
@@ -125,7 +126,7 @@ def experiments_under_file(graph: "Graph", path: str, *, receipts_dir: str | os.
                            session_files: Mapping[str, str | None] | None = None) -> tuple[str, ...]:
     """The experiments the config file at `path` stands for (see the module). `session_files`: the session file
     each experiment under it ran (None: read from the receipts, `session_files_of`)."""
-    from naavik.config_files.graph import MISSION, SESSION
+    from naavik.config_files.graph import SESSION
     from naavik.launcher.actions.file_and_launch_graph import EXPERIMENT as EXPERIMENT_NODE, FILES
     from naavik.graphs import joined_id_parts
     from naavik.tags.selection import under
@@ -212,6 +213,8 @@ def related(graph: "Graph", first: Pick, second: Pick,
         return Related(HOLDS, common)
     if common:
         return Related(OVERLAP, common)
+    if not mine and not theirs and first.nodes and set(first.nodes) == set(second.nodes):
+        return Related(SAME)
     stages = _stages(graph, first, second)
     if stages:
         return Related(STAGE, stages=stages)

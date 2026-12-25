@@ -15138,6 +15138,40 @@
         ],
         "title": "DependencyView"
       },
+      "DifferenceView": {
+        "properties": {
+          "elements": {
+            "type": "integer",
+            "title": "Elements"
+          },
+          "differing": {
+            "type": "integer",
+            "title": "Differing"
+          },
+          "nonfinite": {
+            "type": "integer",
+            "title": "Nonfinite"
+          },
+          "greatest": {
+            "type": "number",
+            "title": "Greatest"
+          },
+          "mean": {
+            "type": "number",
+            "title": "Mean"
+          }
+        },
+        "type": "object",
+        "required": [
+          "elements",
+          "differing",
+          "nonfinite",
+          "greatest",
+          "mean"
+        ],
+        "title": "DifferenceView",
+        "description": "How far two tensors are apart (`presentation.Difference`)."
+      },
       "Draft": {
         "properties": {
           "path": {
@@ -26510,6 +26544,36 @@
         "title": "SideCellView",
         "description": "A side's runs of one configuration: the configuration (its `key`, as a mission overview of the same\ntargets names it), the runs, and their score (null: no finished run with the outcome)."
       },
+      "SideDifferenceView": {
+        "properties": {
+          "fact": {
+            "type": "integer",
+            "title": "Fact"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "values": {
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/SideValueView"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Values"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fact",
+          "kind",
+          "values"
+        ],
+        "title": "SideDifferenceView",
+        "description": "A setting among the sides: each side's values of it (none: the side has no configuration), and what that\nmakes it: `same` (one value on every side), `between` (each side has one, not all the same), `inside` (a\nside has several)."
+      },
       "SideFactView": {
         "properties": {
           "component": {
@@ -26821,7 +26885,7 @@
           },
           "differences": {
             "items": {
-              "$ref": "#/components/schemas/naavik__bridge__api__v1__sides__DifferenceView"
+              "$ref": "#/components/schemas/SideDifferenceView"
             },
             "type": "array",
             "title": "Differences"
@@ -28376,7 +28440,7 @@
           "summary": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/naavik__bridge__api__v1__presentation__DifferenceView"
+                "$ref": "#/components/schemas/DifferenceView"
               },
               {
                 "type": "null"
@@ -28644,70 +28708,6 @@
           "would_do"
         ],
         "title": "WorkstationFetchSummary"
-      },
-      "naavik__bridge__api__v1__presentation__DifferenceView": {
-        "properties": {
-          "elements": {
-            "type": "integer",
-            "title": "Elements"
-          },
-          "differing": {
-            "type": "integer",
-            "title": "Differing"
-          },
-          "nonfinite": {
-            "type": "integer",
-            "title": "Nonfinite"
-          },
-          "greatest": {
-            "type": "number",
-            "title": "Greatest"
-          },
-          "mean": {
-            "type": "number",
-            "title": "Mean"
-          }
-        },
-        "type": "object",
-        "required": [
-          "elements",
-          "differing",
-          "nonfinite",
-          "greatest",
-          "mean"
-        ],
-        "title": "DifferenceView",
-        "description": "How far two tensors are apart (`presentation.Difference`)."
-      },
-      "naavik__bridge__api__v1__sides__DifferenceView": {
-        "properties": {
-          "fact": {
-            "type": "integer",
-            "title": "Fact"
-          },
-          "kind": {
-            "type": "string",
-            "title": "Kind"
-          },
-          "values": {
-            "items": {
-              "items": {
-                "$ref": "#/components/schemas/SideValueView"
-              },
-              "type": "array"
-            },
-            "type": "array",
-            "title": "Values"
-          }
-        },
-        "type": "object",
-        "required": [
-          "fact",
-          "kind",
-          "values"
-        ],
-        "title": "DifferenceView",
-        "description": "A setting among the sides: each side's values of it (none: the side has no configuration), and what that\nmakes it: `same` (one value on every side), `between` (each side has one, not all the same), `inside` (a\nside has several)."
       }
     }
   }
