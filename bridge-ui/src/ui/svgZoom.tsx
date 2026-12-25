@@ -83,8 +83,15 @@ export function useSvgZoom(width: number, height: number, most = 6): SvgZoom {
     step(kept({ k, x: at.x - ((at.x - from.x) * k) / from.k, y: at.y - ((at.y - from.y) * k) / from.k }));
   }, [kept, most, step]);
 
-  // Fitted again when what it draws changes size.
-  useEffect(() => settle(WHOLE), [width, height]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Fitted again when what it draws changes size: not when its page is only shown again (a page tab come back to
+  // runs its effects again), which leaves it zoomed as it was.
+  const fitted = useRef<{ width: number; height: number } | null>(null);
+  useEffect(() => {
+    const before = fitted.current;
+    fitted.current = { width, height };
+    if (before && before.width === width && before.height === height) return;
+    settle(WHOLE);
+  }, [width, height]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!svg) return;

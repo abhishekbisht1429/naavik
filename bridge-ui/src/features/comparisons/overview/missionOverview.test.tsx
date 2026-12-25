@@ -29,8 +29,9 @@ function launch(id: string, created: string): Model<"Mission"> {
   };
 }
 
-function renderAt(path: string, overview: (url: URL) => Model<"MissionOverviewView"> = () => overviewAnswer()) {
+function renderAt(path: string, overview: (url: URL) => Model<"MissionOverviewView"> = () => overviewAnswer(), tags?: Model<"TagView">[]) {
   const bridge = fakeBridge((url) => {
+    if (tags && url.pathname === "/api/v1/tags") return json({ items: tags, steps: { undo: null, redo: null } });
     if (url.pathname === "/api/v1/meta") return json(META);
     if (url.pathname === `/api/v1/mission-files/${PATH}`) return json(FILE);
     if (url.pathname === "/api/v1/launch-states/events") return liveEventStream().response;
@@ -239,6 +240,55 @@ test("a state hidden leaves the configurations none of whose runs is shown faint
   expect(states.getByRole("button", { name: "failed" }).getAttribute("aria-pressed")).toBe("false");
   fireEvent.click(states.getByRole("button", { name: "failed" }));
   await waitFor(() => expect(screen.queryAllByRole("button", { name: /\(hidden\)$/ })).toHaveLength(0));
+});
+
+test("how the overview is looked at is remembered: a state hidden, the tree, the launches listed are so when the page is opened again", async () => {
+  const base = overviewAnswer();
+  const failing = () => overviewAnswer({
+    experiments: base.experiments.map((experiment) => (experiment.configuration === 3 ? { ...experiment, state: "failed", status: "failed" } : experiment)),
+  });
+  renderAt(`/missions/${PATH}`, failing);
+  const states = within(await screen.findByRole("group", { name: "Show configurations by their runs' states" }));
+  fireEvent.click(states.getByRole("button", { name: "failed" }));
+  fireEvent.click(screen.getByText("Tree"));
+  await screen.findByRole("img", { name: "Configurations as a tree" });
+  fireEvent.click(screen.getByRole("button", { name: /show the list/ }));
+  await screen.findByRole("region", { name: "Launches" });
+
+  // The page closed and opened again (a reload: nothing of it left in memory).
+  cleanup();
+  renderAt(`/missions/${PATH}`, failing);
+
+  await screen.findByRole("img", { name: "Configurations as a tree" });
+  const again = within(screen.getByRole("group", { name: "Show configurations by their runs' states" }));
+  expect(again.getByRole("button", { name: "failed" }).getAttribute("aria-pressed")).toBe("false");
+  expect(await screen.findByRole("region", { name: "Launches" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /hide the list/ })).toBeTruthy();
+});
+
+test("the launches a tag limits the overview to are still so, counted and named, when the page is opened again", async () => {
+  const base = overviewAnswer();
+  const answer = (url: URL) => {
+    const asked = url.searchParams.getAll("launch");
+    return asked.length ? overviewAnswer({ launches: base.launches.filter((launch) => asked.includes(launch.launch)) }) : base;
+  };
+  const tags = [{ name: "keep", colour: "#a3e635", description: "", members: [`launch:${FIRST}`], gone: [] }];
+  renderAt(`/missions/${PATH}`, answer, tags);
+  const picker = await screen.findByRole("button", { name: "Launches shown" });
+  await waitFor(() => expect(picker.textContent).toContain("all 2"));
+  fireEvent.click(picker);
+  fireEvent.click(await screen.findByRole("checkbox", { name: /keep/ }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Launches shown" }).textContent).toContain("1 of 2"));
+
+  // The page closed and opened again (a reload: nothing of it left in memory).
+  cleanup();
+  renderAt(`/missions/${PATH}`, answer, tags);
+
+  const again = await screen.findByRole("button", { name: "Launches shown" });
+  expect(again.textContent).toContain("1 of 2");
+  expect(again.textContent).toContain("keep");
+  fireEvent.click(again);
+  expect((await screen.findByRole("checkbox", { name: /keep/ }) as HTMLInputElement).checked).toBe(true);
 });
 
 test("in the tree a larger score sits further along its track, whichever way is better, the tracks saying which", async () => {

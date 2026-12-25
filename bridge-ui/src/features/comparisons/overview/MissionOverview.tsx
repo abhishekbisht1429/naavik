@@ -12,7 +12,8 @@ import { keepPreviousData } from "@tanstack/react-query";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { useDomain } from "../../../api/hooks";
-import { useKept } from "../../../ui/kept";
+import { useKept, useRemembered } from "../../../ui/kept";
+import { ApiError } from "../../../api/client";
 import { Loading } from "../../../ui/Loading";
 import { SplitHandle } from "../../../ui/SplitHandle";
 import { missionKindColour } from "../../home/homeGraphStyle";
@@ -64,8 +65,9 @@ export function ExperimentsOverview({ of, name, onOpenFile, at = NOWHERE, onAt, 
   launches?: (onHoverLaunch?: (launch: string | null) => void) => ReactNode; launchesOpen?: boolean;
 }) {
   const keptBy = ofKey(of);
-  // Kept while the page is open (tabs unmount it): what was asked, and every launch it has.
-  const [asked, setAsked] = useKept<OverviewAsked>(`missionOverview:asked:${keptBy}`, {});
+  // Remembered by the browser: what was asked (the address says what it is scored by, when it does), and every
+  // launch it has, as last read whole (some of them asked, they are what the launches picker counts and offers).
+  const [asked, setAsked] = useRemembered<OverviewAsked>(`missionOverview:asked:${keptBy}`, {});
   // What the address scores it by (a link's, or one copied), over what was kept; a choice here goes to the address.
   const addressed = at.scored ? JSON.stringify(at.scored) : null;
   useEffect(() => {
@@ -78,10 +80,18 @@ export function ExperimentsOverview({ of, name, onOpenFile, at = NOWHERE, onAt, 
   const query = useMemo(() => overviewQuery(of, asked), [keptBy, asked]); // eslint-disable-line react-hooks/exhaustive-deps
   const overview = useDomain("/api/v1/missions/overview", { params: { query } },
     { refetchOnWindowFocus: false, placeholderData: keepPreviousData });
-  const [allLaunches, setAllLaunches] = useKept<string[]>(`missionOverview:launches:${keptBy}`, []);
+  // What was remembered asks for what the bridge now refuses (a launch since deleted, a quantity no longer
+  // recorded): asked again as the address says, so the page is never stuck on what a browser remembers.
+  const refused = overview.error instanceof ApiError && overview.error.status >= 400 && overview.error.status < 500;
   useEffect(() => {
-    if (overview.data && !asked.launches?.length) setAllLaunches(overview.data.launches.map((launch) => launch.launch));
-  }, [overview.data, asked.launches, setAllLaunches]);
+    if (refused && Object.keys(asked).length > 0 && JSON.stringify(scoredOf(asked)) !== addressed) setAsked(at.scored ?? {});
+  }, [refused]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [allLaunches, setAllLaunches] = useRemembered<string[]>(`missionOverview:launches:${keptBy}`, []);
+  useEffect(() => {
+    if (!overview.data || overview.isPlaceholderData || asked.launches?.length) return;
+    const all = overview.data.launches.map((launch) => launch.launch);
+    setAllLaunches((now) => (now.length === all.length && now.every((launch, at) => launch === all[at]) ? now : all));
+  }, [overview.data, overview.isPlaceholderData, asked.launches, setAllLaunches]);
   // Scored by the analysis the address names (its first entry not only of progress), once its entries are listed.
   const byAnalysis = useRef<string | null>(null);
   useEffect(() => {
@@ -162,16 +172,16 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
   const [comparing, setComparing] = useState(false);
   // The configuration compared with the selected one, in place under it.
   const [compared, setCompared] = useState<number | null>(null);
-  // The configurations as the mission ring or as a tree: kept per overview.
-  const [view, setView] = useKept<"graph" | "tree">(`missionOverview:view:${keptBy}`, "graph");
-  // The states hidden (by name), kept per overview: the configurations none of whose runs is shown, faint.
-  const [hiddenStates, setHiddenStates] = useKept<string[]>(`missionOverview:hidden:${keptBy}`, []);
+  // The configurations as the mission ring or as a tree: remembered per overview.
+  const [view, setView] = useRemembered<"graph" | "tree">(`missionOverview:view:${keptBy}`, "graph");
+  // The states hidden (by name), remembered per overview: the configurations none of whose runs is shown, faint.
+  const [hiddenStates, setHiddenStates] = useRemembered<string[]>(`missionOverview:hidden:${keptBy}`, []);
   const hidden = useMemo(() => hiddenConfigurations(overview.configurations.length, overview.experiments, hiddenStates),
     [overview.configurations.length, overview.experiments, hiddenStates]);
   // An analysis mission's own page: its configurations on the training it read, what its analyses recorded.
   const analysisMission = overview.kind === "analysis";
   const colour = missionKindColour(analysisMission ? "analysis" : "training");
-  const [kept, setBottom] = useKept<Bottom>(`missionOverview:bottom:${keptBy}`, analysisMission ? "recorded" : "effects");
+  const [kept, setBottom] = useRemembered<Bottom>(`missionOverview:bottom:${keptBy}`, analysisMission ? "recorded" : "effects");
   // Training vs analysis only while something is analysed; what its analyses recorded only of an analysis mission.
   const analysed = overview.analysed.length > 0;
   const bottom: Bottom = (kept === "analysis" && !analysed) || (kept === "recorded" && !analysisMission) ? "effects" : kept;
@@ -207,8 +217,8 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
   [fold, overview, numbers]);
   // What a launch hovered (on the timeline) does not change, kept as drawn: lighting its configurations draws only them.
   const header = useMemo(() => (
-    <OverviewHeader overview={overview} file={mission} asked={asked} onAsk={onAsk} allLaunches={allLaunches} launchNumbers={numbers} />
-  ), [overview, mission, asked, onAsk, allLaunches, numbers]);
+    <OverviewHeader overview={overview} file={mission} keptBy={keptBy} asked={asked} onAsk={onAsk} allLaunches={allLaunches} launchNumbers={numbers} />
+  ), [overview, mission, keptBy, asked, onAsk, allLaunches, numbers]);
   // The mission file the selected one's launches are of: where it is launched again.
   const selectedFile = mission ?? (selected === null ? null : launchesFile(overview, overview.configurations[selected]!.launches));
   const shown = useMemo(() => (selected === null ? null : analysisMission ? (
@@ -295,7 +305,7 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
             <AnalysisResults overview={overview} launchNumbers={numbers} />
           </>
         ) : bottom === "experiments" ? (
-          <EveryExperiment overview={overview} mission={name} names={names} launchNumbers={numbers} selected={selected}
+          <EveryExperiment overview={overview} mission={name} keptBy={keptBy} names={names} launchNumbers={numbers} selected={selected}
             onSelect={select} lit={lit} />
         ) : (
           <SettingEffects overview={overview} names={names} selected={selected} onSelect={select} lit={lit} />
@@ -329,7 +339,7 @@ const SELECTED_SHARE = 1 / 2.65;
 function usePanesSplit(keptBy: string, selected: boolean) {
   const { ref, width } = useElementSize();
   const side = useMediaQuery("(min-width: 1101px)", true);
-  const [kept, setKept] = useKept<number | null>(`missionOverview:selectedWidth:${keptBy}`, null);
+  const [kept, setKept] = useRemembered<number | null>(`missionOverview:selectedWidth:${keptBy}`, null);
   if (!selected || !side || !width) return { ref, columns: undefined, handle: null };
   const max = Math.max(SELECTED_LEAST, width - CONFIGURATIONS_LEAST);
   const value = Math.max(SELECTED_LEAST, Math.min(max, kept ?? Math.round(width * SELECTED_SHARE)));

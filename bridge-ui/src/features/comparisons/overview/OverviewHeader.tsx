@@ -19,11 +19,14 @@ import { analysisOutcomeText, askingEntry, launchReads, readsText } from "./anal
 import { analysisMissionNames, entryName, entryShort, entryTitle } from "./analysisNames";
 import { askedSettings, fileShort, launchFiles, type Overview, type OverviewAsked, READINGS, readingText } from "./overview";
 import { plural } from "../../missions/describe";
+import { useRemembered } from "../../../ui/kept";
 
 export interface HeaderProps {
   overview: Overview;
   /** The mission file it is of; null: of experiments picked (of any files: its launches' files are named). */
   file: string | null;
+  /** What its choices are remembered by (its overview's). */
+  keptBy: string;
   asked: OverviewAsked;
   onAsk: (asked: OverviewAsked) => void;
   /** Every launch of the mission (the launches picker's choices), whatever is picked. */
@@ -31,7 +34,7 @@ export interface HeaderProps {
   launchNumbers: ReadonlyMap<string, number>;
 }
 
-export function OverviewHeader({ overview, file, asked, onAsk, allLaunches, launchNumbers }: HeaderProps) {
+export function OverviewHeader({ overview, file, keptBy, asked, onAsk, allLaunches, launchNumbers }: HeaderProps) {
   const missionNames = analysisMissionNames(overview);
   const counts = new Map(runStateCounts(overview.experiments).map(({ state, count }) => [state, count]));
   // Each state's count in its colour, done first.
@@ -60,7 +63,7 @@ export function OverviewHeader({ overview, file, asked, onAsk, allLaunches, laun
         {notHere.length > 0 && <FetchAll launches={notHere.map((launch) => launch.launch)} launchNumbers={launchNumbers} />}
       </div>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-        <LaunchesPicker asked={asked} onAsk={onAsk} allLaunches={allLaunches} />
+        <LaunchesPicker keptBy={keptBy} asked={asked} onAsk={onAsk} allLaunches={allLaunches} />
         {overview.kind === "analysis"
           ? <RecordedPicker overview={overview} asked={asked} onAsk={onAsk} />
           : <OutcomePicker overview={overview} asked={asked} onAsk={onAsk} launchNumbers={launchNumbers} />}
@@ -97,11 +100,15 @@ function FetchAll({ launches, launchNumbers }: { launches: string[]; launchNumbe
   );
 }
 
+const NO_TAGS: string[] = [];
+
 /** Which launches: all, or those a tag is on (or on an experiment of). */
-function LaunchesPicker({ asked, onAsk, allLaunches }: Pick<HeaderProps, "asked" | "onAsk" | "allLaunches">) {
+function LaunchesPicker({ keptBy, asked, onAsk, allLaunches }: Pick<HeaderProps, "keptBy" | "asked" | "onAsk" | "allLaunches">) {
   const tags = useTags();
   const [opened, setOpened] = useState(false);
-  const [picked, setPicked] = useState<string[]>([]);
+  // The tags picked, remembered with the launches they come to (`asked`'s): all launches asked, none is picked.
+  const [pickedTags, setPicked] = useRemembered<string[]>(`missionOverview:launchTags:${keptBy}`, []);
+  const picked = asked.launches?.length ? pickedTags : NO_TAGS;
   const ofTag = useMemo(() => {
     const mine = new Set(allLaunches);
     return tags.flatMap((tag) => {

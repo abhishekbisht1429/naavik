@@ -12,7 +12,7 @@ import { type PointerEvent as ReactPointerEvent, useMemo, useState } from "react
 
 import { movedLevel } from "../../launches/experimentTree";
 import { shortNumber } from "../../../ui/axis";
-import { useKept } from "../../../ui/kept";
+import { useRemembered } from "../../../ui/kept";
 import { useSettledWidth } from "../../../ui/settledWidth";
 import { glowStrokes } from "../../../ui/glow";
 import { experimentLines, keptLines, scaleTicks, STEP_AXIS } from "./effects";
@@ -31,6 +31,8 @@ const SELECTED = "#ffffff";
 export interface EveryExperimentProps {
   overview: Overview;
   mission: string;
+  /** What its choices are remembered by (its overview's). */
+  keptBy: string;
   names: readonly string[];
   launchNumbers: ReadonlyMap<string, number>;
   selected: number | null;
@@ -39,7 +41,7 @@ export interface EveryExperimentProps {
   lit: ReadonlySet<number> | null;
 }
 
-export function EveryExperiment({ overview, mission, names, launchNumbers, selected, onSelect, lit }: EveryExperimentProps) {
+export function EveryExperiment({ overview, mission, keptBy, names, launchNumbers, selected, onSelect, lit }: EveryExperimentProps) {
   const valueOf = useMemo(() => valueNames(overview), [overview]);
   const { ref, width: measured } = useSettledWidth();
   const width = Math.max(560, measured || 1100);
@@ -48,7 +50,7 @@ export function EveryExperiment({ overview, mission, names, launchNumbers, selec
   const [brushing, setBrushing] = useState<{ axis: string; from: number; to: number } | null>(null);
   const kept = useMemo(() => (ranges.size ? keptLines(lines, axes, ranges) : null), [lines, axes, ranges]);
   // The axes in the order asked (the outcome last, always): each axis' index in `axes` at its place.
-  const [asked, setAsked] = useKept<string[]>(`missionOverview:axes:${mission}`, []);
+  const [asked, setAsked] = useRemembered<string[]>(`missionOverview:axes:${keptBy}`, []);
   const movable = axes.filter((axis) => axis.key !== "outcome").map((axis) => axis.key);
   const order = [...asked.filter((key) => movable.includes(key)), ...movable.filter((key) => !asked.includes(key))];
   const placed = [...order, ...axes.filter((axis) => axis.key === "outcome").map((axis) => axis.key)]

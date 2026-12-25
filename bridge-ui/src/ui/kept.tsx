@@ -1,10 +1,14 @@
-/** State that outlives its component: a page left and come back to (back,
- * a link) is as it was left -- what is open, zoomed, picked. Kept in memory
- * per page tab (the root route holds the store: `KeptStore`), until the
- * control room is reloaded; the most recently used `KEPT_AT_MOST` are kept.
- * Outside a store, plain state. */
+/** State that outlives its component, in two ways.
+ *
+ * `useKept`: what is in hand on a page (picked, zoomed, compared): a page left and come back to (back, a link) is
+ * as it was left. Kept in memory per page tab (the root route holds the store: `KeptStore`), until the control room
+ * is reloaded; the most recently used `KEPT_AT_MOST` are kept. Outside a store, plain state.
+ *
+ * `useRemembered`: how a page is looked at (what is hidden, drawn as what, in which order, how wide): remembered by
+ * the browser, so it is the same after a reload, in another tab and the next day. What is asked (which data, what is
+ * selected) belongs to the page's address instead, so that a copied link opens the same thing. */
 
-import { createContext, type Dispatch, type ReactNode, type SetStateAction, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, type Dispatch, type ReactNode, type SetStateAction, useCallback, useContext, useEffect, useRef, useState } from "react";
 
 /** How many kept states a store holds at most: older ones are forgotten. */
 const KEPT_AT_MOST = 200;
@@ -17,18 +21,95 @@ export function KeptStore({ children }: { children: ReactNode }) {
   return <Store.Provider value={store}>{children}</Store.Provider>;
 }
 
-/** `useState`, kept under `key` (one per page and thing kept: `tree:<launch>`). */
+const first = <T,>(initial: T | (() => T)): T => (typeof initial === "function" ? (initial as () => T)() : initial);
+
+/** `useState`, kept under `key` (one per page and thing kept: `tree:<launch>`). A key that changes while it is
+ * mounted is another thing kept: what is kept under it is read, and nothing of the earlier one written over it. */
 export function useKept<T>(key: string, initial: T | (() => T)): [T, Dispatch<SetStateAction<T>>] {
   const store = useContext(Store);
-  const [value, setValue] = useState<T>(() =>
-    store?.has(key) ? (store.get(key) as T) : typeof initial === "function" ? (initial as () => T)() : initial);
+  const read = () => (store?.has(key) ? (store.get(key) as T) : first(initial));
+  const [held, setHeld] = useState<{ key: string; value: T }>(() => ({ key, value: read() }));
+  const now = held.key === key ? held : { key, value: read() };
+  if (now !== held) setHeld(now);
+  const { value } = now;
   useEffect(() => {
     if (!store) return;
     store.delete(key);              // the most recently used last
     store.set(key, value);
     while (store.size > KEPT_AT_MOST) store.delete(store.keys().next().value!);
   }, [store, key, value]);
+  const setValue = useCallback<Dispatch<SetStateAction<T>>>((next) => setHeld((before) => ({
+    key: before.key, value: typeof next === "function" ? (next as (before: T) => T)(before.value) : next,
+  })), []);
   return [value, setValue];
+}
+
+/** Where the browser remembers under: one namespace, its keys listed (the most recently set last) under `INDEX`. */
+const REMEMBERED = "naavik.view.v1:";
+const INDEX = "naavik.view.v1";
+/** How many things are remembered at most: older ones are forgotten. */
+const REMEMBERED_AT_MOST = 400;
+
+function recalled<T>(key: string): { value: T } | null {
+  try {
+    const text = window.localStorage.getItem(REMEMBERED + key);
+    return text === null ? null : { value: JSON.parse(text) as T };
+  } catch {
+    return null;
+  }
+}
+
+function remember(key: string, value: unknown): void {
+  try {
+    const storage = window.localStorage;
+    storage.setItem(REMEMBERED + key, JSON.stringify(value));
+    const listed: unknown = JSON.parse(storage.getItem(INDEX) ?? "[]");
+    const keys = [...(Array.isArray(listed) ? listed.filter((each): each is string => typeof each === "string" && each !== key) : []), key];
+    for (const old of keys.splice(0, Math.max(0, keys.length - REMEMBERED_AT_MOST))) storage.removeItem(REMEMBERED + old);
+    storage.setItem(INDEX, JSON.stringify(keys));
+  } catch {
+    // A browser that keeps nothing (its storage blocked or full): it is as it was while the page is open.
+  }
+}
+
+/** Everything remembered, forgotten (tests: each starts as a browser that has seen nothing). */
+export function forgetRemembered(): void {
+  try {
+    const storage = window.localStorage;
+    for (const key of Object.keys(storage)) if (key === INDEX || key.startsWith(REMEMBERED)) storage.removeItem(key);
+  } catch {
+    // Nothing kept, nothing to forget.
+  }
+}
+
+/** `useState`, remembered by the browser under `key` (one per page and thing: `missionOverview:hidden:<file>`), for
+ * values JSON can say. Only what is set is written (never a default), another browser tab showing the same follows
+ * it, and a key that changes while mounted is another thing remembered. */
+export function useRemembered<T>(key: string, initial: T | (() => T)): [T, Dispatch<SetStateAction<T>>] {
+  const read = () => recalled<T>(key)?.value ?? first(initial);
+  const [held, setHeld] = useState<{ key: string; value: T }>(() => ({ key, value: read() }));
+  const now = held.key === key ? held : { key, value: read() };
+  if (now !== held) setHeld(now);
+  const latest = useRef(now);
+  latest.current = now;
+  const setValue = useCallback<Dispatch<SetStateAction<T>>>((next) => {
+    const before = latest.current;
+    const value = typeof next === "function" ? (next as (before: T) => T)(before.value) : next;
+    if (Object.is(value, before.value)) return;       // set to what it is: nothing to write, as `useState`
+    latest.current = { key: before.key, value };
+    remember(before.key, value);
+    setHeld(latest.current);
+  }, []);
+  useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.key !== REMEMBERED + key) return;
+      const found = recalled<T>(key);
+      if (found) setHeld({ key, value: found.value });
+    };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [key]);
+  return [now.value, setValue];
 }
 
 /** Copies what is kept under each key ending `:<from>` to the same key ending `:<to>`: a thing kept in

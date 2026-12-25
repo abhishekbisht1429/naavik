@@ -5,7 +5,7 @@
 import { Fragment, type ReactNode, useEffect } from "react";
 
 import { ago } from "../../../ui/format";
-import { useKept } from "../../../ui/kept";
+import { useRemembered } from "../../../ui/kept";
 import { plural } from "../../missions/describe";
 import type { Overview } from "./overview";
 import { runStateColour, runStateCounts, runStateText } from "./runStates";
@@ -39,7 +39,7 @@ export function LaunchesFold({ keptBy, said, addressed = false, children }: {
   /** The list. */
   children: ReactNode;
 }) {
-  const [open, setOpen] = useKept<boolean>(`missionOverview:launchesList:${keptBy}`, addressed);
+  const [open, setOpen] = useRemembered<boolean>(`missionOverview:launchesList:${keptBy}`, addressed);
   useEffect(() => {
     if (addressed) setOpen(true);
   }, [addressed, setOpen]);

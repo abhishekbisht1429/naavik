@@ -2,7 +2,6 @@
  * file two of them ran (or one ran and the file now) compared. */
 
 import { Badge, Button, Checkbox, Code, Group, Stack, Text, Tooltip } from "@mantine/core";
-import { useState } from "react";
 
 import { useDomain, usePaged } from "../../api/hooks";
 import type { Model } from "../../api/models";
@@ -18,6 +17,7 @@ import { versionLabels, type VersionLabel } from "./versions";
 import { attemptCount, byLastAttempt, lastResumed } from "./attempts";
 import { AnchorLink } from "../../ui/links";
 import { overviewLink } from "../comparisons/overview/overviewAddress";
+import { useKept } from "../../ui/kept";
 
 type Launch = Model<"Mission">;
 
@@ -95,8 +95,9 @@ export function MissionLaunches({ file, currentVersion, onHoverLaunch }: {
 }) {
   const launches = usePaged("/api/v1/missions", { params: { query: { launched_file: file } } }, { refetchInterval: REFRESH_MS });
   const observation = useLaunchObservation(() => launches.refetch());
-  const [picked, setPicked] = useState<string[]>([]);
-  const [comparison, setComparison] = useState<Comparison | null>(null);
+  // Kept while the page is open: the list folded away and shown again has the launches picked, and what compares them.
+  const [picked, setPicked] = useKept<string[]>(`missionLaunches:picked:${file}`, []);
+  const [comparison, setComparison] = useKept<Comparison | null>(`missionLaunches:comparison:${file}`, null);
   if (launches.error) return <ErrorPanel error={launches.error} />;
   // A launch resumed (or retried, or extended) lately comes first: by its last attempt, then when it was launched.
   const rows = [...new Map(launches.items.map((row) => [row.mission, row])).values()].sort(byLastAttempt);

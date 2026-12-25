@@ -8,7 +8,7 @@ import { memo, type PointerEvent as ReactPointerEvent, useMemo, useState } from 
 
 import type { TreeRuns } from "../../launches/experimentTree";
 import { Halo } from "../../../ui/glow";
-import { useKept } from "../../../ui/kept";
+import { useRemembered } from "../../../ui/kept";
 import { useSettledWidth } from "../../../ui/settledWidth";
 import { useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
 import { evenColumns, HEADER, MONO, ROW, type TreeColumns } from "../../../ui/tree/frame";
@@ -58,8 +58,8 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
   const { ref, width: measured } = useSettledWidth();
   const width = Math.max(560, measured || 900);
   // The levels as the reader ordered them and those added (job, recipe): kept per mission file.
-  const [order, setOrder] = useKept<string[]>(`missionTree:order:${overviewKey(overview)}`, []);
-  const [added, setAdded] = useKept<string[]>(`missionTree:added:${overviewKey(overview)}`, []);
+  const [order, setOrder] = useRemembered<string[]>(`missionTree:order:${overviewKey(overview)}`, []);
+  const [added, setAdded] = useRemembered<string[]>(`missionTree:added:${overviewKey(overview)}`, []);
   const offered = useMemo(() => offeredLevels(overview), [overview]);
   const made = useMemo(() => configurationRuns(overview, mission, added.filter((level) => offered.includes(level))),
     [overview, mission, added, offered]);
