@@ -4,7 +4,8 @@ are read, and which way is better.
 `scored` gives each run's reading, each configuration's score over its
 finished runs, each link's verdict, the best with those not clearly worse
 than it, the path to the best, and what each setting does. `pair_verdict` is
-the verdict between any two configurations, by the same rule.
+the verdict between any two configurations, by the same rule; `cells_read`
+is that rule over parts of configurations (`Cell`: a side's runs of one).
 
 **The verdict.** Two configurations' scores differ by more than chance when
 the difference is past its margin: the noise of the difference (its standard
@@ -329,7 +330,7 @@ class Scored:
 
 def scored(graph: "ConfigurationGraph", runs: Mapping[str, Run], outcome: Outcome) -> Scored:
     """`graph` scored by `outcome` over `runs` (by experiment; one not given: not read)."""
-    read = _Read(graph, runs, outcome)
+    read = Reading(graph, runs, outcome)
     by_experiment = read.ends
     nodes = []
     for node in graph.nodes:
@@ -366,7 +367,12 @@ def configuration_score(node: "Configuration", runs: Mapping[str, RunScore]) -> 
 
 def _finished(node: "Configuration", runs: Mapping[str, RunScore]) -> list[str]:
     """Those of a configuration's experiments whose run (one not in `runs`: left out) finished with the metric."""
-    return [experiment for experiment in node.experiments
+    return _finished_of(node.experiments, runs)
+
+
+def _finished_of(experiments: Sequence[str], runs: Mapping[str, RunScore]) -> list[str]:
+    """Those of `experiments` whose run (one not in `runs`: left out) finished with the metric."""
+    return [experiment for experiment in experiments
             if experiment in runs and runs[experiment].state in (FINISHED, None) and runs[experiment].value is not None]
 
 
@@ -414,7 +420,25 @@ def pair_verdict(graph: "ConfigurationGraph", runs: Mapping[str, Run], outcome: 
     """The verdict between any two configurations of `graph`, linked or not (a link's is this): `b`'s less `a`'s,
     over their finished runs with the metric, at the step all of them reached; its noise from the seed spread of
     all of `graph`'s configurations (see the module). `readings`: the runs' (`run_scores`; None: read here)."""
-    return _Read(graph, runs, outcome, readings).verdict(a, b)
+    return Reading(graph, runs, outcome, readings).verdict(a, b)
+
+
+@dataclass(frozen=True)
+class Cell:
+    """Some of one configuration's experiments, compared as a configuration is: a side's runs of it
+    (`cells_read`). The same configuration run on two sides is two cells."""
+
+    #: Its configuration (`ConfigurationGraph.nodes`, by index).
+    node: int
+    experiments: tuple[str, ...]
+
+
+def cells_read(graph: "ConfigurationGraph", runs: Mapping[str, Run], outcome: Outcome, cells: Sequence[Cell],
+               readings: Mapping[str, RunScore] | None = None) -> "Reading":
+    """`cells` read by `outcome`: each one's score (`Reading.score`) and the verdict between any two
+    (`Reading.verdict`, by cell index), by `pair_verdict`'s rule; the noise from the seed spread of the cells
+    (runs of one configuration on two sides are not each other's seeds). `readings`: as `pair_verdict`'s."""
+    return Reading(graph, runs, outcome, readings, cells)
 
 
 def _clearly(verdict: Verdict, node: int) -> bool:
@@ -422,16 +446,19 @@ def _clearly(verdict: Verdict, node: int) -> bool:
     return verdict.verdict == BETTER and verdict.better == node
 
 
-class _Read:
+class Reading:
     """A graph's runs read by an outcome: each at its end (`ends`), and those finished up to any step all of a
-    pair reached, with the seed spread there; each step read once."""
+    pair reached, with the seed spread there; each step read once. What is compared (`cells`) is each
+    configuration with all its experiments, or the cells given (`cells_read`)."""
 
     def __init__(self, graph: "ConfigurationGraph", runs: Mapping[str, Run], outcome: Outcome,
-                 ends: Mapping[str, RunScore] | None = None):
+                 ends: Mapping[str, RunScore] | None = None, cells: Sequence[Cell] | None = None):
         self.graph, self.runs, self.outcome = graph, runs, outcome
         self.ends = run_scores(graph, runs, outcome) if ends is None else ends
-        #: Each configuration's experiments whose run finished with the metric.
-        self.finished = [_finished(node, self.ends) for node in graph.nodes]
+        self.cells: tuple[Cell, ...] = (tuple(Cell(index, node.experiments) for index, node in enumerate(graph.nodes))
+                                        if cells is None else tuple(cells))
+        #: Each cell's experiments whose run finished with the metric.
+        self.finished = [_finished_of(cell.experiments, self.ends) for cell in self.cells]
         self._values: dict[int | None, dict[str, float | None]] = {
             None: {experiment: self.ends[experiment].value for side in self.finished for experiment in side}}
         self._spreads: dict[int | None, SeedSpread | None] = {}
@@ -445,20 +472,28 @@ class _Read:
             self._values[step] = {experiment: value for experiment, (value, _) in zip(every, found)}
         return self._values[step]
 
+    def score(self, cell: int) -> Spread | None:
+        """A cell's score: over its runs that finished with the metric, each read at its end."""
+        return Spread.of([self.ends[experiment].value for experiment in self.finished[cell]])
+
     def spread(self, step: int | None) -> SeedSpread | None:
-        """The seed spread of the configurations, their runs read up to `step`."""
+        """The seed spread of the cells, their runs read up to `step`."""
         if step not in self._spreads:
             values = self.values(step)
             self._spreads[step] = SeedSpread.of(
                 [[values[experiment] for experiment in side if values[experiment] is not None] for side in self.finished])
         return self._spreads[step]
 
-    def verdict(self, a: int, b: int) -> Verdict:
+    def verdict(self, a: int, b: int, *, upto: int | None = None) -> Verdict:
+        """The verdict between the cells `a` and `b` (see the module). `upto`: read no further than this step
+        (who was ahead then); None: at the step all their runs reached."""
         sides = [self.finished[a], self.finished[b]]
         if not all(sides):
             return Verdict(UNKNOWN)
         ends = {self.runs[experiment].points[-1].step for side in sides for experiment in side}
         step = min(ends) if len(ends) > 1 else None
+        if upto is not None and upto < min(ends):
+            step = upto
         values = self.values(step)
         left, right = ([values[experiment] for experiment in side if values[experiment] is not None] for side in sides)
         if not left or not right:
@@ -480,12 +515,14 @@ class _Read:
     def _cautions(self, a: int, b: int, sides: Sequence[Sequence[str]], *, borrowed: bool) -> tuple[str, ...]:
         graph = self.graph
         commits = {self._commit.get(experiment) for side in sides for experiment in side} - {None}
-        states = [self.ends[experiment].state for node in (a, b) for experiment in graph.nodes[node].experiments
+        states = [self.ends[experiment].state for cell in (a, b) for experiment in self.cells[cell].experiments
                   if experiment in self.ends]
+        first, second = self.cells[a].node, self.cells[b].node
         found = {
             CODE: len(commits) > 1,
             DATA_PER_STEP: any(fact.path and str(fact.path[-1]).endswith(_DATA_PER_STEP)
-                               and value_key(fact.values[a]) != value_key(fact.values[b]) for fact in graph.facts),
+                               and value_key(fact.values[first]) != value_key(fact.values[second])
+                               for fact in graph.facts),
             RUNS_LEFT_OUT: any(state in (FAILED, STOPPED) for state in states),
             SPREAD_BORROWED: borrowed,
         }

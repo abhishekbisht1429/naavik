@@ -11,8 +11,8 @@ import pytest
 
 from naavik import comparison
 from naavik.comparison.outcome import (
-    ABOUT, BETTER, CODE, DATA_PER_STEP, FAILED, FINISHED, ONE_RUN, RUNS_LEFT_OUT, SPREAD_BORROWED, Outcome, Run,
-    SeedSpread, pair_verdict, scored)
+    ABOUT, BETTER, CODE, DATA_PER_STEP, FAILED, FINISHED, ONE_RUN, RUNS_LEFT_OUT, SPREAD_BORROWED, Cell, Outcome, Run,
+    SeedSpread, cells_read, pair_verdict, scored)
 from naavik.comparison.overview import configuration_graph
 from naavik.launcher.actions.receipts import load_receipt
 from naavik.launcher.services.receipt import recorded_experiments
@@ -301,3 +301,68 @@ def test_the_bridge_gives_the_cautions_the_rivals_and_what_each_setting_does(tmp
     assert [value["value"] for value in effect["values"]] == [0.001, 0.003]
     assert effect["values"][effect["winner"]] == {"value": 0.003, "configurations": [link["b"]], "of": 1, "wins": 1,
                                                   "clear": 1, "gain": pytest.approx(0.44)}
+
+
+# -- parts of configurations (a side's runs of one) ------------------------------------------
+
+
+def cells_by_launch(graph, node, *launches):
+    """Configuration `node` as one cell per launch: that launch's experiments of it."""
+    return [Cell(node, tuple(experiment for experiment in graph.nodes[node].experiments
+                             if experiment.startswith(f"experiment:{launch.launch}/"))) for launch in launches]
+
+
+def twice(tmp_path, rates=(0.001, 0.0001), seeds=(1, 2, 3)):
+    """A sweep launched twice (the second from a later commit): the two launches and their one graph."""
+    sweep = recipe("sweep", overrides=[], vary=[{**LR, "values": list(rates)}, {**SEED, "values": list(seeds)}])
+    first = launched(tmp_path, sweep)
+    second = launched(tmp_path, sweep, root=first.root)
+    return first, second, graph_of(first, second)
+
+
+def test_a_configuration_run_by_two_launches_is_two_cells_judged_against_each_other(tmp_path):
+    first, second, graph = twice(tmp_path)
+    (node,) = {graph.node_of(first.experiment("probes/sweep/000")), graph.node_of(second.experiment("probes/sweep/000"))}
+    other = graph.node_of(first.experiment("probes/sweep/003"))
+    cells = [*cells_by_launch(graph, node, first, second), *cells_by_launch(graph, other, first, second)]
+    runs = {}
+    for cell, ends in zip(cells, ([0.70, 0.71, 0.69], [0.80, 0.81, 0.79], [0.50, 0.51, 0.49], [0.50, 0.52, 0.48])):
+        runs.update({experiment: Run(experiment, FINISHED, (Point(0, end, 0.0),))
+                     for experiment, end in zip(cell.experiments, ends)})
+
+    read = cells_read(graph, runs, ACC, cells)
+
+    assert [round(read.score(index).mean, 2) for index in range(4)] == [0.70, 0.80, 0.50, 0.50]
+    verdict = read.verdict(0, 1)
+    # The second launch's runs of it are clearly better than the first's: they are not each other's seeds.
+    assert (verdict.verdict, verdict.better, round(verdict.difference, 2)) == (BETTER, 1, 0.10)
+    assert CODE in verdict.cautions                      # the launches ran different commits
+    assert read.verdict(2, 3).verdict == ABOUT
+    # The noise is what runs of one cell lie apart: four cells of three runs each.
+    assert read.spread(None).freedom == 8
+    # As whole configurations the two launches' runs are pooled, and the spread with them.
+    assert scored(graph, runs, ACC).spread.std > read.spread(None).std
+
+
+def test_cells_not_given_are_the_configurations_whole(tmp_path):
+    _, graph, (low, high) = swept(tmp_path, [0.001, 0.0001], [1, 2, 3])
+    runs = runs_of(graph, {low: [0.70, 0.71, 0.69], high: [0.80, 0.81, 0.79]})
+
+    whole = [Cell(index, node.experiments) for index, node in enumerate(graph.nodes)]
+
+    assert cells_read(graph, runs, ACC, whole).verdict(low, high) == pair_verdict(graph, runs, ACC, low, high)
+
+
+def test_a_verdict_read_no_further_than_a_step_says_who_was_ahead_then(tmp_path):
+    _, graph, (low, high) = swept(tmp_path, [0.001, 0.0001], [1, 2, 3])
+    early_then_late = lambda early, late: (Point(100, early, 0.0), Point(200, late, 1.0))  # noqa: E731
+    runs = runs_of(graph, {low: [early_then_late(0.60 + seed / 100, 0.70 + seed / 100) for seed in range(3)],
+                           high: [early_then_late(0.40 + seed / 100, 0.90 + seed / 100) for seed in range(3)]})
+    read = cells_read(graph, runs, ACC, [Cell(low, graph.nodes[low].experiments), Cell(high, graph.nodes[high].experiments)])
+
+    at_the_end, then = read.verdict(0, 1), read.verdict(0, 1, upto=100)
+
+    assert (at_the_end.better, at_the_end.step) == (1, None)
+    assert (then.verdict, then.better, then.step) == (BETTER, 0, 100)
+    # A step past every run's end reads them at their ends.
+    assert read.verdict(0, 1, upto=1000) == at_the_end
