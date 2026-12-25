@@ -1939,7 +1939,7 @@
           "missions"
         ],
         "summary": "Mission Checkpoints",
-        "description": "Every complete checkpoint of the launch's experiments, read where it\nran (read-only), or (`fetched_copy`) from its copy in the repository's\n`hpc-results/`, as `naavik checkpoints` does.",
+        "description": "Every complete checkpoint of the launch's experiments, read where it\nran (read-only), or (`fetched_copy`) from its copy in the project's\nfetched directory, as `naavik checkpoints` does.",
         "operationId": "mission_checkpoints_api_v1_missions__mission__checkpoints_get",
         "parameters": [
           {

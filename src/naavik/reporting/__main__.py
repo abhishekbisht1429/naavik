@@ -48,8 +48,8 @@ def _parser(prog: str = "python -m naavik.reporting") -> argparse.ArgumentParser
                                 "when it ran here, else from its fetched copy; never "
                                 "downloaded (repeatable)")
     summarize.add_argument("--fetched", metavar="DIR", default=None,
-                           help="where `naavik fetch` put missions from other hosts "
-                                "(default: ./hpc-results)")
+                           help="where `naavik fetch` put missions from other hosts (default: the "
+                                "project's fetched directory, where `naavik fetch` run here puts them)")
     summarize.add_argument("--metric", action="append", default=[], metavar="TAG[:min|:max]",
                            help="a scalar tag to report; with :min or :max its best value too "
                                 "(repeatable; default: every tag, last value only)")

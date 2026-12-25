@@ -62,6 +62,10 @@ def experiment_records(experiments: Iterable[str], *, receipts_dir: str | Path |
 
     experiments = tuple(dict.fromkeys(experiments))
     views = {view.batch_id: view for view in launches_of(experiments, receipts_dir=receipts_dir)}
+    if fetched is None:                      # the project's, found once for all the launches
+        from naavik.launcher.actions.experiments import fetch_destination
+
+        fetched = fetch_destination(Path("."))
     runs_of: dict[str, list] = {}
     not_here, problems = [], []
     for launch in dict.fromkeys(parts_of(experiment)[0] for experiment in experiments):

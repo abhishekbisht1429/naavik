@@ -103,15 +103,16 @@ inside it (one directory per instance, `Tensorboard_tensorboard_<suffix>/`,
 whose tags are then prefixed with the directory name).
 
 A root can be a `sessions_dir`, any directory above several of them, a single
-session directory, a launch directory, or `hpc-results/<launch-id>/`.
+session directory, a launch directory, or a launch's fetched copy.
 `--runs RUN` (repeatable) adds the session directories of a
 [recorded run](13-run-registry.md) by its run id, so no root is needed:
 `naavik summarize --runs 01M7KMT17KHK --runs 01M7KMT4A2T9`.
 `--mission LAUNCH` (a launch's ID or its receipt; repeatable) adds a launch:
 its launch directory when it ran on this machine (also [under an earlier
 hostname](08-missions.md)), else its copy fetched by
-`naavik fetch` (in `hpc-results/<launch-id>`; `--fetched DIR` for another
-place). It never downloads: a launch not fetched yet is an error saying so.
+`naavik fetch` (in [the project's fetched
+directory](08-missions.md#where-fetched-launches-are-kept); `--fetched DIR`
+for another place). It never downloads: a launch not fetched yet is an error saying so.
 Several roots go in one report; each session's id then starts with its
 root's name:
 

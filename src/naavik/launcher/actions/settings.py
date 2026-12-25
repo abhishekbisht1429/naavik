@@ -169,6 +169,9 @@ PROJECT_BY_HAND = (
            "    content_version: '1'"),
     ByHand(("layout",), "Changing a folder does not move the files already in it.",
            "layout: {sessions: configs, missions: missions}"),
+    ByHand(("fetched_directory",), "Launches already fetched stay where they are: move them there too, or they "
+           "are fetched again.", "fetched_directory: hpc-results   # from the repository's root; or /an/absolute/one, "
+           "or ~/one"),
 )
 
 #: The Python environments a host can be added with: `current` (the one

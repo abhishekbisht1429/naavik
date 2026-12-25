@@ -26,15 +26,23 @@ from pathlib import Path
 from naavik.launcher.compile.compiler import HeldOn, SourceCheckpoint, SourceMission
 from naavik.launcher.errors import HpcError
 
-#: Where `naavik fetch` puts a mission by default (`--dest`), relative to here.
+#: The folder `naavik fetch` put launches in before a project had a fetched
+#: directory of its own, in the folder it was run in: used while it is there
+#: (`actions.experiments.fetch_destination`, the one rule of where they are).
 FETCHED = "hpc-results"
 
 
-def read_source_mission(mission_id: str, profile, *, receipts_dir=None, fetched=FETCHED,
+def read_source_mission(mission_id: str, profile, *, receipts_dir=None, fetched=None,
                         require_tools=None) -> SourceMission:
-    """The source mission's experiments and their complete checkpoints;
-    every problem is returned, never raised (the compiler names the recipe)."""
+    """The source mission's experiments and their complete checkpoints
+    (`fetched`: where fetched copies are; None: where `naavik fetch` run
+    here puts them, `fetch_destination`); every problem is returned, never
+    raised (the compiler names the recipe)."""
     try:
+        if fetched is None:
+            from naavik.launcher.actions.experiments import fetch_destination
+
+            fetched = fetch_destination(Path("."))
         return _read(mission_id, profile, receipts_dir, fetched, require_tools)
     except HpcError as error:
         return SourceMission(problems=[str(error)])
@@ -104,10 +112,11 @@ def _read(mission_id, profile, receipts_dir, fetched, require_tools):
         [], where, variants, mission_dir if source == host else None, held_on)
 
 
-def fetched_copy(mission_id: str, fetched: str | os.PathLike = FETCHED, *, missing: str | None = None):
+def fetched_copy(mission_id: str, fetched: str | os.PathLike, *, missing: str | None = None):
     """(executor, its folder, its experiments) of a mission's copy brought back
-    by `naavik fetch` (`<fetched>/<mission-id>`); HpcError when there is none
-    (`missing` says why one is needed)."""
+    by `naavik fetch` (`<fetched>/<mission-id>`; `fetched`: where the project
+    keeps them, `fetch_destination`, or another folder named); HpcError when
+    there is none (`missing` says why one is needed)."""
     from naavik.launcher.ports.local import LocalExecutor
     from naavik.launcher.services.resume import task_index
 

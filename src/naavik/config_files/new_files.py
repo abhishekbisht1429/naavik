@@ -42,6 +42,17 @@ def project_layout(root: str | os.PathLike) -> Layout:
     return Layout() if project is None else project.layout
 
 
+def project_fetched_directory(root: str | os.PathLike) -> Path | None:
+    """The directory the project whose repository holds `root` names for the
+    launches it fetches (its project file's `fetched_directory`): as
+    written when absolute, in the home directory for `~/...`, else from the
+    repository's root. None when it names none (or has no project file).
+    Raises what reading the project file raises."""
+    repository, project = _project(root)
+    named = None if project is None else project.fetched_directory
+    return None if named is None else repository / Path(named).expanduser()
+
+
 def project_python_paths(root: str | os.PathLike) -> tuple[Path, ...]:
     """The folders a launch puts on PYTHONPATH for the project whose
     repository holds `root` (its project file's `code.python_paths`), as

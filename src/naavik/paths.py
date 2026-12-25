@@ -34,10 +34,10 @@ _BASES = {
 _warned: set[str] = set()
 
 
-def _warn_once(key: str, message: str) -> None:
+def _warn_once(key: str, message: str, stacklevel: int = 3) -> None:
     if key not in _warned:
         _warned.add(key)
-        warnings.warn(message, FutureWarning, stacklevel=3)
+        warnings.warn(message, FutureWarning, stacklevel=stacklevel)
 
 
 def xdg_base(kind: str) -> Path:
@@ -45,19 +45,30 @@ def xdg_base(kind: str) -> Path:
     return Path(os.environ.get(variable) or os.path.join(os.path.expanduser("~"), *default))
 
 
+def current_or_earlier(current: Path, earlier: Path, *, using: str, ignored: str) -> Path:
+    """`current`, or `earlier` when a directory is there and nothing is at
+    `current`: used where it is, with the warning `using` (once), and
+    nothing is moved or copied, so what it holds is never lost. With both
+    there, `current`, and the warning `ignored` (once)."""
+    said = os.path.abspath(earlier)         # once for the folder, however it was written
+    if earlier.is_dir() and not current.exists():
+        _warn_once(said, using, stacklevel=4)
+        return earlier
+    if earlier.is_dir():
+        _warn_once(said, ignored, stacklevel=4)
+    return current
+
+
 def app_dir(kind: str) -> Path:
     """naavik's directory under the XDG base `kind`: `naavik/`, or the
     earlier `training-framework/` when only that one exists."""
     base = xdg_base(kind)
     current, earlier = base / APP, base / EARLIER_APP
-    if earlier.is_dir() and not current.exists():
-        _warn_once(str(earlier), f"using {earlier}, naavik's directory under its earlier name; "
-                                 f"rename it to {current}")
-        return earlier
-    if earlier.is_dir():
-        _warn_once(str(earlier), f"both {current} and {earlier} (the earlier name) exist; "
-                                 f"{current} is used and {earlier} ignored: move what you need")
-    return current
+    return current_or_earlier(
+        current, earlier,
+        using=f"using {earlier}, naavik's directory under its earlier name; rename it to {current}",
+        ignored=f"both {current} and {earlier} (the earlier name) exist; "
+                f"{current} is used and {earlier} ignored: move what you need")
 
 
 def app_dir_candidates(kind: str) -> tuple[Path, Path]:

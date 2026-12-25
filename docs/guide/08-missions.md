@@ -817,8 +817,8 @@ ok: 6 experiment(s) in 1 job(s); commit ...
 - **What there is to choose from:** `naavik checkpoints <id>` lists every
   complete checkpoint of the training launch, each experiment with what it
   varied and each checkpoint's iteration and when it was written (read from
-  the manifests on its host; `--fetched-copy` reads `./hpc-results/<id>`
-  instead).
+  the manifests on its host; `--fetched-copy` reads its fetched copy
+  instead, in [the project's fetched directory](#where-fetched-launches-are-kept)).
 
   ```text
   $ naavik checkpoints arch-20261118T090000Z-9e04101571a2
@@ -843,7 +843,8 @@ ok: 6 experiment(s) in 1 job(s); commit ...
   ([below](#running-after-another-launch-after)).
 - **Where the source is read.** On the host the analysis runs on, if the
   training ran there. For a launch on this machine, a training launch
-  from another host is read from its fetched copy, `./hpc-results/<id>`,
+  from another host is read from its fetched copy (`<id>/` in
+  [the project's fetched directory](#where-fetched-launches-are-kept))
   when there is one (`naavik fetch <id>`; add `--checkpoints all` for
   `checkpoint: all`), without reaching the training's host. Otherwise it
   is read on the training's host, and the checkpoints the analysis
@@ -909,7 +910,8 @@ note: the 6 chosen checkpoint(s) of arch-20261118T090000Z-9e04101571a2 are copie
   `manifest.json` (which records every component file's) and of its
   `session.pt`.
 - **Through this machine**: a copy the host lacks is first fetched into
-  the training's fetched copy here, `./hpc-results/<id>` (that checkpoint
+  the training's fetched copy here, `<id>/` in the project's fetched
+  directory (that checkpoint
   and the launch's own small files only, recorded in its `fetched.json`),
   checked against its manifest and its key, then uploaded like any other
   upload. The fetched copy is kept, so a later analysis of it elsewhere
@@ -2084,17 +2086,17 @@ Every experiment also has a [run record](13-run-registry.md) in its launch's
 --mission <launch-id>` reads them on the host, and `fetch` copies them.
 
 ```bash
-naavik fetch <launch-id>            # into ./hpc-results/<launch-id>/
+naavik fetch <launch-id>            # into <the project's fetched directory>/<launch-id>/
 ```
 
 ```
-fetch vit-probes-20261014T220100Z-9a8b7c6d5e4f: 2 experiment(s) from bigred200 into hpc-results/vit-probes-...
+fetch vit-probes-20261014T220100Z-9a8b7c6d5e4f: 2 experiment(s) from bigred200 into ~/.local/share/naavik/fetched/home-me-vit-1c0f5a9be27d/vit-probes-...
   probes/frozen/000              done                     iteration 6000
   probes/frozen/001              done                     iteration 6000
 50 file(s), 1.2 GiB; already here: 0 file(s), 0 B
 fetched 50 of 50 file(s) (1.2 GiB); 0 were already here
 checkpoints: 2 verified
-view: tensorboard --logdir hpc-results/vit-probes-.../tasks
+view: tensorboard --logdir ~/.local/share/naavik/fetched/home-me-vit-1c0f5a9be27d/vit-probes-.../tasks
 ```
 
 For each selected experiment, `fetch` downloads its `record.json`,
@@ -2107,7 +2109,7 @@ relative to the launch directory, under `<dest>/<launch-id>/`.
 
 | Option | Effect |
 |---|---|
-| `--dest DIR` | download into `DIR/<launch-id>/` (default `./hpc-results`) |
+| `--dest DIR` | download into `DIR/<launch-id>/` (default: [the project's fetched directory](#where-fetched-launches-are-kept)) |
 | `--state done` (default) / `finished` / `all` | successful experiments only; any experiment that ended (interrupted and failed ones too, for debugging); also experiments still queued or running (their files may be mid-write) |
 | `--experiment NAME` | these experiments, whatever their state (repeatable) |
 | `--checkpoints latest` (default) / `all` / `none` | which checkpoints of each experiment |
@@ -2123,6 +2125,38 @@ manifest (the SHA-256 of every component file); a mismatch is reported and
 `fetch` exits non-zero. `fetched.json` in the launch's local directory
 records what was fetched, from which host, and each checkpoint's iteration
 and verification. Nothing on the host changes.
+
+### Where fetched launches are kept
+
+A project keeps the launches it fetches in one *fetched directory*, each in
+`<launch-id>/` there. `naavik fetch`, the bridge's **Fetch**, and everything
+that reads a fetched copy (`summarize --mission`, `compare`, `checkpoints
+--fetched-copy`, the mission pages, an analysis launched on this machine)
+use the same one:
+
+1. the directory `naavik-project.yaml` names, `fetched_directory: DIR`: an
+   absolute one, one in your home directory (`~/...`), or one written from
+   the repository's root;
+2. else a folder of the project's own in naavik's data directory,
+   `~/.local/share/naavik/fetched/<the repository's path>-<hash>/`
+   (`$XDG_DATA_HOME/naavik/...` when that is set), so nothing lands in the
+   repository;
+3. except in a repository that already has `hpc-results/` at its root, where
+   fetched launches went before: that folder is used where it is. naavik
+   says so once each time it runs (a command, or the bridge when it first
+   reads it) and moves nothing, so no fetched launch stops being found.
+
+To keep an `hpc-results/` for good, write `fetched_directory: hpc-results`
+in the project file (and commit it, as any change to that file). To move it
+to the project's own folder, run the `mkdir -p ... && mv ...` the notice
+gives. Do not move it while an analysis launched on this machine still has
+to run, or be resumed, on checkpoints fetched there: its plan records their
+paths. Outside a Git repository, the folder the command runs in stands for
+the project.
+
+A folder named on a command is used instead: `fetch --dest DIR`,
+`checkpoints --fetched-copy DIR`, `summarize --fetched DIR`, `compare
+--fetched DIR`.
 
 Fetched checkpoints load locally like any other
 (`Checkpointer.load_checkpoint(path)`, `load_component`, analysis

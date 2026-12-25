@@ -566,8 +566,8 @@ class MissionCheckpointsView(Reported):
 def mission_checkpoints(mission: str, request: Request, reading: Reading = Depends(),
                         fetched_copy: bool = False):
     """Every complete checkpoint of the launch's experiments, read where it
-    ran (read-only), or (`fetched_copy`) from its copy in the repository's
-    `hpc-results/`, as `naavik checkpoints` does."""
+    ran (read-only), or (`fetched_copy`) from its copy in the project's
+    fetched directory, as `naavik checkpoints` does."""
     from naavik.launcher.actions.experiments import fetch_destination, mission_checkpoints as listed
 
     repository = Path(request.app.state.settings.repository).resolve()

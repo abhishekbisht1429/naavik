@@ -492,8 +492,8 @@ export interface paths {
         /**
          * Mission Checkpoints
          * @description Every complete checkpoint of the launch's experiments, read where it
-         *     ran (read-only), or (`fetched_copy`) from its copy in the repository's
-         *     `hpc-results/`, as `naavik checkpoints` does.
+         *     ran (read-only), or (`fetched_copy`) from its copy in the project's
+         *     fetched directory, as `naavik checkpoints` does.
          */
         get: operations["mission_checkpoints_api_v1_missions__mission__checkpoints_get"];
         put?: never;

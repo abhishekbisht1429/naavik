@@ -379,8 +379,11 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
                     "again copies only what is new.")
     fetch.add_argument("batch_id", metavar="LAUNCH", help="a launch's ID, or the path to its receipt")
     fetch.add_argument("--dest", type=Path, default=None,
-                       help="where to put it: <dest>/<launch-id>/ (default: ./hpc-results; "
-                            "a launch that ran on this machine is copied only with --dest)")
+                       help="where to put it: <dest>/<launch-id>/ (default: the project's fetched "
+                            "directory: fetched_directory of naavik-project.yaml, else a folder of the "
+                            "project's own in naavik's data directory, or ./hpc-results while that "
+                            "earlier folder is there; a launch that ran on this machine is copied only "
+                            "with --dest)")
     fetch.add_argument("--experiment", "--task", dest="task", action="append", metavar="NAME",
                        help="fetch this experiment (repeatable; --task is its earlier name)")
     fetch.add_argument("--state", choices=("done", "finished", "all"), default="done",
@@ -456,9 +459,10 @@ def _parser(prog: str = "python -m naavik.hpc") -> argparse.ArgumentParser:
     listed.add_argument("batch_id", metavar="LAUNCH", help="a launch's ID, or the path to its receipt")
     listed.add_argument("--experiment", dest="experiments", action="append", default=[], metavar="GLOB",
                         help="only experiments whose name matches GLOB (repeatable)")
-    listed.add_argument("--fetched-copy", dest="fetched", nargs="?", const="hpc-results", default=None,
-                        metavar="DIR", help="read its copy brought back by `naavik fetch` (in DIR, "
-                                            "default hpc-results) instead of asking its host")
+    listed.add_argument("--fetched-copy", dest="fetched", nargs="?", const="", default=None,
+                        metavar="DIR", help="read its copy brought back by `naavik fetch` (in DIR; none "
+                                            "given: the project's fetched directory, where `naavik "
+                                            "fetch` run here puts it) instead of asking its host")
     listed.add_argument("--json", action="store_true", help="print JSON instead of a table")
     receipts(listed)
     host_options(listed)
@@ -1206,10 +1210,12 @@ def checkpoints_json(listed) -> dict:
 
 
 def _checkpoints(args) -> int:
-    from naavik.launcher.actions.experiments import mission_checkpoints
+    from naavik.launcher.actions.experiments import fetch_destination, mission_checkpoints
 
+    # `--fetched-copy` without a folder: where the project keeps its fetched launches.
+    fetched = fetch_destination(Path(".")) if args.fetched == "" else args.fetched
     listed = mission_checkpoints(args.batch_id, receipts_dir=args.receipts, selection=_selection(args),
-                                 report=_REPORT, experiments=args.experiments, fetched=args.fetched)
+                                 report=_REPORT, experiments=args.experiments, fetched=fetched)
     if args.json:
         print(json.dumps(checkpoints_json(listed), indent=2))
         return 0

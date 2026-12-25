@@ -123,7 +123,7 @@ def discover_sessions(
     """Every session under `roots`, loaded.
 
     A root may be a directory of session directories (a `sessions_dir`),
-    any directory above them (a batch, `hpc-results/<batch-id>`), or one
+    any directory above them (a batch, or its fetched copy), or one
     session directory. Session ids are paths relative to the root (an HPC
     task's id is its task name); with more than one root they start with
     the root's directory name. `include`/`exclude` are globs on session ids.

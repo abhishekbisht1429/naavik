@@ -63,6 +63,7 @@ both the mission file and the project file is an error.
 | `layout.campaigns` | Where the campaigns are: a folder inside the repository, written from its root with `/` (default `campaigns`), one folder per campaign. |
 | `layout.shared_components` | The name of the folder of shared component configurations: the repository's, at its root, and each campaign's, in the campaign's folder (default `shared-components`). One folder name, without `/`; not `sessions` or `missions` (a campaign's own folders), and not the campaigns folder. |
 | `layout.sessions`, `layout.missions` | Where session and mission files outside campaigns are: a folder inside the repository, written from its root with `/` (defaults `configs` and `missions`). |
+| `fetched_directory` | Where the launches fetched from other hosts go, each in `<launch-id>/` (`naavik fetch`, the bridge's **Fetch**), and where their fetched copies are read: an absolute directory, one in the home directory (`~/...`), or one written from the repository's root (such as `hpc-results`). Default: a folder of the project's own in naavik's data directory (`~/.local/share/naavik/fetched/<the repository's path>-<hash>/`), or the repository's `hpc-results/`, where they went before, while that folder is there. Changing it moves nothing: launches already fetched are found again once moved there, or fetched again. See [Where fetched launches are kept](../guide/08-missions.md#where-fetched-launches-are-kept). |
 
 ### dataset_preparations
 
@@ -281,7 +282,8 @@ which checkpoints will match is not known when it is compiled.
 
 The source is read where the analysis runs: on the same host (read-only;
 `validate` connects for it and says so), or, for a launch on this
-machine, from the source's copy fetched into `./hpc-results/<id>` when
+machine, from the source's copy fetched into the project's fetched
+directory (`fetched_directory`, `<id>/` in it) when
 there is one (`naavik fetch`, with `--checkpoints all` for `checkpoint:
 all`). Any other source is read where it ran (read-only), and each
 checkpoint the analysis chooses is copied to the analysis's host when it
