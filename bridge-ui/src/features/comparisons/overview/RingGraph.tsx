@@ -15,7 +15,7 @@ import { useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
 import { Halo, glowStrokes } from "./glow";
 import { BEST_COLOUR, cautionsSay, CODE_COLOUR, drawnEnds, inkOn, launchesText, linkChanges, litColour, type Overview, SCORE_RAMP, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, startNames, valueNames, valueText, verdictSays, verdictText } from "./overview";
 import { arrowhead, type Box, heightWithKeys, type LinkShape, linkShape, placeRingTexts, ringLayout, type RingPlaces, type Size } from "./ringLayout";
-import { runStateCounts, runStateText, runsOfConfigurations } from "./runStates";
+import { hiddenRunsText, runStateCounts, runStatesText, type ShownRuns, shownRuns } from "./runStates";
 import { StateArcs, Wave } from "./StateMarks";
 import { plural } from "../../missions/describe";
 
@@ -65,13 +65,13 @@ export interface RingGraphProps {
   onSelect: (index: number) => void;
   /** The configurations lit (a launch hovered): the rest fade; null: all shown. */
   lit: ReadonlySet<number> | null;
-  /** The configurations hidden (by their runs' states): left faint where they are, unnamed and not to be clicked. */
-  hidden?: ReadonlySet<number>;
+  /** What is shown of its runs while states are hidden (`shownRuns`; all of them when not given): a dot's ring,
+   * marks and words are of its shown runs alone; one with none shown is left faint where it is, unnamed and not to
+   * be clicked. */
+  shown?: ShownRuns<Overview["experiments"][number]>;
   /** Clicking the middle. */
   onMiddle?: () => void;
 }
-
-const NONE: ReadonlySet<number> = new Set();
 
 /** What the ring writes while a dot is hovered (or none is): what each dot's name says (`file`: a starting dot's
  * file under it, null for none; left out where only the name has room), the links whose changes it writes, and where
@@ -136,7 +136,7 @@ export function RingGraph(props: RingGraphProps) {
 
 /** What the ring zooms: drawn again only when what it shows changes (a dot hovered or selected, a launch lit), not
  * as the pointer moves, the tip follows it or a zoom settles. */
-const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, mission, colour, selected, onSelect, lit, hidden = NONE,
+const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, mission, colour, selected, onSelect, lit, shown: given,
   onMiddle, width, height, ringHeight, say, unsay }: RingGraphProps & {
   /** The drawing's size, and how high its top that holds the ring is (under it: only keys). */
   width: number; height: number; ringHeight: number;
@@ -167,8 +167,21 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
   const shared = overview.shared.length + overview.facts.filter((_, index) => overview.facts[index]!.common).length;
 
   const faded = (index: number) => lit !== null && !lit.has(index);
+  const shownOf = useMemo(() => given ?? shownRuns(configurations.length, overview.experiments, []), [given, configurations.length, overview.experiments]);
+  const hidden = shownOf.hidden;
   const ghost = (index: number) => hidden.has(index);
-  const runsOf = useMemo(() => runsOfConfigurations(overview.experiments), [overview.experiments]);
+  // What a dot says and marks of its runs is of those shown: the launches that ran them, the commits they ran on
+  // (all of its own when none of its runs is hidden).
+  const seen = useMemo(() => {
+    const commitOf = new Map(overview.launches.map((launch) => [launch.launch, launch.commit]));
+    return configurations.map((configuration, index) => {
+      const runs = shownOf.of(index);
+      const away = shownOf.hiddenOf(index);
+      if (!away.length) return { runs, away, launches: configuration.launches, commits: configuration.commits };
+      const launches = configuration.launches.filter((launch) => runs.some((run) => run.launch === launch));
+      return { runs, away, launches, commits: [...new Set(launches.flatMap((launch) => commitOf.get(launch) ?? []))] };
+    });
+  }, [configurations, overview.launches, shownOf]);
   // Each link as drawn, whatever is looked at: its ends (along the path to the best when on it), shape, colour, words.
   const drawn = useMemo(() => {
     const onPath = new Set(overview.path_links);
@@ -209,7 +222,7 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
       const said = (index: number) => {
         const configuration = configurations[index]!;
         const lookedAt = looked === index || selected === index;
-        const launches = launchesText(configuration.launches.map((launch) => launchNumbers.get(launch)));
+        const launches = launchesText(seen[index]!.launches.map((launch) => launchNumbers.get(launch)));
         const why = !lookedAt ? "" : configuration.experiments.length === 0 ? (overview.kind === "analysis" ? " · not analysed" : " · not run")
           : configuration.score?.mean === undefined && unscored.analysis ? ` · ${unscored.unscored}` : "";
         const file = starts[configuration.start] === index && (starts.length === 1 || lookedAt) ? files[configuration.start] ?? "" : null;
@@ -217,12 +230,12 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
       };
       // The changes of the hovered dot's links, none of a link faded away.
       const changes = looked === null ? [] : links.filter((item) => !item.dim && item.text && (item.link.a === looked || item.link.b === looked));
-      const shown = configurations.map((_, index) => index).filter((index) => !hidden.has(index));
+      const named = configurations.map((_, index) => index).filter((index) => !hidden.has(index));
       const places = placeRingTexts(layout, {
         mission: { width: mission.length * MISSION_LETTER + 20, height: 18 },
         best: best === null || hidden.has(best) ? null : { dot: best, ...STAR },
         // Among the dots not looked at, the best's name first.
-        names: [...shown.filter((index) => index === best), ...shown.filter((index) => index !== best)].map((index) => {
+        names: [...named.filter((index) => index === best), ...named.filter((index) => index !== best)].map((index) => {
           const { name, file } = said(index);
           const alone = { width: name.length * NAME_LETTER + 2, height: NAME_HIGH };
           return file === null ? { dot: index, ...alone }
@@ -239,7 +252,7 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
       kept.set(looked, made);
       return made;
     };
-  }, [overview, configurations, layout, links, files, names, launchNumbers, mission, selected, hidden, best, width, height]);
+  }, [overview, configurations, layout, links, files, names, launchNumbers, mission, selected, hidden, seen, best, width, height]);
   const written = writtenWith(hovered);
 
   // A link's change with the way it goes: `A0 → A1: lr → 3e-4`.
@@ -251,6 +264,7 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
       return `${settings[fact]} → ${shortText(valueOf(value.value, value.present), 48)}`;
     });
     const score = configuration.score;
+    const { runs, away, launches, commits } = seen[index]!;
     // Its links' changes that the ring has no free place for while it is hovered.
     const hovering = writtenWith(index);
     const unwritten = hovering.changes.filter((item) => !hovering.places.changes.has(item.index));
@@ -259,13 +273,15 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
       configuration.experiments.length === 0 ? "no experiment ran it"
         : score ? `${by.tag} ${format(score.mean)}${score.std !== null && score.std !== undefined ? ` ±${format(score.std)}` : ""} ${by.over(score.n)}`
           : by.analysis ? "not analysed: no analysis of its checkpoints with this entry" : "no finished run with the outcome",
-      ...(configuration.so_far ? [`running: ${format(configuration.so_far.mean)} so far (${configuration.so_far.n})`] : []),
-      ...(runStateCounts(runsOf.get(index) ?? []).some(({ state }) => state !== "finished")
-        ? [`its runs: ${runStateCounts(runsOf.get(index) ?? []).map(({ state, count }) => `${count} ${runStateText(state)}`).join(", ")}`] : []),
+      ...(configuration.so_far && runs.some((run) => run.state === "running")
+        ? [`running: ${format(configuration.so_far.mean)} so far (${configuration.so_far.n})`] : []),
+      // How its shown runs stand, when not all are done; and, in words, that some are hidden.
+      ...(runStateCounts(runs).some(({ state }) => state !== "finished") || away.length
+        ? [`its runs: ${[runStatesText(runs), hiddenRunsText(away)].filter(Boolean).join(" · ")}`] : []),
       ...(configuration.unread ? [`${configuration.unread} not here: fetch to read`] : []),
       ...(changes.length ? [`changes: ${changes.join(", ")}`] : []),
-      ...(configuration.launches.length ? [`launches ${configuration.launches.map((launch) => `#${launchNumbers.get(launch) ?? "?"}`).join(" ")}`] : []),
-      ...(configuration.commits.length > 1 ? [`ran on ${configuration.commits.length} commits (${configuration.commits.map((commit) => commit.slice(0, 7)).join(", ")}): its runs' code may differ`] : []),
+      ...(launches.length ? [`launches ${launches.map((launch) => `#${launchNumbers.get(launch) ?? "?"}`).join(" ")}`] : []),
+      ...(commits.length > 1 ? [`ran on ${commits.length} commits (${commits.map((commit) => commit.slice(0, 7)).join(", ")}): its runs' code may differ`] : []),
       ...(best === index && overview.rivals.length
         ? [`best by its mean only: not clearly better than ${overview.rivals.slice(0, 4).map((rival) => names[rival]).join(", ")}${overview.rivals.length > 4 ? ` and ${overview.rivals.length - 4} more` : ""}`]
         : overview.rivals.includes(index) ? ["not clearly worse than the best"] : []),
@@ -353,6 +369,7 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
           const said = written.said(index);
           const dim = faded(index);
           const away = ghost(index);
+          const { runs, away: hiddenRuns, commits } = seen[index]!;
           return (
             <g key={`dot-${index}`} className="mo-dot" role="button" tabIndex={away ? -1 : 0} opacity={away ? 0.07 : dim ? 0.18 : 1}
               pointerEvents={away ? "none" : undefined} data-hidden={away || undefined}
@@ -361,9 +378,9 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
               onClick={() => onSelect(index)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onSelect(index); }}
               onMouseEnter={() => setHovered(index)} onMouseMove={(event) => say(event, dotLines(index))}
               onMouseLeave={() => { unsay(); setHovered(null); }}>
-              {!away && runsOf.get(index)?.some((run) => run.state === "running") && <Wave cx={dot.x} cy={dot.y} r={dot.r + 4} />}
-              {/* Inside: its score (a disc in the scores' colours; none: dark, "–"); around it, its runs' states in
-                  Home's colours (all done: green). Nothing else rings a dot but the selection, outside that. */}
+              {!away && runs.some((run) => run.state === "running") && <Wave cx={dot.x} cy={dot.y} r={dot.r + 4} />}
+              {/* Inside: its score (a disc in the scores' colours; none: dark, "–"); around it, its shown runs' states
+                  in Home's colours (all done: green). Nothing else rings a dot but the selection, outside that. */}
               {hollow ? (
                 <circle className="mo-dot-ring" cx={dot.x} cy={dot.y} r={dot.r} fill="#090b14" stroke="#5f6a8c" strokeWidth={1.4} strokeDasharray="3 3" />
               ) : score === undefined ? (
@@ -379,11 +396,11 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
                     fontFamily={MONO}>{short(format(score))}</text>
                 </>
               )}
-              <StateArcs cx={dot.x} cy={dot.y} r={dot.r + 4.5} runs={runsOf.get(index) ?? []} />
-              {/* Its runs are of more than one commit: the same settings on code that may differ. */}
-              {configuration.commits.length > 1 && (
+              <StateArcs cx={dot.x} cy={dot.y} r={dot.r + 4.5} runs={runs} hidden={hiddenRuns.length} />
+              {/* Its runs (those shown) are of more than one commit: the same settings on code that may differ. */}
+              {commits.length > 1 && (
                 <circle cx={dot.x + (dot.r + 4.5) * 0.71} cy={dot.y + (dot.r + 4.5) * 0.71} r={3} fill={CODE_COLOUR} stroke={BACKGROUND} strokeWidth={1}
-                  aria-label={`Ran on ${configuration.commits.length} commits`} />
+                  aria-label={`Ran on ${commits.length} commits`} />
               )}
               {selected === index && <circle cx={dot.x} cy={dot.y} r={dot.r + 9} fill="none" stroke="#fff" strokeWidth={1.6} strokeOpacity={0.85} />}
               {place && (

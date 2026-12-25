@@ -59,15 +59,46 @@ export function shownStateCounts(configurations: number, experiments: readonly {
     ...(notRun ? [{ name: NOT_RUN, colour: "#5f6a8c", count: notRun }] : [])];
 }
 
+/** Runs counted by state, as said: `1 running, 2 done`; none: "". */
+export function runStatesText(runs: readonly { state?: string | null }[]): string {
+  return runStateCounts(runs).map(({ state, count }) => `${count} ${NAMES[state]}`).join(", ");
+}
+
+/** What is shown of a mission's runs while some states are hidden: hiding a state hides its runs. */
+export interface ShownRuns<T> {
+  /** A configuration's runs shown (by its index); none of a configuration with no run, or with every run hidden. */
+  of: (configuration: number) => readonly T[];
+  /** Its runs hidden. */
+  hiddenOf: (configuration: number) => readonly T[];
+  /** The configurations hidden: those none of whose runs is shown (one with no run: when `NOT_RUN` is hidden). */
+  hidden: ReadonlySet<number>;
+}
+
+const NO_RUNS: readonly never[] = [];
+
+/** What the states `hidden` (by name) leave shown of `experiments`, the runs of `configurations` configurations:
+ * the one place that decides which runs are shown, for everything drawn or said of them. */
+export function shownRuns<T extends { configuration: number; state?: string | null }>(configurations: number, experiments: readonly T[],
+  hidden: readonly string[]): ShownRuns<T> {
+  const isShown = (run: T) => !hidden.includes(known(run.state) ? NAMES[run.state] : "state not known");
+  const shown = runsOfConfigurations(hidden.length ? experiments.filter(isShown) : experiments);
+  const away = runsOfConfigurations(hidden.length ? experiments.filter((run) => !isShown(run)) : NO_RUNS as readonly T[]);
+  return {
+    of: (configuration) => shown.get(configuration) ?? NO_RUNS,
+    hiddenOf: (configuration) => away.get(configuration) ?? NO_RUNS,
+    hidden: new Set(hidden.length ? Array.from({ length: configurations }, (_, index) => index)
+      .filter((index) => (shown.has(index) ? false : away.has(index) || hidden.includes(NOT_RUN))) : []),
+  };
+}
+
+/** A configuration's hidden runs, in words: `3 hidden (1 stopped, 2 failed)`; none hidden: "". */
+export function hiddenRunsText(runs: readonly { state?: string | null }[]): string {
+  return runs.length ? `${runs.length} hidden (${runStatesText(runs)})` : "";
+}
+
 /** The configurations hidden when the states `hidden` are (by name): those none of whose runs is in a state shown
  * (one with no run: when `NOT_RUN` is hidden). */
 export function hiddenConfigurations(configurations: number, experiments: readonly { configuration: number; state?: string | null }[],
   hidden: readonly string[]): Set<number> {
-  if (!hidden.length) return new Set();
-  const runs = runsOfConfigurations(experiments);
-  const shown = (state: string | null | undefined) => !hidden.includes(known(state) ? NAMES[state] : "state not known");
-  return new Set(Array.from({ length: configurations }, (_, index) => index).filter((index) => {
-    const own = runs.get(index) ?? [];
-    return own.length ? !own.some((run) => shown(run.state)) : hidden.includes(NOT_RUN);
-  }));
+  return new Set(shownRuns(configurations, experiments, hidden).hidden);
 }

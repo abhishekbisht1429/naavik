@@ -30,7 +30,7 @@ import { ConfigurationTree } from "./ConfigurationTree";
 import { EveryExperiment } from "./EveryExperiment";
 import { LaunchesFold, launchesSaid } from "./LaunchesFold";
 import { PathSteps } from "./PathSteps";
-import { hiddenConfigurations } from "./runStates";
+import { shownRuns } from "./runStates";
 import { StateHide } from "./StateHide";
 import { RingGraph } from "./RingGraph";
 import { SelectedAnalysis } from "./SelectedAnalysis";
@@ -174,9 +174,10 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
   const [compared, setCompared] = useState<number | null>(null);
   // The configurations as the mission ring or as a tree: remembered per overview.
   const [view, setView] = useRemembered<"graph" | "tree">(`missionOverview:view:${keptBy}`, "graph");
-  // The states hidden (by name), remembered per overview: the configurations none of whose runs is shown, faint.
+  // The states hidden (by name), remembered per overview: their runs are not shown on the ring nor the tree (a
+  // configuration with none left shown: faint).
   const [hiddenStates, setHiddenStates] = useRemembered<string[]>(`missionOverview:hidden:${keptBy}`, []);
-  const hidden = useMemo(() => hiddenConfigurations(overview.configurations.length, overview.experiments, hiddenStates),
+  const shownOf = useMemo(() => shownRuns(overview.configurations.length, overview.experiments, hiddenStates),
     [overview.configurations.length, overview.experiments, hiddenStates]);
   // An analysis mission's own page: its configurations on the training it read, what its analyses recorded.
   const analysisMission = overview.kind === "analysis";
@@ -270,11 +271,11 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
           <StateHide configurations={overview.configurations.length} experiments={overview.experiments} hidden={hiddenStates} onChange={setHiddenStates} />
           {view === "tree" ? (
             <ConfigurationTree overview={overview} mission={name} colour={colour} names={names}
-              launchNumbers={numbers} selected={selected} onSelect={select} lit={lit} hidden={hidden} />
+              launchNumbers={numbers} selected={selected} onSelect={select} lit={lit} shown={shownOf} />
           ) : (
             <>
               <RingGraph overview={overview} names={names} launchNumbers={numbers} mission={name} colour={colour}
-                selected={selected} onSelect={select} lit={lit} hidden={hidden} onMiddle={onOpenFile} />
+                selected={selected} onSelect={select} lit={lit} shown={shownOf} onMiddle={onOpenFile} />
               <PathSteps overview={overview} names={names} selected={selected} onSelect={select} />
             </>
           )}

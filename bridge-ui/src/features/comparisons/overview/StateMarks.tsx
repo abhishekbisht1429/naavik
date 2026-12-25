@@ -20,12 +20,15 @@ export function RunMark({ state, cx, cy, colour }: { state: RunState | "finished
 }
 
 /** Thin arcs round a dot (centre, radius), each state's share of `runs`, in Home's state colours (all done: green
- * all round); none when it has no run. */
-export function StateArcs({ cx, cy, r, runs }: { cx: number; cy: number; r: number; runs: readonly { state?: string | null }[] }) {
+ * all round); none when it has no run. `hidden`: how many more runs it has that are not shown (their states
+ * hidden), said with them. */
+export function StateArcs({ cx, cy, r, runs, hidden = 0 }: {
+  cx: number; cy: number; r: number; runs: readonly { state?: string | null }[]; hidden?: number;
+}) {
   const counts = runStateCounts(runs);
   const total = counts.reduce((sum, { count }) => sum + count, 0);
   if (!total) return null;
-  const said = counts.map(({ state, count }) => `${count} ${state}`).join(", ");
+  const said = `${counts.map(({ state, count }) => `${count} ${state}`).join(", ")}${hidden ? ` (${hidden} hidden)` : ""}`;
   if (counts.length === 1) {
     return <circle cx={cx} cy={cy} r={r} fill="none" stroke={runStateColour(counts[0]!.state)} strokeWidth={2} aria-label={`Its runs: ${said}`} />;
   }

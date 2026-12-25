@@ -462,10 +462,13 @@ worst to gold for the best, lighter all the way (in the tree, a longer bar
 along its track is a larger score, and the heading says which way is better);
 the same colours mark a score wherever the overview draws one. Round a dot are its runs' states, in Home's colours (green done, blue
 running, yellow waiting, orange stopped, red failed; an arc each when they
-differ), and a wave round a dot still running. The state pills over the drawing hide configurations by their runs'
-states (one none of whose runs is shown stays faint where it is), and on **Mission
-history** a diamond for a run running or stopped part way
-(interrupted, preempted, cancelled) and a cross for one that failed. Each run
+differ), and a wave round a dot still running. The state pills over the drawing hide runs by their
+states: on the ring and the tree a dot's arcs, its wave, its launches and its tip are then of its shown runs alone
+(the tip says how many are hidden), and a configuration none of whose runs is shown stays faint where it is. Its
+score stays what it is, over its finished runs; the selected configuration's panel and **Mission history** list
+every run, whatever is hidden. On **Mission
+history** a run running or stopped part way (interrupted, preempted,
+cancelled) is a diamond, and one that failed a cross. Each run
 opens its experiment page (↗). **Compare with…** and a second dot compare the
 two in place: their scores, the verdict (by the arrows' rule, whether an
 arrow joins them or not) and what they differ in, with their curves; **Open in Comparisons ↗** takes the pair to the Comparisons page. A

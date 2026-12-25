@@ -242,6 +242,53 @@ test("a state hidden leaves the configurations none of whose runs is shown faint
   await waitFor(() => expect(screen.queryAllByRole("button", { name: /\(hidden\)$/ })).toHaveLength(0));
 });
 
+test("a state hidden hides its runs: a dot with done and failed runs is ringed and said by its done ones alone, on the ring and the tree", async () => {
+  const base = overviewAnswer();
+  renderAt(`/missions/${PATH}`, () => overviewAnswer({
+    experiments: base.experiments.map((experiment) => (experiment.name === "probes/attn-lr/001" ? { ...experiment, state: "failed", status: "failed" }
+      : experiment.name === "probes/lr/001" ? { ...experiment, state: "running", status: "running" } : experiment)),
+  }));
+  const ring = within(await screen.findByRole("img", { name: "Configurations on the mission ring" }));
+  const dot = (name: RegExp) => ring.getByRole("button", { name });
+  const states = within(screen.getByRole("group", { name: "Show configurations by their runs' states" }));
+  const said = async (name: RegExp) => {
+    fireEvent.mouseMove(dot(name));
+    await waitFor(() => expect(screen.getByRole("tooltip").textContent).toMatch(name));
+    return [...screen.getByRole("tooltip").children].map((line) => line.textContent!);
+  };
+
+  // Everything shown: both of B1's runs round it, and said.
+  expect(within(dot(/^B1 /)).getByLabelText("Its runs: 1 failed, 1 finished")).toBeTruthy();
+  expect(await said(/^B1 /)).toContain("its runs: 1 failed, 1 done");
+
+  // Failed hidden: B1 stays (a run of it is shown), ringed all round by its done run, and says that one is hidden.
+  fireEvent.click(states.getByRole("button", { name: "failed" }));
+  await waitFor(() => expect(within(dot(/^B1 /)).getByLabelText("Its runs: 1 finished (1 hidden)")).toBeTruthy());
+  expect(within(dot(/^B1 /)).queryByLabelText(/failed/)).toBeNull();
+  expect(dot(/^B1 /).getAttribute("aria-label")).not.toMatch(/\(hidden\)$/);
+  expect(await said(/^B1 /)).toContain("its runs: 1 done · 1 hidden (1 failed)");
+
+  // Running hidden too: A1's wave and its running run's arc are not drawn.
+  expect(within(dot(/^A1 /)).getByLabelText("Running")).toBeTruthy();
+  fireEvent.click(states.getByRole("button", { name: "running" }));
+  await waitFor(() => expect(within(dot(/^A1 /)).queryByLabelText("Running")).toBeNull());
+  expect(within(dot(/^A1 /)).getByLabelText("Its runs: 1 finished (1 hidden)")).toBeTruthy();
+
+  // The tree draws the same runs.
+  fireEvent.click(screen.getByText("Tree"));
+  const tree = within(await screen.findByRole("img", { name: "Configurations as a tree" }));
+  const leaf = (name: RegExp) => within(tree.getByRole("button", { name }));
+  expect(leaf(/^B1 /).getByLabelText("Its runs: 1 finished (1 hidden)")).toBeTruthy();
+  expect(leaf(/^B1 /).getByText(/its runs: 1 hidden \(1 failed\)/)).toBeTruthy();
+  expect(tree.queryAllByLabelText("Running")).toHaveLength(0);
+
+  // Shown again: both.
+  fireEvent.click(states.getByRole("button", { name: "failed" }));
+  fireEvent.click(states.getByRole("button", { name: "running" }));
+  await waitFor(() => expect(leaf(/^B1 /).getByLabelText("Its runs: 1 failed, 1 finished")).toBeTruthy());
+  expect(tree.getAllByLabelText("Running")).toHaveLength(1);
+});
+
 test("how the overview is looked at is remembered: a state hidden, the tree, the launches listed are so when the page is opened again", async () => {
   const base = overviewAnswer();
   const failing = () => overviewAnswer({

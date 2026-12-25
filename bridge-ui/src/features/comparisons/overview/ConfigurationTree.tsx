@@ -16,7 +16,7 @@ import { allExpanded, movedLevel, treeLayout, type TreeLayout, type TreeNode } f
 import { type Heading, LevelHeadings, useLevelDrag } from "../../../ui/tree/LevelHeadings";
 import { TreeBody } from "../../../ui/tree/TreeBody";
 import "../../../ui/tree/tree.css";
-import { runsOfConfigurations } from "./runStates";
+import { hiddenRunsText, type ShownRuns, shownRuns } from "./runStates";
 import { StateArcs, Wave } from "./StateMarks";
 import {
   ADDABLE, configurationRuns, configurationTree, leafConfiguration, nodeValue, offeredLevels,
@@ -48,13 +48,13 @@ export interface ConfigurationTreeProps {
   onSelect: (index: number) => void;
   /** The configurations lit (a launch hovered): the rest fade; null: all shown. */
   lit: ReadonlySet<number> | null;
-  /** The configurations hidden (by their runs' states): left faint where they are, not to be clicked. */
-  hidden?: ReadonlySet<number>;
+  /** What is shown of its runs while states are hidden (`shownRuns`; all of them when not given): a leaf's ring,
+   * marks and words are of its shown runs alone; one with none shown is left faint where it is, not to be clicked. */
+  shown?: ShownRuns<Overview["experiments"][number]>;
 }
 
-const NONE: ReadonlySet<number> = new Set();
 
-export function ConfigurationTree({ overview, mission, colour, names, launchNumbers, selected, onSelect, lit, hidden = NONE }: ConfigurationTreeProps) {
+export function ConfigurationTree({ overview, mission, colour, names, launchNumbers, selected, onSelect, lit, shown: shownOf }: ConfigurationTreeProps) {
   const { ref, width: measured } = useSettledWidth();
   const width = Math.max(560, measured || 900);
   // The levels as the reader ordered them and those added (job, recipe): kept per mission file.
@@ -141,7 +141,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
         })}
 
         <ConfigurationBody overview={overview} mission={mission} colour={colour} names={names} launchNumbers={launchNumbers} selected={selected}
-          onSelect={onSelect} lit={lit} hidden={hidden} made={made} layout={layout} width={width} height={height} columns={columns} bar={bar} />
+          onSelect={onSelect} lit={lit} shown={shownOf} made={made} layout={layout} width={width} height={height} columns={columns} bar={bar} />
         </g>
       </svg>
       <ZoomButtons zoom={zoomed} label="the tree" style={{ top: 4, left: 8 }} />
@@ -151,7 +151,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
 
 /** The tree's branches, nodes and leaves: drawn again only when what they show changes (a leaf hovered or selected,
  * a launch lit, another layout), not as a heading is dragged or a zoom settles. */
-const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, colour, names, launchNumbers, selected, onSelect, lit, hidden = NONE,
+const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, colour, names, launchNumbers, selected, onSelect, lit, shown: given,
   made, layout, width, height, columns, bar }: ConfigurationTreeProps & {
   made: TreeRuns; layout: TreeLayout; width: number; height: number;
   /** Where the columns are, and how long the scores' track is. */
@@ -160,7 +160,9 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
   const [hovered, setHovered] = useState<number | null>(null);
   const depth = columns.x.length - 1;
   const leafX = columns.x[depth]!;
-  const runsOf = useMemo(() => runsOfConfigurations(overview.experiments), [overview.experiments]);
+  const shownOf = useMemo(() => given ?? shownRuns(overview.configurations.length, overview.experiments, []),
+    [given, overview.configurations.length, overview.experiments]);
+  const hidden = shownOf.hidden;
   const text = useMemo(() => valueNames(overview), [overview]);
   const range = scoreRange(overview);
   const format = scoreFormat(overview.configurations.flatMap((configuration) => (configuration.score ? [configuration.score.mean] : [])));
@@ -188,11 +190,15 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
     const score = configuration.score;
     const tint = range ? scoreColour(score?.mean, range.worst, range.best) : DIM;
     const chosen = selected === index;
-    const launches = configuration.launches.map((launch) => `#${launchNumbers.get(launch) ?? "?"}`).join(" ");
+    // Of its runs, those shown: how they stand round its mark, the launches that ran them.
+    const runs = shownOf.of(index);
+    const hiddenRuns = shownOf.hiddenOf(index);
+    const launches = configuration.launches.filter((launch) => !hiddenRuns.length || runs.some((run) => run.launch === launch))
+      .map((launch) => `#${launchNumbers.get(launch) ?? "?"}`).join(" ");
     const running = !score && configuration.so_far;
     const label = score ? format(score.mean) : running ? `${format(configuration.so_far!.mean)} so far` : configuration.experiments.length ? "no score" : "not run";
     // One with no finished run: "running" while a run of it is; else (stopped part way) its score so far.
-    const shownScore = running && runsOf.get(index)?.some((run) => run.state === "running") ? "… running" : label;
+    const shownScore = running && runs.some((run) => run.state === "running") ? "… running" : label;
     // The name after the score, however long the score is written.
     const nameX = leafX + bar + 30 + Math.max(62, shownScore.length * (score ? 7.9 : 7)) + 12;
     return (
@@ -201,11 +207,11 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
         pointerEvents={away(node.runs) ? "none" : undefined} data-hidden={away(node.runs) || undefined}
         onClick={() => onSelect(index)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(index); } }}
         onMouseEnter={() => setHovered(index)} onMouseLeave={() => setHovered(null)}>
-        <title>{`${names[index]} · ${label}${score ? ` over ${plural(score.n, "finished run")}` : ""} · launches ${launches || "none"}`}</title>
+        <title>{`${names[index]} · ${label}${score ? ` over ${plural(score.n, "finished run")}` : ""} · launches ${launches || "none"}${hiddenRuns.length ? ` · its runs: ${hiddenRunsText(hiddenRuns)}` : ""}`}</title>
         <rect x={leafX - 14} y={cy - ROW / 2 + 2} width={width - leafX + 8} height={ROW - 4} rx={6}
           fill={chosen ? "#0f1d33" : hovered === index ? "#0c1527" : "transparent"}
           stroke={chosen ? "#5ce1ff" : "none"} strokeOpacity={0.35} strokeDasharray={chosen ? "4 3" : undefined} />
-        {runsOf.get(index)?.some((run) => run.state === "running") && <Wave cx={leafX} cy={cy} r={10} />}
+        {runs.some((run) => run.state === "running") && <Wave cx={leafX} cy={cy} r={10} />}
         {/* As on the ring: inside, its score; round it, its runs' states in Home's colours. */}
         {score ? (
           <>
@@ -215,7 +221,7 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
         )
           : configuration.experiments.length ? <circle cx={leafX} cy={cy} r={7} fill="#161c2e" />
           : <circle cx={leafX} cy={cy} r={7} fill={BACKGROUND} stroke="#5f6a8c" strokeWidth={1.4} strokeDasharray="2.5 2" />}
-        <StateArcs cx={leafX} cy={cy} r={10} runs={runsOf.get(index) ?? []} />
+        <StateArcs cx={leafX} cy={cy} r={10} runs={runs} hidden={hiddenRuns.length} />
         {chosen && <circle cx={leafX} cy={cy} r={14} fill="none" stroke="#ffffff" strokeWidth={1.4} />}
         {/* Its score as a bar along its track (the least score: a stub, still seen); one still running: its score so far, fainter. */}
         <rect x={leafX + 18} y={cy - BAR_HEIGHT / 2} width={bar} height={BAR_HEIGHT} rx={BAR_HEIGHT / 2} fill="#141b2e" />
