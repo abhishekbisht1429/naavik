@@ -6,11 +6,19 @@
 
 import { Alert, Button, type ButtonProps, Code, List, Text, Tooltip } from "@mantine/core";
 
-import { type OperationKind, type OperationRequest, useOperation } from "../../api/hooks";
+import { type OperationKind, type OperationRequest, type Prepared, useOperation } from "../../api/hooks";
 import { ActionGlyph } from "../../ui/actionIcons";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { at } from "../../ui/format";
 import { summaryLines } from "./describe";
+
+/** Told the operation that started (`fetched`: the download before it, not the operation asked for). */
+export type OnStarted = (operation: string, fetched: boolean) => void;
+
+/** Nothing is wrong with a plan: it warns of nothing and has something to do. */
+function nothingWrong(plan: Prepared): boolean {
+  return !plan.warnings?.length && summaryLines(plan.summary).length > 0;
+}
 
 /** An operation of `kind` as it is prepared: `ask` prepares it, `reset` forgets what was prepared. A launch whose
  * workstation data is missing is prepared as the download of that data first (`fetching`). */
@@ -25,14 +33,25 @@ export function usePrepared<K extends OperationKind>(kind: K) {
     fetchDatasets.prepare.reset();
     fetchDatasets.run.reset();
   };
-  const ask = (asked: OperationRequest<K>) => {
+  /** Runs `plan` as it was prepared. */
+  const startPlan = (plan: Prepared, onStarted: OnStarted) => {
+    const fetched = plan.summary.kind === "fetch-datasets";
+    (fetched ? fetchDatasets.run : run).mutate(plan.prepared, { onSuccess: (started) => onStarted(started.operation, fetched) });
+  };
+  /** Prepares what is asked. `onStarted` given: once prepared it starts by itself when nothing is wrong with its
+   * plan (and is left prepared, to be shown, when something is). */
+  const ask = (asked: OperationRequest<K>, onStarted?: OnStarted) => {
     run.reset();
     fetchDatasets.prepare.reset();
     fetchDatasets.run.reset();
-    prepare.mutate(asked);
+    prepare.mutate(asked, onStarted && { onSuccess: (plan) => { if (nothingWrong(plan)) startPlan(plan, onStarted); } });
   };
   return {
     kind, prepare, fetchDatasets, shown, fetching, ask, reset,
+    /** Runs what is shown. */
+    start: (onStarted: OnStarted) => { if (shown) startPlan(shown, onStarted); },
+    /** Nothing is wrong with what is shown: it may start without being looked at, where that is asked. */
+    clean: shown !== undefined && nothingWrong(shown),
     /** What runs what is shown: the operation, or the download before it. */
     run: fetching ? fetchDatasets.run : run,
     /** A launch that cannot be prepared until this machine has the data it uploads. */
@@ -120,7 +139,7 @@ export function PreparedPlan<K extends OperationKind>({ state }: { state: Prepar
  * not yet (then the button, not offered). `held`: what is shown is not what would run now, so it is not offered. */
 export function PreparedConfirm<K extends OperationKind>({ state, label = "Confirm", color, size, onStarted, waiting, held }: {
   state: PreparedState<K>; label?: string; color?: ButtonProps["color"]; size?: ButtonProps["size"];
-  onStarted: (operation: string, fetched: boolean) => void; waiting?: string; held?: string;
+  onStarted: OnStarted; waiting?: string; held?: string;
 }) {
   const { kind, prepare, fetchDatasets, shown, fetching, needsDatasets, lines, run } = state;
   if (run.error?.code === "prepared_gone") {
@@ -156,7 +175,7 @@ export function PreparedConfirm<K extends OperationKind>({ state, label = "Confi
           leftSection={<ActionGlyph action={kind} />}
           disabled={!shown || lines.length === 0 || held !== undefined}
           loading={run.isPending}
-          onClick={() => shown && run.mutate(shown.prepared, { onSuccess: (started) => onStarted(started.operation, fetching) })}
+          onClick={() => state.start(onStarted)}
         >
           {fetching ? "Download on this machine" : label}
         </Button>

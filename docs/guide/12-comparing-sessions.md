@@ -366,10 +366,13 @@ metrics and seed groups above belong to Outcomes and show with it.
 
 Like the command, it reads only what is on this machine. A launch that ran
 elsewhere and is not fetched yet is named with a "Fetch its metrics" button:
-it is the Fetch operation of the launch page (shown, then confirmed) with
-what a comparison needs only, every experiment's files but its checkpoints
-and logs (`naavik fetch LAUNCH --state all --checkpoints none --no-logs`);
-once it succeeds the page compares again. A launch read from a copy says so,
+it is the Fetch operation of the launch page with what a comparison needs
+only, every experiment's files but its checkpoints and logs (`naavik fetch
+LAUNCH --state all --checkpoints none --no-logs`). It deletes nothing, is
+small and can be repeated, so one click starts it, with nothing to confirm;
+its plan is shown first only when something is wrong with it (a warning,
+nothing to fetch, or it did not start). The mission overview's **Fetch**
+buttons are the same. Once it succeeds the page compares again. A launch read from a copy says so,
 with where it ran and when it was last fetched; the copy is not refreshed by
 itself, so "Fetch again" brings what the experiments wrote since.
 

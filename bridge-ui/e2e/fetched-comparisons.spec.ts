@@ -19,10 +19,8 @@ test("a mission from a cluster is fetched from the page, then its sessions compa
   await page.goto(new URL(`/comparisons?mission=${encodeURIComponent(JSON.stringify([mission]))}`, address).toString());
 
   await expect(page.getByText("Not fetched yet")).toBeVisible();
+  // A fetch of metrics starts at once (nothing to confirm) and is followed in its drawer.
   await page.getByRole("button", { name: `Fetch ${mission}'s metrics` }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("list", { name: "What it would do" })).toBeVisible();
-  await dialog.getByRole("button", { name: "Confirm" }).click();
   await expect(page.getByText("succeeded").first()).toBeVisible({ timeout: 60_000 });
 
   // Asked again by itself once the fetch succeeded.

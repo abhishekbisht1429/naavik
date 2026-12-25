@@ -208,6 +208,34 @@ test("a mission not fetched yet offers to fetch its metrics, without checkpoints
   expect(prepare?.body).toEqual({ mission: "sweep-2", state: "all", checkpoints: "none", logs: false });
 });
 
+test("a mission not fetched yet is fetched with one click: started and followed at once, nothing to confirm", async () => {
+  const refused = {
+    code: "not_fetched", message: "--mission sweep-2 ran on cluster; fetch it first",
+    problems: [{ kind: "missing_reference", message: "--mission sweep-2 ran on cluster; fetch it first",
+                 location: { file: null, path: ["mission", 1] } }],
+  };
+  const summary = { kind: "fetch", mission: "sweep-2", would_do: ["fetch sweep-2's metrics"], files: 40, bytes_to_fetch: 4096,
+    total_bytes: 4096, present: 0, present_bytes: 0 };
+  const running = { operation: "op-1", kind: "fetch", mission: "sweep-2", state: "running", summary, created: "2026-12-23T10:00:00Z",
+    finished: null, cancel_requested: false, result: null, error: null, question: null };
+  const { sent } = renderAt("/comparisons?mission=sweep-1&mission=sweep-2", (url) => {
+    if (url.pathname === "/api/v1/comparisons/summary") return json(refused, 409);
+    if (url.pathname === "/api/v1/operations/fetch/prepare") {
+      return json({ prepared: "p1", kind: "fetch", mission: "sweep-2", expires: "2026-12-23T10:10:00Z", summary, warnings: [] });
+    }
+    if (url.pathname === "/api/v1/operations/fetch") return json(running, 202);
+    if (url.pathname === "/api/v1/operations/op-1") return json(running);
+    return undefined;
+  });
+
+  fireEvent.click(await screen.findByRole("button", { name: "Fetch sweep-2's metrics" }));
+
+  const followed = await screen.findByRole("dialog", { name: "Fetch sweep-2's metrics" });
+  expect(sent.filter((request) => request.url.pathname === "/api/v1/operations/fetch").map((request) => request.body)).toEqual([{ prepared: "p1" }]);
+  expect(within(followed).queryByRole("button", { name: "Confirm" })).toBeNull();
+  expect(within(followed).queryByText("Planned actions (checked again at start):")).toBeNull();
+});
+
 test("a mission read from a fetched copy says from where and when, and can be fetched again", async () => {
   const sources: Model<"MissionSourceView">[] = [
     { mission: "sweep-1", path: "/here/sweep-1", fetched: false, host: null, fetched_at: null },

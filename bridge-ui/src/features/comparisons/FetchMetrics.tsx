@@ -32,15 +32,18 @@ function useCompareAgain() {
 }
 
 /** Fetch a mission's metrics into the repository's copy: every file of its
- * experiments but checkpoints and logs, of running experiments too.
- * `inPlace`: followed where the button is (`OperationInPlace`), not in a drawer. */
+ * experiments but checkpoints and logs, of running experiments too. It
+ * destroys nothing, is small and can be repeated, so it starts once
+ * prepared, with nothing to confirm (its plan is shown when something is
+ * wrong with it). `inPlace`: followed where the button is
+ * (`OperationInPlace`), not in a drawer. */
 export function FetchMetrics({ mission, label, inPlace = false, size }: {
   mission: string; label: string; inPlace?: boolean; size?: ButtonProps["size"];
 }) {
   const compareAgain = useCompareAgain();
   const props = {
     kind: "fetch" as const, request: { mission, state: "all" as const, checkpoints: "none" as const, logs: false },
-    label, variant: "light" as const, size, onSucceeded: compareAgain,
+    label, variant: "light" as const, size, onSucceeded: compareAgain, withoutConfirming: true,
   };
   return inPlace ? <OperationInPlace {...props} /> : <OperationAction {...props} />;
 }
