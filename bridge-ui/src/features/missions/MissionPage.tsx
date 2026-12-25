@@ -3,7 +3,7 @@
  * choices, what it would launch and do, in one box); Edit mission opens the builder. Nothing is compiled on
  * opening. */
 
-import { Button, Code, Group, Paper, Stack, Text, Title, Tooltip } from "@mantine/core";
+import { Button, Code, Group, Stack, Text, Title, Tooltip } from "@mantine/core";
 import { IconInfoCircle } from "@tabler/icons-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -24,7 +24,6 @@ import { DeleteButton } from "../deletions/DeleteButton";
 import { LocalGraphButton } from "../home/LocalGraph";
 import { fileNodeId, launchPage } from "../home/pages";
 import { LaunchSession } from "../sessions/LaunchSession";
-import type { Tone } from "../../ui/theme";
 import {
   afterOf, baseFileOf, jobsOf, type Mission, recipesOf,
 } from "./draft";
@@ -33,43 +32,45 @@ import { JobTree, SessionLink } from "./JobTree";
 import { GeneratedBadge } from "./launchedFiles";
 import { missionName } from "./missionName";
 import { PreviewLaunch } from "./LaunchDialog";
-import { MissionOverview } from "../comparisons/overview/MissionOverview";
+import { MissionOverview, OverviewGround } from "../comparisons/overview/MissionOverview";
 import type { OverviewAt } from "../comparisons/overview/overviewAddress";
 
-/** A heading with what it is about: `note` shown under it, `more` on its ⓘ. */
-function Heading({ order, title, note, more, toned = false, children }: {
-  order: 3 | 4 | 5 | 6; title: string; note?: string; more?: string; toned?: boolean; children?: React.ReactNode;
+/** A heading with what it is about: `note` shown under it, `more` on its ⓘ. Titled as the overview's panels are:
+ * the page's parts stand on the overview's ground. */
+function Heading({ order, title, note, more, children }: {
+  order: 3 | 5; title: string; note?: string; more?: string; children?: React.ReactNode;
 }) {
+  const Titled = `h${order}` as const;
   return (
-    <Stack gap={0}>
-      <Group justify="space-between" align="center" gap="xs">
-        <Group gap={6} align="center">
-          <Title order={order} data-toned={toned || undefined}>{title}</Title>
+    <div>
+      <div className="mo-panel-head" style={{ alignItems: "center" }}>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <Titled className="mo-title" style={{ margin: 0 }}>{title}</Titled>
           {more && (
             <Tooltip label={more} multiline w={320}>
-              <IconInfoCircle size={16} aria-label={`About ${title}`} style={{ opacity: 0.7 }} />
+              <IconInfoCircle size={14} aria-label={`About ${title}`} className="mo-dim" />
             </Tooltip>
           )}
-        </Group>
+        </span>
         {children}
-      </Group>
-      {note && <Text size="xs" c="dimmed">{note}</Text>}
-    </Stack>
+      </div>
+      {note && <div className="mo-note" style={{ textAlign: "left" }}>{note}</div>}
+    </div>
   );
 }
 
 /** A part of the page, bordered in its `tone`: its heading, what it is on its ⓘ (`more`), and `actions`
  * beside it; then its content. */
-function Panel({ title, tone, more, actions, children }: {
-  title: string; tone: Tone; more: string; actions?: React.ReactNode; children: React.ReactNode;
+function Panel({ title, more, actions, children }: {
+  title: string; more: string; actions?: React.ReactNode; children: React.ReactNode;
 }) {
   return (
-    <Paper component="section" withBorder p="md" radius="md" aria-label={title} data-tone={tone}>
+    <section className="mo-panel" aria-label={title}>
       <Stack gap="sm">
-        <Heading order={3} title={title} more={more} toned>{actions}</Heading>
+        <Heading order={3} title={title} more={more}>{actions}</Heading>
         {children}
       </Stack>
-    </Paper>
+    </section>
   );
 }
 
@@ -102,10 +103,10 @@ function MissionSummary({ mission }: { mission: Mission }) {
           const recipes = recipesOf(job);
           const count = totalExperiments([job]);
           return (
-            <Paper key={name} withBorder p="sm" aria-label={`Job ${name}`} data-tone="violet">
+            <section key={name} className="mo-subpanel" aria-label={`Job ${name}`}>
               <Stack gap={6}>
                 <Group gap="xs" align="baseline">
-                  <Title order={6} ff="monospace">{name}</Title>
+                  <h6 className="mo-mono" style={{ margin: 0, fontSize: 13 }}>{name}</h6>
                   <Text size="xs" c="dimmed">
                     {resources ? `each experiment: ${resources}` : "no resources set for its experiments yet"}
                   </Text>
@@ -116,7 +117,7 @@ function MissionSummary({ mission }: { mission: Mission }) {
                 </Group>
                 <JobTree name={name} job={job} />
               </Stack>
-            </Paper>
+            </section>
           );
         })}
       </Stack>
@@ -194,14 +195,16 @@ function MissionDetails({ file, tab, at, onAt }: {
           Generated from the session file <SessionLink path={generatedFrom} /> each time it is launched by itself.
         </Text>
       )}
+      {/* One ground for the whole page: the overview's panels (or, never launched, its launches), then its summary. */}
+      <OverviewGround>
       {!settled ? null : overviewed ? (
         <MissionOverview file={file.path} name={name} onOpenFile={toSummary} at={at} onAt={onAt}
-          launches={launches} launchesOpen={tab === "launches"} />
+          launches={launches} launchesOpen={tab === "launches"} onGround />
       ) : (
-        <Panel title="Launches" tone="highlight" more={LAUNCHES_ARE}>{launches()}</Panel>
+        <Panel title="Launches" more={LAUNCHES_ARE}><div className="mo-list">{launches()}</div></Panel>
       )}
       <div ref={summary} style={{ scrollMarginTop: 12 }}>
-        <Panel title="Mission summary" tone="primary"
+        <Panel title="Mission summary"
           more={generatedFrom
             ? "The mission file a launch of the session file by itself generates now, with no choices of its own: the project's run defaults. Each launch's own choices (GPUs, time limit, overrides) are on its launch page."
             : "What the mission file says to run, read from the file as it is now."}
@@ -217,7 +220,7 @@ function MissionDetails({ file, tab, at, onAt }: {
                   <ButtonLink to="/missions/new" search={{ from: generatedFrom, openedFrom: "mission" }} size="xs">Save as a mission file</ButtonLink>
                 </>
               ) : (
-                <ButtonLink to="/missions/$" params={{ _splat: file.path }} search={{ edit: true }} size="xs">Edit mission</ButtonLink>
+                <ButtonLink to="/missions/$" params={{ _splat: file.path }} search={{ edit: true }} size="xs" variant="default">Edit mission</ButtonLink>
               )}
             </Group>
           }>
@@ -234,6 +237,7 @@ function MissionDetails({ file, tab, at, onAt }: {
           </Group>
         </Panel>
       </div>
+      </OverviewGround>
     </Stack>
   );
 }

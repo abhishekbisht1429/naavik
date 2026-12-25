@@ -44,10 +44,18 @@ export function MissionOverview({ file, ...rest }: Omit<Parameters<typeof Experi
   return <ExperimentsOverview of={file} {...rest} />;
 }
 
+/** The overview's ground: one dark block its panels stand on, in every theme. A page that stands panels of its own
+ * with the overview's (a mission's page: its summary) draws the ground itself and puts both on it. */
+export function OverviewGround({ children }: { children: ReactNode }) {
+  return <div className="mission-overview" style={{ "--mo-best": BEST_COLOUR } as CSSProperties}>{children}</div>;
+}
+
 /** The overview of a mission file's launches, or of the experiments targets name (`of`); `name`: what the ring's
  * middle and the tree's root call them. */
-export function ExperimentsOverview({ of, name, onOpenFile, at = NOWHERE, onAt, launches, launchesOpen }: {
+export function ExperimentsOverview({ of, name, onOpenFile, at = NOWHERE, onAt, launches, launchesOpen, onGround = false }: {
   of: OverviewOf; name: string; onOpenFile?: () => void;
+  /** It stands on its page's ground (an `OverviewGround` the page draws, with more of the page on it): it draws none. */
+  onGround?: boolean;
   /** Where it opens (its page's address: a link's); `onAt`: where it is now, for the address. */
   at?: OverviewAt; onAt?: (at: OverviewAt) => void;
   /** A mission's launches as its page lists them (told the launch a row of it is hovered at, which the overview
@@ -90,9 +98,10 @@ export function ExperimentsOverview({ of, name, onOpenFile, at = NOWHERE, onAt, 
   );
   // Nothing of it to draw (not read, or no launch in it): its launches' list stands for its history, once that is known.
   const none = !overview.data || !!overview.error || (overview.data.launches.length === 0 && !asked.launches?.length);
+  // On its page's ground its panels are that ground's own; else it draws the ground.
   return (
-    <div className="mission-overview" aria-label="Mission overview" aria-busy={overview.isFetching || undefined}
-      style={{ "--mo-best": BEST_COLOUR } as CSSProperties}>
+    <div className={onGround ? undefined : "mission-overview"} aria-label="Mission overview" aria-busy={overview.isFetching || undefined}
+      style={onGround ? { display: "contents" } : { "--mo-best": BEST_COLOUR } as CSSProperties}>
       <Loading query={overview}>
         {(data) => none
           ? <span className="mo-dim">{typeof of === "string" ? "No launch of this mission is read here yet."

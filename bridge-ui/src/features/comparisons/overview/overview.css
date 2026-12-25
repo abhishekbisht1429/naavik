@@ -623,3 +623,111 @@
 .mission-overview .mo-fold-line:hover .mo-link {
   text-decoration: underline;
 }
+
+/* What a page stands on the overview's ground with it (a mission's summary, its launches' list) is made of the
+   app's own pieces. Here they take the ground's colours, in every theme: the app's colours are named again for
+   what is inside, and the few pieces a theme draws its own way are drawn the overview's. `!important` only where a
+   theme's own rule is the more specific one. */
+.mission-overview {
+  --mantine-color-body: var(--mo-panel);
+  --mantine-color-text: var(--mo-text);
+  --mantine-color-dimmed: var(--mo-dim);
+  --mantine-color-anchor: var(--mo-title);
+  --mantine-color-default: rgba(92, 225, 255, 0.06);
+  --mantine-color-default-hover: rgba(92, 225, 255, 0.14);
+  --mantine-color-default-color: #a5ecff;
+  --mantine-color-default-border: rgba(92, 225, 255, 0.45);
+  --mantine-color-red-light: rgba(255, 43, 78, 0.16);
+  --mantine-color-red-light-color: #ff8296;
+  --mantine-color-orange-light: rgba(255, 106, 26, 0.16);
+  --mantine-color-orange-light-color: #ff9a5c;
+  --mantine-color-yellow-light: rgba(255, 190, 40, 0.14);
+  --mantine-color-yellow-light-color: #ffcf5c;
+  --mantine-color-green-light: rgba(61, 255, 158, 0.13);
+  --mantine-color-green-light-color: #5cffb0;
+  --mantine-color-blue-light: rgba(92, 225, 255, 0.12);
+  --mantine-color-blue-light-color: #5ce1ff;
+  --mantine-color-gray-light: rgba(127, 139, 176, 0.16);
+  --mantine-color-gray-light-color: #a9b4d6;
+}
+
+.mission-overview h3.mo-title,
+.mission-overview h5.mo-title {
+  font-family: inherit;
+  text-shadow: none;
+}
+
+/* A list of the page's (its launches): rows as the overview's own, no box round them. */
+.mission-overview .mo-list {
+  margin-top: 8px;
+  font-size: 12.5px;
+}
+
+.mission-overview .mantine-Table-table {
+  --table-border-color: rgba(92, 225, 255, 0.1) !important;
+  --table-striped-color: transparent !important;
+  --table-hover-color: rgba(92, 225, 255, 0.07) !important;
+  border: 0 !important;
+  background: transparent;
+  color: var(--mo-text);
+  font-size: 12.5px;
+}
+
+.mission-overview .mantine-Table-thead {
+  background: transparent !important;
+}
+
+.mission-overview .mantine-Table-th,
+.mission-overview .mantine-Table-th * {
+  color: var(--mo-dim) !important;
+  font-size: 10.5px !important;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.mission-overview .mantine-Table-tbody .mantine-Table-tr:hover {
+  background: rgba(92, 225, 255, 0.07) !important;
+  box-shadow: none !important;
+}
+
+.mission-overview .mantine-Table-td .mantine-Text-root,
+.mission-overview .mantine-Table-td a {
+  font-size: 12.5px;
+}
+
+/* A mark in a row or beside a title: lined in its colour, as the overview's own marks are. */
+.mission-overview .mantine-Badge-root {
+  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--badge-color, var(--mo-dim)) 60%, transparent);
+  box-shadow: none;
+}
+
+.mission-overview .mantine-Checkbox-input:not(:checked) {
+  background: transparent;
+  border-color: rgba(92, 225, 255, 0.45);
+}
+
+.mission-overview .mantine-Code-root {
+  background: rgba(92, 225, 255, 0.06);
+  color: var(--mo-text);
+}
+
+/* What is not the one thing to do is a button of the overview's. */
+.mission-overview .mantine-Button-root:is([data-variant="default"], [data-variant="light"], [data-variant="subtle"]) {
+  border: 1px solid rgba(92, 225, 255, 0.45);
+  border-radius: 6px;
+  background: rgba(92, 225, 255, 0.06);
+  color: #a5ecff;
+  box-shadow: none;
+}
+
+.mission-overview .mantine-Button-root:is([data-variant="default"], [data-variant="light"], [data-variant="subtle"]):hover {
+  background: rgba(92, 225, 255, 0.14);
+}
+
+.mission-overview details > summary {
+  cursor: pointer;
+  color: var(--mo-dim);
+  font-size: 12.5px;
+}

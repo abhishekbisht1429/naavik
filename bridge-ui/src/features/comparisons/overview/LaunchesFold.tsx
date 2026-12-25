@@ -2,7 +2,6 @@
  * how the newest is doing, and, unfolded, the list itself (the mission page's own: each launch's state, attempts,
  * host and file version). Whether it is open is kept while the page is; an address that names the list opens it. */
 
-import { Paper } from "@mantine/core";
 import { Fragment, type ReactNode, useEffect } from "react";
 
 import { ago } from "../../../ui/format";
@@ -51,12 +50,8 @@ export function LaunchesFold({ keptBy, said, addressed = false, children }: {
         <span><span aria-hidden>{open ? "▾" : "▸"}</span> {said}</span>
         <span className="mo-link">{open ? "hide the list" : "show the list"}</span>
       </button>
-      {open && (
-        // The list is the page's own (the app's theme, not the overview's neon): on a ground of that theme.
-        <Paper component="section" aria-label="Launches" p="sm" radius="md" mt={8} style={{ color: "var(--mantine-color-text)" }}>
-          {children}
-        </Paper>
-      )}
+      {/* The list is the page's own piece: on the overview's ground it takes the overview's look (overview.css). */}
+      {open && <section aria-label="Launches" className="mo-list">{children}</section>}
     </div>
   );
 }
