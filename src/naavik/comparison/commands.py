@@ -521,8 +521,8 @@ def _print_sides(found) -> None:
         if against.within is not None:
             sits = against.within
             place = "" if sits.place is None else f" is {sits.place} of {sits.of + 1} by its mean:"
-            print(f"  {names[sits.part]}{place} ahead of {sits.ahead} of {_plural(sits.of, 'other')}, past the noise of "
-                  f"{sits.clear}; {sits.behind} ahead of it past the noise.")
+            print(f"  {names[sits.part]}{place} ahead of {sits.ahead} of {_plural(sits.of, 'other')} "
+                  f"({sits.clear} of them past the noise); {sits.behind} of them ahead of it past the noise.")
             if sits.changed is not None:
                 print(f"    from the session file as written it changed {settings(sits.changed)}.")
             for near in sits.nearest:
