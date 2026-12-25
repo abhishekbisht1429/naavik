@@ -9,7 +9,7 @@ import yaml
 from naavik.comparison import ComparisonError, experiments_of
 from naavik.comparison.picks import (
     APART, EXPERIMENT, HOLDS, INCLUDED_FILE, LAUNCH, MISSION_FILE, OVERLAP, SAME, SESSION_FILE, SIDE_BY_SIDE, STAGE,
-    TAG, UNDER, Pick, checkout_graph, lineage, picked, related)
+    TAG, UNDER, Pick, checkout_graph, configs_of, lineage, picked, related)
 from naavik.graphs import Edge, Graph, Node, Relation, Schema
 from tests.comparison.launches import launched, recipe, session
 
@@ -63,6 +63,30 @@ def test_a_session_file_stands_for_the_experiments_that_ran_it_not_for_all_its_m
     # A file both sessions include stands for the experiments of both.
     data = picked("file:configs/data.yaml", graph, root=launch.root, receipts_dir=launch.receipts)
     assert (data.kind, set(data.experiments)) == (INCLUDED_FILE, set(mission.experiments))
+
+
+def test_a_session_file_still_stands_for_what_ran_it_when_its_mission_file_has_stopped_running_it(tmp_path):
+    other = session()
+    other["sessions"][0]["session_config"]["max_iterations"] = 7
+    files = {"configs/other.yaml": yaml.safe_dump(other)}
+    both = launched(tmp_path, sweep(), sweep("wide", config="configs/other.yaml"), files=files)
+    # The mission file is launched again with the one recipe: as it is now, it runs configs/train.yaml alone.
+    one = launched(tmp_path, sweep(), root=both.root, files={**files, "notes.txt": "again"})
+    graph = checkout_graph(both.root, receipts_dir=both.receipts)
+
+    wide = picked("file:configs/other.yaml", graph, root=both.root, receipts_dir=both.receipts)
+    train = picked("file:configs/train.yaml", graph, root=both.root, receipts_dir=both.receipts)
+
+    assert set(wide.experiments) == {both.experiment("probes/wide/000"), both.experiment("probes/wide/001")}
+    assert set(train.experiments) == {launch.experiment(f"probes/sweep/00{index}")
+                                      for launch in (both, one) for index in (0, 1)}
+    # The file both include stands for the experiments of both.
+    data = picked("file:configs/data.yaml", graph, root=both.root, receipts_dir=both.receipts)
+    assert set(data.experiments) == set(wide.experiments) | set(train.experiments)
+    # Related by what each ran: both under the mission file launched, and the file both session files include.
+    ran = {experiment: config.session_file
+           for experiment, config in configs_of(data.experiments, receipts_dir=both.receipts).items()}
+    assert related(graph, wide, train, ran).shared == ("file:batch.yaml", "file:configs/data.yaml")
 
 
 def test_a_tag_stands_for_what_it_selects_and_its_nodes_are_what_it_is_on(twice):
@@ -210,9 +234,13 @@ def test_launches_of_missions_that_run_one_session_file_are_side_by_side_under_t
                   *a_launch("two", "missions/two.yaml", "configs/train.yaml", "a/y/000"),
                   ("file:configs/train.yaml", "includes", "file:parts/data.yaml"))
 
-    found = related(graph, launch_of(graph, "one"), launch_of(graph, "two"))
+    ran = {"experiment:one/a/x/000": "configs/train.yaml", "experiment:two/a/y/000": "configs/train.yaml"}
+
+    found = related(graph, launch_of(graph, "one"), launch_of(graph, "two"), ran)
 
     assert (found.kind, found.shared) == (SIDE_BY_SIDE, ("file:configs/train.yaml", "file:parts/data.yaml"))
+    # What each ran not known: nothing is guessed from the mission files as they are now.
+    assert related(graph, launch_of(graph, "one"), launch_of(graph, "two")).kind == APART
 
 
 def test_session_files_nobody_ran_are_side_by_side_under_what_both_include_or_apart():

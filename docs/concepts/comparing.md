@@ -75,8 +75,10 @@ A TARGET is one of these:
   `--repository`;
 - a config file of that checkout: `file:<path>`, the experiments under it
   in the graph of what was made from what. A mission file stands for the
-  experiments of every launch made from it; a session file, or a file
-  sessions include, for the experiments that ran it.
+  experiments of every launch made from it; a session file for the
+  experiments that ran it, as their receipts say (still those of a mission
+  file that has stopped running it since); a file sessions include for the
+  experiments of the session files that include it.
 
 The command prints:
 

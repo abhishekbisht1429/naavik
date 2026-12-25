@@ -237,10 +237,18 @@ def compare_sides(sides: Sequence[Side], *, root: str | os.PathLike, fetched: st
     if not 0 <= baseline < len(sides):
         raise ComparisonError(f"the baseline is one of the {len(sides)} sides (from 0), not {baseline}")
     known = graph if graph is not None else checkout_graph(root, receipts_dir=receipts_dir)
-    picks = [tuple(picked(target, known, root=root, receipts_dir=receipts_dir) for target in side.targets)
-             for side in sides]
+    ran: dict = {}
+    if any(target.startswith("file:") for side in sides for target in side.targets):
+        # A file stands for what ran it, which the receipts say: every experiment's, read once.
+        from naavik.launcher.actions.file_and_launch_graph import EXPERIMENT
+
+        ran = configs_of((node.id for node in known.of_kind(EXPERIMENT)), receipts_dir=receipts_dir)
+    picks = [tuple(picked(target, known, root=root, receipts_dir=receipts_dir, configs=ran or None)
+                   for target in side.targets) for side in sides]
     named = [tuple(dict.fromkeys(experiment for pick in mine for experiment in pick.experiments)) for mine in picks]
-    configs = configs_of(dict.fromkeys(experiment for mine in named for experiment in mine), receipts_dir=receipts_dir)
+    wanted = dict.fromkeys(experiment for mine in named for experiment in mine)
+    ran.update(configs_of((experiment for experiment in wanted if experiment not in ran), receipts_dir=receipts_dir))
+    configs = {experiment: ran.get(experiment) for experiment in wanted}
     session_files = {experiment: None if config is None else config.session_file
                      for experiment, config in configs.items()}
     counted, shared = _apart(named)

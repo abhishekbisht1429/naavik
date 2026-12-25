@@ -3,11 +3,13 @@
 
 A pick is a node of that graph, or a tag (a set of nodes): an experiment, a
 launch, a mission file, a session file, a file sessions include. It stands
-for the experiments under it, by the walk tags use (`tags.selection.under`):
-a launch for its experiments, a mission file for those of every launch made
-from it. A session file (or a file sessions include) stands for the
-experiments that ran it: under a mission running two session files, those of
-that one.
+for experiments: a launch for its own, a mission file for those of every
+launch made from it (the walk tags use, `tags.selection.under`). A session
+file stands for the experiments that ran it, as their receipts say: under a
+mission running two session files, those of that one, and still those of a
+mission file that has stopped running it since. A file sessions include
+stands for the experiments of the session files that include it now, and
+those a value of which it set.
 
 How two picks are related (`related`) is read off the same graph, before
 anything is compared: the same runs, one's runs among the other's, some runs
@@ -22,7 +24,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
 
 from naavik.comparison.effective import ComparisonError, parts_of
 
@@ -114,42 +116,42 @@ def configs_of(experiments: Iterable[str], *, receipts_dir: str | os.PathLike | 
     return found
 
 
-def session_files_of(experiments: Iterable[str], *, receipts_dir: str | os.PathLike | None = None
-                     ) -> dict[str, str | None]:
-    """The session file each of `experiments` ran, as its launch's receipt says it (None: it does not say, or
-    the launch has no receipt here)."""
-    return {experiment: None if config is None else config.session_file
-            for experiment, config in configs_of(experiments, receipts_dir=receipts_dir).items()}
-
-
 def experiments_under_file(graph: "Graph", path: str, *, receipts_dir: str | os.PathLike | None = None,
-                           session_files: Mapping[str, str | None] | None = None) -> tuple[str, ...]:
-    """The experiments the config file at `path` stands for (see the module). `session_files`: the session file
-    each experiment under it ran (None: read from the receipts, `session_files_of`)."""
+                           configs: Mapping[str, Any] | None = None) -> tuple[str, ...]:
+    """The experiments the config file at `path` stands for (see the module), in the graph's order. `configs`:
+    what each experiment of the graph ran (None: read from the receipts, `configs_of`)."""
+    from naavik.comparison.effective import INCLUDE
     from naavik.config_files.graph import SESSION
     from naavik.launcher.actions.file_and_launch_graph import EXPERIMENT as EXPERIMENT_NODE, FILES
     from naavik.graphs import joined_id_parts
     from naavik.tags.selection import under
 
     node, kind = _file(graph, path)
-    below = under(graph, node)
-    experiments = tuple(each for each in below if graph.node(each).kind == EXPERIMENT_NODE)
     if kind == MISSION_FILE:
-        return experiments
+        return tuple(each for each in under(graph, node) if graph.node(each).kind == EXPERIMENT_NODE)
+    # What ran a file is in the receipts: the graph's edges are the files as they are now.
+    every = tuple(each.id for each in graph.of_kind(EXPERIMENT_NODE))
+    ran = configs_of(every, receipts_dir=receipts_dir) if configs is None else configs
     sessions = {path} if kind == SESSION_FILE else {
-        joined_id_parts(each)[1] for each in below
+        joined_id_parts(each)[1] for each in under(graph, node)
         if each.partition(":")[0] == FILES and graph.node(each).kind == SESSION}
-    ran = session_files_of(experiments, receipts_dir=receipts_dir) if session_files is None else session_files
-    # One whose receipt names no session file ran the file its launch was made from.
-    return tuple(experiment for experiment in experiments
-                 if (ran.get(experiment) or _launched_file(graph, experiment)) in sessions)
+
+    def ran_it(experiment: str) -> bool:
+        config = ran.get(experiment)
+        # One whose receipt names no session file ran the file its launch was made from.
+        session_file = (config.session_file if config is not None else None) or _launched_file(graph, experiment)
+        if session_file in sessions:
+            return True
+        return kind == INCLUDED_FILE and config is not None and any(
+            origin.kind == INCLUDE and origin.file == path for origin in (config.origins or {}).values())
+
+    return tuple(experiment for experiment in every if ran_it(experiment))
 
 
 def picked(target: str, graph: "Graph", *, root: str | os.PathLike | None = None,
-           receipts_dir: str | os.PathLike | None = None,
-           session_files: Mapping[str, str | None] | None = None) -> Pick:
-    """`target` as a pick: what it is, its nodes, and the experiments it stands for. ComparisonError for a
-    target that names nothing to compare."""
+           receipts_dir: str | os.PathLike | None = None, configs: Mapping[str, Any] | None = None) -> Pick:
+    """`target` as a pick: what it is, its nodes, and the experiments it stands for. `configs`: as
+    `experiments_under_file`'s. ComparisonError for a target that names nothing to compare."""
     from naavik.comparison.targets import experiments_of
     from naavik.launcher.actions.file_and_launch_graph import launch_node
 
@@ -157,7 +159,7 @@ def picked(target: str, graph: "Graph", *, root: str | os.PathLike | None = None
         path = target.removeprefix("file:")
         node, kind = _file(graph, path)
         return Pick(target, kind, (node,), experiments_under_file(graph, path, receipts_dir=receipts_dir,
-                                                                   session_files=session_files))
+                                                                   configs=configs))
     experiments = experiments_of([target], root=root, receipts_dir=receipts_dir, graph=graph)
     if target.startswith("experiment:"):
         return Pick(target, EXPERIMENT, tuple(node for node in (target,) if node in graph), experiments)
@@ -172,25 +174,22 @@ def picked(target: str, graph: "Graph", *, root: str | os.PathLike | None = None
 
 def lineage(graph: "Graph", experiment: str, session_file: str | None = None) -> tuple[str, ...]:
     """The nodes `experiment` hangs under, the nearest first: its launch, the file that was launched, the
-    session file it ran and the files that includes. `session_file`: the one it ran (None: the file launched
-    when that is a session file, or the one session file the mission launched runs; a mission running several
-    does not say which). Empty for an experiment the graph does not have."""
-    from naavik.config_files.graph import INCLUDES, RUNS, SESSION
+    session file it ran and the files that includes. `session_file`: the one it ran, as its receipt says (None:
+    the file launched when that is a session file; of a mission file it is not guessed: the file as it is now
+    may run others than it did). Empty for an experiment the graph does not have."""
+    from naavik.config_files.graph import INCLUDES, SESSION
     from naavik.graphs import Direction, reachable
     from naavik.launcher.actions.file_and_launch_graph import EXPERIMENT_OF, LAUNCHED_FROM, file_node
 
     if experiment not in graph:
         return ()
     found: dict[str, None] = {}
-    sessions: dict[str, None] = {}
     for edge in graph.out_edges(experiment, [EXPERIMENT_OF.name]):
         found[edge.target] = None
         for launched in graph.out_edges(edge.target, [LAUNCHED_FROM]):
             found[launched.target] = None
-            if graph.node(launched.target).kind == SESSION:
-                sessions[launched.target] = None
-            sessions.update(dict.fromkeys(run.target for run in graph.out_edges(launched.target, [RUNS.name])))
-    session = file_node(session_file) if session_file else next(iter(sessions)) if len(sessions) == 1 else None
+    session = file_node(session_file) if session_file else next(
+        (node for node in found if graph.node(node).kind == SESSION), None)
     if session is not None and session in graph:
         found[session] = None
         for below in reachable(graph, session, direction=Direction.OUT,
@@ -202,7 +201,8 @@ def lineage(graph: "Graph", experiment: str, session_file: str | None = None) ->
 def related(graph: "Graph", first: Pick, second: Pick,
             session_files: Mapping[str, str | None] | None = None) -> Related:
     """How `first` and `second` are related (see the module). `session_files`: the session file each of their
-    experiments ran (None: the file its launch was made from, when that is one)."""
+    experiments ran, as the receipts say (`configs_of`; one not given: the file its launch was made from, when
+    that is a session file)."""
     mine, theirs = dict.fromkeys(first.experiments), dict.fromkeys(second.experiments)
     common = tuple(experiment for experiment in mine if experiment in theirs)
     if mine and len(common) == len(mine) == len(theirs):
