@@ -13,7 +13,7 @@ import { useSettledWidth } from "../../../ui/settledWidth";
 import { useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
 
 import { Halo, glowStrokes } from "./glow";
-import { BEST_COLOUR, cautionsSay, CODE_COLOUR, drawnEnds, inkOn, launchesText, linkChanges, type Overview, SCORE_RAMP, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, startNames, valueNames, valueText, verdictSays, verdictText } from "./overview";
+import { BEST_COLOUR, cautionsSay, CODE_COLOUR, drawnEnds, inkOn, launchesText, linkChanges, litColour, type Overview, SCORE_RAMP, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, startNames, valueNames, valueText, verdictSays, verdictText } from "./overview";
 import { arrowhead, type Box, heightWithKeys, type LinkShape, linkShape, placeRingTexts, ringLayout, type RingPlaces, type Size } from "./ringLayout";
 import { runStateCounts, runStateText, runsOfConfigurations } from "./runStates";
 import { StateArcs, Wave } from "./StateMarks";
@@ -333,13 +333,13 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
             </g>
           );
         })}
-        {/* The link looked at, again over every other: wider, at full strength, glowing, its head with it. One
-            faded away stays so. */}
+        {/* The link looked at, again over every other: the same line brighter (its colour lighter, at full strength,
+            a little wider), its head with it, and no glow: one would blur its dashes. One faded away stays so. */}
         {links.filter((item) => item.index === lookedLink && !item.dim).map(({ link, index, shape, colour: stroke, hot, scored, arrow }) => {
           const { width, dash } = linkLook(overview, link, { hot, scored, dim: false });
           return (
             <g key={`looked-${index}`} pointerEvents="none" aria-hidden data-lit-link={index}>
-              <LinkLine shape={shape} colour={stroke} width={width + LIT_WIDER} opacity={1} dash={dash} glow={LIT_GLOW} head={arrow ? 1 : null} />
+              <LinkLine shape={shape} colour={litColour(stroke)} width={width + LIT_WIDER} opacity={1} dash={dash} glow={0} head={arrow ? 1 : null} />
             </g>
           );
         })}
@@ -425,9 +425,8 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
   );
 });
 
-/** How much wider the link looked at is drawn than at rest, and how strong its glow is (the path's at rest: 1). */
-const LIT_WIDER = 1.4;
-const LIT_GLOW = 2.4;
+/** How much wider the link looked at is drawn than at rest (Home's lit line: 1.6 for 1). */
+const LIT_WIDER = 0.6;
 
 /** How a link is drawn at rest: its line's width, strength and dashes, and its arrowhead's strength. */
 function linkLook(overview: Overview, link: Overview["links"][number], { hot, scored, dim }: { hot: boolean; scored: boolean; dim: boolean }) {

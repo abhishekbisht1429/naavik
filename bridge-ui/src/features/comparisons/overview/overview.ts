@@ -295,6 +295,11 @@ export function inkOn(ground: string): string {
   return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 0.55 ? "#05060b" : "#ffffff";
 }
 
+/** A link's colour while the pointer is on it: its own, lighter (as Home lights a line: the same line, brighter). */
+export function litColour(colour: string): string {
+  return mix(colour, "#ffffff", 0.4);
+}
+
 function mix(a: string, b: string, share: number): string {
   const parts = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
   const [from, to] = [parts(a), parts(b)];

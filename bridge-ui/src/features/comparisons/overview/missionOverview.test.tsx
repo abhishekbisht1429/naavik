@@ -9,7 +9,7 @@ import { BridgeProvider } from "../../../api/hooks";
 import type { Model } from "../../../api/models";
 import { fakeBridge, json, liveEventStream } from "../../../api/testing";
 import { routeTree } from "../../../app/router";
-import { BEST_COLOUR } from "./overview";
+import { BEST_COLOUR, litColour } from "./overview";
 import { analysedAnswer, analysisMissionAnswer, FIRST, overviewAnswer, PROBE_1, PROBE_2, PROBES_FILE, SECOND, VERDICT } from "./overviewTesting";
 
 afterEach(cleanup);
@@ -533,7 +533,7 @@ test("a link's tip names its change, the way the link goes, over its verdict", a
   ]);
 });
 
-test("the link the pointer is on is lit: drawn again over the others, wider and at full strength, its head with it; no other is", async () => {
+test("the link the pointer is on is lit: drawn again over the others, brighter and a little wider, its head with it, with no glow; no other is", async () => {
   renderAt(`/missions/${PATH}`);
   const figure = await screen.findByRole("img", { name: "Configurations on the mission ring" });
   const ring = within(figure);
@@ -553,13 +553,14 @@ test("the link the pointer is on is lit: drawn again over the others, wider and 
 
     expect(looked()).toEqual([name]);
     const lit = figure.querySelector("[data-lit-link]")!;
-    // The same line, in its own colour and dashes: wider, at full strength, glowing more than any link at rest.
+    // The same line, in its own dashes: its colour lighter, at full strength, a little wider, and nothing under it
+    // (a glow would blur its dashes).
     expect(line(lit).getAttribute("d")).toBe(line(link).getAttribute("d"));
-    expect(line(lit).getAttribute("stroke")).toBe(line(link).getAttribute("stroke"));
+    expect(line(lit).getAttribute("stroke")).toBe(litColour(line(link).getAttribute("stroke")!));
     expect(line(lit).getAttribute("stroke-dasharray")).toBe(line(link).getAttribute("stroke-dasharray"));
     expect(Number(line(lit).getAttribute("stroke-width"))).toBeGreaterThan(rest.width);
     expect(line(lit).getAttribute("stroke-opacity")).toBe("1");
-    expect(lit.querySelectorAll('path[fill="none"]').length).toBeGreaterThan(1);
+    expect(lit.querySelectorAll('path[fill="none"]').length).toBe(1);
     // Its head, if it has one, with it.
     expect(head(lit)?.getAttribute("d") ?? null).toBe(head(link)?.getAttribute("d") ?? null);
     if (head(lit)) expect(head(lit)!.getAttribute("fill-opacity")).toBe("1");
