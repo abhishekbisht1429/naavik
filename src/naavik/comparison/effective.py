@@ -207,6 +207,31 @@ def written_session_files(configs: Iterable[EffectiveConfig]) -> tuple[Effective
     return tuple(found)
 
 
+def session_file_now(root: str | Path, path: str) -> EffectiveConfig:
+    """The session file at `path` (from the repository's root `root`) as it is written now in the working tree,
+    with its includes: as `written_session_files` gives a launch's, its `experiment` `<path>@` (no commit), for
+    `structure.configuration_graph`'s `files`. ComparisonError when it does not read as a session."""
+    from naavik.config_files.edits import start_resolved_edit
+    from naavik.config_files.loading import RepositoryFiles
+
+    base = Path(root)
+
+    def read(relative: str) -> bytes | None:
+        try:
+            return (base / relative).read_bytes()
+        except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
+            return None
+
+    try:
+        resolved = start_resolved_edit(path, reader=RepositoryFiles(read))[1]
+    except (HpcError, ValueError, OSError) as error:
+        raise ComparisonError(f"{path} does not read as a session file: {error}") from error
+    if not isinstance(resolved.session, dict):
+        raise ComparisonError(f"{path} does not read as a session file")
+    return EffectiveConfig(experiment=f"{path}@", launch="", name="", session=resolved.session,
+                           origins=written_origins(resolved, path), session_file=path, repository=str(base))
+
+
 _UNREAD = object()
 
 

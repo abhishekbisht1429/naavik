@@ -150,20 +150,26 @@ class ConfigurationGraph:
 
 
 def configuration_graph(configs: Sequence[EffectiveConfig], *, defaults="catalog",
-                        apart_checkpoints: bool = False) -> ConfigurationGraph:
+                        apart_checkpoints: bool = False,
+                        files: Sequence[EffectiveConfig] = ()) -> ConfigurationGraph:
     """The configurations `configs` (experiments, the first launched first)
     ran, placed by the settings each changed from its session file as
     written and linked as the module says. `defaults`: as `config_comparison`'s.
     `apart_checkpoints`: the checkpoint each one was given (a `from_mission`'s)
-    does not tell configurations apart (analyses: what each analysed is its own matter)."""
+    does not tell configurations apart (analyses: what each analysed is its own matter).
+    `files`: session files as written to place too, whether an experiment ran
+    them or not (`effective.session_file_now`; as `written_session_files` gives
+    them): each is a starting point, by its content as any other."""
     import numpy as np
 
     configs = list(configs)
     written_of = written_session_files(configs)
-    files: dict[str, EffectiveConfig] = {}
+    files_given, files = files, {}
     for config, written in zip(configs, written_of):
         if written is not None:
             files.setdefault(written.experiment, written)
+    for written in files_given:
+        files.setdefault(written.experiment, written)
     found = configurations(configs, beside=files.values(), defaults=defaults, apart_checkpoints=apart_checkpoints)
     problems = list(found.problems)
     position = {experiment: index for index, experiment in enumerate(found.comparison.experiments)}
