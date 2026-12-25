@@ -16,6 +16,7 @@ nothing is read again."""
 
 from __future__ import annotations
 
+import json
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field
@@ -70,24 +71,28 @@ class Compared:
 
 
 def compare_experiments(experiments: Iterable[str], views: Sequence, *, fetched: str, outcome: Outcome | None = None,
-                        reading: str = "mean_last_n", defaults="catalog") -> Compared:
+                        reading: str = "mean_last_n", defaults="catalog",
+                        files: Sequence[Any] = ()) -> Compared:
     """`experiments` (graph ids) compared. `views`: their launches (`services.batches.BatchView`, with their last
     observations; an experiment of a launch not among them is said in `problems` and left out; each launch given
     says whether its runs are here, `Compared.here`, with experiments asked or not). `fetched`: where
     fetched copies of launches are. `outcome`: what to score by (None: `default_outcome` of the metrics written,
-    read by `reading`). `defaults`: as `config_comparison`'s."""
-    experiments = tuple(experiments)
+    read by `reading`). `defaults`: as `config_comparison`'s. `files`: session files as written to place among
+    the configurations, run or not (`structure.configuration_graph`'s)."""
+    experiments, files = tuple(experiments), tuple(files)
     of_launch: dict[str, list[str]] = {}
     for experiment in experiments:
         of_launch.setdefault(parts_of(experiment)[0], []).append(experiment)
     views = [view for view in views if view.receipt_path is not None]
     key = _made_from(experiments, views, fetched, outcome, reading, defaults)
     if key is not None:
+        # A file placed is what it says now: kept by its content.
+        key = (*key, tuple((file.experiment, json.dumps(file.session, sort_keys=True, default=repr)) for file in files))
         with _keeping:
             if (found := _kept.get(key)) is not None:
                 _kept.move_to_end(key)
                 return found
-    made, keep = _compared(experiments, of_launch, views, fetched, outcome, reading, defaults)
+    made, keep = _compared(experiments, of_launch, views, fetched, outcome, reading, defaults, files)
     if key is not None and keep:
         with _keeping:
             _kept[key] = made
@@ -109,7 +114,7 @@ def launches_of(experiments: Iterable[str], *, receipts_dir: str | Path | None =
     return oldest_first(views)
 
 
-def _compared(experiments, of_launch, views, fetched, outcome, reading, defaults) -> tuple[Compared, bool]:
+def _compared(experiments, of_launch, views, fetched, outcome, reading, defaults, files=()) -> tuple[Compared, bool]:
     """The answer, and whether it is one to keep (not when a catalog took too long to read: it may be read next time)."""
     from naavik.comparison.config import LaunchDefaults
     from naavik.comparison.effective import effective_configs
@@ -124,7 +129,8 @@ def _compared(experiments, of_launch, views, fetched, outcome, reading, defaults
         except HpcError as error:
             problems.append(f"{view.batch_id} is not placed: {error}")
     filled = LaunchDefaults() if defaults == "catalog" else defaults
-    graph = configuration_graph([config for config in configs if not is_analysis(config)], defaults=filled)
+    graph = configuration_graph([config for config in configs if not is_analysis(config)], defaults=filled,
+                                files=files)
 
     statuses: dict[str, str | None] = {}
     records: dict[str, Any] = {}

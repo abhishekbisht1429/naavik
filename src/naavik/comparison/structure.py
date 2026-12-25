@@ -128,6 +128,9 @@ class ConfigurationGraph:
     #: Each experiment's commit, in `experiments`' order (None: not known); empty: none is known. The code is not
     #: a setting: a configuration may hold runs of several (`commits_of`).
     commits: tuple[str | None, ...] = ()
+    #: The starting point (`starts`, by index) of each session file given to place (`configuration_graph`'s
+    #: `files`), in their order; None: it did not read with the others (said in `problems`).
+    placed_files: tuple[int | None, ...] = ()
 
     def node_of(self, experiment: str) -> int:
         """The configuration of `experiment`."""
@@ -315,7 +318,8 @@ def configuration_graph(configs: Sequence[EffectiveConfig], *, defaults="catalog
         experiments=tuple(config.experiment for config in placed), seeds=seeds, facts=tuple(kept), common=common,
         shared=tuple(shared), starts=tuple(starts), nodes=nodes, links=links,
         defaults_filled=found.defaults_filled, problems=tuple(problems),
-        commits=tuple(config.commit for config in placed), within=tuple(within))
+        commits=tuple(config.commit for config in placed), within=tuple(within),
+        placed_files=tuple(start_of_file.get(written.experiment) for written in files_given))
 
 
 def linked(matrix, written_matrix, launch_filled, hollow, start_of, level, start_node: Mapping[int, int]):

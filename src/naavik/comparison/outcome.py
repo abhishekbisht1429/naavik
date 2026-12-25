@@ -59,6 +59,9 @@ BETTER, ABOUT, ONE_RUN, UNKNOWN = "better", "about", "one_run", "unknown"
 #: or stopped runs, left out of its score; a side has one run, so its noise is what other configurations' seeds show.
 CODE, DATA_PER_STEP, RUNS_LEFT_OUT, SPREAD_BORROWED = "code", "data_per_step", "runs_left_out", "spread_borrowed"
 CAUTIONS = (CODE, DATA_PER_STEP, RUNS_LEFT_OUT, SPREAD_BORROWED)
+#: A caution of sides compared (`comparison.sides`): each side's best of several configurations was picked, and
+#: the more were tried, the luckier the best looks.
+PICKED_BEST = "picked_best"
 
 #: Student's two-sided 5% point by degrees of freedom, 1 to 30 (beyond: `_five_percent_point`'s series).
 _T = (12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131,

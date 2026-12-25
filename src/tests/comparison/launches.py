@@ -113,5 +113,28 @@ def launched_from_checkpoints(tmp_path: Path) -> Launched:
     return Launched(root, tmp_path / "receipts", compiled.plan.batch_id)
 
 
+def launched_analysing(tmp_path: Path, trained: Launched, checkpoints: dict[str, int]) -> Launched:
+    """A launch of analyses of `trained`'s checkpoints (`checkpoints`: the iteration of each experiment's, by
+    its name), from a mission file of the same repository (`analysis.yaml`)."""
+    from naavik.launcher.compile.compiler import compile_plan
+    from naavik.launcher.config.schema import parse_profiles
+    from naavik.launcher.ports.repository import GitRepository
+    from naavik.launcher.services.source_mission import SourceCheckpoint
+    from tests.hpc.batch_repo import CLOCK, REQUIREMENTS, FakeFacts
+    from tests.launcher.test_from_mission import ANALYSIS, Port, mission
+
+    commit(trained.root, {"analysis.yaml": yaml.safe_dump(mission(from_mission={"id": trained.launch})),
+                          "configs/analysis.yaml": yaml.safe_dump(ANALYSIS), "requirements/hpc.txt": REQUIREMENTS})
+    found = {name: (SourceCheckpoint(f"/m/{trained.launch}/tasks/{name}/sessions/s/checkpoints/{iteration}", iteration),)
+             for name, iteration in checkpoints.items()}
+    compiled = compile_plan(manifest_path="analysis.yaml", repository=GitRepository(trained.root),
+                            profile=parse_profiles(profile_for(tmp_path), None, "profiles.yaml"),
+                            facts=FakeFacts(trained.root), clock=CLOCK, checkpoint_facts=Port(found))
+    submit(compiled.plan, compiled.manifest.raw, stager=FakeStager(), filesystem=LocalFilesystem(),
+           executor=FactsExecutor(compiled.plan), submitter=FakeSubmitter(), receipts_dir=str(trained.receipts),
+           receipt_info={"repository": str(trained.root), "manifest": "analysis.yaml"})
+    return Launched(trained.root, trained.receipts, compiled.plan.batch_id)
+
+
 #: The mission `launched_from_checkpoints` takes its checkpoints from.
 SOURCE = "arch-20261118T090000Z-9e04101571a2"
