@@ -2,7 +2,7 @@
  * anything else: the scores' heading starts past the last column's, and what may be added is a list beside the
  * zoom's buttons, not marks in the row. */
 
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
 import { MISSION_PATH, renderOverviewAt } from "./overviewPageTesting";
@@ -38,4 +38,38 @@ test("what may be added is no mark in the headings' row: it is in the list besid
   fireEvent.click(screen.getByRole("button", { name: "Add a column" }));
   const offer = await screen.findByRole("menuitem", { name: "Split by lr too" });
   expect(offer.textContent).toContain("hidden in every tree");
+});
+
+test("a column's heading clicked offers its column: the runs compared by it alone, its place, and hiding it", async () => {
+  renderOverviewAt(`/missions/${MISSION_PATH}`);
+  fireEvent.click(await screen.findByRole("radio", { name: "Tree" }));
+  const tree = within(await screen.findByRole("img", { name: "Configurations as a tree" }));
+  const levels = () => tree.getAllByRole("button", { name: /^Level / }).map((heading) => heading.getAttribute("aria-label")!.replace(/^Level ([^:]+).*$/, "$1"));
+  const first = levels();
+  expect(first.length).toBeGreaterThan(1);
+  expect(first).toContain("lr");
+
+  // Pressed and let go in place: a click.
+  const lr = tree.getByRole("button", { name: /^Level lr/ });
+  fireEvent.pointerDown(lr, { button: 0, clientX: 10 });
+  fireEvent.pointerUp(lr, { button: 0, clientX: 10 });
+  // A side per value of lr: the address of the comparison names them, each with its runs.
+  const compare = await screen.findByRole("menuitem", { name: "Compare by lr" });
+  const sides = JSON.parse(new URL(compare.getAttribute("href")!, "http://x").searchParams.get("sides")!) as { name: string; targets: string[] }[];
+  expect(sides.length).toBeGreaterThan(1);
+  for (const side of sides) {
+    expect(side.name).toMatch(/^lr /);
+    expect(side.targets.length).toBeGreaterThan(0);
+  }
+  expect(new Set(sides.flatMap((side) => side.targets)).size).toBe(sides.flatMap((side) => side.targets).length);   // a run is on one side
+
+  // Its place among the columns.
+  const at = first.indexOf("lr");
+  fireEvent.click(screen.getByRole("menuitem", { name: at === 0 ? "Move right" : "Move left" }));
+  await waitFor(() => expect(levels().indexOf("lr")).toBe(at === 0 ? 1 : at - 1));
+
+  // By the keys too; hidden from the same list.
+  fireEvent.keyDown(tree.getByRole("button", { name: /^Level lr/ }), { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Hide column" }));
+  await waitFor(() => expect(tree.queryByRole("button", { name: /^Level lr/ })).toBeNull());
 });

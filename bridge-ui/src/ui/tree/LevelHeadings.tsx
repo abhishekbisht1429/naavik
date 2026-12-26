@@ -69,7 +69,7 @@ function dropPlace(headings: readonly Heading[], level: string, x: number): numb
   return headings.filter((heading) => heading.level !== level && heading.x < x).length;
 }
 
-export function LevelHeadings({ headings, drag, pointerX, onMove, onRemove, fit = clip, pinned }: {
+export function LevelHeadings({ headings, drag, pointerX, onMove, onRemove, onOpen, fit = clip, pinned }: {
   headings: readonly Heading[];
   drag: LevelDrag;
   /** Where a pointer is across the drawing. */
@@ -78,6 +78,8 @@ export function LevelHeadings({ headings, drag, pointerX, onMove, onRemove, fit 
   onMove: (level: string, to: number) => void;
   /** The tree split no more by a `removable` level. */
   onRemove?: (level: string) => void;
+  /** A heading asked for what it offers by the keys (Enter, Space); a click is the drag's, let go in place. */
+  onOpen?: (level: string) => void;
   /** A name made to fit so many characters (cut at the end when left out). */
   fit?: (text: string, characters: number) => string;
   /** The zoom of the drawing they are pinned to the top of (`SvgZoom.pinned` holds them): none, they are drawn
@@ -105,7 +107,9 @@ export function LevelHeadings({ headings, drag, pointerX, onMove, onRemove, fit 
               event.currentTarget.ownerSVGElement?.setPointerCapture?.(event.pointerId);
               drag.start(level, pointerX(event));
             }}
+            aria-haspopup={onOpen ? "menu" : undefined}
             onKeyDown={(event) => {
+              if (onOpen && !event.altKey && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onOpen(level); return; }
               if (!event.altKey || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
               event.preventDefault();
               onMove(level, place + (event.key === "ArrowLeft" ? -1 : 1));

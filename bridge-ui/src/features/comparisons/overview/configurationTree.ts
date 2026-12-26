@@ -89,3 +89,19 @@ export function nodeValue(made: TreeRuns, node: TreeNode): unknown {
 export function leafConfiguration(node: TreeNode): number | null {
   return node.run === null ? null : Number(node.run);
 }
+
+/** A side per value of `level` among the configurations (`made`, as the tree is drawn from them): the runs of
+ * every configuration with that value, named by the column and the value (`said`: a value as the tree writes it).
+ * What comparing by a column compares; a value with no run is no side. In the order the values are first met. */
+export function sidesByLevel(overview: Pick<Overview, "configurations">, made: TreeRuns, level: string,
+  said: (value: unknown) => string): { name: string; targets: string[] }[] {
+  const name = made.names.get(level) ?? level;
+  const sides = new Map<string, string[]>();
+  for (const run of made.runs) {
+    const experiments = overview.configurations[Number(run.run)]?.experiments ?? [];
+    if (experiments.length === 0) continue;
+    const value = run.values.has(level) ? said(run.values.get(level)) : "(none)";
+    sides.set(value, [...(sides.get(value) ?? []), ...experiments]);
+  }
+  return [...sides].map(([value, targets]) => ({ name: `${name} ${value}`, targets }));
+}
