@@ -76,8 +76,10 @@ missions and its sessions are in side tabs by session type (**Training**,
 **Analysis**, ...): a mission in that of the sessions it runs, **Mixed**
 for one running sessions of more than one type, **Not known** for one
 running a session that does not load -- each shown only when it holds
-one -- by what it runs, never by its folder (new analyses of a launch are
-made in `missions/launch-analysis/`). The
+one -- by what it runs, never by its folder (an analysis of a launch made
+as a mission file in the builder is saved in `missions/launch-analysis/`;
+one started from the launch's page is a launch of its session file's own
+mission, with no file). The
 **Components** page shows the components configured in the repository, a
 campaign or one of its sessions, and makes a new shared component: its
 values are filled in the same form as a component's on the session canvas,

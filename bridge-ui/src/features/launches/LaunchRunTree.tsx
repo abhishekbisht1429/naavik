@@ -2,8 +2,8 @@
  * on its row as it comes (`runProgress`, read from the launch's progress stream), its checkpoints as rings to
  * select (each saying what analysed it), the analyses run on it (a card each, newest first: `AnalysesRun`), and
  * a new analysis of the selected checkpoints: an analysis session file selected, how much of the selection it
- * analysed already, whether an analysis of them with it would launch (the draft previewed as the mission
- * builder previews it), and the ways to start one (`AnalyseLinks`). */
+ * analysed already, whether an analysis of them with it would launch (its recipes previewed as a mission
+ * file's are), and the ways to start one (`AnalyseLinks`: a launch of the session file's own mission). */
 
 import { Badge, Button, Group, List, Paper, Select, Stack, Text, Title } from "@mantine/core";
 import { type ReactNode, useMemo, useState } from "react";
@@ -74,8 +74,7 @@ function AnalysisCheck({ mission, file, picks, matching, host }: {
   if (!preview.data || preview.isPlaceholderData || draft.isPlaceholderData) {
     return <Text size="xs" c="dimmed">Checking…</Text>;
   }
-  // Only what this page decides: how it is launched (its job's resources, whether its file is committed)
-  // is the builder's.
+  // Only what this page decides: how it is launched (its resources, its code) is its launch box's.
   const problems = preview.data.problems.filter((problem) => !launchOnly(problem) && !launchSetting(problem));
   const grouped = groupedProblems(problems.map((problem) => problem.message));
   const where = listed ? `on ${host}` : "on the default host";
@@ -94,7 +93,7 @@ function AnalysisCheck({ mission, file, picks, matching, host }: {
               ))}
             </List>
             {grouped.length > PROBLEMS_LISTED && (
-              <Text size="xs" c="dimmed">and {grouped.length - PROBLEMS_LISTED} more: open it in the mission builder to see each.</Text>
+              <Text size="xs" c="dimmed">and {grouped.length - PROBLEMS_LISTED} more: previewing the analysis lists each.</Text>
             )}
           </>
         )}

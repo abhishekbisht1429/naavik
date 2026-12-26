@@ -9,6 +9,7 @@ import { BridgeProvider } from "../../api/hooks";
 import type { Model } from "../../api/models";
 import { event, fakeBridge, json, liveEventStream, message, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
+import { analysisPrepared, launchBoxAnswer } from "./analysisBoxForTests";
 import { withSettings } from "./listedForTests";
 
 afterEach(cleanup);
@@ -113,6 +114,10 @@ function renderAt(path: string, { analyses = [], preview = () => PREVIEWED, acti
   summarized = () => json(summary), pending = () => [] }: Options = {}) {
   const bridge = fakeBridge((url: URL, sent: Sent) => {
     if (url.pathname === "/api/v1/meta") return json(META);
+    if (url.pathname.startsWith("/api/v1/configs/") || url.pathname.startsWith("/api/v1/launch-defaults/")
+      || url.pathname === "/api/v1/session-edits/launch-check" || url.pathname === "/api/v1/operations/launch/prepare") {
+      return launchBoxAnswer(url);
+    }
     if (url.pathname.startsWith("/api/v1/presentation/analysis/")) return presented(url);
     // The overview, acc through training: lines (the core's check of its picks).
     if (url.pathname === "/api/v1/presentation/chart-check") {
@@ -337,20 +342,21 @@ test("with nothing picked, a rule's checkpoints are checked, and the analysis st
     .toEqual({ session_file: PROBE, mission: SOURCE, rule: { multiple_of: 4 }, experiments: [] });
 
   await pickFile(ATTENTION);
-  fireEvent.click(within(newAnalysis()).getByRole("link", { name: "Analyse matching (2)" }));
-  await waitFor(() => expect(router.state.location.pathname).toBe("/missions/new"));
-  expect(router.state.location.search).toMatchObject({ from: ATTENTION, analyse: SOURCE, rule: { multiple_of: 4 }, host: "cluster" });
+  const { asked } = await analysisPrepared(within(newAnalysis()).getByRole("button", { name: "Analyse matching (2)" }), sent);
+  // A launch of the picked file's own mission, on the host the launch ran on unless another is chosen.
+  expect(asked).toMatchObject({ edit: { base_file: ATTENTION }, analysed: { mission: SOURCE, rule: { multiple_of: 4 } }, host: "cluster" });
+  expect(router.state.location.pathname).toBe(`/launches/${SOURCE}`);
 });
 
 test("opened from an experiment, its newest checkpoint is picked; analysing when the launch ends is offered while it runs", async () => {
-  renderAt(`/launches/${SOURCE}/analysis?experiment=lr2/s1`, { active: true });
+  const { sent } = renderAt(`/launches/${SOURCE}/analysis?experiment=lr2/s1`, { active: true });
   await screen.findByRole("tree");
   expect(box("Select lr2/s1 at 4").getAttribute("aria-checked")).toBe("true");
   expect(screen.getByLabelText("Selected").textContent).toBe("1 checkpoint selected");
   const probe = await screen.findByRole("region", { name: "New analysis" });
-  const link = await within(probe).findByRole("link", { name: "Analyse selected checkpoints (1)" });
-  expect(JSON.parse(new URL(link.getAttribute("href")!, "http://x").searchParams.get("picks")!)).toEqual({ "lr2/s1": [4] });
-  expect(within(probe).getByRole("link", { name: "Analyse when it ends" })).toBeTruthy();
+  expect(within(probe).getByRole("button", { name: "Analyse when it ends" })).toBeTruthy();
+  const analyse = await within(probe).findByRole("button", { name: "Analyse selected checkpoints (1)" });
+  expect((await analysisPrepared(analyse, sent)).asked.analysed).toEqual({ mission: SOURCE, picks: { "lr2/s1": [4] } });
 });
 
 test("an ended launch is not offered an analysis when it ends", async () => {

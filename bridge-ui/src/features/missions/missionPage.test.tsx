@@ -579,6 +579,30 @@ test("a generated mission file's page says its session file, edits that and laun
   expect(await screen.findByRole("link", { name: "small-1" })).toBeTruthy();
 });
 
+test("the launches of an analysis session file's mission each say what they analysed, with its results", async () => {
+  const trained = "train-20261220T090000Z-0123456789ab";
+  const analysis = (id: string, created: string, count: number) => launch(id, created, "v-session",
+    { launched_file: SESSION_FILE, one_session_file: SESSION_FILE, source_missions: [trained], experiment_count: count });
+  renderAt(`/missions/${SESSION_FILE}?tab=launches`, generatedAnswers([
+    analysis("small-2", "2026-12-26T09:00:00Z", 2), analysis("small-1", "2026-12-24T09:00:00Z", 1)]));
+
+  // One mission (the session file's), two launches of it: each row names the training launch and how much of it.
+  const table = within(await screen.findByRole("table", { name: "Launches" }));
+  expect(table.getByRole("columnheader", { name: "Analysed" })).toBeTruthy();
+  const rows = table.getAllByRole("row").slice(1);
+  expect(rows.map((row) => /· (\d+ checkpoints?) ·/.exec(row.textContent ?? "")?.[1])).toEqual(["2 checkpoints", "1 checkpoint"]);
+  expect(within(rows[0]!).getByRole("link", { name: `Analysed launch ${trained}` }).getAttribute("href")).toBe(`/launches/${trained}`);
+  const results = new URL(within(rows[0]!).getByRole("link", { name: `The results of small-2 on ${trained}` }).getAttribute("href")!, "http://x");
+  expect(results.pathname).toBe(`/launches/${trained}/analysis/results`);
+  expect([results.searchParams.get("file"), JSON.parse(results.searchParams.get("launches")!)]).toEqual([SESSION_FILE, ["small-2"]]);
+});
+
+test("a mission whose launches analyse nothing has no column for it", async () => {
+  renderAt(`/missions/${SESSION_FILE}?tab=launches`, generatedAnswers([launch("small-1", "2026-12-03T09:00:00Z", "v-session", { launched_file: SESSION_FILE })]));
+  const table = within(await screen.findByRole("table", { name: "Launches" }));
+  expect(table.queryByRole("columnheader", { name: "Analysed" })).toBeNull();
+});
+
 test("a generated mission file is not opened in the builder: its page says to edit the session file", async () => {
   renderAt(`/missions/${SESSION_FILE}?edit=true`, generatedAnswers([]));
 

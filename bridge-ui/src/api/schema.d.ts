@@ -3364,6 +3364,36 @@ export interface components {
             };
         };
         /**
+         * AnalysedCheckpoints
+         * @description What a launch of an analysis session file analyses
+         *     (`actions.missions.Analysed`): checkpoints of the launch `mission`,
+         *     exactly one of those picked (`picks`: source experiment -> iterations),
+         *     those a rule chooses (`rule`, of `experiments`; none: every one), and
+         *     each experiment's newest when it ends (`when_it_ends`).
+         */
+        AnalysedCheckpoints: {
+            /** Mission */
+            mission: string;
+            /** Picks */
+            picks?: {
+                [key: string]: number[];
+            } | null;
+            /** Rule */
+            rule?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Experiments
+             * @default []
+             */
+            experiments?: string[];
+            /**
+             * When It Ends
+             * @default false
+             */
+            when_it_ends?: boolean;
+        };
+        /**
          * AnalysedRunView
          * @description A training run whose checkpoints were analysed (`presentation.AnalysedRun`).
          */
@@ -6053,9 +6083,12 @@ export interface components {
          *     select part of it): exactly one of `edit` and `mission_file`. On `host`
          *     (None: the project's, else the default one); `code_from` takes the code
          *     as `naavik launch --code-from` does (None: as the host says).
+         *     `analysed`: the edit is an analysis session's, and this launch of its
+         *     mission analyses these checkpoints, an experiment each.
          */
         LaunchRequest: {
             edit?: components["schemas"]["Edit"] | null;
+            analysed?: components["schemas"]["AnalysedCheckpoints"] | null;
             /** Mission File */
             mission_file?: string | null;
             /**

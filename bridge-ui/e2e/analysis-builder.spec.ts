@@ -1,10 +1,11 @@
 // A trained mission's checkpoints, against a real bridge serving the
 // repository it was trained from (src/tests/bridge/test_bridge_e2e.py):
 // listed on its launch page's run tree, one selected and checked with the
-// analysis session file, and an analysis mission over it drafted in the
-// builder, previewed (each experiment naming the checkpoint it analyses)
-// and saved. The test commits it; analysis-launch.spec.ts
-// then launches it.
+// analysis session file, and an analysis mission file over it drafted in
+// the builder (opened on that checkpoint by its address: the page's own
+// button launches the session file's mission, analysis-from-launch.spec.ts),
+// previewed (each experiment naming the checkpoint it analyses) and saved.
+// The test commits it; analysis-launch.spec.ts then launches it.
 import { expect, test } from "@playwright/test";
 
 import { launchedAt } from "../src/features/launches/launchIds";
@@ -34,7 +35,12 @@ test("a trained mission's checkpoint is selected on its launch page and an analy
   // The only analysis session file, picked: it is checked as a launch would be.
   await expect(analysis.getByRole("textbox", { name: "Analysis session file" }).or(analysis.getByRole("combobox", { name: "Analysis session file" }))).toHaveValue(sessionFile);
   await expect(analysis).toContainText(/Would launch 1 experiment/, { timeout: 60_000 });
-  await analysis.getByRole("link", { name: "Analyse selected checkpoints (1)" }).click();
+  await expect(analysis.getByRole("button", { name: "Analyse selected checkpoints (1)" })).toBeEnabled();
+  const builder = new URL("/missions/new", address);
+  builder.searchParams.set("from", sessionFile);
+  builder.searchParams.set("analyse", mission);
+  builder.searchParams.set("picks", JSON.stringify({ "cpu/seeds/000": [2] }));
+  await page.goto(builder.toString());
 
   await expect(page.getByRole("heading", { name: "New mission" })).toBeVisible();
   await expect(page.getByLabel("Checkpoints analysed")).toContainText(mission);

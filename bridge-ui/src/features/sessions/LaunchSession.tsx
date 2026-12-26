@@ -1,9 +1,11 @@
 /** Launch a session, in one box: what it runs with (host, GPUs, walltime,
  * the code, a note), then, previewed, what launching that would do, and
- * Launch, which runs it as shown and is followed there. */
+ * Launch, which runs it as shown and is followed there. An analysis session
+ * launched on a launch's checkpoints (`LaunchAnalysis`) is the same box:
+ * what it analyses is one more choice of that launch of its mission. */
 
 import { ActionIcon, Alert, Button, Checkbox, Divider, Group, Modal, NumberInput, Select, Stack, Text, TextInput, Tooltip } from "@mantine/core";
-import { useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
 import { type OperationRequest, useDomain, useDomainPost } from "../../api/hooks";
@@ -11,11 +13,23 @@ import type { Model } from "../../api/models";
 import { useDebounced } from "../../ui/debounce";
 import { WalltimeInput } from "../../ui/DurationInputs";
 import { ErrorPanel } from "../../ui/ErrorPanel";
+import { Loading } from "../../ui/Loading";
 import { OperationPanel } from "../operations/OperationPanel";
 import { PreparedConfirm, PreparedPlan, usePrepared } from "../operations/prepared";
 import { keepChoices, type KeptLaunchChoices, type LaunchChoices, NO_CHOICES, readChoices } from "./launchChoices";
 
 type Edit = OperationRequest<"launch">["edit"];
+/** What a launch of an analysis session analyses: checkpoints of a launch. */
+export type Analysed = NonNullable<OperationRequest<"launch">["analysed"]>;
+
+/** What makes the box an analysis's. */
+interface OfAnalysis {
+  analysed: Analysed;
+  /** The host suggested where none is remembered (the analysed launch's); null: none. */
+  suggestedHost: string | null;
+  /** What to do instead on a host that takes no session by itself. */
+  whenRefused: ReactNode;
+}
 
 type Defaults = Model<"LaunchDefaults">;
 
@@ -54,11 +68,12 @@ function source(chosen: boolean, otherwise: string, from: string): string {
 
 /** What a launch runs with, and Preview, which asks what launching with them would do (`onPreview`); `previewed`:
  * asked before, so it asks again; `onChanged`: a choice was changed. */
-function Choices({ repository, session, edit, onPreview, previewed, onChanged }: {
+function Choices({ repository, session, edit, analysis, onPreview, previewed, onChanged }: {
   repository: string;
   session: string;
   /** What is launched: the session its GPUs are checked against. */
   edit: Edit;
+  analysis?: OfAnalysis;
   onPreview: (choices: LaunchChoices, note: string | null, engineOptions: string[]) => void;
   previewed: boolean;
   onChanged: () => void;
@@ -66,7 +81,8 @@ function Choices({ repository, session, edit, onPreview, previewed, onChanged }:
   const hosts = useDomain("/api/v1/hosts", {});
   const [kept] = useState(() => readChoices(repository));
   const { engine: keptEngine, ...keptChoices } = kept ?? NO_CHOICES;
-  const [choices, setChoices] = useState<LaunchChoices>(keptChoices);
+  const [choices, setChoices] = useState<LaunchChoices>(
+    kept === null && analysis?.suggestedHost ? { ...keptChoices, host: analysis.suggestedHost } : keptChoices);
   const [remember, setRemember] = useState(kept !== null);
   const [note, setNote] = useState("");
   const [engine, setEngine] = useState<Record<string, string | number>>(keptEngine);
@@ -90,6 +106,15 @@ function Choices({ repository, session, edit, onPreview, previewed, onChanged }:
   // A check that failed refuses nothing (the launch checks again); an earlier answer is not this one's.
   const gpuProblems = checked.error ? [] : checked.data?.problems ?? [];
   const needed = checked.error ? 0 : checked.data?.gpus_needed ?? 0;
+  // An analysis runs an experiment per checkpoint: where nothing says its GPUs (they would each hold the host's
+  // whole pool, one after another), each is given what the session needs, so they run side by side. Chosen here
+  // once, as any choice: it is shown, and changed like one.
+  const [gpusSuggested, setGpusSuggested] = useState(false);
+  useEffect(() => {
+    if (!analysis || gpusSuggested || kept !== null || needed <= 0 || defaults?.gpus !== null) return;
+    setGpusSuggested(true);
+    setChoices((current) => (current.gpus === null ? { ...current, gpus: needed } : current));
+  }, [analysis, gpusSuggested, kept, needed, defaults]);
   const engineFields = Object.entries(defaults?.engine_options ?? {});
   const invalidEngine = Object.entries(engine).some(([option, value]) => engineError(option, value));
   const pending = found.error ? "not known" : "reading…";
@@ -107,7 +132,7 @@ function Choices({ repository, session, edit, onPreview, previewed, onChanged }:
       {defaults?.refused && (
         <Alert color="yellow" title="This host needs a mission file">
           <Text size="sm" style={{ whiteSpace: "pre-wrap" }}>{defaults.refused}</Text>
-          <Text size="sm">Use New mission from it to create one.</Text>
+          {analysis ? analysis.whenRefused : <Text size="sm">Use New mission from it to create one.</Text>}
         </Alert>
       )}
       <Select label="Host" placeholder={defaults?.host ?? pending} clearable searchable
@@ -178,7 +203,7 @@ function Choices({ repository, session, edit, onPreview, previewed, onChanged }:
 /** The box's content: the choices; once previewed, what launching with them would do; Launch, which runs it as
  * shown; then the launch as it goes, in the same place. A choice changed since the preview holds Launch back until
  * it is previewed again. */
-function Launching({ repository, edit, onClose }: { repository: string; edit: Edit; onClose: () => void }) {
+function Launching({ repository, edit, analysis, onClose }: { repository: string; edit: Edit; analysis?: OfAnalysis; onClose: () => void }) {
   const plan = usePrepared("launch");
   // What was last previewed, and whether a choice changed since.
   const [request, setRequest] = useState<OperationRequest<"launch"> | null>(null);
@@ -197,9 +222,10 @@ function Launching({ repository, edit, onClose }: { repository: string; edit: Ed
   const waiting = request === null ? "Preview first" : plan.preparing ? "Working out what it would do…" : "It cannot be launched as it is";
   return (
     <Stack gap="sm">
-      <Choices repository={repository} session={edit?.base_file ?? ""} edit={edit} previewed={request !== null} onChanged={() => setStale(true)}
+      <Choices repository={repository} session={edit?.base_file ?? ""} edit={edit} analysis={analysis} previewed={request !== null} onChanged={() => setStale(true)}
         onPreview={(choices, note, engineOptions) => {
-          const asked = { edit, ...choices, note, ...(engineOptions.length ? { engine_options: engineOptions } : {}) };
+          const asked = { edit, ...(analysis ? { analysed: analysis.analysed } : {}), ...choices, note,
+            ...(engineOptions.length ? { engine_options: engineOptions } : {}) };
           setRequest(asked);
           setStale(false);
           setStarted(null);
@@ -254,5 +280,35 @@ export function LaunchSession({ edit, disabled = false, iconOnly = false }: { ed
         <Launching repository={meta.data?.repository ?? ""} edit={edit} onClose={() => setAsking(false)} />
       </Modal>
     </>
+  );
+}
+
+/** The box for an analysis of a launch's checkpoints with the analysis session file `session`: a launch of that
+ * session file's own mission (the one generated from it), so each analysis with it is one more launch of the same
+ * mission, with what it analyses (`analysed`) among its choices. Shown while `analysed` is given. */
+export function LaunchAnalysis({ session, analysed, title, suggestedHost, whenRefused, onClose }: {
+  session: string;
+  /** null: closed. */
+  analysed: Analysed | null;
+  title: string;
+  suggestedHost: string | null;
+  whenRefused: ReactNode;
+  onClose: () => void;
+}) {
+  const meta = useDomain("/api/v1/meta", {}, { staleTime: Infinity });
+  const opened = analysed !== null;
+  const view = useDomain("/api/v1/configs/{path}", { params: { path: { path: session } } },
+    { enabled: opened, refetchOnWindowFocus: false });
+  return (
+    <Modal opened={opened} onClose={onClose} title={title} size="lg" overlayProps={{ blur: 2 }}>
+      {opened && (
+        <Loading query={view}>
+          {(data) => (
+            <Launching repository={meta.data?.repository ?? ""} analysis={{ analysed, suggestedHost, whenRefused }} onClose={onClose}
+              edit={{ base_file: data.path, sources: data.sources.map(({ path, sha256 }) => ({ path, sha256 })), overrides: [] }} />
+          )}
+        </Loading>
+      )}
+    </Modal>
   );
 }

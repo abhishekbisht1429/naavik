@@ -60,20 +60,23 @@ def experiment_name(config: str) -> str:
 def run_manifest(*, config: str, project: str, run_defaults, overrides: list[str],
                  note: str | None, gpus: int | None, walltime: str | None,
                  override_entries: Sequence[Mapping] = (), after: Sequence[str] = (),
-                 engine_options: Sequence[str] = ()) -> dict:
+                 engine_options: Sequence[str] = (), recipes: Sequence[Mapping] | None = None) -> dict:
     """The mission file of `naavik run`, in the current names
     (repository-relative `config` and `project`). `overrides` are as the
     command line writes them; `override_entries` already as a recipe holds
-    them (`{component?, path, value}` or `remove`), after those."""
+    them (`{component?, path, value}` or `remove`), after those. `recipes`:
+    its job's recipes in place of the one that runs the session file as it
+    is (an analysis's `from_mission` ones), each with those overrides."""
     resources = dict(run_defaults.resources)
     if gpus is not None:
         resources["gpus"] = gpus
     if walltime is not None:
         resources["walltime"] = walltime
+    changed = [*(parse_override(item) for item in overrides), *(dict(entry) for entry in override_entries)]
+    if recipes is None:
+        recipes = [{"name": experiment_name(config)}]
     job = {"per_experiment": resources,
-           "recipes": [{"name": experiment_name(config),
-                        "overrides": [*(parse_override(item) for item in overrides),
-                                      *(dict(entry) for entry in override_entries)]}]}
+           "recipes": [{**recipe, "overrides": [*recipe.get("overrides", ()), *changed]} for recipe in recipes]}
     if run_defaults.max_parallel:
         job["max_parallel_experiments"] = run_defaults.max_parallel
     manifest = {"format_version": 1, "name": experiment_name(config), "project_file": project,

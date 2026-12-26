@@ -18,9 +18,33 @@ import { attemptCount, byLastAttempt, lastResumed } from "./attempts";
 import { AnchorLink } from "../../ui/links";
 import { overviewLink } from "../comparisons/overview/overviewAddress";
 import { useKept } from "../../ui/kept";
+import { plural } from "../missions/describe";
 
 type Launch = Model<"Mission">;
 
+
+/** What an analysis launch analysed: each launch whose checkpoints it read (its page), how many checkpoints (an
+ * experiment each), and the results of this launch's analyses of it. */
+function AnalysedCell({ launch }: { launch: Launch }) {
+  const sources = launch.source_missions ?? [];
+  if (sources.length === 0) return null;
+  const count = launch.experiment_count ?? null;
+  return (
+    <Stack gap={0}>
+      {sources.map((source) => (
+        <Text key={source} size="sm" span style={{ whiteSpace: "nowrap" }}>
+          <AnchorLink to="/launches/$launch" params={{ launch: source }} size="sm" ff="monospace"
+            aria-label={`Analysed launch ${source}`}>{source}</AnchorLink>
+          {sources.length === 1 && count !== null && ` · ${plural(count, "checkpoint")}`}
+          {" · "}
+          <AnchorLink to="/launches/$launch/analysis/results" params={{ launch: source }}
+            search={{ file: launch.one_session_file ?? "", launches: [launch.mission] }}
+            size="sm" aria-label={`The results of ${launch.mission} on ${source}`}>results</AnchorLink>
+        </Text>
+      ))}
+    </Stack>
+  );
+}
 
 function VersionCell({ label, version }: { label: VersionLabel | undefined; version: string | null }) {
   if (!label) return null;
@@ -137,6 +161,9 @@ export function MissionLaunches({ file, currentVersion, onHoverLaunch }: {
         </Tooltip>
       ),
     }),
+    // Of a mission whose launches analyse (an analysis session file's own: each analysis is a launch of it).
+    ...(rows.some((row) => (row.source_missions ?? []).length > 0)
+      ? [column.display({ id: "analysed", header: "Analysed", cell: (cell) => <AnalysedCell launch={cell.row.original} /> })] : []),
     column.display({
       id: "version", header: "Mission file version",
       cell: (cell) => <VersionCell label={labels.get(cell.row.original.mission)} version={cell.row.original.mission_file_version ?? null} />,

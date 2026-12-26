@@ -287,38 +287,102 @@ def _analysis_mission_draft(session_file: Path) -> dict:
     return mission_draft(session_file, gpus=needed if needed > 0 else None, job_name=FIRST_JOB)
 
 
+@dataclass(frozen=True)
+class Analysed:
+    """What an analysis of the mission `mission` analyses, exactly one of:
+    the checkpoints picked (`picks`: source experiment -> iterations); those
+    a rule chooses (`rule`, a `from_mission.checkpoint` rule,
+    `schema.CheckpointRule`, of the experiments named, none: every one),
+    chosen each time it is compiled; or each experiment's newest checkpoint
+    when the mission ends (`when_it_ends`), chosen when each task starts.
+
+    Said once, for a mission file drafted to analyse them (`analysis_draft`
+    and the like) and for a launch of the analysis session file's own
+    mission (`compile_session_mission`): `recipes` and `after`."""
+
+    mission: str
+    picks: Mapping[str, Sequence[int]] | None = None
+    rule: Mapping | None = None
+    experiments: Sequence[str] = ()
+    when_it_ends: bool = False
+
+    def recipes(self) -> list[dict]:
+        """The recipes that analyse them, each `from_mission` (its `into`
+        left to the default). Refused (HpcError) for a mission ID, a pick or
+        a rule a mission file would refuse, or when not exactly one of
+        `picks`, `rule` and `when_it_ends` is given."""
+        from naavik.launcher.names import check_mission_id
+
+        if problem := check_mission_id(self.mission, "mission"):
+            raise HpcError(problem)
+        if sum((self.picks is not None, self.rule is not None, self.when_it_ends)) != 1:
+            raise HpcError("an analysis takes exactly one of: the checkpoints picked, a rule that chooses them, "
+                           "or the newest of each experiment when the mission ends")
+        if self.picks is not None:
+            return self._picked()
+        if self.rule is not None:
+            return self._by_rule()
+        return [{"name": WHEN_IT_ENDS_RECIPE, "from_mission": {"id": self.mission, "checkpoint": "latest"}}]
+
+    @property
+    def after(self) -> list[str]:
+        """The missions the analysis runs after (a mission file's `after`)."""
+        return [self.mission] if self.when_it_ends else []
+
+    def _picked(self) -> list[dict]:
+        """One recipe per distinct set of iterations (named by them:
+        `at-2000-4000`, `at-19-from-2000-to-38000`; `-2` after one already
+        taken), each `from_mission: {id, experiments, checkpoint: [...]}`."""
+        if not self.picks:
+            raise HpcError("no checkpoint was picked")
+        by_iterations: dict[tuple[int, ...], list[str]] = {}
+        for experiment, iterations in self.picks.items():
+            if not iterations or not all(isinstance(item, int) and not isinstance(item, bool) and item >= 0
+                                         for item in iterations):
+                raise HpcError(f"{experiment}: the iterations picked must be whole numbers; got {list(iterations)!r}")
+            by_iterations.setdefault(tuple(sorted(set(iterations))), []).append(experiment)
+        names: list[str] = []
+        for iterations in by_iterations:
+            name = _picked_recipe_name(iterations)
+            names.append(name if name not in names else
+                         next(f"{name}-{n}" for n in range(2, len(names) + 2) if f"{name}-{n}" not in names))
+        return [
+            {"name": name, "from_mission": {"id": self.mission, "experiments": experiments, "checkpoint": list(iterations)}}
+            for name, (iterations, experiments) in zip(names, by_iterations.items())]
+
+    def _by_rule(self) -> list[dict]:
+        """One recipe whose `from_mission` keeps the rule."""
+        from naavik.launcher.config.schema import parse_checkpoint_rule
+
+        checked = parse_checkpoint_rule(self.rule)
+        experiments = self.experiments
+        if not all(isinstance(name, str) and name for name in experiments) or len(set(experiments)) != len(experiments):
+            raise HpcError(f"the experiments must be distinct names; got {list(experiments)!r}")
+        origin = {"id": self.mission, **({"experiments": list(experiments)} if experiments else {}),
+                  "checkpoint": checked.as_json()}
+        return [{"name": BY_RULE_RECIPE, "from_mission": origin}]
+
+
+def _analysis_of(session_file: Path, analysed: Analysed) -> dict:
+    """A mission file's mapping that analyses `analysed` with the analysis
+    session file `session_file`: `mission_draft`'s job (asking for the GPUs
+    the session needs) with `analysed`'s recipes, run after what it says."""
+    recipes = analysed.recipes()               # refused before the session file is read
+    draft = _analysis_mission_draft(session_file)
+    (job,) = draft["jobs"].values()
+    job["recipes"] = recipes
+    if analysed.after:
+        draft["after"] = analysed.after
+    return draft
+
+
 def analysis_draft(session_file: Path, mission: str, picks: Mapping[str, Sequence[int]]) -> dict:
     """A mission file's mapping that analyses the checkpoints `picks` (source
     experiment -> iterations) of `mission` with the analysis session file
-    `session_file`: `mission_draft`'s job (asking for the GPUs the session
-    needs), one recipe per distinct set of iterations (named by them:
-    `at-2000-4000`, `at-19-from-2000-to-38000`; `-2` after one already
-    taken), each `from_mission: {id, experiments, checkpoint: [...]}`
-    (its `into` left to the default). Refused (HpcError) when nothing is
-    picked or an iteration is not a whole number."""
-    from naavik.launcher.names import check_mission_id
-
-    if problem := check_mission_id(mission, "mission"):
-        raise HpcError(problem)
-    if not picks:
-        raise HpcError("no checkpoint was picked")
-    by_iterations: dict[tuple[int, ...], list[str]] = {}
-    for experiment, iterations in picks.items():
-        if not iterations or not all(isinstance(item, int) and not isinstance(item, bool) and item >= 0
-                                     for item in iterations):
-            raise HpcError(f"{experiment}: the iterations picked must be whole numbers; got {list(iterations)!r}")
-        by_iterations.setdefault(tuple(sorted(set(iterations))), []).append(experiment)
-    draft = _analysis_mission_draft(session_file)
-    (job,) = draft["jobs"].values()
-    names: list[str] = []
-    for iterations in by_iterations:
-        name = _picked_recipe_name(iterations)
-        names.append(name if name not in names else
-                     next(f"{name}-{n}" for n in range(2, len(names) + 2) if f"{name}-{n}" not in names))
-    job["recipes"] = [
-        {"name": name, "from_mission": {"id": mission, "experiments": experiments, "checkpoint": list(iterations)}}
-        for name, (iterations, experiments) in zip(names, by_iterations.items())]
-    return draft
+    `session_file` (`Analysed.recipes`: one recipe per distinct set of
+    iterations). Refused (HpcError) when nothing is picked or an iteration
+    is not a whole number."""
+    return _analysis_of(session_file, Analysed(mission, picks=picks))
 
 
 #: The most iterations a picked recipe's name lists; more are named by count and range.
@@ -326,16 +390,18 @@ _LISTED_ITERATIONS = 3
 
 
 def _picked_recipe_name(iterations: Sequence[int]) -> str:
-    """The name of `analysis_draft`'s recipe analysing `iterations` (sorted):
+    """The name of the recipe analysing the picked `iterations` (sorted):
     each listed (`at-2000-4000`), or for more than a few, how many and from
-    which to which (`at-19-from-2000-to-38000`), so a name stays short."""
+    which to which (`at-19-from-2000-to-38000`)."""
     if len(iterations) <= _LISTED_ITERATIONS:
         return f"at-{'-'.join(map(str, iterations))}"
     return f"at-{len(iterations)}-from-{iterations[0]}-to-{iterations[-1]}"
 
 
-#: The recipe of an analysis drafted from a rule (`analysis_by_rule_draft`).
+#: The recipe of an analysis of the checkpoints a rule chooses (`Analysed.rule`).
 BY_RULE_RECIPE = "checkpoints-by-rule"
+#: The recipe of an analysis of a mission when it ends (`Analysed.when_it_ends`).
+WHEN_IT_ENDS_RECIPE = "when-it-ends"
 
 
 def analysis_by_rule_draft(session_file: Path, mission: str, rule: Mapping,
@@ -343,39 +409,18 @@ def analysis_by_rule_draft(session_file: Path, mission: str, rule: Mapping,
     """A mission file's mapping that analyses, with the analysis session
     file `session_file`, the checkpoints of `mission` that `rule` (a
     `from_mission.checkpoint` rule: `schema.CheckpointRule`) chooses, of the
-    experiments named (none: every one): `mission_draft`'s job with one
-    recipe whose `from_mission` keeps the rule, so the checkpoints it matches
-    are chosen each time it is compiled. Refused (HpcError) for a mission ID
-    or rule a mission file would refuse."""
-    from naavik.launcher.config.schema import parse_checkpoint_rule
-    from naavik.launcher.names import check_mission_id
-
-    if problem := check_mission_id(mission, "mission"):
-        raise HpcError(problem)
-    checked = parse_checkpoint_rule(rule)
-    if not all(isinstance(name, str) and name for name in experiments) or len(set(experiments)) != len(experiments):
-        raise HpcError(f"the experiments must be distinct names; got {list(experiments)!r}")
-    draft = _analysis_mission_draft(session_file)
-    (job,) = draft["jobs"].values()
-    origin = {"id": mission, **({"experiments": list(experiments)} if experiments else {}),
-              "checkpoint": checked.as_json()}
-    job["recipes"] = [{"name": BY_RULE_RECIPE, "from_mission": origin}]
-    return draft
+    experiments named (none: every one): one recipe whose `from_mission`
+    keeps the rule, so the checkpoints it matches are chosen each time it is
+    compiled. Refused (HpcError) for a mission ID or rule a mission file
+    would refuse."""
+    return _analysis_of(session_file, Analysed(mission, rule=rule, experiments=experiments))
 
 
 def analysis_after_draft(session_file: Path, mission: str) -> dict:
     """A mission file's mapping that analyses `mission` when it ends: run
     `after` it, one recipe taking each of its experiments' newest checkpoint
     (`from_mission: {id, checkpoint: latest}`), chosen when each task starts."""
-    from naavik.launcher.names import check_mission_id
-
-    if problem := check_mission_id(mission, "mission"):
-        raise HpcError(problem)
-    draft = _analysis_mission_draft(session_file)
-    (job,) = draft["jobs"].values()
-    job["recipes"] = [{"name": "when-it-ends", "from_mission": {"id": mission, "checkpoint": "latest"}}]
-    draft["after"] = [mission]
-    return draft
+    return _analysis_of(session_file, Analysed(mission, when_it_ends=True))
 
 
 @dataclass(frozen=True)
@@ -576,13 +621,18 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
                             gpus: int | None = None, walltime: str | None = None,
                             fresh_env: bool = False, cancellation: Cancellation | None = None,
                             override_entries: Sequence[Mapping] = (), fetch_here: bool = True,
-                            after: Sequence[str] = (), engine_options: Sequence[str] = ()):
+                            after: Sequence[str] = (), engine_options: Sequence[str] = (),
+                            analysed: Analysed | None = None):
     """A session file as a mission of one experiment, built from its
     repository's project file: (CompiledMission, host profile).
     `override_entries`: overrides as a recipe holds them, after
     `overrides` (the command line's). `fetch_here`: data the host uploads
     is fetched on this machine when it is missing (False: only checked).
-    `after`: the missions it runs after (a mission file's `after`)."""
+    `after`: the missions it runs after (a mission file's `after`).
+    `analysed`: what this launch of an analysis session file analyses: the
+    same mission (the one generated from the session file, so every such
+    analysis is a launch of it), with one experiment per checkpoint
+    `analysed`'s recipes choose in place of the one experiment."""
     from naavik.config_files.campaigns import refuse_crossing_campaigns
     from naavik.launcher.compile.compiler import compile_plan
     from naavik.launcher.config.schema import PROJECT_FILE
@@ -603,7 +653,8 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
     manifest = quick_run.run_manifest(
         config=relative, project=PROJECT_FILE, run_defaults=project.run_defaults,
         overrides=list(overrides), note=note, gpus=gpus, walltime=walltime,
-        override_entries=override_entries, after=after, engine_options=engine_options)
+        override_entries=override_entries, after=[*after, *(analysed.after if analysed else ())],
+        engine_options=engine_options, recipes=analysed.recipes() if analysed else None)
     label = f"{SESSION_LAUNCH_LABEL}{relative}"
     compiled = compile_plan(
         manifest_path=label, repository=repository, profile=profile,
@@ -679,15 +730,17 @@ def prepare_session_launch(session_file: Path, selection: HostSelection, *, fact
                            report: Reporter, override_entries: Sequence[Mapping] = (),
                            note: str | None = None, gpus: int | None = None,
                            walltime: str | None = None, fresh_env: bool = False,
-                           fetch_here: bool = True, engine_options: Sequence[str] = ()) -> LaunchPlan:
+                           fetch_here: bool = True, engine_options: Sequence[str] = (),
+                           analysed: Analysed | None = None) -> LaunchPlan:
     """What launching a session file (with `override_entries`, as a recipe
-    holds them) as a mission of one experiment would do: compiled with
-    every check, nothing staged (`compile_session_mission`)."""
+    holds them) as a mission of one experiment (`analysed`: an analysis
+    session file, of one per checkpoint it analyses) would do: compiled
+    with every check, nothing staged (`compile_session_mission`)."""
     def prepare(report: Reporter) -> LaunchPlan:
         mission, profile = compile_session_mission(
             session_file, selection, facts_for=facts_for, report=report, note=note, gpus=gpus,
             walltime=walltime, fresh_env=fresh_env, override_entries=override_entries,
-            fetch_here=fetch_here, engine_options=engine_options)
+            fetch_here=fetch_here, engine_options=engine_options, analysed=analysed)
         return LaunchPlan(mission, profile, again=prepare)
 
     return prepare(report)

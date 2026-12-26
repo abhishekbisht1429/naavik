@@ -491,7 +491,7 @@ A checkpoint an analysis read is named by its launch and run, not its path:
 *#1 sweep/003* (launch #1's run `sweep/003`), with its iteration (*@12k*), or
 when it was saved, only where two of one run are named; the whole path is its
 tooltip. Two analysis
-missions generated from one draft (`launch-analysis/…-20261221T060128Z.yaml`)
+missions made in the builder from one draft (`launch-analysis/…-20261221T060128Z.yaml`)
 are told apart by the day they were made, *(Dec 21)*, with the time where
 the day is shared. The selected configuration's charts are the figures of
 the other pages (zoom, a read-out under the pointer, a legend that hides
@@ -629,38 +629,42 @@ training ran on, saying how many experiments it would launch, or each
 problem (a checkpoint missing, a session check failing, the host unable to
 read the training's checkpoints), a problem of many experiments said once
 with how many, at most five listed. Only what this page decides is
-checked: how it is launched -- its job's GPUs, CPUs and walltime, how many
-experiments a job holds, uncommitted files -- is the builder's, so it is
-left out here. **Analyse selected checkpoints** opens the builder on a new
-mission file analysing exactly those, its job asking for the GPUs the
-session needs (none for one on the CPU): a recipe per set of iterations
-(more than three named by how many and their range,
+checked: how it is launched -- its GPUs, CPUs and walltime, its code -- is
+its launch box's, so it is left out here. **Analyse selected checkpoints**
+opens the launch box of the analysis session file (the box a session file
+launched by itself has: host, GPUs, time limit, code, a note; **Preview**,
+then **Launch**, followed there) on exactly those checkpoints: a recipe per
+set of iterations (more than three named by how many and their range,
 `at-19-from-2000-to-38000`), each
 with its [`from_mission`](#analysing-another-missions-checkpoints-from_mission)
 (`checkpoint: [iterations]`). With the rule open, **Analyse matching**
-opens it on a new mission file that keeps the rule instead (one recipe,
-`checkpoint: {multiple_of: ...}`, see
-[the rule](../reference/mission-files.md#from_mission)): launching that
-file again later analyses the checkpoints that match then. The builder shows each recipe's `from_mission`
-and, for each experiment it would launch, the checkpoint it analyses. It
-is previewed for the host the training launch ran on (where
-its checkpoints are; it says so when your hosts file no longer lists that
-host), and you can pick another; then create, commit and launch it as any
-mission file. Each analysis is a new file of its own, saved by default in
-the `launch-analysis/` folder of the missions folder of the analysis
-session file's campaign (`campaigns/<name>/missions/launch-analysis/`),
-since a campaign's session runs only from its own campaign's mission files;
-a session file outside every campaign gives `missions/launch-analysis/`.
-It is named by the session file, the analysed launch's mission name and
-the UTC time the builder opened (`probe-train-20261210T143005Z.yaml`), so
-another analysis never needs a new name; its mission `name` stays the
-session file's, so its launch IDs carry one time only. An analysis whose
+opens it on the checkpoints the rule matches when it is launched (one
+recipe, `checkpoint: {multiple_of: ...}`, see
+[the rule](../reference/mission-files.md#from_mission)).
+
+Such an analysis is a launch of the session file's own mission, the one
+generated from it (as `naavik launch --session` makes): what it analyses is
+a choice of that launch, beside its host and GPUs, and no mission file is
+written or committed. So an analysis session file has one mission, however
+many launches and checkpoints it analysed: analysing other checkpoints, or
+another launch, with it is one more launch of that mission, and its page's
+launches each say what they analysed (the launch, how many checkpoints,
+with their results). The box suggests the host the training launch ran on
+(where its checkpoints are) unless you remembered another, and, where
+neither you nor the project says its GPUs, gives each experiment the GPUs
+the session needs, so the checkpoints are analysed side by side rather than
+each holding the host's whole pool in turn. On a host that takes no session
+file by itself (a scheduler that needs an allocation, see
+[launching a session file](#one-session-file-followed-naavik-launch---session)), the box
+says so and links the mission builder on a mission file for the same
+analysis, whose job says the allocation; a sweep over the analysis's own
+settings is likewise a mission file you write, its recipes'
+`from_mission` naming the checkpoints. An analysis whose
 session file the repository no longer has (as an analysis session file)
 keeps its card, to see its results, but cannot be picked for another.
 
-While the launch runs, **Analyse when it ends** opens the builder on an
+While the launch runs, **Analyse when it ends** opens the same box on an
 analysis that runs after it, on each experiment's newest checkpoint then.
-The builder's **Back to Launch …** (the launch as the trail names it) returns to this page.
 
 Then **Analyses run**: a card for each analysis launched on
 these checkpoints, the newest first. A card names its launch (linked), its
@@ -1393,7 +1397,8 @@ training must be on the same host (as `after` requires), and the launch's
 naavik must be one that chooses checkpoints at start (its setup says so
 otherwise). In the control room, a running training launch's page has
 **Analyse when it ends** under **New analysis** (beside **Analyse selected checkpoints**):
-it opens the builder with such an analysis, and the builder's **Run after
+it opens the launch box on such an analysis, a launch of the analysis
+session file's own mission; in a mission file, the builder's **Run after
 it** on a recipe's `from_mission` turns the waiting on or off. The cards of
 analyses not ended yet say their state; their results are shown when they end.
 

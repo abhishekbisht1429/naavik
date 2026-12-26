@@ -11746,6 +11746,62 @@
         "title": "AnalysedCheckpoint",
         "description": "A checkpoint as one analysis analysed it: the training run\n`experiment` of the launch `launch`, at its training iteration\n`iteration`, analysed with the analysis's own `settings` (each by name,\nits own seed among them: as `AnalysedWith` gives them). An analysis\npresentation given some presents only the analyses they name."
       },
+      "AnalysedCheckpoints": {
+        "properties": {
+          "mission": {
+            "type": "string",
+            "title": "Mission"
+          },
+          "picks": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Picks"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule"
+          },
+          "experiments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Experiments",
+            "default": []
+          },
+          "when_it_ends": {
+            "type": "boolean",
+            "title": "When It Ends",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "mission"
+        ],
+        "title": "AnalysedCheckpoints",
+        "description": "What a launch of an analysis session file analyses\n(`actions.missions.Analysed`): checkpoints of the launch `mission`,\nexactly one of those picked (`picks`: source experiment -> iterations),\nthose a rule chooses (`rule`, of `experiments`; none: every one), and\neach experiment's newest when it ends (`when_it_ends`)."
+      },
       "AnalysedRunView": {
         "properties": {
           "launch": {
@@ -19086,6 +19142,16 @@
               }
             ]
           },
+          "analysed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysedCheckpoints"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "mission_file": {
             "anyOf": [
               {
@@ -19188,7 +19254,7 @@
         },
         "type": "object",
         "title": "LaunchRequest",
-        "description": "Launch an edit as a launch of one experiment (`naavik launch\n--session`; `note`, `gpus`, `walltime` are its), or a committed mission\nfile of the repository (`naavik launch MISSION_FILE`; `jobs` / `recipes`\nselect part of it): exactly one of `edit` and `mission_file`. On `host`\n(None: the project's, else the default one); `code_from` takes the code\nas `naavik launch --code-from` does (None: as the host says)."
+        "description": "Launch an edit as a launch of one experiment (`naavik launch\n--session`; `note`, `gpus`, `walltime` are its), or a committed mission\nfile of the repository (`naavik launch MISSION_FILE`; `jobs` / `recipes`\nselect part of it): exactly one of `edit` and `mission_file`. On `host`\n(None: the project's, else the default one); `code_from` takes the code\nas `naavik launch --code-from` does (None: as the host says).\n`analysed`: the edit is an analysis session's, and this launch of its\nmission analyses these checkpoints, an experiment each."
       },
       "LaunchSummary": {
         "properties": {

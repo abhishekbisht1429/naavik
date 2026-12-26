@@ -652,15 +652,40 @@ def checked_edit(edit: Edit, root: Path) -> edits.ConfigEdit:
     return base.with_overrides(edits.overrides_between(saved.session, resolved.session))
 
 
+class AnalysedCheckpoints(ApiModel):
+    """What a launch of an analysis session file analyses
+    (`actions.missions.Analysed`): checkpoints of the launch `mission`,
+    exactly one of those picked (`picks`: source experiment -> iterations),
+    those a rule chooses (`rule`, of `experiments`; none: every one), and
+    each experiment's newest when it ends (`when_it_ends`)."""
+
+    mission: str
+    picks: dict[str, list[int]] | None = None
+    #: A `from_mission.checkpoint` rule: some of multiple_of, at_least,
+    #: at_most, latest (`schema.CheckpointRule`), checked as a mission file's is.
+    rule: dict[str, Any] | None = None
+    experiments: list[str] = []
+    when_it_ends: bool = False
+
+    def domain(self):
+        from naavik.launcher.actions.missions import Analysed
+
+        return Analysed(self.mission, picks=self.picks, rule=self.rule, experiments=tuple(self.experiments),
+                        when_it_ends=self.when_it_ends)
+
+
 class LaunchRequest(ApiModel):
     """Launch an edit as a launch of one experiment (`naavik launch
     --session`; `note`, `gpus`, `walltime` are its), or a committed mission
     file of the repository (`naavik launch MISSION_FILE`; `jobs` / `recipes`
     select part of it): exactly one of `edit` and `mission_file`. On `host`
     (None: the project's, else the default one); `code_from` takes the code
-    as `naavik launch --code-from` does (None: as the host says)."""
+    as `naavik launch --code-from` does (None: as the host says).
+    `analysed`: the edit is an analysis session's, and this launch of its
+    mission analyses these checkpoints, an experiment each."""
 
     edit: Edit | None = None
+    analysed: AnalysedCheckpoints | None = None
     mission_file: str | None = None
     jobs: list[str] = []
     recipes: list[str] = []
@@ -678,6 +703,8 @@ class LaunchRequest(ApiModel):
             raise ValueError("give exactly one of 'edit' and 'mission_file'")
         if self.edit is not None and (self.jobs or self.recipes):
             raise ValueError("'jobs' and 'recipes' select part of a mission file; an edit is one experiment")
+        if self.mission_file is not None and self.analysed is not None:
+            raise ValueError("'analysed' is an edit's; a mission file says what it analyses (from_mission)")
         if self.mission_file is not None and any(
                 value is not None for value in (self.note, self.gpus, self.walltime)):
             raise ValueError("'note', 'gpus' and 'walltime' are an edit's; a mission file sets its own")
@@ -711,7 +738,8 @@ def prepare_launch(request: LaunchRequest, root: Path, report, *, fetch_here: bo
         Path(edit.base_file), HostSelection(host=request.host, code_from=request.code_from), facts_for=WorkstationFacts,
         report=report, override_entries=edit.overrides, note=request.note, gpus=request.gpus,
         walltime=request.walltime, fresh_env=request.fresh_env, fetch_here=fetch_here,
-        engine_options=request.engine_options)
+        engine_options=request.engine_options,
+        analysed=request.analysed.domain() if request.analysed else None)
 
 
 class Checked(ApiModel):
