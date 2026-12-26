@@ -59,10 +59,10 @@ function matchedAnswer(baseline = 0): Sides {
     cells: [cellOf(0, FIRST, 0.7), cellOf(1, FIRST, 0.73), cellOf(2, SECOND, 0.701), cellOf(3, SECOND, 0.75)],
     facts: FACTS, starts: [],
     differences: [
-      { fact: 0, kind: "inside", values: [[value(0.001, "configs/train.yaml"), value(0.0003, "missions/sweep.yaml")], [value(0.001, "configs/attn.yaml")]] },
-      { fact: 1, kind: "between", values: [[value([], "configs/train.yaml")], [value(["head.*"], "configs/attn.yaml")]] },
+      { fact: 0, kind: "inside", values: [[value(0.001, "configs/train.yaml"), value(0.0003, "missions/sweep.yaml")], [value(0.001, "configs/attn.yaml")]], groups: [[0], [1]], lacking: [] },
+      { fact: 1, kind: "between", values: [[value([], "configs/train.yaml")], [value(["head.*"], "configs/attn.yaml")]], groups: [[0], [1]], lacking: [] },
     ],
-    against: baseline === 0 ? [null, read] : [read, null], shared: [], problems: ["defaults are not filled in"],
+    components: [], against: baseline === 0 ? [null, read] : [read, null], shared: [], problems: ["defaults are not filled in"],
   };
 }
 

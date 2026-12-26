@@ -32,7 +32,7 @@ function answer(change: Partial<Sides> = {}): Sides {
     cells: [cell("k0", "one", 0.56), cell("k1", "one", 0.61), cell("k2", "one", 0.66), cell("k0", "two", 0.72), cell("k1", "two", 0.5), cell("k2", "two", 0.66),
       cell("k3", "two", 0.6)],
     facts: [{ component: "optimizer", path: ["optimizer", "kwargs", "lr"], address: "optimizer: optimizer.kwargs.lr" }],
-    starts: [], differences: [],
+    starts: [], differences: [], components: [],
     against: [null, against({
       matched: { pairs: [[0, 3], [1, 4], [2, 5]], facts: [], verdicts: [verdict(0.16, 3), verdict(-0.11, 1), verdict(0, null)], of: 3, ahead: 1, clear: 1,
         behind: 1, gain: 0, unmatched: [[], [6]] },
