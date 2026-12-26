@@ -11390,6 +11390,48 @@
           }
         }
       }
+    },
+    "/api/v1/comparisons/plans": {
+      "post": {
+        "tags": [
+          "comparisons"
+        ],
+        "summary": "Compare Plans Asked",
+        "description": "The mission files of the sides compared as plans: asked as `/comparisons/sides` is; a side's plan is the\nmission file it picks as written now, or the one its launch ran; nothing is written.",
+        "operationId": "compare_plans_asked_api_v1_comparisons_plans_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SidesAsked"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlansComparedView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -23339,6 +23381,122 @@
         ],
         "title": "PlacedChangeView",
         "description": "Where change number `change` is written, and the other sessions and\nmissions that file reaches (`shared_with`)."
+      },
+      "PlanLineView": {
+        "properties": {
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Path"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/PlanValueView"
+            },
+            "type": "array",
+            "title": "Values"
+          },
+          "groups": {
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Groups"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "values",
+          "groups"
+        ],
+        "title": "PlanLineView",
+        "description": "One thing the plans say (`comparison.plans.PlanLine`): where (`path`: the keys down to it, a named item of\na list by its name), each side's value, and the sides with a plan in groups that agree (one group: the same)."
+      },
+      "PlanValueView": {
+        "properties": {
+          "present": {
+            "type": "boolean",
+            "title": "Present"
+          },
+          "value": {
+            "title": "Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "present",
+          "value"
+        ],
+        "title": "PlanValueView",
+        "description": "What a plan says at a line: `present` false when it does not say it (`value` null then)."
+      },
+      "PlansComparedView": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PlanLineView"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "sides": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sides"
+          },
+          "baseline": {
+            "type": "integer",
+            "title": "Baseline"
+          },
+          "read_from": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Read From"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "warnings",
+          "lines",
+          "sides",
+          "baseline",
+          "read_from",
+          "problems"
+        ],
+        "title": "PlansComparedView",
+        "description": "The sides' mission files compared as plans, line by line (`comparison.plans.plans_compared`): the sides'\nnames and the baseline as `SidesView` gives them; what each side's plan was read from (`file:<path>`: as\nwritten now; `launch:<id>`: as that launch ran it; null: it has none, `problems` saying why)."
       },
       "PointView": {
         "properties": {

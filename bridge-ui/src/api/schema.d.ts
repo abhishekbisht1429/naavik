@@ -3211,6 +3211,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/comparisons/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compare Plans Asked
+         * @description The mission files of the sides compared as plans: asked as `/comparisons/sides` is; a side's plan is the
+         *     mission file it picks as written now, or the one its launch ran; nothing is written.
+         */
+        post: operations["compare_plans_asked_api_v1_comparisons_plans_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -7520,6 +7541,52 @@ export interface components {
             file: string;
             /** Shared With */
             shared_with: string[];
+        };
+        /**
+         * PlanLineView
+         * @description One thing the plans say (`comparison.plans.PlanLine`): where (`path`: the keys down to it, a named item of
+         *     a list by its name), each side's value, and the sides with a plan in groups that agree (one group: the same).
+         */
+        PlanLineView: {
+            /** Path */
+            path: string[];
+            /** Values */
+            values: components["schemas"]["PlanValueView"][];
+            /** Groups */
+            groups: number[][];
+        };
+        /**
+         * PlanValueView
+         * @description What a plan says at a line: `present` false when it does not say it (`value` null then).
+         */
+        PlanValueView: {
+            /** Present */
+            present: boolean;
+            /** Value */
+            value: unknown;
+        };
+        /**
+         * PlansComparedView
+         * @description The sides' mission files compared as plans, line by line (`comparison.plans.plans_compared`): the sides'
+         *     names and the baseline as `SidesView` gives them; what each side's plan was read from (`file:<path>`: as
+         *     written now; `launch:<id>`: as that launch ran it; null: it has none, `problems` saying why).
+         */
+        PlansComparedView: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Lines */
+            lines: components["schemas"]["PlanLineView"][];
+            /** Sides */
+            sides: string[];
+            /** Baseline */
+            baseline: number;
+            /** Read From */
+            read_from: (string | null)[];
+            /** Problems */
+            problems: string[];
         };
         /** PointView */
         PointView: {
@@ -15373,6 +15440,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ComponentsComparedView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    compare_plans_asked_api_v1_comparisons_plans_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SidesAsked"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlansComparedView"];
                 };
             };
             /** @description an error, in the one shape */

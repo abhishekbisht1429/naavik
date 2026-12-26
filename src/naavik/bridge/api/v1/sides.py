@@ -314,6 +314,51 @@ def compare_components_asked(body: SidesAsked, request: Request, listing: Readin
         problems=list(made.problems), warnings=listing.warnings)
 
 
+class PlanValueView(ApiModel):
+    """What a plan says at a line: `present` false when it does not say it (`value` null then)."""
+
+    present: bool
+    value: Any = None
+
+
+class PlanLineView(ApiModel):
+    """One thing the plans say (`comparison.plans.PlanLine`): where (`path`: the keys down to it, a named item of
+    a list by its name), each side's value, and the sides with a plan in groups that agree (one group: the same)."""
+
+    path: list[str]
+    values: list[PlanValueView]
+    groups: list[list[int]]
+
+
+class PlansComparedView(Reported):
+    """The sides' mission files compared as plans, line by line (`comparison.plans.plans_compared`): the sides'
+    names and the baseline as `SidesView` gives them; what each side's plan was read from (`file:<path>`: as
+    written now; `launch:<id>`: as that launch ran it; null: it has none, `problems` saying why)."""
+
+    lines: list[PlanLineView]
+    sides: list[str]
+    baseline: int
+    read_from: list[str | None]
+    problems: list[str]
+
+
+@router.post("/comparisons/plans", response_model=PlansComparedView)
+def compare_plans_asked(body: SidesAsked, request: Request, listing: Reading = Depends()) -> Any:
+    """The mission files of the sides compared as plans: asked as `/comparisons/sides` is; a side's plan is the
+    mission file it picks as written now, or the one its launch ran; nothing is written."""
+    from naavik.bridge.api.v1.configs import _root
+    from naavik.comparison.plans import ABSENT, plans_of
+
+    found = _compared(request, body.side, body.baseline, body.metric, body.reading, body.step, listing)
+    made = plans_of(found, root=_root(request), receipts_dir=listing.arguments["receipts_dir"])
+    return PlansComparedView(
+        lines=[PlanLineView(path=list(line.path), groups=[list(group) for group in line.groups],
+                            values=[PlanValueView(present=value is not ABSENT, value=None if value is ABSENT else value)
+                                    for value in line.values]) for line in made.lines],
+        sides=[side.name for side in found.sides], baseline=found.baseline, read_from=list(made.read_from),
+        problems=list(made.problems), warnings=listing.warnings)
+
+
 @router.post("/comparisons/sides", response_model=SidesView)
 def compare_sides_asked(body: SidesAsked, request: Request, listing: Reading = Depends()) -> Any:
     """As `GET /comparisons/sides`, asked in a body; nothing is written."""

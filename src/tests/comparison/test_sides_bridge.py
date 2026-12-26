@@ -135,3 +135,26 @@ def test_the_bridge_says_who_agrees_and_takes_the_sides_in_a_body_too(bridge):
     # Each of the three runs as long as it does: nobody agrees.
     assert steps["groups"] == [[0], [1], [2]] and steps["lacking"] == []
     assert {item["component"]: item["groups"] for item in found["components"]}[None] == [[0], [1], [2]]
+
+
+def test_the_bridge_compares_two_launches_mission_files_as_plans(bridge):
+    api, short, long = bridge
+    asked = {"side": [f"short=launch:{short.launch}", f"long=launch:{long.launch}", "now=file:batch.yaml",
+                      "one=" + short.experiment(name(0))]}
+
+    answered = api.post("/api/v1/comparisons/plans", json=asked, headers={"Origin": "http://127.0.0.1:8791"})
+
+    assert answered.status_code == 200, answered.text
+    found = answered.json()
+    # Each launch's plan is its mission file as it ran it; the file picked is read as it is now (as last launched).
+    assert found["read_from"] == [f"launch:{short.launch}", f"launch:{long.launch}", "file:batch.yaml", None]
+    assert any(problem.startswith("one: no plan to compare") for problem in found["problems"])
+    lines = {tuple(line["path"]): line for line in found["lines"]}
+    # A recipe is matched by its name, and what it overrides by the setting named: the long launch alone had it.
+    (override,) = [path for path in lines if path[-2:] == ("session_config.max_iterations", "value")]
+    assert override[-4:-2] == ("sweep", "overrides")
+    assert [value["present"] for value in lines[override]["values"]] == [False, True, True, False]
+    assert lines[override]["values"][1]["value"] == 30 and lines[override]["groups"] == [[0], [1, 2]]
+    # What they vary is the same in all three plans.
+    (rates,) = [path for path in lines if path[-3:-1] == ("vary", "optimizer: optimizer.kwargs.lr")]
+    assert lines[rates]["groups"] == [[0, 1, 2]]
