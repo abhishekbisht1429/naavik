@@ -10,6 +10,8 @@
   --mo-faint: #4b5573;
   /* --mo-best: the best's gold, set from `BEST_COLOUR` (overview.ts). */
   --mo-path: #5ce1ff;
+  /* How tall what stands beside the drawing may be of itself, where the drawing is shorter (see `.mo-middle`). */
+  --mo-beside-least: min(70vh, 560px);
   background: var(--mo-ground);
   color: var(--mo-text);
   border-radius: 10px;
@@ -107,6 +109,65 @@
   .mission-overview .mo-middle {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* What stands beside the drawing (a panel with a body, `PanelBody`; where sides are compared, their column) does
+   not set the row's height: it is as tall as the drawing's panel, or as itself up to `--mo-beside-least` where the
+   drawing is shorter, and what does not fit scrolls inside it. A scrolling box asks no height of its row (its least
+   is none), and `fit-content()` lets the row grow for it only up to that least; the drawing's panel, which does not
+   scroll, is asked for whole. Folded, the strip asks its own height as before. */
+@media (min-width: 1101px) {
+  .mission-overview .mo-middle {
+    grid-template-rows: fit-content(var(--mo-beside-least));
+  }
+}
+
+/* Under the drawing (not side by side) there is no drawing to be as tall as: no taller than that least. */
+@media (max-width: 1100px) {
+  .mission-overview .mo-middle > .mo-panel:has(> .mo-panel-body),
+  .mission-overview .mo-middle > .mo-side-column {
+    max-height: var(--mo-beside-least);
+  }
+}
+
+/* A panel's body under its head, laid out as the panel lays its own parts. */
+.mission-overview .mo-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Beside the drawing the panel keeps its head and its body scrolls: out to the panel's edges (its padding, undone
+   and given again inside), so the scroll bar is at the panel's side and nothing is cut short of it. */
+.mission-overview .mo-middle > .mo-panel:has(> .mo-panel-body) {
+  overflow: hidden;
+}
+
+.mission-overview .mo-middle > .mo-panel > .mo-panel-body {
+  flex: 1 1 auto;
+  margin: 0 -14px -12px;
+  min-height: 0;
+  padding: 0 14px 12px;
+}
+
+/* Where sides are compared the column scrolls as one, its panels whole in it. */
+.mission-overview .mo-middle > .mo-panel > .mo-panel-body,
+.mission-overview .mo-middle > .mo-side-column {
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-color: var(--mo-faint) transparent;
+  scrollbar-width: thin;
+}
+
+/* What scrolls is not squeezed to fit: it keeps its height and is scrolled to. */
+.mission-overview .mo-middle > .mo-panel > .mo-panel-body > *,
+.mission-overview .mo-middle > .mo-side-column > * {
+  flex-shrink: 0;
+}
+
+.mission-overview .mo-panel-body:focus-visible {
+  outline: 1px solid var(--mo-title);
+  outline-offset: -1px;
 }
 
 /* On a panel's header: folds it to the ring's side. */

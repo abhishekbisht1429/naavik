@@ -12,7 +12,7 @@ import { AnchorLink, MenuItemLink } from "../../../ui/links";
 import { FigureHeight } from "../../../ui/figures";
 import { ALONG_HEIGHT, type AlongLine, AlongOrSaid, AlongTraining, drawnAlong } from "./AlongTraining";
 import { ComparePair } from "./ComparePair";
-import { FoldButton } from "./PanelFold";
+import { FoldButton, PanelBody } from "./PanelFold";
 import { namedAs, RunCurves } from "./RunCurves";
 import { runStateColour, runStateText, type RunState } from "./runStates";
 import { RunMark } from "./StateMarks";
@@ -83,122 +83,124 @@ export function SelectedConfiguration({ overview, asked, index, names, launchNum
         <span className="mo-note" style={{ flex: 1 }}>{configuration.experiments.length ? `${files[configuration.start]} · level ${configuration.level}` : "a session file no experiment ran as written"}</span>
         {onFold && <FoldButton onFold={onFold} />}
       </div>
-      <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
-        <span className="mo-mono" style={{ fontSize: 34, fontWeight: 700, color: colour, lineHeight: 1 }} aria-label="Its score">
-          {score ? format(score.mean) : "–"}
-        </span>
-        <span style={{ fontSize: 12.5 }}>
-          {score && byAnalysis
-            ? <><span title={askedEntry ? entryTitle(overview, askedEntry) : undefined}>{by.tag}{askedName && askedName !== "as written" ? ` (${askedName})` : ""}</span> at {byAnalysis.checkpoint === "best" ? "its best checkpoint" : "the latest checkpoint"}{at !== null && at !== undefined ? ` (${stepText(at)})` : ""}
-              {score.std !== null && score.std !== undefined ? ` · ±${format(score.std)} over ${score.n} training runs` : ""}
-              {training && overview.outcome ? <> · {overview.outcome.tag} {trainingFormat(training.mean)} from its own sessions</> : null}</>
-            : score
-              ? <>{tag} · {score.std !== null && score.std !== undefined ? `±${format(score.std)} over ` : ""}{plural(score.n, "finished run")}</>
-              : asked && configuration.experiments.length ? "not analysed by this entry"
-                : configuration.experiments.length ? "no finished run with the outcome" : "not run"}
-          {configuration.failed ? <> · {configuration.failed} failed</> : null}
-          {configuration.so_far ? <> · running {format(configuration.so_far.mean)} so far</> : null}
-          <br />
-          <span className="mo-dim">
-            {configuration.launches.length ? <>ran in launches <LaunchNumbers launches={configuration.launches} numbers={launchNumbers} /></> : ""}
-            {score && runnerUp ? ` · ${rank === 0 ? "2nd best" : "best"}: ${format(runnerUp.mean)} (${names[runnerUp.at]})` : ""}
-            {/* The best by its mean only, where others are not clearly worse; and each of those says so. */}
-            {overview.best === index && overview.rivals.length
-              ? <span aria-label="Its rivals"> · not clearly better than {overview.rivals.slice(0, 4).map((rival) => names[rival]).join(", ")}
-                {overview.rivals.length > 4 ? ` and ${overview.rivals.length - 4} more` : ""}</span>
-              : overview.rivals.includes(index) ? <span aria-label="Its rivals"> · not clearly worse than the best</span> : null}
-            {configuration.commits.length > 1
-              ? <span aria-label="Its commits"> · ran on {configuration.commits.length} commits ({configuration.commits.map((commit) => commit.slice(0, 7)).join(", ")}): its runs' code may differ</span>
-              : null}
+      <PanelBody label="Of the selected configuration">
+        <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
+          <span className="mo-mono" style={{ fontSize: 34, fontWeight: 700, color: colour, lineHeight: 1 }} aria-label="Its score">
+            {score ? format(score.mean) : "–"}
           </span>
-        </span>
-      </div>
+          <span style={{ fontSize: 12.5 }}>
+            {score && byAnalysis
+              ? <><span title={askedEntry ? entryTitle(overview, askedEntry) : undefined}>{by.tag}{askedName && askedName !== "as written" ? ` (${askedName})` : ""}</span> at {byAnalysis.checkpoint === "best" ? "its best checkpoint" : "the latest checkpoint"}{at !== null && at !== undefined ? ` (${stepText(at)})` : ""}
+                {score.std !== null && score.std !== undefined ? ` · ±${format(score.std)} over ${score.n} training runs` : ""}
+                {training && overview.outcome ? <> · {overview.outcome.tag} {trainingFormat(training.mean)} from its own sessions</> : null}</>
+              : score
+                ? <>{tag} · {score.std !== null && score.std !== undefined ? `±${format(score.std)} over ` : ""}{plural(score.n, "finished run")}</>
+                : asked && configuration.experiments.length ? "not analysed by this entry"
+                  : configuration.experiments.length ? "no finished run with the outcome" : "not run"}
+            {configuration.failed ? <> · {configuration.failed} failed</> : null}
+            {configuration.so_far ? <> · running {format(configuration.so_far.mean)} so far</> : null}
+            <br />
+            <span className="mo-dim">
+              {configuration.launches.length ? <>ran in launches <LaunchNumbers launches={configuration.launches} numbers={launchNumbers} /></> : ""}
+              {score && runnerUp ? ` · ${rank === 0 ? "2nd best" : "best"}: ${format(runnerUp.mean)} (${names[runnerUp.at]})` : ""}
+              {/* The best by its mean only, where others are not clearly worse; and each of those says so. */}
+              {overview.best === index && overview.rivals.length
+                ? <span aria-label="Its rivals"> · not clearly better than {overview.rivals.slice(0, 4).map((rival) => names[rival]).join(", ")}
+                  {overview.rivals.length > 4 ? ` and ${overview.rivals.length - 4} more` : ""}</span>
+                : overview.rivals.includes(index) ? <span aria-label="Its rivals"> · not clearly worse than the best</span> : null}
+              {configuration.commits.length > 1
+                ? <span aria-label="Its commits"> · ran on {configuration.commits.length} commits ({configuration.commits.map((commit) => commit.slice(0, 7)).join(", ")}): its runs' code may differ</span>
+                : null}
+            </span>
+          </span>
+        </div>
 
-      <div>
-        <div className="mo-title" style={{ marginBottom: 4 }}>Differs from {fileShort(start.session_file)}</div>
-        {changed.length === 0 ? (
-          <span className="mo-dim" style={{ fontSize: 12.5 }}>nothing: the session file as written</span>
-        ) : (
-          <div className="mo-rows" style={{ gridTemplateColumns: "var(--mo-name-track) minmax(0, auto) auto" }} aria-label="Its settings changed">
-            {changed.map((difference) => (
-              <div key={difference.fact} style={{ display: "contents" }}>
-                <span title={difference.address}>{difference.name}</span>
-                <ValueChange written={difference.written} value={difference.value} text={valueNames(overview)} />
-                <span className="mo-badge" title={difference.value.origin?.at ?? undefined}>{originText(difference.value.origin)}</span>
-              </div>
-            ))}
+        <div>
+          <div className="mo-title" style={{ marginBottom: 4 }}>Differs from {fileShort(start.session_file)}</div>
+          {changed.length === 0 ? (
+            <span className="mo-dim" style={{ fontSize: 12.5 }}>nothing: the session file as written</span>
+          ) : (
+            <div className="mo-rows" style={{ gridTemplateColumns: "var(--mo-name-track) minmax(0, auto) auto" }} aria-label="Its settings changed">
+              {changed.map((difference) => (
+                <div key={difference.fact} style={{ display: "contents" }}>
+                  <span title={difference.address}>{difference.name}</span>
+                  <ValueChange written={difference.written} value={difference.value} text={valueNames(overview)} />
+                  <span className="mo-badge" title={difference.value.origin?.at ?? undefined}>{originText(difference.value.origin)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {runs.length > 0 && (
+          <div>
+            <div className="mo-title" style={{ marginBottom: 4 }}>Runs</div>
+            <div className="mo-runs" aria-label="Its runs">
+              {runs.map((run) => {
+                const runColour = range ? scoreColour(run.value, range.worst, range.best) : "#8fb4ff";
+                const state = run.state === "finished" || run.state === null || run.state === undefined ? null : run.state;
+                const stateColour = state ? runStateColour(state) : undefined;
+                return (
+                  <div key={run.experiment} className="mo-run">
+                    <span className="mo-run-name">
+                      {/* Marked as on the timeline. */}
+                      <svg width={16} height={16} aria-hidden style={{ overflow: "visible" }}>
+                        <RunMark state={(state ?? "finished") as RunState} cx={8} cy={8} colour={runColour} />
+                      </svg>
+                      {/* Two links: its launch (by its number, as launches are named here), then the run itself. */}
+                      <span className="mo-mono mo-run-links">
+                        <LaunchNumber launch={run.launch} number={launchNumbers.get(run.launch)} />{" "}
+                        <AnchorLink {...runPage(run.launch, run.name)} className="mo-open"
+                          title="Open its experiment page" aria-label={`Open #${launchNumbers.get(run.launch) ?? "?"} ${run.name}`}>
+                          {run.name} seed {String(run.seed ?? "–")} ↗
+                        </AnchorLink>
+                      </span>
+                    </span>
+                    <span className="mo-mono mo-run-stands" style={{ color: stateColour }}>
+                      {state ? `${runStateText(state, run.status)}${run.value !== null && run.value !== undefined ? ` · ${format(run.value)}` : ""}`
+                        : run.value !== null && run.value !== undefined ? format(run.value) : "not read"}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
-      </div>
 
-      {runs.length > 0 && (
-        <div>
-          <div className="mo-title" style={{ marginBottom: 4 }}>Runs</div>
-          <div className="mo-runs" aria-label="Its runs">
-            {runs.map((run) => {
-              const runColour = range ? scoreColour(run.value, range.worst, range.best) : "#8fb4ff";
-              const state = run.state === "finished" || run.state === null || run.state === undefined ? null : run.state;
-              const stateColour = state ? runStateColour(state) : undefined;
-              return (
-                <div key={run.experiment} className="mo-run">
-                  <span className="mo-run-name">
-                    {/* Marked as on the timeline. */}
-                    <svg width={16} height={16} aria-hidden style={{ overflow: "visible" }}>
-                      <RunMark state={(state ?? "finished") as RunState} cx={8} cy={8} colour={runColour} />
-                    </svg>
-                    {/* Two links: its launch (by its number, as launches are named here), then the run itself. */}
-                    <span className="mo-mono mo-run-links">
-                      <LaunchNumber launch={run.launch} number={launchNumbers.get(run.launch)} />{" "}
-                      <AnchorLink {...runPage(run.launch, run.name)} className="mo-open"
-                        title="Open its experiment page" aria-label={`Open #${launchNumbers.get(run.launch) ?? "?"} ${run.name}`}>
-                        {run.name} seed {String(run.seed ?? "–")} ↗
-                      </AnchorLink>
-                    </span>
-                  </span>
-                  <span className="mo-mono mo-run-stands" style={{ color: stateColour }}>
-                    {state ? `${runStateText(state, run.status)}${run.value !== null && run.value !== undefined ? ` · ${format(run.value)}` : ""}`
-                      : run.value !== null && run.value !== undefined ? format(run.value) : "not read"}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
+        <Charts overview={overview} along={along} format={format} trained={tag && launches.length > 0 ? (
+          <RunCurves tag={tag} runs={runs.filter((run) => launches.includes(run.launch))}
+            named={(curves) => namedAs(curves, () => names[index]!, runLabels(overview, runs, names).label)} figureLabel={`${tag} of the selected configuration`}
+            // Beside an analysis's values it says whose it is; where an analysis scores the page, that it does not.
+            label={byAnalysis ? `${tag} along training (its own sessions: not what scores the page)`
+              : along.length ? `${tag} along training (its own sessions)` : undefined} />
+        ) : null} />
+
+        {(along.length > 0 || overview.analyses.length > 0) && (
+          <Analyses overview={overview} along={along} launchNumbers={launchNumbers} analysable={runs.length > 0}
+            configurationLaunches={configuration.launches} />
+        )}
+
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <Menu position="bottom-start" withinPortal>
+            <Menu.Target>
+              <button type="button" className="mo-button" disabled={runs.length === 0}>Analyse checkpoints…</button>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Label>Its checkpoints, by experiment</Menu.Label>
+              {runs.map((run) => (
+                <MenuItemLink key={run.experiment} {...launchPage(run.launch)}
+                  search={{ analyseExperiment: run.name }}>
+                  #{launchNumbers.get(run.launch)} {run.name}
+                </MenuItemLink>
+              ))}
+            </Menu.Dropdown>
+          </Menu>
+          <button type="button" className="mo-button" data-active={comparing || undefined} onClick={onCompare}
+            aria-pressed={comparing}>{comparing ? "Click another configuration…" : "Compare with…"}</button>
+          {launchAgain && <Link className="mo-button" {...launchAgain}>Launch again with…</Link>}
         </div>
-      )}
-
-      <Charts overview={overview} along={along} format={format} trained={tag && launches.length > 0 ? (
-        <RunCurves tag={tag} runs={runs.filter((run) => launches.includes(run.launch))}
-          named={(curves) => namedAs(curves, () => names[index]!, runLabels(overview, runs, names).label)} figureLabel={`${tag} of the selected configuration`}
-          // Beside an analysis's values it says whose it is; where an analysis scores the page, that it does not.
-          label={byAnalysis ? `${tag} along training (its own sessions: not what scores the page)`
-            : along.length ? `${tag} along training (its own sessions)` : undefined} />
-      ) : null} />
-
-      {(along.length > 0 || overview.analyses.length > 0) && (
-        <Analyses overview={overview} along={along} launchNumbers={launchNumbers} analysable={runs.length > 0}
-          configurationLaunches={configuration.launches} />
-      )}
-
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <Menu position="bottom-start" withinPortal>
-          <Menu.Target>
-            <button type="button" className="mo-button" disabled={runs.length === 0}>Analyse checkpoints…</button>
-          </Menu.Target>
-          <Menu.Dropdown>
-            <Menu.Label>Its checkpoints, by experiment</Menu.Label>
-            {runs.map((run) => (
-              <MenuItemLink key={run.experiment} {...launchPage(run.launch)}
-                search={{ analyseExperiment: run.name }}>
-                #{launchNumbers.get(run.launch)} {run.name}
-              </MenuItemLink>
-            ))}
-          </Menu.Dropdown>
-        </Menu>
-        <button type="button" className="mo-button" data-active={comparing || undefined} onClick={onCompare}
-          aria-pressed={comparing}>{comparing ? "Click another configuration…" : "Compare with…"}</button>
-        {launchAgain && <Link className="mo-button" {...launchAgain}>Launch again with…</Link>}
-      </div>
-      {compared !== null && compared !== index && <ComparePair overview={overview} asked={asked} a={index} b={compared} names={names} onClose={onCloseCompare} />}
+        {compared !== null && compared !== index && <ComparePair overview={overview} asked={asked} a={index} b={compared} names={names} onClose={onCloseCompare} />}
+      </PanelBody>
     </section>
   );
 }

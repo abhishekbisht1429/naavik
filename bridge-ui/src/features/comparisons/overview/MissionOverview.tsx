@@ -400,8 +400,9 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, at, onAt, fold, 
           )}
         </section>
       )} end={sidesAsked && sides.read && parts?.Beside ? (
-        // The side read against the baseline, and under it the configuration selected on the ring.
-        <div className="mo-side-column">
+        // The side read against the baseline, and under it the configuration selected on the ring: as tall as the
+        // ring's panel, the two scroll as one (the first has the fold control, so the keyboard reaches it).
+        <div className="mo-side-column" role="region" aria-label="Beside the configurations">
           <parts.Beside read={sides.read} overview={overview} asked={sidesAsked} onSelect={select} onFold={foldPanel} />{shown}
         </div>
       ) : shown} strip={folded ? <FoldedStrip said={foldedSays()} onOpen={() => setFolded(false)} /> : null} />
