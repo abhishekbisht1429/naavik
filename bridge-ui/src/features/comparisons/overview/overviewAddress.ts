@@ -9,6 +9,9 @@ export interface OverviewAt {
   configuration?: string;
   /** The configuration selected, by one of its experiments (`<launch>/<name>`). */
   experiment?: string;
+  /** What every configuration shares is what is selected (the ring's middle, the tree's root): shown in place of
+   * the configuration selected, until one is selected again. */
+  shared?: true;
   /** The launch lit (its configurations shown, the rest faded), by its id. */
   launch?: string;
   /** What it is scored by (the Outcome chosen; its launches are the page's own). */
@@ -54,7 +57,8 @@ export function overviewAt(search: Record<string, unknown>): OverviewAt {
     analysis: analysisOf(scored.analysis), recorded: recordedOf(scored.recorded),
   }) : null;
   return kept({
-    configuration: text(search.configuration), experiment: text(search.experiment), launch: text(search.launch),
+    configuration: text(search.configuration), experiment: text(search.experiment), shared: search.shared === true ? true as const : undefined,
+    launch: text(search.launch),
     scored: asked && Object.keys(asked).length ? asked : undefined, analysis: text(search.analysis),
   });
 }

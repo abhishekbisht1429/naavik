@@ -44,6 +44,11 @@ const SIDE_BAND = 8.5;
 const SIDE_JOIN = 12.5;
 const SIDE_MARKS = 9;
 
+/** What the ring's middle and the tree's root are called (what a click on either selects), and what their tip
+ * says a click does. */
+export const SHARED_SAYS = "What every configuration shares";
+export const SHARED_CLICK = "click: everything they share, component by component";
+
 /** The sides compared, on the ring (the Comparisons page's runs against runs). */
 export interface RingSides {
   /** Each side's name and colour. */
@@ -98,8 +103,10 @@ export interface RingGraphProps {
    * marks and words are of its shown runs alone; one with none shown is left faint where it is, unnamed and not to
    * be clicked. */
   shown?: ShownRuns<Overview["experiments"][number]>;
-  /** Clicking the middle. */
+  /** Clicking the middle (what every configuration shares): it is selected, in place of a configuration. */
   onMiddle?: () => void;
+  /** The middle is the one selected: ringed as a selected dot is. */
+  middleSelected?: boolean;
   /** Sides compared: each dot wears the colours of the sides with runs of it, and the pairs compared are joined. */
   sides?: RingSides;
 }
@@ -168,7 +175,7 @@ export function RingGraph(props: RingGraphProps) {
 /** What the ring zooms: drawn again only when what it shows changes (a dot hovered or selected, a launch lit), not
  * as the pointer moves, the tip follows it or a zoom settles. */
 const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, mission, colour, selected, onSelect, lit, shown: given,
-  onMiddle, sides, width, height, ringHeight, say, unsay }: RingGraphProps & {
+  onMiddle, middleSelected = false, sides, width, height, ringHeight, say, unsay }: RingGraphProps & {
   /** The drawing's size, and how high its top that holds the ring is (under it: only keys). */
   width: number; height: number; ringHeight: number;
   /** Say `lines` by the pointer (an event over the drawing), and say nothing. */
@@ -365,9 +372,10 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
           const dot = layout.dots[start.configuration]!;
           return <line key={`spoke-${index}`} x1={layout.cx} y1={layout.cy} x2={dot.x} y2={dot.y} stroke={colour} strokeOpacity={0.45} strokeDasharray="2 3" />;
         })}
-        <g aria-label={`Shared by every session file: ${shared} settings`} role="button" tabIndex={0} className="mo-dot"
-          onClick={onMiddle} onKeyDown={(event) => { if (event.key === "Enter") onMiddle?.(); }}
-          onMouseMove={(event) => say(event, middleLines(overview, settings, files))} onMouseLeave={unsay}>
+        <g aria-label={SHARED_SAYS} role="button" tabIndex={0} className="mo-dot" aria-pressed={onMiddle ? middleSelected : undefined}
+          onClick={onMiddle} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onMiddle?.(); } }}
+          onMouseMove={(event) => say(event, [...middleLines(overview, settings, files), ...(onMiddle ? [SHARED_CLICK] : [])])} onMouseLeave={unsay}>
+          {middleSelected && <circle cx={layout.cx} cy={layout.cy} r={layout.middle + 6} fill="none" stroke="#fff" strokeWidth={1.6} strokeOpacity={0.85} />}
           {glowStrokes(2).map((glow) => (
             <circle key={`middle-glow-${glow.strokeWidth}`} cx={layout.cx} cy={layout.cy} r={layout.middle} fill="none" stroke={colour} {...glow} />
           ))}

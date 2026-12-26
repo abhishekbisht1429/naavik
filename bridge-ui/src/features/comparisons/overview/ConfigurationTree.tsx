@@ -16,7 +16,7 @@ import { allExpanded, movedLevel, treeLayout, type TreeLayout, type TreeNode } f
 import { type Heading, LevelHeadings, useLevelDrag } from "../../../ui/tree/LevelHeadings";
 import { TreeBody } from "../../../ui/tree/TreeBody";
 import "../../../ui/tree/tree.css";
-import { type RingSides, SideBand } from "./RingGraph";
+import { type RingSides, SHARED_CLICK, SHARED_SAYS, SideBand } from "./RingGraph";
 import { hiddenRunsText, type ShownRuns, shownRuns } from "./runStates";
 import { StateArcs, Wave } from "./StateMarks";
 import {
@@ -54,13 +54,17 @@ export interface ConfigurationTreeProps {
   /** What is shown of its runs while states are hidden (`shownRuns`; all of them when not given): a leaf's ring,
    * marks and words are of its shown runs alone; one with none shown is left faint where it is, not to be clicked. */
   shown?: ShownRuns<Overview["experiments"][number]>;
+  /** Clicking the root (the mission: what every configuration shares): it is selected, in place of a configuration;
+   * `rootSelected`: it is the one selected, its box lit. */
+  onRoot?: () => void;
+  rootSelected?: boolean;
   /** The sides compared (the Comparisons page): a leaf's mark wears the colours of the sides with runs of it, as its
    * dot on the ring does. The pairs' joins are the ring's alone. */
   sides?: RingSides;
 }
 
 
-export function ConfigurationTree({ overview, mission, colour, names, launchNumbers, selected, onSelect, lit, shown: shownOf, sides }: ConfigurationTreeProps) {
+export function ConfigurationTree({ overview, mission, colour, names, launchNumbers, selected, onSelect, lit, shown: shownOf, sides, onRoot, rootSelected }: ConfigurationTreeProps) {
   const { ref, width: measured } = useSettledWidth();
   const width = Math.max(560, measured || 900);
   // The levels as the reader ordered them and those added (job, recipe): kept per mission file.
@@ -147,7 +151,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
         })}
 
         <ConfigurationBody overview={overview} mission={mission} colour={colour} names={names} launchNumbers={launchNumbers} selected={selected}
-          onSelect={onSelect} lit={lit} shown={shownOf} sides={sides} made={made} layout={layout} width={width} height={height} columns={columns} bar={bar} />
+          onSelect={onSelect} lit={lit} shown={shownOf} sides={sides} onRoot={onRoot} rootSelected={rootSelected} made={made} layout={layout} width={width} height={height} columns={columns} bar={bar} />
         </g>
       </svg>
       <ZoomButtons zoom={zoomed} label="the tree" style={{ top: 4, left: 8 }} />
@@ -158,7 +162,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
 /** The tree's branches, nodes and leaves: drawn again only when what they show changes (a leaf hovered or selected,
  * a launch lit, another layout), not as a heading is dragged or a zoom settles. */
 const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, colour, names, launchNumbers, selected, onSelect, lit, shown: given,
-  sides, made, layout, width, height, columns, bar }: ConfigurationTreeProps & {
+  sides, onRoot, rootSelected, made, layout, width, height, columns, bar }: ConfigurationTreeProps & {
   made: TreeRuns; layout: TreeLayout; width: number; height: number;
   /** Where the columns are, and how long the scores' track is. */
   columns: TreeColumns; bar: number;
@@ -263,7 +267,14 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
         strong: pathNodes.has(node.id), opacity: faded(node.runs) ? fadeTo(node.runs, 0.12) : undefined,
       })}
       // A dot and its value above it; a leaf's mark is its row's (its score), a dot too where it is before the last column.
-      node={(node) => (node.depth === 0 ? { title: mission } : {
+      // The root is the mission: clicked, what every configuration shares is selected.
+      node={(node) => (node.depth === 0 ? (onRoot ? {
+        title: `${mission} · ${SHARED_CLICK}`, chosen: rootSelected,
+        props: {
+          role: "button", tabIndex: 0, "aria-label": SHARED_SAYS, "aria-pressed": !!rootSelected, style: { cursor: "pointer", outline: "none" }, onClick: onRoot,
+          onKeyDown: (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onRoot(); } },
+        },
+      } : { title: mission }) : {
         title: said(node) ?? undefined,
         mark: node.run !== null && (node.level === null || node.depth === depth) ? "none" : "dot",
         opacity: faded(node.runs) ? fadeTo(node.runs, 0.2) : undefined,

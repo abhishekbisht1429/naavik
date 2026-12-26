@@ -203,7 +203,7 @@ function MissionDetails({ file, tab, at, onAt }: {
       {/* One ground for the whole page: the overview's panels (or, never launched, its launches), then its summary. */}
       <OverviewGround>
       {!settled ? null : overviewed ? (
-        <MissionOverview file={file.path} name={name} onOpenFile={toSummary} at={at} onAt={onAt}
+        <MissionOverview file={file.path} name={name} at={at} onAt={onAt}
           launches={launches} launchesOpen={tab === "launches"} onGround />
       ) : (
         <Panel title="Launches" more={LAUNCHES_ARE}><div className="mo-list">{launches()}</div></Panel>

@@ -37,6 +37,7 @@ import { StateHide } from "./StateHide";
 import { RingGraph } from "./RingGraph";
 import { SelectedAnalysis } from "./SelectedAnalysis";
 import { SelectedConfiguration } from "./SelectedConfiguration";
+import { SharedConfiguration } from "./SharedConfiguration";
 import { SettingEffects } from "./SettingEffects";
 import { layoutOf } from "../layoutOf";
 import { SidesFrame, SidesKey, SplitOffer } from "./SidesFrame";
@@ -59,8 +60,8 @@ export function OverviewGround({ children }: { children: ReactNode }) {
 
 /** The overview of a mission file's launches, or of the experiments targets name (`of`); `name`: what the ring's
  * middle and the tree's root call them. */
-export function ExperimentsOverview({ of, name, onOpenFile, at = NOWHERE, onAt, launches, launchesOpen, onGround = false, sidesAsked }: {
-  of: OverviewOf; name: string; onOpenFile?: () => void;
+export function ExperimentsOverview({ of, name, at = NOWHERE, onAt, launches, launchesOpen, onGround = false, sidesAsked }: {
+  of: OverviewOf; name: string;
   /** The sides picked to compare (the Comparisons page's): two or more are drawn on the one ring, each in its
    * colour, the pairs compared joined, and the side read against the baseline beside it. */
   sidesAsked?: SidesAsked;
@@ -128,7 +129,7 @@ export function ExperimentsOverview({ of, name, onOpenFile, at = NOWHERE, onAt, 
           ? <span className="mo-dim">{typeof of === "string" ? "No launch of this mission is read here yet."
             : ringless ? "Nothing picked has a run here to draw on the ring: the sides are read without it."
               : "Nothing picked is an experiment of a launch here."}</span>
-          : <Drawn overview={data} of={of} name={name} asked={asked} onAsk={ask} allLaunches={allLaunches} onOpenFile={onOpenFile}
+          : <Drawn overview={data} of={of} name={name} asked={asked} onAsk={ask} allLaunches={allLaunches}
             at={at} onAt={onAt} fold={fold} sidesAsked={sidesAsked} />}
       </Loading>
       {ringless && <SidesAlone asked={sidesAsked} />}
@@ -187,9 +188,9 @@ const BOTTOM_TITLES: Record<Bottom, string> = {
   recorded: "What its analyses recorded",
 };
 
-function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, onAt, fold, sidesAsked }: {
+function Drawn({ overview, of, name, asked, onAsk, allLaunches, at, onAt, fold, sidesAsked }: {
   overview: Overview; of: OverviewOf; name: string; asked: OverviewAsked; onAsk: (asked: OverviewAsked) => void;
-  allLaunches: string[]; onOpenFile?: () => void; at: OverviewAt; onAt?: (at: OverviewAt) => void; sidesAsked?: SidesAsked;
+  allLaunches: string[]; at: OverviewAt; onAt?: (at: OverviewAt) => void; sidesAsked?: SidesAsked;
   /** The mission's launches as a list, folded under the timeline: given the line that says what they come to, and
    * told the launch a row of it is hovered at. */
   fold: (said: ReactNode, onHoverLaunch: (launch: string | null) => void) => ReactNode;
@@ -204,6 +205,9 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
   // The sides compared (the Comparisons page's; none: an overview as ever).
   const sides = useSidesCompared(sidesAsked, overview, names, numbers);
   const [chosen, setChosen] = useKept<number | null>(`missionOverview:chosen:${keptBy}`, null);
+  // What every configuration shares, selected in place of a configuration (the ring's middle, the tree's root): kept
+  // as the configuration selected is, which stays the one the rest of the page is of.
+  const [sharedChosen, setSharedChosen] = useKept<boolean>(`missionOverview:shared:${keptBy}`, false);
   const [hoveredLaunch, setHoveredLaunch] = useState<string | null>(null);
   // The launch the address lights (a launch page's link): lit until another is hovered, or it is let go.
   const pinnedLaunch = at.launch && overview.launches.some((launch) => launch.launch === at.launch) ? at.launch : null;
@@ -247,6 +251,11 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
       : at.configuration ? overview.configurations.findIndex((configuration) => configuration.key === at.configuration) : undefined;
     if (index !== undefined && index >= 0) setChosen(index);
   }, [at.experiment, at.configuration, overview.experiments, overview.configurations, setChosen]);
+  // What the address selects: what they share, or (naming a configuration and not that) a configuration.
+  useEffect(() => {
+    if (at.shared) setSharedChosen(true);
+    else if (at.experiment || at.configuration) setSharedChosen(false);
+  }, [at.shared, at.experiment, at.configuration, setSharedChosen]);
 
   const select = (index: number) => {
     if (comparing && selected !== null && index !== selected) {
@@ -256,8 +265,17 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
     }
     setCompared(null);
     setChosen(index);
-    onAt?.({ configuration: overview.configurations[index]?.key, experiment: undefined });
+    setSharedChosen(false);
+    onAt?.({ configuration: overview.configurations[index]?.key, experiment: undefined, shared: undefined });
   };
+  const selectShared = () => {
+    setComparing(false);
+    setCompared(null);
+    setSharedChosen(true);
+    onAt?.({ shared: true });
+  };
+  // The configuration the ring and the tree mark as selected: none while what they share is.
+  const marked = sharedChosen ? null : selected;
 
   // The launches' list under the timeline, kept as drawn while the overview is (a launch hovered draws it no more).
   const launchesList = useMemo(() => fold(launchesSaid(overview, numbers),
@@ -272,20 +290,22 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
   const selectedFile = mission ?? (selected === null ? null : launchesFile(overview, overview.configurations[selected]!.launches));
   // Where sides are read, their verdict is the first panel beside the ring: the control that folds them is on it.
   const foldSelected = parts?.Beside ? undefined : foldPanel;
-  const shown = useMemo(() => (selected === null ? null : analysisMission ? (
+  const shown = useMemo(() => (sharedChosen ? <SharedConfiguration overview={overview} onFold={foldSelected} /> : selected === null ? null : analysisMission ? (
     <SelectedAnalysis overview={overview} asked={asked} index={selected} names={names} launchNumbers={numbers} file={selectedFile}
       comparing={comparing} onCompare={() => setComparing((on) => !on)} compared={compared} onCloseCompare={() => setCompared(null)} onFold={foldSelected} />
   ) : (
     <SelectedConfiguration overview={overview} asked={asked} index={selected} names={names} launchNumbers={numbers} file={selectedFile}
       comparing={comparing} onCompare={() => setComparing((on) => !on)} compared={compared} onCloseCompare={() => setCompared(null)} onFold={foldSelected} />
-  )), [selected, analysisMission, overview, asked, names, numbers, selectedFile, comparing, compared, foldSelected]);
-  // What the folded panel's strip says: the side read against the baseline, or the configuration selected and its score.
+  )), [sharedChosen, selected, analysisMission, overview, asked, names, numbers, selectedFile, comparing, compared, foldSelected]);
+  // What the folded panel's strip says: the side read against the baseline, what every configuration shares, or the
+  // configuration selected and its score.
   const foldedSays = () => {
     if (sides.read) {
       const { answer, labels, focus, format } = sides.read;
       const against = answer.against[focus];
       return `${labels[focus]} against ${labels[answer.baseline]}${against ? ` · ${readingShort(against, answer.sides[focus]!.cells, format)}` : ""}`;
     }
+    if (sharedChosen) return "shared";
     if (selected === null) return "";
     const score = overview.configurations[selected]!.score;
     const format = scoreFormat(overview.configurations.flatMap((each) => (each.score ? [each.score.mean] : [])));
@@ -342,12 +362,13 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
           {sides.read && <SidesKey read={sides.read} view={view} />}
           {view === "tree" ? (
             <ConfigurationTree overview={overview} mission={name} colour={colour} names={names}
-              launchNumbers={numbers} selected={selected} onSelect={select} lit={lit} shown={shownOf} sides={sides.ring} />
+              launchNumbers={numbers} selected={marked} onSelect={select} lit={lit} shown={shownOf} sides={sides.ring}
+              onRoot={selectShared} rootSelected={sharedChosen} />
           ) : (
             <>
               <RingGraph overview={overview} names={names} launchNumbers={numbers} mission={name} colour={colour}
-                selected={selected} onSelect={select} lit={lit} shown={shownOf} onMiddle={onOpenFile} sides={sides.ring} />
-              <PathSteps overview={overview} names={names} selected={selected} onSelect={select} />
+                selected={marked} onSelect={select} lit={lit} shown={shownOf} onMiddle={selectShared} middleSelected={sharedChosen} sides={sides.ring} />
+              <PathSteps overview={overview} names={names} selected={marked} onSelect={select} />
             </>
           )}
         </section>
