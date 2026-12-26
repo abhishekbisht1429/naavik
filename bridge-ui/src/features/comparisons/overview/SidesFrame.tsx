@@ -138,8 +138,8 @@ export function SplitOffer({ asked, sides }: { asked: SidesAsked; sides: SidesCo
   );
 }
 
-/** Under the ring's heading: each side's colour and name, and what a join means. */
-export function SidesKey({ read }: { read: SidesRead }) {
+/** Under the ring's heading: each side's colour and name, and what a join means (as a tree: where the joins are). */
+export function SidesKey({ read, view = "graph" }: { read: SidesRead; view?: "graph" | "tree" }) {
   const { labels, colours, focus, answer } = read;
   return (
     <div className="mo-sides-key" aria-label="The sides on the ring">
@@ -147,7 +147,8 @@ export function SidesKey({ read }: { read: SidesRead }) {
         <span key={label}><span className="mo-side-swatch" style={{ background: colours[index] }} />{label}{index === answer.baseline ? " (baseline)" : ""}</span>
       ))}
       <span className="mo-dim">
-        a dot wears the colours of the sides with runs of it · a pair compared is joined: gold where {labels[focus]} is clearly ahead
+        {view === "tree" ? "a configuration wears the colours of the sides with runs of it · the pairs compared are joined on the Graph"
+          : `a dot wears the colours of the sides with runs of it · a pair compared is joined: gold where ${labels[focus]} is clearly ahead`}
       </span>
     </div>
   );

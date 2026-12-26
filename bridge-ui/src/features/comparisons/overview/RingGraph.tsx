@@ -513,16 +513,16 @@ function arcRound(cx: number, cy: number, r: number, from: number, to: number): 
 
 /** The band round a dot in its sides' colours: a share each, the first side's from the dot's bottom round its left
  * (two sides: the first on the left, the second on the right). */
-function SideBand({ cx, cy, r, sides }: { cx: number; cy: number; r: number; sides: readonly { name: string; colour: string }[] }) {
+export function SideBand({ cx, cy, r, sides, width = 3 }: { cx: number; cy: number; r: number; sides: readonly { name: string; colour: string }[]; width?: number }) {
   const said = `Of ${sides.map((side) => side.name).join(" and ")}`;
-  if (sides.length === 1) return <circle cx={cx} cy={cy} r={r} fill="none" stroke={sides[0]!.colour} strokeWidth={3} aria-label={said} />;
+  if (sides.length === 1) return <circle cx={cx} cy={cy} r={r} fill="none" stroke={sides[0]!.colour} strokeWidth={width} aria-label={said} />;
   const share = (Math.PI * 2) / sides.length;
   const gap = 0.2;
   return (
     <g aria-label={said} pointerEvents="none">
       {sides.map((side, index) => (
         <path key={side.name} d={arcRound(cx, cy, r, Math.PI / 2 + index * share + gap / 2, Math.PI / 2 + (index + 1) * share - gap / 2)}
-          fill="none" stroke={side.colour} strokeWidth={3} />
+          fill="none" stroke={side.colour} strokeWidth={width} />
       ))}
     </g>
   );

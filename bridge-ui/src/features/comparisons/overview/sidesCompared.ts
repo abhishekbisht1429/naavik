@@ -1,16 +1,17 @@
 /** Runs against runs in an overview (the Comparisons page's): the sides picked asked of the bridge
- * (`/comparisons/sides`, scored as the ring is), a side split asked again as a side per configuration, and what
+ * (`/comparisons/sides`, scored as the ring is; in the request's body where they are too long for its address), a
+ * side split asked again as a side per configuration, and what
  * the answer comes to here: each side's name and colour, the side whose reading against the baseline is shown,
  * and what the ring draws of them (`RingSides`). Where nothing picked has a run to draw (no overview), the sides
  * are read all the same, without the ring. */
 
-import { keepPreviousData } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
 import type { ApiError } from "../../../api/client";
-import { useDomain } from "../../../api/hooks";
+import { post, useBridge, useDomain } from "../../../api/hooks";
 import { plural } from "../../missions/describe";
-import { pairsOnRing, type PickedSide, type Sides, sidesOnRing, sidesQuery, splitSides } from "../sides";
+import { pairsOnRing, type PickedSide, type Sides, sidesAskedLong, sidesOnRing, sidesQuery, splitSides } from "../sides";
 import { nodeName } from "../sidesSay";
 import { type Overview, scoreFormat, type Verdict, verdictSays } from "./overview";
 import { type RingSides, sideColour } from "./RingGraph";
@@ -75,6 +76,22 @@ export interface SidesCompared {
 
 const NONE: readonly never[] = [];
 
+/** The sides asked of the bridge (`query`: `sidesQuery`), when `enabled`: in the request's address, or in its body
+ * where they are too long for one (`sidesAskedLong`). The answer is the same; the last one stays while the next is
+ * read, and a request a newer one replaces is aborted. */
+function useSidesAsked(query: ReturnType<typeof sidesQuery>, enabled: boolean) {
+  const { client } = useBridge();
+  const long = sidesAskedLong(query);
+  const options = { refetchOnWindowFocus: false, placeholderData: keepPreviousData } as const;
+  const inAddress = useDomain(SIDES, { params: { query } }, { ...options, enabled: enabled && !long });
+  const inBody = useQuery<Sides, ApiError>({
+    queryKey: [SIDES, "post", query], queryFn: ({ signal }) => post(client, SIDES, { body: query, signal }), ...options, enabled: enabled && long,
+  });
+  return long ? inBody : inAddress;
+}
+
+const SIDES = "/api/v1/comparisons/sides";
+
 /** `overview`: the ring's (null: none is drawn: the sides are scored as the bridge chooses, and no configuration
  * has a name or a place on a ring). */
 export function useSidesCompared(asked: SidesAsked | undefined, overview: Overview | null, names: readonly string[],
@@ -84,13 +101,10 @@ export function useSidesCompared(asked: SidesAsked | undefined, overview: Overvi
   const taken = useMemo(() => asked?.split ?? NONE, [signature]); // eslint-disable-line react-hooks/exhaustive-deps
   // Scored as the ring is by its runs' own outcome (an analysis scores no side).
   const outcome = overview?.outcome;
-  const options = { refetchOnWindowFocus: false, placeholderData: keepPreviousData } as const;
-  const whole = useDomain("/api/v1/comparisons/sides", { params: { query: sidesQuery(base, asked?.baseline, outcome) } },
-    { ...options, enabled: base.length > 0 });
+  const whole = useSidesAsked(sidesQuery(base, asked?.baseline, outcome), base.length > 0);
   const picked = useMemo(() => splitSides(base, taken, whole.data), [base, taken, whole.data]);
   const apart = picked.length !== base.length;
-  const parts = useDomain("/api/v1/comparisons/sides", { params: { query: sidesQuery(picked, asked?.baseline, outcome) } },
-    { ...options, enabled: apart });
+  const parts = useSidesAsked(sidesQuery(picked, asked?.baseline, outcome), apart);
   const asking = apart ? parts : whole;
   const [focused, onFocus] = useState<string | null>(null);
 

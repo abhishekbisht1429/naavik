@@ -1,17 +1,19 @@
 /** A side read against the baseline, beside the ring: how the two are related and what sets them apart, then the
  * reading the bridge chose for them, in the words `naavik compare --side` says it in: two configurations' verdict
  * (or that of each side's best), the matched pairs one by one, or why there is no verdict; with what else may
- * explain it. Under it, the settings that differ among the sides: each side's values and the file that sets each.
+ * explain it; and the two configurations a verdict is of, over training on one chart (of matched pairs: the pair
+ * picked). Under it, the settings that differ among the sides: each side's values and the file that sets each.
  * A pair clicked selects its configuration on the ring. Its parts (the heading, a line that selects a
  * configuration, the cautions, what differs) are what the other layouts' panels are made of too. */
 
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import type { Model } from "../../../api/models";
 import { apartSays, matchedSays, reasonSays, relatedSays } from "../sidesSay";
-import { cautionsSay, valueText } from "./overview";
+import { cautionsSay, type Overview, runLabels, valueText } from "./overview";
 import { FoldButton } from "./PanelFold";
-import { pairSays, type SidesRead } from "./sidesCompared";
+import { namedAs, RunCurves } from "./RunCurves";
+import { cellRuns, pairSays, type SidesRead } from "./sidesCompared";
 
 export function Swatch({ colour }: { colour: string }) {
   return <span className="mo-side-swatch" style={{ background: colour }} />;
@@ -58,20 +60,43 @@ export function ReadAgainst({ read, title, note, onFold }: { read: SidesRead; ti
 
 /** A pair, or a cell, on a line that selects it on the ring: its name, its scores (or what sets it apart), and
  * what is said of it; `ahead`: its name in the best's gold. One the ring does not draw selects nothing. */
-export function CellLine({ read, cell, name, scores, said, ahead = false, picked, onSelect }: {
+export function CellLine({ read, cell, name, scores, said, ahead = false, picked, onPick, onSelect }: {
   read: SidesRead; cell: number; name: string; scores: string; said: ReactNode; ahead?: boolean;
   /** It is one of several of which one is picked (said to a reader who cannot see it): whether it is the one. */
   picked?: boolean;
+  /** Picks it among them, clicked (drawn on the ring or not). */
+  onPick?: () => void;
   onSelect: (configuration: number) => void;
 }) {
   const dot = read.dotOf(cell);
+  const selects = dot === undefined ? "Not drawn on the ring" : "Select it on the ring";
   return (
-    <button type="button" className="mo-pair" data-ahead={ahead || undefined} disabled={dot === undefined} aria-pressed={picked}
-      title={dot === undefined ? "Not drawn on the ring" : "Select it on the ring"} onClick={() => dot !== undefined && onSelect(dot)}>
+    <button type="button" className="mo-pair" data-ahead={ahead || undefined} disabled={dot === undefined && !onPick} aria-pressed={picked}
+      title={onPick ? `${selects} · ${picked ? "its curves are under the pairs" : "show the two over training"}` : selects}
+      onClick={() => { if (dot !== undefined) onSelect(dot); onPick?.(); }}>
       <span className="mo-mono" style={{ fontWeight: 700 }}>{name}</span>
       {scores && <span className="mo-mono mo-dim">{scores}</span>}
       <span>{said}</span>
     </button>
+  );
+}
+
+/** Two cells over training on one chart, as a configuration compared with another is drawn: their runs' curves of
+ * what the sides are scored by, each cell's runs one group, called as the cell is called here (`names`). */
+export function PairCurves({ read, overview, cells, names }: {
+  read: SidesRead; overview: Overview | null; cells: readonly [number, number]; names: readonly [string, string];
+}) {
+  const { answer, tag } = read;
+  const runs = cellRuns(answer, cells[0] === cells[1] ? [cells[0]] : cells);
+  if (!tag || !runs.length) return null;
+  const called = answer.cells.map((_, cell) => (cell === cells[0] ? names[0] : cell === cells[1] ? names[1] : read.cellName(cell)));
+  const { label, configurationOf } = runLabels({ launches: overview?.launches ?? [] }, runs, called);
+  return (
+    <RunCurves tag={tag} runs={runs} label={`${tag} of both over training`} figureLabel={`${tag} of ${names[0]} and ${names[1]}`}
+      named={(curves) => namedAs(curves, (sessions) => {
+        const found = sessions.map(configurationOf).find((cell) => cell !== undefined);
+        return found === undefined ? "?" : called[found]!;
+      }, label)} />
   );
 }
 
@@ -111,12 +136,18 @@ export function WhatDiffers({ read }: { read: SidesRead }) {
   );
 }
 
-export function SidesVerdict({ read, onSelect, onFold }: {
+export function SidesVerdict({ read, overview = null, curves = true, onSelect, onFold }: {
   read: SidesRead; onSelect: (configuration: number) => void;
+  /** The ring's overview: how its launches are numbered, for the curves' lines. */
+  overview?: Overview | null;
+  /** Whether the two configurations of a verdict are drawn over training here (not where the layout draws them). */
+  curves?: boolean;
   /** Folds the panels beside the ring (this one and the selected configuration under it) to the ring's side. */
   onFold?: () => void;
 }) {
   const { answer, labels, focus, format, cellName } = read;
+  // Of matched pairs, the one picked (by its two cells): its two over training are drawn under the pairs.
+  const [picked, setPicked] = useState<string | null>(null);
   const base = answer.baseline;
   const against = answer.against[focus];
   if (!against) return null;
@@ -135,12 +166,15 @@ export function SidesVerdict({ read, onSelect, onFold }: {
     return score ? format(score.mean) : "–";
   };
   const mine = new Set(cells(focus).cells);
+  // A cell called by its side, and by its own name where that says more.
+  const sideCell = (index: number, cell: number) => `${labels[index]}${cellName(cell) === labels[index] ? "" : ` ${cellName(cell)}`}`;
 
   let reading: ReactNode;
   if (against.reason) {
     reading = <div className="mo-verdict" aria-label="Why there is no verdict">{reasonSays(against.reason)}</div>;
   } else if (matched) {
     const left = matched.unmatched.flat().map(cellName);
+    const shown = matched.pairs.find((pair) => `${pair[0]}-${pair[1]}` === picked);
     reading = (
       <>
         <div className="mo-verdict" aria-label="How the pairs went">{matchedSays(matched, side, baseline, read.settings, format)}</div>
@@ -149,10 +183,18 @@ export function SidesVerdict({ read, onSelect, onFold }: {
             const [a, b] = [pair[0]!, pair[1]!];
             const one = answer.cells[a]?.configuration === answer.cells[b]?.configuration;
             const judged = matched.verdicts[index]!;
-            return line(`${a}-${b}`, b, one ? cellName(b) : `${cellName(a)} | ${cellName(b)}`, `${mean(a)} → ${mean(b)}`, pairSays(read, a, b, judged),
-              judged.verdict === "better" && judged.better !== null && judged.better !== undefined && mine.has(judged.better));
+            const key = `${a}-${b}`;
+            return (
+              <CellLine key={key} read={read} cell={b} name={one ? cellName(b) : `${cellName(a)} | ${cellName(b)}`} scores={`${mean(a)} → ${mean(b)}`}
+                said={pairSays(read, a, b, judged)} onSelect={onSelect}
+                ahead={judged.verdict === "better" && judged.better !== null && judged.better !== undefined && mine.has(judged.better)}
+                picked={curves ? picked === key : undefined} onPick={curves ? () => setPicked(picked === key ? null : key) : undefined} />
+            );
           })}
         </div>
+        {curves && shown && (
+          <PairCurves read={read} overview={overview} cells={[shown[0]!, shown[1]!]} names={[sideCell(base, shown[0]!), sideCell(focus, shown[1]!)]} />
+        )}
         {left.length > 0 && <div className="mo-dim" style={{ fontSize: 12 }}>with no pair: {left.join(", ")}</div>}
         <Cautions of={matched.verdicts} />
       </>
@@ -163,12 +205,13 @@ export function SidesVerdict({ read, onSelect, onFold }: {
       <>
         <div className="mo-pairs" aria-label="Their scores">
           {[[base, from] as const, [focus, to] as const].map(([index, cell]) => line(String(cell), cell,
-            `${labels[index]}${cellName(cell) === labels[index] ? "" : ` ${cellName(cell)}`}`, "", `${read.scoreSays(cell)}${best ? " · its best" : ""}`))}
+            sideCell(index, cell), "", `${read.scoreSays(cell)}${best ? " · its best" : ""}`))}
         </div>
         <div className="mo-verdict" aria-label="The verdict between them">
           {best ? "The best of each: " : ""}{pairSays(read, from, to, verdict)}
         </div>
         <Cautions of={[verdict]} />
+        {curves && <PairCurves read={read} overview={overview} cells={[from, to]} names={[sideCell(base, from), sideCell(focus, to)]} />}
       </>
     );
   } else {

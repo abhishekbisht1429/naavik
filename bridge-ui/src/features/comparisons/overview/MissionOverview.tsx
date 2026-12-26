@@ -339,10 +339,10 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
               data={[{ value: "tree", label: "Tree" }, { value: "graph", label: "Graph" }]} />
           </div>
           <StateHide configurations={overview.configurations.length} experiments={overview.experiments} hidden={hiddenStates} onChange={setHiddenStates} />
-          {sides.read && view === "graph" && <SidesKey read={sides.read} />}
+          {sides.read && <SidesKey read={sides.read} view={view} />}
           {view === "tree" ? (
             <ConfigurationTree overview={overview} mission={name} colour={colour} names={names}
-              launchNumbers={numbers} selected={selected} onSelect={select} lit={lit} shown={shownOf} />
+              launchNumbers={numbers} selected={selected} onSelect={select} lit={lit} shown={shownOf} sides={sides.ring} />
           ) : (
             <>
               <RingGraph overview={overview} names={names} launchNumbers={numbers} mission={name} colour={colour}

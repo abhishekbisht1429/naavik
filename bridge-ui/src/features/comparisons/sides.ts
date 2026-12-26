@@ -102,6 +102,16 @@ export function sidesQuery(sides: readonly PickedSide[], baseline: string | unde
   };
 }
 
+/** How long the sides of a request may be said in its address (characters, as they are written there): past it
+ * they are sent in its body. Well under what browsers, proxies and servers take of an address (8 kB at the least). */
+export const SIDES_IN_ADDRESS = 2000;
+
+/** Whether what `/comparisons/sides` is asked (`sidesQuery`) is too long for an address (a side split into its
+ * configurations, sides of many experiments named one by one): asked in a body then, the answer the same. */
+export function sidesAskedLong(query: { side: readonly string[] }): boolean {
+  return query.side.reduce((length, side) => length + "&side=".length + encodeURIComponent(side).length, 0) > SIDES_IN_ADDRESS;
+}
+
 /** The sides each of the ring's configurations wears: for each (by its key, as the mission overview names it:
  * `keys`), the sides (by index) with runs of it. */
 export function sidesOnRing(answer: Pick<Sides, "sides" | "cells">, keys: readonly string[]): number[][] {

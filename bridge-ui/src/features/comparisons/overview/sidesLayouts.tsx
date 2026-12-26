@@ -45,8 +45,8 @@ export const LAYOUT_PARTS: Record<Layout, LayoutParts> = {
   plans: RUNS,
   // The part lit on the ring; beside it, the whole's configurations as bars with the part among them.
   where_it_sits: { Beside: WhereItSits, lit: sitsLit },
-  // The relay over the ring; the verdict beside it as with runs.
-  before_and_after: { Above: BeforeAndAfter, Beside: SidesVerdict },
+  // The relay over the ring; the verdict beside it as with runs, without the two's curves again.
+  before_and_after: { Above: BeforeAndAfter, Beside: (props) => <SidesVerdict {...props} curves={false} /> },
   // How the two are joined and what does compare, over the ring; no verdict beside it.
   not_alternatives: { Above: NotAlternatives, Beside: null },
 };
