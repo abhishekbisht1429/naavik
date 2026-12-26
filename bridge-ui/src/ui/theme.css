@@ -475,16 +475,19 @@
 .level-row { --level: var(--level-campaign); }
 .level-row[data-level="global"] { --level: var(--level-global); }
 
-/* Each component category's colour, as the canvas draws its cards' edges and as a tag names it. */
+/* The session graph's palette (`ui/sessionPalette.ts` names it): each component category's colour, as the canvas
+   draws its cards' edges and as a tag names it, and the colour of a line from a component to what needs it. */
 :root {
   --edge-step: #2b5cff;
   --edge-hook: #7a3dff;
   --edge-resource: #00a862;
+  --line-needs: #906900;
 }
 :root[data-mantine-color-scheme="dark"] {
   --edge-step: #4da3ff;
   --edge-hook: #a66bff;
   --edge-resource: #3dff9e;
+  --line-needs: #ffc61a;
 }
 /* A theme's accents as a part's tone: the first (a session's card), the second (a shared
    component file's card). */

@@ -11,6 +11,7 @@ import "./SessionCanvas.css";
 
 import { ActionIcon, Badge, Group, List, Modal, Paper, Select, Stack, Text, Tooltip, UnstyledButton } from "@mantine/core";
 import { useShownScheme } from "../../ui/appearance";
+import { ARROW_COLOURS, KIND_EDGES } from "../../ui/sessionPalette";
 import { CATEGORY_COLOURS, FAULT_BORDER } from "../../ui/theme";
 import { IconListDetails } from "@tabler/icons-react";
 import {
@@ -288,10 +289,10 @@ const FILL: Partial<Record<CanvasNode["kind"], string>> = {
 
 /** Each box's boundary: lit, as a neon line, in its category's colour (SessionCanvas.css, per colour scheme). */
 const EDGE_OF: Partial<Record<CanvasNode["kind"], string>> = {
-  step: "var(--edge-step)",
-  hook: "var(--edge-hook)",
-  "session-hook": "var(--edge-hook)",
-  resource: "var(--edge-resource)",
+  step: KIND_EDGES.step,
+  hook: KIND_EDGES.hook,
+  "session-hook": KIND_EDGES.hook,
+  resource: KIND_EDGES.resource,
 };
 
 const PANEL_TINT: Record<string, string> = {
@@ -305,14 +306,10 @@ const WRITE_PIN = "var(--pin-write)";
 const READ_PIN = "var(--pin-read)";
 
 /** Needs lines share a colour; the pin shows how it is filled. */
-const NEEDS_COLOUR = "var(--line-needs)";
+const NEEDS_COLOUR = ARROW_COLOURS.requires;
 
-const EDGE_COLOURS: Record<EdgeKind, string> = {
-  reads: "var(--mantine-color-cyan-5)",
-  requires: NEEDS_COLOUR,
-  wraps: "var(--edge-hook)",
-  companion: "var(--mantine-color-teal-4)",
-};
+/** Each kind of line's colour: the session graph's palette (`ui/sessionPalette`). */
+const EDGE_COLOURS: Record<EdgeKind, string> = ARROW_COLOURS;
 
 const DASHES: Partial<Record<EdgeKind, string>> = { reads: "6 4", wraps: "2 4", companion: "2 4" };
 
@@ -522,7 +519,7 @@ function Frame({ data }: NodeProps<Node<Data>>) {
       {/* The border apart, so that the pins are placed from the frame's own edges. */}
       <div aria-hidden style={{ position: "absolute", inset: 0, pointerEvents: "none", borderRadius: "var(--mantine-radius-md)",
         border: node.problems ? FAULT_BORDER
-          : node.role ? `4px double ${ROLE_COLOUR}` : "2px solid var(--edge-hook)" }} />
+          : node.role ? `4px double ${ROLE_COLOUR}` : `2px solid ${KIND_EDGES.hook}` }} />
       <Handles />
       <Pins node={node} />
       <KeyPins node={node} />
@@ -546,7 +543,7 @@ function Frame({ data }: NodeProps<Node<Data>>) {
 }
 
 /** A frame's before and after bars: tinted, an edge on the steps' side (where the key pins are). */
-const BAR = { background: FILL.hook, borderBottom: "1px solid var(--edge-hook)",
+const BAR = { background: FILL.hook, borderBottom: `1px solid ${KIND_EDGES.hook}`,
   borderRadius: "var(--mantine-radius-md) var(--mantine-radius-md) 0 0" } as const;
 
 /** A hook role's selector in its frame's title, on one line. */
