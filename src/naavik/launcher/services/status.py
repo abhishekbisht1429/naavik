@@ -119,6 +119,11 @@ STOPPED_STATES = frozenset({"cancelled", "interrupted", "preempted"})
 FAILED_STATES = frozenset((TERMINAL_STATES - STOPPED_STATES - {"completed"}) | {NO_RECORD})
 
 
+#: What says nothing of how a task stands: its job's submission had an outcome that is not known, or a cancel of
+#: it failed (it may run still, or not).
+NOT_KNOWN_STATES = frozenset({"unknown", "cancel failed"})
+
+
 def ended_failing(state: str) -> bool:
     """Whether `state` (a task's, a step's or a run row's) is an end by failing (`FAILED_STATES`)."""
     return state.startswith("failed") or state in FAILED_STATES
