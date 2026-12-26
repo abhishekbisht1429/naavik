@@ -34,8 +34,14 @@
   border-top: 0;
 }
 
-.mo-shared .mo-shared-fold:hover {
+.mo-shared button.mo-shared-fold:hover {
   background: rgba(92, 225, 255, 0.06);
+}
+
+/* A component with no settings of its own: the same line, nothing to open. */
+.mo-shared .mo-shared-fold[data-empty] {
+  box-sizing: border-box;
+  cursor: default;
 }
 
 .mo-shared .mo-shared-fold:focus-visible {

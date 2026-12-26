@@ -75,22 +75,27 @@ function Component({ group, nodes, filtered, open, onToggle }: {
 }) {
   const id = useId();
   const shown = settingCount(nodes);
+  // A component with no settings of its own has nothing to open: its line says so, and is no control.
+  const said = (
+    <>
+      <span className="mo-shared-caret" aria-hidden>{group.settings === 0 ? "" : open ? "▾" : "▸"}</span>
+      <span className="mo-mono mo-shared-component">{group.name}</span>
+      {group.implementation && <span className="mo-mono mo-dim" title="The registered component it is">{group.implementation}</span>}
+      {group.only && (
+        <span className="mo-dim" title="Not every configuration has this component">
+          {group.only.length ? `only in ${group.only.slice(0, 4).join(", ")}${group.only.length > 4 ? ` +${group.only.length - 4}` : ""}` : "not in every configuration"}
+        </span>
+      )}
+      <span className="mo-shared-count">
+        {group.varying > 0 && <span className="mo-badge">{group.varying} {group.varying === 1 ? "varies" : "vary"}</span>}
+        <span className="mo-dim">{filtered ? `${shown} of ${group.settings}` : group.settings ? plural(group.settings, "setting") : "no settings of its own"}</span>
+      </span>
+    </>
+  );
   return (
     <div className="mo-shared-group" role="group" aria-label={group.name}>
-      <button type="button" className="mo-shared-fold" aria-expanded={open} aria-controls={id} onClick={onToggle}>
-        <span className="mo-shared-caret" aria-hidden>{open ? "▾" : "▸"}</span>
-        <span className="mo-mono mo-shared-component">{group.name}</span>
-        {group.implementation && <span className="mo-mono mo-dim">{group.implementation}</span>}
-        {group.only && (
-          <span className="mo-dim" title="Not every configuration has this component">
-            {group.only.length ? `only in ${group.only.slice(0, 4).join(", ")}${group.only.length > 4 ? ` +${group.only.length - 4}` : ""}` : "not in every configuration"}
-          </span>
-        )}
-        <span className="mo-shared-count">
-          {group.varying > 0 && <span className="mo-badge">{group.varying} {group.varying === 1 ? "varies" : "vary"}</span>}
-          <span className="mo-dim">{filtered ? `${shown} of ${group.settings}` : group.settings ? plural(group.settings, "setting") : "no settings"}</span>
-        </span>
-      </button>
+      {group.settings === 0 ? <div className="mo-shared-fold" data-empty>{said}</div>
+        : <button type="button" className="mo-shared-fold" aria-expanded={open} aria-controls={id} onClick={onToggle}>{said}</button>}
       {open && nodes.length > 0 && (
         <div id={id} className="mo-shared-settings">
           <StaticTree label={`Settings of ${group.name}`} nodes={nodes.map(treeNode)} />

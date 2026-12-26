@@ -123,3 +123,49 @@ test("the filter keeps the settings with the text in their address, value or ori
   expect(settingCount(matching(nodes, "nothing like it"))).toBe(0);
   expect(settingCount(matching(nodes, ""))).toBe(3);
 });
+
+test("the overview's components are the groups, in its order: what each is, which configurations have it, one with no settings too", () => {
+  const answer = overviewAnswer();
+  const everywhere = [true, true, true, true];
+  const tree = sharedTree({
+    ...answer,
+    components: [
+      { name: "fine_tuned_model", component: "VisionTransformer", present: everywhere },
+      { name: "optimizer", component: "optimizer", present: everywhere },
+      { name: "ema", component: "ExponentialAverage", present: [false, true, false, true] },
+      { name: "logger", component: "ConsoleLogger", present: everywhere },
+    ],
+    within: [shared("ema", ["decay"], 0.999)],
+  });
+  expect(tree.groups.map((group) => [group.name, group.implementation, group.only, group.settings])).toEqual([
+    ["session settings", null, null, 1],
+    ["fine_tuned_model", "VisionTransformer", null, 1],
+    // The same word as its name: not said twice.
+    ["optimizer", null, null, 1],
+    ["ema", "ExponentialAverage", ["A1", "B1"], 1],
+    ["logger", "ConsoleLogger", null, 0],
+  ]);
+  expect([tree.shared, tree.varying, tree.some, tree.components]).toEqual([1, 2, 1, 4]);
+  expect(countsText(tree)).toBe("1 shared · 2 vary · 1 not in all · 4 components (1 not in all)");
+});
+
+test("which configurations have a listed component is the list's to say, not its entry's among the facts", () => {
+  const answer = overviewAnswer();
+  const entry = (there: boolean) => ({ value: there ? "ExponentialAverage" : null, present: there, default: false, origin: null, source: null });
+  const decay = (value: number | null) => ({ value, present: value !== null, default: false, origin: null, source: null });
+  const tree = sharedTree({
+    ...answer,
+    components: [{ name: "ema", component: "ExponentialAverage", present: [false, true, true, true] }],
+    facts: [...answer.facts,
+      { component: "ema", path: [], address: "the ema entry", common: false, source: false, values: [false, true, false, true].map(entry) },
+      { component: "ema", path: ["decay"], address: "ema: decay", common: false, source: false, values: [null, 0.99, 0.999, 0.999].map(decay) }],
+  });
+  const ema = tree.groups.find((group) => group.component === "ema")!;
+  expect(ema.only).toEqual(["A1", "B0", "B1"]);
+  // Its entry is not a setting; where it is not, a setting of it has no value to differ by.
+  expect(ema.settings).toBe(1);
+  expect(settingAt(ema.nodes, "ema: decay").setting).toMatchObject({ values: ["0.99", "0.999"], whole: "0.99: A1\n0.999: B0, B1" });
+  // The list's length, whatever else the settings name.
+  expect(tree.components).toBe(1);
+  expect(tree.groups.map((group) => group.name)).toEqual(["session settings", "ema", "optimizer", "fine_tuned_model"]);
+});

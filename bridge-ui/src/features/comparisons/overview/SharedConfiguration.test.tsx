@@ -144,3 +144,25 @@ test("it has the panel's fold control where it is given one", () => {
   cleanup();
   expect(show(overviewAnswer({ shared: SHARED })).queryByRole("button", { name: "Fold this panel" })).toBeNull();
 });
+
+test("the components the overview lists are all there in its order: what each is, which configurations have one not all have, one with no settings", () => {
+  const everywhere = [true, true, true, true];
+  const panel = show(overviewAnswer({ shared: SHARED, within: [shared("ema", ["decay"], 0.999)], components: [
+    { name: "fine_tuned_model", component: "VisionTransformer", present: everywhere },
+    { name: "optimizer", component: "optimizer", present: everywhere },
+    { name: "ema", component: "ExponentialAverage", present: [false, true, false, true] },
+    { name: "logger", component: "ConsoleLogger", present: everywhere },
+  ] }));
+  expect(panel.getAllByRole("group").map((group) => group.getAttribute("aria-label")))
+    .toEqual(["session settings", "fine_tuned_model", "optimizer", "ema", "logger"]);
+  expect(panel.getByLabelText("Its counts").textContent).toBe("3 shared · 2 vary · 1 not in all · 4 components (1 not in all)");
+  expect(fold(panel, "fine_tuned_model").textContent).toContain("VisionTransformer");
+  // The registered component is its name: said once, and a component every configuration has says nothing of which.
+  expect(fold(panel, "optimizer").textContent).toBe("▾optimizer1 varies3 settings");
+  expect(fold(panel, "ema").textContent).toContain("ExponentialAverage");
+  expect(fold(panel, "ema").textContent).toContain("only in A1, B1");
+  // Nothing of its own to open: it is there, and is no control.
+  const logger = panel.getByRole("group", { name: "logger" });
+  expect(logger.textContent).toBe("loggerConsoleLoggerno settings of its own");
+  expect(within(logger).queryByRole("button")).toBeNull();
+});

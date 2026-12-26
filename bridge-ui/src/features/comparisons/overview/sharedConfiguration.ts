@@ -1,7 +1,7 @@
 /** What a mission's configurations are made of, as one tree (what the ring's hub, "shared", opens): a group per
  * component (the session's own entries first), its settings nested by their path; each the value every
  * configuration has and where it comes from, or, where they differ, marked as varying with its values in short.
- * Pure: worked out from the overview's answer (`shared`, `within`, `facts`). */
+ * Pure: worked out from the overview's answer (`components`, `shared`, `within`, `facts`). */
 
 import { plural } from "../../missions/describe";
 import {
@@ -10,7 +10,7 @@ import {
 } from "./overview";
 
 type SharedFact = Overview["shared"][number];
-type Asked = Pick<Overview, "shared" | "within" | "facts" | "starts" | "configurations" | "launches">;
+type Asked = Pick<Overview, "components" | "shared" | "within" | "facts" | "starts" | "configurations" | "launches">;
 
 /** A setting every configuration that has it has the same. */
 export interface SameSetting {
@@ -53,7 +53,8 @@ export interface ComponentGroup {
   /** Of the training an analysis mission read, not of its own sessions. */
   source: boolean;
   name: string;
-  /** What implements it (known of a component not every configuration has). */
+  /** The registered component it is, where that is not its name (an answer that lists no components: known only of
+   * a component not every configuration has). */
   implementation: string | null;
   /** Not every configuration has it: those that do, by name (none named: which is not known); null: every one has. */
   only: string[] | null;
@@ -98,7 +99,12 @@ interface Gathered {
   only: string[] | null;
   /** Which configurations have it (none: every one, or not known). */
   has: boolean[] | null;
+  /** Among the overview's components: what it is and which configurations have it are said there. */
+  listed: boolean;
 }
+
+/** What a component is, beside its name: nothing where it is the same word. */
+const implementationOf = (name: string | null, registered: unknown) => (typeof registered === "string" && registered !== name ? registered : null);
 
 function whereOf(value: Pick<OverviewValue, "default" | "origin">, sessionFiles: ReadonlySet<string>): Pick<SameSetting, "origin" | "where"> {
   const origin = value.origin;
@@ -120,11 +126,19 @@ export function sharedTree(overview: Asked): SharedTree {
   const gathered = new Map<string, Gathered>();
   const groupOf = (component: string | null, source: boolean) => {
     const key = `${source ? "source" : "own"}:${component ?? ""}`;
-    if (!gathered.has(key)) gathered.set(key, { component, source, leaves: [], implementation: null, only: null, has: null });
+    if (!gathered.has(key)) gathered.set(key, { component, source, leaves: [], implementation: null, only: null, has: null, listed: false });
     return gathered.get(key)!;
   };
-  // The session's own entries first, whatever is met first.
+  // The session's own entries first, whatever is met first; then every component the overview lists, in its order,
+  // with what it is and which configurations have it (one every configuration has says nothing).
   groupOf(null, false);
+  for (const item of overview.components) {
+    const lacked = item.present.some((there) => !there);
+    Object.assign(groupOf(item.name, false), {
+      listed: true, implementation: implementationOf(item.name, item.component),
+      has: lacked ? item.present : null, only: lacked ? names.filter((_, index) => item.present[index]) : null,
+    });
+  }
 
   const same = (fact: SharedFact): Setting => {
     const whole = text(fact.value, fact.present);
@@ -132,13 +146,14 @@ export function sharedTree(overview: Asked): SharedTree {
   };
   for (const fact of overview.shared) groupOf(fact.component, fact.source).leaves.push({ path: fact.path, address: fact.address, setting: same(fact) });
 
-  // Which configurations have a component not every one has, before its settings are read.
+  // A component the overview does not list (an answer with no list): which configurations have it is said by its
+  // own entry among the facts, read before its settings are.
   for (const fact of overview.facts.filter(saysPresence)) {
     const group = groupOf(fact.component, fact.source);
+    if (group.listed) continue;
     group.has = fact.values.map((value) => value.present);
     group.only = names.filter((_, index) => group.has![index]);
-    const implementation = fact.values.find((value) => value.present)?.value;
-    group.implementation = typeof implementation === "string" ? implementation : null;
+    group.implementation = implementationOf(group.component, fact.values.find((value) => value.present)?.value);
   }
   overview.facts.forEach((fact, index) => {
     if (saysPresence(fact)) return;
@@ -167,9 +182,9 @@ export function sharedTree(overview: Asked): SharedTree {
 
   for (const fact of overview.within) {
     const group = groupOf(fact.component, fact.source);
-    group.only ??= [];
-    // Its own entry, where another names it: what implements it.
-    if (!fact.path.length) group.implementation ??= typeof fact.value === "string" ? fact.value : null;
+    if (!group.listed) group.only ??= [];
+    // Its own entry, where another names it: what it is.
+    if (!fact.path.length) { if (!group.listed) group.implementation ??= implementationOf(group.component, fact.value); }
     else group.leaves.push({ path: fact.path, address: fact.address, setting: same(fact) });
   }
 
@@ -190,7 +205,7 @@ export function sharedTree(overview: Asked): SharedTree {
   const varying = groups.reduce((count, group) => count + group.varying, 0);
   return {
     groups, shared: settings - varying - some, varying, some, settings,
-    components: groups.filter((group) => group.component !== null).length,
+    components: overview.components.length || groups.filter((group) => group.component !== null).length,
     files: startNames(overview), long,
   };
 }
