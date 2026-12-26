@@ -6598,6 +6598,90 @@
         }
       }
     },
+    "/api/v1/mission-renames/plan": {
+      "post": {
+        "tags": [
+          "campaigns"
+        ],
+        "summary": "Plan Mission Rename",
+        "description": "What calling the mission `name` would do (`moves.plan_mission_rename`:\nits `name:` changes; its file follows only when it was named after the\nmission); nothing is written.",
+        "operationId": "plan_mission_rename_api_v1_mission_renames_plan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MissionRename"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileRenamePlanView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mission-renames": {
+      "post": {
+        "tags": [
+          "campaigns"
+        ],
+        "summary": "Rename Mission",
+        "description": "Call the mission `name`: its file's `name:` written (and the file\nrenamed when it was named after the mission), recorded in the version\nhistory (refused as a file's rename is). Never commits.",
+        "operationId": "rename_mission_api_v1_mission_renames_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MissionRename"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileRenamePlanView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/config-versions": {
       "get": {
         "tags": [
@@ -20647,6 +20731,30 @@
         ],
         "title": "MissionOverviewView",
         "description": "Launches at once (`comparison.overview.mission_overview`): a mission file's, or those of the experiments\n`targets` name."
+      },
+      "MissionRename": {
+        "properties": {
+          "without_history": {
+            "type": "boolean",
+            "title": "Without History",
+            "default": false
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "name"
+        ],
+        "title": "MissionRename",
+        "description": "A mission file (the repository's path) and the new name of its mission."
       },
       "MissionRunList": {
         "properties": {

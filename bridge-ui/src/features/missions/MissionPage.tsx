@@ -31,6 +31,7 @@ import { plural, resourcesText, totalExperiments } from "./describe";
 import { JobTree, SessionLink } from "./JobTree";
 import { GeneratedBadge } from "./launchedFiles";
 import { missionName } from "./missionName";
+import { RenameMission } from "./RenameMission";
 import { PreviewLaunch } from "./LaunchDialog";
 import { MissionOverview, OverviewGround } from "../comparisons/overview/MissionOverview";
 import type { OverviewAt } from "../comparisons/overview/overviewAddress";
@@ -174,7 +175,7 @@ function MissionDetails({ file, tab, at, onAt }: {
             ? <GeneratedBadge />
             : (
               <>
-                <RenameFile path={file.path} onRenamed={(path) => void navigate({ to: "/missions/$", params: { _splat: path } })} />
+                <RenameMission path={file.path} name={name} onRenamed={(path) => void navigate({ to: "/missions/$", params: { _splat: path } })} />
                 <DeleteButton targets={{ files: [file.path] }} label={fileName(file.path)}
                   onDeleted={() => void navigate({ to: "/missions" })} />
                 <LocalGraphButton around={fileNodeId(file.path)} name={name} />
@@ -185,10 +186,14 @@ function MissionDetails({ file, tab, at, onAt }: {
           <Button size="xs" leftSection={<ActionGlyph action="launch" />} onClick={toSummary}>New launch</Button>
         </Tooltip>
       </Group>
-      <Text size="sm" c="dimmed">
+      {/* Each pencil beside what it renames: the mission's name above, its file here. */}
+      <Group gap={6} align="center" c="dimmed" fz="sm">
         <Code>{file.path}</Code>
+        {!generatedFrom && (
+          <RenameFile path={file.path} label="Rename the file" onRenamed={(path) => void navigate({ to: "/missions/$", params: { _splat: path } })} />
+        )}
         {campaign && <> · campaign <AnchorLink to="/campaigns/$campaign" params={{ campaign: campaign.name }} size="sm">{campaign.name}</AnchorLink></>}
-      </Text>
+      </Group>
       {note && <Text size="sm">{note}</Text>}
       {generatedFrom && (
         <Text size="sm" aria-label="Generated from">

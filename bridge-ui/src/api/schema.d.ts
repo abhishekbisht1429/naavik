@@ -2356,6 +2356,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mission-renames/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Plan Mission Rename
+         * @description What calling the mission `name` would do (`moves.plan_mission_rename`:
+         *     its `name:` changes; its file follows only when it was named after the
+         *     mission); nothing is written.
+         */
+        post: operations["plan_mission_rename_api_v1_mission_renames_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mission-renames": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rename Mission
+         * @description Call the mission `name`: its file's `name:` written (and the file
+         *     renamed when it was named after the mission), recorded in the version
+         *     history (refused as a file's rename is). Never commits.
+         */
+        post: operations["rename_mission_api_v1_mission_renames_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config-versions": {
         parameters: {
             query?: never;
@@ -6514,6 +6558,21 @@ export interface components {
             outcome_field: string | null;
             /** Outcome Part */
             outcome_part: string | null;
+        };
+        /**
+         * MissionRename
+         * @description A mission file (the repository's path) and the new name of its mission.
+         */
+        MissionRename: {
+            /**
+             * Without History
+             * @default false
+             */
+            without_history?: boolean;
+            /** Path */
+            path: string;
+            /** Name */
+            name: string;
         };
         /**
          * MissionRunList
@@ -13353,6 +13412,72 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["FileRename"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileRenamePlanView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    plan_mission_rename_api_v1_mission_renames_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MissionRename"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileRenamePlanView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    rename_mission_api_v1_mission_renames_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MissionRename"];
             };
         };
         responses: {

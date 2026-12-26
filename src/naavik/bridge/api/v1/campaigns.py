@@ -266,3 +266,35 @@ def rename_file(body: FileRename, request: Request) -> Any:
     plan = rename(root, _config_file(body.path, root).relative_to(root).as_posix(), body.name,
                   may_write=lambda file: writable_path(file, root), history=history)
     return _rename_view(plan, root, history)
+
+
+class MissionRename(SavingHistory):
+    """A mission file (the repository's path) and the new name of its mission."""
+
+    path: str
+    name: str
+
+
+@router.post("/mission-renames/plan", response_model=FileRenamePlanView)
+def plan_mission_rename(body: MissionRename, request: Request) -> Any:
+    """What calling the mission `name` would do (`moves.plan_mission_rename`:
+    its `name:` changes; its file follows only when it was named after the
+    mission); nothing is written."""
+    from naavik.config_files.moves import plan_mission_rename as plan
+
+    root = _root(request)
+    return _rename_view(plan(root, _config_file(body.path, root).relative_to(root).as_posix(), body.name), root)
+
+
+@router.post("/mission-renames", response_model=FileRenamePlanView, status_code=201)
+def rename_mission(body: MissionRename, request: Request) -> Any:
+    """Call the mission `name`: its file's `name:` written (and the file
+    renamed when it was named after the mission), recorded in the version
+    history (refused as a file's rename is). Never commits."""
+    from naavik.config_files.moves import rename_mission as rename
+
+    root = _root(request)
+    history = history_for("rename", body)
+    plan = rename(root, _config_file(body.path, root).relative_to(root).as_posix(), body.name,
+                  may_write=lambda file: writable_path(file, root), history=history)
+    return _rename_view(plan, root, history)

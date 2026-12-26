@@ -315,6 +315,16 @@ is now, through every rename and move recorded since they were launched,
 and a launch's page names the file it was launched as. A rename made by
 hand or with `git mv` is not followed. Nothing is committed.
 
+## Renaming a mission
+
+A mission is called by the `name:` its file gives it, which need not be its
+file's name: an analysis mission's file is named by when it was made. On a
+mission's page the pencil beside its name renames the mission, and the one
+beside its path renames its file. Renaming the mission changes what it is
+called everywhere and what starts the IDs of its next launches; its file is
+renamed with it only when it was named after the mission, and otherwise
+keeps its name. It is recorded in the file's history like a file's rename.
+
 ## Deleting and restoring
 
 A session, mission or shared component file, a launch, or a whole campaign
