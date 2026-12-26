@@ -5,7 +5,7 @@ import { MantineProvider } from "@mantine/core";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 
-import { pinnedTransform, useSvgZoom, ZoomButtons } from "./svgZoom";
+import { heldAt, heldTransform, pinnedTransform, useSvgZoom, ZoomButtons } from "./svgZoom";
 
 afterEach(cleanup);
 
@@ -48,7 +48,7 @@ test("zoomed in, the heading is outside what zooms and keeps its row, over its c
 
 /** A drawing 900 high shown 300 high, in the box that scrolls it. */
 function TallDrawing() {
-  const zoom = useSvgZoom(400, 900, 6, 300);
+  const zoom = useSvgZoom(400, 900, 6, { height: 300 });
   return (
     <div style={{ position: "relative" }}>
       <div ref={zoom.scroller} data-testid="scroller" style={{ height: 300, overflowY: "auto" }}>
@@ -85,4 +85,52 @@ test("a drawing taller than what shows it is scrolled down in its box: the bar a
   scroller.scrollTop = 5000;
   fireEvent.scroll(scroller);
   await waitFor(() => expect(zoomed.getAttribute("transform")).toBe("translate(-100,-1050) scale(1.5)"));
+});
+
+test("what is held beside a row is shown at its place across, as large as it is, at its row wherever that is now", () => {
+  // Nothing moved: where it is drawn.
+  expect(heldTransform({ k: 1, x: 0, y: 0 }, 600, 120, null)).toBe("translate(600,120) scale(1)");
+  // Moved 200 across and 50 down: drawn 200 further in the moved drawing, so shown where it was; its row moves it.
+  expect(heldTransform({ k: 1, x: -200, y: -50 }, 600, 120, null)).toBe("translate(800,120) scale(1)");
+  // Twice as large: drawn at half the size, at the place that is shown 600 across.
+  expect(heldTransform({ k: 2, x: -200, y: 0 }, 600, 120, null)).toBe("translate(400,120) scale(0.5)");
+  // Held down the drawing too: at (600, 0) of what is shown.
+  expect(heldTransform({ k: 2, x: -200, y: -100 }, 600, null, 0)).toBe("translate(400,50) scale(0.5)");
+});
+
+/** A drawing 1200 wide of which 500 is shown, its rows' scores held 520 across. */
+function WideDrawing() {
+  const zoom = useSvgZoom(1200, 300, 6, { width: 500 });
+  return (
+    <div style={{ position: "relative" }}>
+      <div ref={zoom.scroller} data-testid="scroller" style={{ overflowX: "auto" }}>
+        <div data-testid="inside">
+          <svg ref={zoom.ref} width={800} height={300} role="img" aria-label="A wide drawing">
+            <g transform={zoom.transform} ref={zoom.group} data-testid="zoomed">
+              <circle cx={1100} cy={100} r={4} />
+              <g {...heldAt(520, 100)} data-testid="scores"><text x={0} y={4}>0.511</text></g>
+            </g>
+          </svg>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+test("a drawing wider than what shows it scrolls sideways in its box, under what is held at its side", async () => {
+  render(<MantineProvider><WideDrawing /></MantineProvider>);
+  const scroller = screen.getByTestId("scroller");
+  // 700 of it is not shown: that much is left to scroll.
+  expect(screen.getByTestId("inside").style.width).toBe("1200px");
+
+  scroller.scrollLeft = 300;
+  fireEvent.scroll(scroller);
+  await waitFor(() => expect(screen.getByTestId("zoomed").getAttribute("transform")).toBe("translate(-300,0) scale(1)"));
+  // The scores stay 520 across what is shown: 820 across the drawing now.
+  expect(screen.getByTestId("scores").getAttribute("transform")).toBe("translate(820,100) scale(1)");
+
+  // Never past its end: its last 500 shown.
+  scroller.scrollLeft = 5000;
+  fireEvent.scroll(scroller);
+  await waitFor(() => expect(screen.getByTestId("zoomed").getAttribute("transform")).toBe("translate(-700,0) scale(1)"));
 });

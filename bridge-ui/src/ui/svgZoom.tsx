@@ -2,9 +2,10 @@
  * fingers), zooms at the pointer (a plain wheel still scrolls the page, and says how to zoom); a drag moves it; a
  * double-click, or "fit", shows the whole again. Never smaller than the whole, nor moved past its edges. What may
  * not start a move (a handle, a heading dragged) is marked `data-no-pan`. What heads the drawing may be pinned to
- * its top (`pinned`, `pin`): it stays there, as large as it is, over its place across the drawing. A drawing taller
- * than what shows it (`shown`) is moved down in the box that scrolls it (`scroller`): its scroll bar and the zoom
- * are one place in the drawing, not two. No graph library: plain pointer events. */
+ * its top (`pinned`, `pin`): it stays there, as large as it is, over its place across the drawing. What is beside
+ * each row (`heldAt`, in the zoomed group) stays at its place across, as large as it is, beside its row as the rows
+ * move. A drawing taller or wider than what shows it (`shown`) is moved in the box that scrolls it (`scroller`): its
+ * scroll bars and the zoom are one place in the drawing, not two. No graph library: plain pointer events. */
 
 import { ActionIcon, Group, Tooltip } from "@mantine/core";
 import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -29,6 +30,26 @@ export function pinnedTransform(view: { k: number; x: number }, x: number): stri
 }
 /** What says where an element is pinned (its place across the drawing). */
 const PIN = "data-pin-x";
+const HOLD = "data-hold-x";
+const HOLD_Y = "data-hold-y";
+const ROW_Y = "data-row-y";
+
+/** For a `<g>` in the zoomed group, drawn from (0, 0): it stays `x` across what is shown (not moved or zoomed with
+ * the drawing), as large as it is, at the row drawn at `row` down the drawing, wherever that is shown now. */
+export function heldAt(x: number, row: number): { "data-hold-x": number; "data-row-y": number; transform: string } {
+  return { [HOLD]: x, [ROW_Y]: row, transform: `translate(${x},${row})` } as ReturnType<typeof heldAt>;
+}
+
+/** For a `<g>` in the zoomed group, drawn from (0, 0): it stays at (`x`, `y`) of what is shown, as large as it is. */
+export function heldFixed(x: number, y: number): { "data-hold-x": number; "data-hold-y": number; transform: string } {
+  return { [HOLD]: x, [HOLD_Y]: y, transform: `translate(${x},${y})` } as ReturnType<typeof heldFixed>;
+}
+
+/** Where what is held is drawn in the zoomed group, for it to be shown where it is held. */
+export function heldTransform(view: { k: number; x: number; y: number }, x: number, row: number | null, y: number | null): string {
+  const down = y !== null ? (y - view.y) / view.k : row ?? 0;
+  return `translate(${(x - view.x) / view.k},${down}) scale(${1 / view.k})`;
+}
 
 export interface SvgZoom {
   /** Give it to the `<svg>`. */
@@ -55,8 +76,11 @@ export interface SvgZoom {
   hinted: boolean;
 }
 
-/** `shown`: how high what shows the drawing is, when lower than the drawing (`height`): it then moves down in it. */
-export function useSvgZoom(width: number, height: number, most = 6, shown: number = height): SvgZoom {
+/** `shown`: how wide and high what shows the drawing is, where smaller than the drawing (`width`, `height`): the
+ * drawing then moves across or down in it. */
+export function useSvgZoom(width: number, height: number, most = 6, shown: { width?: number; height?: number } = {}): SvgZoom {
+  const shownWidth = shown.width ?? width;
+  const shownHeight = shown.height ?? height;
   const [svg, setSvg] = useState<SVGSVGElement | null>(null);
   const [view, setView] = useState<View>(WHOLE);
   const [hinted, setHinted] = useState(false);
@@ -66,14 +90,25 @@ export function useSvgZoom(width: number, height: number, most = 6, shown: numbe
   const group = useRef<SVGGElement | null>(null);
   const pinnedGroup = useRef<SVGGElement | null>(null);
   const [box, setBox] = useState<HTMLElement | null>(null);
-  // The box that scrolls it, at the drawing's place: as tall inside as the drawing is now, scrolled as far as it is
-  // shown down.
+  // The box that scrolls it, at the drawing's place: as large inside as leaves it to scroll what of the drawing is
+  // not shown now, and scrolled as far as the drawing is shown across and down.
   const scrolled = useCallback((next: View) => {
     if (!box) return;
-    const tall = box.firstElementChild as HTMLElement | null;
-    if (tall) tall.style.height = `${height * next.k}px`;
+    const inside = box.firstElementChild as HTMLElement | null;
+    if (inside) {
+      inside.style.height = `${height * next.k - shownHeight + (box.clientHeight || shownHeight)}px`;
+      inside.style.width = shownWidth < width || next.k > 1 ? `${width * next.k - shownWidth + (box.clientWidth || shownWidth)}px` : "";
+    }
     if (Math.abs(box.scrollTop + next.y) > 0.5) box.scrollTop = -next.y;
-  }, [box, height]);
+    if (Math.abs(box.scrollLeft + next.x) > 0.5) box.scrollLeft = -next.x;
+  }, [box, width, height, shownWidth, shownHeight]);
+  // What is held in the zoomed group: where it is shown, as the drawing is shown now.
+  const hold = useCallback((next: View) => {
+    group.current?.querySelectorAll(`[${HOLD}]`).forEach((element) => {
+      const [row, y] = [element.getAttribute(ROW_Y), element.getAttribute(HOLD_Y)];
+      element.setAttribute("transform", heldTransform(next, Number(element.getAttribute(HOLD)), row === null ? null : Number(row), y === null ? null : Number(y)));
+    });
+  }, []);
   const frame = useRef(0);
   const settling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const settle = useCallback((next: View) => {
@@ -99,20 +134,23 @@ export function useSvgZoom(width: number, height: number, most = 6, shown: numbe
         pinnedGroup.current?.querySelectorAll(`[${PIN}]`).forEach((element) => {
           element.setAttribute("transform", pinnedTransform(now.current, Number(element.getAttribute(PIN))));
         });
+        hold(now.current);
         scrolled(now.current);
       });
     }
     clearTimeout(settling.current);
     settling.current = setTimeout(() => settle(now.current), SETTLED_MS);
-  }, [svg, settle, scrolled]);
+  }, [svg, settle, scrolled, hold]);
   useEffect(() => () => { cancelAnimationFrame(frame.current); clearTimeout(settling.current); }, []);
   useLayoutEffect(() => { scrolled(view); }, [scrolled, view]);
+  // What is held is put where it is shown each time the drawing is drawn (it is drawn as with nothing moved).
+  useLayoutEffect(() => { hold(now.current); });
 
   /** `view` kept to the whole drawing: never smaller, never past an edge. */
   const kept = useCallback((next: View): View => {
     const k = Math.max(1, Math.min(most, next.k));
-    return { k, x: Math.min(0, Math.max(width - width * k, next.x)), y: Math.min(0, Math.max(shown - height * k, next.y)) };
-  }, [width, height, shown, most]);
+    return { k, x: Math.min(0, Math.max(shownWidth - width * k, next.x)), y: Math.min(0, Math.max(shownHeight - height * k, next.y)) };
+  }, [width, height, shownWidth, shownHeight, most]);
   /** Zoomed by `factor` at `at` (the drawing's box: px from its corner), what is there staying there. */
   const zoomAt = useCallback((factor: number, at: { x: number; y: number }) => {
     const from = now.current;
@@ -140,7 +178,7 @@ export function useSvgZoom(width: number, height: number, most = 6, shown: numbe
     const onWheel = (event: WheelEvent) => {
       if (!event.ctrlKey && !event.metaKey) {
         // A plain wheel scrolls: the drawing in its box while it has further to go, else the page.
-        if (box && box.scrollHeight > box.clientHeight + 1) return;
+        if (box && (box.scrollHeight > box.clientHeight + 1 || box.scrollWidth > box.clientWidth + 1)) return;
         setHinted(true);
         clearTimeout(timer);
         timer = setTimeout(() => setHinted(false), HINT_MS);
@@ -218,8 +256,8 @@ export function useSvgZoom(width: number, height: number, most = 6, shown: numbe
   useEffect(() => {
     if (!box) return;
     const onScroll = () => {
-      const y = -box.scrollTop;
-      if (Math.abs(y - now.current.y) > 0.5) step(kept({ ...now.current, y }));
+      const [x, y] = [-box.scrollLeft, -box.scrollTop];
+      if (Math.abs(y - now.current.y) > 0.5 || Math.abs(x - now.current.x) > 0.5) step(kept({ ...now.current, x, y }));
     };
     box.addEventListener("scroll", onScroll, { passive: true });
     return () => box.removeEventListener("scroll", onScroll);
@@ -228,9 +266,9 @@ export function useSvgZoom(width: number, height: number, most = 6, shown: numbe
   const fit = useCallback(() => settle(WHOLE), [settle]);
   // A button's zoom is one step: shown at once.
   const zoomBy = useCallback((factor: number) => {
-    zoomAt(factor, { x: width / 2, y: shown / 2 });
+    zoomAt(factor, { x: shownWidth / 2, y: shownHeight / 2 });
     settle(now.current);
-  }, [zoomAt, settle, width, shown]);
+  }, [zoomAt, settle, shownWidth, shownHeight]);
   const local = useCallback((clientX: number, clientY: number) => {
     const box = svg?.getBoundingClientRect();
     const { k, x, y } = now.current;

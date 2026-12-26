@@ -2,8 +2,9 @@
  * heading dragged moves its level, the branches from the mission on the left) with, of its own, a list of what
  * else it may be split by (a job, a recipe, each column hidden) beside the zoom's buttons, a leaf per configuration
  * with its score as a bar, its name and the launches it ran in, and the branch to the best in the best's gold.
- * Hovering a leaf lights its row; clicking selects it. Taller than the page shows at once, it scrolls in its own
- * box under its headings, which stay. */
+ * Hovering a leaf lights its row; clicking selects it. Taller than the page shows at once, or with more columns
+ * than its panel has room for, it scrolls in its own box: under its headings, which stay at its top, and under the
+ * scores (each row's bar, score and name), which stay at its right. */
 
 import { memo, type PointerEvent as ReactPointerEvent, useCallback, useMemo, useState } from "react";
 
@@ -12,8 +13,8 @@ import { AddColumn } from "../../../ui/AddColumn";
 import { Halo } from "../../../ui/glow";
 import { useRemembered } from "../../../ui/kept";
 import { useSettledWidth } from "../../../ui/settledWidth";
-import { useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
-import { evenColumns, fits, HEADER, HEADING_SIZE, MONO, ROW, SANS_CHAR, textWidth, type TreeColumns } from "../../../ui/tree/frame";
+import { heldAt, heldFixed, useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
+import { evenColumns, fits, HEADER, HEADING_SIZE, MONO, ROW, rowMiddle, SANS_CHAR, textWidth, type TreeColumns } from "../../../ui/tree/frame";
 import { allExpanded, movedLevel, treeLayout, type TreeLayout, type TreeNode } from "../../../ui/tree/layout";
 import { type Heading, LevelHeadings, useLevelDrag } from "../../../ui/tree/LevelHeadings";
 import { TreeBody } from "../../../ui/tree/TreeBody";
@@ -42,9 +43,12 @@ const BAR_LEAST = 56;
 const BAR_HEIGHT = 10;
 const AFTER_BAR = 210;
 const COLUMN_MAX = 150;
-const COLUMN_LEAST = 56;
+/** A column is never narrower: its name and values stay readable; more columns than fit scroll sideways. */
+const COLUMN_LEAST = 96;
+/** What the scores' block keeps free before its tracks, over the columns that pass under it. */
+const HELD_PAD = 10;
 /** How far after the leaves' line the scores' track starts, at least: past the leaf's mark. */
-const TRACK = 18;
+const TRACK = 28;
 /** What of the page a tree taller than it leaves for what is over it (the panel's head, the states' row), and how
  * high its box is at least. */
 const OVER_TREE = 150;
@@ -84,9 +88,9 @@ export interface ConfigurationTreeProps {
 
 
 export function ConfigurationTree({ overview, mission, colour, names, launchNumbers, selected, onSelect, lit, shown: shownOf, sides, picking, onRoot, rootSelected }: ConfigurationTreeProps) {
-  const { ref, width: measured } = useSettledWidth();
+  // Its width is its scrolling box's inside (without the bar's room); the page's height is found from where it is.
+  const { ref: boxWidth, width: measured } = useSettledWidth();
   const [holder, setHolder] = useState<HTMLElement | null>(null);
-  const held = useCallback((element: HTMLElement | null) => { ref(element); setHolder(element); }, [ref]);
   const screen = useScreenHeight(holder);
   // The levels as the reader ordered them and those added (job, recipe): kept per mission file.
   const [order, setOrder] = useRemembered<string[]>(`missionTree:order:${overviewKey(overview)}`, []);
@@ -105,8 +109,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
   // Taller than the page shows at once, it is shown as high as the page has room for and scrolls in its own box
   // (its bar takes some of its width); where nothing is laid out, whole.
   const shown = screen === null ? height : Math.min(height, Math.max(TREE_LEAST, screen - OVER_TREE));
-  // Its box keeps room for its scroll bar, there or not: nothing moves when it comes (zoomed in, a tree that fits).
-  const width = measured ? Math.max(560, measured - SCROLL_BAR) : 900;
+  const width = Math.max(480, measured || 900);
   // The columns as wide as there is room for beside a whole bar; short of room, the bar gives way first.
   const room = width - LEFT - AFTER_BAR - 20;
   const column = Math.max(COLUMN_LEAST, Math.min(COLUMN_MAX, (room - BAR) / depth));
@@ -118,7 +121,14 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
   const lastName = last === null ? "" : shortText(made.names.get(last) ?? last, fits(columns.room[depth]! - 14, HEADING_SIZE, SANS_CHAR));
   const track = Math.max(TRACK, Math.ceil(textWidth(lastName, HEADING_SIZE, SANS_CHAR) / 2) + 28);
   const bar = Math.max(BAR_LEAST, Math.min(BAR, room - column * depth - (track - TRACK)));
-  const zoomed = useSvgZoom(width, height, undefined, shown);
+  // The scores' block is held at the right, its tracks starting `heldX` across what is shown: just past the leaves
+  // where the columns fit, else as far right as leaves it whole, the columns scrolling sideways under it.
+  const heldX = Math.min(leafX + track, width - bar - AFTER_BAR - 2);
+  const tree = leafX + track - HELD_PAD;
+  const wide = tree > heldX - HELD_PAD;
+  const zoomed = useSvgZoom(tree, height, undefined, { width: heldX - HELD_PAD, height: shown });
+  const { scroller } = zoomed;
+  const boxed = useCallback((element: HTMLElement | null) => { boxWidth(element); scroller(element); }, [boxWidth, scroller]);
 
   const range = scoreRange(overview);
   const format = scoreFormat(overview.configurations.flatMap((configuration) => (configuration.score ? [configuration.score.mean] : [])));
@@ -154,38 +164,36 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
   const pointerX = (event: ReactPointerEvent) => zoomed.local(event.clientX, event.clientY).x;
 
   return (
-    <div ref={held} className="tree-diagram" data-dark style={{ position: "relative", width: "100%" }}>
-      {/* The box that scrolls it, as high as is shown: as tall inside as the tree is at this zoom (the zoom sets
-          it), the drawing staying at its top. */}
-      <div ref={zoomed.scroller} className="tree-scroller" style={{ height: shown, overflowX: "hidden", overflowY: "auto", scrollbarGutter: "stable" }}>
+    <div ref={setHolder} className="tree-diagram" data-dark style={{ position: "relative", width: "100%" }}>
+      {/* The box that scrolls it, as high as is shown (and its sideways bar, when it has one): as large inside as
+          the tree is at this zoom (the zoom sets it), the drawing staying at its corner. */}
+      <div ref={boxed} className="tree-scroller" data-wide={wide || undefined}
+        style={{ height: shown + (wide ? SCROLL_BAR : 0), overflowX: "auto", overflowY: "auto", scrollbarGutter: "stable" }}>
       <div>
       <svg ref={zoomed.ref} width={width} height={shown}
         role="img" aria-label="Configurations as a tree"
-        style={{ display: "block", position: "sticky", top: 0, cursor: zoomed.zoomed ? "grab" : undefined }}
+        style={{ display: "block", position: "sticky", top: 0, left: 0, cursor: zoomed.zoomed ? "grab" : undefined }}
         onPointerMove={(event) => { drag.move(pointerX(event)); }} onPointerUp={() => { drag.end(); }}
         onPointerCancel={drag.cancel} onPointerLeave={drag.cancel}>
         <g transform={zoomed.transform} ref={zoomed.group}>
         <ConfigurationBody overview={overview} mission={mission} colour={colour} names={names} launchNumbers={launchNumbers} selected={selected}
-          onSelect={onSelect} lit={lit} shown={shownOf} sides={sides} picking={picking} onRoot={onRoot} rootSelected={rootSelected} made={made} layout={layout} width={width} height={height} columns={columns} bar={bar} track={track} />
+          onSelect={onSelect} lit={lit} shown={shownOf} sides={sides} picking={picking} onRoot={onRoot} rootSelected={rootSelected} made={made} layout={layout} width={width} height={height} columns={columns} bar={bar} track={track} heldX={heldX} shownHeight={shown} wide={wide} />
         </g>
         {/* The headings' row, pinned over the rows that pass under it zoomed in: each heading over its column, as
             large as it is. */}
         <g ref={zoomed.pinned} data-pinned>
         <rect x={0} y={0} width={width} height={HEADER - 4} fill="var(--tree-ground)" data-pinned-ground />
         <LevelHeadings headings={headings} drag={drag} pointerX={pointerX} onMove={move} onRemove={remove} fit={shortText} pinned={zoomed} />
-        {/* Over the scores' tracks: what they are, which way is better, and their ends. */}
+        {/* Over the scores' tracks, held at the right as they are (the columns' headings pass under it): what they
+            are, which way is better, and their ends. */}
+        <rect x={heldX - HELD_PAD} y={0} width={width - heldX + HELD_PAD} height={HEADER - 4} fill="var(--tree-ground)" data-held-ground />
         {by && range && (
           <g aria-label={`Scores: ${by.tag}, ${format(least)} to ${format(most)}, ${by.higher_is_better ? "higher" : "lower"} is better`} pointerEvents="none">
-            {/* Each over its end of the track, which is longer zoomed in. */}
-            <g {...zoomed.pin(leafX + track)}>
-              <text x={leafX + track} y={13} fontSize={10} fill={DIM} fontFamily={MONO}>
-                {`${shortText(by.tag, 14)} · ${by.higher_is_better ? "higher is better →" : "← lower is better"}`}
-              </text>
-              <text x={leafX + track} y={27} fontSize={9.5} fill={DIM} fontFamily={MONO}>{format(least)}</text>
-            </g>
-            <g {...zoomed.pin(leafX + track + bar)}>
-              <text x={leafX + track + bar} y={27} fontSize={9.5} fill={DIM} fontFamily={MONO} textAnchor="end">{format(most)}</text>
-            </g>
+            <text x={heldX} y={13} fontSize={10} fill={DIM} fontFamily={MONO}>
+              {`${shortText(by.tag, 14)} · ${by.higher_is_better ? "higher is better →" : "← lower is better"}`}
+            </text>
+            <text x={heldX} y={27} fontSize={9.5} fill={DIM} fontFamily={MONO}>{format(least)}</text>
+            <text x={heldX + bar} y={27} fontSize={9.5} fill={DIM} fontFamily={MONO} textAnchor="end">{format(most)}</text>
           </g>
         )}
         </g>
@@ -204,10 +212,12 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
 /** The tree's branches, nodes and leaves: drawn again only when what they show changes (a leaf hovered or selected,
  * a launch lit, another layout), not as a heading is dragged or a zoom settles. */
 const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, colour, names, launchNumbers, selected, onSelect, lit, shown: given,
-  sides, picking, onRoot, rootSelected, made, layout, width, height, columns, bar, track }: ConfigurationTreeProps & {
+  sides, picking, onRoot, rootSelected, made, layout, width, height, columns, bar, track, heldX, shownHeight, wide }: ConfigurationTreeProps & {
   made: TreeRuns; layout: TreeLayout; width: number; height: number;
   /** Where the columns are, how long the scores' track is, and how far after the leaves' line it starts. */
   columns: TreeColumns; bar: number; track: number;
+  /** Where the scores' tracks start across what is shown, how high that is, and whether columns scroll under them. */
+  heldX: number; shownHeight: number; wide: boolean;
 }) {
   const [hovered, setHovered] = useState<number | null>(null);
   const depth = columns.x.length - 1;
@@ -236,14 +246,12 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
   const pathNodes = new Set(best === null ? [] : layout.nodes.filter(({ node }) => node.runs.includes(String(best))).map(({ node }) => node.id));
   /** A node's value, as said: the mission for the root; none for a leaf of its own. */
   const said = (node: TreeNode) => (node.depth === 0 ? mission : node.level === null ? null : text(nodeValue(made, node)));
-  // A leaf's row: its score's mark with its runs' states round it, its score as a bar on its track, its name and launches.
-  const row = (node: TreeNode, { y: cy }: { y: number }) => {
+  // A leaf's row, as its mark in the tree and its scores beside it say it.
+  const rowOf = (node: TreeNode) => {
     const index = leafConfiguration(node);
     if (index === null) return null;
     const configuration = overview.configurations[index]!;
     const score = configuration.score;
-    const tint = range ? scoreColour(score?.mean, range.worst, range.best) : DIM;
-    const chosen = selected === index;
     // Of its runs, those shown: how they stand round its mark, the launches that ran them.
     const runs = shownOf.of(index);
     const hiddenRuns = shownOf.hiddenOf(index);
@@ -251,10 +259,6 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
       .map((launch) => `#${launchNumbers.get(launch) ?? "?"}`).join(" ");
     const running = !score && configuration.so_far;
     const label = score ? format(score.mean) : running ? `${format(configuration.so_far!.mean)} so far` : configuration.experiments.length ? "no score" : "not run";
-    // One with no finished run: "running" while a run of it is; else (stopped part way) its score so far.
-    const shownScore = running && runs.some((run) => run.state === "running") ? "… running" : label;
-    // The name after the score, however long the score is written.
-    const nameX = leafX + track + bar + 12 + Math.max(62, shownScore.length * (score ? 7.9 : 7)) + 12;
     // The sides compared with runs of it: their colours round its mark, what each scores it by the pointer.
     const of = (sides?.of[index] ?? []).map((side) => sides!.sides[side]!);
     const sidesSay = of.length ? (sides!.says[index] ?? []).map((each) => ` · ${each}`).join("") : "";
@@ -262,17 +266,35 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
     const picked = picking?.picked.has(index) ?? false;
     const refused = picking?.on ? picking.refused(index) : null;
     const pickSaid = pickSays(picking, index);
+    const chosen = selected === index;
+    return {
+      index, configuration, score, runs, hiddenRuns, launches, running, label, of, picked, refused, chosen,
+      tint: range ? scoreColour(score?.mean, range.worst, range.best) : DIM,
+      // One with no finished run: "running" while a run of it is; else (stopped part way) its score so far.
+      shownScore: running && runs.some((run) => run.state === "running") ? "… running" : label,
+      title: `${names[index]} · ${label}${score ? ` over ${plural(score.n, "finished run")}` : ""} · launches ${launches || "none"}${hiddenRuns.length ? ` · its runs: ${hiddenRunsText(hiddenRuns)}` : ""}${sidesSay}${pickSaid !== null ? ` · ${pickSaid}` : ""}`,
+      fill: chosen ? "#0f1d33" : picked ? "#0d1830" : hovered === index ? "#0c1527" : "transparent",
+      stroke: chosen ? "#5ce1ff" : picked ? "#ffffff" : "none",
+      // Faint while others are lit; one with nothing shown is not to be clicked.
+      shared: {
+        opacity: faded(node.runs) ? fadeTo(node.runs, 0.25) : 1, style: { cursor: refused !== null ? "not-allowed" : "pointer", outline: "none" },
+        pointerEvents: away(node.runs) ? "none" as const : undefined,
+        onClick: () => onSelect(index), onMouseEnter: () => setHovered(index), onMouseLeave: () => setHovered(null),
+      },
+    };
+  };
+  // In the tree: its score's mark with its runs' states round it; the row is what is clicked and said.
+  const row = (node: TreeNode, { y: cy }: { y: number }) => {
+    const at = rowOf(node);
+    if (at === null) return null;
+    const { index, configuration, score, runs, hiddenRuns, of, picked, refused, chosen, tint } = at;
     return (
-      <g role="button" tabIndex={0} aria-label={`${names[index]} ${label}${picked ? " picked" : ""}`} aria-pressed={picking?.on ? picked : chosen}
-        aria-disabled={refused !== null || undefined}
-        opacity={faded(node.runs) ? fadeTo(node.runs, 0.25) : 1} style={{ cursor: refused !== null ? "not-allowed" : "pointer", outline: "none" }}
-        pointerEvents={away(node.runs) ? "none" : undefined} data-hidden={away(node.runs) || undefined}
-        onClick={() => onSelect(index)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(index); } }}
-        onMouseEnter={() => setHovered(index)} onMouseLeave={() => setHovered(null)}>
-        <title>{`${names[index]} · ${label}${score ? ` over ${plural(score.n, "finished run")}` : ""} · launches ${launches || "none"}${hiddenRuns.length ? ` · its runs: ${hiddenRunsText(hiddenRuns)}` : ""}${sidesSay}${pickSaid !== null ? ` · ${pickSaid}` : ""}`}</title>
-        <rect x={leafX - 14} y={cy - ROW / 2 + 2} width={width - leafX + 8} height={ROW - 4} rx={6}
-          fill={chosen ? "#0f1d33" : picked ? "#0d1830" : hovered === index ? "#0c1527" : "transparent"}
-          stroke={chosen ? "#5ce1ff" : picked ? "#ffffff" : "none"} strokeOpacity={0.35} strokeDasharray={chosen ? "4 3" : undefined} />
+      <g role="button" tabIndex={0} aria-label={`${names[index]} ${at.label}${picked ? " picked" : ""}`} aria-pressed={picking?.on ? picked : chosen}
+        aria-disabled={refused !== null || undefined} data-hidden={away(node.runs) || undefined} {...at.shared}
+        onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(index); } }}>
+        <title>{at.title}</title>
+        <rect x={leafX - 14} y={cy - ROW / 2 + 2} width={Math.max(track + 14, width - leafX + 8)} height={ROW - 4} rx={6}
+          fill={at.fill} stroke={at.stroke} strokeOpacity={0.35} strokeDasharray={chosen ? "4 3" : undefined} />
         {runs.some((run) => run.state === "running") && <Wave cx={leafX} cy={cy} r={10} />}
         {/* As on the ring: inside, its score; round it, its runs' states in Home's colours. */}
         {score ? (
@@ -287,20 +309,41 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
         {of.length > 0 && <SideBand cx={leafX} cy={cy} r={SIDE_BAND} sides={of} width={2.5} />}
         {chosen && <circle cx={leafX} cy={cy} r={of.length ? 15.5 : 14} fill="none" stroke="#ffffff" strokeWidth={1.4} />}
         {picked && <PickMark cx={leafX} cy={cy} r={10} />}
-        {/* Its score as a bar along its track (the least score: a stub, still seen); one still running: its score so far, fainter. */}
-        <rect x={leafX + track} y={cy - BAR_HEIGHT / 2} width={bar} height={BAR_HEIGHT} rx={BAR_HEIGHT / 2} fill="#141b2e" />
+      </g>
+    );
+  };
+  // Beside the tree, held at the right over the columns that pass under it: its score as a bar along its track (the
+  // least score: a stub, still seen; one still running: its score so far, fainter), its score, its name and launches.
+  // Drawn from its track's start at its row's middle.
+  const across = width - heldX - 6;
+  const scores = (node: TreeNode, cy: number) => {
+    const at = rowOf(node);
+    if (at === null) return null;
+    const { index, configuration, score, launches, running, shownScore, chosen, picked, tint } = at;
+    // The name after the score, however long the score is written.
+    const nameX = bar + 12 + Math.max(62, shownScore.length * (score ? 7.9 : 7)) + 12;
+    const [top, bottom] = [-ROW / 2 + 2, ROW / 2 - 2];
+    return (
+      <g key={`scores-${node.id}`} {...heldAt(heldX, cy)} {...at.shared} data-scores-of={names[index]}>
+        <title>{at.title}</title>
+        <rect x={-HELD_PAD} y={top} width={across + HELD_PAD} height={ROW - 4} fill={at.fill === "transparent" ? BACKGROUND : at.fill} />
+        {(chosen || picked) && (
+          <path d={`M${-HELD_PAD},${top} H${across - 6} a6,6 0 0 1 6,6 V${bottom - 6} a6,6 0 0 1 -6,6 H${-HELD_PAD}`} fill="none"
+            stroke={at.stroke} strokeOpacity={0.35} strokeDasharray={chosen ? "4 3" : undefined} />
+        )}
+        <rect x={0} y={-BAR_HEIGHT / 2} width={bar} height={BAR_HEIGHT} rx={BAR_HEIGHT / 2} fill="#141b2e" />
         {(score || running) && (
-          <rect x={leafX + track} y={cy - BAR_HEIGHT / 2} height={BAR_HEIGHT} rx={BAR_HEIGHT / 2}
+          <rect x={0} y={-BAR_HEIGHT / 2} height={BAR_HEIGHT} rx={BAR_HEIGHT / 2}
             width={Math.max(BAR_HEIGHT, bar * along((score ?? configuration.so_far!).mean))}
             fill={score ? tint : "#4b5573"} fillOpacity={score ? 0.95 : 0.6}
             aria-label={score ? `${names[index]} on the scores' track` : undefined} />
         )}
-        <text x={leafX + track + bar + 12} y={cy + 4} fontSize={score ? 13 : 11.5} fontWeight={700} fill={score ? "#eef2ff" : DIM} fontFamily={MONO}>
+        <text x={bar + 12} y={4} fontSize={score ? 13 : 11.5} fontWeight={700} fill={score ? "#eef2ff" : DIM} fontFamily={MONO}>
           {shownScore}
         </text>
-        <text x={nameX} y={cy + 4} fontSize={11} fill={DIM} fontFamily={MONO}>{`${names[index]}  ${launches}`}</text>
+        <text x={nameX} y={4} fontSize={11} fill={DIM} fontFamily={MONO}>{`${names[index]}  ${launches}`}</text>
         {best === index && (
-          <text x={nameX + (names[index]!.length + launches.length + 2) * 6.7 + 10} y={cy + 4} fontSize={11.5}
+          <text x={nameX + (names[index]!.length + launches.length + 2) * 6.7 + 10} y={4} fontSize={11.5}
             fill={BEST_COLOUR} fontWeight={700}>★ best</text>
         )}
       </g>
@@ -308,6 +351,7 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
   };
 
   return (
+    <>
     <TreeBody layout={layout} columns={columns} top={HEADER} lines={[HEADER - 4, height - 6]} colour={colour} label={said} fit={shortText}
       // A branch in the colour of the best score under it; the path to the best gold, thicker.
       branch={(node) => ({
@@ -329,5 +373,15 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
         props: node.run === null ? { "aria-label": `${made.names.get(node.level!) ?? node.level} ${said(node)}` } : undefined,
       })}
       row={row} />
+    {/* The scores, over the tree: on their own ground, which the columns pass under (a line at its start says so
+        while they do). */}
+    <g data-held-scores>
+      <g {...heldFixed(heldX - HELD_PAD, 0)}>
+        <rect x={0} y={0} width={width - heldX + HELD_PAD} height={shownHeight} fill={BACKGROUND} />
+        {wide && <line x1={0.5} x2={0.5} y1={HEADER - 4} y2={shownHeight} stroke="var(--tree-column)" strokeWidth={1} />}
+      </g>
+      {layout.rows.map((node, at) => scores(node, rowMiddle(at, HEADER)))}
+    </g>
+    </>
   );
 });

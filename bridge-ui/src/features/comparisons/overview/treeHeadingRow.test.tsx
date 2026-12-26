@@ -21,8 +21,10 @@ test("the scores' heading starts past the last column's heading, and the scores'
   const scores = tree.getByLabelText(/^Scores: /);
   const starts = Number(scores.querySelector("text")!.getAttribute("x"));
   expect(starts).toBeGreaterThanOrEqual(Math.max(...ends));
-  // Each track starts where its heading does.
-  for (const track of tree.getAllByLabelText(/ on the scores' track$/)) expect(Number(track.getAttribute("x"))).toBe(starts);
+  // Each row's scores are held where their heading is, their track first.
+  for (const track of tree.getAllByLabelText(/ on the scores' track$/)) {
+    expect(Number(track.closest("[data-hold-x]")!.getAttribute("data-hold-x")) + Number(track.getAttribute("x"))).toBe(starts);
+  }
 });
 
 test("what may be added is no mark in the headings' row: it is in the list beside the zoom's buttons", async () => {
