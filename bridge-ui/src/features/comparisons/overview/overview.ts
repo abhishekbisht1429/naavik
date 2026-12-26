@@ -233,7 +233,8 @@ export function settingNames(facts: readonly (Pick<OverviewFact, "component" | "
 
 /** A value in short: numbers as written briefly (3e-4, 2000, 0.05), lists and maps as JSON. */
 /** Text in at most about `room` characters, for a label or a row: a path by its last parts
- * (`…/checkpoints/1950`), other long text cut in the middle. Show the whole (`title`) where it is shortened. */
+ * (`…/checkpoints/1950`: its end tells it apart), any other long text by its start (`name_ab…`: a name is read
+ * from its start). Show the whole (`title`) where it is shortened. */
 export function shortText(text: string, room = 32): string {
   if (text.length <= room) return text;
   if (text.includes("/")) {
@@ -242,8 +243,7 @@ export function shortText(text: string, room = 32): string {
     while (parts.length && kept.length + parts[parts.length - 1]!.length + 3 <= room) kept = `${parts.pop()}/${kept}`;
     if (kept.length + 2 <= room) return `…/${kept}`;
   }
-  const head = Math.ceil((room - 1) / 2);
-  return `${text.slice(0, head)}…${text.slice(text.length - (room - 1 - head))}`;
+  return `${text.slice(0, Math.max(1, room - 1))}…`;
 }
 
 export function valueText(value: unknown, present = true): string {
