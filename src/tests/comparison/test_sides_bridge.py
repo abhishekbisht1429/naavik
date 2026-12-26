@@ -118,3 +118,20 @@ def test_the_bridge_refuses_sides_it_cannot_read_with_the_reason(bridge, asked, 
 
     assert answered.status_code == status, answered.text
     assert said in answered.text
+
+
+def test_the_bridge_says_who_agrees_and_takes_the_sides_in_a_body_too(bridge):
+    api, short, long = bridge
+    asked = [f"short=launch:{short.launch}", f"long=launch:{long.launch}", "quick=file:configs/quick.yaml"]
+
+    found = sides(api, *asked)
+    posted = api.post("/api/v1/comparisons/sides", json={"side": asked, "metric": "val/acc:max", "reading": "last"},
+                      headers={"Origin": "http://127.0.0.1:8791"})
+
+    assert posted.status_code == 200, posted.text
+    assert posted.json() == found
+    (steps,) = [item for item in found["differences"]
+                if found["facts"][item["fact"]]["address"].endswith("max_iterations")]
+    # Each of the three runs as long as it does: nobody agrees.
+    assert steps["groups"] == [[0], [1], [2]] and steps["lacking"] == []
+    assert {item["component"]: item["groups"] for item in found["components"]}[None] == [[0], [1], [2]]

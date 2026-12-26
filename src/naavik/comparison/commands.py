@@ -389,8 +389,13 @@ def sides_json(found) -> dict:
         "facts": [{"component": fact.component, "path": list(fact.path), "address": fact.address} for fact in found.facts],
         "starts": [{"session_file": start.session_file, "commit": start.commit, "version": start.version,
                     "configuration": keys[start.node]} for start in graph.starts],
-        "differences": [{"fact": item.fact, "kind": item.kind, "values": [[value(each) for each in mine] for mine in item.values]}
+        "differences": [{"fact": item.fact, "kind": item.kind,
+                         "values": [[value(each) for each in mine] for mine in item.values],
+                         "groups": [list(group) for group in item.groups], "lacking": list(item.lacking)}
                         for item in found.differences],
+        "components": [{"component": item.component, "facts": list(item.facts),
+                        "groups": [list(group) for group in item.groups], "lacking": list(item.lacking)}
+                       for item in found.components],
         "against": [against(item) for item in found.against],
         "shared": list(found.shared), "problems": list(found.problems),
     }
@@ -481,6 +486,10 @@ def _print_sides(found) -> None:
                 node = model.node_behind(value)
                 said.append(_text(value) + (f" [{value.origin.kind}: {joined_id_parts(node)[1]}]" if node else ""))
             print(f"    {side.name:<{width}}  {'; '.join(said) if said else '(no configuration)'}")
+        if len(found.sides) > 2 and len(item.groups) > 1:
+            # Among more than two, who has the same is not read off at a glance.
+            print("    agree: " + " | ".join(", ".join(found.sides[side].name for side in group)
+                                             for group in item.groups))
 
     def settings(indices) -> str:
         return ", ".join(facts[index].address for index in indices) or "nothing"

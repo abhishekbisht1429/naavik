@@ -11307,6 +11307,46 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "comparisons"
+        ],
+        "summary": "Compare Sides Asked",
+        "description": "As `GET /comparisons/sides`, asked in a body; nothing is written.",
+        "operationId": "compare_sides_asked_api_v1_comparisons_sides_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SidesAsked"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SidesView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
       }
     }
   },
@@ -26652,6 +26692,54 @@
         "title": "SideCellView",
         "description": "A side's runs of one configuration: the configuration (its `key`, as a mission overview of the same\ntargets names it), the runs, and their score (null: no finished run with the outcome)."
       },
+      "SideComponentView": {
+        "properties": {
+          "component": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Component"
+          },
+          "facts": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Facts"
+          },
+          "groups": {
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Groups"
+          },
+          "lacking": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Lacking"
+          }
+        },
+        "type": "object",
+        "required": [
+          "component",
+          "facts",
+          "groups",
+          "lacking"
+        ],
+        "title": "SideComponentView",
+        "description": "A component (null: the session's own entries) the sides do not agree on: its settings that differ\n(`SidesView.facts`, by index), the sides in groups that agree on all of them, and the sides without it."
+      },
       "SideDifferenceView": {
         "properties": {
           "fact": {
@@ -26671,13 +26759,32 @@
             },
             "type": "array",
             "title": "Values"
+          },
+          "groups": {
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Groups"
+          },
+          "lacking": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Lacking"
           }
         },
         "type": "object",
         "required": [
           "fact",
           "kind",
-          "values"
+          "values",
+          "groups",
+          "lacking"
         ],
         "title": "SideDifferenceView",
         "description": "A setting among the sides: each side's values of it (none: the side has no configuration), and what that\nmakes it: `same` (one value on every side), `between` (each side has one, not all the same), `inside` (a\nside has several)."
@@ -26921,6 +27028,61 @@
         "title": "SideView",
         "description": "A side as it is compared (`comparison.sides.SideRead`)."
       },
+      "SidesAsked": {
+        "properties": {
+          "side": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Side"
+          },
+          "baseline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline"
+          },
+          "metric": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric"
+          },
+          "reading": {
+            "type": "string",
+            "title": "Reading",
+            "default": "mean_last_n"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          }
+        },
+        "type": "object",
+        "required": [
+          "side"
+        ],
+        "title": "SidesAsked",
+        "description": "`GET /comparisons/sides`' arguments in a body: for sides naming more experiments than an address holds."
+      },
       "SidesView": {
         "properties": {
           "warnings": {
@@ -26998,6 +27160,13 @@
             "type": "array",
             "title": "Differences"
           },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/SideComponentView"
+            },
+            "type": "array",
+            "title": "Components"
+          },
           "against": {
             "items": {
               "anyOf": [
@@ -27039,6 +27208,7 @@
           "facts",
           "starts",
           "differences",
+          "components",
           "against",
           "shared",
           "problems"

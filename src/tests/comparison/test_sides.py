@@ -280,6 +280,26 @@ def test_session_files_nobody_ran_compare_by_what_they_say(tmp_path):
     assert {each.kind for each in found.differences} == {BETWEEN}
 
 
+def test_among_several_sides_each_setting_and_component_says_who_agrees(tmp_path):
+    launch = launched(tmp_path, sweep(), files={"configs/quick.yaml": changed(max_iterations=7),
+                                                "configs/hot.yaml": changed(lr=0.5, max_iterations=7),
+                                                "configs/slow.yaml": changed(max_iterations=3)})
+    files = [Side(each, (f"file:configs/{each}.yaml",)) for each in ("quick", "hot", "slow")]
+
+    found = compare(launch, tmp_path / "fetched", *files)
+
+    groups = {found.facts[item.fact].address: item.groups for item in found.differences}
+    # quick and hot run as long; quick and slow learn at the same rate.
+    assert groups[found.facts[setting(found, "session_config.max_iterations")].address] == ((0, 1), (2,))
+    assert groups[found.facts[setting(found, "optimizer.kwargs.lr")].address] == ((0, 2), (1,))
+    assert {item.component: item.groups for item in found.components} == {
+        None: ((0, 1), (2,)), "optimizer": ((0, 2), (1,))}
+    assert all(item.lacking == () for item in found.components)
+    # Two sides are the smallest case: one group where they agree, two where they do not.
+    pair = compare(launch, tmp_path / "fetched", files[0], files[1])
+    assert {item.component: item.groups for item in pair.components} == {"optimizer": ((0,), (1,))}
+
+
 def test_a_session_file_is_compared_as_it_says_now(tmp_path):
     launch = launched(tmp_path, sweep(), files={"configs/quick.yaml": changed(max_iterations=7)})
     sides = Side("ran", ("file:configs/train.yaml",)), Side("quick", ("file:configs/quick.yaml",))
@@ -430,6 +450,18 @@ def test_naavik_compare_says_how_sides_are_related_what_differs_and_how_they_did
     assert "10 [session: configs/train.yaml]" in said and "30 [override: batch.yaml]" in said
     assert "3 pairs of configurations, each differing in session_config.max_iterations alone: long ahead in 3 of 3" in said
     assert "short [lr=0.001] | long [lr=0.001]: long [lr=0.001] better" in said
+
+
+def test_naavik_compare_says_who_agrees_among_more_than_two_sides(at_the_prompt, capsys):
+    from naavik.cli import main as naavik
+
+    short, long, here = at_the_prompt
+
+    assert naavik(["compare", "--side", f"short=launch:{short.launch}", "--side", f"again={short.experiment(name(0))}",
+                   "--side", f"long=launch:{long.launch}", *here]) == 0
+
+    # The run taken out of the short launch runs as long as the rest of it; the long launch does not.
+    assert "agree: short, again | long" in capsys.readouterr().out
 
 
 def test_naavik_compare_reads_a_run_where_it_sits_and_files_nobody_ran_by_what_they_say(at_the_prompt, capsys):

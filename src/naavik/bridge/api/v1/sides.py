@@ -98,6 +98,20 @@ class SideDifferenceView(ApiModel):
     fact: int
     kind: str
     values: list[list[SideValueView]]
+    #: Who agrees: the sides (`SidesView.sides`, by index) in groups having the same values of it; of them,
+    #: those whose configurations do not have the setting (`lacking`). A side with no configuration is in neither.
+    groups: list[list[int]]
+    lacking: list[int]
+
+
+class SideComponentView(ApiModel):
+    """A component (null: the session's own entries) the sides do not agree on: its settings that differ
+    (`SidesView.facts`, by index), the sides in groups that agree on all of them, and the sides without it."""
+
+    component: str | None
+    facts: list[int]
+    groups: list[list[int]]
+    lacking: list[int]
 
 
 class StageView(ApiModel):
@@ -196,6 +210,7 @@ class SidesView(Reported):
     facts: list[SideFactView]
     starts: list[SideStartView]
     differences: list[SideDifferenceView]
+    components: list[SideComponentView]
     #: Each side against the baseline (null: the baseline itself), in `sides`' order.
     against: list[AgainstView | None]
     #: The experiments sides that only overlap both name: they count on neither.
@@ -221,6 +236,27 @@ def compare_sides(request: Request,
     it most closely, or on neither when they only overlap); every run that counts and every session file picked
     (as written now, run or not) is placed among the configurations; each side reads against the baseline by what
     meets what."""
+    return _answered(request, side, baseline, metric, reading, step, listing)
+
+
+class SidesAsked(ApiModel):
+    """`GET /comparisons/sides`' arguments in a body: for sides naming more experiments than an address holds."""
+
+    side: list[str]
+    baseline: str | None = None
+    metric: str | None = None
+    reading: str = "mean_last_n"
+    step: int | None = None
+
+
+@router.post("/comparisons/sides", response_model=SidesView)
+def compare_sides_asked(body: SidesAsked, request: Request, listing: Reading = Depends()) -> Any:
+    """As `GET /comparisons/sides`, asked in a body; nothing is written."""
+    return _answered(request, body.side, body.baseline, body.metric, body.reading, body.step, listing)
+
+
+def _answered(request: Request, side: list[str], baseline: str | None, metric: str | None, reading: str,
+              step: int | None, listing: Reading) -> SidesView:
     from naavik.bridge.api.v1.configs import _config_file_graph, _root
     from naavik.comparison.commands import sides_asked, sides_json
     from naavik.comparison.outcome import Outcome

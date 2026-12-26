@@ -194,6 +194,23 @@ class Difference:
     fact: int
     values: tuple[tuple[Value, ...], ...]
     kind: str
+    #: Who agrees: the sides (by index) in groups having the same values of it, in the order met; those of
+    #: them whose configurations do not have the setting at all (`lacking`). A side with no configuration is in
+    #: neither. Two sides are the smallest case: one group (the same), or two.
+    groups: tuple[tuple[int, ...], ...] = ()
+    lacking: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class ComponentRead:
+    """A component (None: the session's own entries) whose settings are not the same on every side: its
+    settings that differ (`Sides.facts`, by index), the sides in groups that agree on all of them, and the
+    sides that do not have it (none of its settings)."""
+
+    component: str | None
+    facts: tuple[int, ...]
+    groups: tuple[tuple[int, ...], ...]
+    lacking: tuple[int, ...]
 
 
 @dataclass(frozen=True)
@@ -210,6 +227,8 @@ class Sides:
     #: Each side against the baseline (None: the baseline itself), in `sides`' order.
     against: tuple[Against | None, ...]
     differences: tuple[Difference, ...]
+    #: The components the sides do not agree on, each with who agrees (`components_read`).
+    components: tuple[ComponentRead, ...] = ()
     #: The experiments sides that only overlap both name: they count on neither.
     shared: tuple[str, ...] = ()
     #: The step no verdict reads further than (None: each at the step all its runs reached).
@@ -300,8 +319,10 @@ def compare_sides(sides: Sequence[Side], *, root: str | os.PathLike, fetched: st
             known, compared, read, cells, scores, made[index], made[baseline],
             related(known, whole[index], whole[baseline], session_files), upto)
         for index in range(len(sides)))
+    differences = _differences(compared, cells, made)
     return Sides(sides=tuple(made), baseline=baseline, compared=compared, cells=tuple(cells), scores=scores,
-                 against=against, differences=_differences(compared, cells, made), shared=shared, upto=upto,
+                 against=against, differences=differences,
+                 components=components_read(compared.graph.facts, differences), shared=shared, upto=upto,
                  problems=tuple(problems) + compared.problems)
 
 
@@ -539,5 +560,38 @@ def _differences(compared: Compared, cells: Sequence[Cell], sides: Sequence[Side
             kind = INSIDE
         else:
             kind = THE_SAME if len({value_key(mine[0]) for mine in having}) <= 1 else BETWEEN
-        made.append(Difference(index, values, kind))
+        made.append(Difference(index, values, kind, _agreeing([_held(mine) for mine in values]),
+                               tuple(side for side, mine in enumerate(values)
+                                     if mine and not any(value.present for value in mine))))
+    return tuple(made)
+
+
+def _held(values: Sequence[Value]) -> tuple[str, ...] | None:
+    """What a side has of a setting, to tell sides apart by: its values' keys (None: no configuration)."""
+    return tuple(sorted(value_key(value) for value in values)) if values else None
+
+
+def _agreeing(held: Sequence[Any]) -> tuple[tuple[int, ...], ...]:
+    """The sides in groups holding the same thing, in the order met; a side holding None is in none."""
+    groups: dict[Any, list[int]] = {}
+    for side, mine in enumerate(held):
+        if mine is not None:
+            groups.setdefault(mine, []).append(side)
+    return tuple(tuple(group) for group in groups.values())
+
+
+def components_read(facts: Sequence[Fact], differences: Sequence[Difference]) -> tuple[ComponentRead, ...]:
+    """The components the sides do not agree on, in the order their settings come: for each, its settings that
+    differ, the sides in groups that agree on every one of them, and the sides that have none of them."""
+    of: dict[str | None, list[Difference]] = {}
+    for item in differences:
+        of.setdefault(facts[item.fact].component, []).append(item)
+    made = []
+    for component, items in of.items():
+        sides = range(len(items[0].values))
+        groups = _agreeing([None if not all(item.values[side] for item in items)
+                            else tuple(_held(item.values[side]) for item in items) for side in sides])
+        if len(groups) > 1:
+            made.append(ComponentRead(component, tuple(item.fact for item in items), groups,
+                                      tuple(side for side in sides if all(side in item.lacking for item in items))))
     return tuple(made)

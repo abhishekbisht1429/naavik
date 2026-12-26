@@ -3179,7 +3179,11 @@ export interface paths {
          */
         get: operations["compare_sides_api_v1_comparisons_sides_get"];
         put?: never;
-        post?: never;
+        /**
+         * Compare Sides Asked
+         * @description As `GET /comparisons/sides`, asked in a body; nothing is written.
+         */
+        post: operations["compare_sides_asked_api_v1_comparisons_sides_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8798,6 +8802,21 @@ export interface components {
             score: components["schemas"]["SpreadView"] | null;
         };
         /**
+         * SideComponentView
+         * @description A component (null: the session's own entries) the sides do not agree on: its settings that differ
+         *     (`SidesView.facts`, by index), the sides in groups that agree on all of them, and the sides without it.
+         */
+        SideComponentView: {
+            /** Component */
+            component: string | null;
+            /** Facts */
+            facts: number[];
+            /** Groups */
+            groups: number[][];
+            /** Lacking */
+            lacking: number[];
+        };
+        /**
          * SideDifferenceView
          * @description A setting among the sides: each side's values of it (none: the side has no configuration), and what that
          *     makes it: `same` (one value on every side), `between` (each side has one, not all the same), `inside` (a
@@ -8810,6 +8829,10 @@ export interface components {
             kind: string;
             /** Values */
             values: components["schemas"]["SideValueView"][][];
+            /** Groups */
+            groups: number[][];
+            /** Lacking */
+            lacking: number[];
         };
         /**
          * SideFactView
@@ -8889,6 +8912,25 @@ export interface components {
             not_here: string[];
         };
         /**
+         * SidesAsked
+         * @description `GET /comparisons/sides`' arguments in a body: for sides naming more experiments than an address holds.
+         */
+        SidesAsked: {
+            /** Side */
+            side: string[];
+            /** Baseline */
+            baseline?: string | null;
+            /** Metric */
+            metric?: string | null;
+            /**
+             * Reading
+             * @default mean_last_n
+             */
+            reading?: string;
+            /** Step */
+            step?: number | null;
+        };
+        /**
          * SidesView
          * @description Sides compared (`comparison.sides.compare_sides`). Settings are named by their place in `facts`, cells by
          *     theirs in `cells` (a verdict's `better` is a cell), starting points by theirs in `starts`.
@@ -8916,6 +8958,8 @@ export interface components {
             starts: components["schemas"]["SideStartView"][];
             /** Differences */
             differences: components["schemas"]["SideDifferenceView"][];
+            /** Components */
+            components: components["schemas"]["SideComponentView"][];
             /** Against */
             against: (components["schemas"]["AgainstView"] | null)[];
             /** Shared */
@@ -15164,6 +15208,39 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SidesView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    compare_sides_asked_api_v1_comparisons_sides_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SidesAsked"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
