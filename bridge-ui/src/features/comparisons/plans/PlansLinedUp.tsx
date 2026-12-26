@@ -147,7 +147,7 @@ function Trees({ plans, shown, labels, colours, numbers }: {
 
 /** Folded under the trees: how the text `right` was read from differs from that of `left` (each as the plans'
  * `read_from` names it), as a unified difference; asked of the bridge when it is opened. */
-function TextFold({ left, right, names }: { left: string; right: string; names: readonly [string, string] }) {
+export function TextFold({ left, right, names }: { left: string; right: string; names: readonly [string, string] }) {
   const [open, setOpen] = useState(false);
   const asked = useDomainPost("/api/v1/comparisons/text-difference", open ? { left, right } : null);
   // The answer for these two (not one kept while the next is read).

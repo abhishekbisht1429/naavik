@@ -17,6 +17,7 @@ import type { PickedSide } from "../sides";
 import { sideOf, sidesAnswer } from "../sidesTesting";
 import type { Model } from "../../../api/models";
 import type { PlanLine, PlansCompared } from "./plans";
+import type { LayoutParts } from "../overview/sidesLayouts";
 import { PLANS_LAYOUT } from "./plansLayout";
 
 /** What a plan does not say at a line. */
@@ -63,8 +64,10 @@ export function readOf(sides: readonly PlanSide[], focus = 1, baseline = 0): Sid
  * `answer` (undefined: it cannot); `overview`: the ring's (null: there is none); `text`: how the text of two
  * sources differs (left out: the bridge cannot say). */
 export function renderPlans(sides: readonly PlanSide[], answer: PlansCompared | undefined,
-  { focus = 1, baseline = 0, overview = null, text }: {
+  { focus = 1, baseline = 0, overview = null, text, layout = PLANS_LAYOUT }: {
     focus?: number; baseline?: number; overview?: Overview | null;
+    /** The layout whose part over the configurations is rendered (left out: the plans lined up). */
+    layout?: LayoutParts;
     text?: (left: string, right: string) => Partial<Model<"TextDifferenceView">>;
   } = {}) {
   const bridge = fakeBridge((url, sent) => {
@@ -75,7 +78,7 @@ export function renderPlans(sides: readonly PlanSide[], answer: PlansCompared | 
     }
     return undefined;
   });
-  const Above = PLANS_LAYOUT.Above!;
+  const Above = layout.Above!;
   const part = (
     <div className="mission-overview">
       <Above read={readOf(sides, focus, baseline)} overview={overview} onSelect={() => {}}

@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 
 import { FILES_LAYOUT } from "../components";
 import type { Layout } from "../layoutOf";
-import { PLANS_LAYOUT } from "../plans/plansLayout";
+import { MISSIONS_LAYOUT } from "../plans/plansLayout";
 import { BeforeAndAfter } from "./BeforeAndAfter";
 import { NotAlternatives } from "./NotAlternatives";
 import type { Overview } from "./overview";
@@ -40,8 +40,6 @@ export interface LayoutParts {
   splitBy?: readonly string[];
 }
 
-/** Missions compared: each side's launches, each launch's runs. */
-const BY_RUN: readonly string[] = ["side", "launch", "run"];
 
 /** Runs against runs: the verdict beside the ring, with what differs among the sides under it. */
 const RUNS: LayoutParts = { Beside: SidesVerdict };
@@ -50,8 +48,8 @@ export const LAYOUT_PARTS: Record<Layout, LayoutParts> = {
   runs: RUNS,
   // The components the files hold, laid over each other, over the ring; the verdict beside it as with runs.
   files: FILES_LAYOUT,
-  // The two plans as written, lined up, over the ring; the verdict beside it as with runs.
-  plans: { ...PLANS_LAYOUT, splitBy: BY_RUN },
+  // What the mission files say, as a tree, over the tree of their launches' runs; the verdict beside that.
+  plans: MISSIONS_LAYOUT,
   // The part lit on the ring; beside it, the whole's configurations as bars with the part among them.
   where_it_sits: { Beside: WhereItSits, lit: sitsLit },
   // The relay over the ring; the verdict beside it as with runs, without the two's curves again.
