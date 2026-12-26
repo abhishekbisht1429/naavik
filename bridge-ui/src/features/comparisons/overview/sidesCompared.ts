@@ -199,9 +199,10 @@ function ringSides(read: SidesRead, overview: Overview): RingSides {
   const keys = overview.configurations.map((configuration) => configuration.key);
   const of = sidesOnRing(answer, keys);
   const runs = new Map<string, string>();
-  answer.sides.forEach((side, index) => side.cells.forEach((cell) => (answer.cells[cell]?.experiments ?? []).forEach((experiment) => {
+  // Each run on the first side that has it: its own runs, and those of the configurations it is read by.
+  answer.sides.forEach((side, index) => [...side.experiments, ...side.cells.flatMap((cell) => answer.cells[cell]?.experiments ?? [])].forEach((experiment) => {
     if (!runs.has(experiment)) runs.set(experiment, labels[index]!);
-  })));
+  }));
   return {
     sides: labels.map((name, index) => ({ name, colour: colours[index]! })),
     of,

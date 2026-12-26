@@ -238,7 +238,9 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, at, onAt, fold, 
   const shownOf = useMemo(() => shownRuns(overview.configurations.length, overview.experiments, hiddenStates),
     [overview.configurations.length, overview.experiments, hiddenStates]);
   // The panel beside the ring folded to a strip at its side (the ring takes its room): remembered per overview.
-  const [folded, setFolded] = useRemembered<boolean>(`missionOverview:selectedFolded:${keptBy}`, false);
+  // Missions compared start with it folded (the tree of their runs takes the room); what is selected opens it.
+  const [foldedChosen, setFolded] = useRemembered<boolean | null>(`missionOverview:selectedFolded:${keptBy}`, null);
+  const folded = foldedChosen ?? !!splitBy;
   const foldPanel = useCallback(() => setFolded(true), [setFolded]);
   // An analysis mission's own page: its configurations on the training it read, what its analyses recorded.
   const analysisMission = overview.kind === "analysis";
@@ -278,12 +280,14 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, at, onAt, fold, 
     setCompared(null);
     setChosen(index);
     setSharedChosen(false);
+    if (splitBy) setFolded(false);
     onAt?.({ configuration: overview.configurations[index]?.key, experiment: undefined, shared: undefined });
   };
   const selectShared = () => {
     setComparing(false);
     setCompared(null);
     setSharedChosen(true);
+    if (splitBy) setFolded(false);
     onAt?.({ shared: true });
   };
   // The configuration the ring and the tree mark as selected: none while what they share is.

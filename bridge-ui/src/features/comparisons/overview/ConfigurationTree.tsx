@@ -104,7 +104,10 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
   const screen = useScreenHeight(holder);
   // The levels as the reader ordered them and those added (job, recipe, what is told of a run): kept per mission file.
   const [order, setOrder] = useRemembered<string[]>(`missionTree:order:${overviewKey(overview)}`, []);
-  const [added, setAdded] = useRemembered<string[]>(`missionTree:added:${overviewKey(overview)}`, splitBy as string[]);
+  // Until the reader adds or takes one out: what the page asks for (which it may only know once its sides are read).
+  const [addedChosen, setAddedChosen] = useRemembered<string[] | null>(`missionTree:added:${overviewKey(overview)}`, null);
+  const added = addedChosen ?? splitBy;
+  const setAdded = (next: (now: readonly string[]) => string[]) => setAddedChosen((now) => next(now ?? splitBy));
   // What the page knows of the runs: each launch's number, the side each is on.
   const told = useMemo((): RunsTold => ({ launchNumbers, sideOf: sides?.runs }), [launchNumbers, sides?.runs]);
   const offered = useMemo(() => [...offeredLevels(overview), ...offeredRunLevels(overview, told)], [overview, told]);

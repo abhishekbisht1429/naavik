@@ -97,3 +97,23 @@ test("a run level added takes each configuration apart: a leaf per group of its 
     expect(side.targets.sort()).toEqual(overview.experiments.filter((each) => each.launch === launch).map((each) => each.experiment).sort());
   }
 });
+
+test("sides compared: the side each run is on is a level, first unless ordered, and what comparing by it compares", () => {
+  const overview = overviewAnswer();
+  const [first, second] = overview.launches.map((launch) => launch.launch);
+  const sideOf = new Map(overview.experiments.map((experiment) => [experiment.experiment, experiment.launch === first ? "old" : "new"]));
+  expect(second).toBeDefined();
+  expect(offeredRunLevels(overview, { sideOf })).toContain("side");
+
+  const made = configurationRuns(overview, "compared", ["side", "launch", "run"], { sideOf });
+  expect(made.firstLevels).toEqual(expect.arrayContaining(["side", "launch"]));
+  expect(made.firstLevels?.[0]).toBe("side");
+  const root = configurationTree(made);
+  expect(root.children.map((child) => [child.level, child.label]).sort()).toEqual([["side", "new"], ["side", "old"]]);
+  // Under a side, only its runs.
+  for (const child of root.children) {
+    const runs = child.runs.flatMap((run) => made.parts.get(run)!.map((at) => overview.experiments[at]!));
+    expect(new Set(runs.map((run) => sideOf.get(run.experiment)))).toEqual(new Set([child.label]));
+  }
+  expect(sidesByLevel(overview, made, "side", String).map((side) => side.name).sort()).toEqual(["side new", "side old"]);
+});

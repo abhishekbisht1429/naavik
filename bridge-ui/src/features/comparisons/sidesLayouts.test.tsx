@@ -33,13 +33,34 @@ test.each([
 
   const frame = within(await screen.findByRole("region", { name: "What is compared" }));
   expect(within(await frame.findByRole("listitem", { name: "Side new" })).getByText(new RegExp(`${said.slice(0, -1)} ${files[1]} · 4 runs of 2 configurations · best 0.750`))).toBeTruthy();
-  const panel = within(screen.getByRole("region", { name: "The verdict of the sides" }));
+  // Missions compared start with the panel beside their tree folded: opened, it is the verdict as with runs.
+  if (kind === "mission_file") fireEvent.click(await screen.findByRole("button", { name: /^Open the panel: / }));
+  const panel = within(await screen.findByRole("region", { name: "The verdict of the sides" }));
   expect(panel.getByLabelText("How the pairs went").textContent).toMatch(/^2 pairs of configurations, each differing in fine_tuned_model: frozen alone: new ahead in 2 of 2/);
   expect(panel.getByLabelText("What differs").textContent).toContain(`new["head.*"] [session: ${files[1]}]`);
   // Missions compared open as a tree of their launches' runs: the ring is their second view.
   if (kind === "mission_file") fireEvent.click(screen.getByRole("radio", { name: "Graph" }));
   const ring = within(await screen.findByRole("img", { name: "Configurations on the mission ring" }));
   expect(ring.getByLabelText("Pair A1 – B1").hasAttribute("data-ahead")).toBe(true);
+});
+
+test("mission files compared open as the tree of their launches' runs, the panel beside it folded until a run is clicked", async () => {
+  const files: [string, string] = ["missions/sweep.yaml", "missions/wide.yaml"];
+  renderComparisons(filesAt(files), () => filesAnswer("mission_file", files));
+
+  // The tree, not the ring: split by the launch and the run, so a leaf is a run (and by the side, where the
+  // overview's runs are the sides': see `configurationTree.test`).
+  const tree = within(await screen.findByRole("img", { name: "Configurations as a tree" }));
+  for (const level of ["launch", "run"]) expect(await tree.findByRole("button", { name: new RegExp(`^Level ${level}`) })).toBeTruthy();
+  const runs = tree.getAllByRole("button", { name: /^[AB]\d · \S+ / });
+  expect(runs.length).toBeGreaterThan(2);
+
+  // Beside it, folded: the strip says how the side reads. A run clicked opens it.
+  expect(screen.queryByRole("region", { name: "The verdict of the sides" })).toBeNull();
+  expect(screen.getByRole("button", { name: /^Open the panel: new against old/ })).toBeTruthy();
+  fireEvent.click(runs[0]!);
+  expect(await screen.findByRole("region", { name: "The verdict of the sides" })).toBeTruthy();
+  expect(screen.getByRole("region", { name: "The selected configuration" })).toBeTruthy();
 });
 
 // -- where it sits ------------------------------------------------------------------------------
