@@ -4355,7 +4355,8 @@ export interface components {
         /**
          * ComponentNodeView
          * @description A component of the sides compared (`comparison.components.ComponentCompared`): its node's `id` and `kind`
-         *     (`step`, `hook`, `resource`; `settings`: the session's own entries), what it is called, the registered
+         *     (`step`, `hook`, `resource`; `component`: not known, its session could not be planned; `settings`: the
+         *     session's own entries), what it is called, the registered
          *     component it is (null for the session's own entries), the sides that have it, its settings that differ
          *     (`SidesView.facts`, by index) and the sides in groups that agree on them (one group: the same).
          */

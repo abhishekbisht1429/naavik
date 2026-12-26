@@ -17,7 +17,9 @@ model the file-and-launch graph has, so one drawing draws both.
 A side's components are those of the session file it picks, as written now;
 else of the session its first run ran. They are worked out with the
 project's code in its own process (`isolated_project.plan_execution_graph`);
-a side whose session cannot be planned is left out and said.
+a side whose session cannot be planned (its code is not importable here) has
+the components its session lists, without arrows and of a kind not known
+unless another side says it, and that is said.
 """
 
 from __future__ import annotations
@@ -32,13 +34,14 @@ if TYPE_CHECKING:
     from naavik.comparison.sides import Sides
     from naavik.components.execution_graph import ExecutionGraph
 
-#: The kinds of node: a component's category in its execution graph, and the session's own entries.
-STEP, HOOK, RESOURCE, SETTINGS = "step", "hook", "resource", "settings"
+#: The kinds of node: a component's category in its execution graph (`component`: not known, its session could
+#: not be planned), and the session's own entries.
+STEP, HOOK, RESOURCE, COMPONENT, SETTINGS = "step", "hook", "resource", "component", "settings"
 #: The arrows, the execution graph's (`components.edges.EdgeKind`): source needs target; source wraps target;
 #: source brings target along; source reads a key target writes.
 REQUIRES, WRAPS, COMPANION, READS = (Relation(name, (STEP, HOOK, RESOURCE), (STEP, HOOK, RESOURCE))
                                      for name in ("requires", "wraps", "companion", "reads"))
-COMPONENTS_SCHEMA = Schema((STEP, HOOK, RESOURCE, SETTINGS), (REQUIRES, WRAPS, COMPANION, READS))
+COMPONENTS_SCHEMA = Schema((STEP, HOOK, RESOURCE, COMPONENT, SETTINGS), (REQUIRES, WRAPS, COMPANION, READS))
 
 #: The node of the session's own entries.
 SETTINGS_NODE = "settings"
@@ -59,6 +62,24 @@ class ComponentCompared:
 
 
 @dataclass(frozen=True)
+class Listed:
+    """A side's components as its session lists them, where it cannot be planned: what `components_compared`
+    reads of an execution graph, with no arrows and no categories."""
+
+    nodes: tuple[Any, ...]
+    edges: tuple = ()
+
+    @classmethod
+    def of(cls, session: Any) -> "Listed":
+        from types import SimpleNamespace
+
+        from naavik.config_files.edits import session_components
+
+        return cls(tuple(SimpleNamespace(name=found.instance, component=found.component, category=None)
+                         for found in session_components(session)))
+
+
+@dataclass(frozen=True)
 class ComponentsCompared:
     """`components_compared`'s answer: the graph (each node's `data` a `ComponentCompared`); for each of its
     edges, the sides that have it and, of a `reads` arrow, the keys read (`asked`); what each side's components
@@ -71,10 +92,10 @@ class ComponentsCompared:
     problems: tuple[str, ...] = ()
 
 
-def components_compared(found: "Sides", planned: Sequence["ExecutionGraph | None"],
+def components_compared(found: "Sides", planned: Sequence["ExecutionGraph | Listed | None"],
                         read_from: Sequence[str | None] = (), problems: Sequence[str] = ()) -> ComponentsCompared:
     """The sides of `found` laid over each other (see the module): `planned`, each side's execution graph (None:
-    not known)."""
+    not known; a `Listed`: its components alone)."""
     differing = {item.component: item for item in found.components}
     # A name holding one registered component everywhere is one node; holding several, one node each.
     held: dict[str, dict[str, list[int]]] = {}
@@ -82,7 +103,8 @@ def components_compared(found: "Sides", planned: Sequence["ExecutionGraph | None
     for side, graph in enumerate(planned):
         for node in (graph.nodes if graph is not None else ()):
             held.setdefault(node.name, {}).setdefault(node.component, []).append(side)
-            category.setdefault((node.name, node.component), node.category)
+            if node.category is not None:
+                category.setdefault((node.name, node.component), node.category)
 
     def node_id(name: str, component: str) -> str:
         return f"component:{name}" if len(held[name]) == 1 else f"component:{name}@{component}"
@@ -104,7 +126,7 @@ def components_compared(found: "Sides", planned: Sequence["ExecutionGraph | None
         for component, sides in components.items():
             # Two components under one name agree on nothing: each is whole on its own sides.
             facts, groups = agreeing(name, sides) if len(components) == 1 else ((), (tuple(sides),))
-            nodes.append(Node(node_id(name, component), category[name, component],
+            nodes.append(Node(node_id(name, component), category.get((name, component), COMPONENT),
                               ComponentCompared(name, component, tuple(sides), facts, groups)))
     joined: dict[tuple[str, str, str], tuple[list[int], list[str]]] = {}
     for side, graph in enumerate(planned):
@@ -170,6 +192,7 @@ def compare_components(found: "Sides", *, root: str | os.PathLike,
                 kept[id(session)] = plan_execution_graph(root, session, keep_invalid_components=True)
             planned.append(kept[id(session)])
         except (HpcError, ProjectCodeError, ValueError) as error:
-            planned.append(None)
-            problems.append(f"{side.name}: its components are not known ({source} cannot be planned: {error})")
+            planned.append(Listed.of(session))
+            problems.append(f"{side.name}: its components are those its session lists, without what joins them "
+                            f"({source} cannot be planned: {error})")
     return components_compared(found, planned, [source for source, _ in sessions], problems)

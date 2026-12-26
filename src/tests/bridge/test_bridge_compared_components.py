@@ -51,7 +51,7 @@ def test_two_session_files_components_are_laid_over_each_other(api, repository):
     assert len(checkpointer["facts"]) == 1
     # The session's own entries are a node too: the same on both.
     assert (nodes["session settings"]["kind"], nodes["session settings"]["groups"]) == ("settings", [[0, 1]])
-    assert set(found["kinds"]) == {"step", "hook", "resource", "settings"}
+    assert set(found["kinds"]) >= {"step", "hook", "resource", "settings"}
     assert all(edge["sides"] == [0, 1] for edge in found["edges"])
     assert {edge["relation"] for edge in found["edges"]} <= set(found["relations"])
 
@@ -68,12 +68,17 @@ def test_a_component_only_one_side_has_is_on_that_side_alone(api, repository):
     assert nodes["session settings"]["sides"] == [0, 1, 2]
 
 
-def test_a_side_whose_session_cannot_be_planned_is_left_out_and_said(api, repository):
+def test_a_side_whose_session_cannot_be_planned_has_the_components_it_lists_without_arrows(api, repository):
     (repository / "configs" / "odd.yaml").write_text(
-        SETTINGS.replace("naavik.components.builtin", "no_such_package_anywhere"))
+        "checkpointer:\n  checkpoint_every: 10\nbackward: {}\n"
+        + SETTINGS.replace("naavik.components.builtin", "no_such_package_anywhere"))
 
     found = compared(api, "often=file:configs/often.yaml", "odd=file:configs/odd.yaml")
 
-    assert found["read_from"][0] == "file:configs/often.yaml"
-    assert any(problem.startswith("odd: its components are not known") for problem in found["problems"])
-    assert all(node["sides"] == [0] for node in found["nodes"])
+    assert any(problem.startswith("odd: its components are those its session lists") for problem in found["problems"])
+    nodes = {node["label"]: node for node in found["nodes"]}
+    # What the other side says of a component both list is kept; one only the unplanned side lists is of no
+    # known kind, and nothing joins it.
+    assert (nodes["checkpointer"]["kind"], nodes["checkpointer"]["sides"]) == ("hook", [0, 1])
+    assert (nodes["backward"]["kind"], nodes["backward"]["sides"]) == ("component", [1])
+    assert all(edge["sides"] == [0] for edge in found["edges"])

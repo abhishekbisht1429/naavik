@@ -3,7 +3,8 @@
 A mission file is a plan: jobs, each with its resources and its recipes, each
 recipe a session file with what it overrides and varies. Two plans compare
 by what they say, matched by name: a job by its name, a recipe by its name,
-an override or a varied setting by the setting it names. Each line is one
+an override or a varied setting by the setting it names; an empty list or
+mapping says nothing. Each line is one
 thing a plan says (`jobs.probes.time`, `jobs.probes.recipes.lr.vary.optimizer:
 optimizer.kwargs.lr`), with each side's value of it (absent: the plan does
 not say it) and who agrees, as the sides' settings say it
@@ -70,7 +71,7 @@ def _named(item: Any) -> tuple[str, tuple[str, ...]] | None:
 
 def said(plan: Any, path: tuple[str, ...] = ()) -> dict[tuple[str, ...], Any]:
     """Everything `plan` says, by where: a mapping's keys, a list of named items by their names (a recipe, an
-    override, a varied setting), anything else whole."""
+    override, a varied setting), anything else whole; an empty mapping or list says nothing."""
     if isinstance(plan, Mapping) and plan:
         found: dict[tuple[str, ...], Any] = {}
         for key, value in plan.items():
@@ -82,7 +83,7 @@ def said(plan: Any, path: tuple[str, ...] = ()) -> dict[tuple[str, ...], Any]:
             name, keys = _named(item)
             found.update(said({key: value for key, value in item.items() if key not in keys}, (*path, name)))
         return found
-    return {path: plan}
+    return {} if isinstance(plan, (Mapping, list)) and not plan else {path: plan}
 
 
 def plans_compared(plans: Sequence[Mapping | None], read_from: Sequence[str | None] = (),
