@@ -61,3 +61,6 @@
    content security policy allows only its own). */
 .tree-diagram .tree-node:focus-visible > .node-box { stroke: var(--tree-lit); stroke-width: 1.5; }
 .tree-diagram .tree-heading:focus-visible > .heading-box { stroke: var(--tree-lit); stroke-width: 1.5; }
+
+/* The box a tree taller than the page scrolls in: a thin bar, in the tree's own colours. */
+.tree-diagram .tree-scroller { scrollbar-width: thin; scrollbar-color: var(--tree-dim) transparent; overscroll-behavior: auto; }

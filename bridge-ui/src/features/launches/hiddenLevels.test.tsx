@@ -2,7 +2,7 @@
  * tree (a launch's runs, a mission's configurations) until it is shown again. */
 
 import { MantineProvider } from "@mantine/core";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
 import { rememberedBefore } from "../../ui/kept";
@@ -72,11 +72,32 @@ test("a mission's tree hides a setting's column too, under the name a launch's t
   for (const name of ["A0", "A1", "B0", "B1"]) expect(tree.getByRole("button", { name: new RegExp(`^${name} `) })).toBeTruthy();
   expect(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((key) => key.endsWith(HIDDEN_LEVELS))!)!)).toEqual([LR_NAME]);     // by the setting's name, as a launch's tree hides it
 
-  const offer = tree.getByRole("button", { name: "Split by lr too" });
-  fireEvent.pointerDown(offer, { button: 0, clientX: 10 });
-  fireEvent.pointerUp(offer, { button: 0, clientX: 10 });
+  fireEvent.click(screen.getByRole("button", { name: "Add a column" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Split by lr too" }));
   expect(await tree.findByRole("button", { name: /^Level lr/ })).toBeTruthy();
-  expect(tree.queryByRole("button", { name: "Split by lr too" })).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("menuitem", { name: "Split by lr too" })).toBeNull());
+});
+
+test("a setting's axis of every experiment is hidden by its ×, as a column of the tree with it, and shown again from the list of what is hidden", async () => {
+  renderOverviewAt(`/missions/${MISSION_PATH}`);
+  fireEvent.click(await screen.findByRole("radio", { name: "Every experiment" }));
+  const axes = within(await screen.findByRole("img", { name: "Every experiment across the settings" }));
+  expect(axes.getByLabelText("Axis lr")).toBeTruthy();
+  expect(axes.queryByRole("button", { name: "Hide the launch axis" })).toBeNull();        // a launch is no setting
+  expect(screen.queryByRole("button", { name: "Show an axis hidden" })).toBeNull();        // nothing hidden: no list
+
+  fireEvent.click(axes.getByRole("button", { name: "Hide the lr axis" }));
+  expect(axes.queryByLabelText("Axis lr")).toBeNull();
+  expect(JSON.parse(localStorage.getItem(Object.keys(localStorage).find((key) => key.endsWith(HIDDEN_LEVELS))!)!)).toEqual([LR_NAME]);
+  // The tree on the same page is split by it no more.
+  fireEvent.click(await screen.findByRole("radio", { name: "Tree" }));
+  const tree = within(await screen.findByRole("img", { name: "Configurations as a tree" }));
+  await waitFor(() => expect(tree.queryByRole("button", { name: /^Level lr/ })).toBeNull());
+
+  fireEvent.click(screen.getByRole("button", { name: "Show an axis hidden" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Show the lr axis" }));
+  expect(await axes.findByLabelText("Axis lr")).toBeTruthy();
+  expect(await tree.findByRole("button", { name: /^Level lr/ })).toBeTruthy();
 });
 
 test("what was hidden before is hidden when a tree opens", () => {

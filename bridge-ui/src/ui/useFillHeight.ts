@@ -36,3 +36,20 @@ export function useFillHeight(element: RefObject<HTMLElement | null>, on: boolea
   }, [element, on, least]);
   return on ? height : null;
 }
+
+/** How high the box `element` scrolls in is (else the window): what of the page is on screen at once. null until it
+ * is measured, and where nothing is laid out. */
+export function useScreenHeight(element: HTMLElement | null): number | null {
+  const [height, setHeight] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (!element) return;
+    const box = scrollingBox(element);
+    const measure = () => setHeight((box ? box.clientHeight : window.innerHeight) || null);
+    measure();
+    window.addEventListener("resize", measure);
+    const observer = box && typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+    if (box) observer?.observe(box);
+    return () => { window.removeEventListener("resize", measure); observer?.disconnect(); };
+  }, [element]);
+  return height;
+}
