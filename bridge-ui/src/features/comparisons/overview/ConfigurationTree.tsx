@@ -21,7 +21,7 @@ import { StateArcs, Wave } from "./StateMarks";
 import {
   ADDABLE, configurationRuns, configurationTree, leafConfiguration, nodeValue, offeredLevels,
 } from "./configurationTree";
-import { BEST_COLOUR, type Overview, overviewKey, scoreColour, scoreFormat, scoreRange, scoring, shortText, valueNames } from "./overview";
+import { BEST_COLOUR, fadedBy, type Overview, overviewKey, scoreColour, scoreFormat, scoreRange, scoring, shortText, valueNames } from "./overview";
 import { plural } from "../../missions/describe";
 
 const BACKGROUND = "#05060b";
@@ -177,7 +177,9 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
     .reduce<number | null>((found, value) => (found === null || (higher ? value > found : value < found) ? value : found), null);
   // Hidden (every configuration under it): fainter still than faded.
   const away = (runs: readonly string[]) => runs.length > 0 && runs.every((run) => hidden.has(Number(run)));
-  const faded = (runs: readonly string[]) => away(runs) || (lit !== null && !runs.some((run) => lit.has(Number(run))));
+  // Faint while others are lit (never the selected one, nor the best): a branch all of whose configurations are.
+  const fades = fadedBy(lit, selected, best);
+  const faded = (runs: readonly string[]) => away(runs) || (lit !== null && runs.every((run) => fades(Number(run))));
   const fadeTo = (runs: readonly string[], opacity: number) => (away(runs) ? opacity * 0.4 : opacity);
   const pathNodes = new Set(best === null ? [] : layout.nodes.filter(({ node }) => node.runs.includes(String(best))).map(({ node }) => node.id));
   /** A node's value, as said: the mission for the root; none for a leaf of its own. */

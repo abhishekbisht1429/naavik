@@ -163,6 +163,13 @@ export function launchNumbers(overview: Pick<Overview, "launches">): Map<string,
   return new Map(overview.launches.flatMap((launch) => (launch.number === null ? [] : [[launch.launch, launch.number] as const])));
 }
 
+/** Which configurations are left faint while some are lit (`lit`: those a launch hovered or pinned ran, the part a
+ * layout lights; null: none is lit, none is faint): those not lit, but never the selected one nor the best, which
+ * are to be found at a glance whatever is lit. */
+export function fadedBy(lit: ReadonlySet<number> | null, selected: number | null, best: number | null | undefined): (index: number) => boolean {
+  return (index) => lit !== null && !lit.has(index) && index !== selected && index !== best;
+}
+
 /** Runs (of `runs`) as their curves' lines are known (`launch/name`), each by its configuration's name and its own
  * (`B2 probes/long/002`), with its launch's number where another launch has a run of the same name
  * (`B8 #2 job_0/vit/001`); a line of no run given keeps its own. */

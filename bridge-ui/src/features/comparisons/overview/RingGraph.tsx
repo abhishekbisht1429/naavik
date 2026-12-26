@@ -13,7 +13,7 @@ import { useSettledWidth } from "../../../ui/settledWidth";
 import { useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
 
 import { Halo, glowStrokes } from "./glow";
-import { BEST_COLOUR, cautionsSay, CODE_COLOUR, drawnEnds, inkOn, launchesText, linkChanges, litColour, type Overview, SCORE_RAMP, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, startNames, valueNames, valueText, verdictSays, verdictText } from "./overview";
+import { BEST_COLOUR, cautionsSay, CODE_COLOUR, drawnEnds, fadedBy, inkOn, launchesText, linkChanges, litColour, type Overview, SCORE_RAMP, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, startNames, valueNames, valueText, verdictSays, verdictText } from "./overview";
 import { arrowhead, type Box, heightWithKeys, type LinkShape, linkShape, pairArc, placeRingTexts, ringLayout, type RingPlaces, type Size } from "./ringLayout";
 import { hiddenRunsText, runStateCounts, runStatesText, type ShownRuns, shownRuns } from "./runStates";
 import { StateArcs, Wave } from "./StateMarks";
@@ -200,7 +200,8 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
   const by = scoredBy(overview);
   const shared = overview.shared.length + overview.facts.filter((_, index) => overview.facts[index]!.common).length;
 
-  const faded = (index: number) => lit !== null && !lit.has(index);
+  // Faint while others are lit: not the selected one, nor the best. A link, or a pair's join, is as its fainter end.
+  const faded = useMemo(() => fadedBy(lit, selected, overview.best), [lit, selected, overview.best]);
   const shownOf = useMemo(() => given ?? shownRuns(configurations.length, overview.experiments, []), [given, configurations.length, overview.experiments]);
   const hidden = shownOf.hidden;
   const ghost = (index: number) => hidden.has(index);
@@ -237,8 +238,8 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
     });
   }, [overview, marked, levels, configurations, settings, format, selected]);
   const links = useMemo(() => drawn.map((item) => ({
-    ...item, dim: [item.link.a, item.link.b].some((end) => (lit !== null && !lit.has(end)) || hidden.has(end)),
-  })), [drawn, lit, hidden]);
+    ...item, dim: [item.link.a, item.link.b].some((end) => faded(end) || hidden.has(end)),
+  })), [drawn, faded, hidden]);
   // The pairs compared, joined: two dots by an arc, one dot both sides ran by a join over it (none of a dot hidden).
   const joined = useMemo(() => (sides?.pairs ?? []).filter((pair) => !hidden.has(pair.from) && !hidden.has(pair.to)), [sides, hidden]);
   const arcs = useMemo(() => joined.filter((pair) => pair.from !== pair.to).map((pair) => ({ ...pair, shape: pairArc(marked, pair.from, pair.to, selected) })),
