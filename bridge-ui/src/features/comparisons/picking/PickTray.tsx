@@ -20,12 +20,14 @@ function whatSays(pick: SideAsked): string {
   return plural(pick.targets.length, pick.targets.every((target) => target.startsWith("experiment:")) ? "experiment" : "target");
 }
 
-export function PickTray({ picking, hint, onDone }: {
+export function PickTray({ picking, hint, said = null, onDone }: {
   /** The page is picking: a click on what it draws picks it. */
   picking: boolean;
   /** What a click picks there, said while nothing is picked ("click a configuration to pick it"). */
   hint: string;
-  /** Leaves picking (the picks stay). */
+  /** What the page says of the last click, when it picked nothing (why not); null: nothing. */
+  said?: string | null;
+  /** Leaves picking (Done: the picks stay; compared: they are cleared). */
   onDone: () => void;
 }) {
   const { picks, remove, clear } = usePicks();
@@ -44,11 +46,12 @@ export function PickTray({ picking, hint, onDone }: {
           ))}
         </ul>
       )}
-      {picks.length === 1 && <span className="pick-hint">{ONE_MORE}</span>}
+      {said !== null ? <span className="pick-hint" role="status">{said}</span>
+        : picks.length === 1 && <span className="pick-hint">{ONE_MORE}</span>}
       <span className="pick-spring" />
       {picks.length >= 2 ? (
-        // Compared: the tray is emptied for the next comparison.
-        <Link className="pick-go" {...comparisonOf(picks, picks[0]!.name)} onClick={clear}>Compare {picks.length}</Link>
+        // Compared: the tray is emptied for the next comparison, and the page picks no more.
+        <Link className="pick-go" {...comparisonOf(picks, picks[0]!.name)} onClick={() => { clear(); onDone(); }}>Compare {picks.length}</Link>
       ) : picks.length === 1 ? (
         <button type="button" className="pick-go" disabled title={ONE_MORE}>Compare 1</button>
       ) : null}

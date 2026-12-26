@@ -160,7 +160,7 @@ function dotSprite(colour: string, radius: number, reach: number, hot: boolean, 
 
 /** A dot at (x, y), `radius` across on the screen: a glow round it, a ring in its colour (dashed when something is
  * missing), a small dot at its middle saying its state, a red ring when something is wrong with it and a white one when
- * lit or the page the reader is at; faint when dimmed. `hot`: hovered; `fine`: a small dot's ring thinner, as wide as
+ * lit or the page the reader is at; faint when dimmed; one the page picked: a wider white ring outside those, ticked. `hot`: hovered; `fine`: a small dot's ring thinner, as wide as
  * half its radius (a drawing of many tiny dots).
  *
  * A neon tube bent into a ring: its colour round a thin white-hot core, a halo outside it fading to nothing, a glow
@@ -231,6 +231,31 @@ export function paintNeonDot(context: CanvasRenderingContext2D, x: number, y: nu
     context.arc(x, y, outer + 3, 0, 2 * Math.PI);
     context.strokeStyle = "rgba(255, 255, 255, 0.9)";
     context.lineWidth = 1.5;
+    context.stroke();
+    outer += 3;
+  }
+  if (scene.picked) {
+    // Picked by the page: a ring outside every other and a tick at its upper right, as strong round a dimmed dot.
+    const ring = outer + 4;
+    context.globalAlpha = 1;
+    context.beginPath();
+    context.arc(x, y, ring, 0, 2 * Math.PI);
+    context.strokeStyle = "#ffffff";
+    context.lineWidth = 2.5;
+    context.stroke();
+    const [tickX, tickY] = [x + ring * 0.71, y - ring * 0.71];
+    context.beginPath();
+    context.arc(tickX, tickY, 5.5, 0, 2 * Math.PI);
+    context.fillStyle = "#ffffff";
+    context.fill();
+    context.beginPath();
+    context.moveTo(tickX - 2.7, tickY + 0.2);
+    context.lineTo(tickX - 0.8, tickY + 2.1);
+    context.lineTo(tickX + 2.7, tickY - 1.8);
+    context.strokeStyle = look.background;
+    context.lineWidth = 1.6;
+    context.lineCap = "round";
+    context.lineJoin = "round";
     context.stroke();
   }
   context.restore();

@@ -4,7 +4,8 @@
  * campaign); a launch's state, host and time, its file, the launches it
  * runs after or analyses and those following it, its experiments, Open and
  * Delete; an experiment's state, settings and launch, and Open; the tags
- * of each (put on and taken off there). Each thing named selects its own dot. */
+ * of each (put on and taken off there); where the page compares (Home), a launch, an experiment or a config file
+ * added to the comparison or taken out. Each thing named selects its own dot. */
 
 import { Badge, Button, CloseButton, Code, Group, NavLink, Stack, Text, Title } from "@mantine/core";
 import { useNavigate } from "@tanstack/react-router";
@@ -18,17 +19,21 @@ import { RenameFile } from "../configs/RenameFile";
 import { DeleteButton } from "../deletions/DeleteButton";
 import { experimentData, fileNameOf, kindName, launchData, launchState, NOT_OBSERVED } from "./homeGraphStyle";
 import { type NodePage, pageOf } from "./pages";
+import type { Picks } from "../comparisons/picking/usePicks";
+import { pickOfNode } from "./picking";
 import { NodeTags, type Tag } from "./tags";
 
 /** The kinds of file that may be renamed and deleted on their own. */
 const OWN_FILES = new Set(["mission", "session", "fragment", "other"]);
 
-export function HomeSidePanel({ graph, node, actions, open, tags }: {
+export function HomeSidePanel({ graph, node, actions, open, tags, picks }: {
   graph: Graph; node: GraphNode; actions: PanelActions;
   /** How its Open opens the node's page; none: where it is. */
   open?: (page: NodePage) => void;
   /** The checkout's tags: the node's are listed, and more put on; none: no tags shown. */
   tags?: Tag[];
+  /** What is picked for comparison (the page's tray shows it): the node is added to it or taken out; none: not offered. */
+  picks?: Picks;
 }) {
   const byId = new Map(graph.nodes.map((each) => [each.id, each]));
   const out = graph.edges.filter((edge) => edge.source === node.id);
@@ -54,7 +59,7 @@ export function HomeSidePanel({ graph, node, actions, open, tags }: {
       {node.data?.type === "launch" && <LaunchFacts node={node} />}
       {node.data?.type === "experiment" && <ExperimentFacts node={node} />}
       {node.data === null && <Text size="sm" c="dimmed">Its receipt is not on this machine: nothing more is known of it here.</Text>}
-      <Actions node={node} {...(open ? { open } : {})} />
+      <Actions node={node} {...(open ? { open } : {})} {...(picks ? { picks } : {})} />
       {tags && <NodeTags node={node} tags={tags} />}
       {named(out.filter((edge) => !apart(edge)).map((edge) => edge.target),
         node.data?.type === "launch" ? "Runs after or analyses" : "Uses")}
@@ -129,15 +134,21 @@ function ExperimentFacts({ node }: { node: GraphNode }) {
   );
 }
 
-function Actions({ node, open }: { node: GraphNode; open?: (page: NodePage) => void }) {
+function Actions({ node, open, picks }: { node: GraphNode; open?: (page: NodePage) => void; picks?: Picks }) {
   const navigate = useNavigate();
   const pins = usePinnedFiles();
   const page = pageOf(node);
   const file = node.data?.type === "file" ? node.data : null;
   const launch = launchData(node);
+  const side = picks ? pickOfNode(node) : null;
   return (
     <Group gap="xs">
       {page && <Button size="xs" variant="light" onClick={() => (open ? open(page) : void navigate(page))}>Open</Button>}
+      {picks && side && (
+        <Button size="xs" variant="default" onClick={() => picks.toggle(side)}>
+          {picks.of(side.targets) ? "Remove from comparison" : "Add to comparison"}
+        </Button>
+      )}
       {file && OWN_FILES.has(node.kind) && (
         <>
           <PinFile path={file.path} pins={pins} />

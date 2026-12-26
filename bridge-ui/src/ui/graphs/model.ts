@@ -167,6 +167,8 @@ export interface GraphReading {
   visited: string[];
   /** The dot selected (lit; shown whatever its kind or group). */
   selected: string | null;
+  /** The dots the page picked (by id), each ringed as picked and named; none given: none. */
+  picked?: ReadonlySet<string>;
   /** Only the dots up to `depth` lines from these (a local graph; they are shown whatever their kind); null: all. */
   around: { ids: string[]; depth: number } | null;
   /** Dots with no lines shown are shown too. */
@@ -385,7 +387,7 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
       || (spotlight !== null && !spotlight.has(id)));
   const visited = new Set(reading.visited);
   const near = reading.here === null ? [] : around(edges, [reading.here], 1).slice(1);
-  const named = new Set([...visited, ...(reading.here ? [reading.here] : []), ...(near.length <= NAMED_ROUND_HERE ? near : [])]);
+  const named = new Set([...visited, ...(reading.here ? [reading.here] : []), ...(near.length <= NAMED_ROUND_HERE ? near : []), ...(reading.picked ?? [])]);
   const dots: SceneDot[] = nodes.map((node) => {
     const kind = style.kinds[node.kind]!;
     const tone = style.centreDot?.(node) ?? null;
@@ -399,6 +401,7 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
       ...(node.id === reading.here ? { mark: "here" as const } : visited.has(node.id) ? { mark: "visited" as const } : {}),
       says: style.says(node), tier: reading.tiers ? kind.tier ?? null : null, rings: ringed.of.get(node.id) ?? [],
       ...(style.busy?.(node) ? { busy: true } : {}),
+      ...(reading.picked?.has(node.id) ? { picked: true } : {}),
       ...(spotlight !== null ? { glow: [...(spotlight.get(node.id) ?? [])] } : {}),
     };
   });

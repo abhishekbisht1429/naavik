@@ -66,6 +66,10 @@ export interface NetworkGraphProps {
    * given: the graph's own, as the reader selects. `onSelected`: told each selection the reader makes. */
   selected?: string | null;
   onSelected?: (id: string | null) => void;
+  /** The dots the page says are picked (Home: to compare them), by id: each wears a ring of its own and its name, and
+   * its row of the list says so. A page that picks by a click takes it as the selection told (`onSelected`). None
+   * given: none. */
+  picked?: ReadonlySet<string>;
 }
 
 const NONE: string[] = [];
@@ -77,7 +81,7 @@ const ZOOM_INTO_MS = 450;
 const OVER_DRAWING = { background: "color-mix(in srgb, var(--mantine-color-body) 82%, transparent)", zIndex: 1 } as const;
 
 export function NetworkGraph({ graph, style, label, settingsName, height, panel, onOpen, zoomInto, around, here = null, visited = NONE, hideAs,
-  spotlight = null, controls, selected: selectedGiven, onSelected }: NetworkGraphProps) {
+  spotlight = null, controls, selected: selectedGiven, onSelected, picked }: NetworkGraphProps) {
   const [settings, changeSettings, resetSettings] = useGraphSettings(settingsName, style);
   const [hiddenStates, hideStates] = useHiddenStates(hideAs ?? settingsName, style);
   const [search, setSearch] = useState("");
@@ -88,11 +92,11 @@ export function NetworkGraph({ graph, style, label, settingsName, height, panel,
   const reading = useMemo<GraphReading>(() => {
     const { depth, legendFolded: _, ...kept } = settings;
     return { ...kept, hiddenStates, search, states, selected, here, visited, spotlight,
-      around: aroundIds && { ids: aroundIds, depth } };
-  }, [settings, hiddenStates, search, states, selected, here, visited, aroundIds, spotlight]);
+      around: aroundIds && { ids: aroundIds, depth }, ...(picked ? { picked } : {}) };
+  }, [settings, hiddenStates, search, states, selected, here, visited, aroundIds, spotlight, picked]);
   const [shownAs, setShownAs] = useState<"graph" | "list">("graph");
   /** The search and the selection are this visit's; every other choice is a setting, kept. */
-  const change = (next: Partial<Omit<GraphReading, "states" | "here" | "visited" | "spotlight">>) => {
+  const change = (next: Partial<Omit<GraphReading, "states" | "here" | "visited" | "spotlight" | "picked">>) => {
     const { search: nextSearch, selected: nextSelected, around: nextAround, hiddenStates: nextHidden, ...kept } = next;
     if (nextSearch !== undefined) setSearch(nextSearch);
     if (nextHidden !== undefined) hideStates(nextHidden);
@@ -178,7 +182,7 @@ export function NetworkGraph({ graph, style, label, settingsName, height, panel,
                 )}
               </>
             )
-            : <NodeList nodes={drawn.nodes} style={style} height={shownHeight} selected={reading.selected}
+            : <NodeList nodes={drawn.nodes} style={style} height={shownHeight} selected={reading.selected} picked={picked}
               onSelect={(id) => change({ selected: id })} onOpen={open} />}
         </div>
         {panel && selectedNode && (
@@ -355,8 +359,8 @@ function DrawingControls({ view, forces, onForces, onDefaults }: {
   );
 }
 
-function NodeList({ nodes, style, height, selected, onSelect, onOpen }: {
-  nodes: GraphNode[]; style: GraphStyle; height: number | string; selected: string | null;
+function NodeList({ nodes, style, height, selected, picked, onSelect, onOpen }: {
+  nodes: GraphNode[]; style: GraphStyle; height: number | string; selected: string | null; picked?: ReadonlySet<string> | undefined;
   onSelect: (id: string) => void; onOpen: (id: string) => void;
 }) {
   return (
@@ -366,7 +370,11 @@ function NodeList({ nodes, style, height, selected, onSelect, onOpen }: {
         <Table.Tbody>
           {nodes.map((node) => (
             <Table.Tr key={node.id} aria-selected={node.id === selected} onClick={() => onSelect(node.id)} style={{ cursor: "pointer" }}>
-              <Table.Td><Text size="sm" ff="monospace" style={{ overflowWrap: "anywhere" }}>{node.label}</Text></Table.Td>
+              <Table.Td>
+                <Text size="sm" ff="monospace" style={{ overflowWrap: "anywhere" }}>
+                  {node.label}{picked?.has(node.id) && <Text span size="xs" fw={700} ff="text" ml={8} aria-label="Picked">✓ picked</Text>}
+                </Text>
+              </Table.Td>
               <Table.Td><Text size="sm">{style.what?.(node) ?? style.kinds[node.kind]!.name[0]}</Text></Table.Td>
               <Table.Td><Button size="compact-xs" variant="subtle" onClick={(event) => { event.stopPropagation(); onOpen(node.id); }}>Open</Button></Table.Td>
             </Table.Tr>

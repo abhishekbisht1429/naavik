@@ -2,9 +2,11 @@
  * page), then the config files and the launches made from them as one
  * moving graph (`NetworkGraph`): files are dots, what one names is a line;
  * launches are shown on asking. Selecting a dot opens its side panel
- * (`HomeSidePanel`); double-clicking it opens its page. */
+ * (`HomeSidePanel`); double-clicking it opens its page. Compare turns
+ * picking on: a click on a launch, an experiment or a config file picks it
+ * into the comparison tray (`comparisons/picking`) in place of selecting it. */
 
-import { Group, Stack, Text, Title } from "@mantine/core";
+import { Button, Group, Stack, Text, Title } from "@mantine/core";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 
@@ -19,6 +21,9 @@ import { missionRingId, type NodePage, pageOf } from "./pages";
 import { useOpenInTab } from "../../ui/openInTab";
 import { type LitTag, tagsByNode, useSpotlight, useTags } from "./tags";
 import { TagsMenu } from "./TagsPanel";
+import { PickTray } from "../comparisons/picking/PickTray";
+import { usePicks } from "../comparisons/picking/usePicks";
+import { notPickedSays, PICKED_HERE, pickOfNode } from "./picking";
 
 /** The name Home's graph settings are kept under (the map hides what it hides). */
 export const HOME_SETTINGS = "home";
@@ -65,14 +70,41 @@ function HomeGraph({ graph, onOpen, openPage }: { graph: Graph; onOpen: (node: G
     return tag ? [shownLit.find((each) => each.name === tag.name) ?? { name: tag.name, colour: tag.colour }] : shownLit;
   }, [isolated, tags, shownLit]);
   const spotlight = useSpotlight(graph, shown);
+  // The dot selected is the page's to say: while picking, a click picks its dot (or takes it out) in place of
+  // selecting it, and no side panel is open; what the click could not pick is said in the tray.
+  const [selected, setSelected] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [notPicked, setNotPicked] = useState<string | null>(null);
+  const picks = usePicks();
+  const picked = useMemo(() => new Set(picks.picks.flatMap((pick) => (pick.targets.length === 1 ? pick.targets : []))), [picks.picks]);
+  const clicked = (id: string | null) => {
+    if (!picking) { setSelected(id); return; }
+    const node = id === null ? undefined : graph.nodes.find((each) => each.id === id);
+    if (!node) return;
+    const side = pickOfNode(node);
+    if (side) picks.toggle(side);
+    setNotPicked(side ? null : notPickedSays(node));
+  };
+  const leavePicking = () => { setPicking(false); setNotPicked(null); };
   if (graph.nodes.length === 0) {
     return <Text size="sm" c="dimmed">No config files yet: make a campaign, a session or a mission from <AnchorLink to="/campaigns" size="sm">Campaigns</AnchorLink>.</Text>;
   }
   return (
-    <NetworkGraph graph={graph} style={style} label="Files and launches" settingsName={HOME_SETTINGS} height="fill" onOpen={onOpen}
-      zoomInto={missionZoom}
-      spotlight={spotlight} controls={<TagsMenu lit={shownLit} onLit={setLit} onIsolate={setIsolated} />}
-      panel={(node, actions) => <HomeSidePanel graph={graph} node={node} actions={actions} open={openPage} tags={tags} />} />
+    <>
+      <PickTray picking={picking} hint={`click ${PICKED_HERE} to pick it`} said={notPicked} onDone={leavePicking} />
+      <NetworkGraph graph={graph} style={style} label="Files and launches" settingsName={HOME_SETTINGS} height="fill" onOpen={onOpen}
+        zoomInto={missionZoom} selected={selected} onSelected={clicked} picked={picked}
+        spotlight={spotlight} controls={(
+          <>
+            <Button size="xs" variant={picking ? "filled" : "default"} aria-pressed={picking}
+              title={picking ? "Leave picking: a click selects a dot again (what is picked stays in the tray)"
+                : `Pick as many as you want to compare: a click on ${PICKED_HERE} picks it`}
+              onClick={() => { if (picking) leavePicking(); else { setPicking(true); setSelected(null); } }}>Compare</Button>
+            <TagsMenu lit={shownLit} onLit={setLit} onIsolate={setIsolated} />
+          </>
+        )}
+        panel={(node, actions) => <HomeSidePanel graph={graph} node={node} actions={actions} open={openPage} tags={tags} picks={picks} />} />
+    </>
   );
 }
 
