@@ -1,10 +1,10 @@
 /** Runs against runs: what is picked on the Comparisons page as the sides the bridge compares
- * (`/comparisons/sides`: each launch picked is a side, each tag is one; a side split is a side per configuration
- * it has runs of), and what the answer puts on the mission ring: the sides each configuration's dot wears, and
- * the pairs joined. Pure. */
+ * (`/comparisons/sides`: the sides its address says outright; else each launch picked is a side, each tag is one;
+ * a side split is a side per configuration it has runs of), and what the answer puts on the mission ring: the
+ * sides each configuration's dot wears, and the pairs joined. Pure. */
 
 import type { Model } from "../../api/models";
-import type { ComparisonSearch } from "./search";
+import { type ComparisonSearch, type SideAsked, sideName } from "./search";
 
 export type Sides = Model<"SidesView">;
 export type SideRead = Model<"SideView">;
@@ -15,22 +15,54 @@ type Verdict = Model<"VerdictView">;
 export interface PickedSide {
   /** Its name: what the bridge is asked by, and what the address keeps (the baseline, the sides split). */
   name: string;
-  /** What it is, as the bridge names it (`launch:<id>`, `experiment:<launch id>/<name>`, `tag:<name>`). */
+  /** What it is, as the bridge names it (`launch:<id>`, `experiment:<launch id>/<name>`, `tag:<name>`, `file:<path>`). */
   targets: string[];
-  /** What was picked: a launch (`experiments`: how many of its experiments were chosen, 0 for all of it), or a tag. */
-  picked: { launch: string; experiments: number } | { tag: string };
+  /** What was picked: a launch (`experiments`: how many of its experiments were chosen, 0 for all of it), a tag,
+   * or (said outright in the address, and neither one whole launch nor one tag) what its targets name. */
+  picked: { launch: string; experiments: number } | { tag: string } | { targets: readonly string[] };
   /** Of a side split: the configuration (its key) this part is the runs of, and the side it is a part of. */
   part?: { configuration: string; of: string };
 }
 
-/** A name the bridge reads whole (`NAME=TARGET,...`: it ends at the first `=`). */
-function sideName(text: string): string {
-  return text.replace(/[=,]/g, "_");
+/** The whole launch (`kind` "launch") or the tag a side said outright is, when it is nothing else (null: it is not). */
+function wholeOf(side: SideAsked, kind: "launch" | "tag"): string | null {
+  const [only] = side.targets;
+  return side.targets.length === 1 && only!.startsWith(`${kind}:`) ? only!.slice(kind.length + 1) : null;
 }
 
-/** The sides picked: each launch (the experiments chosen of it, when some are; else all of it), then each tag. The
- * first is the baseline unless another is named. */
-export function pickedSides(search: Pick<ComparisonSearch, "mission" | "experiment" | "tag">): PickedSide[] {
+/** Of sides said outright, the whole launches (or the tags) among them: what the page's picker of them shows. */
+export function wholeSides(sides: readonly SideAsked[], kind: "launch" | "tag"): string[] {
+  return sides.flatMap((side) => wholeOf(side, kind) ?? []);
+}
+
+/** `sides` with the whole launches (or the tags) among them made `picked`, as the page's picker of them changes
+ * them: one no longer picked is taken out, one newly picked is a side more (named as a launch or tag picked
+ * without sides is), every other side stays where it is. */
+export function withWhole(sides: readonly SideAsked[], kind: "launch" | "tag", picked: readonly string[]): SideAsked[] {
+  const kept = sides.filter((side) => {
+    const whole = wholeOf(side, kind);
+    return whole === null || picked.includes(whole);
+  });
+  const had = new Set(wholeSides(kept, kind));
+  const names = new Set(kept.map((side) => side.name));
+  const more = picked.filter((each) => !had.has(each)).map((each): SideAsked => ({
+    name: sideName(kind === "tag" ? `tag:${each}` : each), targets: [`${kind}:${each}`],
+  }));
+  return [...kept, ...more.filter((side) => !names.has(side.name))];
+}
+
+/** The sides picked: those the address says outright; else each launch (the experiments chosen of it, when some
+ * are; else all of it), then each tag. The first is the baseline unless another is named. */
+export function pickedSides(search: Pick<ComparisonSearch, "mission" | "experiment" | "tag" | "sides">): PickedSide[] {
+  if (search.sides?.length) {
+    return search.sides.map((side): PickedSide => {
+      const [launch, tag] = [wholeOf(side, "launch"), wholeOf(side, "tag")];
+      return {
+        name: side.name, targets: [...side.targets],
+        picked: launch !== null ? { launch, experiments: 0 } : tag !== null ? { tag } : { targets: side.targets },
+      };
+    });
+  }
   const chosen = search.experiment ?? [];
   return [
     ...search.mission.map((launch): PickedSide => {

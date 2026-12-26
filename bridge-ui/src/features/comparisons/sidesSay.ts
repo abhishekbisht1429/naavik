@@ -16,6 +16,26 @@ export function nodeName(node: string): string {
   return namespace === "launch" ? `the launch ${name}` : name;
 }
 
+/** What a file picked is, as the bridge read it (`PickView.kind`). */
+const FILE_KINDS: Record<string, string> = { mission_file: "mission file", session_file: "session file", included_file: "included file" };
+
+/** What a side's targets name, in a few words: its experiments by their launch (`2 experiments of launch <id>`),
+ * its launches, tags and files (each file as the bridge read it, once it has: `kinds`, by target). */
+export function targetsSay(targets: readonly string[], kinds: ReadonlyMap<string, string> = new Map()): string {
+  const of = (prefix: string) => targets.filter((target) => target.startsWith(prefix)).map((target) => target.slice(prefix.length));
+  const launches = new Map<string, number>();
+  for (const experiment of of("experiment:")) {
+    const launch = experiment.slice(0, experiment.indexOf("/"));
+    launches.set(launch, (launches.get(launch) ?? 0) + 1);
+  }
+  return [
+    ...[...launches].map(([launch, count]) => `${plural(count, "experiment")} of launch ${launch}`),
+    ...of("launch:").map((launch) => `launch ${launch}`),
+    ...of("tag:").map((tag) => `tag ${tag}`),
+    ...of("file:").map((file) => `${FILE_KINDS[kinds.get(`file:${file}`) ?? ""] ?? "file"} ${file}`),
+  ].join(" + ");
+}
+
 /** How `side` and the baseline (`base`) are related, in a sentence; `named`: how a graph node they share is said. */
 export function relatedSays(related: Against["related"], side: string, base: string, named: (node: string) => string = nodeName): string {
   const { kind, common, stages, shared } = related;

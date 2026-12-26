@@ -116,6 +116,8 @@ export function ExperimentsOverview({ of, name, onOpenFile, at = NOWHERE, onAt, 
   );
   // Nothing of it to draw (not read, or no launch in it): its launches' list stands for its history, once that is known.
   const none = !overview.data || !!overview.error || (overview.data.launches.length === 0 && !asked.launches?.length);
+  // Sides to compare though nothing picked has a run to draw (files nobody ran): read without the ring.
+  const ringless = !!sidesAsked && sidesAsked.sides.length > 1 && none && !overview.isPending;
   // On its page's ground its panels are that ground's own; else it draws the ground.
   return (
     <div className={onGround ? undefined : "mission-overview"} aria-label="Mission overview" aria-busy={overview.isFetching || undefined}
@@ -123,10 +125,12 @@ export function ExperimentsOverview({ of, name, onOpenFile, at = NOWHERE, onAt, 
       <Loading query={overview}>
         {(data) => none
           ? <span className="mo-dim">{typeof of === "string" ? "No launch of this mission is read here yet."
-            : "Nothing picked is an experiment of a launch here."}</span>
+            : ringless ? "Nothing picked has a run here to draw on the ring: the sides are read without it."
+              : "Nothing picked is an experiment of a launch here."}</span>
           : <Drawn overview={data} of={of} name={name} asked={asked} onAsk={ask} allLaunches={allLaunches} onOpenFile={onOpenFile}
             at={at} onAt={onAt} fold={fold} sidesAsked={sidesAsked} />}
       </Loading>
+      {ringless && <SidesAlone asked={sidesAsked} />}
       {none && launches && !overview.isPending && (
         <section className="mo-panel" aria-label="Mission history">
           <div className="mo-panel-head"><span className="mo-title">Mission history</span></div>
@@ -138,6 +142,21 @@ export function ExperimentsOverview({ of, name, onOpenFile, at = NOWHERE, onAt, 
 }
 
 const NOWHERE: OverviewAt = {};
+const NO_NAMES: readonly string[] = [];
+const NO_NUMBERS: ReadonlyMap<string, number> = new Map();
+
+/** Sides compared where there is no ring to draw them on: what is compared, and the side read against the baseline. */
+function SidesAlone({ asked }: { asked: SidesAsked }) {
+  const sides = useSidesCompared(asked, null, NO_NAMES, NO_NUMBERS);
+  return (
+    <>
+      <SidesFrame asked={asked} sides={sides} />
+      {sides.read && <SidesVerdict read={sides.read} onSelect={NOTHING} />}
+    </>
+  );
+}
+
+const NOTHING = () => {};
 
 /** Under "Training vs analysis": the results pages of the analysis shown, a link per training launch it read. */
 function AnalysisResults({ overview, launchNumbers }: { overview: Overview; launchNumbers: ReadonlyMap<string, number> }) {
@@ -279,7 +298,8 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
         </details>
       )}
       {/* Sides compared: what is compared first, then the ring with the verdict beside it; the history last. */}
-      {sides.on && sidesAsked ? <SidesFrame asked={sidesAsked} sides={sides} /> : historyPanel}
+      {sidesAsked && (sides.on || sidesAsked.onRemove) && <SidesFrame asked={sidesAsked} sides={sides} />}
+      {!sides.on && historyPanel}
       {sidesAsked && !sides.on && <SplitOffer asked={sidesAsked} sides={sides} />}
       <SplitPanes keptBy={keptBy} start={(
         <section className="mo-panel" aria-label="Configurations">

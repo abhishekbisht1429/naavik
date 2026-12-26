@@ -1,7 +1,8 @@
 /** Runs against runs in an overview (the Comparisons page's): the sides picked asked of the bridge
  * (`/comparisons/sides`, scored as the ring is), a side split asked again as a side per configuration, and what
  * the answer comes to here: each side's name and colour, the side whose reading against the baseline is shown,
- * and what the ring draws of them (`RingSides`). */
+ * and what the ring draws of them (`RingSides`). Where nothing picked has a run to draw (no overview), the sides
+ * are read all the same, without the ring. */
 
 import { keepPreviousData } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -21,6 +22,9 @@ export interface SidesAsked {
   baseline?: string;
   split: readonly string[];
   onChange: (change: { baseline?: string; split?: string[] }) => void;
+  /** Takes a side out, by its name: given where the sides are said outright in the address (launches and tags
+   * picked are taken out where they are picked). */
+  onRemove?: (side: string) => void;
 }
 
 /** The sides as the bridge read them, and how the page names them. */
@@ -69,13 +73,15 @@ export interface SidesCompared {
 
 const NONE: readonly never[] = [];
 
-export function useSidesCompared(asked: SidesAsked | undefined, overview: Overview, names: readonly string[],
+/** `overview`: the ring's (null: none is drawn: the sides are scored as the bridge chooses, and no configuration
+ * has a name or a place on a ring). */
+export function useSidesCompared(asked: SidesAsked | undefined, overview: Overview | null, names: readonly string[],
   launchNumbers: ReadonlyMap<string, number>): SidesCompared {
   const signature = JSON.stringify([asked?.sides ?? NONE, asked?.split ?? NONE]);
   const base = useMemo(() => asked?.sides ?? NONE, [signature]); // eslint-disable-line react-hooks/exhaustive-deps
   const taken = useMemo(() => asked?.split ?? NONE, [signature]); // eslint-disable-line react-hooks/exhaustive-deps
   // Scored as the ring is by its runs' own outcome (an analysis scores no side).
-  const outcome = overview.outcome;
+  const outcome = overview?.outcome;
   const options = { refetchOnWindowFocus: false, placeholderData: keepPreviousData } as const;
   const whole = useDomain("/api/v1/comparisons/sides", { params: { query: sidesQuery(base, asked?.baseline, outcome) } },
     { ...options, enabled: base.length > 0 });
@@ -92,7 +98,7 @@ export function useSidesCompared(asked: SidesAsked | undefined, overview: Overvi
     && asking.data.sides.every((side, index) => side.name === picked[index]!.name) ? asking.data : null;
   const read = useMemo(() => (answer ? sidesRead(answer, picked, overview, names, launchNumbers, focused) : null),
     [answer, picked, overview, names, launchNumbers, focused]);
-  const ring = useMemo(() => (read ? ringSides(read, overview) : undefined), [read, overview]);
+  const ring = useMemo(() => (read && overview ? ringSides(read, overview) : undefined), [read, overview]);
   const one = base.length === 1 && !apart ? whole.data?.sides.find((side) => side.name === base[0]!.name) : undefined;
   return {
     on, read, ring, picked, onFocus,
@@ -101,9 +107,11 @@ export function useSidesCompared(asked: SidesAsked | undefined, overview: Overvi
   };
 }
 
-/** What a side picked is called before the ring names its configurations: a launch by its number, a tag by its name. */
+/** What a side picked is called before the ring names its configurations: a launch by its number, a tag by its
+ * name, one said outright by the name it was given. */
 function wholeLabel(side: PickedSide, launchNumbers: ReadonlyMap<string, number>): string {
   if ("tag" in side.picked) return side.picked.tag;
+  if ("targets" in side.picked) return side.name;
   const number = launchNumbers.get(side.picked.launch);
   return number === undefined ? side.picked.launch : `#${number}`;
 }
@@ -121,9 +129,9 @@ export function sideLabels(picked: readonly PickedSide[], keys: readonly string[
   });
 }
 
-function sidesRead(answer: Sides, picked: readonly PickedSide[], overview: Overview, names: readonly string[],
+function sidesRead(answer: Sides, picked: readonly PickedSide[], overview: Overview | null, names: readonly string[],
   launchNumbers: ReadonlyMap<string, number>, focused: string | null): SidesRead {
-  const keys = overview.configurations.map((configuration) => configuration.key);
+  const keys = (overview?.configurations ?? []).map((configuration) => configuration.key);
   const labels = sideLabels(picked, keys, names, launchNumbers);
   const at = new Map(keys.map((key, index) => [key, index]));
   const dotOf = (cell: number) => at.get(answer.cells[cell]?.configuration ?? "");

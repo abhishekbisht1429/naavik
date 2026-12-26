@@ -26,7 +26,7 @@ import { FetchMetrics, NotFetched } from "./FetchMetrics";
 import { ExperimentsOverview } from "./overview/MissionOverview";
 import { RecordsLens } from "./RecordsLens";
 import { type ComparisonSearch, comparisonQuery, comparisonSearch, hasSources, type Lens, LENSES, missionsToFetch, targetsOf } from "./search";
-import { pickedSides } from "./sides";
+import { pickedSides, wholeSides, withWhole } from "./sides";
 import {
   type GroupRow,
   type SessionRow,
@@ -125,10 +125,11 @@ function Experiments({ mission, search, onSearch }: { mission: string } & Search
   );
 }
 
-/** The checkout's graph tags: the experiments each selects are compared, of whatever launches. */
+/** The checkout's graph tags: the experiments each selects are compared, of whatever launches. Where the address
+ * says the sides outright, the tags among them: one picked here is a side more, one taken out is a side less. */
 function Tags({ search, onSearch }: Searched) {
   const tags = useDomain("/api/v1/tags", {}, { refetchOnWindowFocus: false });
-  const picked = search.tag ?? [];
+  const picked = search.sides ? wholeSides(search.sides, "tag") : search.tag ?? [];
   const names = [...new Set([...picked, ...(tags.data?.items ?? []).map((tag) => tag.name)])];
   if (!names.length) return null;
   return (
@@ -137,7 +138,7 @@ function Tags({ search, onSearch }: Searched) {
       placeholder={picked.length ? undefined : "the experiments a tag selects"}
       data={names}
       value={picked}
-      onChange={(tag) => onSearch(comparisonSearch({ ...search, tag }))}
+      onChange={(tag) => onSearch(comparisonSearch(search.sides ? { ...search, sides: withWhole(search.sides, "tag", tag) } : { ...search, tag }))}
       searchable
       clearable
       miw={220}
@@ -147,17 +148,19 @@ function Tags({ search, onSearch }: Searched) {
 
 function Sources({ search, onSearch }: { search: ComparisonSearch; onSearch: (search: ComparisonSearch) => void }) {
   const missions = usePaged("/api/v1/missions", {});
+  // Where the address says the sides outright, the whole launches among them: one picked here is a side more.
+  const launches = search.sides ? wholeSides(search.sides, "launch") : search.mission;
   // What is picked stays offered, though it is not on the lists' first pages.
-  const missionIds = [...new Set([...search.mission, ...missions.items.map((item) => item.mission)])];
+  const missionIds = [...new Set([...launches, ...missions.items.map((item) => item.mission)])];
   return (
     <Group align="flex-end" wrap="wrap">
       {search.run.length === 0 && <Tags search={search} onSearch={onSearch} />}
       <MultiSelect
         label="Launches"
-        placeholder={search.mission.length ? undefined : "pick launches"}
+        placeholder={launches.length ? undefined : "pick launches"}
         data={missionIds}
-        value={search.mission}
-        onChange={(mission) => onSearch(comparisonSearch({ ...search, mission }))}
+        value={launches}
+        onChange={(mission) => onSearch(comparisonSearch(search.sides ? { ...search, sides: withWhole(search.sides, "launch", mission) } : { ...search, mission }))}
         searchable
         clearable
         miw={280}
@@ -322,15 +325,18 @@ function lensesOf(search: ComparisonSearch): Lens[] {
 }
 
 /** The experiments picked as a mission's launches are overviewed: their configurations on the ring or as a tree,
- * each scored, the best and the way to it, what each setting does. Two or more sides picked (each launch, each
- * tag; a side split: each of its configurations) are compared on that ring: each side in its colour, read against
- * the baseline. The baseline and the sides split are kept in the address. */
+ * each scored, the best and the way to it, what each setting does. Two or more sides (those the address says
+ * outright; else each launch, each tag; a side split: each of its configurations) are compared on that ring: each
+ * side in its colour, read against the baseline. The baseline and the sides split are kept in the address; a side
+ * said outright is taken out of it there. */
 function OverviewLens({ search, onSearch }: Searched) {
-  const named = targetsOf(search).join(" ");
-  const of = useMemo(() => ({ targets: named ? named.split(" ") : [] }), [named]);
+  const named = JSON.stringify(targetsOf(search));
+  const of = useMemo(() => ({ targets: JSON.parse(named) as string[] }), [named]);
+  const said = search.sides;
   const sides = {
     sides: pickedSides(search), baseline: search.baseline, split: search.split ?? [],
     onChange: (change: { baseline?: string; split?: string[] }) => onSearch(comparisonSearch({ ...search, ...change })),
+    ...(said ? { onRemove: (name: string) => onSearch(comparisonSearch({ ...search, sides: said.filter((side) => side.name !== name) })) } : {}),
   };
   return <ExperimentsOverview of={of} name="compared" sidesAsked={sides} />;
 }

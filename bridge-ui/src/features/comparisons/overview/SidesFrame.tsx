@@ -1,19 +1,29 @@
 /** What is compared, where sides are: each side on a line, with its colour and name, what it is, its runs and its
  * best score, and how it reads against the baseline in a few words. A line's own controls make its side the
- * baseline, split it (a side per configuration it has runs of) or put a split one together again; with more than
- * two sides, a side's name clicked shows its reading (the ring's joins and the verdict are that side's). */
+ * baseline, split it (a side per configuration it has runs of) or put a split one together again, and, where the
+ * sides are said outright in the address, take it out; with more than two sides, a side's name clicked shows its
+ * reading (the ring's joins and the verdict are that side's). */
 
 import { plural } from "../../missions/describe";
 import type { PickedSide } from "../sides";
-import { readingShort } from "../sidesSay";
+import { readingShort, targetsSay } from "../sidesSay";
 import { readingText } from "./overview";
 import type { SidesAsked, SidesCompared, SidesRead } from "./sidesCompared";
 import { sideColour } from "./RingGraph";
 
+/** What a side as picked stands for, in a few words: a launch, a tag, or what the targets it was said by name
+ * (`kinds`: what the bridge read each to be, once it has). */
+function pickedSays(side: PickedSide, kinds?: ReadonlyMap<string, string>): string {
+  if ("tag" in side.picked) return `tag ${side.picked.tag}`;
+  if ("targets" in side.picked) return targetsSay(side.picked.targets, kinds);
+  return `launch ${side.picked.launch}`;
+}
+
 /** What a side is, as picked. */
-function whatSays(side: PickedSide, partOf: string | null): string {
+function whatSays(side: PickedSide, partOf: string | null, kinds: ReadonlyMap<string, string>): string {
   if (side.part) return `one configuration of ${partOf ?? side.part.of}`;
   if ("tag" in side.picked) return "tag";
+  if ("targets" in side.picked) return pickedSays(side, kinds);
   const { launch, experiments } = side.picked;
   return experiments ? `${plural(experiments, "experiment")} picked of launch ${launch}` : `launch ${launch}`;
 }
@@ -38,8 +48,12 @@ export function SidesFrame({ asked, sides }: { asked: SidesAsked; sides: SidesCo
   // What a part is a part of, as picked (the side it was split from is no longer one of them).
   const partOf = (side: PickedSide) => {
     const whole = side.part ? asked.sides.find((each) => each.name === side.part!.of) : undefined;
-    return !whole ? null : "tag" in whole.picked ? `tag ${whole.picked.tag}` : `launch ${whole.picked.launch}`;
+    return whole ? pickedSays(whole) : null;
   };
+  // What the bridge read each target picked to be (a file: a mission file, a session file, one sessions include).
+  const kinds = new Map((read?.answer.sides ?? []).flatMap((side) => side.picks.map((pick) => [pick.target, pick.kind] as const)));
+  // The side a line's "remove" takes out: its own, or the one it is the first part of.
+  const removed = (side: PickedSide, first: boolean | undefined) => (side.part ? (first ? side.part.of : null) : side.name);
   return (
     <section className="mo-panel" aria-label="What is compared">
       <div className="mo-panel-head">
@@ -67,7 +81,7 @@ export function SidesFrame({ asked, sides }: { asked: SidesAsked; sides: SidesCo
               ) : (
                 <span className="mo-side-name"><span className="mo-side-swatch" style={{ background: colour }} />{label}</span>
               )}
-              <span className="mo-dim">{whatSays(side, partOf(side))}{read ? ` · ${runsSay(read, index)}` : ""}</span>
+              <span className="mo-dim">{whatSays(side, partOf(side), kinds)}{read ? ` · ${runsSay(read, index)}` : ""}</span>
               <span aria-label="How it reads">
                 {baseline ? <b>baseline</b> : read && against ? readingShort(against, read.answer.sides[index]!.cells, read.format) : ""}
                 {several && read?.focus === index && !baseline ? <span className="mo-dim"> ◀ shown</span> : null}
@@ -83,6 +97,10 @@ export function SidesFrame({ asked, sides }: { asked: SidesAsked; sides: SidesCo
                 {first && (
                   <button type="button" className="mo-link" title="Its configurations as one side again"
                     onClick={() => asked.onChange({ split: asked.split.filter((name) => name !== side.part!.of) })}>one side again</button>
+                )}
+                {asked.onRemove && removed(side, first) !== null && (
+                  <button type="button" className="mo-link" aria-label={`Remove ${side.part ? side.part.of : label}`}
+                    title="Take it out of the comparison" onClick={() => asked.onRemove!(removed(side, first)!)}>remove</button>
                 )}
               </span>
             </div>
