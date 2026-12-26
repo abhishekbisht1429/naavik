@@ -215,3 +215,22 @@ test("sides the bridge cannot read leave the overview as it is, and say so", asy
   expect(screen.getByRole("region", { name: "The selected configuration" })).toBeTruthy();
   expect(screen.queryByRole("region", { name: "The verdict of the sides" })).toBeNull();
 });
+
+test("where sides are compared the verdict's header folds the panels beside the ring: the strip says the side read and how", async () => {
+  renderAt(TWO, () => matchedAnswer());
+
+  const verdictPanel = within(await screen.findByRole("region", { name: "The verdict of the sides" }));
+  // One control for the two panels: on the verdict, not on the selected configuration under it.
+  expect(within(screen.getByRole("region", { name: "The selected configuration" })).queryByRole("button", { name: "Fold this panel" })).toBeNull();
+  fireEvent.click(verdictPanel.getByRole("button", { name: "Fold this panel" }));
+
+  const strip = await screen.findByRole("button", { name: "Open the panel: #2 against #1 · 1 setting apart · ahead in 2 of 2 · clearly in 1 · median +0.012" });
+  expect(screen.queryByRole("region", { name: "The verdict of the sides" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "The selected configuration" })).toBeNull();
+  // The ring keeps the sides while the panels are folded.
+  expect(within(screen.getByRole("img", { name: "Configurations on the mission ring" })).getByLabelText("Pair A1 – B1")).toBeTruthy();
+
+  fireEvent.click(strip);
+  expect(await screen.findByRole("region", { name: "The verdict of the sides" })).toBeTruthy();
+  expect(screen.getByRole("region", { name: "The selected configuration" })).toBeTruthy();
+});

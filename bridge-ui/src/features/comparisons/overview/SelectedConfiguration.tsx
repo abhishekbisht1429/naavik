@@ -12,6 +12,7 @@ import { AnchorLink, MenuItemLink } from "../../../ui/links";
 import { FigureHeight } from "../../../ui/figures";
 import { ALONG_HEIGHT, type AlongLine, AlongOrSaid, AlongTraining, drawnAlong } from "./AlongTraining";
 import { ComparePair } from "./ComparePair";
+import { FoldButton } from "./PanelFold";
 import { namedAs, RunCurves } from "./RunCurves";
 import { runStateColour, runStateText, type RunState } from "./runStates";
 import { RunMark } from "./StateMarks";
@@ -43,9 +44,11 @@ export interface SelectedProps {
   /** The configuration it is compared with, in place (null: none). */
   compared: number | null;
   onCloseCompare: () => void;
+  /** Folds the panel to the ring's side (none: it has no such control here). */
+  onFold?: () => void;
 }
 
-export function SelectedConfiguration({ overview, asked, index, names, launchNumbers, file, comparing, onCompare, compared, onCloseCompare }: SelectedProps) {
+export function SelectedConfiguration({ overview, asked, index, names, launchNumbers, file, comparing, onCompare, compared, onCloseCompare, onFold }: SelectedProps) {
   const configuration = overview.configurations[index]!;
   const settings = settingNames(overview.facts);
   const files = startNames(overview);
@@ -77,7 +80,8 @@ export function SelectedConfiguration({ overview, asked, index, names, launchNum
     <section className="mo-panel" aria-label="The selected configuration" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div className="mo-panel-head">
         <span className="mo-title">{names[index]} · selected</span>
-        <span className="mo-note">{configuration.experiments.length ? `${files[configuration.start]} · level ${configuration.level}` : "a session file no experiment ran as written"}</span>
+        <span className="mo-note" style={{ flex: 1 }}>{configuration.experiments.length ? `${files[configuration.start]} · level ${configuration.level}` : "a session file no experiment ran as written"}</span>
+        {onFold && <FoldButton onFold={onFold} />}
       </div>
       <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
         <span className="mo-mono" style={{ fontSize: 34, fontWeight: 700, color: colour, lineHeight: 1 }} aria-label="Its score">

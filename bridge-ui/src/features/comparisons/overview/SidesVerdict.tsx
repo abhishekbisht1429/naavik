@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import type { Model } from "../../../api/models";
 import { apartSays, matchedSays, reasonSays, relatedSays, withinSays } from "../sidesSay";
 import { cautionsSay, valueText } from "./overview";
+import { FoldButton } from "./PanelFold";
 import { pairSays, type SidesRead } from "./sidesCompared";
 
 function Swatch({ colour }: { colour: string }) {
@@ -26,7 +27,11 @@ function Cautions({ of }: { of: readonly Pick<Model<"VerdictView">, "cautions">[
   );
 }
 
-export function SidesVerdict({ read, onSelect }: { read: SidesRead; onSelect: (configuration: number) => void }) {
+export function SidesVerdict({ read, onSelect, onFold }: {
+  read: SidesRead; onSelect: (configuration: number) => void;
+  /** Folds the panels beside the ring (this one and the selected configuration under it) to the ring's side. */
+  onFold?: () => void;
+}) {
   const { answer, labels, colours, focus, format, cellName } = read;
   const base = answer.baseline;
   const against = answer.against[focus];
@@ -120,7 +125,8 @@ export function SidesVerdict({ read, onSelect }: { read: SidesRead; onSelect: (c
     <section className="mo-panel" aria-label="The verdict of the sides" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <div className="mo-panel-head" style={{ marginBottom: 0 }}>
         <span className="mo-title">Verdict</span>
-        <span className="mo-note">{answer.outcome ? answer.outcome.tag : "nothing to score by"}</span>
+        <span className="mo-note" style={{ flex: 1 }}>{answer.outcome ? answer.outcome.tag : "nothing to score by"}</span>
+        {onFold && <FoldButton onFold={onFold} />}
       </div>
       <div style={{ fontSize: 14, fontWeight: 700 }} aria-label="Which is read against which">
         <Swatch colour={colours[focus]!} />{side} <span className="mo-dim" style={{ fontWeight: 400 }}>against</span>{" "}

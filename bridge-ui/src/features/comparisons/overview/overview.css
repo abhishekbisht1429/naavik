@@ -95,9 +95,56 @@
   column-gap: 0;
 }
 
+/* The panel beside the ring folded: a narrow strip at the ring's side, which takes the room (where the two are
+   side by side: else the strip is a line under the ring). */
+@media (min-width: 1101px) {
+  .mission-overview .mo-middle[data-folded] {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
+
 @media (max-width: 1100px) {
   .mission-overview .mo-middle {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* On a panel's header: folds it to the ring's side. */
+.mission-overview .mo-fold-button {
+  font-size: 14px;
+  line-height: 1;
+  padding: 0 2px;
+}
+
+/* A folded panel: what it is of, written down its strip; a click opens it again. */
+.mission-overview .mo-fold-strip {
+  align-items: center;
+  background: var(--mo-panel);
+  border: 1px solid var(--mo-edge);
+  border-radius: 8px;
+  color: var(--mo-text);
+  cursor: pointer;
+  display: flex;
+  font-size: 12.5px;
+  gap: 10px;
+  justify-content: flex-start;
+  padding: 12px 8px;
+  writing-mode: vertical-rl;
+}
+
+.mission-overview .mo-fold-strip:hover {
+  border-color: rgba(92, 225, 255, 0.6);
+}
+
+.mission-overview .mo-fold-strip > span:first-child {
+  color: var(--mo-title);
+  writing-mode: horizontal-tb;
+}
+
+/* Under the ring where the two are not side by side: a line, read across. */
+@media (max-width: 1100px) {
+  .mission-overview .mo-fold-strip {
+    writing-mode: horizontal-tb;
   }
 }
 

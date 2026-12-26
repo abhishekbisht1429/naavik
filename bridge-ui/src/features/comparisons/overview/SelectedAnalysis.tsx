@@ -9,6 +9,7 @@ import { Link } from "@tanstack/react-router";
 
 import { AnchorLink, MenuItemLink } from "../../../ui/links";
 import { ComparePair } from "./ComparePair";
+import { FoldButton } from "./PanelFold";
 import { ValueChange } from "./ValueChange";
 
 import { iterationSpan, launchReads, namesText, provenanceText, stepText } from "./analyses";
@@ -20,7 +21,7 @@ import { launchPage } from "../../home/pages";
 import { jobAndRecipe } from "../../launches/experimentTree";
 import { plural } from "../../missions/describe";
 
-export function SelectedAnalysis({ overview, asked, index, names, launchNumbers, file, comparing, onCompare, compared, onCloseCompare }: SelectedProps) {
+export function SelectedAnalysis({ overview, asked, index, names, launchNumbers, file, comparing, onCompare, compared, onCloseCompare, onFold }: SelectedProps) {
   const configuration = overview.configurations[index]!;
   const settings = settingNames(overview.facts);
   const starts = startNames(overview);
@@ -58,6 +59,7 @@ export function SelectedAnalysis({ overview, asked, index, names, launchNumbers,
             Open in {fileShort(trained)} ↗
           </Link>
         ))}
+        {onFold && <FoldButton onFold={onFold} />}
       </div>
       <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
         <span className="mo-mono" style={{ fontSize: 34, fontWeight: 700, color: colour, lineHeight: 1 }} aria-label="Its score">

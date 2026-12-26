@@ -9,7 +9,7 @@
 import { SegmentedControl } from "@mantine/core";
 import { useElementSize, useMediaQuery } from "@mantine/hooks";
 import { keepPreviousData } from "@tanstack/react-query";
-import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useDomain } from "../../../api/hooks";
 import { useKept, useRemembered } from "../../../ui/kept";
@@ -20,8 +20,9 @@ import { missionKindColour } from "../../home/homeGraphStyle";
 import "./overview.css";
 import {
   BEST_COLOUR, configurationNames, launchesFile, launchNumbers as numbersOf, ofKey, type Overview, type OverviewAsked,
-  type OverviewOf, overviewQuery,
+  type OverviewOf, overviewQuery, scoredBy, scoreFormat,
 } from "./overview";
+import { readingShort } from "../sidesSay";
 import type { OverviewAt } from "./overviewAddress";
 import { askingEntry, shownEntry } from "./analyses";
 import { ResultsLinks } from "./ResultsLinks";
@@ -29,6 +30,7 @@ import { OverviewHeader } from "./OverviewHeader";
 import { ConfigurationTree } from "./ConfigurationTree";
 import { EveryExperiment } from "./EveryExperiment";
 import { LaunchesFold, launchesSaid } from "./LaunchesFold";
+import { FoldedStrip } from "./PanelFold";
 import { PathSteps } from "./PathSteps";
 import { shownRuns } from "./runStates";
 import { StateHide } from "./StateHide";
@@ -187,6 +189,9 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
   const [hiddenStates, setHiddenStates] = useRemembered<string[]>(`missionOverview:hidden:${keptBy}`, []);
   const shownOf = useMemo(() => shownRuns(overview.configurations.length, overview.experiments, hiddenStates),
     [overview.configurations.length, overview.experiments, hiddenStates]);
+  // The panel beside the ring folded to a strip at its side (the ring takes its room): remembered per overview.
+  const [folded, setFolded] = useRemembered<boolean>(`missionOverview:selectedFolded:${keptBy}`, false);
+  const foldPanel = useCallback(() => setFolded(true), [setFolded]);
   // An analysis mission's own page: its configurations on the training it read, what its analyses recorded.
   const analysisMission = overview.kind === "analysis";
   const colour = missionKindColour(analysisMission ? "analysis" : "training");
@@ -230,13 +235,27 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
   ), [overview, mission, keptBy, asked, onAsk, allLaunches, numbers]);
   // The mission file the selected one's launches are of: where it is launched again.
   const selectedFile = mission ?? (selected === null ? null : launchesFile(overview, overview.configurations[selected]!.launches));
+  // Where sides are read, their verdict is the first panel beside the ring: the control that folds them is on it.
+  const foldSelected = sides.read ? undefined : foldPanel;
   const shown = useMemo(() => (selected === null ? null : analysisMission ? (
     <SelectedAnalysis overview={overview} asked={asked} index={selected} names={names} launchNumbers={numbers} file={selectedFile}
-      comparing={comparing} onCompare={() => setComparing((on) => !on)} compared={compared} onCloseCompare={() => setCompared(null)} />
+      comparing={comparing} onCompare={() => setComparing((on) => !on)} compared={compared} onCloseCompare={() => setCompared(null)} onFold={foldSelected} />
   ) : (
     <SelectedConfiguration overview={overview} asked={asked} index={selected} names={names} launchNumbers={numbers} file={selectedFile}
-      comparing={comparing} onCompare={() => setComparing((on) => !on)} compared={compared} onCloseCompare={() => setCompared(null)} />
-  )), [selected, analysisMission, overview, asked, names, numbers, selectedFile, comparing, compared]);
+      comparing={comparing} onCompare={() => setComparing((on) => !on)} compared={compared} onCloseCompare={() => setCompared(null)} onFold={foldSelected} />
+  )), [selected, analysisMission, overview, asked, names, numbers, selectedFile, comparing, compared, foldSelected]);
+  // What the folded panel's strip says: the side read against the baseline, or the configuration selected and its score.
+  const foldedSays = () => {
+    if (sides.read) {
+      const { answer, labels, focus, format } = sides.read;
+      const against = answer.against[focus];
+      return `${labels[focus]} against ${labels[answer.baseline]}${against ? ` · ${readingShort(against, answer.sides[focus]!.cells, format)}` : ""}`;
+    }
+    if (selected === null) return "";
+    const score = overview.configurations[selected]!.score;
+    const format = scoreFormat(overview.configurations.flatMap((each) => (each.score ? [each.score.mean] : [])));
+    return `${names[selected]} · ${score ? format(score.mean) : scoredBy(overview).unscored}`;
+  };
 
   const historyPanel = (
     <section className="mo-panel" aria-label={history}>
@@ -297,8 +316,8 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
         </section>
       )} end={sides.read ? (
         // The side read against the baseline, and under it the configuration selected on the ring.
-        <div className="mo-side-column"><SidesVerdict read={sides.read} onSelect={select} />{shown}</div>
-      ) : shown} />
+        <div className="mo-side-column"><SidesVerdict read={sides.read} onSelect={select} onFold={foldPanel} />{shown}</div>
+      ) : shown} strip={folded ? <FoldedStrip said={foldedSays()} onOpen={() => setFolded(false)} /> : null} />
       <section className="mo-panel" aria-label="The settings">
         <div className="mo-panel-head">
           <span className="mo-title">{BOTTOM_TITLES[bottom]}</span>
@@ -337,14 +356,20 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
 
 /** The configurations (ring or tree, `start`) and the selected one beside them (`end`; null: none), side by side
  * with a handle between them that shares their width. What they hold is drawn by the page and given: the handle
- * dragged draws this again (their columns), not the page, and the drawings lay themselves out once it rests. */
-function SplitPanes({ keptBy, start, end }: { keptBy: string; start: ReactNode; end: ReactNode | null }) {
-  const split = usePanesSplit(keptBy, end !== null);
+ * dragged draws this again (their columns), not the page, and the drawings lay themselves out once it rests.
+ * `strip`: the panel beside them is folded, and this narrow strip stands for it at their side (they take its room). */
+function SplitPanes({ keptBy, start, end, strip = null }: { keptBy: string; start: ReactNode; end: ReactNode | null; strip?: ReactNode | null }) {
+  const folded = end !== null && strip !== null;
+  const split = usePanesSplit(keptBy, end !== null && !folded);
   return (
-    <div className="mo-middle" ref={split.ref} style={split.columns ? { gridTemplateColumns: split.columns } : undefined}>
+    <div className="mo-middle" ref={split.ref} data-folded={folded || undefined} style={split.columns ? { gridTemplateColumns: split.columns } : undefined}>
       {start}
-      {end !== null && split.handle && <SplitHandle {...split.handle} />}
-      {end}
+      {folded ? strip : (
+        <>
+          {end !== null && split.handle && <SplitHandle {...split.handle} />}
+          {end}
+        </>
+      )}
     </div>
   );
 }
