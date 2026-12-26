@@ -1,0 +1,119 @@
+/* The hub's panel (what every configuration is made of): a fold per component, its settings a tree of rows. It
+   takes the selected panel's look (`mo-*`, overview.css); only what a tree of settings needs is here. */
+
+.mo-shared .mo-shared-files {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.mo-shared .mo-shared-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* A component's fold: its mark and name, what is known of it, and its counts at the row's right; on a narrow
+   panel the counts go under the name, still at the right. */
+.mo-shared .mo-shared-fold {
+  align-items: baseline;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--mo-edge);
+  color: var(--mo-text);
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  gap: 2px 8px;
+  padding: 5px 2px;
+  text-align: left;
+  width: 100%;
+}
+
+.mo-shared .mo-shared-group:first-child .mo-shared-fold {
+  border-top: 0;
+}
+
+.mo-shared .mo-shared-fold:hover {
+  background: rgba(92, 225, 255, 0.06);
+}
+
+.mo-shared .mo-shared-fold:focus-visible {
+  outline: 1px solid var(--mo-title);
+  outline-offset: -1px;
+}
+
+.mo-shared .mo-shared-caret {
+  color: var(--mo-title);
+  flex: none;
+  width: 10px;
+}
+
+.mo-shared .mo-shared-component {
+  color: #fff;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.mo-shared .mo-shared-fold > .mo-dim {
+  font-size: 11px;
+}
+
+.mo-shared .mo-shared-count {
+  align-items: baseline;
+  display: flex;
+  font-size: 11px;
+  gap: 6px;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+/* Its settings: the app's tree to read (ui/StaticTree), its lines as faint as the panel's own. */
+.mo-shared .mo-shared-settings {
+  font-size: 12px;
+  padding: 0 0 6px 4px;
+}
+
+.mo-shared .static-tree {
+  --mantine-color-default-border: var(--mo-faint);
+}
+
+.mo-shared .mo-shared-mapping {
+  color: var(--mo-dim);
+}
+
+/* A setting: its name, its value, and where it comes from at the row's right; each breaks inside itself, and
+   what has no room goes under, where the panel is narrow or the setting deep. */
+.mo-shared .mo-shared-row {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+
+.mo-shared .mo-shared-name {
+  color: var(--mo-text);
+}
+
+.mo-shared .mo-shared-value {
+  color: #fff;
+  font-weight: 700;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A value nobody wrote: there, and not what the mission is about. */
+.mo-shared .mo-shared-row[data-default] .mo-shared-value {
+  color: var(--mo-dim);
+  font-weight: 400;
+}
+
+.mo-shared .mo-shared-row[data-varies] .mo-badge {
+  font-weight: 400;
+}
+
+.mo-shared .mo-shared-origin {
+  font-size: 11px;
+  margin-left: auto;
+  text-align: right;
+}
