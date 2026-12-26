@@ -4,10 +4,13 @@
  * value; of a list, the values more and fewer; "only here" beside the one that says it); with more than two
  * sides it also says who agrees among all of them. What is the same is dim, and a branch that is all the same is
  * folded: a branch clicked opens or folds. Each side's plan says what it was read from (the file as written now,
- * or as a launch ran it); a side with no plan is named with why. */
+ * or as a launch ran it); a side with no plan is named with why. Under the trees, folded: how the text of the two
+ * differs (`/comparisons/text-difference`, asked when it is opened). */
 
 import { Link } from "@tanstack/react-router";
 import { type KeyboardEvent, useMemo, useState } from "react";
+
+import { UnifiedDiff } from "../../../ui/UnifiedDiff";
 
 import { useDomainPost } from "../../../api/hooks";
 import { launchPage } from "../../home/pages";
@@ -18,7 +21,7 @@ import type { LayoutProps } from "../overview/sidesLayouts";
 import { Swatch } from "../overview/SidesVerdict";
 import { sidesQuery } from "../sides";
 import {
-  agree, agreeSays, differsSays, foldedSays, itemsMore, itemsOf, linedUp, noPlanSays, type PlanRow, type PlansCompared, rowsShown, sourceOf,
+  agree, agreeSays, differsSays, foldedSays, itemsMore, itemsOf, linedUp, type PlanRow, type PlansCompared, rowsShown, sourceOf,
 } from "./plans";
 import "./plans.css";
 
@@ -142,6 +145,31 @@ function Trees({ plans, shown, labels, colours, numbers }: {
   );
 }
 
+/** Folded under the trees: how the text `right` was read from differs from that of `left` (each as the plans'
+ * `read_from` names it), as a unified difference; asked of the bridge when it is opened. */
+function TextFold({ left, right, names }: { left: string; right: string; names: readonly [string, string] }) {
+  const [open, setOpen] = useState(false);
+  const asked = useDomainPost("/api/v1/comparisons/text-difference", open ? { left, right } : null);
+  // The answer for these two (not one kept while the next is read).
+  const text = asked.data && asked.data.left === left && asked.data.right === right ? asked.data : null;
+  return (
+    <div className="mo-fold" aria-label="The text of the two">
+      <button type="button" className="mo-fold-line" aria-expanded={open} onClick={() => setOpen((now) => !now)}
+        title={`How the text of ${names[1]}'s mission file differs from that of ${names[0]}'s, line by line`}>
+        <span><span aria-hidden>{open ? "▾" : "▸"}</span> Text</span>
+        <span className="mo-link">{open ? "hide the text's difference" : "show how the two texts differ"}</span>
+      </button>
+      {open && !text && !asked.error && <div className="mo-dim pl-quiet">reading the two texts…</div>}
+      {open && !text && asked.error && <div className="mo-dim pl-quiet" role="alert">The texts cannot be read: {asked.error.message}</div>}
+      {open && text && (
+        text.same ? <div className="mo-dim pl-quiet">the same text</div>
+          : text.difference ? <UnifiedDiff text={text.difference} label={`How the text of ${names[1]} differs from that of ${names[0]}`} />
+            : <div className="mo-dim pl-quiet">The two texts cannot be compared{text.problems.length ? `: ${text.problems.join("; ")}` : ""}</div>
+      )}
+    </div>
+  );
+}
+
 /** How much differs, in a line: between the two shown, and what more among the other sides. */
 function countSays(plans: PlansCompared, shown: readonly [number, number], labels: readonly string[]): string {
   const differing = plans.lines.filter((line) => !agree(line, ...shown)).length;
@@ -162,6 +190,8 @@ export function PlansLinedUp({ read, overview, asked }: LayoutProps) {
     && plans.data.sides.every((name, index) => name === answer.sides[index]!.name) ? plans.data : null;
   const shown: readonly [number, number] = [answer.baseline, focus];
   const has = (side: number) => Boolean(found?.read_from[side]);
+  // Why a side has no plan, as the bridge says it.
+  const lacks = (side: number) => found?.no_plan[side] ?? "no plan to compare";
   const both = found !== null && focus !== answer.baseline && has(shown[0]) && has(shown[1]);
   const without = found ? found.sides.map((_, side) => side).filter((side) => !has(side)) : [];
   const others = found ? found.sides.map((_, side) => side).filter((side) => !shown.includes(side)) : [];
@@ -178,7 +208,7 @@ export function PlansLinedUp({ read, overview, asked }: LayoutProps) {
       {found && !both && (
         <div className="mo-dim pl-quiet" aria-label="No two plans to line up">
           There are not two plans to line up{without.length ? " · " : "."}
-          {without.map((side, at) => <span key={side}>{at ? "; " : ""}{labels[side]}: {noPlanSays(found, side)}</span>)}
+          {without.map((side, at) => <span key={side}>{at ? "; " : ""}{labels[side]}: {lacks(side)}</span>)}
         </div>
       )}
       {found && both && (
@@ -191,12 +221,13 @@ export function PlansLinedUp({ read, overview, asked }: LayoutProps) {
                 <span key={side}>
                   {named(side)}{" "}
                   <span className="mo-dim">
-                    {has(side) ? <Source read={found.read_from[side]} numbers={numbers} /> : noPlanSays(found, side)}
+                    {has(side) ? <Source read={found.read_from[side]} numbers={numbers} /> : lacks(side)}
                   </span>
                 </span>
               ))}
             </div>
           )}
+          <TextFold left={found.read_from[shown[0]]!} right={found.read_from[shown[1]]!} names={[labels[shown[0]]!, labels[shown[1]]!]} />
         </>
       )}
     </section>

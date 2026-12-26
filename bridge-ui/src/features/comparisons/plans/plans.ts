@@ -151,9 +151,3 @@ export function sourceOf(read: string | null | undefined): { file: string } | { 
   const [kind, rest] = [read.slice(0, at), read.slice(at + 1)];
   return kind === "launch" ? { launch: rest } : kind === "file" ? { file: rest } : null;
 }
-
-/** That side `index` has no plan and why, as the bridge says it (among its problems, after the side's name). */
-export function noPlanSays(plans: Pick<PlansCompared, "sides" | "problems">, index: number): string {
-  const named = `${plans.sides[index]}: `;
-  return plans.problems.find((problem) => problem.startsWith(named))?.slice(named.length) ?? "no plan to compare";
-}

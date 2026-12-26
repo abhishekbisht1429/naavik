@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { agreeSays, differsSays, foldedSays, linedUp, noPlanSays, type PlanRow, rowsShown, sourceOf } from "./plans";
+import { agreeSays, differsSays, foldedSays, linedUp, type PlanRow, rowsShown, sourceOf } from "./plans";
 import { NOT_SAID, plansAnswer } from "./plansTesting";
 
 const TWO = [{ name: "old", from: "file:missions/sweep.yaml" }, { name: "new", from: "file:missions/probes.yaml" }];
@@ -119,7 +119,6 @@ test("with more sides the two shown are lined up, and a line they say alike that
   // The same lines with the file now in focus.
   const [against] = linedUp(plans.lines, 0, 2);
   expect([against!.differing, against!.elsewhere]).toEqual([3, 0]);
-  expect(noPlanSays(plans, 3)).toBe("no plan to compare (it picks no mission file)");
 });
 
 test("how two values differ is said in a few words: of two lists, the values one has more and fewer", () => {

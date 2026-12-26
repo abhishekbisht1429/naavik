@@ -161,7 +161,8 @@ test("another side in focus is the one lined up with the baseline, and a launch 
 });
 
 test("fewer than two plans among the two shown: a line says so and why, and nothing is lined up", async () => {
-  renderPlans(THREE, threePlans(), { focus: 3 });
+  // Why a side has none is what the bridge says of that side, whatever its notes are worded as.
+  renderPlans(THREE, { ...threePlans(), problems: [] }, { focus: 3 });
 
   const shown = within(await panel());
   expect((await shown.findByLabelText("No two plans to line up")).textContent)
@@ -169,6 +170,48 @@ test("fewer than two plans among the two shown: a line says so and why, and noth
   expect(shown.queryByRole("treegrid")).toBeNull();
   expect(shown.getByLabelText("How much differs").textContent).toBe("");
   expect(shown.queryByLabelText("The other sides' plans")).toBeNull();
+  expect(shown.queryByRole("button", { name: /Text/ })).toBeNull();
+});
+
+const DIFFERENCE = "--- file:missions/sweep.yaml\n+++ file:missions/probes.yaml\n@@ -1,2 +1,2 @@\n-name: sweep\n+name: probes\n jobs:\n";
+
+test("under the plans the text of the two is folded: opened, it is asked for and drawn as a difference, the baseline's first", async () => {
+  const { askedTexts } = renderPlans(TWO, twoPlans(), { text: () => ({ difference: DIFFERENCE }) });
+
+  const text = within(await within(await panel()).findByLabelText("The text of the two"));
+  const fold = text.getByRole("button", { name: /Text/ });
+  // Not asked for until it is opened.
+  expect(fold.getAttribute("aria-expanded")).toBe("false");
+  expect(askedTexts()).toEqual([]);
+
+  fireEvent.click(fold);
+  const drawn = await text.findByLabelText("How the text of new differs from that of old");
+  expect(askedTexts()).toEqual([{ left: "file:missions/sweep.yaml", right: "file:missions/probes.yaml" }]);
+  expect([...drawn.querySelectorAll("[data-line='removed'], [data-line='added']")].map((line) => line.textContent)).toEqual(["-name: sweep", "+name: probes"]);
+
+  fireEvent.click(fold);
+  expect(text.queryByLabelText("How the text of new differs from that of old")).toBeNull();
+});
+
+test("the text of two launches' mission files is asked as each ran it; the same text is said, and so is a text that cannot be read", async () => {
+  const first = renderPlans(THREE, threePlans(), { overview: OVERVIEW, text: () => ({ same: true }) });
+  let text = within(await within(await panel()).findByLabelText("The text of the two"));
+  fireEvent.click(text.getByRole("button", { name: /Text/ }));
+  expect(await text.findByText("the same text")).toBeTruthy();
+  expect(first.askedTexts()).toEqual([{ left: `launch:${FIRST}`, right: `launch:${SECOND}` }]);
+  cleanup();
+
+  renderPlans(TWO, twoPlans(), { text: (left) => ({ problems: [`${left}: missions/sweep.yaml cannot be read (gone)`] }) });
+  text = within(await within(await panel()).findByLabelText("The text of the two"));
+  fireEvent.click(text.getByRole("button", { name: /Text/ }));
+  expect(await text.findByText("The two texts cannot be compared: file:missions/sweep.yaml: missions/sweep.yaml cannot be read (gone)")).toBeTruthy();
+  cleanup();
+
+  // A bridge that cannot answer.
+  renderPlans(TWO, twoPlans());
+  text = within(await within(await panel()).findByLabelText("The text of the two"));
+  fireEvent.click(text.getByRole("button", { name: /Text/ }));
+  expect((await text.findByRole("alert")).textContent).toMatch(/^The texts cannot be read: /);
 });
 
 test("the plans are asked against the baseline the page names, and a bridge that cannot read them is said quietly", async () => {

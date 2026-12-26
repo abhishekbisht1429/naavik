@@ -15,6 +15,7 @@ import type { SidesRead } from "../overview/sidesCompared";
 import { sideColour } from "../overview/RingGraph";
 import type { PickedSide } from "../sides";
 import { sideOf, sidesAnswer } from "../sidesTesting";
+import type { Model } from "../../../api/models";
 import type { PlanLine, PlansCompared } from "./plans";
 import { PLANS_LAYOUT } from "./plansLayout";
 
@@ -30,6 +31,7 @@ export function plansAnswer(sides: readonly PlanSide[], lines: readonly [string 
   const planned = sides.map((_, index) => index).filter((index) => sides[index]!.from !== null);
   return {
     warnings: [], sides: sides.map((side) => side.name), baseline, read_from: sides.map((side) => side.from),
+    no_plan: sides.map((side) => (side.from === null ? `no plan to compare (${side.problem})` : null)),
     problems: sides.flatMap((side) => (side.from === null ? [`${side.name}: no plan to compare (${side.problem})`] : [])),
     lines: lines.map(([path, ...values]): PlanLine => {
       const held = (side: number) => (values[side] === NOT_SAID ? "not said" : JSON.stringify(values[side]));
@@ -58,10 +60,21 @@ export function readOf(sides: readonly PlanSide[], focus = 1, baseline = 0): Sid
 }
 
 /** The plans' part over the ring, for `sides` as read (`focus` against `baseline`), the bridge answering with
- * `answer` (undefined: it cannot); `overview`: the ring's (null: there is none). */
+ * `answer` (undefined: it cannot); `overview`: the ring's (null: there is none); `text`: how the text of two
+ * sources differs (left out: the bridge cannot say). */
 export function renderPlans(sides: readonly PlanSide[], answer: PlansCompared | undefined,
-  { focus = 1, baseline = 0, overview = null }: { focus?: number; baseline?: number; overview?: Overview | null } = {}) {
-  const bridge = fakeBridge((url) => (url.pathname === "/api/v1/comparisons/plans" && answer ? json(answer) : undefined));
+  { focus = 1, baseline = 0, overview = null, text }: {
+    focus?: number; baseline?: number; overview?: Overview | null;
+    text?: (left: string, right: string) => Partial<Model<"TextDifferenceView">>;
+  } = {}) {
+  const bridge = fakeBridge((url, sent) => {
+    if (url.pathname === "/api/v1/comparisons/plans" && answer) return json(answer);
+    if (url.pathname === "/api/v1/comparisons/text-difference" && text) {
+      const { left, right } = sent.body as { left: string; right: string };
+      return json({ warnings: [], left, right, same: false, difference: "", problems: [], ...text(left, right) });
+    }
+    return undefined;
+  });
   const Above = PLANS_LAYOUT.Above!;
   const part = (
     <div className="mission-overview">
@@ -81,5 +94,7 @@ export function renderPlans(sides: readonly PlanSide[], answer: PlansCompared | 
   );
   /** What the plans were asked by, each time. */
   const askedPlans = () => bridge.sent.filter((each) => each.url.pathname === "/api/v1/comparisons/plans").map((each) => each.body);
-  return { ...bridge, askedPlans };
+  /** The texts whose difference was asked for, each time. */
+  const askedTexts = () => bridge.sent.filter((each) => each.url.pathname === "/api/v1/comparisons/text-difference").map((each) => each.body);
+  return { ...bridge, askedPlans, askedTexts };
 }
