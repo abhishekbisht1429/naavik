@@ -20792,6 +20792,14 @@
             "title": "Within",
             "default": []
           },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/OverviewComponentView"
+            },
+            "type": "array",
+            "title": "Components",
+            "default": []
+          },
           "starts": {
             "items": {
               "$ref": "#/components/schemas/OverviewStartView"
@@ -21054,6 +21062,7 @@
           "facts",
           "shared",
           "within",
+          "components",
           "starts",
           "configurations",
           "links",
@@ -22481,6 +22490,33 @@
         ],
         "title": "OverviewAnalysisVersionView",
         "description": "A version of an analysis mission's analyses: the settings it fixes, and those that differ from the one before."
+      },
+      "OverviewComponentView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "component": {
+            "type": "string",
+            "title": "Component"
+          },
+          "present": {
+            "items": {
+              "type": "boolean"
+            },
+            "type": "array",
+            "title": "Present"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "component",
+          "present"
+        ],
+        "title": "OverviewComponentView",
+        "description": "A component instance of the configurations (`structure.ConfigurationGraph.components`): its name, the\nregistered component it is, and which configurations have it (by `configurations`)."
       },
       "OverviewConfigurationView": {
         "properties": {

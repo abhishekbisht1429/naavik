@@ -6616,6 +6616,11 @@ export interface components {
              * @default []
              */
             within: components["schemas"]["SharedFactView"][];
+            /**
+             * Components
+             * @default []
+             */
+            components: components["schemas"]["OverviewComponentView"][];
             /** Starts */
             starts: components["schemas"]["OverviewStartView"][];
             /** Configurations */
@@ -7241,6 +7246,19 @@ export interface components {
             };
             /** Differs */
             differs: string[];
+        };
+        /**
+         * OverviewComponentView
+         * @description A component instance of the configurations (`structure.ConfigurationGraph.components`): its name, the
+         *     registered component it is, and which configurations have it (by `configurations`).
+         */
+        OverviewComponentView: {
+            /** Name */
+            name: string;
+            /** Component */
+            component: string;
+            /** Present */
+            present: boolean[];
         };
         /**
          * OverviewConfigurationView

@@ -19,7 +19,7 @@ import json
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from naavik.comparison.config import SEEDS, Fact, Value, value_key
+from naavik.comparison.config import SEEDS, Component, Fact, Value, value_key
 from naavik.comparison.configurations import configurations
 from naavik.comparison.effective import LAUNCH, EffectiveConfig, written_session_files
 
@@ -131,6 +131,9 @@ class ConfigurationGraph:
     #: The starting point (`starts`, by index) of each session file given to place (`configuration_graph`'s
     #: `files`), in their order; None: it did not read with the others (said in `problems`).
     placed_files: tuple[int | None, ...] = ()
+    #: Every component instance of any configuration, in the order first met, and which configurations have it
+    #: (`present`, by `nodes`): one with no setting of its own is known here alone.
+    components: tuple[Component, ...] = ()
 
     def node_of(self, experiment: str) -> int:
         """The configuration of `experiment`."""
@@ -319,7 +322,9 @@ def configuration_graph(configs: Sequence[EffectiveConfig], *, defaults="catalog
         shared=tuple(shared), starts=tuple(starts), nodes=nodes, links=links,
         defaults_filled=found.defaults_filled, problems=tuple(problems),
         commits=tuple(config.commit for config in placed), within=tuple(within),
-        placed_files=tuple(start_of_file.get(written.experiment) for written in files_given))
+        placed_files=tuple(start_of_file.get(written.experiment) for written in files_given),
+        components=tuple(Component(found.name, found.implementation, tuple(found.present[column] for column in columns))
+                         for found in compared.components))
 
 
 def linked(matrix, written_matrix, launch_filled, hollow, start_of, level, start_node: Mapping[int, int]):

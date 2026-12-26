@@ -386,6 +386,15 @@ class OverviewTrainedView(ApiModel):
     number: int
 
 
+class OverviewComponentView(ApiModel):
+    """A component instance of the configurations (`structure.ConfigurationGraph.components`): its name, the
+    registered component it is, and which configurations have it (by `configurations`)."""
+
+    name: str
+    component: str
+    present: list[bool]
+
+
 class MissionOverviewView(Reported):
     """Launches at once (`comparison.overview.mission_overview`): a mission file's, or those of the experiments
     `targets` name."""
@@ -401,6 +410,8 @@ class MissionOverviewView(Reported):
     #: What comes with a component not every configuration has (its own fact, `the X entry`, is in `facts`): its
     #: settings, equal in every configuration that has it, with their value there.
     within: list[SharedFactView] = []
+    #: Every component of any configuration, in the order first met (one with no setting of its own is here alone).
+    components: list[OverviewComponentView] = []
     starts: list[OverviewStartView]
     configurations: list[OverviewConfigurationView]
     links: list[OverviewLinkView]
@@ -540,6 +551,8 @@ class MissionOverviewView(Reported):
                                    OriginView.model_validate(first.origin, from_attributes=True))
                     for fact in graph.within
                     for first in [next((item for item in fact.values if item.present), None)] if first is not None],
+            components=[OverviewComponentView(name=item.name, component=item.implementation, present=list(item.present))
+                        for item in graph.components],
             starts=[OverviewStartView(session_file=start.session_file, commit=start.commit, version=start.version,
                                       configuration=start.node, written=[value(item) for item in start.written],
                                       source_file=start.source, source_version=start.source_version)

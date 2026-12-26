@@ -65,6 +65,17 @@ def test_a_configuration_holds_the_replicates_of_every_launch(tmp_path):
                   ) == [1, 2, 3]
 
 
+def test_every_component_of_the_configurations_is_named_with_which_have_it(tmp_path):
+    launch = launched(tmp_path, recipe("sweep", overrides=[], vary=[{**LR, "values": [0.003, 0.0003]}]))
+
+    graph = graph_of(launch)
+
+    held = {item.name: item for item in graph.components}
+    # A component none of whose settings differ is named too: the list is every component, not those that vary.
+    assert {"optimizer", "fine_tuned_model", "flowers102"} <= set(held)
+    assert all(item.present == (True,) * len(graph.nodes) and item.implementation for item in held.values())
+
+
 def test_a_configuration_keeps_its_key_when_later_launches_add_configurations(tmp_path):
     first = launched(tmp_path, recipe("sweep", overrides=[], vary=[{**LR, "values": [0.003, 0.0003]}]))
     second = launched(tmp_path, recipe("sweep", overrides=[], vary=[{**LR, "values": [0.03, 0.003]}]),
