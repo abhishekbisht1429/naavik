@@ -38,9 +38,10 @@ import { RingGraph } from "./RingGraph";
 import { SelectedAnalysis } from "./SelectedAnalysis";
 import { SelectedConfiguration } from "./SelectedConfiguration";
 import { SettingEffects } from "./SettingEffects";
+import { layoutOf } from "../layoutOf";
 import { SidesFrame, SidesKey, SplitOffer } from "./SidesFrame";
-import { SidesVerdict } from "./SidesVerdict";
-import { type SidesAsked, useSidesCompared } from "./sidesCompared";
+import { LAYOUT_PARTS } from "./sidesLayouts";
+import { type SidesAsked, type SidesRead, useSidesCompared } from "./sidesCompared";
 import { Timeline, TimelineLegend } from "./Timeline";
 import { TrainingVsAnalysis } from "./TrainingVsAnalysis";
 import { WhatItRecorded } from "./WhatItRecorded";
@@ -145,13 +146,22 @@ const NOWHERE: OverviewAt = {};
 const NO_NAMES: readonly string[] = [];
 const NO_NUMBERS: ReadonlyMap<string, number> = new Map();
 
-/** Sides compared where there is no ring to draw them on: what is compared, and the side read against the baseline. */
+/** The parts the layout of the side in focus puts round the ring (null: no side is read). */
+function partsOf(read: SidesRead | null) {
+  return read ? LAYOUT_PARTS[layoutOf(read.answer, read.focus)] : null;
+}
+
+/** Sides compared where there is no ring to draw them on: what is compared, and what the layout of the side read
+ * against the baseline shows without one. */
 function SidesAlone({ asked }: { asked: SidesAsked }) {
   const sides = useSidesCompared(asked, null, NO_NAMES, NO_NUMBERS);
+  const parts = partsOf(sides.read);
+  const given = sides.read ? { read: sides.read, overview: null, asked, onSelect: NOTHING } : null;
   return (
     <>
       <SidesFrame asked={asked} sides={sides} />
-      {sides.read && <SidesVerdict read={sides.read} onSelect={NOTHING} />}
+      {given && parts?.Above && <parts.Above {...given} />}
+      {given && parts?.Beside && <parts.Beside {...given} />}
     </>
   );
 }
@@ -220,10 +230,13 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
   const bottom: Bottom = (kept === "analysis" && !analysed) || (kept === "recorded" && !analysisMission) ? "effects" : kept;
   const fallback = overview.best ?? overview.configurations.findIndex((configuration) => configuration.experiments.length > 0);
   const selected = chosen !== null && chosen < overview.configurations.length ? chosen : fallback >= 0 ? fallback : null;
+  // What the layout of the side read against the baseline puts round the ring.
+  const parts = partsOf(sides.read);
   const lit = useMemo(() => {
-    if (litLaunch === null) return null;
+    // A launch hovered or lit by the address; else what the layout lights (a part among the rest of its whole).
+    if (litLaunch === null) return (sides.read && parts?.lit?.(sides.read)) ?? null;
     return new Set(overview.configurations.flatMap((configuration, index) => (configuration.launches.includes(litLaunch) ? [index] : [])));
-  }, [litLaunch, overview.configurations]);
+  }, [litLaunch, overview.configurations, sides.read, parts]);
   // The configuration the address selects (by its key, or by one of its experiments): selected once it is drawn.
   useEffect(() => {
     const index = at.experiment
@@ -255,7 +268,7 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
   // The mission file the selected one's launches are of: where it is launched again.
   const selectedFile = mission ?? (selected === null ? null : launchesFile(overview, overview.configurations[selected]!.launches));
   // Where sides are read, their verdict is the first panel beside the ring: the control that folds them is on it.
-  const foldSelected = sides.read ? undefined : foldPanel;
+  const foldSelected = parts?.Beside ? undefined : foldPanel;
   const shown = useMemo(() => (selected === null ? null : analysisMission ? (
     <SelectedAnalysis overview={overview} asked={asked} index={selected} names={names} launchNumbers={numbers} file={selectedFile}
       comparing={comparing} onCompare={() => setComparing((on) => !on)} compared={compared} onCloseCompare={() => setCompared(null)} onFold={foldSelected} />
@@ -300,6 +313,7 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
       {/* Sides compared: what is compared first, then the ring with the verdict beside it; the history last. */}
       {sidesAsked && (sides.on || sidesAsked.onRemove) && <SidesFrame asked={sidesAsked} sides={sides} />}
       {!sides.on && historyPanel}
+      {sidesAsked && sides.read && parts?.Above && <parts.Above read={sides.read} overview={overview} asked={sidesAsked} onSelect={select} />}
       {sidesAsked && !sides.on && <SplitOffer asked={sidesAsked} sides={sides} />}
       <SplitPanes keptBy={keptBy} start={(
         <section className="mo-panel" aria-label="Configurations">
@@ -334,9 +348,11 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
             </>
           )}
         </section>
-      )} end={sides.read ? (
+      )} end={sidesAsked && sides.read && parts?.Beside ? (
         // The side read against the baseline, and under it the configuration selected on the ring.
-        <div className="mo-side-column"><SidesVerdict read={sides.read} onSelect={select} onFold={foldPanel} />{shown}</div>
+        <div className="mo-side-column">
+          <parts.Beside read={sides.read} overview={overview} asked={sidesAsked} onSelect={select} onFold={foldPanel} />{shown}
+        </div>
       ) : shown} strip={folded ? <FoldedStrip said={foldedSays()} onOpen={() => setFolded(false)} /> : null} />
       <section className="mo-panel" aria-label="The settings">
         <div className="mo-panel-head">
