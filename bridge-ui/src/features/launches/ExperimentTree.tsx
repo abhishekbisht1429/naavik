@@ -10,6 +10,7 @@ import { Box, Button, Group, RangeSlider, SegmentedControl, Stack, Text } from "
 import { type KeyboardEvent, type ReactNode, type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { useKept } from "../../ui/kept";
+import { useHiddenLevels } from "./hiddenLevels";
 import "../../ui/tree/tree.css";
 import "./ExperimentTree.css";
 
@@ -23,7 +24,7 @@ import { RunProgressLine, RunStatusIcon } from "./RunProgressLine";
 import { niceTicks } from "../../ui/axis";
 import { SvgResizeHandle } from "../../ui/SvgResizeHandle";
 import { BAND_PAD, bandColumns, HEADER, HEADING_BASELINE, HEADING_SIZE, LABEL_SIZE, ROOT_SIZE, ROW, rowMiddle, SANS_CHAR, textWidth } from "../../ui/tree/frame";
-import { type Heading, LevelHeadings, useLevelDrag } from "../../ui/tree/LevelHeadings";
+import { type Heading, LevelHeadings, REMOVE_ROOM, useLevelDrag } from "../../ui/tree/LevelHeadings";
 import { type NodeLook, nodeReach, TreeBody } from "../../ui/tree/TreeBody";
 import {
   allExpanded, type Axis, type AxisKind, axisText, checkpointAxis, collapsed, defaultAxis, experimentTree, firstExpanded, labelRow, movedLevel,
@@ -144,7 +145,7 @@ export interface Folding {
   kept: (run: string, iteration: number) => boolean;
 }
 
-export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit = false, runActions, branch = null, onBranch, along, locked, fold }: {
+export function ExperimentTree({ runs: every, selecting, lit, analysed, checkpointsLit = false, runActions, branch = null, onBranch, along, locked, fold }: {
   runs: TreeRuns;
   /** Where the checkpoints are placed, as the page chooses (its charts placed alike), and why they cannot be placed
    * by share of training where they cannot (null: they can); left out, the tree keeps its own. */
@@ -165,6 +166,9 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
   /** Fold the stretches of training between the checkpoints that matter (left out: all to scale). */
   fold?: Folding;
 }) {
+  // The columns the reader hid (a setting, in every tree) are split by no more: the tree is of the rest.
+  const hiding = useHiddenLevels(every);
+  const runs = hiding.runs;
   // The order of the levels (headings dragged), what is open, zoomed and the axis are kept: the tree is as it
   // was left, on this page or the launch's.
   const [order, setOrder] = useKept<string[]>(`tree-order:${runs.keptAs}`, []);
@@ -179,6 +183,17 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
   const lockedWhy = useMemo(() => lockedBranches(root, locked), [root, locked]);
   const [kept, setExpanded] = useKept<Set<string>>(`tree-open:${runs.keptAs}`, () => firstExpanded(root, (node) => lockedWhy.has(node.id)));
   const expanded = useMemo(() => new Set([...kept].filter((id) => !lockedWhy.has(id))), [kept, lockedWhy]);
+  // A column hidden or shown again (here, or in another tree): what was open stays open, whatever its value of it.
+  const hiddenNow = hiding.hidden.join("\u0000");
+  const split = useRef({ root, hidden: hiding.hidden });
+  useEffect(() => {
+    const was = split.current;
+    split.current = { root, hidden: hiding.hidden };
+    const changed = [...was.hidden.filter((level) => !hiding.hidden.includes(level)), ...hiding.hidden.filter((level) => !was.hidden.includes(level))];
+    if (changed.length > 0) setExpanded(reopened(was.root, kept, root, changed));
+    // Only when what is hidden changes: the tree before it is the one kept open.
+  }, [hiddenNow]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (hiddenNow === split.current.hidden.join("\u0000")) split.current = { root, hidden: hiding.hidden };
   const layout = useMemo(() => treeLayout(root, expanded), [root, expanded]);
   const { kind, setKind, axis, shown, setShown, range } = useAxis(runs, along, fold);
   const byRun = useMemo(() => new Map(runs.runs.map((item) => [item.run, item])), [runs]);
@@ -209,7 +224,7 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
   // A band is also as wide as its heading (short values under a long name): each heading has room before the next.
   const headingOf = (level: string) => names.get(level) ?? level;
   layout.levels.forEach((level, depth) => {
-    if (level !== null) widths[depth] = Math.max(widths[depth]!, Math.min(LABEL_MAX, textWidth(headingOf(level), HEADING_SIZE, SANS_CHAR)) + BAND_PAD);
+    if (level !== null) widths[depth] = Math.max(widths[depth]!, Math.min(LABEL_MAX, textWidth(headingOf(level), HEADING_SIZE, SANS_CHAR)) + REMOVE_ROOM + BAND_PAD);
   });
   // A level's column as wide as it was made (its heading's handle), its labels cut to fit.
   layout.levels.forEach((level, depth) => {
@@ -240,7 +255,7 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
 
   // Reordering the levels: a heading dragged to another column's place, or moved with Alt and an arrow.
   const headings: Heading[] = layout.levels.flatMap((level, depth) => (level === null ? []
-    : [{ level, name: headingOf(level), x: columns.x[depth]!, room: columns.room[depth]! }]));
+    : [{ level, name: headingOf(level), x: columns.x[depth]!, room: columns.room[depth]!, removable: true }]));
   const reorder = (next: string[]) => {
     setExpanded(reopened(root, expanded, experimentTree(runs, next)));
     setOrder(next);
@@ -595,11 +610,17 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
         <Button size="compact-xs" variant="subtle" onClick={() => setExpanded(allExpanded(root))}>Expand all</Button>
         <Button size="compact-xs" variant="subtle" onClick={() => setExpanded(collapsed(root))}>Collapse all</Button>
         {order.length > 0 && <Button size="compact-xs" variant="subtle" onClick={() => reorder([])}>Default order</Button>}
+        {hiding.hidden.map((level) => (
+          <Button key={level} size="compact-xs" variant="default" tt="none" aria-label={`Show the ${every.names.get(level) ?? level} column`}
+            title={`${level}: hidden in every tree. Click to split by it again`} onClick={() => hiding.show(level)}>
+            + {every.names.get(level) ?? level}
+          </Button>
+        ))}
         {selecting && <DotLegend analysed={Boolean(selecting.selectable || analysed)} lit={checkpointsLit} unlisted={checkpointsLit && unselectable}
           others={!fold} />}
       </Group>
       <Text size="xs" c="dimmed">
-        {plural(runs.runs.length, "run")}, split by the hyperparameters they differ in (drag a column's heading to reorder the split).
+        {plural(runs.runs.length, "run")}, split by the hyperparameters they differ in (drag a column's heading to reorder the split, × hides a column).
         {selecting ? ` Click a checkpoint to select it, drag to select a range (Alt: deselect)${selecting.selectable ? "; only analysed ones can be selected" : ""}.` : ""}
         {" Ctrl/⌘ + scroll zooms, or drag across the scale; scroll sideways to pan."}
         {kind === "share" && axis.unknownLength.length > 0 && ` ${plural(axis.unknownLength.length, "run")} without a recorded length end at their last checkpoint.`}
@@ -618,7 +639,7 @@ export function ExperimentTree({ runs, selecting, lit, analysed, checkpointsLit 
               <rect x={Math.min(zoomBand.x0, zoomBand.x1)} y={2} width={Math.abs(zoomBand.x1 - zoomBand.x0)} height={HEADER - 4}
                 fill="var(--mantine-primary-color-light)" stroke="var(--mantine-primary-color-filled)" pointerEvents="none" />
             )}
-            <LevelHeadings headings={headings} drag={levelDrag} onMove={moveHeading}
+            <LevelHeadings headings={headings} drag={levelDrag} onMove={moveHeading} onRemove={hiding.hide}
               pointerX={(event) => event.clientX - (event.currentTarget.ownerSVGElement ?? event.currentTarget).getBoundingClientRect().left} />
             {/* each column's width: a handle after it (not while a heading is dragged over them) */}
             {!levelDrag.now && layout.levels.map((level, depth) => level !== null && (

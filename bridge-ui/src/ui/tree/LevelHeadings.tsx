@@ -11,6 +11,9 @@ import type { SvgZoom } from "../svgZoom";
 
 import { clip, fits, HEADING_BASELINE, HEADING_SIZE, SANS_CHAR, textWidth } from "./frame";
 
+/** The room a heading's × takes after its name (px): a column that shows its name whole is that much wider. */
+export const REMOVE_ROOM = 14;
+
 /** How far a press moves before it is a drag, not a click (px). */
 const DRAG_FROM = 4;
 
@@ -88,7 +91,7 @@ export function LevelHeadings({ headings, drag, pointerX, onMove, onRemove, fit 
   return (
     <>
       {headings.map(({ level, name: whole, x, room, removable = false }, place) => {
-        const name = fit(whole, fits(room - (removable ? 14 : 0), HEADING_SIZE, SANS_CHAR));
+        const name = fit(whole, fits(room - (removable ? REMOVE_ROOM : 0), HEADING_SIZE, SANS_CHAR));
         const width = textWidth(name, HEADING_SIZE, SANS_CHAR);
         const dragging = dragged?.level === level && !dragged.adding;
         return over(level, x,
@@ -108,14 +111,14 @@ export function LevelHeadings({ headings, drag, pointerX, onMove, onRemove, fit 
               onMove(level, place + (event.key === "ArrowLeft" ? -1 : 1));
             }}>
             <title>{`${whole}: drag to split by it earlier or later`}</title>
-            <rect className="heading-box" x={x - width / 2 - 6} y={6} width={width + 12 + (removable ? 14 : 0)} height={20} rx={5}
+            <rect className="heading-box" x={x - width / 2 - 6} y={6} width={width + 12 + (removable ? REMOVE_ROOM : 0)} height={20} rx={5}
               fill={dragging ? "var(--tree-drag-fill)" : "transparent"} />
             <text x={x} y={HEADING_BASELINE} textAnchor="middle" fontSize={HEADING_SIZE} fontWeight={700}
               fill={dragging ? "var(--tree-drag-ink)" : "var(--tree-heading)"}>{name}</text>
             {removable && onRemove && (
               <text x={x + width / 2 + 4} y={HEADING_BASELINE} fontSize={11} fill="var(--tree-dim)" role="button" aria-label={`Split no more by ${whole}`}
                 style={{ cursor: "pointer" }} onPointerDown={(event) => event.stopPropagation()}
-                onClick={() => onRemove(level)}>×</text>
+                onClick={() => onRemove(level)}><title>{`Hide the ${whole} column: split no more by it`}</title>×</text>
             )}
           </g>,
         );

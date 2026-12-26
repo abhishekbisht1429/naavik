@@ -67,7 +67,11 @@ export function configurationRuns(overview: Overview, mission: string, added: re
     }
     return { run: String(index), values, checkpoints: [] };
   });
-  return { name: mission, runs, names, seeds: new Set(), keptAs: overviewKey(overview), firstLevels: several ? [FILE_LEVEL] : [] };
+  // A setting is hidden by the name the core gives it (`component:a.b`), as a launch's tree hides it; a job and a
+  // recipe are the reader's to add here, and hidden by nothing else.
+  const hiddenAs = new Map<string, string>(ADDABLE.map((level) => [level, `mission:${level}`]));
+  overview.facts.forEach((fact, index) => hiddenAs.set(factLevel(index), `${fact.component ? `${fact.component}:` : ""}${fact.path.join(".")}`));
+  return { name: mission, runs, names, seeds: new Set(), keptAs: overviewKey(overview), firstLevels: several ? [FILE_LEVEL] : [], hiddenAs };
 }
 
 /** The tree of the configurations, its levels in `order` (none: the session file, then fewest values first). */

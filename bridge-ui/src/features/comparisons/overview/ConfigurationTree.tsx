@@ -19,6 +19,7 @@ import "../../../ui/tree/tree.css";
 import { type ConfigurationPicking, pickSays } from "../picking/configurations";
 import { PickMark } from "../picking/PickMark";
 import { type RingSides, SHARED_CLICK, SHARED_SAYS, SideBand } from "./RingGraph";
+import { useHiddenLevels } from "../../launches/hiddenLevels";
 import { hiddenRunsText, type ShownRuns, shownRuns } from "./runStates";
 import { StateArcs, Wave } from "./StateMarks";
 import {
@@ -76,8 +77,12 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
   const [order, setOrder] = useRemembered<string[]>(`missionTree:order:${overviewKey(overview)}`, []);
   const [added, setAdded] = useRemembered<string[]>(`missionTree:added:${overviewKey(overview)}`, []);
   const offered = useMemo(() => offeredLevels(overview), [overview]);
-  const made = useMemo(() => configurationRuns(overview, mission, added.filter((level) => offered.includes(level))),
+  const every = useMemo(() => configurationRuns(overview, mission, added.filter((level) => offered.includes(level))),
     [overview, mission, added, offered]);
+  // The columns the reader hid (a setting, in every tree) are split by no more: each is offered again beside the
+  // headings, as a job and a recipe are.
+  const hiding = useHiddenLevels(every);
+  const made = hiding.runs;
   const root = useMemo(() => configurationTree(made, order), [made, order]);
   const layout = useMemo(() => treeLayout(root, allExpanded(root)), [root]);
   const depth = Math.max(1, layout.depth);
@@ -97,18 +102,26 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
 
   // The headings: each shown depth's level; dragged to move it (or a job or recipe dragged in to add it).
   const headings: Heading[] = layout.levels.flatMap((level, at) => (level === null ? [] : [{
-    level, name: made.names.get(level) ?? level, x: columns.x[at]!, room: columns.room[at]!, removable: (ADDABLE as readonly string[]).includes(level),
+    level, name: made.names.get(level) ?? level, x: columns.x[at]!, room: columns.room[at]!, removable: true,
   }]));
+  const addable = (level: string) => (ADDABLE as readonly string[]).includes(level);
   const shown = headings.map((heading) => heading.level);
   const move = (level: string, to: number) => setOrder(movedLevel(shown, level, to));
   const add = (level: string, to: number = shown.length) => {
-    setAdded((now) => [...now.filter((each) => each !== level), level]);
+    if (addable(level)) setAdded((now) => [...now.filter((each) => each !== level), level]);
+    else hiding.show(level);
     setOrder(movedLevel(shown, level, to));
   };
   const remove = (level: string) => {
-    setAdded((now) => now.filter((each) => each !== level));
+    if (addable(level)) setAdded((now) => now.filter((each) => each !== level));
+    else hiding.hide(level);
     setOrder((now) => now.filter((each) => each !== level));
   };
+  // What may be split by too: a job or a recipe not added, and each column hidden; each as wide as its name.
+  const offers = [...offered.filter((level) => !shown.includes(level)), ...hiding.hidden].map((level) => {
+    const name = shortText(every.names.get(level) ?? level, 18);
+    return { level, name, whole: every.names.get(level) ?? level, width: Math.max(66, Math.ceil(name.length * 6.4) + 26) };
+  });
   // A heading let go elsewhere moves its level; a level offered is added where it is let go (clicked: last).
   const drag = useLevelDrag(headings, (level, to, adding) => {
     if (adding) add(level, to ?? undefined);
@@ -148,11 +161,11 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
             </g>
           </g>
         )}
-        {/* A job or a recipe to split by too: dragged onto the headings, or clicked. */}
-        {offered.filter((level) => !shown.includes(level)).map((level, place) => {
-          const at = width - 16 - (offered.length - place) * 74;
+        {/* A job, a recipe or a hidden column to split by too: dragged onto the headings, or clicked. */}
+        {offers.map(({ level, name, whole, width: wide }, place) => {
+          const at = width - 16 - offers.slice(place).reduce((sum, offer) => sum + offer.width + 8, 0);
           return (
-            <g key={`offer-${level}`} role="button" tabIndex={0} aria-label={`Split by ${level} too`} data-no-pan style={{ cursor: "grab", outline: "none" }}
+            <g key={`offer-${level}`} role="button" tabIndex={0} aria-label={`Split by ${whole} too`} data-no-pan style={{ cursor: "grab", outline: "none" }}
               transform={drag.now?.adding && drag.now.level === level ? `translate(${(drag.now.x - drag.now.x0) * zoomed.scale}, 0)` : undefined}
               onPointerDown={(event) => {
                 if (event.button !== 0) return;
@@ -160,9 +173,9 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
                 drag.start(level, pointerX(event), true);
               }}
               onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); add(level); } }}>
-              <title>{`Drag ${level} onto the headings to split by it there, or click to split by it last`}</title>
-              <rect x={at} y={7} width={66} height={19} rx={9.5} fill="#0c1222" stroke="#2c3a63" strokeDasharray="3 2" />
-              <text x={at + 33} y={20} fontSize={11} fill="#aab6dc" textAnchor="middle">+ {level}</text>
+              <title>{`${addable(level) ? "" : "Hidden in every tree. "}Drag ${whole} onto the headings to split by it there, or click to split by it last`}</title>
+              <rect x={at} y={7} width={wide} height={19} rx={9.5} fill="#0c1222" stroke="#2c3a63" strokeDasharray="3 2" />
+              <text x={at + wide / 2} y={20} fontSize={11} fill="#aab6dc" textAnchor="middle">+ {name}</text>
             </g>
           );
         })}
