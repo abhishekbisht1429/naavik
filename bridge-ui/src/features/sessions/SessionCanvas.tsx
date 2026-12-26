@@ -41,8 +41,9 @@ import { type CSSProperties,
 import { ActionGlyph } from "../../ui/actionIcons";
 import { IssueList, IssueStatusIcon, type IssueStatusProps } from "./IssueStatus";
 import { keyTip, linkTip, needsTip, outputTip, type PinTip, reachOf } from "./pinTips";
-import { rerouteMoved, type RoutedWire, stretched } from "./orthogonal";
+import { type LaidRoute, type RoutedWire, stretched } from "./orthogonal";
 import type { Point } from "./routes";
+import { useRoutes } from "./useRoutes";
 import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, headOf, isFrame, RIBBON_TAB, RIBBON_WIDTH, routingShapes,
   type RunMarker, type Side, RUN_ORDER } from "./canvas";
 import { type Category, type Pin, type PinState, type Wiring } from "./wiring";
@@ -902,9 +903,6 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
   });
 }
 
-/** How long what is dragged rests before its lines are routed again. */
-const REST_MS = 120;
-
 /** Where each node of `shown` is (`at`), and where a laid-out route's point, anchored to a node, is with it (`follow`). */
 function following(nodes: CanvasNode[], shown: Node<Data>[]) {
   const laid = new Map(nodes.map((node) => [node.id, node]));
@@ -1130,61 +1128,67 @@ export default function SessionCanvas({
       },
     };
   }, [focus, nodes, flow]);
-  // While something is dragged its lines only stretch to it; they are routed again once it rests.
+  // While something is dragged its lines only stretch to it; they are routed once it is dropped.
   const dragging = shown.some((node) => node.dragging);
-  const [rested, setRested] = useState(shown);
-  useEffect(() => {
-    if (!dragging) {
-      setRested(shown);
-      return;
-    }
-    const timer = setTimeout(() => setRested(shown), REST_MS);
-    return () => clearTimeout(timer);
-  }, [dragging, shown]);
-  const basis = dragging ? rested : shown;
-  const routed = useMemo(() => {
+  const [rest, setRest] = useState(shown);
+  if (!dragging && rest !== shown) setRest(shown);
+  const basis = dragging ? rest : shown;
+  // What the router reads, where everything rests: the cards at their laid-out size (which the pins are placed
+  // on), the frames as large as they are now (walls), the cards not where they were laid out.
+  const resting = useMemo(() => {
     const { byId, at, follow } = following(nodes, basis);
-    // Each route as laid out where nothing it joins moved; else routed again round the cards where
-    // they are now (at their laid-out size, which the pins are placed on), the frames as walls.
-    const routes = visible.filter((edge) => edge.route).map((edge) => ({ id: edge.id, laid: edge.route!, moved: edge.route!.map(follow) }));
-    // Cards at their laid-out size (which the pins are placed on); frames as large as they are now.
-    const { cards, frames, framesRound } = routingShapes(nodes.filter((node) => byId.has(node.id)), (node) => {
+    const here = nodes.filter((node) => byId.has(node.id));
+    const { cards, frames, framesRound } = routingShapes(here, (node) => {
       const shownNode = byId.get(node.id)!;
       return isFrame(node)
         ? { id: node.id, ...at(node.id), width: shownNode.measured?.width ?? shownNode.width ?? node.width,
           height: shownNode.measured?.height ?? shownNode.height ?? node.height }
         : { id: node.id, ...at(node.id), width: node.width, height: node.height };
     });
-    const movedCards = new Set(nodes.filter((node) => !isFrame(node) && byId.has(node.id)).filter((node) => {
+    const moved = here.filter((node) => {
       const now = at(node.id);
-      return Math.abs(now.x - node.x) > 0.5 || Math.abs(now.y - node.y) > 0.5;
-    }).map((node) => node.id));
-    return rerouteMoved(routes, cards, movedCards, frames, framesRound);
-  }, [nodes, basis, visible]);
-  const follow = useMemo(() => {
-    if (basis === shown) return routed;
-    const [then, now] = [following(nodes, basis).follow, following(nodes, shown).follow];
-    const by = (pin: Point) => {
-      const [was, is] = [then(pin), now(pin)];
-      return { x: is.x - was.x, y: is.y - was.y };
-    };
-    const laid = new Map(visible.filter((edge) => edge.route?.length).map((edge) => [edge.id, edge.route!]));
-    return new Map([...routed].map(([id, wire]) => {
-      const route = laid.get(id);
-      const points = route ? stretched(wire.points, by(route[0]!), by(route.at(-1)!)) : wire.points;
-      return [id, points === wire.points ? wire : { ...wire, points }] as const;
+      return !isFrame(node) && (Math.abs(now.x - node.x) > 0.5 || Math.abs(now.y - node.y) > 0.5);
+    }).map((node) => node.id);
+    const round = Object.fromEntries(here.map((node) => [node.id, framesRound(node.id)]));
+    // Each line's route as laid out, and moved with what it joins.
+    const laid = (lines: CanvasEdge[]): LaidRoute[] =>
+      lines.filter((edge) => edge.route).map((edge) => ({ id: edge.id, laid: edge.route!, moved: edge.route!.map(follow) }));
+    return { shapes: { cards, frames, moved, round }, laid };
+  }, [nodes, basis]);
+  // The lines always shown keep their routes whatever is pointed at; those shown only while a card is pointed at
+  // are routed over them. Both only when what the router reads says something else (`useRoutes`).
+  const always = useMemo(() => edges.filter((edge) => !edge.onRequest && !edge.whenPointed), [edges]);
+  const under = useRoutes(useMemo(() => ({ ...resting.shapes, routes: resting.laid(always) }), [resting, always]));
+  const over = useRoutes(useMemo(() => {
+    const routes = resting.laid(edges.filter((edge) => (edge.onRequest || edge.whenPointed) && (edge.source === pointed || edge.target === pointed)));
+    return { ...resting.shapes, routes, placed: routes.length ? [...under.routes.values()].map((wire) => wire.points) : [] };
+  }, [resting, edges, pointed, under]));
+  // Each line as last routed, its ends stretched to where they are now (what it joins is being dragged, or its
+  // routes there are still being found); one not routed yet, as laid out, moved with what it joins.
+  const wires = useMemo(() => {
+    const now = following(nodes, shown).follow;
+    const routed = new Map([under, over].flatMap(({ routes, of }) => of.routes.flatMap((route) => {
+      const wire = routes.get(route.id);
+      return wire ? [[route.id, { wire, from: route.moved }] as const] : [];
+    })));
+    const by = (pin: Point, was: Point) => ({ x: now(pin).x - was.x, y: now(pin).y - was.y });
+    return new Map(visible.filter((edge) => edge.route).map((edge): [string, RoutedWire] => {
+      const [route, known] = [edge.route!, routed.get(edge.id)];
+      if (!known) return [edge.id, { points: route.map(now), pinched: false }];
+      const points = stretched(known.wire.points, by(route[0]!, known.from[0]!), by(route.at(-1)!, known.from.at(-1)!));
+      return [edge.id, points === known.wire.points ? known.wire : { ...known.wire, points }];
     }));
-  }, [nodes, basis, shown, routed, visible]);
+  }, [nodes, shown, under, over, visible]);
   // An edge drawn as before stays the same object, so that only those that changed are drawn again.
   const drawnEdges = useRef(new Map<string, { of: CanvasEdge; wire: RoutedWire | undefined; lit: boolean; faded: boolean; edge: Edge }>());
   const lines = useMemo(() => visible.map((of) => {
-    const [wire, isLit, faded] = [follow.get(of.id), lit?.edges.has(of.id) ?? false, lit !== null && !lit.edges.has(of.id)];
+    const [wire, isLit, faded] = [wires.get(of.id), lit?.edges.has(of.id) ?? false, lit !== null && !lit.edges.has(of.id)];
     const before = drawnEdges.current.get(of.id);
     if (before && before.of === of && before.wire === wire && before.lit === isLit && before.faded === faded) return before.edge;
     const edge = edgeOf(of, isLit, faded, wire);
     drawnEdges.current.set(of.id, { of, wire, lit: isLit, faded, edge });
     return edge;
-  }), [visible, lit, follow]);
+  }), [visible, lit, wires]);
   // A drop only where it fits: an output onto an input pin of its category, of another component.
   const ends = (connection: Connection | Edge) => {
     const outFirst = connection.sourceHandle === OUT;

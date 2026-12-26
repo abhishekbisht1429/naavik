@@ -431,13 +431,16 @@ apply yet, a value still to be filled in, say):
   tighten it (below its laid-out size), moved apart grow it, nothing in it
   moving on the canvas. Lines are drawn as laid out
   until a component at one of their ends is dragged, or one is dragged onto
-  them: those stretch with it while it moves and, once it rests, are routed
-  again, at right angles, round the components where
+  them: those stretch with it while it moves, pauses included, and, once it
+  is dropped, are routed again (drawn stretched until their routes are found,
+  which does not hold up the page), at right angles, round the components where
   they are now (never through one, keeping clear of it), leaving and entering
   their pins as before, crossing only the frames round one of their ends and
   each of those once, and kept a lane's width off every other line and off
-  the frames' edges. A line with no room for that (a component dropped onto
-  another, or over the iteration) is drawn dashed red. Where things were moved
+  the frames' edges. A line drawn only while one of its ends is pointed at is
+  routed over the others, which stay where they are. A line with no room for
+  that (a component dropped onto another, or over the iteration) is drawn
+  dashed red. Where things were moved
   is kept per session until **Reset layout**.
 - Pointed at or focused, a pin says what it is: a needs pin its dependency,
   category, what it is for and what fills it; a spare output what its component
