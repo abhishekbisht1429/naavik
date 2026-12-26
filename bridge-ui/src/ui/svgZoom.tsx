@@ -1,7 +1,9 @@
 /** Zooming into an SVG drawing and moving about it: Ctrl or ⌘ and the wheel, or a pinch (a trackpad's, or two
  * fingers), zooms at the pointer (a plain wheel still scrolls the page, and says how to zoom); a drag moves it; a
  * double-click, or "fit", shows the whole again. Never smaller than the whole, nor moved past its edges. What may
- * not start a move (a handle, a heading dragged) is marked `data-no-pan`. No graph library: plain pointer events. */
+ * not start a move (a handle, a heading dragged) is marked `data-no-pan`. What heads the drawing may be pinned to
+ * its top (`pinned`, `pin`): it stays there, as large as it is, over its place across the drawing. No graph
+ * library: plain pointer events. */
 
 import { ActionIcon, Group, Tooltip } from "@mantine/core";
 import { type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
@@ -19,6 +21,14 @@ const SETTLED_MS = 160;
 interface View { k: number; x: number; y: number }
 const WHOLE: View = { k: 1, x: 0, y: 0 };
 
+/** Where what is pinned at `x` across the drawing is moved to, the drawing shown as `view`: over `x` as it is shown
+ * now, neither moved down nor made larger. */
+export function pinnedTransform(view: { k: number; x: number }, x: number): string {
+  return `translate(${view.x + (view.k - 1) * x},0)`;
+}
+/** What says where an element is pinned (its place across the drawing). */
+const PIN = "data-pin-x";
+
 export interface SvgZoom {
   /** Give it to the `<svg>`. */
   ref: (svg: SVGSVGElement | null) => void;
@@ -31,6 +41,11 @@ export interface SvgZoom {
   zoomBy: (factor: number) => void;
   /** A point on the page in the drawing's own coordinates. */
   local: (clientX: number, clientY: number) => { x: number; y: number };
+  /** For a `<g>` outside the one that zooms, holding what is pinned to the drawing's top (a row of headings): it
+   * does not move down or grow as the drawing zooms and moves. */
+  pinned: (group: SVGGElement | null) => void;
+  /** For a `<g>` in it drawn at `x` across the drawing: it stays over `x` as the drawing is shown now. */
+  pin: (x: number) => { "data-pin-x": number; transform: string };
   /** A plain wheel just went over it: say how to zoom. */
   hinted: boolean;
 }
@@ -43,6 +58,7 @@ export function useSvgZoom(width: number, height: number, most = 6): SvgZoom {
   // once it settles; so each step moves the drawing alone, not the page drawn again (with many dots, slow).
   const now = useRef(view);
   const group = useRef<SVGGElement | null>(null);
+  const pinnedGroup = useRef<SVGGElement | null>(null);
   const frame = useRef(0);
   const settling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const settle = useCallback((next: View) => {
@@ -64,6 +80,10 @@ export function useSvgZoom(width: number, height: number, most = 6): SvgZoom {
         frame.current = 0;
         const { k, x, y } = now.current;
         group.current?.setAttribute("transform", `translate(${x},${y}) scale(${k})`);
+        // What is pinned follows across at once, as the drawing does (the page draws it again once it settles).
+        pinnedGroup.current?.querySelectorAll(`[${PIN}]`).forEach((element) => {
+          element.setAttribute("transform", pinnedTransform(now.current, Number(element.getAttribute(PIN))));
+        });
       });
     }
     clearTimeout(settling.current);
@@ -187,10 +207,13 @@ export function useSvgZoom(width: number, height: number, most = 6): SvgZoom {
     return { x: (clientX - (box?.left ?? 0) - x) / k, y: (clientY - (box?.top ?? 0) - y) / k };
   }, [svg]);
   const setGroup = useCallback((element: SVGGElement | null) => { group.current = element; }, []);
+  const setPinned = useCallback((element: SVGGElement | null) => { pinnedGroup.current = element; }, []);
+  const pin = useCallback((x: number) => ({ [PIN]: x, transform: pinnedTransform(view, x) }) as { "data-pin-x": number; transform: string },
+    [view]);
 
   return {
     ref: setSvg, transform: `translate(${view.x},${view.y}) scale(${view.k})`, group: setGroup, zoomed: view.k > 1.001, scale: view.k,
-    fit, zoomBy, local, hinted,
+    fit, zoomBy, local, hinted, pinned: setPinned, pin,
   };
 }
 

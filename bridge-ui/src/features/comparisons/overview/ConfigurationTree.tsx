@@ -125,15 +125,27 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
         onPointerMove={(event) => { drag.move(pointerX(event)); }} onPointerUp={() => { drag.end(); }}
         onPointerCancel={drag.cancel} onPointerLeave={drag.cancel}>
         <g transform={zoomed.transform} ref={zoomed.group}>
-        <LevelHeadings headings={headings} drag={drag} pointerX={pointerX} onMove={move} onRemove={remove} fit={shortText} />
+        <ConfigurationBody overview={overview} mission={mission} colour={colour} names={names} launchNumbers={launchNumbers} selected={selected}
+          onSelect={onSelect} lit={lit} shown={shownOf} sides={sides} picking={picking} onRoot={onRoot} rootSelected={rootSelected} made={made} layout={layout} width={width} height={height} columns={columns} bar={bar} />
+        </g>
+        {/* The headings' row, pinned over the rows that pass under it zoomed in: each heading over its column, as
+            large as it is; the levels offered stay at its end. */}
+        <g ref={zoomed.pinned} data-pinned>
+        <rect x={0} y={0} width={width} height={HEADER - 4} fill="var(--tree-ground)" data-pinned-ground />
+        <LevelHeadings headings={headings} drag={drag} pointerX={pointerX} onMove={move} onRemove={remove} fit={shortText} pinned={zoomed} />
         {/* Over the scores' tracks: what they are, which way is better, and their ends. */}
         {by && range && (
           <g aria-label={`Scores: ${by.tag}, ${format(least)} to ${format(most)}, ${by.higher_is_better ? "higher" : "lower"} is better`} pointerEvents="none">
-            <text x={leafX + 18} y={13} fontSize={10} fill={DIM} fontFamily={MONO}>
-              {`${shortText(by.tag, 14)} · ${by.higher_is_better ? "higher is better →" : "← lower is better"}`}
-            </text>
-            <text x={leafX + 18} y={27} fontSize={9.5} fill={DIM} fontFamily={MONO}>{format(least)}</text>
-            <text x={leafX + 18 + bar} y={27} fontSize={9.5} fill={DIM} fontFamily={MONO} textAnchor="end">{format(most)}</text>
+            {/* Each over its end of the track, which is longer zoomed in. */}
+            <g {...zoomed.pin(leafX + 18)}>
+              <text x={leafX + 18} y={13} fontSize={10} fill={DIM} fontFamily={MONO}>
+                {`${shortText(by.tag, 14)} · ${by.higher_is_better ? "higher is better →" : "← lower is better"}`}
+              </text>
+              <text x={leafX + 18} y={27} fontSize={9.5} fill={DIM} fontFamily={MONO}>{format(least)}</text>
+            </g>
+            <g {...zoomed.pin(leafX + 18 + bar)}>
+              <text x={leafX + 18 + bar} y={27} fontSize={9.5} fill={DIM} fontFamily={MONO} textAnchor="end">{format(most)}</text>
+            </g>
           </g>
         )}
         {/* A job or a recipe to split by too: dragged onto the headings, or clicked. */}
@@ -141,7 +153,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
           const at = width - 16 - (offered.length - place) * 74;
           return (
             <g key={`offer-${level}`} role="button" tabIndex={0} aria-label={`Split by ${level} too`} data-no-pan style={{ cursor: "grab", outline: "none" }}
-              transform={drag.now?.adding && drag.now.level === level ? `translate(${drag.now.x - drag.now.x0}, 0)` : undefined}
+              transform={drag.now?.adding && drag.now.level === level ? `translate(${(drag.now.x - drag.now.x0) * zoomed.scale}, 0)` : undefined}
               onPointerDown={(event) => {
                 if (event.button !== 0) return;
                 (event.currentTarget.ownerSVGElement as Element | null)?.setPointerCapture?.(event.pointerId);
@@ -154,9 +166,6 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
             </g>
           );
         })}
-
-        <ConfigurationBody overview={overview} mission={mission} colour={colour} names={names} launchNumbers={launchNumbers} selected={selected}
-          onSelect={onSelect} lit={lit} shown={shownOf} sides={sides} picking={picking} onRoot={onRoot} rootSelected={rootSelected} made={made} layout={layout} width={width} height={height} columns={columns} bar={bar} />
         </g>
       </svg>
       <ZoomButtons zoom={zoomed} label="the tree" style={{ top: 4, left: 8 }} />
