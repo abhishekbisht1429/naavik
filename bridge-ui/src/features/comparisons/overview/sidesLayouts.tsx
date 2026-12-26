@@ -5,6 +5,7 @@
 
 import type { ReactNode } from "react";
 
+import { FILES_LAYOUT } from "../components";
 import type { Layout } from "../layoutOf";
 import { PLANS_LAYOUT } from "../plans/plansLayout";
 import { BeforeAndAfter } from "./BeforeAndAfter";
@@ -41,8 +42,8 @@ const RUNS: LayoutParts = { Beside: SidesVerdict };
 
 export const LAYOUT_PARTS: Record<Layout, LayoutParts> = {
   runs: RUNS,
-  // Its own drawing (the components the files hold) is to come: as runs until then.
-  files: RUNS,
+  // The components the files hold, laid over each other, over the ring; the verdict beside it as with runs.
+  files: FILES_LAYOUT,
   // The two plans as written, lined up, over the ring; the verdict beside it as with runs.
   plans: PLANS_LAYOUT,
   // The part lit on the ring; beside it, the whole's configurations as bars with the part among them.
