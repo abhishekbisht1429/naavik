@@ -841,16 +841,18 @@ ok: 6 experiment(s) in 1 job(s); commit ...
   running gives the checkpoints written so far -- unless the analysis runs
   `after` it: then each task chooses its checkpoint when it starts
   ([below](#running-after-another-launch-after)).
-- **Where the source is read.** On the host the analysis runs on, if the
-  training ran there. For a launch on this machine, a training launch
-  from another host is read from its fetched copy (`<id>/` in
+- **Where the source is read.** Where the training ran, read-only,
+  whatever of it is fetched here: on the host the analysis runs on, if
+  the training ran there; otherwise on the training's host, and the
+  checkpoints the analysis chooses are copied when it is launched
+  ([below](#checkpoint-copies-an-analysis-on-another-host)). Only when
+  the training cannot be read where it ran (its host is not reached, or
+  its folder there is gone), a launch on this machine reads its fetched
+  copy (`<id>/` in
   [the project's fetched directory](#where-fetched-launches-are-kept))
-  when there is one (`naavik fetch <id>`; add `--checkpoints all` for
-  `checkpoint: all`), without reaching the training's host. Otherwise it
-  is read on the training's host, and the checkpoints the analysis
-  chooses are copied when it is launched
-  ([below](#checkpoint-copies-an-analysis-on-another-host)). The source's
-  receipt must be on this machine.
+  alone, if there is one: the launch's notes say so, and a checkpoint
+  that copy lacks is reported as missing there, not as one the training
+  never wrote. The source's receipt must be on this machine.
 - **Fine-tuning from each checkpoint.** In a training session, `into`
   must be an import's checkpoint (`{path: import_components.<name>.checkpoint}`):
   each checkpoint chosen makes one fine-tune starting from it. The receipt
@@ -927,12 +929,13 @@ note: the 6 chosen checkpoint(s) of arch-20261118T090000Z-9e04101571a2 are copie
   launch it once the training has ended.
 - A training launch on this machine analysed on a host is copied from
   its own folder, with nothing to fetch.
-- **An analysis on this machine** of a training launch on a host, with no
-  fetched copy of it here yet, fetches the checkpoints it chooses into
-  that fetched copy when it is launched, and reads them there: the
-  fetched copy is the copy, and nothing is sent. Later launches read the
-  fetched copy as it is, without reaching the training's host; to analyse
-  other checkpoints of it, `naavik fetch` them first.
+- **An analysis on this machine** of a training launch on a host fetches
+  the checkpoints it chooses into the training's fetched copy here when
+  it is launched, and reads them there: the fetched copy is the copy, and
+  nothing is sent. A checkpoint that copy holds already is not fetched
+  again; one it lacks is fetched, whether the copy was made by
+  `naavik fetch` (of its metrics alone, say) or by an earlier analysis of
+  other checkpoints.
 
 ### Starting from another launch's checkpoint: a checkpoint reference
 

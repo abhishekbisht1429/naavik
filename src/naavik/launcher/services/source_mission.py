@@ -3,19 +3,25 @@ a recipe's `from_mission`.
 
 Found from the source's receipt on this machine (`launch_place`: for a source
 launched with `connection: local`, this machine when its folder is here, even
-under another hostname than the one it was launched under):
+under another hostname than the one it was launched under). A mission's
+checkpoints are listed where it ran, whatever is fetched here:
 - the source is on the host this mission runs on: its checkpoints are
   listed there, read-only, in one command (`find_checkpoints`, as `resume`
   and `fetch` do);
-- the source ran elsewhere and this mission runs on this machine: its copy
-  brought back by `naavik fetch` (`<fetched>/<mission-id>`) is read when
-  there is one (the training's host is not reached);
-- otherwise (the source ran on another host than this mission's, or on
-  this machine): its checkpoints are listed where they are, read-only, and
+- the source is elsewhere (another host than this mission's, or this
+  machine): its checkpoints are listed where they are, read-only, and
   each one chosen is copied to this mission's host when it is launched
   (`SourceMission.held_on`: a checkpoint copy, passing through its fetched
   copy here unless it is on this machine; for a mission on this machine,
-  the fetched copy is the copy).
+  the fetched copy is the copy, and a checkpoint it holds already is not
+  fetched again). A fetched copy says nothing of what the source has: a
+  fetch of its metrics, or an earlier analysis of other checkpoints, leaves
+  one without the checkpoints chosen now;
+- the source cannot be read where it ran (its host is not reached, its
+  folder is gone there, or where it is is not known) and this mission runs
+  on this machine: its copy brought back by `naavik fetch`
+  (`<fetched>/<mission-id>`) is read when there is one, alone, and the
+  answer says why (`SourceMission.not_read_where_it_ran`).
 """
 
 from __future__ import annotations
@@ -58,7 +64,6 @@ def _read(mission_id, profile, receipts_dir, fetched, require_tools):
     from naavik.launcher.services.resume import task_index
     from naavik.launcher.services.status import fetch_batches, missing_files
 
-    held_on = None
     receipt = _receipt(mission_id, receipts_dir)
     if not receipt.get("staged"):
         raise HpcError(f"{mission_id} never reached its host ({receipt.get('status')}); it has "
@@ -70,6 +75,7 @@ def _read(mission_id, profile, receipts_dir, fetched, require_tools):
                        "analyse it on this machine")
     place, host = launch_place(receipt), target_of_profile(profile)
     source = place.target
+    copy_here = host.is_local and os.path.isdir(os.path.join(fetched, mission_id))
     if source == host:
         if require_tools is not None:
             require_tools(*host.tools(transfer=False))
@@ -79,19 +85,20 @@ def _read(mission_id, profile, receipts_dir, fetched, require_tools):
         if problem := missing_files(receipt, files):
             raise HpcError(f"{problem} on {host}")
         names = list(task_index(files.tables))
-        where = f"on host '{profile.name}' (read-only)"
-    elif host.is_local and os.path.isdir(os.path.join(fetched, mission_id)):
-        executor, mission_dir, names = fetched_copy(mission_id, fetched)
-        where = f"from its fetched copy {mission_dir}"
-    elif source is None:
+        return _listed(executor, mission_dir, names, mission_id, f"on host '{profile.name}' (read-only)",
+                       mission_dir=mission_dir)
+    if source is None:
+        if copy_here:
+            return _from_fetched_copy(mission_id, fetched, f"it {place.refusal}")
         if place.another:
             raise HpcError(f"{mission_id} {place.refusal}")
         raise HpcError(f"{mission_id} {place.problem}; launch the analysis from {recorded} ({place.seen})")
-    else:
-        # Held on another host: listed there; each chosen one is copied to
-        # this mission's host when it is launched (to this machine: fetched
-        # into the mission's fetched copy, which is then the copy).
-        here = source.is_local
+    # Held on another host: listed there; each chosen one is copied to this
+    # mission's host when it is launched (to this machine: fetched into the
+    # mission's fetched copy, which is then the copy).
+    here = source.is_local
+    name = receipt.get("profile") or str(source)
+    try:
         if require_tools is not None:
             require_tools(*source.tools(transfer=True), *host.tools(transfer=True))
         executor = ports_for(source).executor
@@ -100,16 +107,36 @@ def _read(mission_id, profile, receipts_dir, fetched, require_tools):
         if problem := missing_files(receipt, files):
             raise HpcError(f"{problem} on {source}")
         names = list(task_index(files.tables))
-        name = receipt.get("profile") or str(source)
         held_on = HeldOn(source.as_json(), name, mission_dir,
                          None if here else os.path.abspath(os.path.join(fetched, mission_id)))
-        where = f"on {'this machine' if here else f'host {name!r}'} (read-only)"
-    found, variants, _ = read_checkpoints(executor, mission_dir, names, mission_id)
+        return _listed(executor, mission_dir, names, mission_id,
+                       f"on {'this machine' if here else f'host {name!r}'} (read-only)", held_on=held_on)
+    except HpcError as error:
+        if not copy_here:
+            raise
+        # What is here is all that can be read: said, so that a checkpoint it
+        # lacks is not taken for one the training never wrote.
+        return _from_fetched_copy(mission_id, fetched,
+                                  f"it could not be read on {'this machine' if here else f'host {name!r}'} ({error})")
+
+
+def _from_fetched_copy(mission_id, fetched, why: str) -> SourceMission:
+    """The mission's fetched copy here, read alone because (`why`) the mission
+    is not read where it ran."""
+    executor, mission_dir, names = fetched_copy(mission_id, fetched)
+    return _listed(executor, mission_dir, names, mission_id, f"from its fetched copy {mission_dir}",
+                   not_read_where_it_ran=why)
+
+
+def _listed(executor, folder, names, mission_id, where, *, mission_dir=None, held_on=None,
+            not_read_where_it_ran="") -> SourceMission:
+    """The complete checkpoints of the experiments `names` in `folder`."""
+    found, variants, _ = read_checkpoints(executor, folder, names, mission_id)
     return SourceMission(
         {name: tuple(SourceCheckpoint(checkpoint.path, checkpoint.iteration, checkpoint.total_iterations)
                      for checkpoint in found.get(name, []) if checkpoint.iteration is not None)
          for name in names},
-        [], where, variants, mission_dir if source == host else None, held_on)
+        [], where, variants, mission_dir, held_on, not_read_where_it_ran)
 
 
 def fetched_copy(mission_id: str, fetched: str | os.PathLike, *, missing: str | None = None):

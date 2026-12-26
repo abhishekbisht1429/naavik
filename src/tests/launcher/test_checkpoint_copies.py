@@ -483,3 +483,128 @@ def test_an_analysis_here_reads_each_checkpoint_from_its_fetched_copy_made_at_la
     again = local_analysis_plan(tmp_path, training, clock=CLOCK + timedelta(minutes=1))
     receipt, _ = submit_with_fakes(again, tmp_path, fetch_first=fetch)
     assert receipt.status == "submitted" and fetch.calls == 1 and fetch.fetched() == []
+
+
+# A fetched copy here does not say what the training has ---------------------------------------------
+
+
+#: A run's folder as a session names it: what the listing on a host looks for.
+SESSION = f"tasks/{EXPERIMENT}/sessions/session_1"
+
+
+def training_on_cluster(tmp_path, iterations=(4,)):
+    """A training on the fake cluster with its receipt here: (its folder, the receipts' folder)."""
+    mission_dir = tmp_path / "missions" / SOURCE
+    for iteration in iterations:
+        add_checkpoint(mission_dir, iteration)
+    (mission_dir / "groups" / "short").mkdir(parents=True)
+    (mission_dir / "groups" / "short" / "tasks.tsv").write_text(f"index\ttask\n0\t{EXPERIMENT}\n")
+    (mission_dir / "plan.json").write_text(json.dumps({"tasks": [{"name": EXPERIMENT}]}))
+    (mission_dir / "receipt.json").write_text(json.dumps({"batch_id": SOURCE}))
+    return mission_dir, write_receipt(tmp_path / "receipts", batch_dir=str(mission_dir))
+
+
+def add_checkpoint(mission_dir, iteration):
+    folder = write_checkpoint(mission_dir / SESSION / "checkpoints" / f"iteration_{iteration}", f"weights {iteration}".encode() * 500)
+    manifest = json.loads((folder / "manifest.json").read_text())
+    (folder / "manifest.json").write_text(json.dumps({**manifest, "iteration": iteration}))
+    return folder
+
+
+def fetched_without_checkpoints(tmp_path, mission_dir):
+    """The training's fetched copy here as a fetch of its metrics leaves it: its tables and plan, no checkpoint."""
+    import shutil
+
+    copy_dir = tmp_path / "hpc-results" / SOURCE
+    shutil.copytree(mission_dir / "groups", copy_dir / "groups")
+    shutil.copy(mission_dir / "plan.json", copy_dir / "plan.json")
+    return copy_dir
+
+
+def listed(tmp_path, receipts):
+    return read(tmp_path, "here", receipts_dir=receipts, fetched=str(tmp_path / "hpc-results"))
+
+
+def test_a_fetched_copy_without_the_checkpoints_does_not_hide_those_on_the_host(tmp_path, fake_cluster):
+    mission_dir, receipts = training_on_cluster(tmp_path)
+    copy_dir = fetched_without_checkpoints(tmp_path, mission_dir)
+    found = listed(tmp_path, receipts)
+    assert found.problems == [] and found.where == "on host 'cluster' (read-only)"
+    assert [item.iteration for item in found.experiments[EXPERIMENT]] == [4]
+    assert found.held_on is not None and found.held_on.fetched_copy == str(copy_dir)
+    assert found.not_read_where_it_ran == ""
+
+
+def test_a_fetched_copy_holding_an_earlier_checkpoint_does_not_hide_a_later_one(tmp_path, fake_cluster):
+    import shutil
+
+    mission_dir, receipts = training_on_cluster(tmp_path, iterations=(4, 8))
+    copy_dir = fetched_without_checkpoints(tmp_path, mission_dir)
+    shutil.copytree(mission_dir / SESSION / "checkpoints" / "iteration_4", copy_dir / SESSION / "checkpoints" / "iteration_4")
+    found = listed(tmp_path, receipts)
+    assert sorted(item.iteration for item in found.experiments[EXPERIMENT]) == [4, 8]
+    assert all(item.path.startswith(str(mission_dir)) for item in found.experiments[EXPERIMENT])
+
+
+def test_a_host_that_cannot_be_read_leaves_the_fetched_copy_and_says_so(tmp_path, fake_cluster, monkeypatch):
+    mission_dir, receipts = training_on_cluster(tmp_path)
+    copy_dir = fetched_without_checkpoints(tmp_path, mission_dir)
+    monkeypatch.setenv("FAKE_SSH_DOWN", "1")
+    found = listed(tmp_path, receipts)
+    assert found.problems == [] and found.where == f"from its fetched copy {copy_dir}"
+    assert found.held_on is None and found.experiments == {EXPERIMENT: ()}
+    assert "could not be read on host 'cluster'" in found.not_read_where_it_ran
+    # A checkpoint asked for and not here is said to be missing here, not of the training.
+    make_repo(tmp_path, manifest=mission(from_mission={"id": SOURCE, "checkpoint": [4]}),
+              extra_files={"configs/analysis.yaml": yaml.safe_dump(ANALYSIS)})
+    with pytest.raises(PlanError) as refused:
+        compile_plan(manifest_path="batch.yaml", repository=GitRepository(tmp_path / "repo"),
+                     profile=parse_profiles(PROFILE, None, "profiles.yaml"), facts=FakeFacts(tmp_path / "repo"),
+                     clock=CLOCK, checkpoint_facts=lambda mission_id: found)
+    said = str(refused.value)
+    assert "has no complete checkpoint at iteration 4 (it has: none)" in said
+    assert f"listed from its fetched copy {copy_dir} alone" in said and "could not be read on host 'cluster'" in said
+
+
+def test_a_host_that_cannot_be_read_without_a_fetched_copy_is_a_problem(tmp_path, fake_cluster, monkeypatch):
+    _, receipts = training_on_cluster(tmp_path)
+    monkeypatch.setenv("FAKE_SSH_DOWN", "1")
+    found = listed(tmp_path, receipts)
+    assert found.experiments == {} and len(found.problems) == 1
+
+
+def test_an_analysis_here_fetches_what_it_chooses_into_a_fetched_copy_that_lacks_it(tmp_path, fake_cluster, monkeypatch):
+    """After a fetch of the training's metrics (a copy without checkpoints), and
+    again after the training wrote a later checkpoint: each launch fetches the
+    one it chooses, and only that one."""
+    from tests.launcher.test_local_target import _local_profile
+
+    mission_dir, receipts = training_on_cluster(tmp_path)
+    copy_dir = fetched_without_checkpoints(tmp_path, mission_dir)
+    make_repo(tmp_path, manifest=mission(), extra_files={"configs/analysis.yaml": yaml.safe_dump(ANALYSIS)})
+    here = parse_profiles(_local_profile(roots={key: str(tmp_path / "here" / key) for key in ("batches", "envs", "data")}),
+                          None, "profiles.yaml")
+
+    def launched(clock):
+        compiled = compile_plan(manifest_path="batch.yaml", repository=GitRepository(tmp_path / "repo"), profile=here,
+                                facts=FakeFacts(tmp_path / "repo"), clock=clock,
+                                checkpoint_facts=lambda mission_id: listed(tmp_path, receipts))
+        plan = resolve_upload_contents(compiled.plan, lambda local: pytest.fail("no copy from this machine"),
+                                       lambda copies: read_checkpoint_contents(copies, lambda host: LocalExecutor()))
+        compiled = dataclasses.replace(compiled, plan=plan)
+        receipt, _ = submit_with_fakes(compiled, tmp_path, fetch_first=fetch)
+        assert receipt.status == "submitted"
+        return compiled
+
+    fetch = Fetcher(tmp_path, monkeypatch)
+    first = launched(CLOCK)
+    assert checkpoint_of(first.plan.tasks[0]) == str(copy_dir / SESSION / "checkpoints" / "iteration_4")
+    assert sorted(name for name in fetch.fetched() if "checkpoints" in name) == sorted(
+        f"{SESSION}/checkpoints/iteration_4/{name}" for name in ("components/model.pt", "manifest.json", "session.pt"))
+    add_checkpoint(mission_dir, 8)
+    second = launched(CLOCK + timedelta(minutes=1))
+    assert checkpoint_of(second.plan.tasks[0]) == str(copy_dir / SESSION / "checkpoints" / "iteration_8")
+    assert sorted(name for name in fetch.fetched() if "checkpoints" in name) == sorted(
+        f"{SESSION}/checkpoints/iteration_8/{name}" for name in ("components/model.pt", "manifest.json", "session.pt"))
+    assert (copy_dir / SESSION / "checkpoints" / "iteration_8" / "components" / "model.pt").read_bytes() == (
+        mission_dir / SESSION / "checkpoints" / "iteration_8" / "components" / "model.pt").read_bytes()

@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.hpc.fake_cluster import fake_cluster  # noqa: F401 (fixture)
 from tests.hpc.batch_repo import CLOCK, PROFILE, FakeFacts, make_repo
 from naavik.launcher.compile.compiler import (
     SourceCheckpoint,
@@ -400,7 +401,8 @@ def read(tmp_path, host, **kwargs):
     return read_source_mission(SOURCE, hosts_profile(host), **kwargs)
 
 
-def test_a_fetched_copy_is_read_for_a_mission_on_this_machine(tmp_path):
+def test_a_fetched_copy_is_read_for_a_mission_on_this_machine(tmp_path, fake_cluster, monkeypatch):
+    monkeypatch.setenv("FAKE_SSH_DOWN", "1")        # the training's host is not reached: its copy here is all there is
     copy_dir = tmp_path / "hpc-results" / SOURCE
     (copy_dir / "groups" / "short").mkdir(parents=True)
     (copy_dir / "groups" / "short" / "tasks.tsv").write_text(

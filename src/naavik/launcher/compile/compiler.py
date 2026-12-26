@@ -283,6 +283,19 @@ class SourceMission:
     #: mission runs on (each chosen one is copied); None: they are read
     #: where this mission runs.
     held_on: HeldOn | None = None
+    #: Why it was read from its fetched copy alone (`where`) and not where it
+    #: ran ("it could not be read on host 'cluster' (...)"); empty: it was
+    #: read where it ran. A checkpoint missing then may only be missing here.
+    not_read_where_it_ran: str = ""
+
+    @property
+    def only_here(self) -> str:
+        """What a problem with a checkpoint it lacks adds when it was read
+        from its fetched copy alone: where it was listed, and why."""
+        if not self.not_read_where_it_ran:
+            return ""
+        return (f"; its checkpoints were listed {self.where} alone, since {self.not_read_where_it_ran}: "
+                "one not fetched there may still be where it ran")
 
 
 #: `checkpoint_facts(mission_id)`: another mission's complete checkpoints,
@@ -1414,8 +1427,7 @@ def _choose_checkpoints(manifest, checkpoint_facts, problems, notes, copied):
             for problem in found.problems:
                 problems.add(f"{where}: {problem}")
             if not found.problems:
-                notes.append(f"listed the checkpoints of {origin.id}"
-                             + (f" {found.where}" if found.where else ""))
+                notes.append(_listed_note(origin.id, found))
         source = missions[origin.id]
         if source.problems:
             continue
@@ -1458,7 +1470,7 @@ def _choose_checkpoints(manifest, checkpoint_facts, problems, notes, copied):
                     problems.add(
                         f"{where}.checkpoint: {name} of {origin.id} has no complete checkpoint at "
                         f"iteration {', '.join(map(str, missing))} (it has: "
-                        f"{', '.join(str(c.iteration) for c in checkpoints) or 'none'})",
+                        f"{', '.join(str(c.iteration) for c in checkpoints) or 'none'}){source.only_here}",
                         kind=ProblemKind.MISSING_REFERENCE,
                         at=Location(path=("jobs", group.name, "recipes", Item(recipe_index, experiment.name),
                                           "from_mission", "checkpoint"), file_in_text=False))
@@ -1483,10 +1495,10 @@ def _choose_checkpoints(manifest, checkpoint_facts, problems, notes, copied):
         matching = " the rule matches" if rule is not None else ""
         if left_out:
             notes.append(f"{group.name}/{experiment.name}: {', '.join(left_out)} of {origin.id} "
-                         f"has no complete checkpoint{matching}; left out")
+                         f"has no complete checkpoint{matching}; left out{source.only_here}")
         if selected and not picked and listed is None:     # listed: each missing one said above
             problems.add(f"{where}: no experiment of {origin.id} it chooses has a complete "
-                         f"checkpoint{matching}, so it makes no experiment")
+                         f"checkpoint{matching}, so it makes no experiment{source.only_here}")
         chosen[(group.name, experiment.name)] = picked
     return chosen
 
@@ -1579,6 +1591,13 @@ def _overlaps(a, b) -> bool:
     return a.path[:shorter] == b.path[:shorter]
 
 
+def _listed_note(mission_id: str, source: SourceMission) -> str:
+    """The note of where a source mission's checkpoints were listed, and why
+    not where it ran when they were not."""
+    return (f"listed the checkpoints of {mission_id}" + (f" {source.where}" if source.where else "")
+            + (f" alone, since {source.not_read_where_it_ran}" if source.not_read_where_it_ran else ""))
+
+
 def _listed_once(checkpoint_facts: CheckpointFactsPort) -> CheckpointFactsPort:
     """`checkpoint_facts` asked once per mission, however many recipes and references name it."""
     listed: dict[str, SourceMission] = {}
@@ -1626,7 +1645,7 @@ def _reference_resolver(manifest, checkpoint_facts, problems, notes, copied):
             problems.add(f"{where}: {text}: {problem}")
         if source.problems:
             return None
-        note = f"listed the checkpoints of {launch}" + (f" {source.where}" if source.where else "")
+        note = _listed_note(launch, source)
         if note not in notes:
             notes.append(note)
         if name not in source.experiments:
@@ -1636,7 +1655,7 @@ def _reference_resolver(manifest, checkpoint_facts, problems, notes, copied):
         checkpoints = sorted(source.experiments[name], key=lambda c: (c.iteration, c.path))
         if reference.iteration is None:
             if not checkpoints:
-                problems.add(f"{where}: {name} of {launch} has no complete checkpoint yet",
+                problems.add(f"{where}: {name} of {launch} has no complete checkpoint yet{source.only_here}",
                              kind=ProblemKind.MISSING_REFERENCE)
                 return None
             checkpoint = checkpoints[-1]
@@ -1644,7 +1663,8 @@ def _reference_resolver(manifest, checkpoint_facts, problems, notes, copied):
             at = {checkpoint.iteration: checkpoint for checkpoint in checkpoints}
             if reference.iteration not in at:
                 problems.add(f"{where}: {name} of {launch} has no complete checkpoint at iteration "
-                             f"{reference.iteration} (it has: {', '.join(str(c.iteration) for c in checkpoints) or 'none'})",
+                             f"{reference.iteration} (it has: {', '.join(str(c.iteration) for c in checkpoints) or 'none'})"
+                             f"{source.only_here}",
                              kind=ProblemKind.MISSING_REFERENCE)
                 return None
             checkpoint = at[reference.iteration]
