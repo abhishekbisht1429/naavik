@@ -651,6 +651,28 @@
   width: 10px;
 }
 
+/* Under a side's line: what of it is not counted or not here, each a short note; the launches not here a count
+   that opens to their names, one a line. */
+.mission-overview .mo-side-notes {
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  gap: 2px 14px;
+  margin-top: 2px;
+}
+
+.mission-overview .mo-side-missing > summary {
+  color: #ffcf5c;
+  cursor: pointer;
+}
+
+.mission-overview .mo-side-missing > span {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 2px 0 4px 14px;
+}
+
 .mission-overview .mo-side-does {
   display: flex;
   gap: 14px;
@@ -715,7 +737,120 @@
   color: var(--mo-best);
 }
 
-/* A setting that differs among the sides: its name, then each side's values. */
+/* A side's reading against the baseline: in a few words first, large (gold: clearly ahead; red: clearly behind),
+   then what says it in full, smaller. */
+.mission-overview .mo-reading {
+  border-left: 3px solid var(--mo-faint);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 2px 0 2px 10px;
+}
+
+.mission-overview .mo-reading-head {
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.mission-overview .mo-reading-head::first-letter {
+  text-transform: uppercase;
+}
+
+.mission-overview .mo-reading[data-tone="ahead"] {
+  border-left-color: var(--mo-best);
+}
+
+.mission-overview .mo-reading[data-tone="ahead"] .mo-reading-head {
+  color: var(--mo-best);
+}
+
+.mission-overview .mo-reading[data-tone="behind"] {
+  border-left-color: #ff8296;
+}
+
+.mission-overview .mo-reading[data-tone="behind"] .mo-reading-head {
+  color: #ff8296;
+}
+
+.mission-overview .mo-reading > .mo-verdict {
+  color: var(--mo-dim);
+  font-size: 12px;
+}
+
+/* The settings that differ among the sides, a table: a setting a row, a side a column (`--mo-differ-sides` of
+   them), each value in short on one line. It scrolls inside itself, its heading row staying, so that a long list
+   does not push what is under the panel down the page. */
+.mission-overview .mo-differ-table {
+  font-size: 12px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+.mission-overview .mo-differ-row {
+  align-items: baseline;
+  display: grid;
+  gap: 0 10px;
+  grid-template-columns: 9px minmax(0, 1.3fr) repeat(var(--mo-differ-sides, 2), minmax(0, 1fr));
+  padding: 2px 4px;
+}
+
+.mission-overview .mo-differ-head {
+  background: var(--mo-panel);
+  border-bottom: 1px solid var(--mo-edge);
+  font-size: 11.5px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.mission-overview .mo-differ-head .mo-side-swatch {
+  margin-right: 5px;
+}
+
+.mission-overview summary.mo-differ-row {
+  border-radius: 4px;
+  cursor: pointer;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.mission-overview summary.mo-differ-row::-webkit-details-marker {
+  display: none;
+}
+
+.mission-overview summary.mo-differ-row:hover {
+  background: rgba(92, 225, 255, 0.08);
+}
+
+.mission-overview .mo-differ-caret {
+  color: var(--mo-faint);
+  font-size: 9px;
+}
+
+.mission-overview .mo-differ[open] .mo-differ-caret {
+  color: var(--mo-title);
+  transform: rotate(90deg);
+}
+
+.mission-overview .mo-differ-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mission-overview .mo-differ-value[data-none] {
+  color: var(--mo-faint);
+}
+
+/* A setting the two sides shown agree on (it differs on another side). */
+.mission-overview .mo-differ[data-agreed] > summary {
+  opacity: 0.55;
+}
+
+/* A setting that differs, written out: its name, then each side's values. */
 .mission-overview .mo-differs {
   font-size: 12.5px;
   margin-bottom: 6px;
@@ -723,6 +858,19 @@
 
 .mission-overview .mo-differs .mo-rows {
   margin-left: 10px;
+}
+
+/* In the table, a row opened: the setting's whole name, then each side's values in full and the file that sets each. */
+.mission-overview .mo-differ > .mo-differs {
+  border-left: 1px solid var(--mo-edge);
+  font-size: 12px;
+  margin: 2px 0 8px 8px;
+  padding-left: 10px;
+}
+
+.mission-overview .mo-differ > .mo-differs .mo-rows {
+  font-size: 12px;
+  margin-left: 0;
 }
 
 /* Where a part sits in its whole: a bar per configuration of the whole, by score; each a row that selects it on

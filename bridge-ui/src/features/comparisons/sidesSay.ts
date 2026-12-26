@@ -20,8 +20,10 @@ export function nodeName(node: string): string {
 const FILE_KINDS: Record<string, string> = { mission_file: "mission file", session_file: "session file", included_file: "included file" };
 
 /** What a side's targets name, in a few words: its experiments by their launch (`2 experiments of launch <id>`),
- * its launches, tags and files (each file as the bridge read it, once it has: `kinds`, by target). */
-export function targetsSay(targets: readonly string[], kinds: ReadonlyMap<string, string> = new Map()): string {
+ * its launches, tags and files (each file as the bridge read it, once it has: `kinds`, by target; its path as
+ * `path` writes it: whole unless a line has no room for it). */
+export function targetsSay(targets: readonly string[], kinds: ReadonlyMap<string, string> = new Map(),
+  path: (file: string) => string = (file) => file): string {
   const of = (prefix: string) => targets.filter((target) => target.startsWith(prefix)).map((target) => target.slice(prefix.length));
   const launches = new Map<string, number>();
   for (const experiment of of("experiment:")) {
@@ -32,7 +34,7 @@ export function targetsSay(targets: readonly string[], kinds: ReadonlyMap<string
     ...[...launches].map(([launch, count]) => `${plural(count, "experiment")} of launch ${launch}`),
     ...of("launch:").map((launch) => `launch ${launch}`),
     ...of("tag:").map((tag) => `tag ${tag}`),
-    ...of("file:").map((file) => `${FILE_KINDS[kinds.get(`file:${file}`) ?? ""] ?? "file"} ${file}`),
+    ...of("file:").map((file) => `${FILE_KINDS[kinds.get(`file:${file}`) ?? ""] ?? "file"} ${path(file)}`),
   ].join(" + ");
 }
 
@@ -54,15 +56,17 @@ export function relatedSays(related: Against["related"], side: string, base: str
 }
 
 /** What sets a side and the baseline apart, in a sentence; null where that is said elsewhere (one is a part of the
- * other) or no setting differs. */
-export function apartSays(against: Pick<Against, "apart" | "mixed" | "within">, settings: Settings): string | null {
+ * other) or no setting differs. `named`: how many settings a list may name; a longer one is said by its count (the
+ * prompt names them all; a panel that lists them under the sentence names a few). */
+export function apartSays(against: Pick<Against, "apart" | "mixed" | "within">, settings: Settings, named = Infinity): string | null {
   const { apart, mixed } = against;
   if (against.within) return null;
+  const said = (facts: readonly number[]) => (facts.length > named ? plural(facts.length, "setting") : settings(facts));
   if (mixed.length) {
-    return `No one setting sets them apart: ${settings(mixed)} var${mixed.length === 1 ? "ies" : "y"} inside a side`
-      + (apart.length ? `; ${settings(apart)} differ${apart.length === 1 ? "s" : ""} between them.` : ".");
+    return `No one setting sets them apart: ${said(mixed)} var${mixed.length === 1 ? "ies" : "y"} inside a side`
+      + (apart.length ? `; ${said(apart)} differ${apart.length === 1 ? "s" : ""} between them.` : ".");
   }
-  return apart.length ? `They differ in ${settings(apart)}${apart.length === 1 ? " alone" : ""}.` : null;
+  return apart.length ? `They differ in ${said(apart)}${apart.length === 1 ? " alone" : ""}.` : null;
 }
 
 /** How the matched pairs went, in a sentence: how many pairs and what each differs in, those `side` is ahead in
@@ -95,7 +99,21 @@ export function readingShort(against: Against, mine: readonly number[], format: 
   return [...apart, readShort(against, mine, format)].join(" · ");
 }
 
-function readShort(against: Against, mine: readonly number[], format: Format): string {
+/** How a side reads against the baseline in a glance: whether it is ahead of it or behind it past the noise (of
+ * matched pairs: in more of them than the baseline is); null: neither, or nothing says. */
+export function readingTone(against: Against, mine: readonly number[]): "ahead" | "behind" | null {
+  if (against.reason) return null;
+  if (against.matched) {
+    const { clear, behind } = against.matched;
+    return clear > behind ? "ahead" : behind > clear ? "behind" : null;
+  }
+  const verdict = against.verdict;
+  if (!verdict || verdict.verdict !== "better" || verdict.better === null || verdict.better === undefined) return null;
+  return mine.includes(verdict.better) ? "ahead" : "behind";
+}
+
+/** The reading alone, in a few words. */
+export function readShort(against: Against, mine: readonly number[], format: Format): string {
   if (against.reason) {
     const said: Record<string, string> = {
       same_runs: "the same runs", unread: "not read", not_alternatives: "not two alternatives", analyses: "one analyses the other",
@@ -104,6 +122,7 @@ function readShort(against: Against, mine: readonly number[], format: Format): s
   }
   if (against.matched) {
     const { ahead, of, clear, gain } = against.matched;
+    if (of === 0) return "no pair scored on both sides";
     const median = gain === null || gain === undefined ? "" : ` · median ${gain >= 0 ? "+" : "−"}${format(Math.abs(gain))}`;
     return `ahead in ${ahead} of ${of} · clearly in ${clear}${median}`;
   }
