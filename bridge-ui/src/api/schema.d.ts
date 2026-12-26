@@ -3190,6 +3190,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/comparisons/components": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compare Components Asked
+         * @description The components of the sides compared, as one graph: asked as `/comparisons/sides` is; each side's
+         *     session is planned with the repository's code in its own process; nothing is written.
+         */
+        post: operations["compare_components_asked_api_v1_comparisons_components_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4292,6 +4313,76 @@ export interface components {
             origin: string;
             /** Source File */
             source_file: string | null;
+        };
+        /**
+         * ComponentEdgeView
+         * @description An arrow between two components (`relation`: `requires`, `wraps`, `companion`, `reads`; source needs,
+         *     wraps, brings along or reads from target), the sides that have it and, of `reads`, the keys read.
+         */
+        ComponentEdgeView: {
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+            /** Relation */
+            relation: string;
+            /** Sides */
+            sides: number[];
+            /** Asked */
+            asked: string[];
+        };
+        /**
+         * ComponentNodeView
+         * @description A component of the sides compared (`comparison.components.ComponentCompared`): its node's `id` and `kind`
+         *     (`step`, `hook`, `resource`; `settings`: the session's own entries), what it is called, the registered
+         *     component it is (null for the session's own entries), the sides that have it, its settings that differ
+         *     (`SidesView.facts`, by index) and the sides in groups that agree on them (one group: the same).
+         */
+        ComponentNodeView: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /** Component */
+            component: string | null;
+            /** Sides */
+            sides: number[];
+            /** Facts */
+            facts: number[];
+            /** Groups */
+            groups: number[][];
+        };
+        /**
+         * ComponentsComparedView
+         * @description The components the sides are made of, laid over each other as one graph
+         *     (`comparison.components.components_compared`): its kinds of node and relations, its nodes and edges; the
+         *     sides' names and the baseline as `SidesView` gives them; what each side's components were read from (null:
+         *     not known, `problems` saying why).
+         */
+        ComponentsComparedView: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Kinds */
+            kinds: string[];
+            /** Relations */
+            relations: string[];
+            /** Nodes */
+            nodes: components["schemas"]["ComponentNodeView"][];
+            /** Edges */
+            edges: components["schemas"]["ComponentEdgeView"][];
+            /** Sides */
+            sides: string[];
+            /** Baseline */
+            baseline: number;
+            /** Read From */
+            read_from: (string | null)[];
+            /** Problems */
+            problems: string[];
         };
         /**
          * ConfigComparisonView
@@ -15249,6 +15340,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SidesView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    compare_components_asked_api_v1_comparisons_components_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SidesAsked"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComponentsComparedView"];
                 };
             };
             /** @description an error, in the one shape */

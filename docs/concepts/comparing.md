@@ -184,6 +184,15 @@ anything ran it. Two files nobody ran compare by what they say. A run
 against the session file it ran also says what the run changed from the
 file.
 
+Among more than two sides, each setting that differs says **who agrees**:
+the sides in groups having the same of it (`agree: quick, hot | slow` at the
+prompt; `groups` in the answer), and each component the sides do not agree
+on says the same for all its settings. The control room also lays the sides'
+**components** over each other as one graph (`/comparisons/components`): a
+component every side has, one only some have, and the arrows between them
+(what each needs, reads, brings along or wraps), each side's worked out from
+the session file it picks or the session its first run ran.
+
 Analyses are not read as alternatives to the training they analyse: score
 the training's runs by what the analysis recorded instead
 ([the mission page](../guide/08-missions.md)). `--step N` reads no verdict

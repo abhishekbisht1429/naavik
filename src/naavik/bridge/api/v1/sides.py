@@ -5,6 +5,8 @@ the side did against the baseline. Read-only, nothing live."""
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, Query, Request
 
 from naavik.bridge.api.errors import ApiError
@@ -249,6 +251,69 @@ class SidesAsked(ApiModel):
     step: int | None = None
 
 
+class ComponentNodeView(ApiModel):
+    """A component of the sides compared (`comparison.components.ComponentCompared`): its node's `id` and `kind`
+    (`step`, `hook`, `resource`; `settings`: the session's own entries), what it is called, the registered
+    component it is (null for the session's own entries), the sides that have it, its settings that differ
+    (`SidesView.facts`, by index) and the sides in groups that agree on them (one group: the same)."""
+
+    id: str
+    kind: str
+    label: str
+    component: str | None
+    sides: list[int]
+    facts: list[int]
+    groups: list[list[int]]
+
+
+class ComponentEdgeView(ApiModel):
+    """An arrow between two components (`relation`: `requires`, `wraps`, `companion`, `reads`; source needs,
+    wraps, brings along or reads from target), the sides that have it and, of `reads`, the keys read."""
+
+    source: str
+    target: str
+    relation: str
+    sides: list[int]
+    asked: list[str]
+
+
+class ComponentsComparedView(Reported):
+    """The components the sides are made of, laid over each other as one graph
+    (`comparison.components.components_compared`): its kinds of node and relations, its nodes and edges; the
+    sides' names and the baseline as `SidesView` gives them; what each side's components were read from (null:
+    not known, `problems` saying why)."""
+
+    kinds: list[str]
+    relations: list[str]
+    nodes: list[ComponentNodeView]
+    edges: list[ComponentEdgeView]
+    sides: list[str]
+    baseline: int
+    read_from: list[str | None]
+    problems: list[str]
+
+
+@router.post("/comparisons/components", response_model=ComponentsComparedView)
+def compare_components_asked(body: SidesAsked, request: Request, listing: Reading = Depends()) -> Any:
+    """The components of the sides compared, as one graph: asked as `/comparisons/sides` is; each side's
+    session is planned with the repository's code in its own process; nothing is written."""
+    from naavik.bridge.api.v1.configs import _root
+    from naavik.comparison.components import compare_components
+
+    found = _compared(request, body.side, body.baseline, body.metric, body.reading, body.step, listing)
+    made = compare_components(found, root=_root(request), receipts_dir=listing.arguments["receipts_dir"])
+    return ComponentsComparedView(
+        kinds=list(made.graph.schema.node_kinds), relations=list(made.graph.schema.relation_names()),
+        nodes=[ComponentNodeView(id=node.id, kind=node.kind, label=node.data.name, component=node.data.component,
+                                 sides=list(node.data.sides), facts=list(node.data.facts),
+                                 groups=[list(group) for group in node.data.groups]) for node in made.graph.nodes],
+        edges=[ComponentEdgeView(source=edge.source, target=edge.target, relation=edge.relation,
+                                 sides=list(sides), asked=list(asked))
+               for edge, sides, asked in zip(made.graph.edges, made.edge_sides, made.asked)],
+        sides=[side.name for side in found.sides], baseline=found.baseline, read_from=list(made.read_from),
+        problems=list(made.problems), warnings=listing.warnings)
+
+
 @router.post("/comparisons/sides", response_model=SidesView)
 def compare_sides_asked(body: SidesAsked, request: Request, listing: Reading = Depends()) -> Any:
     """As `GET /comparisons/sides`, asked in a body; nothing is written."""
@@ -257,8 +322,17 @@ def compare_sides_asked(body: SidesAsked, request: Request, listing: Reading = D
 
 def _answered(request: Request, side: list[str], baseline: str | None, metric: str | None, reading: str,
               step: int | None, listing: Reading) -> SidesView:
+    from naavik.comparison.commands import sides_json
+
+    found = _compared(request, side, baseline, metric, reading, step, listing)
+    return SidesView.model_validate({**sides_json(found), "warnings": listing.warnings})
+
+
+def _compared(request: Request, side: list[str], baseline: str | None, metric: str | None, reading: str,
+              step: int | None, listing: Reading):
+    """The sides asked, compared (`comparison.sides.Sides`)."""
     from naavik.bridge.api.v1.configs import _config_file_graph, _root
-    from naavik.comparison.commands import sides_asked, sides_json
+    from naavik.comparison.commands import sides_asked
     from naavik.comparison.outcome import Outcome
     from naavik.comparison.picks import checkout_graph
     from naavik.comparison.sides import compare_sides as compared
@@ -278,4 +352,4 @@ def _answered(request: Request, side: list[str], baseline: str | None, metric: s
                      views=list_missions(**listing.arguments, observed=True).views, outcome=outcome, reading=reading,
                      baseline=base, upto=step,
                      graph=checkout_graph(root, receipts_dir=receipts, files=_config_file_graph(request)))
-    return SidesView.model_validate({**sides_json(found), "warnings": listing.warnings})
+    return found

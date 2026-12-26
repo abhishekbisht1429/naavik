@@ -11348,6 +11348,48 @@
           }
         }
       }
+    },
+    "/api/v1/comparisons/components": {
+      "post": {
+        "tags": [
+          "comparisons"
+        ],
+        "summary": "Compare Components Asked",
+        "description": "The components of the sides compared, as one graph: asked as `/comparisons/sides` is; each side's\nsession is planned with the repository's code in its own process; nothing is written.",
+        "operationId": "compare_components_asked_api_v1_comparisons_components_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SidesAsked"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComponentsComparedView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -14310,6 +14352,195 @@
         ],
         "title": "Component",
         "description": "A registered component (`catalog.ComponentEntry`)."
+      },
+      "ComponentEdgeView": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "relation": {
+            "type": "string",
+            "title": "Relation"
+          },
+          "sides": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Sides"
+          },
+          "asked": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Asked"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "target",
+          "relation",
+          "sides",
+          "asked"
+        ],
+        "title": "ComponentEdgeView",
+        "description": "An arrow between two components (`relation`: `requires`, `wraps`, `companion`, `reads`; source needs,\nwraps, brings along or reads from target), the sides that have it and, of `reads`, the keys read."
+      },
+      "ComponentNodeView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "component": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Component"
+          },
+          "sides": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Sides"
+          },
+          "facts": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Facts"
+          },
+          "groups": {
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Groups"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "label",
+          "component",
+          "sides",
+          "facts",
+          "groups"
+        ],
+        "title": "ComponentNodeView",
+        "description": "A component of the sides compared (`comparison.components.ComponentCompared`): its node's `id` and `kind`\n(`step`, `hook`, `resource`; `settings`: the session's own entries), what it is called, the registered\ncomponent it is (null for the session's own entries), the sides that have it, its settings that differ\n(`SidesView.facts`, by index) and the sides in groups that agree on them (one group: the same)."
+      },
+      "ComponentsComparedView": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Kinds"
+          },
+          "relations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Relations"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/ComponentNodeView"
+            },
+            "type": "array",
+            "title": "Nodes"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/ComponentEdgeView"
+            },
+            "type": "array",
+            "title": "Edges"
+          },
+          "sides": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sides"
+          },
+          "baseline": {
+            "type": "integer",
+            "title": "Baseline"
+          },
+          "read_from": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Read From"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "warnings",
+          "kinds",
+          "relations",
+          "nodes",
+          "edges",
+          "sides",
+          "baseline",
+          "read_from",
+          "problems"
+        ],
+        "title": "ComponentsComparedView",
+        "description": "The components the sides are made of, laid over each other as one graph\n(`comparison.components.components_compared`): its kinds of node and relations, its nodes and edges; the\nsides' names and the baseline as `SidesView` gives them; what each side's components were read from (null:\nnot known, `problems` saying why)."
       },
       "ConfigComparisonView": {
         "properties": {
