@@ -14,7 +14,7 @@ import { useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
 
 import { Halo, glowStrokes } from "./glow";
 import { BEST_COLOUR, cautionsSay, CODE_COLOUR, drawnEnds, inkOn, launchesText, linkChanges, litColour, type Overview, SCORE_RAMP, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, startNames, valueNames, valueText, verdictSays, verdictText } from "./overview";
-import { arrowhead, type Box, heightWithKeys, type LinkShape, linkShape, placeRingTexts, ringLayout, type RingPlaces, type Size } from "./ringLayout";
+import { arrowhead, type Box, heightWithKeys, type LinkShape, linkShape, pairArc, placeRingTexts, ringLayout, type RingPlaces, type Size } from "./ringLayout";
 import { hiddenRunsText, runStateCounts, runStatesText, type ShownRuns, shownRuns } from "./runStates";
 import { StateArcs, Wave } from "./StateMarks";
 import { plural } from "../../missions/describe";
@@ -26,6 +26,35 @@ export const START_COLOURS = ["#8fb4ff", "#c9a2ff", "#6ee7c8", "#f5b76b", "#ff8f
 
 export function startColour(start: number): string {
   return START_COLOURS[start % START_COLOURS.length]!;
+}
+
+/** Each side's colour, of sides compared on the ring (the first is the first side's), round again past them: no
+ * state's colour, nor the scores', nor the mission ring's own. */
+export const SIDE_COLOURS = ["#38bdf8", "#ff5fd2", "#c4b5fd", "#fdba74", "#bef264", "#e2e8f0"] as const;
+
+export function sideColour(side: number): string {
+  return SIDE_COLOURS[side % SIDE_COLOURS.length]!;
+}
+
+/** A pair's join where the compared side is not clearly ahead (where it is: the best's gold). */
+export const PAIR_COLOUR = "#dfe6ff";
+/** Round a dot that wears its sides' colours: how far out their band is, how far out the join of a pair on one dot
+ * is, and how much further the dot's marks reach for them (its links and its name keep that much further off). */
+const SIDE_BAND = 8.5;
+const SIDE_JOIN = 12.5;
+const SIDE_MARKS = 9;
+
+/** The sides compared, on the ring (the Comparisons page's runs against runs). */
+export interface RingSides {
+  /** Each side's name and colour. */
+  sides: readonly { name: string; colour: string }[];
+  /** For each configuration, the sides (by index) with runs of it: its dot wears their colours. */
+  of: readonly (readonly number[])[];
+  /** The pairs joined: the baseline's configuration and the compared side's (the same: one both ran), what their
+   * verdict says, and whether the compared side is clearly ahead (its join is gold). */
+  pairs: readonly { from: number; to: number; ahead: boolean; says: string }[];
+  /** What each configuration's dot says of its sides, by the pointer (each side's score of it). */
+  says: readonly (readonly string[])[];
 }
 
 const BACKGROUND = "#05060b";
@@ -71,6 +100,8 @@ export interface RingGraphProps {
   shown?: ShownRuns<Overview["experiments"][number]>;
   /** Clicking the middle. */
   onMiddle?: () => void;
+  /** Sides compared: each dot wears the colours of the sides with runs of it, and the pairs compared are joined. */
+  sides?: RingSides;
 }
 
 /** What the ring writes while a dot is hovered (or none is): what each dot's name says (`file`: a starting dot's
@@ -137,7 +168,7 @@ export function RingGraph(props: RingGraphProps) {
 /** What the ring zooms: drawn again only when what it shows changes (a dot hovered or selected, a launch lit), not
  * as the pointer moves, the tip follows it or a zoom settles. */
 const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, mission, colour, selected, onSelect, lit, shown: given,
-  onMiddle, width, height, ringHeight, say, unsay }: RingGraphProps & {
+  onMiddle, sides, width, height, ringHeight, say, unsay }: RingGraphProps & {
   /** The drawing's size, and how high its top that holds the ring is (under it: only keys). */
   width: number; height: number; ringHeight: number;
   /** Say `lines` by the pointer (an event over the drawing), and say nothing. */
@@ -160,6 +191,9 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
       level: configuration.level, parent: configuration.parent ?? null, start: configuration.start, runs: runs[index]!,
     })), width, ringHeight, (a, b) => signature[a]!.localeCompare(signature[b]!) || a - b);
   }, [configurations, overview.facts, width, ringHeight]);
+  // What links and names keep off: each dot with its marks, which reach further where it wears its sides' colours.
+  const sided = sides !== undefined;
+  const marked = useMemo(() => (sided ? { ...layout, dots: layout.dots.map((dot) => ({ ...dot, r: dot.r + SIDE_MARKS })) } : layout), [layout, sided]);
   const range = scoreRange(overview);
   const format = useMemo(() => scoreFormat(configurations.flatMap((configuration) => (configuration.score ? [configuration.score.mean] : []))),
     [configurations]);
@@ -192,7 +226,7 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
       // An arrowhead toward the better, when a verdict names one; on the path, toward the best, whatever it passes.
       const arrow = hot || (link.better !== null && link.better !== undefined && scored);
       // Clear of its dots' marks, the selected one's too.
-      const shape = linkShape(layout, from, to, levels, { selected, head: arrow });
+      const shape = linkShape(marked, from, to, levels, { selected, head: arrow });
       // An analysis mission's link of its own settings alone: their colour.
       const own = link.kind === "setting" && link.settings.every((fact) => overview.facts[fact]?.source === false) && overview.kind === "analysis";
       const colour = hot ? LINK_COLOURS.path : !scored ? LINK_COLOURS.unscored : own ? LINK_COLOURS.own
@@ -201,10 +235,14 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
       const verdict = scored ? verdictText(link, to, format) : "";
       return { link, index, from, to, shape, scored, hot, colour, words, text: verdict ? `${words} ${verdict}` : words, arrow };
     });
-  }, [overview, layout, levels, configurations, settings, format, selected]);
+  }, [overview, marked, levels, configurations, settings, format, selected]);
   const links = useMemo(() => drawn.map((item) => ({
     ...item, dim: [item.link.a, item.link.b].some((end) => (lit !== null && !lit.has(end)) || hidden.has(end)),
   })), [drawn, lit, hidden]);
+  // The pairs compared, joined: two dots by an arc, one dot both sides ran by a join over it (none of a dot hidden).
+  const joined = useMemo(() => (sides?.pairs ?? []).filter((pair) => !hidden.has(pair.from) && !hidden.has(pair.to)), [sides, hidden]);
+  const arcs = useMemo(() => joined.filter((pair) => pair.from !== pair.to).map((pair) => ({ ...pair, shape: pairArc(marked, pair.from, pair.to, selected) })),
+    [joined, marked, selected]);
   const best = overview.best ?? null;
   // Every text of the ring with `looked` hovered (null: none), each where it is free: worked out once for each dot
   // while what is drawn stays, so the tip can say what a hover leaves out before the drawing is drawn with it.
@@ -231,7 +269,7 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
       // The changes of the hovered dot's links, none of a link faded away.
       const changes = looked === null ? [] : links.filter((item) => !item.dim && item.text && (item.link.a === looked || item.link.b === looked));
       const named = configurations.map((_, index) => index).filter((index) => !hidden.has(index));
-      const places = placeRingTexts(layout, {
+      const places = placeRingTexts(marked, {
         mission: { width: mission.length * MISSION_LETTER + 20, height: 18 },
         best: best === null || hidden.has(best) ? null : { dot: best, ...STAR },
         // Among the dots not looked at, the best's name first.
@@ -245,14 +283,16 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
         rings: layout.rings.map((_, index) => ({ width: ringName(index).length * RING_LETTER + 4, height: 12 })),
       }, {
         hovered: looked, selected, starts,
-        links: links.filter((item) => !item.dim).map((item) => ({ shape: item.shape, path: item.hot })),
+        // No name is written over a pair's arc, as over the path to the best.
+        links: [...links.filter((item) => !item.dim).map((item) => ({ shape: item.shape, path: item.hot })),
+          ...arcs.map((arc) => ({ shape: arc.shape, path: true }))],
         keys,
       }, { width, height });
       const made = { said, changes, places };
       kept.set(looked, made);
       return made;
     };
-  }, [overview, configurations, layout, links, files, names, launchNumbers, mission, selected, hidden, seen, best, width, height]);
+  }, [overview, configurations, layout, marked, links, arcs, files, names, launchNumbers, mission, selected, hidden, seen, best, width, height]);
   const written = writtenWith(hovered);
 
   // A link's change with the way it goes: `A0 → A1: lr → 3e-4`.
@@ -273,6 +313,9 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
       configuration.experiments.length === 0 ? "no experiment ran it"
         : score ? `${by.tag} ${format(score.mean)}${score.std !== null && score.std !== undefined ? ` ±${format(score.std)}` : ""} ${by.over(score.n)}`
           : by.analysis ? "not analysed: no analysis of its checkpoints with this entry" : "no finished run with the outcome",
+      // Each side's own score of it, and what the pair joined on it came to.
+      ...(sides?.says[index] ?? []),
+      ...joined.filter((pair) => pair.from === index && pair.to === index).map((pair) => pair.says),
       ...(configuration.so_far && runs.some((run) => run.state === "running")
         ? [`running: ${format(configuration.so_far.mean)} so far (${configuration.so_far.n})`] : []),
       // How its shown runs stand, when not all are done; and, in words, that some are hidden.
@@ -359,6 +402,14 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
             </g>
           );
         })}
+        {arcs.map((arc) => (
+          <g key={`pair-${arc.from}-${arc.to}`} aria-label={`Pair ${names[arc.from]} – ${names[arc.to]}`} data-ahead={arc.ahead || undefined}
+            opacity={faded(arc.from) || faded(arc.to) ? 0.15 : 1}
+            onMouseMove={(event) => say(event, [<b key="t">{names[arc.from]} – {names[arc.to]}</b>, arc.says])} onMouseLeave={unsay}>
+            <path d={arc.shape.d} fill="none" stroke="transparent" strokeWidth={10} />
+            <PairLine d={arc.shape.d} ahead={arc.ahead} />
+          </g>
+        ))}
         {configurations.map((configuration, index) => {
           const dot = layout.dots[index]!;
           const ring = startColour(configuration.start);
@@ -402,7 +453,15 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
                 <circle cx={dot.x + (dot.r + 4.5) * 0.71} cy={dot.y + (dot.r + 4.5) * 0.71} r={3} fill={CODE_COLOUR} stroke={BACKGROUND} strokeWidth={1}
                   aria-label={`Ran on ${commits.length} commits`} />
               )}
-              {selected === index && <circle cx={dot.x} cy={dot.y} r={dot.r + 9} fill="none" stroke="#fff" strokeWidth={1.6} strokeOpacity={0.85} />}
+              {sides && (sides.of[index]?.length ?? 0) > 0 && (
+                <SideBand cx={dot.x} cy={dot.y} r={dot.r + SIDE_BAND} sides={sides.of[index]!.map((side) => sides.sides[side]!)} />
+              )}
+              {joined.filter((pair) => pair.from === index && pair.to === index).map((pair) => (
+                <g key="pair" aria-label={`Pair on ${names[index]}`} data-ahead={pair.ahead || undefined}>
+                  <PairLine d={arcRound(dot.x, dot.y, dot.r + SIDE_JOIN, -Math.PI / 2 - JOIN_HALF, -Math.PI / 2 + JOIN_HALF)} ahead={pair.ahead} />
+                </g>
+              ))}
+              {selected === index && <circle cx={dot.x} cy={dot.y} r={dot.r + 9 + (sided ? SIDE_MARKS : 0)} fill="none" stroke="#fff" strokeWidth={1.6} strokeOpacity={0.85} />}
               {place && (
                 <text x={place.x + place.width / 2} y={place.y + 10} fontSize={10} textAnchor="middle" fontFamily={MONO}
                   fill={overview.starts.length > 1 ? ring : score === undefined ? "#5f6a8c" : DIM} fillOpacity={overview.starts.length > 1 && score === undefined ? 0.7 : 1}>
@@ -441,6 +500,43 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
     </>
   );
 });
+
+/** How far to either side of a dot's top the join of the pair on it reaches (radians). */
+const JOIN_HALF = 0.72;
+
+/** An arc round (`cx`, `cy`) from angle `from` to `to`, clockwise (the screen's y down). */
+function arcRound(cx: number, cy: number, r: number, from: number, to: number): string {
+  const point = (angle: number) => `${cx + r * Math.cos(angle)},${cy + r * Math.sin(angle)}`;
+  return `M${point(from)} A${r},${r} 0 ${to - from > Math.PI ? 1 : 0} 1 ${point(to)}`;
+}
+
+/** The band round a dot in its sides' colours: a share each, the first side's from the dot's bottom round its left
+ * (two sides: the first on the left, the second on the right). */
+function SideBand({ cx, cy, r, sides }: { cx: number; cy: number; r: number; sides: readonly { name: string; colour: string }[] }) {
+  const said = `Of ${sides.map((side) => side.name).join(" and ")}`;
+  if (sides.length === 1) return <circle cx={cx} cy={cy} r={r} fill="none" stroke={sides[0]!.colour} strokeWidth={3} aria-label={said} />;
+  const share = (Math.PI * 2) / sides.length;
+  const gap = 0.2;
+  return (
+    <g aria-label={said} pointerEvents="none">
+      {sides.map((side, index) => (
+        <path key={side.name} d={arcRound(cx, cy, r, Math.PI / 2 + index * share + gap / 2, Math.PI / 2 + (index + 1) * share - gap / 2)}
+          fill="none" stroke={side.colour} strokeWidth={3} />
+      ))}
+    </g>
+  );
+}
+
+/** A pair's join as it is drawn: gold and glowing where the compared side is clearly ahead, plain otherwise. */
+function PairLine({ d, ahead }: { d: string; ahead: boolean }) {
+  const width = ahead ? 2.2 : 1.4;
+  return (
+    <>
+      {ahead && glowStrokes(width, 0.9).map((under) => <path key={`glow-${under.strokeWidth}`} d={d} fill="none" stroke={BEST_COLOUR} {...under} />)}
+      <path d={d} fill="none" stroke={ahead ? BEST_COLOUR : PAIR_COLOUR} strokeOpacity={ahead ? 0.95 : 0.6} strokeWidth={width} strokeLinecap="round" />
+    </>
+  );
+}
 
 /** How much wider the link looked at is drawn than at rest (Home's lit line: 1.6 for 1). */
 const LIT_WIDER = 0.6;

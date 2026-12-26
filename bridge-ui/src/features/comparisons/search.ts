@@ -14,6 +14,10 @@ export interface ComparisonSearch {
   tag?: string[];
   /** What is looked at of them (none: their outcomes). */
   lens?: Lens;
+  /** Of the sides compared (`pickedSides`): the one the others are read against, by its name (none: the first). */
+  baseline?: string;
+  /** The sides split, by name: each compared as a side per configuration it has runs of. */
+  split?: string[];
   /** Recorded runs, by id or its start (from an address; the page picks missions). */
   run: string[];
   /** Tags to report, `tag[:min|:max]`; none: every tag. */
@@ -52,6 +56,11 @@ export function comparisonSearch(search: Record<string, unknown>): ComparisonSea
   const tag = texts(search.tag);
   if (tag.length && !found.run.length) found.tag = tag;
   if (LENSES.includes(search.lens as Lens) && search.lens !== LENSES[0]) found.lens = search.lens as Lens;
+  // Sides are of launches and tags: recorded runs have none.
+  const [baseline] = texts(search.baseline);
+  if (baseline !== undefined && !found.run.length) found.baseline = baseline;
+  const split = texts(search.split);
+  if (split.length && !found.run.length) found.split = split;
   const curve = texts(search.curve);
   if (curve.length) found.curve = curve;
   const lastN = Number(search.last_n);

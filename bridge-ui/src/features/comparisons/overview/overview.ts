@@ -397,6 +397,8 @@ export function cautionsSay(link: Pick<Verdict, "cautions">): string[] {
     data_per_step: "a step is not the same amount of data: the batch size or the processes differ",
     runs_left_out: "a side has failed or stopped runs, left out of its score",
     spread_borrowed: "a side has one run: its noise is what the other configurations' seeds show",
+    picked_best: "each is the best of those tried: the more tried, the luckier the best looks",
+    carries_earlier: "one was trained from the other's checkpoints: its score carries that training",
   };
   return (link.cautions ?? []).map((caution) => said[caution] ?? caution);
 }

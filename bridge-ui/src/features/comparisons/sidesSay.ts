@@ -1,0 +1,100 @@
+/** Sides compared, in words: how a side and the baseline are related, what sets them apart, and how the side
+ * reads against the baseline, as `naavik compare --side` says them at the prompt (`comparison.commands`), so that
+ * the page and the prompt say the same. Pure. */
+
+import { plural } from "../missions/describe";
+import type { Against } from "./sides";
+
+type Format = (value: number) => string;
+/** The settings at these places among the answer's `facts`, named. */
+type Settings = (facts: readonly number[]) => string;
+
+/** A graph node as a sentence names it: a file by its path, a launch as "the launch <id>". */
+export function nodeName(node: string): string {
+  const at = node.indexOf(":");
+  const [namespace, name] = at < 0 ? ["", node] : [node.slice(0, at), node.slice(at + 1)];
+  return namespace === "launch" ? `the launch ${name}` : name;
+}
+
+/** How `side` and the baseline (`base`) are related, in a sentence; `named`: how a graph node they share is said. */
+export function relatedSays(related: Against["related"], side: string, base: string, named: (node: string) => string = nodeName): string {
+  const { kind, common, stages, shared } = related;
+  if (kind === "same") return `${side} and ${base} stand for the same ${common.length ? "runs" : "thing"}`;
+  if (kind === "under" || kind === "holds") {
+    const [part, whole] = kind === "under" ? [side, base] : [base, side];
+    return `${part} is part of ${whole}: read against the rest of it`;
+  }
+  if (kind === "overlap") return `${side} and ${base} share ${plural(common.length, "run")}, counted on neither`;
+  if (kind === "stage" && stages[0]) {
+    const [later, earlier] = stages[0].forward ? [side, base] : [base, side];
+    return stages[0].relation === "analyses" ? `${later} analyses ${earlier}` : `${later} was trained from ${earlier}`;
+  }
+  if (kind === "side_by_side" && shared[0]) return `${side} and ${base} are side by side under ${named(shared[0])}`;
+  return `nothing in this checkout joins ${side} and ${base}`;
+}
+
+/** What sets a side and the baseline apart, in a sentence; null where that is said elsewhere (one is a part of the
+ * other) or no setting differs. */
+export function apartSays(against: Pick<Against, "apart" | "mixed" | "within">, settings: Settings): string | null {
+  const { apart, mixed } = against;
+  if (against.within) return null;
+  if (mixed.length) {
+    return `No one setting sets them apart: ${settings(mixed)} var${mixed.length === 1 ? "ies" : "y"} inside a side`
+      + (apart.length ? `; ${settings(apart)} differ${apart.length === 1 ? "s" : ""} between them.` : ".");
+  }
+  return apart.length ? `They differ in ${settings(apart)}${apart.length === 1 ? " alone" : ""}.` : null;
+}
+
+/** How the matched pairs went, in a sentence: how many pairs and what each differs in, those `side` is ahead in
+ * and past the noise, those `base` is ahead in past it, and the median of how much better `side` is. */
+export function matchedSays(matched: NonNullable<Against["matched"]>, side: string, base: string, settings: Settings, format: Format): string {
+  const differing = matched.facts.length === 0 ? "nothing (the same configuration on both sides)"
+    : `${settings(matched.facts)}${matched.facts.length === 1 ? " alone" : ""}`;
+  const gain = matched.gain === null || matched.gain === undefined ? ""
+    : `; ${format(Math.abs(matched.gain))} ${matched.gain >= 0 ? "better" : "worse"} (median)`;
+  return `${plural(matched.pairs.length, "pair")} of configurations, each differing in ${differing}: ${side} ahead in ${matched.ahead} of `
+    + `${matched.of}, past the noise in ${matched.clear}; ${base} ahead past the noise in ${matched.behind}${gain}.`;
+}
+
+/** Where a run (`name`: its configuration) sits among the rest of what it is part of, in a sentence. */
+export function withinSays(within: NonNullable<Against["within"]>, name: string): string {
+  const place = within.place === null || within.place === undefined ? "" : ` is ${within.place} of ${within.of + 1} by its mean:`;
+  return `${name}${place} ahead of ${within.ahead} of ${plural(within.of, "other")} (${within.clear} of them past the noise); `
+    + `${within.behind} of them ahead of it past the noise.`;
+}
+
+/** Why a side has no verdict, in a sentence (the bridge's own, as a sentence is written). */
+export function reasonSays(reason: string): string {
+  return `${reason.charAt(0).toUpperCase()}${reason.slice(1)}${/[.!?]$/.test(reason) ? "" : "."}`;
+}
+
+/** How a side reads against the baseline, in a few words (the line of the side says it): how far apart their
+ * settings are, then the reading. `mine`: the side's cells (a verdict's better one is a cell). */
+export function readingShort(against: Against, mine: readonly number[], format: Format): string {
+  const apart = against.apart.length && !against.within ? [`${plural(against.apart.length, "setting")} apart`] : [];
+  return [...apart, readShort(against, mine, format)].join(" · ");
+}
+
+function readShort(against: Against, mine: readonly number[], format: Format): string {
+  if (against.reason) {
+    const said: Record<string, string> = {
+      same_runs: "the same runs", unread: "not read", not_alternatives: "not two alternatives", analyses: "one analyses the other",
+    };
+    return said[against.reading] ?? "no verdict";
+  }
+  if (against.matched) {
+    const { ahead, of, clear, gain } = against.matched;
+    const median = gain === null || gain === undefined ? "" : ` · median ${gain >= 0 ? "+" : "−"}${format(Math.abs(gain))}`;
+    return `ahead in ${ahead} of ${of} · clearly in ${clear}${median}`;
+  }
+  if (against.within) {
+    const { place, of } = against.within;
+    return place === null || place === undefined ? "a part of it" : `${place} of ${of + 1} in it`;
+  }
+  const verdict = against.verdict;
+  const lead = against.reading === "best_of_each" ? "best of each: " : "";
+  if (!verdict || verdict.verdict === "unknown" || verdict.difference === null || verdict.difference === undefined) return `${lead}no verdict`;
+  if (verdict.verdict === "about") return `${lead}about equal`;
+  const ahead = verdict.better !== null && verdict.better !== undefined && mine.includes(verdict.better);
+  return `${lead}${ahead ? "ahead" : "behind"} by ${format(Math.abs(verdict.difference))}${verdict.verdict === "one_run" ? " (one run each)" : ""}`;
+}

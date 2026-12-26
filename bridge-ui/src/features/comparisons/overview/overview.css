@@ -560,6 +560,123 @@
   font-size: 12.5px;
 }
 
+/* The sides compared, a line each: its colour and name, what it is and ran, how it reads against the baseline, and
+   what to do with it. */
+.mission-overview .mo-sides {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1.5fr) minmax(0, 1fr) auto;
+  gap: 5px 16px;
+  align-items: baseline;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.mission-overview .mo-side {
+  display: contents;
+}
+
+.mission-overview .mo-side-name {
+  background: none;
+  border: 0;
+  color: #fff;
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 0;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.mission-overview button.mo-side-name {
+  cursor: pointer;
+}
+
+.mission-overview button.mo-side-name:hover {
+  text-decoration: underline;
+}
+
+.mission-overview .mo-side-swatch {
+  border-radius: 2px;
+  display: inline-block;
+  height: 10px;
+  margin-right: 7px;
+  width: 10px;
+}
+
+.mission-overview .mo-side-does {
+  display: flex;
+  gap: 14px;
+  justify-content: flex-end;
+  white-space: nowrap;
+}
+
+/* The sides' key over the ring: each side's colour and name on one line, what a join means after them. */
+.mission-overview .mo-sides-key {
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  gap: 4px 16px;
+  margin-bottom: 4px;
+}
+
+/* Beside the ring where sides are compared: the verdict, and under it the configuration selected. */
+.mission-overview .mo-side-column {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* The pairs of a verdict, a line each (its name, its two scores, what the verdict says): clicked, it is selected on
+   the ring. The compared side clearly ahead: its name gold. */
+.mission-overview .mo-pairs {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.mission-overview .mo-pair {
+  align-items: baseline;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  color: var(--mo-text);
+  cursor: pointer;
+  display: flex;
+  font-size: 12.5px;
+  gap: 10px;
+  padding: 1px 4px;
+  text-align: left;
+}
+
+.mission-overview .mo-pair > span:not(:last-child) {
+  white-space: nowrap;
+}
+
+.mission-overview .mo-pair:hover:not(:disabled) {
+  background: rgba(92, 225, 255, 0.08);
+}
+
+.mission-overview .mo-pair:disabled {
+  cursor: default;
+}
+
+.mission-overview .mo-pair[data-ahead] > span:first-child {
+  color: var(--mo-best);
+}
+
+/* A setting that differs among the sides: its name, then each side's values. */
+.mission-overview .mo-differs {
+  font-size: 12.5px;
+  margin-bottom: 6px;
+}
+
+.mission-overview .mo-differs .mo-rows {
+  margin-left: 10px;
+}
+
 /* A button that reads as a link. */
 .mission-overview .mo-link {
   background: none;

@@ -1,0 +1,129 @@
+/** Runs against runs: what is picked on the Comparisons page as the sides the bridge compares
+ * (`/comparisons/sides`: each launch picked is a side, each tag is one; a side split is a side per configuration
+ * it has runs of), and what the answer puts on the mission ring: the sides each configuration's dot wears, and
+ * the pairs joined. Pure. */
+
+import type { Model } from "../../api/models";
+import type { ComparisonSearch } from "./search";
+
+export type Sides = Model<"SidesView">;
+export type SideRead = Model<"SideView">;
+export type Against = Model<"AgainstView">;
+type Verdict = Model<"VerdictView">;
+
+/** A side as picked. */
+export interface PickedSide {
+  /** Its name: what the bridge is asked by, and what the address keeps (the baseline, the sides split). */
+  name: string;
+  /** What it is, as the bridge names it (`launch:<id>`, `experiment:<launch id>/<name>`, `tag:<name>`). */
+  targets: string[];
+  /** What was picked: a launch (`experiments`: how many of its experiments were chosen, 0 for all of it), or a tag. */
+  picked: { launch: string; experiments: number } | { tag: string };
+  /** Of a side split: the configuration (its key) this part is the runs of, and the side it is a part of. */
+  part?: { configuration: string; of: string };
+}
+
+/** A name the bridge reads whole (`NAME=TARGET,...`: it ends at the first `=`). */
+function sideName(text: string): string {
+  return text.replace(/[=,]/g, "_");
+}
+
+/** The sides picked: each launch (the experiments chosen of it, when some are; else all of it), then each tag. The
+ * first is the baseline unless another is named. */
+export function pickedSides(search: Pick<ComparisonSearch, "mission" | "experiment" | "tag">): PickedSide[] {
+  const chosen = search.experiment ?? [];
+  return [
+    ...search.mission.map((launch): PickedSide => {
+      const mine = chosen.filter((name) => name.startsWith(`${launch}/`));
+      return {
+        name: sideName(launch), picked: { launch, experiments: mine.length },
+        targets: mine.length ? mine.map((name) => `experiment:${name}`) : [`launch:${launch}`],
+      };
+    }),
+    ...(search.tag ?? []).map((tag): PickedSide => ({ name: sideName(`tag:${tag}`), picked: { tag }, targets: [`tag:${tag}`] })),
+  ];
+}
+
+/** `sides` with each one named in `split` taken apart: a side per configuration it has runs of, as `whole` (the
+ * bridge's answer for `sides`) says them. One with fewer than two, or not answered yet, stays whole. */
+export function splitSides(sides: readonly PickedSide[], split: readonly string[], whole: Pick<Sides, "sides" | "cells"> | undefined): PickedSide[] {
+  return sides.flatMap((side): PickedSide[] => {
+    const read = split.includes(side.name) ? whole?.sides.find((each) => each.name === side.name) : undefined;
+    const cells = (read?.cells ?? []).flatMap((cell) => whole!.cells[cell] ?? []);
+    if (cells.length < 2) return [side];
+    return cells.map((cell) => ({
+      name: `${side.name}~${cell.configuration}`, targets: [...cell.experiments], picked: side.picked,
+      part: { configuration: cell.configuration, of: side.name },
+    }));
+  });
+}
+
+/** What `/comparisons/sides` is asked for them: read against `baseline` (when it names one of them; else the
+ * first), scored by `outcome` (what the ring is scored by, so that its scores and the verdicts agree). */
+export function sidesQuery(sides: readonly PickedSide[], baseline: string | undefined,
+  outcome: { tag: string; higher_is_better: boolean; reading: string } | null | undefined):
+  { side: string[]; baseline?: string; metric?: string; reading?: string } {
+  return {
+    side: sides.map((side) => `${side.name}=${side.targets.join(",")}`),
+    ...(baseline !== undefined && sides.some((side) => side.name === baseline) ? { baseline } : {}),
+    ...(outcome ? { metric: `${outcome.tag}:${outcome.higher_is_better ? "max" : "min"}`, reading: outcome.reading } : {}),
+  };
+}
+
+/** The sides each of the ring's configurations wears: for each (by its key, as the mission overview names it:
+ * `keys`), the sides (by index) with runs of it. */
+export function sidesOnRing(answer: Pick<Sides, "sides" | "cells">, keys: readonly string[]): number[][] {
+  const at = new Map(keys.map((key, index) => [key, index]));
+  const found: number[][] = keys.map(() => []);
+  answer.sides.forEach((side, index) => {
+    for (const cell of side.cells) {
+      const dot = at.get(answer.cells[cell]?.configuration ?? "");
+      if (dot !== undefined && !found[dot]!.includes(index)) found[dot]!.push(index);
+    }
+  });
+  return found;
+}
+
+/** A pair joined: the baseline's cell and the side's, the verdict between them (from the baseline's to the
+ * side's), and whether the side is clearly ahead in it (its join is drawn gold). */
+export interface JoinedPair {
+  base: number;
+  side: number;
+  verdict: Verdict;
+  ahead: boolean;
+}
+
+/** The cell a side's verdict speaks of: its best, or its only one (when that has no score). */
+function verdictCell(side: SideRead): number | null {
+  return side.best ?? (side.cells.length === 1 ? side.cells[0]! : null);
+}
+
+/** The pairs joined for side `focus` against the baseline: each matched pair; of two configurations compared (or
+ * each side's best), that one pair; none where the side has no verdict (it is the baseline, a part of it, or not
+ * read against it). */
+export function joinedPairs(answer: Pick<Sides, "sides" | "baseline" | "against">, focus: number): JoinedPair[] {
+  const against = answer.against[focus];
+  const [base, side] = [answer.sides[answer.baseline], answer.sides[focus]];
+  if (!against || !base || !side) return [];
+  const joined = (from: number, to: number, verdict: Verdict): JoinedPair => ({
+    base: from, side: to, verdict,
+    ahead: verdict.verdict === "better" && verdict.better !== null && verdict.better !== undefined && side.cells.includes(verdict.better),
+  });
+  if (against.matched) {
+    const { pairs, verdicts } = against.matched;
+    return pairs.flatMap((pair, index) => (pair.length === 2 && verdicts[index] ? [joined(pair[0]!, pair[1]!, verdicts[index]!)] : []));
+  }
+  const [from, to] = [verdictCell(base), verdictCell(side)];
+  return against.verdict && !against.reason && from !== null && to !== null ? [joined(from, to, against.verdict)] : [];
+}
+
+/** Those pairs on the ring: each by its two configurations' places among `keys` (the same place: one both sides
+ * ran); a pair with a configuration the ring does not draw is left out. */
+export function pairsOnRing(answer: Pick<Sides, "sides" | "baseline" | "against" | "cells">, focus: number, keys: readonly string[]):
+  (JoinedPair & { from: number; to: number })[] {
+  const at = new Map(keys.map((key, index) => [key, index]));
+  return joinedPairs(answer, focus).flatMap((pair) => {
+    const [from, to] = [at.get(answer.cells[pair.base]?.configuration ?? ""), at.get(answer.cells[pair.side]?.configuration ?? "")];
+    return from === undefined || to === undefined ? [] : [{ ...pair, from, to }];
+  });
+}

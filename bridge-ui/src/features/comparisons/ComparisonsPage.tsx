@@ -26,6 +26,7 @@ import { FetchMetrics, NotFetched } from "./FetchMetrics";
 import { ExperimentsOverview } from "./overview/MissionOverview";
 import { RecordsLens } from "./RecordsLens";
 import { type ComparisonSearch, comparisonQuery, comparisonSearch, hasSources, type Lens, LENSES, missionsToFetch, targetsOf } from "./search";
+import { pickedSides } from "./sides";
 import {
   type GroupRow,
   type SessionRow,
@@ -321,11 +322,17 @@ function lensesOf(search: ComparisonSearch): Lens[] {
 }
 
 /** The experiments picked as a mission's launches are overviewed: their configurations on the ring or as a tree,
- * each scored, the best and the way to it, what each setting does. */
-function OverviewLens({ targets }: { targets: readonly string[] }) {
-  const named = targets.join(" ");
+ * each scored, the best and the way to it, what each setting does. Two or more sides picked (each launch, each
+ * tag; a side split: each of its configurations) are compared on that ring: each side in its colour, read against
+ * the baseline. The baseline and the sides split are kept in the address. */
+function OverviewLens({ search, onSearch }: Searched) {
+  const named = targetsOf(search).join(" ");
   const of = useMemo(() => ({ targets: named ? named.split(" ") : [] }), [named]);
-  return <ExperimentsOverview of={of} name="compared" />;
+  const sides = {
+    sides: pickedSides(search), baseline: search.baseline, split: search.split ?? [],
+    onChange: (change: { baseline?: string; split?: string[] }) => onSearch(comparisonSearch({ ...search, ...change })),
+  };
+  return <ExperimentsOverview of={of} name="compared" sidesAsked={sides} />;
 }
 
 /** The lens looked at: the one the address names when it is offered, else the outcomes. */
@@ -348,7 +355,7 @@ function Lenses({ search, onSearch }: Searched) {
           style={{ alignSelf: "flex-start" }}
         />
       )}
-      {lens === "overview" ? <OverviewLens targets={targets} />
+      {lens === "overview" ? <OverviewLens search={search} onSearch={onSearch} />
         : lens === "config" ? <ConfigLens targets={targets} />
         : lens === "code" || lens === "cost" ? <RecordsLens targets={targets} lens={lens} />
           : <Summarized search={search} onSearch={onSearch} />}

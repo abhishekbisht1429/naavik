@@ -36,6 +36,9 @@ import { RingGraph } from "./RingGraph";
 import { SelectedAnalysis } from "./SelectedAnalysis";
 import { SelectedConfiguration } from "./SelectedConfiguration";
 import { SettingEffects } from "./SettingEffects";
+import { SidesFrame, SidesKey, SplitOffer } from "./SidesFrame";
+import { SidesVerdict } from "./SidesVerdict";
+import { type SidesAsked, useSidesCompared } from "./sidesCompared";
 import { Timeline, TimelineLegend } from "./Timeline";
 import { TrainingVsAnalysis } from "./TrainingVsAnalysis";
 import { WhatItRecorded } from "./WhatItRecorded";
@@ -53,8 +56,11 @@ export function OverviewGround({ children }: { children: ReactNode }) {
 
 /** The overview of a mission file's launches, or of the experiments targets name (`of`); `name`: what the ring's
  * middle and the tree's root call them. */
-export function ExperimentsOverview({ of, name, onOpenFile, at = NOWHERE, onAt, launches, launchesOpen, onGround = false }: {
+export function ExperimentsOverview({ of, name, onOpenFile, at = NOWHERE, onAt, launches, launchesOpen, onGround = false, sidesAsked }: {
   of: OverviewOf; name: string; onOpenFile?: () => void;
+  /** The sides picked to compare (the Comparisons page's): two or more are drawn on the one ring, each in its
+   * colour, the pairs compared joined, and the side read against the baseline beside it. */
+  sidesAsked?: SidesAsked;
   /** It stands on its page's ground (an `OverviewGround` the page draws, with more of the page on it): it draws none. */
   onGround?: boolean;
   /** Where it opens (its page's address: a link's); `onAt`: where it is now, for the address. */
@@ -117,7 +123,7 @@ export function ExperimentsOverview({ of, name, onOpenFile, at = NOWHERE, onAt, 
           ? <span className="mo-dim">{typeof of === "string" ? "No launch of this mission is read here yet."
             : "Nothing picked is an experiment of a launch here."}</span>
           : <Drawn overview={data} of={of} name={name} asked={asked} onAsk={ask} allLaunches={allLaunches} onOpenFile={onOpenFile}
-            at={at} onAt={onAt} fold={fold} />}
+            at={at} onAt={onAt} fold={fold} sidesAsked={sidesAsked} />}
       </Loading>
       {none && launches && !overview.isPending && (
         <section className="mo-panel" aria-label="Mission history">
@@ -150,9 +156,9 @@ const BOTTOM_TITLES: Record<Bottom, string> = {
   recorded: "What its analyses recorded",
 };
 
-function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, onAt, fold }: {
+function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, onAt, fold, sidesAsked }: {
   overview: Overview; of: OverviewOf; name: string; asked: OverviewAsked; onAsk: (asked: OverviewAsked) => void;
-  allLaunches: string[]; onOpenFile?: () => void; at: OverviewAt; onAt?: (at: OverviewAt) => void;
+  allLaunches: string[]; onOpenFile?: () => void; at: OverviewAt; onAt?: (at: OverviewAt) => void; sidesAsked?: SidesAsked;
   /** The mission's launches as a list, folded under the timeline: given the line that says what they come to, and
    * told the launch a row of it is hovered at. */
   fold: (said: ReactNode, onHoverLaunch: (launch: string | null) => void) => ReactNode;
@@ -164,6 +170,8 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
   const history = mission ? "Mission history" : "Launch history";
   const names = useMemo(() => configurationNames(overview), [overview]);
   const numbers = useMemo(() => numbersOf(overview), [overview]);
+  // The sides compared (the Comparisons page's; none: an overview as ever).
+  const sides = useSidesCompared(sidesAsked, overview, names, numbers);
   const [chosen, setChosen] = useKept<number | null>(`missionOverview:chosen:${keptBy}`, null);
   const [hoveredLaunch, setHoveredLaunch] = useState<string | null>(null);
   // The launch the address lights (a launch page's link): lit until another is hovered, or it is let go.
@@ -230,6 +238,18 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
       comparing={comparing} onCompare={() => setComparing((on) => !on)} compared={compared} onCloseCompare={() => setCompared(null)} />
   )), [selected, analysisMission, overview, asked, names, numbers, selectedFile, comparing, compared]);
 
+  const historyPanel = (
+    <section className="mo-panel" aria-label={history}>
+      <div className="mo-panel-head">
+        <span className="mo-title">{history}</span>
+        <TimelineLegend />
+      </div>
+      <Timeline label={history} overview={overview} launchNumbers={numbers} hoveredLaunch={hoveredLaunch} onHoverLaunch={setHoveredLaunch}
+        onSelectConfiguration={select} />
+      {launchesList}
+    </section>
+  );
+
   return (
     <>
       {header}
@@ -239,15 +259,9 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
           <ul style={{ margin: "4px 0" }}>{overview.problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>
         </details>
       )}
-      <section className="mo-panel" aria-label={history}>
-        <div className="mo-panel-head">
-          <span className="mo-title">{history}</span>
-          <TimelineLegend />
-        </div>
-        <Timeline label={history} overview={overview} launchNumbers={numbers} hoveredLaunch={hoveredLaunch} onHoverLaunch={setHoveredLaunch}
-          onSelectConfiguration={select} />
-        {launchesList}
-      </section>
+      {/* Sides compared: what is compared first, then the ring with the verdict beside it; the history last. */}
+      {sides.on && sidesAsked ? <SidesFrame asked={sidesAsked} sides={sides} /> : historyPanel}
+      {sidesAsked && !sides.on && <SplitOffer asked={sidesAsked} sides={sides} />}
       <SplitPanes keptBy={keptBy} start={(
         <section className="mo-panel" aria-label="Configurations">
           <div className="mo-panel-head">
@@ -269,18 +283,22 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
               data={[{ value: "graph", label: "Graph" }, { value: "tree", label: "Tree" }]} />
           </div>
           <StateHide configurations={overview.configurations.length} experiments={overview.experiments} hidden={hiddenStates} onChange={setHiddenStates} />
+          {sides.read && view === "graph" && <SidesKey read={sides.read} />}
           {view === "tree" ? (
             <ConfigurationTree overview={overview} mission={name} colour={colour} names={names}
               launchNumbers={numbers} selected={selected} onSelect={select} lit={lit} shown={shownOf} />
           ) : (
             <>
               <RingGraph overview={overview} names={names} launchNumbers={numbers} mission={name} colour={colour}
-                selected={selected} onSelect={select} lit={lit} shown={shownOf} onMiddle={onOpenFile} />
+                selected={selected} onSelect={select} lit={lit} shown={shownOf} onMiddle={onOpenFile} sides={sides.ring} />
               <PathSteps overview={overview} names={names} selected={selected} onSelect={select} />
             </>
           )}
         </section>
-      )} end={shown} />
+      )} end={sides.read ? (
+        // The side read against the baseline, and under it the configuration selected on the ring.
+        <div className="mo-side-column"><SidesVerdict read={sides.read} onSelect={select} />{shown}</div>
+      ) : shown} />
       <section className="mo-panel" aria-label="The settings">
         <div className="mo-panel-head">
           <span className="mo-title">{BOTTOM_TITLES[bottom]}</span>
@@ -312,6 +330,7 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
           <SettingEffects overview={overview} names={names} selected={selected} onSelect={select} lit={lit} />
         )}
       </section>
+      {sides.on && historyPanel}
     </>
   );
 }

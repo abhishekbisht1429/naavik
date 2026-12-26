@@ -228,6 +228,63 @@ export function linkShape(layout: RingLayout, from: number, to: number, levels: 
   };
 }
 
+/** How far from the middle's marks a pair's arc keeps, and how far past the ring its two dots share its top is. */
+const PAIR_CLEAR = 14;
+const PAIR_OFF_RING = 16;
+/** How many straight pieces a pair's arc is followed by. */
+const PAIR_PARTS = 16;
+
+/** The arc that joins a pair of dots compared with each other (`from`, `to`): bowed to the side of their straight
+ * line that is away from the middle, so that it is told from a link (which runs straight, or along a ring) and
+ * passes clear of the middle, and no further out than the mission's ring. It starts and ends where its dots'
+ * marks end (`selected`: that dot's reach further); it has no arrowhead. */
+export function pairArc(layout: RingLayout, from: number, to: number, selected: number | null = null): LinkShape {
+  const [a, b] = [layout.dots[from]!, layout.dots[to]!];
+  const { cx, cy } = layout;
+  const [mx, my] = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+  const chord = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  // The way it bows: square to the pair's line, to the side away from the middle.
+  const side = (mx - cx) * -(b.y - a.y) + (my - cy) * (b.x - a.x) >= 0 ? 1 : -1;
+  const [nx, ny] = [(-(b.y - a.y) / chord) * side, ((b.x - a.x) / chord) * side];
+  const off = Math.hypot(mx - cx, my - cy);
+  const along = (mx - cx) * nx + (my - cy) * ny;
+  const [ra, rb] = [Math.hypot(a.x - cx, a.y - cy), Math.hypot(b.x - cx, b.y - cy)];
+  // At most: its top inside the mission's ring. At least: past the ring both dots are on (their link is along it).
+  const most = 2 * (-along + Math.sqrt(Math.max(0, along * along - off * off + (layout.outer - 5) ** 2)));
+  const least = Math.abs(ra - rb) < 2 ? 2 * (ra + PAIR_OFF_RING - off) : 0;
+  const clear = marksEnd(layout.middle, false) + PAIR_CLEAR;
+  const drawn = (bow: number) => {
+    const [px, py] = [mx + nx * bow, my + ny * bow];
+    const end = (dot: PlacedDot, index: number) => {
+      const reach = Math.hypot(px - dot.x, py - dot.y) || 1;
+      const kept = Math.min(marksEnd(dot.r, selected === index), reach / 2);
+      return { x: dot.x + ((px - dot.x) / reach) * kept, y: dot.y + ((py - dot.y) / reach) * kept };
+    };
+    const [start, tip] = [end(a, from), end(b, to)];
+    const points = Array.from({ length: PAIR_PARTS + 1 }, (_, index) => {
+      const t = index / PAIR_PARTS;
+      return { x: (1 - t) ** 2 * start.x + 2 * t * (1 - t) * px + t * t * tip.x, y: (1 - t) ** 2 * start.y + 2 * t * (1 - t) * py + t * t * tip.y };
+    });
+    return { px, py, start, tip, points };
+  };
+  let bow = Math.min(most, Math.max(18, chord * 0.22, least));
+  // A pair across the middle: bowed further, until it is clear of it.
+  for (let tries = 0; tries < 6 && bow < most && drawn(bow).points.some((point) => Math.hypot(point.x - cx, point.y - cy) < clear); tries += 1) {
+    bow = Math.min(most, bow * 1.5);
+  }
+  const { px, py, start, tip, points } = drawn(bow);
+  const way = Math.hypot(tip.x - px, tip.y - py) || 1;
+  const top = points[PAIR_PARTS / 2]!;
+  return {
+    d: `M${start.x},${start.y} Q${px},${py} ${tip.x},${tip.y}`,
+    tip: { ...tip, ux: (tip.x - px) / way, uy: (tip.y - py) / way },
+    back: null,
+    middle: { x: top.x, y: top.y, nx, ny },
+    length: points.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - points[index]!.x, point.y - points[index]!.y), 0),
+    points,
+  };
+}
+
 /** Points along the arc round (`cx`, `cy`) from angle `from` to `to`: one about every `ARC_STEP` pixels. */
 function arcPoints(cx: number, cy: number, radius: number, from: number, to: number): { x: number; y: number }[] {
   const parts = Math.max(1, Math.ceil((Math.abs(to - from) * radius) / ARC_STEP));
