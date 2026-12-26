@@ -542,6 +542,28 @@ def _print_sides(found) -> None:
         print(f"note: {problem}", file=sys.stderr)
 
 
+def _print_plans(found, root) -> None:
+    """Where the sides' mission files differ as plans (`plans.plans_of`), in words: nothing when fewer than two
+    sides have one, or they say the same."""
+    from naavik.comparison.plans import ABSENT, plans_of
+
+    plans = plans_of(found, root=root)
+    having = [index for index, source in enumerate(plans.read_from) if source is not None]
+    differing = [line for line in plans.lines if line.differs]
+    if len(having) < 2 or not differing:
+        return
+    width = max(len(found.sides[index].name) for index in having)
+    print(f"\nTheir plans (mission files) differ in {_plural(len(differing), 'line')} of {len(plans.lines)}:")
+    for line in differing:
+        print(f"  {'.'.join(line.path)}")
+        for index in having:
+            value = line.values[index]
+            print(f"    {found.sides[index].name:<{width}}  {'(not said)' if value is ABSENT else _short(value)}")
+        if len(having) > 2:
+            print("    agree: " + " | ".join(", ".join(found.sides[side].name for side in group)
+                                             for group in line.groups))
+
+
 def _sides(args) -> int:
     """`naavik compare --side ...`."""
     from naavik.comparison.effective import ComparisonError
@@ -563,6 +585,7 @@ def _sides(args) -> int:
         print(json.dumps(sides_json(found), indent=2, default=repr))
     else:
         _print_sides(found)
+        _print_plans(found, root)
     return 0
 
 

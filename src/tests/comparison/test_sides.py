@@ -464,6 +464,24 @@ def test_naavik_compare_says_who_agrees_among_more_than_two_sides(at_the_prompt,
     assert "agree: short, again | long" in capsys.readouterr().out
 
 
+def test_naavik_compare_says_where_the_plans_of_two_launches_differ(at_the_prompt, capsys):
+    from naavik.cli import main as naavik
+
+    short, long, here = at_the_prompt
+
+    assert naavik(["compare", "--side", f"short=launch:{short.launch}", "--side", f"long=launch:{long.launch}", *here]) == 0
+
+    said = capsys.readouterr().out
+    # The mission file was edited between the two launches: the long one's recipe overrides how long it runs.
+    assert "Their plans (mission files) differ in 1 line" in said
+    assert "overrides.session_config.max_iterations.value" in said and "(not said)" in said
+
+    assert naavik(["compare", "--side", f"short=launch:{short.launch}", "--side", f"one={short.experiment(name(0))}",
+                   *here]) == 0
+    # One side with a plan alone: nothing of plans is said.
+    assert "Their plans" not in capsys.readouterr().out
+
+
 def test_naavik_compare_reads_a_run_where_it_sits_and_files_nobody_ran_by_what_they_say(at_the_prompt, capsys):
     from naavik.cli import main as naavik
 

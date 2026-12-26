@@ -198,7 +198,8 @@ a job matched by its name, a recipe by its name, an override or a varied
 setting by the setting it names, each line with every side's value and who
 agrees. A side's plan is the mission file it picks as written now, or, of a
 side that is one launch, the mission file as that launch ran it: two launches
-of a file edited in between show the edit.
+of a file edited in between show the edit. `naavik compare --side` prints the lines
+that differ after the sides, when two sides or more have a plan.
 
 Analyses are not read as alternatives to the training they analyse: score
 the training's runs by what the analysis recorded instead
