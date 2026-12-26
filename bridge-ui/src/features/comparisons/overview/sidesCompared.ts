@@ -22,6 +22,8 @@ export interface SidesAsked {
   baseline?: string;
   split: readonly string[];
   onChange: (change: { baseline?: string; split?: string[] }) => void;
+  /** Brings the reader to where more is picked to compare (the page's pickers). */
+  onPickMore?: () => void;
   /** Takes a side out, by its name: given where the sides are said outright in the address (launches and tags
    * picked are taken out where they are picked). */
   onRemove?: (side: string) => void;
@@ -161,6 +163,16 @@ function sidesRead(answer: Sides, picked: readonly PickedSide[], overview: Overv
     },
     settings: (facts) => facts.map((fact) => answer.facts[fact]?.address ?? "?").join(", ") || "nothing",
   };
+}
+
+/** The runs of `cells`, as their curves are asked for and their lines are known: each by its launch and its name
+ * there, and the cell it is of. */
+export function cellRuns(answer: Pick<Sides, "cells">, cells: readonly number[]): { launch: string; name: string; configuration: number }[] {
+  return cells.flatMap((cell) => (answer.cells[cell]?.experiments ?? []).map((experiment) => {
+    const id = experiment.replace(/^experiment:/, "");
+    const at = id.indexOf("/");
+    return { launch: id.slice(0, at), name: id.slice(at + 1), configuration: cell };
+  }));
 }
 
 /** A verdict between two cells as the page says it, its better one named as `pairNames` names it. */

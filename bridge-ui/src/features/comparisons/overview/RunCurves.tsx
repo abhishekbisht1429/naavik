@@ -10,11 +10,13 @@ import type { Overview } from "./overview";
 
 type Run = Overview["experiments"][number];
 
-export function RunCurves({ tag, runs, label, named, figureLabel }: {
-  tag: string; runs: readonly Run[]; label?: string;
+export function RunCurves({ tag, runs, label, named, figureLabel, detailed }: {
+  tag: string; runs: readonly Pick<Run, "launch" | "name">[]; label?: string;
   /** The curves with their groups named (`namedAs`). */
   named: (curves: Curves) => Curves;
   figureLabel: string;
+  /** As `TagCurves` takes it (false: no range is asked for in full detail). */
+  detailed?: boolean;
 }) {
   const search = {
     mission: [...new Set(runs.map((run) => run.launch))], run: [], metric: [], seed_groups: true,
@@ -23,7 +25,7 @@ export function RunCurves({ tag, runs, label, named, figureLabel }: {
   return (
     <div aria-label={`${tag} over training`}>
       <div className="mo-dim" style={{ fontSize: 11.5, marginBottom: 2 }}>{label ?? `${tag} over training`}</div>
-      <TagCurves tag={tag} search={search} label={figureLabel} named={named} />
+      <TagCurves tag={tag} search={search} label={figureLabel} named={named} detailed={detailed} />
     </div>
   );
 }

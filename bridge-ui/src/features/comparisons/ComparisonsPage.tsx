@@ -11,7 +11,7 @@
  * them again. */
 
 import { Accordion, Alert, Button, Code, CopyButton, Group, List, MultiSelect, SegmentedControl, Stack, Switch, TagsInput, Text, Title } from "@mantine/core";
-import { useMemo } from "react";
+import { type RefObject, useMemo, useRef } from "react";
 
 import { useDomain, usePaged } from "../../api/hooks";
 import { DataTable, columnsOf } from "../../ui/DataTable";
@@ -146,7 +146,10 @@ function Tags({ search, onSearch }: Searched) {
   );
 }
 
-function Sources({ search, onSearch }: { search: ComparisonSearch; onSearch: (search: ComparisonSearch) => void }) {
+function Sources({ search, onSearch, launchesRef }: Searched & {
+  /** The launches' picker, for what brings the reader to it ("Compare this analysis with…"). */
+  launchesRef: RefObject<HTMLInputElement | null>;
+}) {
   const missions = usePaged("/api/v1/missions", {});
   // Where the address says the sides outright, the whole launches among them: one picked here is a side more.
   const launches = search.sides ? wholeSides(search.sides, "launch") : search.mission;
@@ -156,6 +159,7 @@ function Sources({ search, onSearch }: { search: ComparisonSearch; onSearch: (se
     <Group align="flex-end" wrap="wrap">
       {search.run.length === 0 && <Tags search={search} onSearch={onSearch} />}
       <MultiSelect
+        ref={launchesRef}
         label="Launches"
         placeholder={launches.length ? undefined : "pick launches"}
         data={missionIds}
@@ -202,6 +206,8 @@ function Sources({ search, onSearch }: { search: ComparisonSearch; onSearch: (se
 }
 
 type Searched = { search: ComparisonSearch; onSearch: (search: ComparisonSearch) => void };
+/** Brings the reader to the page's pickers, to pick more to compare. */
+type PickingMore = { onPickMore: () => void };
 
 /** Where each mission is read: a fetched copy says from where and when, and
  * can be fetched again (it is not refreshed by itself). */
@@ -329,13 +335,14 @@ function lensesOf(search: ComparisonSearch): Lens[] {
  * outright; else each launch, each tag; a side split: each of its configurations) are compared on that ring: each
  * side in its colour, read against the baseline. The baseline and the sides split are kept in the address; a side
  * said outright is taken out of it there. */
-function OverviewLens({ search, onSearch }: Searched) {
+function OverviewLens({ search, onSearch, onPickMore }: Searched & PickingMore) {
   const named = JSON.stringify(targetsOf(search));
   const of = useMemo(() => ({ targets: JSON.parse(named) as string[] }), [named]);
   const said = search.sides;
   const sides = {
     sides: pickedSides(search), baseline: search.baseline, split: search.split ?? [],
     onChange: (change: { baseline?: string; split?: string[] }) => onSearch(comparisonSearch({ ...search, ...change })),
+    onPickMore,
     ...(said ? { onRemove: (name: string) => onSearch(comparisonSearch({ ...search, sides: said.filter((side) => side.name !== name) })) } : {}),
   };
   return <ExperimentsOverview of={of} name="compared" sidesAsked={sides} />;
@@ -346,7 +353,7 @@ function lensOf(search: ComparisonSearch): Lens {
   return search.lens && lensesOf(search).includes(search.lens) ? search.lens : LENSES[0];
 }
 
-function Lenses({ search, onSearch }: Searched) {
+function Lenses({ search, onSearch, onPickMore }: Searched & PickingMore) {
   const offered = lensesOf(search);
   const lens = lensOf(search);
   const targets = targetsOf(search);
@@ -361,7 +368,7 @@ function Lenses({ search, onSearch }: Searched) {
           style={{ alignSelf: "flex-start" }}
         />
       )}
-      {lens === "overview" ? <OverviewLens search={search} onSearch={onSearch} />
+      {lens === "overview" ? <OverviewLens search={search} onSearch={onSearch} onPickMore={onPickMore} />
         : lens === "config" ? <ConfigLens targets={targets} />
         : lens === "code" || lens === "cost" ? <RecordsLens targets={targets} lens={lens} />
           : <Summarized search={search} onSearch={onSearch} />}
@@ -370,12 +377,18 @@ function Lenses({ search, onSearch }: Searched) {
 }
 
 export function ComparisonsPage({ search, onSearch }: { search: ComparisonSearch; onSearch: (search: ComparisonSearch) => void }) {
+  const launchesRef = useRef<HTMLInputElement>(null);
+  // To the launches' picker, opened: where one more is picked to compare.
+  const pickMore = () => {
+    launchesRef.current?.scrollIntoView?.({ block: "center" });
+    launchesRef.current?.focus();
+  };
   return (
     <Stack>
       <Title order={3}>Comparisons</Title>
-      <Sources search={search} onSearch={onSearch} />
+      <Sources search={search} onSearch={onSearch} launchesRef={launchesRef} />
       {hasSources(search) ? (
-        <Lenses search={search} onSearch={onSearch} />
+        <Lenses search={search} onSearch={onSearch} onPickMore={pickMore} />
       ) : (
         <Text size="sm" c="dimmed">
           Pick missions to compare their sessions.

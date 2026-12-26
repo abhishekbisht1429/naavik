@@ -7,13 +7,16 @@ import { CurvesFigure, useFigurePreferences } from "../../ui/figures";
 import { Loading } from "../../ui/Loading";
 import { type ComparisonSearch, comparisonQuery } from "./search";
 
-export function TagCurves({ tag, search, label, named = (curves) => curves }: {
+export function TagCurves({ tag, search, label, named = (curves) => curves, detailed = true }: {
   tag: string;
   search: ComparisonSearch;
   /** What the figure is called. */
   label: string;
   /** The curves with their groups and lines named as the reader knows them (left out: as the bridge names them). */
   named?: (curves: Curves) => Curves;
+  /** False: the curves are drawn as first read, a range zoomed into not asked for in full detail (where `named`
+   * moves lines along the axis, a range of the drawing is not that range of every run). */
+  detailed?: boolean;
 }) {
   const [{ pointsPerLine, comparedEveryMs }] = useFigurePreferences();
   const query = { ...comparisonQuery(search), quantity: tag, max_points: pointsPerLine };
@@ -24,7 +27,7 @@ export function TagCurves({ tag, search, label, named = (curves) => curves }: {
     <Loading query={curves}>
       {(drawn) => drawn && (
         <CurvesFigure curves={named(drawn)} detail={shown.detail !== null && detail.data ? named(detail.data) : null} label={label}
-          onShown={shown.onShown} />
+          onShown={detailed ? shown.onShown : undefined} />
       )}
     </Loading>
   );

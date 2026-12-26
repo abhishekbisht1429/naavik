@@ -6,9 +6,12 @@
 import type { ReactNode } from "react";
 
 import type { Layout } from "../layoutOf";
+import { BeforeAndAfter } from "./BeforeAndAfter";
+import { NotAlternatives } from "./NotAlternatives";
 import type { Overview } from "./overview";
 import type { SidesAsked, SidesRead } from "./sidesCompared";
 import { SidesVerdict } from "./SidesVerdict";
+import { sitsLit, WhereItSits } from "./WhereItSits";
 
 /** What a layout's part is given. */
 export interface LayoutProps {
@@ -40,7 +43,10 @@ export const LAYOUT_PARTS: Record<Layout, LayoutParts> = {
   // Their own drawings (the components the files hold; the plans as written) are to come: as runs until then.
   files: RUNS,
   plans: RUNS,
-  where_it_sits: RUNS,
-  before_and_after: RUNS,
-  not_alternatives: RUNS,
+  // The part lit on the ring; beside it, the whole's configurations as bars with the part among them.
+  where_it_sits: { Beside: WhereItSits, lit: sitsLit },
+  // The relay over the ring; the verdict beside it as with runs.
+  before_and_after: { Above: BeforeAndAfter, Beside: SidesVerdict },
+  // How the two are joined and what does compare, over the ring; no verdict beside it.
+  not_alternatives: { Above: NotAlternatives, Beside: null },
 };
