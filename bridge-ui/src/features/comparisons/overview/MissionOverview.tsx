@@ -211,8 +211,11 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
   const [comparing, setComparing] = useState(false);
   // The configuration compared with the selected one, in place under it.
   const [compared, setCompared] = useState<number | null>(null);
-  // The configurations as the mission ring or as a tree: remembered per overview.
-  const [view, setView] = useRemembered<"graph" | "tree">(`missionOverview:view:${keptBy}`, "graph");
+  // The configurations as a tree or as the mission ring: the tree, unless the reader chose (remembered per
+  // overview). Sides compared are drawn on the ring (the joins of the pairs are only there): it is what is shown of
+  // them until the reader chooses.
+  const [viewChosen, setView] = useRemembered<"graph" | "tree" | null>(`missionOverview:view:${keptBy}`, null);
+  const view = viewChosen ?? (sides.on ? "graph" : "tree");
   // The states hidden (by name), remembered per overview: their runs are not shown on the ring nor the tree (a
   // configuration with none left shown: faint).
   const [hiddenStates, setHiddenStates] = useRemembered<string[]>(`missionOverview:hidden:${keptBy}`, []);
@@ -333,7 +336,7 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, onOpenFile, at, 
               {overview.path_note ? ` · ${overview.path_note}` : ""}
             </span>
             <SegmentedControl size="xs" value={view} onChange={(value) => setView(value as "graph" | "tree")} aria-label="Configurations as"
-              data={[{ value: "graph", label: "Graph" }, { value: "tree", label: "Tree" }]} />
+              data={[{ value: "tree", label: "Tree" }, { value: "graph", label: "Graph" }]} />
           </div>
           <StateHide configurations={overview.configurations.length} experiments={overview.experiments} hidden={hiddenStates} onChange={setHiddenStates} />
           {sides.read && view === "graph" && <SidesKey read={sides.read} />}

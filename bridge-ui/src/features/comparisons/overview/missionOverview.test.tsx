@@ -9,6 +9,7 @@ import { BridgeProvider } from "../../../api/hooks";
 import type { Model } from "../../../api/models";
 import { fakeBridge, json, liveEventStream } from "../../../api/testing";
 import { routeTree } from "../../../app/router";
+import { rememberedBefore } from "../../../ui/kept";
 import { BEST_COLOUR, litColour } from "./overview";
 import { analysedAnswer, analysisMissionAnswer, FIRST, overviewAnswer, PROBE_1, PROBE_2, PROBES_FILE, SECOND, VERDICT } from "./overviewTesting";
 
@@ -44,6 +45,8 @@ function renderAt(path: string, overview: (url: URL) => Model<"MissionOverviewVi
     }
     return undefined;
   });
+  // By a reader who chose the Graph view of this mission before (it opens as the tree): what these tests are of.
+  rememberedBefore(`missionOverview:view:${path.match(/^\/missions\/([^?#]+)/)?.[1] ?? ""}`, "graph");
   const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [path] }) });
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   // Mantine as in tests: no transitions, a popover's dropdown shown however jsdom places its target.
@@ -516,6 +519,8 @@ function renderProbes(overview: (url: URL) => Model<"MissionOverviewView"> = () 
     }
     return undefined;
   });
+  // By a reader who chose the Graph view of this mission before (it opens as the tree): what these tests are of.
+  rememberedBefore(`missionOverview:view:${PROBES_FILE}`, "graph");
   const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [`/missions/${PROBES_FILE}`] }) });
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(

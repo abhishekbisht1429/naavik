@@ -72,6 +72,12 @@ function remember(key: string, value: unknown): void {
   }
 }
 
+/** `value` remembered under `key` unless something already is (tests: a page opened by a reader who chose it on
+ * an earlier visit). */
+export function rememberedBefore(key: string, value: unknown): void {
+  if (recalled(key) === null) remember(key, value);
+}
+
 /** Everything remembered, forgotten (tests: each starts as a browser that has seen nothing). */
 export function forgetRemembered(): void {
   try {

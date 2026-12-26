@@ -11,6 +11,7 @@ import { BridgeProvider } from "../../../api/hooks";
 import type { Model } from "../../../api/models";
 import { fakeBridge, json, liveEventStream } from "../../../api/testing";
 import { routeTree } from "../../../app/router";
+import { rememberedBefore } from "../../../ui/kept";
 import { FIRST, overviewAnswer, SECOND, VERDICT } from "./overviewTesting";
 
 const META = { naavik_version: "0.9", api_version: 1, repository: "/work/repo" };
@@ -47,6 +48,8 @@ export function renderOverviewAt(path: string, overview: (url: URL) => Model<"Mi
     }
     return undefined;
   });
+  // By a reader who chose the Graph view of this mission before (it opens as the tree): what these tests are of.
+  rememberedBefore(`missionOverview:view:${path.match(/^\/missions\/([^?#]+)/)?.[1] ?? ""}`, "graph");
   const router = createRouter({ routeTree, history: createMemoryHistory({ initialEntries: [path] }) });
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
