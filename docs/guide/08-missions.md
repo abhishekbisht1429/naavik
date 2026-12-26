@@ -529,6 +529,41 @@ host. **Remember these choices** keeps each job's host too.
 A launch's page (`/launches/LAUNCH`) says the mission it is of and the
 version of its file it ran.
 
+**An analysis launch's page.** A launch whose every experiment analyses a
+checkpoint is titled **Analysis launch** and leads with what an analysis is
+looked at for. Under its title, a line links each launch it analysed and
+says how many runs and checkpoints, the analysis session file and the host.
+**What it analysed** is a table of the training runs it read (rows) and
+their checkpoints' iterations (columns); each cell is this launch's
+experiment for that run and checkpoint, shown by its state and linked to its
+page, and one that failed is marked and links to its log. An experiment whose
+checkpoint is not known (one chosen when it starts has a column *when it
+starts*; one the launch does not name is listed under the table) is still on
+the page. **What it recorded** draws this launch's results in place, as its
+results page does, with every checkpoint it analysed selected; **Open
+results** opens that page, and one line says so while it has recorded
+nothing. Everything a training launch's page shows -- the Launch, Setup and
+Experiment Run phases with its runs, Usage, Action history, its chain, and
+the actions an analysis rarely needs (Resume or restart, Extend, Compare
+sessions, Cancel some) -- is under **Run details**, below. It is closed
+until you open it, which the browser remembers, and it opens by itself when
+something in it needs you: a setup step that failed or is blocked, a launch
+that reports a problem, or a link to a setup step's log. A launch that
+trains, or that mixes training and analysis, has the page described here
+unchanged.
+
+**An analysis experiment's page.** An experiment of such a launch is
+titled by what it analysed (*Analysis: RUN at iteration N*), with its own
+name under it and links to the launch it analysed and to its own launch.
+Its page has no tabs: **Recorded** shows its numbers (a table of the values
+it recorded, or their charts) and its recorded data, then **Log** shows its
+run's log. **Run details**, below, holds the rest as a training
+experiment's page has it: progress in iterations with loss, grad norm and
+learning rate, checkpoints and attempts, its files, its records and **View
+config**. It opens by itself when the experiment failed before it recorded
+anything or a setup prerequisite failed. **Retry**, **Cancel** and
+**Resume** stay beside its title.
+
 **A generated mission's page.** A session file launched by itself is
 launched as the mission file naavik generates from it, so it has a
 mission page too (`/missions/SESSION-PATH`, marked **generated**; a

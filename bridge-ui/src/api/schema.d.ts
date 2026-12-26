@@ -3414,6 +3414,20 @@ export interface components {
             total_iterations: number | null;
         };
         /**
+         * AnalysedSource
+         * @description The checkpoint an analysis experiment analyses: the launch, its
+         *     experiment, and the checkpoint's iteration (None: chosen when the
+         *     analysis starts, or its folder is not named by its iteration).
+         */
+        AnalysedSource: {
+            /** Mission */
+            mission: string;
+            /** Experiment */
+            experiment: string;
+            /** Iteration */
+            iteration: number | null;
+        };
+        /**
          * AnalysedWithView
          * @description A combination of the analysis's own settings a run was analysed with (`presentation.AnalysedWith`).
          */
@@ -5139,6 +5153,9 @@ export interface components {
             checkpoints: components["schemas"]["ExperimentCheckpoint"][];
             /** Steps */
             steps: components["schemas"]["ExperimentStep"][];
+            /** Kind */
+            kind: ("training" | "analysis") | null;
+            analysed: components["schemas"]["AnalysedSource"] | null;
         };
         /** ExperimentDiskUseView */
         ExperimentDiskUseView: {
@@ -6795,6 +6812,12 @@ export interface components {
             problem: string | null;
             /** Experiments */
             experiments: components["schemas"]["ExperimentState"][];
+            /** Kind */
+            kind: ("training" | "analysis" | "mixed") | null;
+            /** Analysed */
+            analysed: {
+                [key: string]: components["schemas"]["AnalysedSource"];
+            };
             /** Steps */
             steps: components["schemas"]["ExperimentState"][];
             /** Setup Stages */

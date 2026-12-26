@@ -6,7 +6,8 @@
  * (by the settings they differ in), page-wide choices (the value of each
  * analysis, each run or seeds averaged, what colours the lines), and one
  * quantity at a time: a single value through training and its numbers; a quantity with an axis per run and at one point.
- * Every number is the core's (`naavik.presentation`); the page arranges. */
+ * Every number is the core's (`naavik.presentation`); the page arranges. One analysis launch's results are also a
+ * part of that launch's own page (`LaunchResults`). */
 
 import { ActionIcon, Code, Group, Menu, Stack, Text, TextInput, Title, Tooltip } from "@mantine/core";
 import { IconCopy, IconPlus } from "@tabler/icons-react";
@@ -92,6 +93,9 @@ interface ResultsProps {
   /** What the tree's root is called without the launch's listing, and what the page's state is kept under
    * (one per set of analyses shown). */
   name: string; keptAs: string;
+  /** Every analysed checkpoint is selected when first shown (one analysis launch's results on its own page: all
+   * it analysed is what is looked at there); else none is. */
+  allFirst?: boolean;
 }
 
 /** The page's choices: the checkpoints selected on the tree (`listed`: the launch's listing; null, unread:
@@ -102,7 +106,7 @@ interface SelectionTab {
   name: string;
 }
 
-function ResultsOn({ measured, base, running, name, keptAs, listed, unread }: ResultsProps & { listed: Listed | null; unread?: string }) {
+function ResultsOn({ measured, base, running, name, keptAs, allFirst = false, listed, unread }: ResultsProps & { listed: Listed | null; unread?: string }) {
   const quantities = measured.quantities;
   const settings = measured.settings as AnalysisSetting[];
   const labels = useMemo(() => settingLabels(settings), [settings]);
@@ -162,6 +166,8 @@ function ResultsOn({ measured, base, running, name, keptAs, listed, unread }: Re
   const shared: SelectionShared = {
     asking: { base: { ...base, along, seed_groups: false }, quantities, analyses, tree, settings, order, colouring, running },
     tree, along: { kind: along, onKind: setAlong, shareRefused }, locked: unanalysed, fold: folding, seeds, unread,
+    // The selection the page opens with: one added later starts with nothing selected, as any does.
+    allFirst: allFirst && open.id === "1",
   };
   return (
     <Stack gap="sm">
@@ -219,12 +225,10 @@ function ResultsOn({ measured, base, running, name, keptAs, listed, unread }: Re
   }
 }
 
-export function AnalysisResultsPage({ launch, file, launches: asked = [] }: {
-  launch: string;
-  file: string;
-  /** The analysis launches shown: one, its own page; none, every one that analysed with `file`. */
-  launches?: string[];
-}) {
+/** What a training launch's analyses with a session file recorded, read: the launches analysing `launch`, those not
+ * ended yet, and what those `asked` for measured (none asked, or none of them with results: every launch that
+ * analysed with `file`). */
+function useResultsRead(launch: string, file: string, asked: string[]) {
   const analyses = useDomain("/api/v1/missions", { params: { query: { analysing: launch, limit: ANALYSES_READ } } });
   const newestFirst = useMemo(() => (analyses.data?.items ?? []).map((item) => item.mission), [analyses.data]);
   // Analyses still queued or running: looked up on their hosts, apart, so the results do not wait for it.
@@ -249,37 +253,76 @@ export function AnalysisResultsPage({ launch, file, launches: asked = [] }: {
   const own = shown.length === 1 ? shown[0]! : null;
   const items = useMemo(() => new Map<string, Launch>((analyses.data?.items ?? []).map((item) => [item.mission, item])), [analyses.data]);
   const toFetch = missionsToFetch(measured.error, newestFirst);
+  return { analyses, newestFirst, pending, analysis, measured, withFile, chosen, chosenMeasured, shownMeasured, shown, own, items, toFetch };
+}
+
+type ResultsRead = ReturnType<typeof useResultsRead>;
+
+/** What is said in place of the results while there are none to draw: they are still read, could not be, or
+ * are not there yet (`nothing`: how that is said); null once they are read. */
+function notRead({ analyses, newestFirst, toFetch, measured, chosen, chosenMeasured, shownMeasured }: ResultsRead, nothing: string) {
+  if (analyses.isPending) return <Text size="sm" c="dimmed">Finding its analyses…</Text>;
+  if (analyses.error) return <Text size="sm" c="red">its analyses could not be listed: {analyses.error.message}</Text>;
+  if (newestFirst.length === 0) return <Text size="sm">{nothing}</Text>;
+  if (toFetch.length > 0) return <NotFetched missions={toFetch} />;
+  if (measured.error && !measured.waiting) {
+    return /analysed|ran/.test(measured.error.message)
+      ? <Text size="sm">{nothing} <Text span size="xs" c="dimmed">({measured.error.message})</Text></Text>
+      : <Text size="sm" c="red">its analyses could not be read: {measured.error.message}</Text>;
+  }
+  if (chosen.length > 0 && chosenMeasured.error && !chosenMeasured.waiting) {
+    return <Text size="sm" c="red">the launches chosen could not be read: {chosenMeasured.error.message}</Text>;
+  }
+  if (!shownMeasured.data) {
+    return <Text size="sm" c="dimmed">{measured.slow ? `Reading the analyses of ${plural(newestFirst.length, "launch", "launches")} (the first time after the bridge starts, every analysis is read once)…` : "Reading its analyses…"}</Text>;
+  }
+  return null;
+}
+
+/** What is kept of the results of `launch`'s analyses with `file` shown for the launches `chosen`: the same
+ * wherever they are drawn (their page, an analysis launch's own). */
+const keptResults = (launch: string, file: string, chosen: string[]) => `results:${launch}:${file}:${chosen.join(",")}`;
+
+/** One analysis launch's results, as a part of that launch's own page: what `analysis` recorded of the training
+ * launch `launch` with the session file `file` (none: whatever it ran), drawn as its results page draws them, every
+ * checkpoint it analysed selected at first; one line while it has recorded nothing. */
+export function LaunchResults({ launch, file, analysis }: { launch: string; file: string; analysis: string }) {
+  const read = useResultsRead(launch, file, [analysis]);
+  const nothing = "This launch has recorded nothing yet.";
+  const said = notRead(read, nothing);
+  if (said) return said;
+  // Results there are, of the file's other launches alone.
+  if (read.chosen.length === 0) return <Text size="sm">{nothing}</Text>;
+  return (
+    <Results training={launch} measured={read.shownMeasured.data!} base={{ mission: read.chosen, analysis: read.analysis }}
+      running={read.pending.length > 0} name={analysis} keptAs={keptResults(launch, file, read.chosen)} allFirst />
+  );
+}
+
+export function AnalysisResultsPage({ launch, file, launches: asked = [] }: {
+  launch: string;
+  file: string;
+  /** The analysis launches shown: one, its own page; none, every one that analysed with `file`. */
+  launches?: string[];
+}) {
+  const read = useResultsRead(launch, file, asked);
+  const { newestFirst, pending, analysis, withFile, chosen, shownMeasured, shown, own, items } = read;
   // The analysis mission file the launches shown are of (the overview's name for the analysis; `file` is the session
   // file they ran): those shown, else every one analysing this launch, when they are of one.
   const missionFiles = new Set((shown.length ? shown : newestFirst).map((mission) => items.get(mission)?.launched_file ?? null));
   const analysisMission = missionFiles.size === 1 ? [...missionFiles][0] ?? undefined : undefined;
-  let body;
-  if (analyses.isPending) body = <Text size="sm" c="dimmed">Finding its analyses…</Text>;
-  else if (analyses.error) body = <Text size="sm" c="red">its analyses could not be listed: {analyses.error.message}</Text>;
-  else if (newestFirst.length === 0) body = <Text size="sm">No results of this analysis for this launch yet.</Text>;
-  else if (toFetch.length > 0) body = <NotFetched missions={toFetch} />;
-  else if (measured.error && !measured.waiting) {
-    body = /analysed|ran/.test(measured.error.message)
-      ? <Text size="sm">No results of this analysis for this launch yet. <Text span size="xs" c="dimmed">({measured.error.message})</Text></Text>
-      : <Text size="sm" c="red">its analyses could not be read: {measured.error.message}</Text>;
-  } else if (chosen.length > 0 && chosenMeasured.error && !chosenMeasured.waiting) {
-    body = <Text size="sm" c="red">the launches chosen could not be read: {chosenMeasured.error.message}</Text>;
-  } else if (!shownMeasured.data) {
-    body = <Text size="sm" c="dimmed">{measured.slow ? `Reading the analyses of ${plural(newestFirst.length, "launch", "launches")} (the first time after the bridge starts, every analysis is read once)…` : "Reading its analyses…"}</Text>;
-  } else {
-    body = (
-      <Stack gap="md">
-        <ShownAnalyses training={launch} file={file} launches={withFile} items={items} own={own} shown={shown} />
-        <Results key={chosen.join(" ")} training={launch} measured={shownMeasured.data} base={{ mission: shown, analysis }} running={pending.length > 0}
-          name={own ?? file} keptAs={`results:${launch}:${file}:${chosen.join(",")}`} />
-        <Group>
-          <ButtonLink to="/comparisons" search={comparisonSearch({ mission: shown })} variant="light" size="xs">
-            {own === null ? "Open these launches in Comparisons" : "Open this launch in Comparisons"}
-          </ButtonLink>
-        </Group>
-      </Stack>
-    );
-  }
+  const body = notRead(read, "No results of this analysis for this launch yet.") ?? (
+    <Stack gap="md">
+      <ShownAnalyses training={launch} file={file} launches={withFile} items={items} own={own} shown={shown} />
+      <Results key={chosen.join(" ")} training={launch} measured={shownMeasured.data!} base={{ mission: shown, analysis }} running={pending.length > 0}
+        name={own ?? file} keptAs={keptResults(launch, file, chosen)} />
+      <Group>
+        <ButtonLink to="/comparisons" search={comparisonSearch({ mission: shown })} variant="light" size="xs">
+          {own === null ? "Open these launches in Comparisons" : "Open this launch in Comparisons"}
+        </ButtonLink>
+      </Group>
+    </Stack>
+  );
   return (
     <Stack>
       <BackLink {...launchPage(launch)} parentNamed>Back to launch {launch}</BackLink>

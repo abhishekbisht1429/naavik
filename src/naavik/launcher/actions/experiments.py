@@ -785,6 +785,11 @@ class ExperimentDetail:
     checkpoints: list
     #: The steps it runs after, the first to run first.
     steps: list[ExperimentStep]
+    #: What it runs: `analysis` or `training` (`services.receipt.experiment_kinds`); None: not known.
+    kind: str | None = None
+    #: What an analysis analyses: `{mission, experiment, iteration}`
+    #: (`services.receipt.analysed_checkpoints`); None for a training, or when not known.
+    analysed: dict | None = None
 
     @property
     def record(self) -> dict | None:
@@ -814,9 +819,13 @@ def experiment_detail(mission: str, experiment: str, *, receipts_dir: Path | Non
     steps = [ExperimentStep(rows[name], control.step_log(data, name)) for name in before]
     listed = find_checkpoints(found.ports.executor, data["batch_dir"], [experiment], configs=True)
     checkpoints, configs = listed.checkpoints, listed.configs
+    from naavik.launcher.services.receipt import analysed_checkpoints, experiment_kinds
+
     return ExperimentDetail(found.target, rows[experiment], configs.get(experiment),
                             configs.texts.get(experiment), jobs[experiment],
-                            checkpoints[experiment], steps)
+                            checkpoints[experiment], steps,
+                            kind=(experiment_kinds(data) or {}).get(experiment),
+                            analysed=analysed_checkpoints(data).get(experiment))
 
 
 @dataclass(frozen=True)

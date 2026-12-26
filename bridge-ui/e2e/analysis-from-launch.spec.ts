@@ -63,4 +63,34 @@ test("two analyses from a launch's page are two launches of the analysis session
   await expect(launches.getByRole("link", { name: `Analysed launch ${mission}` })).toHaveCount(2, { timeout: 60_000 });
   await expect(launches).toContainText("1 checkpoint");
 
+  // An analysis launch's page leads with what it analysed and what it recorded; the rest is under Run details.
+  const shots = process.env.SCREENSHOTS;
+  await launches.getByRole("row").nth(1).getByRole("link").last().click();
+  await expect(page.getByRole("heading", { name: /^Analysis launch: / })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByLabel("What it analysed, with what, where")).toContainText(mission);
+  const analysed = page.getByRole("table", { name: `What it analysed of ${mission}` });
+  await expect(analysed.getByRole("link", { name: /^Training run cpu\/seeds\/00[01]$/ })).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "What it recorded" })).toBeVisible();
+  const details = page.getByRole("button", { name: "Run details" });
+  await expect(details).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("heading", { name: "Setup" })).toHaveCount(0);
+  if (shots) await page.screenshot({ path: `${shots}/analysis-launch.png`, fullPage: true });
+  await details.click();
+  await expect(page.getByRole("heading", { name: "Setup" })).toBeVisible();
+  if (shots) await page.screenshot({ path: `${shots}/analysis-launch-details.png`, fullPage: true });
+
+  // Its experiment's page says what it analysed, and shows what it recorded and its log without a tab.
+  await analysed.getByRole("row").nth(1).getByRole("link").nth(1).click();
+  await expect(page.getByRole("heading", { name: /^Analysis: cpu\/seeds\/00[01] at iteration [24]$/ })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("heading", { name: "Recorded" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Log", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /^(Metrics|Logs|Record)/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Run details" })).toBeVisible();
+  if (shots) await page.screenshot({ path: `${shots}/analysis-experiment.png`, fullPage: true });
+
+  // A training launch's page is as it was: its phases in sight, no fold.
+  await page.goto(new URL(`/launches/${mission}`, address).toString());
+  await expect(page.getByRole("heading", { name: `Launch: ${mission}` })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("heading", { name: "Setup" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Run details" })).toHaveCount(0);
 });

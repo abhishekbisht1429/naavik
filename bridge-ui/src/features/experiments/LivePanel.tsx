@@ -1,5 +1,6 @@
 /** What an experiment's session says now: progress, latest metrics, how
- * its run is ending; "waiting" until its session starts. */
+ * its run is ending; "waiting" until its session starts. In two parts, for a page that shows them apart (an
+ * analysis's: how it stands in sight, its training figures under its run details). */
 
 import { Alert, Group, Loader, Paper, Progress as Bar, SimpleGrid, Stack, Text, Tooltip } from "@mantine/core";
 
@@ -34,25 +35,24 @@ function Figure({ label, value }: { label: string; value: unknown }) {
   );
 }
 
-/** `ended`: how it ended, where it has (its session will not start);
- * `succeeded`: it ran to its end, so a session without events is one that
- * recorded none. */
-export function LivePanel({
-  live: streamed,
-  retrySeconds,
-  ended,
-  succeeded,
-  attempt,
-}: {
+interface LiveProps {
   live: Streamed<Live>;
   retrySeconds: number;
+  /** How it ended, where it has (its session will not start). */
   ended: string | null;
+  /** It ran to its end, so a session without events is one that recorded none. */
   succeeded: boolean;
   /** The attempt its status is about (absent or null: the launch's own). */
   attempt?: number | null;
-}) {
-  // An earlier attempt's stop or end is not how this one stands.
-  const live = { ...streamed, state: liveOfAttempt(streamed.state, attempt) };
+}
+
+/** An earlier attempt's stop or end is not how this one stands. */
+const ofAttempt = (streamed: Streamed<Live>, attempt?: number | null) => ({ ...streamed, state: liveOfAttempt(streamed.state, attempt) });
+
+/** How its session stands: not started (waiting, or ended before it did), not readable, reconnecting, stopping,
+ * or how its run finished; nothing while it runs with nothing to say. */
+export function LiveStanding({ live: streamed, retrySeconds, ended, succeeded, attempt }: LiveProps) {
+  const live = ofAttempt(streamed, attempt);
   if (live.error?.code === "not_found" && succeeded) {
     return (
       <Text size="sm" c="dimmed">
@@ -77,11 +77,9 @@ export function LivePanel({
     );
   }
   if (live.error) return <ErrorPanel error={live.error} title="Could not read session events" />;
-  const { progress, maxIterations, metrics, stopping, finished } = live.state;
-  const latest = metrics.at(-1);
-  const share = progress && maxIterations ? Math.min(100, (100 * progress.iteration) / maxIterations) : null;
+  const { stopping, finished } = live.state;
   return (
-    <Stack gap="xs">
+    <>
       {live.dropped && (
         <Text size="xs" c="yellow">
           reconnecting: {live.dropped.message}
@@ -93,6 +91,20 @@ export function LivePanel({
         </Alert>
       )}
       {stopping && <Alert color="orange" title={`Run stopping: ${stopping.replace(/_/g, " ")}`} />}
+    </>
+  );
+}
+
+/** Its session's figures as it trains: how far it is (its iteration, of how many, how fast), and its latest loss,
+ * grad norm, learning rate and first few recorded values; nothing while its session cannot be read. */
+export function LiveFigures({ live: streamed, ended, succeeded, attempt }: Omit<LiveProps, "retrySeconds">) {
+  const live = ofAttempt(streamed, attempt);
+  if (live.error) return null;
+  const { progress, maxIterations, metrics } = live.state;
+  const latest = metrics.at(-1);
+  const share = progress && maxIterations ? Math.min(100, (100 * progress.iteration) / maxIterations) : null;
+  return (
+    <>
       <Group gap="xs">
         <Text size="sm">
           {progress
@@ -128,6 +140,18 @@ export function LivePanel({
             ))}
         </SimpleGrid>
       )}
+    </>
+  );
+}
+
+/** How its session stands (`LiveStanding`), then its figures (`LiveFigures`). */
+export function LivePanel(props: LiveProps) {
+  // Not started, or not readable: that alone.
+  if (props.live.error) return <LiveStanding {...props} />;
+  return (
+    <Stack gap="xs">
+      <LiveStanding {...props} />
+      <LiveFigures {...props} />
     </Stack>
   );
 }

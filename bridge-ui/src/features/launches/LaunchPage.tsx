@@ -1,5 +1,6 @@
 /** One launch: where it went and how it stands, its experiments and setup
- * steps (refreshed while any is queued or running), and its own events. */
+ * steps (refreshed while any is queued or running), and its own events. An analysis launch (the core's `kind`)
+ * leads with what it analysed and what it recorded (`AnalysisLaunch`), the rest folded under "Run details". */
 
 import { Accordion, Alert, Anchor, Box, Button, Code, Group, Loader, Modal, Paper, Stack, Text, Title } from "@mantine/core";
 import { IconCheck, IconCircle, IconClock, IconMinus, IconX } from "@tabler/icons-react";
@@ -22,9 +23,11 @@ import type { Model } from "../../api/models";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { Loading } from "../../ui/Loading";
 import { ago } from "../../ui/format";
+import { Fold } from "../../ui/Fold";
 import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { comparisonSearch } from "../comparisons/search";
 import { AnnotationBar } from "../annotations/Annotations";
+import { AnalysedLine, ResultsLinks, WhatItAnalysed, WhatItRecorded } from "./AnalysisLaunch";
 import { LaunchChain } from "./Chain";
 import { missionNameOf } from "./launchIds";
 import { ExtendForm } from "./Extend";
@@ -194,6 +197,17 @@ function MissionPhase({ phase, status, children }: { phase: Phase; status: Phase
   );
 }
 
+/** What in an analysis launch's run details needs attention (they open for it by themselves): a setup step asked
+ * for by the page's address, the launch itself in trouble, a setup step failed or blocked; null: nothing. */
+function detailsAttention(data: Model<"MissionStatus">, openSetup?: string): string | null {
+  if (openSetup) return `showing the setup step ${openSetup}`;
+  if (data.problem ?? data.mission.error) return "its launch reports a problem";
+  if (data.mission.launch_notice) return "its launch may have been interrupted";
+  if (data.steps.some(hasExperimentError)) return "a setup step failed";
+  if (data.steps.some((step) => step.blocked_by || step.state === "not started")) return "a setup step is blocked";
+  return null;
+}
+
 function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
   mission: string; data: Model<"MissionStatus">; openSetup?: string;
   /** An experiment whose newest checkpoint is selected on the run tree, opened at the run phase. */
@@ -204,6 +218,8 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
   const [annotations, setAnnotations] = useState(false);
   const [sections, setSections] = useState<string[]>([]);
   const phases = launchPhases(data);
+  // Every experiment of it analyses a checkpoint: its page leads with that, the launch's own steps folded.
+  const analysis = data.kind === "analysis";
   const active = launching(data.mission) || [...data.steps, ...data.experiments].some(isActive);
   const goTo = (phase: Phase) => {
     const section = content.current?.querySelector<HTMLElement>(`[data-mission-phase="${phase}"]`);
@@ -231,57 +247,43 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
   };
   const resumeReason = active ? "Waits until no job of this launch is active. One experiment that stopped can be resumed now, from its own page"
     : `No interrupted or cancelled experiments to resume${failed.length ? "; Retry failed runs the failed ones again" : ""}`;
-  return (
-    <Stack ref={content}>
-      <Stack gap="xs">
-        <LaunchBack file={data.mission.file_now ?? data.mission.launched_file ?? null} recorded={missionNameOf(data.mission.mission)}
-          launch={data.mission.mission} />
-        <Group gap="sm" align="baseline">
-          <Title order={3} ff="monospace" style={{ overflowWrap: "anywhere" }}>Launch: {data.mission.mission}</Title>
-          <StateBadge state={data.mission.state ?? data.mission.status} />
-          <LocalGraphButton around={launchNodeId(data.mission.mission)} name={data.mission.mission} />
-        </Group>
-        <LaunchedFrom file={data.mission.launched_file ?? null} now={data.mission.file_now ?? null}
-          version={data.mission.mission_file_version ?? null} launch={data.mission.mission} />
-        <AnalysedFrom launch={data.mission} />
-        <Text size="sm" c="dimmed">
-          on <b>{data.host.name}</b> ({data.host.transport}) · launched {ago(data.mission.created)} ·{" "}
-          {data.mission.attempts.length > 0
-            ? <Anchor component="button" type="button" size="sm" onClick={showHistory}>{attemptCount(data.mission)} attempts</Anchor>
-            : "1 attempt"}
-          {data.mission.description ? ` · ${data.mission.description}` : ""}
-        </Text>
-        <Group gap="xs">
-          <OperationAction kind="resume" request={{ mission }} label="Resume" size="xs" variant="filled"
-            disabled={!canResume} disabledReason={resumeReason} />
-          {failures.length > 0 && (
-            // Each from its latest checkpoint, or from its config when it has none (`resume --restart`).
-            <OperationAction kind="resume" request={{ mission, experiments: failed, restart: true }}
-              label={`Retry failed (${failed.length || failures.length})`} size="xs" color="orange"
-              disabled={failed.length === 0} disabledReason="The failed experiments' jobs are still ending" />
-          )}
-          <OperationAction kind="fetch" request={{ mission }} label="Fetch" size="xs" variant={active ? "filled" : "light"} />
-          <NotifyToggle mission={mission} />
-          <DeleteButton targets={{ launches: [mission] }} label={`launch ${mission}`} withText
-            disabled={active ? "It is still running: cancel it first" : null}
-            onDeleted={() => void navigate({ to: "/launches" })} />
-        </Group>
-        <Box component="details" w="fit-content">
-          <Box component="summary" style={{ cursor: "pointer" }}>More actions</Box>
-          <Group gap="xs" py="xs">
-            <OperationAction kind="resume" request={{ mission, restart: true }} label="Resume or restart" size="xs"
-              disabled={!canResume} disabledReason={resumeReason} />
-            <ExtendForm mission={mission} experiments={data.experiments} />
-            <ButtonLink to="/comparisons" search={comparisonSearch({ mission })} variant="light" size="xs" leftSection={<ActionGlyph action="compare" />}>
-              Compare sessions
-            </ButtonLink>
-            <OperationAction kind="cancel" request={{ mission }} label="Cancel all" color="red" size="xs"
-              disabled={!canCancel} disabledReason="No active jobs to cancel" />
-            <CancelSome mission={mission} experiments={data.experiments} />
-            <Button variant="light" size="xs" onClick={() => setAnnotations(true)}>Edit launch annotations</Button>
-          </Group>
-        </Box>
-      </Stack>
+  // The launch's actions, each once: where they are depends on the page's shape.
+  const resume = (
+    <OperationAction kind="resume" request={{ mission }} label="Resume" size="xs" variant="filled"
+      disabled={!canResume} disabledReason={resumeReason} />
+  );
+  const retry = failures.length > 0 && (
+    // Each from its latest checkpoint, or from its config when it has none (`resume --restart`).
+    <OperationAction kind="resume" request={{ mission, experiments: failed, restart: true }}
+      label={`Retry failed (${failed.length || failures.length})`} size="xs" color="orange"
+      disabled={failed.length === 0} disabledReason="The failed experiments' jobs are still ending" />
+  );
+  const fetch = <OperationAction kind="fetch" request={{ mission }} label="Fetch" size="xs" variant={active ? "filled" : "light"} />;
+  const notify = <NotifyToggle mission={mission} />;
+  const remove = (
+    <DeleteButton targets={{ launches: [mission] }} label={`launch ${mission}`} withText
+      disabled={active ? "It is still running: cancel it first" : null}
+      onDeleted={() => void navigate({ to: "/launches" })} />
+  );
+  const restart = (
+    <OperationAction kind="resume" request={{ mission, restart: true }} label="Resume or restart" size="xs"
+      disabled={!canResume} disabledReason={resumeReason} />
+  );
+  const extend = <ExtendForm mission={mission} experiments={data.experiments} />;
+  const compare = (
+    <ButtonLink to="/comparisons" search={comparisonSearch({ mission })} variant="light" size="xs" leftSection={<ActionGlyph action="compare" />}>
+      Compare sessions
+    </ButtonLink>
+  );
+  const cancelAll = (
+    <OperationAction kind="cancel" request={{ mission }} label="Cancel all" color="red" size="xs"
+      disabled={!canCancel} disabledReason="No active jobs to cancel" />
+  );
+  const cancelSome = <CancelSome mission={mission} experiments={data.experiments} />;
+  const annotate = <Button variant="light" size="xs" onClick={() => setAnnotations(true)}>Edit launch annotations</Button>;
+  // How the launch went, step by step: the whole page of a training launch, an analysis launch's run details.
+  const details = (
+    <>
       <LaunchTimeline phases={phases} goTo={goTo} />
       <MissionPhase phase="launch" status={phases.launch}>
         {data.mission.launch_notice && (
@@ -310,13 +312,90 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
       </MissionPhase>
       <MissionPhase phase="run" status={phases.run}>
         <LaunchRunHistory launch={data.mission} failed={failed.length > 0} />
-        <LaunchRunTree data={data} experiment={analyseExperiment} />
+        <LaunchRunTree data={data} experiment={analyseExperiment} runsOnly={analysis} />
       </MissionPhase>
       <Accordion multiple variant="separated" transitionDuration={0} value={sections} onChange={setSections}>
         <MissionSection title="Usage"><LaunchUsage mission={mission} /></MissionSection>
         <MissionSection title="Action history"><OperationsTable mission={mission} /></MissionSection>
         <LaunchChain mission={mission} />
       </Accordion>
+    </>
+  );
+  return (
+    <Stack ref={content}>
+      <Stack gap="xs">
+        <LaunchBack file={data.mission.file_now ?? data.mission.launched_file ?? null} recorded={missionNameOf(data.mission.mission)}
+          launch={data.mission.mission} />
+        <Group gap="sm" align="baseline">
+          <Title order={3} ff="monospace" style={{ overflowWrap: "anywhere" }}>{analysis ? "Analysis launch" : "Launch"}: {data.mission.mission}</Title>
+          <StateBadge state={data.mission.state ?? data.mission.status} />
+          <LocalGraphButton around={launchNodeId(data.mission.mission)} name={data.mission.mission} />
+        </Group>
+        <LaunchedFrom file={data.mission.launched_file ?? null} now={data.mission.file_now ?? null}
+          version={data.mission.mission_file_version ?? null} launch={data.mission.mission} />
+        {analysis ? (
+          <>
+            <AnalysedLine data={data} />
+            {/* What matters to an analysis; the rest of the launch's actions are in its run details. */}
+            <Group gap="xs">
+              <ResultsLinks launch={data.mission} />
+              {cancelAll}
+              {fetch}
+              {canResume && resume}
+              {retry}
+              {notify}
+              {annotate}
+              {remove}
+            </Group>
+          </>
+        ) : (
+          <>
+            <AnalysedFrom launch={data.mission} />
+            <Text size="sm" c="dimmed">
+              on <b>{data.host.name}</b> ({data.host.transport}) · launched {ago(data.mission.created)} ·{" "}
+              {data.mission.attempts.length > 0
+                ? <Anchor component="button" type="button" size="sm" onClick={showHistory}>{attemptCount(data.mission)} attempts</Anchor>
+                : "1 attempt"}
+              {data.mission.description ? ` · ${data.mission.description}` : ""}
+            </Text>
+            <Group gap="xs">
+              {resume}
+              {retry}
+              {fetch}
+              {notify}
+              {remove}
+            </Group>
+            <Box component="details" w="fit-content">
+              <Box component="summary" style={{ cursor: "pointer" }}>More actions</Box>
+              <Group gap="xs" py="xs">
+                {restart}
+                {extend}
+                {compare}
+                {cancelAll}
+                {cancelSome}
+                {annotate}
+              </Group>
+            </Box>
+          </>
+        )}
+      </Stack>
+      {analysis ? (
+        <>
+          <WhatItAnalysed data={data} />
+          <WhatItRecorded launch={data.mission} />
+          <Fold title="Run details" keptBy="analysisLaunch:runDetails" openFor={detailsAttention(data, openSetup)}
+            holds={["launch and setup steps", "runs", "usage", "action history", "chain", "resume and other actions"]}>
+            <Group gap="xs" role="group" aria-label="More actions">
+              {!canResume && resume}
+              {restart}
+              {extend}
+              {compare}
+              {cancelSome}
+            </Group>
+            {details}
+          </Fold>
+        </>
+      ) : details}
       <Modal opened={annotations} onClose={() => setAnnotations(false)} title="Launch annotations"
         closeButtonProps={{ "aria-label": "Close launch annotations" }}>
         <AnnotationBar target={{ mission }} />

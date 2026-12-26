@@ -293,8 +293,9 @@ function Analysing({ listed, host, campaign, experiment, active, progress, sched
 const NO_PROGRESS: ReadonlyMap<string, RunProgress> = new Map();
 
 /** A launch's runs as they train (its page's run phase). `experiment`: that experiment's newest checkpoint
- * selected. Its runs' progress is followed while the launch is active, read once otherwise. */
-export function LaunchRunTree({ data, experiment }: { data: Status; experiment?: string }) {
+ * selected. Its runs' progress is followed while the launch is active, read once otherwise. `runsOnly`: an analysis
+ * launch, whose runs save no checkpoints to select or analyse: its runs as its status has them, alone. */
+export function LaunchRunTree({ data, experiment, runsOnly = false }: { data: Status; experiment?: string; runsOnly?: boolean }) {
   const mission = data.mission.mission;
   const active = data.mission.active ?? false;
   const live = useStream(
@@ -316,10 +317,20 @@ export function LaunchRunTree({ data, experiment }: { data: Status; experiment?:
     warnings: [], mission, where: "", experiments: data.experiments.map((row) => ({ experiment: row.name, variant: row.variant ?? [], settings: row.settings, checkpoints: [] })),
   }), live.state, scheduled, attempts), [mission, data.experiments, live.state, scheduled, attempts]);
   const unlisted = data.experiments.length > 0 ? <ExperimentTree runs={statusRuns} checkpointsLit runActions={runActions} /> : null;
+  const unfollowed = live.error && <Text size="xs" c="dimmed">How far its runs are could not be read: {live.error.message}</Text>;
+  if (runsOnly) {
+    return (
+      <Stack gap="xs">
+        <Title order={4}>Runs</Title>
+        {unfollowed}
+        {unlisted ?? <Text size="sm" c="dimmed">No runs reported yet.</Text>}
+      </Stack>
+    );
+  }
   return (
     <Stack gap="xs">
       <Title order={4}>Runs and checkpoints</Title>
-      {live.error && <Text size="xs" c="dimmed">How far its runs are could not be read: {live.error.message}</Text>}
+      {unfollowed}
       <CheckpointsRead mission={mission} experiments={data.mission.experiment_count ?? null} host={data.mission.launched_with_host ?? null}
         readAgain={saved} whileListing={unlisted}
         unread={(error) => (

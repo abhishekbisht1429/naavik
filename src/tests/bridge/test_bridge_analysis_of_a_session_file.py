@@ -118,3 +118,16 @@ def test_each_analysis_with_a_session_file_is_a_launch_of_its_one_mission(traine
     for receipt, iteration in zip(receipts, (4, 8)):
         plan = json.loads((Path(receipt["batch_dir"]) / "plan.json").read_text())
         assert [(task["source"]["experiment"], task["source"]["iteration"]) for task in plan["tasks"]] == [(RUN, iteration)]
+
+
+def test_an_analysis_launch_says_it_is_one_and_what_each_experiment_analyses(trained, tmp_path):
+    api, _, mission = trained
+    result = launched(api, analysis_of(api, mission, picks={RUN: [4, 8]}))
+    status = api.get(f"/api/v1/missions/{result['mission']}").json()
+    assert status["kind"] == "analysis"
+    assert sorted((item["mission"], item["experiment"], item["iteration"]) for item in status["analysed"].values()) == [
+        (mission, RUN, 4), (mission, RUN, 8)]
+    assert set(status["analysed"]) == {item["name"] for item in status["experiments"]}
+    (name,) = [name for name, item in status["analysed"].items() if item["iteration"] == 8]
+    detail = api.get(f"/api/v1/missions/{result['mission']}/experiments/{name}").json()
+    assert detail["kind"] == "analysis" and detail["analysed"] == {"mission": mission, "experiment": RUN, "iteration": 8}

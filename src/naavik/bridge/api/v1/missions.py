@@ -6,7 +6,7 @@ from __future__ import annotations
 import threading
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import Field
@@ -215,12 +215,29 @@ class ExperimentState(FromDomain):
     location: str | None = None
 
 
+class AnalysedSource(ApiModel):
+    """The checkpoint an analysis experiment analyses: the launch, its
+    experiment, and the checkpoint's iteration (None: chosen when the
+    analysis starts, or its folder is not named by its iteration)."""
+
+    mission: str
+    experiment: str
+    iteration: int | None
+
+
 class MissionStatus(Reported):
     mission: Mission
     host: Host
     #: Why its experiments could not be read (then both lists are empty).
     problem: str | None
     experiments: list[ExperimentState]
+    #: What its experiments run: `analysis` when each runs an analysis
+    #: session, `training` when none does, `mixed` otherwise; None when that
+    #: is not known (launched before receipts recorded their sessions).
+    kind: Literal["training", "analysis", "mixed"] | None = None
+    #: What each of its analysis experiments analyses, by experiment name;
+    #: one whose checkpoint is not known is left out (none: a training launch).
+    analysed: dict[str, AnalysedSource] = Field(default_factory=dict)
     steps: list[ExperimentState]
     #: The requested stages, in core execution order, indexed by setup step name.
     setup_stages: dict[str, list[StepStageProgress]] = Field(default_factory=dict)
@@ -271,6 +288,10 @@ class ExperimentDetail(Reported):
     checkpoints: list[ExperimentCheckpoint]
     #: The steps it runs after, the first to run first.
     steps: list[ExperimentStep]
+    #: What it runs; None when that is not known.
+    kind: Literal["training", "analysis"] | None = None
+    #: What an analysis analyses; None for a training, or when not known.
+    analysed: AnalysedSource | None = None
 
 
 @domain_route(router, "/missions", MissionList)

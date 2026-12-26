@@ -11855,6 +11855,37 @@
         "title": "AnalysedRunView",
         "description": "A training run whose checkpoints were analysed (`presentation.AnalysedRun`)."
       },
+      "AnalysedSource": {
+        "properties": {
+          "mission": {
+            "type": "string",
+            "title": "Mission"
+          },
+          "experiment": {
+            "type": "string",
+            "title": "Experiment"
+          },
+          "iteration": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iteration"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mission",
+          "experiment",
+          "iteration"
+        ],
+        "title": "AnalysedSource",
+        "description": "The checkpoint an analysis experiment analyses: the launch, its\nexperiment, and the checkpoint's iteration (None: chosen when the\nanalysis starts, or its folder is not named by its iteration)."
+      },
       "AnalysedWithView": {
         "properties": {
           "settings": {
@@ -16473,6 +16504,31 @@
             },
             "type": "array",
             "title": "Steps"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "training",
+                  "analysis"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "analysed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysedSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -16485,7 +16541,9 @@
           "config_text",
           "attempts",
           "checkpoints",
-          "steps"
+          "steps",
+          "kind",
+          "analysed"
         ],
         "title": "ExperimentDetail"
       },
@@ -21307,6 +21365,29 @@
             "type": "array",
             "title": "Experiments"
           },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "training",
+                  "analysis",
+                  "mixed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "analysed": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AnalysedSource"
+            },
+            "type": "object",
+            "title": "Analysed"
+          },
           "steps": {
             "items": {
               "$ref": "#/components/schemas/ExperimentState"
@@ -21339,6 +21420,8 @@
           "host",
           "problem",
           "experiments",
+          "kind",
+          "analysed",
           "steps",
           "setup_stages",
           "setup_releases"
