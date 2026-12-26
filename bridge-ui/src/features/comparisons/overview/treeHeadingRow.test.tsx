@@ -73,3 +73,30 @@ test("a column's heading clicked offers its column: the runs compared by it alon
   fireEvent.click(await screen.findByRole("menuitem", { name: "Hide column" }));
   await waitFor(() => expect(tree.queryByRole("button", { name: /^Level lr/ })).toBeNull());
 });
+
+test("the launch and the run added as columns: a leaf is a run, named by its configuration and its run", async () => {
+  renderOverviewAt(`/missions/${MISSION_PATH}`);
+  fireEvent.click(await screen.findByRole("radio", { name: "Tree" }));
+  const tree = within(await screen.findByRole("img", { name: "Configurations as a tree" }));
+  const leaves = () => tree.getAllByRole("button", { name: /^[AB]\d / });
+  const configurations = leaves().length;
+
+  for (const level of ["launch", "run"]) {
+    fireEvent.click(screen.getByRole("button", { name: "Add a column" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: `Split by ${level} too` }));
+    expect(await tree.findByRole("button", { name: new RegExp(`^Level ${level}`) })).toBeTruthy();
+  }
+  // More leaves than configurations, each a run: its configuration, then its run's name.
+  await waitFor(() => expect(leaves().length).toBeGreaterThan(configurations));
+  for (const leaf of leaves()) expect(leaf.getAttribute("aria-label")).toMatch(/^[AB]\d · \S+ /);
+  // A click on a run selects its configuration.
+  const one = leaves()[0]!;
+  fireEvent.click(one);
+  const name = one.getAttribute("aria-label")!.slice(0, 2);
+  expect(within(screen.getByRole("region", { name: "The selected configuration" })).getByText(`${name} · selected`)).toBeTruthy();
+
+  // Taken out again, a leaf is a configuration.
+  fireEvent.click(tree.getByRole("button", { name: "Split no more by run" }));
+  fireEvent.click(tree.getByRole("button", { name: "Split no more by launch" }));
+  await waitFor(() => expect(leaves()).toHaveLength(configurations));
+});

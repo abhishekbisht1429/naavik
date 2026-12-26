@@ -30,7 +30,8 @@ import { useHiddenLevels } from "../../launches/hiddenLevels";
 import { hiddenRunsText, type ShownRuns, shownRuns } from "./runStates";
 import { StateArcs, Wave } from "./StateMarks";
 import {
-  ADDABLE, configurationRuns, configurationTree, leafConfiguration, nodeValue, offeredLevels, sidesByLevel,
+  ADDED_LEVELS, configurationOf, type ConfigurationRuns, configurationRuns, configurationTree, leafConfiguration, nodeValue, offeredLevels,
+  offeredRunLevels, type RunsTold, sidesByLevel,
 } from "./configurationTree";
 import { comparisonOf } from "../search";
 import { BEST_COLOUR, fadedBy, type Overview, overviewKey, scoreColour, scoreFormat, scoreRange, scoring, shortText, valueNames } from "./overview";
@@ -88,20 +89,27 @@ export interface ConfigurationTreeProps {
   /** The configurations picked for comparison: each leaf picked wears the pick's mark; while picking is on, a leaf
    * says it is picked (not that it is selected), and what a click does. The click itself is `onSelect`. */
   picking?: ConfigurationPicking;
+  /** The levels it is split by too until the reader chooses (a page that compares missions: the side, the launch,
+   * the run, so a leaf is a run); none: a leaf is a configuration. */
+  splitBy?: readonly string[];
 }
 
+const NOT_SPLIT: readonly string[] = [];
 
-export function ConfigurationTree({ overview, mission, colour, names, launchNumbers, selected, onSelect, lit, shown: shownOf, sides, picking, onRoot, rootSelected }: ConfigurationTreeProps) {
+
+export function ConfigurationTree({ overview, mission, colour, names, launchNumbers, selected, onSelect, lit, shown: shownOf, sides, picking, onRoot, rootSelected, splitBy = NOT_SPLIT }: ConfigurationTreeProps) {
   // Its width is its scrolling box's inside (without the bar's room); the page's height is found from where it is.
   const { ref: boxWidth, width: measured } = useSettledWidth();
   const [holder, setHolder] = useState<HTMLElement | null>(null);
   const screen = useScreenHeight(holder);
-  // The levels as the reader ordered them and those added (job, recipe): kept per mission file.
+  // The levels as the reader ordered them and those added (job, recipe, what is told of a run): kept per mission file.
   const [order, setOrder] = useRemembered<string[]>(`missionTree:order:${overviewKey(overview)}`, []);
-  const [added, setAdded] = useRemembered<string[]>(`missionTree:added:${overviewKey(overview)}`, []);
-  const offered = useMemo(() => offeredLevels(overview), [overview]);
-  const every = useMemo(() => configurationRuns(overview, mission, added.filter((level) => offered.includes(level))),
-    [overview, mission, added, offered]);
+  const [added, setAdded] = useRemembered<string[]>(`missionTree:added:${overviewKey(overview)}`, splitBy as string[]);
+  // What the page knows of the runs: each launch's number, the side each is on.
+  const told = useMemo((): RunsTold => ({ launchNumbers, sideOf: sides?.runs }), [launchNumbers, sides?.runs]);
+  const offered = useMemo(() => [...offeredLevels(overview), ...offeredRunLevels(overview, told)], [overview, told]);
+  const every = useMemo(() => configurationRuns(overview, mission, added.filter((level) => offered.includes(level)), told),
+    [overview, mission, added, offered, told]);
   // The columns the reader hid (a setting, in every tree) are split by no more: each is offered again beside the
   // headings, as a job and a recipe are.
   const hiding = useHiddenLevels(every);
@@ -143,7 +151,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
   const headings: Heading[] = layout.levels.flatMap((level, at) => (level === null ? [] : [{
     level, name: made.names.get(level) ?? level, x: columns.x[at]!, room: columns.room[at]!, removable: true,
   }]));
-  const addable = (level: string) => (ADDABLE as readonly string[]).includes(level);
+  const addable = (level: string) => ADDED_LEVELS.includes(level);
   const shownLevels = headings.map((heading) => heading.level);
   const move = (level: string, to: number) => setOrder(movedLevel(shownLevels, level, to));
   const add = (level: string, to: number = shownLevels.length) => {
@@ -171,7 +179,8 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
   const menuOf = menu && shownLevels.includes(menu.level) ? menu : null;
   const valueOf = useMemo(() => valueNames(overview), [overview]);
   // Compared by a column: a side per value of it, the runs of every configuration with that value.
-  const menuSides = useMemo(() => (menuOf ? sidesByLevel(overview, made, menuOf.level, valueOf) : []), [menuOf, overview, made, valueOf]);
+  const menuSides = useMemo(() => (menuOf ? sidesByLevel(overview, { ...made, parts: every.parts }, menuOf.level, valueOf) : []),
+    [menuOf, overview, made, every.parts, valueOf]);
   // A heading let go elsewhere moves its level; let go in place, it was clicked.
   const drag = useLevelDrag(headings, (level, to) => { if (to !== null) move(level, to); else openMenu(level); });
   // Where the pointer is across the drawing, zoomed or not.
@@ -191,7 +200,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
         onPointerCancel={drag.cancel} onPointerLeave={drag.cancel}>
         <g transform={zoomed.transform} ref={zoomed.group}>
         <ConfigurationBody overview={overview} mission={mission} colour={colour} names={names} launchNumbers={launchNumbers} selected={selected}
-          onSelect={onSelect} lit={lit} shown={shownOf} sides={sides} picking={picking} onRoot={onRoot} rootSelected={rootSelected} made={made} layout={layout} width={width} height={height} columns={columns} bar={bar} track={track} heldX={heldX} shownHeight={shown} wide={wide} />
+          onSelect={onSelect} lit={lit} shown={shownOf} sides={sides} picking={picking} onRoot={onRoot} rootSelected={rootSelected} made={made} parts={every.parts} layout={layout} width={width} height={height} columns={columns} bar={bar} track={track} heldX={heldX} shownHeight={shown} wide={wide} />
         </g>
         {/* The headings' row, pinned over the rows that pass under it zoomed in: each heading over its column, as
             large as it is. */}
@@ -244,8 +253,10 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
 /** The tree's branches, nodes and leaves: drawn again only when what they show changes (a leaf hovered or selected,
  * a launch lit, another layout), not as a heading is dragged or a zoom settles. */
 const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, colour, names, launchNumbers, selected, onSelect, lit, shown: given,
-  sides, picking, onRoot, rootSelected, made, layout, width, height, columns, bar, track, heldX, shownHeight, wide }: ConfigurationTreeProps & {
+  sides, picking, onRoot, rootSelected, made, parts, layout, width, height, columns, bar, track, heldX, shownHeight, wide }: ConfigurationTreeProps & {
   made: TreeRuns; layout: TreeLayout; width: number; height: number;
+  /** The runs each leaf of a configuration taken apart stands for (a run level is a column). */
+  parts: ConfigurationRuns["parts"];
   /** Where the columns are, how long the scores' track is, and how far after the leaves' line it starts. */
   columns: TreeColumns; bar: number; track: number;
   /** Where the scores' tracks start across what is shown, how high that is, and whether columns scroll under them. */
@@ -266,16 +277,37 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
   const [least, most] = range ? [Math.min(range.worst, range.best), Math.max(range.worst, range.best)] : [0, 1];
   const along = (value: number) => (most === least ? 0.5 : Math.min(1, Math.max(0, (value - least) / (most - least))));
   const best = overview.best ?? null;
-  const scoreOf = (index: number) => overview.configurations[index]?.score?.mean ?? null;
-  const branchScore = (runs: readonly string[]) => runs.map(Number).map(scoreOf).filter((value): value is number => value !== null)
-    .reduce<number | null>((found, value) => (found === null || (higher ? value > found : value < found) ? value : found), null);
-  // Hidden (every configuration under it): fainter still than faded.
-  const away = (runs: readonly string[]) => runs.length > 0 && runs.every((run) => hidden.has(Number(run)));
+  // A leaf is a configuration, or (a run level a column) a part of one: some of its runs, scored by those alone.
+  const partOf = (run: string) => parts.get(run)?.map((at) => overview.experiments[at]!) ?? null;
+  const scored = (runs: readonly Overview["experiments"][number][]) => {
+    const values = runs.flatMap((run) => (run.value === null || run.value === undefined ? [] : [run.value]));
+    return values.length ? { mean: values.reduce((sum, value) => sum + value, 0) / values.length, n: values.length } : null;
+  };
+  const scoreOf = (run: string) => {
+    const part = partOf(run);
+    return part ? scored(part)?.mean ?? null : overview.configurations[configurationOf(run)]?.score?.mean ?? null;
+  };
+  const better = (found: number | null, value: number) => (found === null || (higher ? value > found : value < found) ? value : found);
+  const branchScore = (runs: readonly string[]) => runs.map(scoreOf).filter((value): value is number => value !== null).reduce<number | null>(better, null);
+  // Hidden (every configuration under it, or every run of the part): fainter still than faded.
+  const gone = (run: string) => {
+    const part = partOf(run);
+    if (!part) return hidden.has(configurationOf(run));
+    const shown = shownOf.of(configurationOf(run));
+    return !part.some((each) => shown.includes(each));
+  };
+  const away = (runs: readonly string[]) => runs.length > 0 && runs.every(gone);
   // Faint while others are lit (never the selected one, nor the best): a branch all of whose configurations are.
   const fades = fadedBy(lit, selected, best);
-  const faded = (runs: readonly string[]) => away(runs) || (lit !== null && runs.every((run) => fades(Number(run))));
+  const faded = (runs: readonly string[]) => away(runs) || (lit !== null && runs.every((run) => fades(configurationOf(run))));
   const fadeTo = (runs: readonly string[], opacity: number) => (away(runs) ? opacity * 0.4 : opacity);
-  const pathNodes = new Set(best === null ? [] : layout.nodes.filter(({ node }) => node.runs.includes(String(best))).map(({ node }) => node.id));
+  const pathNodes = new Set(best === null ? [] : layout.nodes.filter(({ node }) => node.runs.some((run) => configurationOf(run) === best)).map(({ node }) => node.id));
+  // Of the best configuration taken apart: the part that scores best is the one said to be.
+  const bestPart = best === null ? null : layout.rows.flatMap((node) => (node.run !== null && parts.has(node.run) && configurationOf(node.run) === best ? [node.run] : []))
+    .reduce<string | null>((found, run) => {
+      const [mine, theirs] = [scoreOf(run), found === null ? null : scoreOf(found)];
+      return mine !== null && better(theirs, mine) === mine && mine !== theirs ? run : found;
+    }, null);
   /** A node's value, as said: the mission for the root; none for a leaf of its own. */
   const said = (node: TreeNode) => (node.depth === 0 ? mission : node.level === null ? null : text(nodeValue(made, node)));
   // A leaf's row, as its mark in the tree and its scores beside it say it.
@@ -283,14 +315,20 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
     const index = leafConfiguration(node);
     if (index === null) return null;
     const configuration = overview.configurations[index]!;
-    const score = configuration.score;
+    // A part of its configuration: the runs it stands for, scored by them alone, named by its run when it is one.
+    const part = node.run === null ? null : partOf(node.run);
+    const score: { mean: number; n: number } | null = part ? scored(part) : configuration.score ?? null;
+    const name = part?.length === 1 ? `${names[index]} · ${part[0]!.name}` : names[index]!;
+    const ran = part ? part.length > 0 : configuration.experiments.length > 0;
     // Of its runs, those shown: how they stand round its mark, the launches that ran them.
-    const runs = shownOf.of(index);
-    const hiddenRuns = shownOf.hiddenOf(index);
-    const launches = configuration.launches.filter((launch) => !hiddenRuns.length || runs.some((run) => run.launch === launch))
+    const mine = <T,>(all: readonly T[]) => (part ? all.filter((run) => (part as readonly unknown[]).includes(run)) : all);
+    const runs = mine(shownOf.of(index));
+    const hiddenRuns = mine(shownOf.hiddenOf(index));
+    const launches = (part ? [...new Set(part.map((run) => run.launch))] : configuration.launches)
+      .filter((launch) => !hiddenRuns.length || runs.some((run) => run.launch === launch))
       .map((launch) => `#${launchNumbers.get(launch) ?? "?"}`).join(" ");
-    const running = !score && configuration.so_far;
-    const label = score ? format(score.mean) : running ? `${format(configuration.so_far!.mean)} so far` : configuration.experiments.length ? "no score" : "not run";
+    const running = !score && !part && configuration.so_far;
+    const label = score ? format(score.mean) : running ? `${format(configuration.so_far!.mean)} so far` : ran ? "no score" : "not run";
     // The sides compared with runs of it: their colours round its mark, what each scores it by the pointer.
     const of = (sides?.of[index] ?? []).map((side) => sides!.sides[side]!);
     const sidesSay = of.length ? (sides!.says[index] ?? []).map((each) => ` · ${each}`).join("") : "";
@@ -300,11 +338,12 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
     const pickSaid = pickSays(picking, index);
     const chosen = selected === index;
     return {
-      index, configuration, score, runs, hiddenRuns, launches, running, label, of, picked, refused, chosen,
+      index, configuration, score, runs, hiddenRuns, launches, running, label, of, picked, refused, chosen, name, ran,
+      isBest: best === index && (!part || node.run === bestPart),
       tint: range ? scoreColour(score?.mean, range.worst, range.best) : DIM,
       // One with no finished run: "running" while a run of it is; else (stopped part way) its score so far.
       shownScore: running && runs.some((run) => run.state === "running") ? "… running" : label,
-      title: `${names[index]} · ${label}${score ? ` over ${plural(score.n, "finished run")}` : ""} · launches ${launches || "none"}${hiddenRuns.length ? ` · its runs: ${hiddenRunsText(hiddenRuns)}` : ""}${sidesSay}${pickSaid !== null ? ` · ${pickSaid}` : ""}`,
+      title: `${name} · ${label}${score ? ` over ${plural(score.n, "finished run")}` : ""} · launches ${launches || "none"}${hiddenRuns.length ? ` · its runs: ${hiddenRunsText(hiddenRuns)}` : ""}${sidesSay}${pickSaid !== null ? ` · ${pickSaid}` : ""}`,
       fill: chosen ? "#0f1d33" : picked ? "#0d1830" : hovered === index ? "#0c1527" : "transparent",
       stroke: chosen ? "#5ce1ff" : picked ? "#ffffff" : "none",
       // Faint while others are lit; one with nothing shown is not to be clicked.
@@ -316,12 +355,12 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
     };
   };
   // In the tree: its score's mark with its runs' states round it; the row is what is clicked and said.
-  const row = (node: TreeNode, { y: cy }: { y: number }) => {
+  const row = (node: TreeNode, { y: cy, row: place }: { y: number; row: number }) => {
     const at = rowOf(node);
     if (at === null) return null;
-    const { index, configuration, score, runs, hiddenRuns, of, picked, refused, chosen, tint } = at;
+    const { index, score, runs, hiddenRuns, of, picked, refused, chosen, tint } = at;
     return (
-      <g role="button" tabIndex={0} aria-label={`${names[index]} ${at.label}${picked ? " picked" : ""}`} aria-pressed={picking?.on ? picked : chosen}
+      <g role="button" tabIndex={0} aria-label={`${at.name} ${at.label}${picked ? " picked" : ""}`} aria-pressed={picking?.on ? picked : chosen}
         aria-disabled={refused !== null || undefined} data-hidden={away(node.runs) || undefined} {...at.shared}
         onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(index); } }}>
         <title>{at.title}</title>
@@ -331,11 +370,11 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
         {/* As on the ring: inside, its score; round it, its runs' states in Home's colours. */}
         {score ? (
           <>
-            <Halo id={`tree-halo-${index}`} cx={leafX} cy={cy} r={7} spread={7} colour={tint} opacity={0.4} />
+            <Halo id={`tree-halo-${node.run !== null && parts.has(node.run) ? `row-${place}` : index}`} cx={leafX} cy={cy} r={7} spread={7} colour={tint} opacity={0.4} />
             <circle cx={leafX} cy={cy} r={7} fill={tint} stroke={BACKGROUND} strokeWidth={1.5} />
           </>
         )
-          : configuration.experiments.length ? <circle cx={leafX} cy={cy} r={7} fill="#161c2e" />
+          : at.ran ? <circle cx={leafX} cy={cy} r={7} fill="#161c2e" />
           : <circle cx={leafX} cy={cy} r={7} fill={BACKGROUND} stroke="#5f6a8c" strokeWidth={1.4} strokeDasharray="2.5 2" />}
         <StateArcs cx={leafX} cy={cy} r={10} runs={runs} hidden={hiddenRuns.length} />
         {of.length > 0 && <SideBand cx={leafX} cy={cy} r={SIDE_BAND} sides={of} width={2.5} />}
@@ -351,12 +390,12 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
   const scores = (node: TreeNode, cy: number) => {
     const at = rowOf(node);
     if (at === null) return null;
-    const { index, configuration, score, launches, running, shownScore, chosen, picked, tint } = at;
+    const { configuration, score, launches, running, shownScore, chosen, picked, tint } = at;
     // The name after the score, however long the score is written.
     const nameX = bar + 12 + Math.max(62, shownScore.length * (score ? 7.9 : 7)) + 12;
     const [top, bottom] = [-ROW / 2 + 2, ROW / 2 - 2];
     return (
-      <g key={`scores-${node.id}`} {...heldAt(heldX, cy)} {...at.shared} data-scores-of={names[index]}>
+      <g key={`scores-${node.id}`} {...heldAt(heldX, cy)} {...at.shared} data-scores-of={at.name}>
         <title>{at.title}</title>
         <rect x={-HELD_PAD} y={top} width={across + HELD_PAD} height={ROW - 4} fill={at.fill === "transparent" ? BACKGROUND : at.fill} />
         {(chosen || picked) && (
@@ -368,14 +407,14 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
           <rect x={0} y={-BAR_HEIGHT / 2} height={BAR_HEIGHT} rx={BAR_HEIGHT / 2}
             width={Math.max(BAR_HEIGHT, bar * along((score ?? configuration.so_far!).mean))}
             fill={score ? tint : "#4b5573"} fillOpacity={score ? 0.95 : 0.6}
-            aria-label={score ? `${names[index]} on the scores' track` : undefined} />
+            aria-label={score ? `${at.name} on the scores' track` : undefined} />
         )}
         <text x={bar + 12} y={4} fontSize={score ? 13 : 11.5} fontWeight={700} fill={score ? "#eef2ff" : DIM} fontFamily={MONO}>
           {shownScore}
         </text>
-        <text x={nameX} y={4} fontSize={11} fill={DIM} fontFamily={MONO}>{`${names[index]}  ${launches}`}</text>
-        {best === index && (
-          <text x={nameX + (names[index]!.length + launches.length + 2) * 6.7 + 10} y={4} fontSize={11.5}
+        <text x={nameX} y={4} fontSize={11} fill={DIM} fontFamily={MONO}>{`${at.name}  ${launches}`}</text>
+        {at.isBest && (
+          <text x={nameX + (at.name.length + launches.length + 2) * 6.7 + 10} y={4} fontSize={11.5}
             fill={BEST_COLOUR} fontWeight={700}>★ best</text>
         )}
       </g>

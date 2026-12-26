@@ -229,7 +229,9 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, at, onAt, fold, 
   // overview). Sides compared are drawn on the ring (the joins of the pairs are only there): it is what is shown of
   // them until the reader chooses.
   const [viewChosen, setView] = useRemembered<"graph" | "tree" | null>(`missionOverview:view:${keptBy}`, null);
-  const view = viewChosen ?? (sides.on ? "graph" : "tree");
+  // Missions compared are their launches' runs: a tree, a leaf a run (the layout says so).
+  const splitBy = partsOf(sides.read)?.splitBy;
+  const view = viewChosen ?? (sides.on && !splitBy ? "graph" : "tree");
   // The states hidden (by name), remembered per overview: their runs are not shown on the ring nor the tree (a
   // configuration with none left shown: faint).
   const [hiddenStates, setHiddenStates] = useRemembered<string[]>(`missionOverview:hidden:${keptBy}`, []);
@@ -389,7 +391,7 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, at, onAt, fold, 
           {view === "tree" ? (
             <ConfigurationTree overview={overview} mission={name} colour={colour} names={names}
               launchNumbers={numbers} selected={marked} onSelect={clicked} lit={lit} shown={shownOf} sides={sides.ring}
-              onRoot={selectShared} rootSelected={sharedChosen} picking={picking} />
+              onRoot={selectShared} rootSelected={sharedChosen} picking={picking} splitBy={splitBy} />
           ) : (
             <>
               <RingGraph overview={overview} names={names} launchNumbers={numbers} mission={name} colour={colour}

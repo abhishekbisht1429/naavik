@@ -2,7 +2,8 @@ import { expect, test } from "vitest";
 
 import { allExpanded, type TreeNode, treeLayout } from "../../launches/experimentTree";
 import {
-  configurationRuns, configurationTree, factLevel, FILE_LEVEL, leafConfiguration, nodeValue, offeredLevels, RECIPE_LEVEL,
+  configurationOf, configurationRuns, configurationTree, factLevel, FILE_LEVEL, leafConfiguration, nodeValue, offeredLevels, offeredRunLevels,
+  RECIPE_LEVEL, sidesByLevel,
 } from "./configurationTree";
 import { overviewAnswer } from "./overviewTesting";
 
@@ -57,4 +58,42 @@ test("a job or recipe is offered where configurations differ in it, and split by
   // Not added: not a level.
   const without = configurationTree(configurationRuns(overview, "sweep.yaml"), [RECIPE_LEVEL]);
   expect(treeLayout(without, allExpanded(without)).levels).not.toContain(RECIPE_LEVEL);
+});
+
+test("a run level added takes each configuration apart: a leaf per group of its runs that share it, down to a run", () => {
+  const overview = overviewAnswer();
+  const numbers = new Map(overview.launches.map((launch, at) => [launch.launch, at + 1]));
+  // What two runs differ in is offered: the launch that ran them, and the run itself.
+  expect(offeredRunLevels(overview, { launchNumbers: numbers })).toEqual(expect.arrayContaining(["launch", "run"]));
+  expect(offeredRunLevels(overview, { launchNumbers: numbers })).not.toContain("side");            // no sides compared
+
+  // Not added: a run of the tree per configuration, none taken apart.
+  const whole = configurationRuns(overview, "sweep.yaml");
+  expect(whole.runs).toHaveLength(overview.configurations.length);
+  expect(whole.parts.size).toBe(0);
+
+  // By launch: a leaf per configuration and launch that ran it, standing for those runs.
+  const byLaunch = configurationRuns(overview, "sweep.yaml", ["launch"], { launchNumbers: numbers });
+  const pairs = new Set(overview.experiments.map((experiment) => `${experiment.configuration} ${experiment.launch}`));
+  expect(byLaunch.parts.size).toBe(pairs.size);
+  for (const [run, part] of byLaunch.parts) {
+    const runs = part.map((at) => overview.experiments[at]!);
+    expect(new Set(runs.map((each) => each.configuration))).toEqual(new Set([configurationOf(run)]));
+    expect(new Set(runs.map((each) => each.launch)).size).toBe(1);
+    expect(byLaunch.runs.find((each) => each.run === run)!.values.get("launch")).toBe(`#${numbers.get(runs[0]!.launch)}`);
+  }
+  expect(byLaunch.firstLevels?.[0]).toBe("launch");                                                    // first, unless ordered
+
+  // By run: a leaf per run.
+  const byRun = configurationRuns(overview, "sweep.yaml", ["launch", "run"], { launchNumbers: numbers });
+  expect(byRun.parts.size).toBe(overview.experiments.length);
+  expect([...byRun.parts.values()].every((part) => part.length === 1)).toBe(true);
+
+  // Compared by the launch column: a side per launch, each run on the side of its launch.
+  const sides = sidesByLevel(overview, byRun, "launch", String);
+  expect(sides.map((side) => side.name).sort()).toEqual(overview.launches.map((launch) => `launch #${numbers.get(launch.launch)}`).sort());
+  for (const side of sides) {
+    const launch = overview.launches.find((each) => `launch #${numbers.get(each.launch)}` === side.name)!.launch;
+    expect(side.targets.sort()).toEqual(overview.experiments.filter((each) => each.launch === launch).map((each) => each.experiment).sort());
+  }
 });

@@ -36,7 +36,9 @@ test.each([
   const panel = within(screen.getByRole("region", { name: "The verdict of the sides" }));
   expect(panel.getByLabelText("How the pairs went").textContent).toMatch(/^2 pairs of configurations, each differing in fine_tuned_model: frozen alone: new ahead in 2 of 2/);
   expect(panel.getByLabelText("What differs").textContent).toContain(`new["head.*"] [session: ${files[1]}]`);
-  const ring = within(screen.getByRole("img", { name: "Configurations on the mission ring" }));
+  // Missions compared open as a tree of their launches' runs: the ring is their second view.
+  if (kind === "mission_file") fireEvent.click(screen.getByRole("radio", { name: "Graph" }));
+  const ring = within(await screen.findByRole("img", { name: "Configurations on the mission ring" }));
   expect(ring.getByLabelText("Pair A1 – B1").hasAttribute("data-ahead")).toBe(true);
 });
 
