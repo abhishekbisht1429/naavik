@@ -20,7 +20,7 @@ import { ValueChange } from "./ValueChange";
 import {
   type AnalysedAlong, analysedFormat, analysedOf, analysisLaunchNumbers, readsText, spanText, stepText,
 } from "./analyses";
-import { LaunchNumbers } from "./LaunchNumber";
+import { LaunchNumber, LaunchNumbers } from "./LaunchNumber";
 import { againLink, overviewLink } from "./overviewAddress";
 import { ResultsLinks } from "./ResultsLinks";
 import { differences, fileShort, originText, type Overview, type OverviewAsked, runLabels, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, standing, startNames, valueNames } from "./overview";
@@ -146,10 +146,14 @@ export function SelectedConfiguration({ overview, asked, index, names, launchNum
                     <svg width={16} height={16} aria-hidden style={{ overflow: "visible" }}>
                       <RunMark state={(state ?? "finished") as RunState} cx={8} cy={8} colour={runColour} />
                     </svg>
-                    <AnchorLink {...runPage(run.launch, run.name)} className="mo-mono mo-open"
-                      title="Open its experiment page" aria-label={`Open #${launchNumbers.get(run.launch) ?? "?"} ${run.name}`}>
-                      #{launchNumbers.get(run.launch)} {run.name} seed {String(run.seed ?? "–")} ↗
-                    </AnchorLink>
+                    {/* Two links: its launch (by its number, as launches are named here), then the run itself. */}
+                    <span className="mo-mono mo-run-links">
+                      <LaunchNumber launch={run.launch} number={launchNumbers.get(run.launch)} />{" "}
+                      <AnchorLink {...runPage(run.launch, run.name)} className="mo-open"
+                        title="Open its experiment page" aria-label={`Open #${launchNumbers.get(run.launch) ?? "?"} ${run.name}`}>
+                        {run.name} seed {String(run.seed ?? "–")} ↗
+                      </AnchorLink>
+                    </span>
                   </span>
                   <span className="mo-mono mo-run-stands" style={{ color: stateColour }}>
                     {state ? `${runStateText(state, run.status)}${run.value !== null && run.value !== undefined ? ` · ${format(run.value)}` : ""}`

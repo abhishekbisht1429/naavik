@@ -251,7 +251,8 @@
   margin-top: 1.5px;
 }
 
-.mission-overview .mo-run-name > a {
+.mission-overview .mo-run-name > a,
+.mission-overview .mo-run-name > .mo-run-links {
   min-width: 0;
 }
 
