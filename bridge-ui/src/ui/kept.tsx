@@ -72,6 +72,9 @@ function remember(key: string, value: unknown): void {
   }
 }
 
+/** Those showing something remembered, in this document: each told what is set under a key, and by whom. */
+const SHOWING = new Set<(key: string, value: unknown, by: object) => void>();
+
 /** `value` remembered under `key` unless something already is (tests: a page opened by a reader who chose it on
  * an earlier visit). */
 export function rememberedBefore(key: string, value: unknown): void {
@@ -89,8 +92,9 @@ export function forgetRemembered(): void {
 }
 
 /** `useState`, remembered by the browser under `key` (one per page and thing: `missionOverview:hidden:<file>`), for
- * values JSON can say. Only what is set is written (never a default), another browser tab showing the same follows
- * it, and a key that changes while mounted is another thing remembered. */
+ * values JSON can say. Only what is set is written (never a default), whatever else shows the same follows it
+ * (another browser tab, or another part of this page: a page tab, a panel), and a key that changes while mounted is
+ * another thing remembered. */
 export function useRemembered<T>(key: string, initial: T | (() => T)): [T, Dispatch<SetStateAction<T>>] {
   const read = () => recalled<T>(key)?.value ?? first(initial);
   const [held, setHeld] = useState<{ key: string; value: T }>(() => ({ key, value: read() }));
@@ -105,6 +109,7 @@ export function useRemembered<T>(key: string, initial: T | (() => T)): [T, Dispa
     latest.current = { key: before.key, value };
     remember(before.key, value);
     setHeld(latest.current);
+    for (const told of [...SHOWING]) told(before.key, value, latest);
   }, []);
   useEffect(() => {
     const changed = (event: StorageEvent) => {
@@ -112,8 +117,15 @@ export function useRemembered<T>(key: string, initial: T | (() => T)): [T, Dispa
       const found = recalled<T>(key);
       if (found) setHeld({ key, value: found.value });
     };
+    // Set by another showing the same in this document (the browser tells only other documents).
+    const set = (changed: string, value: unknown, by: object) => {
+      if (changed !== key || by === latest) return;
+      latest.current = { key, value: value as T };
+      setHeld(latest.current);
+    };
     window.addEventListener("storage", changed);
-    return () => window.removeEventListener("storage", changed);
+    SHOWING.add(set);
+    return () => { window.removeEventListener("storage", changed); SHOWING.delete(set); };
   }, [key]);
   return [now.value, setValue];
 }

@@ -12,6 +12,8 @@ import { memo, type ReactNode, useCallback, useMemo, useState } from "react";
 import { useSettledWidth } from "../../../ui/settledWidth";
 import { useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
 
+import { type ConfigurationPicking, pickSays } from "../picking/configurations";
+import { PickMark } from "../picking/PickMark";
 import { Halo, glowStrokes } from "./glow";
 import { BEST_COLOUR, cautionsSay, CODE_COLOUR, drawnEnds, fadedBy, inkOn, launchesText, linkChanges, litColour, type Overview, SCORE_RAMP, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, startNames, valueNames, valueText, verdictSays, verdictText } from "./overview";
 import { arrowhead, type Box, heightWithKeys, type LinkShape, linkShape, pairArc, placeRingTexts, ringLayout, type RingPlaces, type Size } from "./ringLayout";
@@ -109,6 +111,9 @@ export interface RingGraphProps {
   middleSelected?: boolean;
   /** Sides compared: each dot wears the colours of the sides with runs of it, and the pairs compared are joined. */
   sides?: RingSides;
+  /** The configurations picked for comparison: each wears the pick's mark; while picking is on, a dot says it is
+   * picked (not that it is selected), and what a click does. The click itself is `onSelect`, as its page gives it. */
+  picking?: ConfigurationPicking;
 }
 
 /** What the ring writes while a dot is hovered (or none is): what each dot's name says (`file`: a starting dot's
@@ -175,7 +180,7 @@ export function RingGraph(props: RingGraphProps) {
 /** What the ring zooms: drawn again only when what it shows changes (a dot hovered or selected, a launch lit), not
  * as the pointer moves, the tip follows it or a zoom settles. */
 const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, mission, colour, selected, onSelect, lit, shown: given,
-  onMiddle, middleSelected = false, sides, width, height, ringHeight, say, unsay }: RingGraphProps & {
+  onMiddle, middleSelected = false, sides, picking, width, height, ringHeight, say, unsay }: RingGraphProps & {
   /** The drawing's size, and how high its top that holds the ring is (under it: only keys). */
   width: number; height: number; ringHeight: number;
   /** Say `lines` by the pointer (an event over the drawing), and say nothing. */
@@ -330,6 +335,7 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
       ...(runStateCounts(runs).some(({ state }) => state !== "finished") || away.length
         ? [`its runs: ${[runStatesText(runs), hiddenRunsText(away)].filter(Boolean).join(" · ")}`] : []),
       ...(configuration.unread ? [`${configuration.unread} not here: fetch to read`] : []),
+      ...(pickSays(picking, index) !== null ? [<i key="pick">{pickSays(picking, index)}</i>] : []),
       ...(changes.length ? [`changes: ${changes.join(", ")}`] : []),
       ...(launches.length ? [`launches ${launches.map((launch) => `#${launchNumbers.get(launch) ?? "?"}`).join(" ")}`] : []),
       ...(commits.length > 1 ? [`ran on ${commits.length} commits (${commits.map((commit) => commit.slice(0, 7)).join(", ")}): its runs' code may differ`] : []),
@@ -430,11 +436,14 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
           const dim = faded(index);
           const away = ghost(index);
           const { runs, away: hiddenRuns, commits } = seen[index]!;
+          const picked = picking?.picked.has(index) ?? false;
+          const refused = picking?.on ? picking.refused(index) : null;
           return (
             <g key={`dot-${index}`} className="mo-dot" role="button" tabIndex={away ? -1 : 0} opacity={away ? 0.07 : dim ? 0.18 : 1}
               pointerEvents={away ? "none" : undefined} data-hidden={away || undefined}
-              aria-label={`${names[index]}${score !== undefined ? ` ${format(score)}` : hollow ? " no experiment" : ` ${by.unscored}`}${away ? " (hidden)" : ""}`}
-              aria-pressed={selected === index} data-level={configuration.level} data-x={dot.x.toFixed(1)} data-y={dot.y.toFixed(1)}
+              aria-label={`${names[index]}${score !== undefined ? ` ${format(score)}` : hollow ? " no experiment" : ` ${by.unscored}`}${away ? " (hidden)" : ""}${picked ? " picked" : ""}`}
+              aria-pressed={picking?.on ? picked : selected === index} aria-disabled={refused !== null || undefined}
+              style={refused !== null ? { cursor: "not-allowed" } : undefined} data-level={configuration.level} data-x={dot.x.toFixed(1)} data-y={dot.y.toFixed(1)}
               onClick={() => onSelect(index)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") onSelect(index); }}
               onMouseEnter={() => setHovered(index)} onMouseMove={(event) => say(event, dotLines(index))}
               onMouseLeave={() => { unsay(); setHovered(null); }}>
@@ -471,6 +480,7 @@ const RingDrawing = memo(function RingDrawing({ overview, names, launchNumbers, 
                 </g>
               ))}
               {selected === index && <circle cx={dot.x} cy={dot.y} r={dot.r + 9 + (sided ? SIDE_MARKS : 0)} fill="none" stroke="#fff" strokeWidth={1.6} strokeOpacity={0.85} />}
+              {picked && <PickMark cx={dot.x} cy={dot.y} r={dot.r + 4.5} />}
               {place && (
                 <text x={place.x + place.width / 2} y={place.y + 10} fontSize={10} textAnchor="middle" fontFamily={MONO}
                   fill={overview.starts.length > 1 ? ring : score === undefined ? "#5f6a8c" : DIM} fillOpacity={overview.starts.length > 1 && score === undefined ? 0.7 : 1}>

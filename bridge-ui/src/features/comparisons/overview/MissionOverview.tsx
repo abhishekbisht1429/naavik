@@ -4,7 +4,9 @@
  * went (a column per launch), the configurations on the mission ring or as a
  * tree with the one selected beside them, and what each setting does or
  * every experiment across the settings. Hovering a launch lights its
- * configurations; a configuration selected anywhere is selected everywhere. */
+ * configurations; a configuration selected anywhere is selected everywhere.
+ * On a mission's page, Compare turns picking on: a leaf or a dot clicked is
+ * picked into the comparison tray (`picking/`) in place of being selected. */
 
 import { SegmentedControl } from "@mantine/core";
 import { useElementSize, useMediaQuery } from "@mantine/hooks";
@@ -47,6 +49,8 @@ import { Timeline, TimelineLegend } from "./Timeline";
 import { TrainingVsAnalysis } from "./TrainingVsAnalysis";
 import { WhatItRecorded } from "./WhatItRecorded";
 import { plural } from "../../missions/describe";
+import { useConfigurationPicking } from "../picking/configurations";
+import { PickTray } from "../picking/PickTray";
 
 export function MissionOverview({ file, ...rest }: Omit<Parameters<typeof ExperimentsOverview>[0], "of"> & { file: string }) {
   return <ExperimentsOverview of={file} {...rest} />;
@@ -213,6 +217,12 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, at, onAt, fold, 
   const pinnedLaunch = at.launch && overview.launches.some((launch) => launch.launch === at.launch) ? at.launch : null;
   const litLaunch = hoveredLaunch ?? pinnedLaunch;
   const [comparing, setComparing] = useState(false);
+  // Picking configurations into the comparison tray (see below): one way of clicking a configuration at a time.
+  const [pickingOn, setPickingOn] = useState(false);
+  const compareWith = useCallback(() => {
+    setPickingOn(false);
+    setComparing((on) => !on);
+  }, []);
   // The configuration compared with the selected one, in place under it.
   const [compared, setCompared] = useState<number | null>(null);
   // The configurations as a tree or as the mission ring: the tree, unless the reader chose (remembered per
@@ -276,6 +286,15 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, at, onAt, fold, 
   };
   // The configuration the ring and the tree mark as selected: none while what they share is.
   const marked = sharedChosen ? null : selected;
+  // Picking configurations for comparison (not where sides are compared already: the Comparisons page): while it is
+  // on, a click on a leaf or a dot picks it into the tray (or takes it out) in place of selecting it.
+  const picks = useConfigurationPicking(overview, names, pickingOn && !sidesAsked);
+  const picking = sidesAsked ? undefined : picks.picking;
+  const clicked = picking?.on ? picks.toggle : select;
+  const togglePicking = () => {
+    setComparing(false);
+    setPickingOn((on) => !on);
+  };
 
   // The launches' list under the timeline, kept as drawn while the overview is (a launch hovered draws it no more).
   const launchesList = useMemo(() => fold(launchesSaid(overview, numbers),
@@ -292,11 +311,11 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, at, onAt, fold, 
   const foldSelected = parts?.Beside ? undefined : foldPanel;
   const shown = useMemo(() => (sharedChosen ? <SharedConfiguration overview={overview} onFold={foldSelected} /> : selected === null ? null : analysisMission ? (
     <SelectedAnalysis overview={overview} asked={asked} index={selected} names={names} launchNumbers={numbers} file={selectedFile}
-      comparing={comparing} onCompare={() => setComparing((on) => !on)} compared={compared} onCloseCompare={() => setCompared(null)} onFold={foldSelected} />
+      comparing={comparing} onCompare={compareWith} compared={compared} onCloseCompare={() => setCompared(null)} onFold={foldSelected} />
   ) : (
     <SelectedConfiguration overview={overview} asked={asked} index={selected} names={names} launchNumbers={numbers} file={selectedFile}
-      comparing={comparing} onCompare={() => setComparing((on) => !on)} compared={compared} onCloseCompare={() => setCompared(null)} onFold={foldSelected} />
-  )), [sharedChosen, selected, analysisMission, overview, asked, names, numbers, selectedFile, comparing, compared, foldSelected]);
+      comparing={comparing} onCompare={compareWith} compared={compared} onCloseCompare={() => setCompared(null)} onFold={foldSelected} />
+  )), [sharedChosen, selected, analysisMission, overview, asked, names, numbers, selectedFile, comparing, compareWith, compared, foldSelected]);
   // What the folded panel's strip says: the side read against the baseline, what every configuration shares, or the
   // configuration selected and its score.
   const foldedSays = () => {
@@ -355,19 +374,27 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, at, onAt, fold, 
               )}
               {overview.path_note ? ` · ${overview.path_note}` : ""}
             </span>
+            {picking && (
+              <button type="button" className="mo-button" style={{ padding: "2px 10px", alignSelf: "center" }} aria-pressed={picking.on}
+                data-active={picking.on || undefined} onClick={togglePicking}
+                title={picking.on ? "Leave picking: a click selects a configuration again (what is picked stays in the tray)"
+                  : "Pick as many configurations as you want to compare: a click on one picks it"}>Compare</button>
+            )}
             <SegmentedControl size="xs" value={view} onChange={(value) => setView(value as "graph" | "tree")} aria-label="Configurations as"
               data={[{ value: "tree", label: "Tree" }, { value: "graph", label: "Graph" }]} />
           </div>
+          {picking && <PickTray picking={picking.on} hint="click a configuration to pick it" onDone={() => setPickingOn(false)} />}
           <StateHide configurations={overview.configurations.length} experiments={overview.experiments} hidden={hiddenStates} onChange={setHiddenStates} />
           {sides.read && <SidesKey read={sides.read} view={view} />}
           {view === "tree" ? (
             <ConfigurationTree overview={overview} mission={name} colour={colour} names={names}
-              launchNumbers={numbers} selected={marked} onSelect={select} lit={lit} shown={shownOf} sides={sides.ring}
-              onRoot={selectShared} rootSelected={sharedChosen} />
+              launchNumbers={numbers} selected={marked} onSelect={clicked} lit={lit} shown={shownOf} sides={sides.ring}
+              onRoot={selectShared} rootSelected={sharedChosen} picking={picking} />
           ) : (
             <>
               <RingGraph overview={overview} names={names} launchNumbers={numbers} mission={name} colour={colour}
-                selected={marked} onSelect={select} lit={lit} shown={shownOf} onMiddle={selectShared} middleSelected={sharedChosen} sides={sides.ring} />
+                selected={marked} onSelect={clicked} lit={lit} shown={shownOf} onMiddle={selectShared} middleSelected={sharedChosen} sides={sides.ring}
+                picking={picking} />
               <PathSteps overview={overview} names={names} selected={marked} onSelect={select} />
             </>
           )}

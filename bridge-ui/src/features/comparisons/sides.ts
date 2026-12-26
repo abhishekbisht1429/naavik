@@ -76,6 +76,13 @@ export function pickedSides(search: Pick<ComparisonSearch, "mission" | "experime
   ];
 }
 
+/** One configuration as a side: named `name`, its targets its experiments (as the bridge names them:
+ * `experiment:<launch id>/<name>`). What a side split is taken apart into, and what a configuration picked for
+ * comparison on a mission's overview is. */
+export function configurationSide(name: string, experiments: readonly string[]): SideAsked {
+  return { name, targets: [...experiments] };
+}
+
 /** `sides` with each one named in `split` taken apart: a side per configuration it has runs of, as `whole` (the
  * bridge's answer for `sides`) says them. One with fewer than two, or not answered yet, stays whole. */
 export function splitSides(sides: readonly PickedSide[], split: readonly string[], whole: Pick<Sides, "sides" | "cells"> | undefined): PickedSide[] {
@@ -84,7 +91,7 @@ export function splitSides(sides: readonly PickedSide[], split: readonly string[
     const cells = (read?.cells ?? []).flatMap((cell) => whole!.cells[cell] ?? []);
     if (cells.length < 2) return [side];
     return cells.map((cell) => ({
-      name: `${side.name}~${cell.configuration}`, targets: [...cell.experiments], picked: side.picked,
+      ...configurationSide(`${side.name}~${cell.configuration}`, cell.experiments), picked: side.picked,
       part: { configuration: cell.configuration, of: side.name },
     }));
   });

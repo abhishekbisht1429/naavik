@@ -16,6 +16,8 @@ import { allExpanded, movedLevel, treeLayout, type TreeLayout, type TreeNode } f
 import { type Heading, LevelHeadings, useLevelDrag } from "../../../ui/tree/LevelHeadings";
 import { TreeBody } from "../../../ui/tree/TreeBody";
 import "../../../ui/tree/tree.css";
+import { type ConfigurationPicking, pickSays } from "../picking/configurations";
+import { PickMark } from "../picking/PickMark";
 import { type RingSides, SHARED_CLICK, SHARED_SAYS, SideBand } from "./RingGraph";
 import { hiddenRunsText, type ShownRuns, shownRuns } from "./runStates";
 import { StateArcs, Wave } from "./StateMarks";
@@ -61,10 +63,13 @@ export interface ConfigurationTreeProps {
   /** The sides compared (the Comparisons page): a leaf's mark wears the colours of the sides with runs of it, as its
    * dot on the ring does. The pairs' joins are the ring's alone. */
   sides?: RingSides;
+  /** The configurations picked for comparison: each leaf picked wears the pick's mark; while picking is on, a leaf
+   * says it is picked (not that it is selected), and what a click does. The click itself is `onSelect`. */
+  picking?: ConfigurationPicking;
 }
 
 
-export function ConfigurationTree({ overview, mission, colour, names, launchNumbers, selected, onSelect, lit, shown: shownOf, sides, onRoot, rootSelected }: ConfigurationTreeProps) {
+export function ConfigurationTree({ overview, mission, colour, names, launchNumbers, selected, onSelect, lit, shown: shownOf, sides, picking, onRoot, rootSelected }: ConfigurationTreeProps) {
   const { ref, width: measured } = useSettledWidth();
   const width = Math.max(560, measured || 900);
   // The levels as the reader ordered them and those added (job, recipe): kept per mission file.
@@ -151,7 +156,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
         })}
 
         <ConfigurationBody overview={overview} mission={mission} colour={colour} names={names} launchNumbers={launchNumbers} selected={selected}
-          onSelect={onSelect} lit={lit} shown={shownOf} sides={sides} onRoot={onRoot} rootSelected={rootSelected} made={made} layout={layout} width={width} height={height} columns={columns} bar={bar} />
+          onSelect={onSelect} lit={lit} shown={shownOf} sides={sides} picking={picking} onRoot={onRoot} rootSelected={rootSelected} made={made} layout={layout} width={width} height={height} columns={columns} bar={bar} />
         </g>
       </svg>
       <ZoomButtons zoom={zoomed} label="the tree" style={{ top: 4, left: 8 }} />
@@ -162,7 +167,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
 /** The tree's branches, nodes and leaves: drawn again only when what they show changes (a leaf hovered or selected,
  * a launch lit, another layout), not as a heading is dragged or a zoom settles. */
 const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, colour, names, launchNumbers, selected, onSelect, lit, shown: given,
-  sides, onRoot, rootSelected, made, layout, width, height, columns, bar }: ConfigurationTreeProps & {
+  sides, picking, onRoot, rootSelected, made, layout, width, height, columns, bar }: ConfigurationTreeProps & {
   made: TreeRuns; layout: TreeLayout; width: number; height: number;
   /** Where the columns are, and how long the scores' track is. */
   columns: TreeColumns; bar: number;
@@ -216,16 +221,21 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
     // The sides compared with runs of it: their colours round its mark, what each scores it by the pointer.
     const of = (sides?.of[index] ?? []).map((side) => sides!.sides[side]!);
     const sidesSay = of.length ? (sides!.says[index] ?? []).map((each) => ` · ${each}`).join("") : "";
+    // Picked for comparison: marked; while picking, it says that (not that it is selected) and what a click does.
+    const picked = picking?.picked.has(index) ?? false;
+    const refused = picking?.on ? picking.refused(index) : null;
+    const pickSaid = pickSays(picking, index);
     return (
-      <g role="button" tabIndex={0} aria-label={`${names[index]} ${label}`} aria-pressed={chosen}
-        opacity={faded(node.runs) ? fadeTo(node.runs, 0.25) : 1} style={{ cursor: "pointer", outline: "none" }}
+      <g role="button" tabIndex={0} aria-label={`${names[index]} ${label}${picked ? " picked" : ""}`} aria-pressed={picking?.on ? picked : chosen}
+        aria-disabled={refused !== null || undefined}
+        opacity={faded(node.runs) ? fadeTo(node.runs, 0.25) : 1} style={{ cursor: refused !== null ? "not-allowed" : "pointer", outline: "none" }}
         pointerEvents={away(node.runs) ? "none" : undefined} data-hidden={away(node.runs) || undefined}
         onClick={() => onSelect(index)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(index); } }}
         onMouseEnter={() => setHovered(index)} onMouseLeave={() => setHovered(null)}>
-        <title>{`${names[index]} · ${label}${score ? ` over ${plural(score.n, "finished run")}` : ""} · launches ${launches || "none"}${hiddenRuns.length ? ` · its runs: ${hiddenRunsText(hiddenRuns)}` : ""}${sidesSay}`}</title>
+        <title>{`${names[index]} · ${label}${score ? ` over ${plural(score.n, "finished run")}` : ""} · launches ${launches || "none"}${hiddenRuns.length ? ` · its runs: ${hiddenRunsText(hiddenRuns)}` : ""}${sidesSay}${pickSaid !== null ? ` · ${pickSaid}` : ""}`}</title>
         <rect x={leafX - 14} y={cy - ROW / 2 + 2} width={width - leafX + 8} height={ROW - 4} rx={6}
-          fill={chosen ? "#0f1d33" : hovered === index ? "#0c1527" : "transparent"}
-          stroke={chosen ? "#5ce1ff" : "none"} strokeOpacity={0.35} strokeDasharray={chosen ? "4 3" : undefined} />
+          fill={chosen ? "#0f1d33" : picked ? "#0d1830" : hovered === index ? "#0c1527" : "transparent"}
+          stroke={chosen ? "#5ce1ff" : picked ? "#ffffff" : "none"} strokeOpacity={0.35} strokeDasharray={chosen ? "4 3" : undefined} />
         {runs.some((run) => run.state === "running") && <Wave cx={leafX} cy={cy} r={10} />}
         {/* As on the ring: inside, its score; round it, its runs' states in Home's colours. */}
         {score ? (
@@ -239,6 +249,7 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
         <StateArcs cx={leafX} cy={cy} r={10} runs={runs} hidden={hiddenRuns.length} />
         {of.length > 0 && <SideBand cx={leafX} cy={cy} r={SIDE_BAND} sides={of} width={2.5} />}
         {chosen && <circle cx={leafX} cy={cy} r={of.length ? 15.5 : 14} fill="none" stroke="#ffffff" strokeWidth={1.4} />}
+        {picked && <PickMark cx={leafX} cy={cy} r={10} />}
         {/* Its score as a bar along its track (the least score: a stub, still seen); one still running: its score so far, fainter. */}
         <rect x={leafX + 18} y={cy - BAR_HEIGHT / 2} width={bar} height={BAR_HEIGHT} rx={BAR_HEIGHT / 2} fill="#141b2e" />
         {(score || running) && (

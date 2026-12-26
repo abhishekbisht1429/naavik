@@ -1,0 +1,114 @@
+/* The tray of what is picked for comparison: one bar, on a page's own ground. On a mission's overview it takes the
+ * overview's colours (`--mo-*`), anywhere else the app's theme. */
+.pick-tray {
+  --pick-text: var(--mo-text, var(--mantine-color-text));
+  --pick-dim: var(--mo-dim, var(--mantine-color-dimmed));
+  --pick-line: var(--mo-faint, var(--mantine-color-default-border));
+  --pick-accent: var(--mo-title, var(--mantine-primary-color-filled));
+  --pick-on-accent: var(--mo-ground, var(--mantine-primary-color-contrast));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--pick-line);
+  border-radius: 8px;
+  color: var(--pick-text);
+  font-size: 12px;
+}
+
+.pick-tray .pick-title {
+  color: var(--pick-accent);
+  font-weight: 700;
+}
+
+.pick-tray .pick-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pick-tray .pick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 320px;
+  padding: 1px 2px 1px 8px;
+  border: 1px solid var(--pick-line);
+  border-radius: 999px;
+  font-family: var(--mantine-font-family-monospace);
+}
+
+.pick-tray .pick-chip[data-baseline] {
+  border-color: var(--pick-accent);
+}
+
+.pick-tray .pick-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pick-tray .pick-role,
+.pick-tray .pick-hint {
+  color: var(--pick-dim);
+  font-family: var(--mantine-font-family);
+}
+
+.pick-tray .pick-role {
+  font-size: 10.5px;
+}
+
+.pick-tray .pick-spring {
+  flex: 1;
+}
+
+.pick-tray button,
+.pick-tray .pick-go {
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--pick-text);
+  padding: 3px 9px;
+  font-size: 12px;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.pick-tray button:hover {
+  color: var(--pick-accent);
+}
+
+.pick-tray .pick-remove {
+  border-radius: 999px;
+  padding: 0 6px;
+  color: var(--pick-dim);
+  line-height: 18px;
+}
+
+.pick-tray .pick-go {
+  background: var(--pick-accent);
+  color: var(--pick-on-accent);
+  font-weight: 700;
+}
+
+.pick-tray .pick-go:hover {
+  color: var(--pick-on-accent);
+  filter: brightness(1.1);
+}
+
+.pick-tray .pick-go:disabled {
+  background: none;
+  border: 1px dashed var(--pick-line);
+  color: var(--pick-dim);
+  cursor: not-allowed;
+  filter: none;
+}
+
+/* Under a panel's head on a mission's overview: clear of what the panel draws. */
+.mission-overview .pick-tray {
+  margin-bottom: 6px;
+}
