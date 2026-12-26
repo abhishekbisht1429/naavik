@@ -20,7 +20,7 @@ import { ValueChange } from "./ValueChange";
 import {
   type AnalysedAlong, analysedFormat, analysedOf, analysisLaunchNumbers, readsText, spanText, stepText,
 } from "./analyses";
-import { LaunchNumber, LaunchNumbers } from "./LaunchNumber";
+import { LaunchNumbers } from "./LaunchNumber";
 import { againLink, overviewLink } from "./overviewAddress";
 import { ResultsLinks } from "./ResultsLinks";
 import { differences, fileShort, originText, type Overview, type OverviewAsked, runLabels, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, standing, startNames, valueNames } from "./overview";
@@ -147,9 +147,14 @@ export function SelectedConfiguration({ overview, asked, index, names, launchNum
                       <svg width={16} height={16} aria-hidden style={{ overflow: "visible" }}>
                         <RunMark state={(state ?? "finished") as RunState} cx={8} cy={8} colour={runColour} />
                       </svg>
-                      {/* Two links: its launch (by its number, as launches are named here), then the run itself. */}
+                      {/* Two links, each said as what it opens: its launch (by its number, as launches are named here),
+                          then the run itself. */}
                       <span className="mo-mono mo-run-links">
-                        <LaunchNumber launch={run.launch} number={launchNumbers.get(run.launch)} />{" "}
+                        <AnchorLink {...launchPage(run.launch)} className="mo-open mo-run-launch"
+                          title={`Open its launch's page: ${run.launch}`} aria-label={`Launch #${launchNumbers.get(run.launch) ?? "?"}'s page`}>
+                          launch #{launchNumbers.get(run.launch) ?? "?"} ↗
+                        </AnchorLink>
+                        <span className="mo-dim"> · </span>
                         <AnchorLink {...runPage(run.launch, run.name)} className="mo-open"
                           title="Open its experiment page" aria-label={`Open #${launchNumbers.get(run.launch) ?? "?"} ${run.name}`}>
                           {run.name} seed {String(run.seed ?? "–")} ↗

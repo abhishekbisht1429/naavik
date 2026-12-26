@@ -317,6 +317,13 @@
   min-width: 0;
 }
 
+/* A run's launch, a link said as one: in the links' colour, as an analysis's launch is in its panel. */
+.mission-overview a.mo-run-launch {
+  color: #5ce1ff;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .mission-overview .mo-run-stands {
   margin-left: auto;
   max-width: 100%;
