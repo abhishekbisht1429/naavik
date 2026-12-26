@@ -418,3 +418,30 @@ def test_slurms_usage_is_the_users_queue_with_reasons_and_no_gpus():
     assert [(job.job, job.name, job.state, job.waiting) for job in found.jobs] == [
         ("9", "m.group-g", "pending", "waiting in the queue: Priority"), ("10", "m.setup", "running", None)]
     assert get_scheduler("slurm").usage is usage
+
+
+def test_what_an_ended_launch_never_submitted_is_not_started_rather_than_pending(tmp_path):
+    """A launch that ended at a node it could not submit leaves the nodes after it unsubmitted: their experiments
+    will not run, so they do not wait in a queue."""
+    from naavik.launcher.services.status import mission_state
+
+    batch_dir = tmp_path / "batch"
+    for group in ("a", "b"):
+        (batch_dir / "groups" / group).mkdir(parents=True)
+        (batch_dir / "groups" / group / "tasks.tsv").write_text(
+            f"index\ttask\tvariant\tconfig\tconfig_hash\n0\t{group}/e/000\t[]\ttasks/{group}/e/000/config.yaml\th\n")
+    nodes = {"setup": {"status": "cancelled", "job_ref": "5"},
+             "group-a": {"status": "refused", "job_ref": None, "depends_on": ["setup"]},
+             "group-b": {"status": "pending", "job_ref": None, "depends_on": ["setup"]}}
+
+    def read(status):
+        receipt = {"batch_id": "b", "batch_dir": str(batch_dir), "status": status, "nodes": nodes}
+        rows = batch_status(receipt, LocalFilesystem(), LocalExecutor(), lambda refs: {})
+        return {row.name: row for row in rows}, mission_state(receipt, rows)
+
+    for status in ("failed", "needs reconciliation"):
+        rows, _ = read(status)
+        assert rows["b/e/000"].state == "not started" and "its launch ended" in rows["b/e/000"].detail
+    assert read("failed")[1] == "failed"                    # none of its experiments ran
+    # While its launch still submits, the same node is only not submitted yet.
+    assert read("submitting")[0]["b/e/000"].state == "not submitted yet"

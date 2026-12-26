@@ -116,3 +116,15 @@ test("a resumed run stands as its new attempt does, not as its last one ended", 
   // Waiting for its new attempt, it keeps the line its last one drew, and no marker of how that one ended.
   expect(progressMarks(treeProgressOf(before, "pending", 2), x, [10, 110])).toEqual({ line: [10, 50], pulse: false, tick: 110, end: null });
 });
+
+test("a run that will never start failed, and one whose scheduler state says nothing is not drawn as queued", () => {
+  for (const state of ["not started", "refused"]) expect(runState(undefined, state)).toBe("failed");
+  const runs: TreeRuns = {
+    name: "launch", names: new Map(), seeds: new Set(), keptAs: "launch",
+    runs: ["r/000", "r/001", "r/002"].map((run) => ({ run, values: new Map(), checkpoints: [] })),
+  };
+  const progress = new Map([["r/002", said({ experiment: "r/002", iteration: 5 })]]);
+  const made = withProgress(runs, progress, new Map([["r/000", "unknown"], ["r/001", "cancel failed"], ["r/002", "unknown"]]));
+  expect(made.runs.slice(0, 2).map((run) => run.progress)).toEqual([undefined, undefined]);   // no status: not known
+  expect(made.runs[2]!.progress?.state).toBe("running");                                      // its own events say
+});

@@ -357,6 +357,12 @@ def test_a_run_whose_state_is_not_known_is_not_taken_as_waiting():
         assert run_state(state) == QUEUED
 
 
+def test_a_run_that_will_never_start_failed_and_does_not_wait():
+    # A step it runs after did not complete; its job's submission was refused.
+    for state in ("not started", "refused"):
+        assert run_state(state) == FAILED
+
+
 def test_every_end_but_done_or_a_stop_is_a_failure_and_steps_and_runs_tell_it_alike():
     from naavik.launcher.services.status import STOPPED_STATES, ended_failing
 

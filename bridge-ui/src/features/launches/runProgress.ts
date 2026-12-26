@@ -40,11 +40,21 @@ export interface TreeRunProgress {
 }
 
 /** Scheduler states in which a run has not started. */
-const NOT_STARTED = new Set(["pending", "waiting", "held", "queued", "submitted", "staged", "not started", "not submitted yet"]);
+const NOT_STARTED = new Set(["pending", "waiting", "held", "queued", "submitted", "staged", "not submitted yet"]);
+
+/** The other ends by failing (the core's `FAILED_STATES`), and what will never run (its `NEVER_RAN_STATES`: a
+ * step it runs after did not complete, its job's submission was refused). */
+const FAILED = new Set(["ended without a record", "timeout", "out_of_memory", "node_fail", "boot_fail", "deadline", "revoked",
+  "not started", "refused"]);
+/** Scheduler states that say nothing of how a run stands (the core's `NOT_KNOWN_STATES`): as if it gave none. */
+const NOT_KNOWN = new Set(["unknown", "cancel failed"]);
+
+/** A run's scheduler state where it says how the run stands; else undefined (none, or one of `NOT_KNOWN`). */
+export function scheduledState(state: string | undefined): string | undefined {
+  return state === undefined || NOT_KNOWN.has(state) ? undefined : state;
+}
 
 /** A scheduler's state, as one of the tree's ended states (null: not ended). */
-/** The other ends by failing (the core's `FAILED_STATES`). */
-const FAILED = new Set(["ended without a record", "timeout", "out_of_memory", "node_fail", "boot_fail", "deadline", "revoked"]);
 
 function endedState(state: string): RunState | null {
   if (state === "done" || state === "completed" || state === "succeeded") return "completed";
@@ -68,7 +78,8 @@ export function laterSource(said: number | null | undefined, row: number | null 
  * its status is about. What a source says of an earlier attempt than the other's is not how this one stands:
  * events of an attempt before its status's leave its state to its scheduler (queued while its new attempt
  * waits), and a status of an attempt before its events' is not asked. */
-export function runState(progress: RunProgress | undefined, scheduled?: string, attempt?: number | null): RunState {
+export function runState(progress: RunProgress | undefined, state?: string, attempt?: number | null): RunState {
+  const scheduled = scheduledState(state);
   const later = progress ? laterSource(progress.attempt, attempt) : "same";
   return later === "status" ? stateOf(undefined, scheduled) : later === "events" ? stateOf(progress) : stateOf(progress, scheduled);
 }
@@ -172,7 +183,8 @@ function stateText(run: string, progress: TreeRunProgress): string {
 /** `runs` with each run's progress (`progress`: the stream's, by run; `scheduled`: each run's scheduler state)
  * and a ring at each checkpoint the stream says it saved that `runs` do not list yet (no path: it is selected
  * once listed). A run the stream says nothing of (its session wrote no progress) has its scheduler's state
- * only: its status, no line (`progressMarks`). A run neither knows has none. */
+ * only: its status, no line (`progressMarks`). A run neither knows has none (its scheduler's state says nothing
+ * too when it is one of `NOT_KNOWN`: never drawn as queued). */
 export function withProgress(runs: TreeRuns, progress: ReadonlyMap<string, RunProgress>,
   scheduled: ReadonlyMap<string, string>, attempts: ReadonlyMap<string, number> = new Map()): TreeRuns {
   return {
@@ -180,7 +192,7 @@ export function withProgress(runs: TreeRuns, progress: ReadonlyMap<string, RunPr
     runs: runs.runs.map((run) => {
       const said = progress.get(run.run);
       const shown = treeProgressOf(said, scheduled.get(run.run), attempts.get(run.run));
-      if (!said && !scheduled.has(run.run)) return run;
+      if (!said && scheduledState(scheduled.get(run.run)) === undefined) return run;
       const listed = new Set(run.checkpoints.map((checkpoint) => checkpoint.iteration));
       const rings: TreeCheckpoint[] = (said?.checkpoints ?? []).filter((iteration) => !listed.has(iteration))
         .map((iteration) => ({ iteration, total_iterations: said?.max_iterations ?? null }));
