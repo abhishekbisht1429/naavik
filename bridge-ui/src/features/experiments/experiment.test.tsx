@@ -35,6 +35,8 @@ const DETAIL: Model<"ExperimentDetail"> = {
   attempts: [1, 2].map((attempt) => ({ attempt, job_ref: String(attempt), log: `logs/${attempt}.out` })),
   checkpoints: [],
   steps: [SETUP, PREPARE],
+  kind: "training",
+  analysed: null,
 };
 
 const NOT_STARTED: Model<"ExperimentDetail"> = {

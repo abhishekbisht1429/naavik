@@ -112,6 +112,16 @@ def _live_step_state(queue_state: str, waiting_for: str | None) -> str:
     return queue_state
 #: The state of what left the queue and wrote nothing.
 NO_RECORD = "ended without a record"
+#: What ended by being stopped (by someone, or the scheduler taking it back): what it did is kept, it may go on.
+STOPPED_STATES = frozenset({"cancelled", "interrupted", "preempted"})
+#: What ended failing: every other end but done (one that wrote nothing too: most likely it died); a state
+#: starting `failed` (`failed (exit 1)`) is one as well (`ended_failing`).
+FAILED_STATES = frozenset((TERMINAL_STATES - STOPPED_STATES - {"completed"}) | {NO_RECORD})
+
+
+def ended_failing(state: str) -> bool:
+    """Whether `state` (a task's, a step's or a run row's) is an end by failing (`FAILED_STATES`)."""
+    return state.startswith("failed") or state in FAILED_STATES
 #: What a launch that has not recorded its end did not submit (yet).
 NOT_SUBMITTED = "not submitted yet"
 #: Task states counted together in summaries ("failed (exit 1)" -> "failed").

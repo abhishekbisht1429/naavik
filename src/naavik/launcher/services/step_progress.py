@@ -11,7 +11,7 @@ from naavik.launcher.ports import RemoteFilesystem
 from naavik.launcher.remote.step_events import (
     StepFinished, StepReleased, StepStage, StepStageEnded, StepStageStarted, step_store,
 )
-from naavik.launcher.services.status import NOT_SUBMITTED, NO_RECORD, TERMINAL_STATES, WAITING_STATES, Row
+from naavik.launcher.services.status import NOT_SUBMITTED, STOPPED_STATES, WAITING_STATES, Row, ended_failing
 
 StageState = Literal["pending", "running", "done", "failed", "stopped", "blocked", "unknown"]
 
@@ -30,8 +30,6 @@ _STAGE_EVENTS = {"step.started", "step.stage_started", "step.stage_ended", "step
 _RELEASED = "step.released"
 _RELEASE_ACTIONS = ("release", "cancel")
 _PENDING = WAITING_STATES | {"queued", "submitted", "staged", NOT_SUBMITTED}
-_STOPPED = {"cancelled", "interrupted", "preempted", NO_RECORD}
-_FAILURES = TERMINAL_STATES - _STOPPED - {"completed"}
 _BATCH = 1000
 
 
@@ -156,8 +154,8 @@ def read_step_progress(store: EventStore | None, step: Row, *, launch_interrupte
             break
 
     reused = outcome == "reused" or step.state == "reused"
-    stopped = outcome == "cancelled" or step.state in _STOPPED
-    failed = outcome == "failed" or step.state.startswith("failed") or step.state in _FAILURES
+    stopped = outcome == "cancelled" or step.state in STOPPED_STATES
+    failed = outcome == "failed" or ended_failing(step.state)
     active = not (outcome or reused or stopped or failed) and (
         step.in_queue or step.state == "running" or step.state in _PENDING
     ) and not (launch_interrupted and step.state == NOT_SUBMITTED)

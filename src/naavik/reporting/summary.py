@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import fnmatch
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -15,6 +15,7 @@ from naavik.reporting.config_paths import (
     covers,
     flatten,
     normalize_path,
+    same_value,
 )
 import re
 
@@ -46,9 +47,20 @@ DEFAULT_IGNORED_KEYS = (
 ABSENT = "absent"
 #: A cell for a session whose config could not be read.
 UNKNOWN = "unknown"
+#: A group's cell for a setting its members do not agree on (`GroupSummary.varies` has their values): members
+#: grouped by what they are known to be (`summarize_sessions`' `configurations`), not by these settings.
+VARIES = "varies"
 FIELDS = ("last", "best", "mean_last_n")
 #: The implementation of the summary operators reports are computed with.
 OPERATORS = "numpy"
+
+
+def usual_keys(seed_keys: Sequence[str] | None, ignored_keys: Sequence[str] | None) -> bool:
+    """Whether sessions are compared by the usual seed and ignored keys (None: the usual ones). Then those known
+    to be of one configuration can be grouped as such (`summarize_sessions`' `configurations`); other keys are
+    the asker's own rule, and stand."""
+    return ((seed_keys is None or tuple(seed_keys) == DEFAULT_SEED_KEYS)
+            and (ignored_keys is None or tuple(ignored_keys) == DEFAULT_IGNORED_KEYS))
 
 
 @dataclass(frozen=True)
@@ -133,6 +145,10 @@ class GroupSummary:
     members: list[str]
     seeds: list[str]
     stats: dict[tuple[str, str], Stats]
+    #: The settings its members do not agree on, each with their values in the members' order, each once (their
+    #: cell in `hyperparameters` is `VARIES`). Empty when members are grouped by their settings: only sessions
+    #: grouped as given (`summarize_sessions`' `configurations`) may differ in one, their code say.
+    varies: dict[str, list[Any]] = field(default_factory=dict)
 
 
 @dataclass
@@ -174,6 +190,7 @@ def summarize_sessions(
         seed_keys: Sequence[str] = DEFAULT_SEED_KEYS,
         ignored_keys: Sequence[str] = DEFAULT_IGNORED_KEYS,
         sort: str | None = None,
+        configurations: Mapping[str, Any] | None = None,
 ) -> Summary:
     """Compare the sessions `discover_sessions` found.
 
@@ -184,6 +201,12 @@ def summarize_sessions(
     write no scalar can be compared by their settings). `last_n` adds the
     mean of each tag's last N points: of the finite ones among them.
     `sort` names a metric with a direction to order sessions and groups by.
+    `configurations`: sessions known to be of the same configuration, by
+    session id, each with its configuration's key (who knows the launches
+    gives them: `naavik.comparison.configurations.run_configurations`). Such
+    sessions are one seed group when their keys are equal, and only then,
+    whatever their recorded configs say; the others are grouped by their
+    configs, as when none is given.
     """
     sessions = discovery.sessions
     if not sessions:
@@ -214,7 +237,9 @@ def summarize_sessions(
     session_seeds = {session.session_id: _config_seeds(session, seeds) + _source_seeds(flat[session.session_id], seeds)
                      for session in sessions}
     columns, shared = _columns(sessions, flat, seeds, session_seeds)
-    if group_by_seed:
+    given = dict(configurations or {}) if group_by_seed else {}
+    if group_by_seed and any(session.session_id not in given for session in sessions):
+        # The seed tells apart only the sessions grouped by their configs.
         unmatched = [key for key in seeds if not _found_anywhere(key, sessions, flat)]
         if unmatched:
             raise ReportError(
@@ -244,7 +269,7 @@ def summarize_sessions(
 
     groups = None
     if group_by_seed:
-        groups = _groups(summaries, flat, columns, seeds, session_seeds, chosen, last_n, problems)
+        groups = _groups(summaries, flat, columns, seeds, session_seeds, chosen, last_n, problems, given)
     if sort_metric is not None:
         summaries.sort(key=lambda summary: _order(
             summary.metrics.get(sort_metric.tag) and summary.metrics[sort_metric.tag].best,
@@ -434,7 +459,7 @@ def _add_trained_values(sessions, flat, ignored, said, seed_keys) -> None:
             value = read(trained, address) if isinstance(trained, dict) else None
             if isinstance(trained, dict) and not is_missing(value):
                 known[session.session_id] = read_off[session.session_id] = value
-        if len({canonical(value) for value in known.values()}) > 1:
+        if len({same_value(value) for value in known.values()}) > 1:
             for session_id, value in read_off.items():
                 flat[session_id][key] = value
 
@@ -518,7 +543,7 @@ def _columns(sessions, flat, seeds, session_seeds) -> tuple[list[Column], dict[s
         labels.update(dict.fromkeys(session.variant))
     tasks = [session for session in sessions if session.task is not None]
     for label in labels:
-        values = {canonical(session.variant.get(label, ABSENT)) for session in tasks}
+        values = {same_value(session.variant.get(label, ABSENT)) for session in tasks}
         # Where the value is can differ between sessions (top level or a group).
         seed = any(
             _is_seed(label, "matrix", session.variant_paths, seeds)
@@ -533,7 +558,7 @@ def _columns(sessions, flat, seeds, session_seeds) -> tuple[list[Column], dict[s
     for config in configs:
         paths.update(dict.fromkeys(config))
     for path in paths:
-        values = {canonical(config.get(path, ABSENT)) for config in configs}
+        values = {same_value(config.get(path, ABSENT)) for config in configs}
         if len(values) > 1:
             seed = any(
                 _is_seed(path, "config", {}, session_seeds[session.session_id])
@@ -618,6 +643,24 @@ def _metric_summaries(asked, last_n) -> list[MetricSummary]:
     return made
 
 
+def read_runs(runs: Sequence[Sequence], reading: str, *, higher_is_better: bool = True,
+              last_n: int | None = None) -> list[tuple[float | None, int | None]]:
+    """Each of `runs` (its points of one metric, in step order) read as a report reads it (`MetricSummary`): its
+    last value, its best, or the mean of the finite ones among its last `last_n`; and the step that is of (the
+    best's, else the last point's). (None, None) when that is not a finite number, or there is no point."""
+    if reading not in FIELDS:
+        raise ValueError(f"a run is read by one of {', '.join(FIELDS)}; got {reading!r}")
+    metric = Metric("read", "max" if higher_is_better else "min")
+    held = [index for index, points in enumerate(runs) if points]
+    summaries = _metric_summaries([(metric, runs[index], 0) for index in held], last_n if reading == "mean_last_n" else None)
+    made: list[tuple[float | None, int | None]] = [(None, None)] * len(runs)
+    for index, summary in zip(held, summaries):
+        value = getattr(summary, reading)
+        if value is not None and math.isfinite(value):
+            made[index] = (value, summary.best_step if reading == "best" else summary.last_step)
+    return made
+
+
 def _starts(runs) -> list[int]:
     """Where each of `runs` begins when they are laid end to end."""
     starts, at = [], 0
@@ -637,22 +680,25 @@ def _order(value, direction):
 # -- seed groups -----------------------------------------------------------------
 
 
-def _groups(summaries, flat, columns, seeds, session_seeds, chosen, last_n, problems) -> list[GroupSummary]:
+def _groups(summaries, flat, columns, seeds, session_seeds, chosen, last_n, problems, given) -> list[GroupSummary]:
     keyed: dict[Any, list[SessionSummary]] = {}
     for summary in summaries:
         session = summary.record
         config = flat[session.session_id]
-        if config is None:
+        if session.session_id in given:
+            # Known to be of this configuration: grouped by it, whatever its recorded config says.
+            key = ("configuration", given[session.session_id])
+        elif config is None:
             # Unknown hyperparameters match no other session.
             key = ("unknown config", session.session_id)
         else:
             key = (
                 tuple(sorted(
-                    (path, canonical(value)) for path, value in config.items()
+                    (path, same_value(value)) for path, value in config.items()
                     if not any(covers(seed, path) for seed in session_seeds[session.session_id])
                 )),
                 tuple(sorted(
-                    (label, canonical(value)) for label, value in session.variant.items()
+                    (label, same_value(value)) for label, value in session.variant.items()
                     if not _is_seed(label, "matrix", session.variant_paths, seeds)
                 )),
             )
@@ -695,12 +741,21 @@ def _groups(summaries, flat, columns, seeds, session_seeds, chosen, last_n, prob
                 if name_field == "mean_last_n" and last_n is None:
                     continue
                 stats[(metric.tag, name_field)] = _member_values(members, metric.tag, name_field)
+        said, varies = {}, {}
+        for column in plain_columns:
+            values = {same_value(member.hyperparameters[column.name]): member.hyperparameters[column.name]
+                      for member in members}
+            if len(values) > 1:
+                said[column.name], varies[column.name] = VARIES, list(values.values())
+            else:
+                said[column.name] = members[0].hyperparameters[column.name]
         groups.append(GroupSummary(
             name=name,
-            hyperparameters={column.name: members[0].hyperparameters[column.name] for column in plain_columns},
+            hyperparameters=said,
             members=[member.session_id for member in members],
             seeds=seed_texts,
             stats=stats,
+            varies=varies,
         ))
     keys = [(stats, key) for stats in wanted for key in stats]
     for (stats, key), computed in zip(keys, stats_of_many([stats[key] for stats, key in keys])):
@@ -734,7 +789,7 @@ def _distinguishing_seed_texts(seed_parts: list[dict[str, Any]]) -> list[str]:
     if len(seed_parts) < 2:
         return [_format_seeds(parts) for parts in seed_parts]
     common = {path for path in seed_parts[0]
-              if all(path in parts and canonical(parts[path]) == canonical(seed_parts[0][path])
+              if all(path in parts and same_value(parts[path]) == same_value(seed_parts[0][path])
                      for parts in seed_parts)}
     texts = []
     for parts in seed_parts:

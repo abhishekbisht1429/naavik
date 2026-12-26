@@ -7,7 +7,7 @@
  * Nothing here computes a value: every number is a cell's. */
 
 import type { AnalysedRun, AnalysisCell, AnalysisSetting, AnalysisValues } from "../../api/analysis";
-import { settingText, valueText } from "../../ui/format";
+import { settingText, shortestNames, valueText } from "../../ui/format";
 import { axisText } from "./experimentTree";
 
 /** A training run's analyses with one combination of the analysis's own settings: a leaf of the page's
@@ -63,21 +63,9 @@ function isOf(analysis: RunAnalysis, values: Record<string, unknown>): boolean {
 /** Each setting's short label: the last part of its name (`optimizer:optimizer.kwargs.lr` → `lr`), more of
  * it where two would read the same; a seed is "seed". */
 export function settingLabels(settings: AnalysisSetting[]): Map<string, string> {
-  const parts = (name: string) => name.split(/[.:]/).filter(Boolean);
-  const labels = new Map<string, string>();
+  const short = shortestNames(settings.map((each) => each.name));
   const seeds = settings.filter((each) => each.seed);
-  for (const each of settings) {
-    if (each.seed && seeds.length === 1) {
-      labels.set(each.name, "seed");
-      continue;
-    }
-    const own = parts(each.name);
-    let taken = 1;
-    const clashes = () => settings.some((other) => other.name !== each.name && parts(other.name).slice(-taken).join(".") === own.slice(-taken).join("."));
-    while (taken < own.length && clashes()) taken += 1;
-    labels.set(each.name, own.slice(-taken).join("."));
-  }
-  return labels;
+  return new Map(settings.map((each) => [each.name, each.seed && seeds.length === 1 ? "seed" : short.get(each.name)!]));
 }
 
 /** The training settings the runs differ in, their seeds last. */

@@ -1,0 +1,63 @@
+/* A tree's look, wherever one is drawn (`TreeBody`, `LevelHeadings`): the mission overview's. Its colours are
+   variables of what holds it (`.tree-diagram`): on a dark page, and wherever its ground is dark in every theme
+   (`data-dark`: the overview), the overview's own; on a light page, the theme's. `--tree-lit` is the light of what
+   is selected (the neon appearance's colour there, strong; softer in dark, faint in light: `--tree-glow`). */
+.tree-diagram {
+  --tree-ground: var(--mantine-color-body);
+  --tree-ink: var(--mantine-color-text);
+  --tree-heading: var(--mantine-color-dimmed);
+  --tree-dim: var(--mantine-color-dimmed);
+  --tree-branch: var(--mantine-color-gray-6);
+  --tree-column: var(--mantine-color-gray-3);
+  --tree-crossing: var(--mantine-color-gray-5);
+  --tree-drag-fill: var(--mantine-primary-color-light);
+  --tree-drag-ink: var(--mantine-primary-color-filled);
+  --tree-lit: var(--mantine-primary-color-filled);
+  --tree-glow: 0.35;
+}
+[data-mantine-color-scheme="dark"] .tree-diagram,
+.tree-diagram[data-dark] {
+  --tree-ink: #dfe6ff;
+  --tree-heading: #aab6dc;
+  --tree-dim: #7f8bb0;
+  --tree-branch: #7f8bb0;
+  --tree-column: #1c2540;
+  --tree-crossing: #3b4a73;
+  --tree-drag-fill: #123042;
+  --tree-drag-ink: #5ce1ff;
+  --tree-glow: 0.7;
+}
+[data-neon][data-mantine-color-scheme="dark"] .tree-diagram {
+  --tree-lit: var(--neon);
+  --tree-glow: 1;
+}
+/* On the plain dark page (its ground grey, not the overview's near black): its column lines lighter than it. */
+[data-mantine-color-scheme="dark"]:not([data-neon]) .tree-diagram:not([data-dark]) {
+  --tree-column: var(--mantine-color-dark-4);
+  --tree-crossing: var(--mantine-color-dark-2);
+}
+.tree-diagram[data-dark] {
+  --tree-ground: #05060b;
+  --tree-lit: #5ce1ff;
+  --tree-glow: 1;
+}
+
+.tree-diagram svg text {
+  user-select: none;
+}
+
+/* The one chosen (a branch what is beside the tree acts on): its box lit. */
+.tree-diagram .node-box[data-chosen] {
+  fill: color-mix(in srgb, var(--tree-lit) 14%, transparent);
+  stroke: var(--tree-lit);
+  stroke-width: 1.2;
+  stroke-opacity: calc(0.4 + 0.6 * var(--tree-glow));
+}
+[data-neon][data-mantine-color-scheme="dark"] .tree-diagram .node-box[data-chosen] {
+  filter: drop-shadow(0 0 4px var(--tree-lit));
+}
+
+/* The keyboard's place, shown only while it is there (a stylesheet, not an inline <style>: the bridge's
+   content security policy allows only its own). */
+.tree-diagram .tree-node:focus-visible > .node-box { stroke: var(--tree-lit); stroke-width: 1.5; }
+.tree-diagram .tree-heading:focus-visible > .heading-box { stroke: var(--tree-lit); stroke-width: 1.5; }

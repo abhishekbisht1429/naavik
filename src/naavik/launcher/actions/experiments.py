@@ -358,10 +358,54 @@ class FetchResult:
 
 
 def fetch_destination(here: Path) -> Path:
-    """Where `naavik fetch` run in `here` puts the missions it fetches."""
-    from naavik.launcher.services.source_mission import FETCHED
+    """Where the project holding `here` keeps the launches it fetches from
+    other hosts, each in `<it>/<launch id>`: where `naavik fetch` run in
+    `here` and the bridge's fetches put them, and where every fetched copy
+    is read. The one rule:
 
-    return here / FETCHED
+    - the directory its project file names (`fetched_directory`,
+      `new_files.project_fetched_directory`);
+    - else a folder of the project's own in naavik's data directory
+      (`fetched/<its repository's path, as version trees name it>`);
+    - except while `hpc-results` is in `here` or at the repository's root,
+      where they went before, and the project's own folder is not there
+      yet: that one is used where it is, with one warning saying how to
+      move or keep it (`paths.current_or_earlier`: nothing is moved or
+      copied, so nothing fetched stops being found).
+
+    Outside a Git repository `here` is all the project there is, and names
+    nothing. Raises what reading the project file raises."""
+    from naavik.config_files.new_files import project_fetched_directory
+    from naavik.launcher.config.schema import FETCHED_DIRECTORY, PROJECT_FILE
+    from naavik.launcher.ports.repository import GitRepository
+    from naavik.launcher.services.source_mission import FETCHED
+    from naavik.paths import app_dir, current_or_earlier
+    from naavik.version_tree import subject_key
+
+    here = Path(here)
+    try:
+        repository: Path | None = Path(GitRepository(here).root)
+    except (HpcError, OSError):
+        repository = None
+    if repository is not None and (named := project_fetched_directory(repository)) is not None:
+        return named
+    root = repository or here
+    own = app_dir("data") / "fetched" / subject_key(os.path.realpath(root))
+    earlier = next((folder for folder in (here / FETCHED, root / FETCHED) if folder.is_dir()), root / FETCHED)
+    before = Path(os.path.abspath(earlier))
+    kept = ""           # how the project file keeps it where it is; a folder outside a repository has none
+    if repository is not None:
+        written = before.relative_to(repository) if before.is_relative_to(repository) else before
+        kept = f"`{FETCHED_DIRECTORY}: {written}` in {repository / PROJECT_FILE}"
+    return current_or_earlier(
+        own, earlier,
+        using=f"launches fetched here are kept in {before}, where they went before: used where it is. A "
+              f"project's now go in naavik's own directory; to move this one there: `mkdir -p {own.parent} && "
+              f"mv {before} {own}` (not while an analysis launched on this machine has still to run on "
+              "checkpoints fetched there: it reads them by their paths)"
+              + (f"; to keep it where it is: {kept}" if kept else "") + ". Nothing is moved for you",
+        ignored=f"both {own} and {before} (where fetched launches went before) exist; {own} is used and "
+                f"{before} ignored: move what you need" + (f", or keep {before} with {kept}" if kept else ""))
 
 
 def prepare_fetch(mission: str, *, receipts_dir: Path | None, selection: HostSelection,
@@ -744,6 +788,11 @@ class ExperimentDetail:
     checkpoints: list
     #: The steps it runs after, the first to run first.
     steps: list[ExperimentStep]
+    #: What it runs: `analysis` or `training` (`services.receipt.experiment_kinds`); None: not known.
+    kind: str | None = None
+    #: What an analysis analyses: `{mission, experiment, iteration}`
+    #: (`services.receipt.analysed_checkpoints`); None for a training, or when not known.
+    analysed: dict | None = None
 
     @property
     def record(self) -> dict | None:
@@ -773,9 +822,13 @@ def experiment_detail(mission: str, experiment: str, *, receipts_dir: Path | Non
     steps = [ExperimentStep(rows[name], control.step_log(data, name)) for name in before]
     listed = find_checkpoints(found.ports.executor, data["batch_dir"], [experiment], configs=True)
     checkpoints, configs = listed.checkpoints, listed.configs
+    from naavik.launcher.services.receipt import analysed_checkpoints, experiment_kinds
+
     return ExperimentDetail(found.target, rows[experiment], configs.get(experiment),
                             configs.texts.get(experiment), jobs[experiment],
-                            checkpoints[experiment], steps)
+                            checkpoints[experiment], steps,
+                            kind=(experiment_kinds(data) or {}).get(experiment),
+                            analysed=analysed_checkpoints(data).get(experiment))
 
 
 @dataclass(frozen=True)
@@ -962,7 +1015,8 @@ class MissionGpuHours:
     registry: str
 
 
-def _gpus_used(run) -> int:
+def gpus_used(run) -> int:
+    """How many distinct GPUs a run's workers used (`runs.registry.Run`)."""
     used = set()
     for rank, facts in run.ranks.items():
         if str(facts.get("device") or "").startswith("cuda"):
@@ -970,7 +1024,9 @@ def _gpus_used(run) -> int:
     return len(used)
 
 
-def _hours_of(run) -> tuple[float | None, bool]:
+def run_hours(run) -> tuple[float | None, bool]:
+    """(how long a run took, in hours: None when nothing of it says; whether it is open-ended: still running, or
+    ended without saying when, counted to the last it recorded)."""
     from datetime import datetime, timezone
 
     from naavik.runs.registry import RUNNING
@@ -1020,8 +1076,8 @@ def mission_gpu_hours(mission: str, *, receipts_dir: Path | None, registry: Path
             report.warning(problem)
         for run in recorded.runs:
             launch = run.launch
-            hours, open_ended = _hours_of(run)
-            gpus = _gpus_used(run)
+            hours, open_ended = run_hours(run)
+            gpus = gpus_used(run)
             found.append(RunGpuHours(run.run_id, launch.get("task"), int(launch.get("attempt") or 1), gpus, run.state,
                                      None if hours is None else gpus * hours, open_ended))
         where = recorded.where

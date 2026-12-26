@@ -176,6 +176,47 @@ def test_a_trained_missions_checkpoint_is_picked_and_analysed_in_a_browser(tmp_p
         ("cpu/seeds/000", 2)]
 
 
+def test_checkpoints_analysed_from_a_launch_page_are_launches_of_the_session_files_mission_in_a_browser(
+        tmp_path, here, monkeypatch, capsys):  # noqa: F811
+    import json as _json
+
+    import yaml
+
+    from naavik.launcher.config.schema import PROJECT_FILE
+    from tests.launcher.test_from_mission import trained_and_analysis_repo
+    from tests.launcher.test_host_end_to_end import launch, record, wait_for
+
+    monkeypatch.setenv("TRAINING_FRAMEWORK_CODE_CHECK", "1")
+    (tmp_path / "config" / "naavik").mkdir(parents=True)
+    shutil.copy(here, tmp_path / "config" / "naavik" / "hosts.yaml")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    root = trained_and_analysis_repo(tmp_path)
+    (root / PROJECT_FILE).write_text(yaml.safe_dump({
+        "code": {"framework": "dependency", "paths": ["."]},
+        "run_defaults": {"resources": {"walltime": "00:30:00", "cpus": 2, "memory": "4G"}}}))
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "project file"],
+                   cwd=root, check=True)
+    train_dir, receipt = launch(root, here, capsys)
+    names = ["cpu/seeds/000", "cpu/seeds/001"]
+    wait_for(lambda: all(record(train_dir, name) for name in names), "the training records")
+
+    run_flows(root, "analysis-from-launch.spec.ts", MISSION=receipt["batch_id"], SESSION_FILE="configs/analysis.yaml")
+    # No mission file was made for either analysis: both are launches of the session file's own mission.
+    assert not (root / "missions" / "launch-analysis").exists()
+    assert subprocess.run(["git", "status", "--porcelain"], cwd=root, capture_output=True, text=True).stdout == ""
+    analyses = sorted((path.parent for path in (tmp_path / "here" / "batches").rglob("receipt.json")
+                       if path.parent != train_dir), key=lambda folder: folder.name)
+    assert len(analyses) == 2
+    receipts = [_json.loads((folder / "receipt.json").read_text()) for folder in analyses]
+    assert {item["manifest"] for item in receipts} == {receipts[0]["manifest"]}
+    assert receipts[0]["manifest"].endswith("configs/analysis.yaml")
+    assert [item["source_missions"] for item in receipts] == [[receipt["batch_id"]]] * 2
+    analysed = sorted((task["source"]["experiment"], task["source"]["iteration"])
+                      for folder in analyses for task in _json.loads((folder / "plan.json").read_text())["tasks"])
+    assert analysed == [("cpu/seeds/000", 2), ("cpu/seeds/001", 4)]
+
+
 def test_a_failed_mission_is_annotated_and_its_failures_grouped_in_a_browser(tmp_path, here, monkeypatch, capsys):  # noqa: F811
     import json as _json
 

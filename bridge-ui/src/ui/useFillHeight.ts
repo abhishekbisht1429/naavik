@@ -29,7 +29,9 @@ export function useFillHeight(element: RefObject<HTMLElement | null>, on: boolea
     measure();
     window.addEventListener("resize", measure);
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    for (const watched of [box, own.parentElement]) if (watched) observer?.observe(watched);
+    // The box, and everything it is in up to the box: what is put above it there (a bar that comes and goes) moves it.
+    if (box) observer?.observe(box);
+    for (let parent = own.parentElement; parent && parent !== box; parent = parent.parentElement) observer?.observe(parent);
     return () => { window.removeEventListener("resize", measure); observer?.disconnect(); };
   }, [element, on, least]);
   return on ? height : null;

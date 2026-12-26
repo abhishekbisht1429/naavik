@@ -29,11 +29,42 @@ function line(id: string, name: string, colour: string, points: [number, number 
   return { kind: "line", id, name, legend: id, colour, points, width: 2, marked: points.length <= MARKED_UNDER, joined: true, readOut: true, ...more } as ScenePart;
 }
 
+/** `curves` with its seed groups named by `name` (a group is named `G1`, `G2`… by the summary): where the reader
+ * knows the runs by another name, as a configuration's (`A2`), its band and mean are called that; and its lines by
+ * `session` (each its own: a line is known by it), when given. */
+export function withGroupNames(curves: Curves, name: (group: string) => string, session?: (id: string) => string): Curves {
+  // Each still its own: a name given to two (two runs of one name in two launches) is told apart by a count.
+  const apart = () => {
+    const times = new Map<string, number>();
+    return (said: string) => {
+      const count = (times.get(said) ?? 0) + 1;
+      times.set(said, count);
+      return count === 1 ? said : `${said} (${count})`;
+    };
+  };
+  const groupApart = apart();
+  const groups = new Map<string, string>();
+  const groupName = (group: string) => {
+    if (!groups.has(group)) groups.set(group, groupApart(name(group)));
+    return groups.get(group)!;
+  };
+  const lineApart = apart();
+  return {
+    ...curves,
+    bands: curves.bands.map((band) => ({ ...band, group: groupName(band.group) })),
+    lines: curves.lines.map((line) => ({
+      ...line,
+      group: line.group === null || line.group === undefined ? line.group : groupName(line.group),
+      session_id: lineApart(session ? session(line.session_id) : line.session_id),
+    })),
+  };
+}
+
 /** Which colour slot each line and band takes: a seed group that has a band
  * is one identity (its members are thin lines of its colour), any other
- * session is its own. */
+ * session is its own. A band of one run is that run: its group has none. */
 export function curveSlots(curves: Curves): { ofGroup: Map<string, number>; ofSession: Map<string, number> } {
-  const banded = curves.bands.filter((each) => each.buckets.length > 0).map((each) => each.group);
+  const banded = curves.bands.filter((each) => each.buckets.length > 0 && each.members > 1).map((each) => each.group);
   const ofGroup = new Map(banded.map((group, slot) => [group, slot]));
   const ofSession = new Map<string, number>();
   let next = banded.length;
@@ -77,7 +108,8 @@ export function curvesScene(curves: Curves, look: Look): Scene {
     legend.push({ key, name: each.session_id, colour });
   }
   return {
-    dimensions: 2, axes: { x: { name: "iteration", scale: "linear", whole: true }, y: valueAxis("", look) }, parts, legend,
+    // The y axis says what it is, as the x axis does.
+    dimensions: 2, axes: { x: { name: "iteration", scale: "linear", whole: true }, y: valueAxis(curves.quantity, look) }, parts, legend,
     readOut: "along x", zoom: "x", overview: curves.bucket_width > 1, colourScale: null, look: frame(look),
   };
 }

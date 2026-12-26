@@ -2,8 +2,8 @@
  * on its row as it comes (`runProgress`, read from the launch's progress stream), its checkpoints as rings to
  * select (each saying what analysed it), the analyses run on it (a card each, newest first: `AnalysesRun`), and
  * a new analysis of the selected checkpoints: an analysis session file selected, how much of the selection it
- * analysed already, whether an analysis of them with it would launch (the draft previewed as the mission
- * builder previews it), and the ways to start one (`AnalyseLinks`). */
+ * analysed already, whether an analysis of them with it would launch (its recipes previewed as a mission
+ * file's are), and the ways to start one (`AnalyseLinks`: a launch of the session file's own mission). */
 
 import { Badge, Button, Group, List, Paper, Select, Stack, Text, Title } from "@mantine/core";
 import { type ReactNode, useMemo, useState } from "react";
@@ -74,8 +74,7 @@ function AnalysisCheck({ mission, file, picks, matching, host }: {
   if (!preview.data || preview.isPlaceholderData || draft.isPlaceholderData) {
     return <Text size="xs" c="dimmed">Checking…</Text>;
   }
-  // Only what this page decides: how it is launched (its job's resources, whether its file is committed)
-  // is the builder's.
+  // Only what this page decides: how it is launched (its resources, its code) is its launch box's.
   const problems = preview.data.problems.filter((problem) => !launchOnly(problem) && !launchSetting(problem));
   const grouped = groupedProblems(problems.map((problem) => problem.message));
   const where = listed ? `on ${host}` : "on the default host";
@@ -94,7 +93,7 @@ function AnalysisCheck({ mission, file, picks, matching, host }: {
               ))}
             </List>
             {grouped.length > PROBLEMS_LISTED && (
-              <Text size="xs" c="dimmed">and {grouped.length - PROBLEMS_LISTED} more: open it in the mission builder to see each.</Text>
+              <Text size="xs" c="dimmed">and {grouped.length - PROBLEMS_LISTED} more: previewing the analysis lists each.</Text>
             )}
           </>
         )}
@@ -294,8 +293,9 @@ function Analysing({ listed, host, campaign, experiment, active, progress, sched
 const NO_PROGRESS: ReadonlyMap<string, RunProgress> = new Map();
 
 /** A launch's runs as they train (its page's run phase). `experiment`: that experiment's newest checkpoint
- * selected. Its runs' progress is followed while the launch is active, read once otherwise. */
-export function LaunchRunTree({ data, experiment }: { data: Status; experiment?: string }) {
+ * selected. Its runs' progress is followed while the launch is active, read once otherwise. `runsOnly`: an analysis
+ * launch, whose runs save no checkpoints to select or analyse: its runs as its status has them, alone. */
+export function LaunchRunTree({ data, experiment, runsOnly = false }: { data: Status; experiment?: string; runsOnly?: boolean }) {
   const mission = data.mission.mission;
   const active = data.mission.active ?? false;
   const live = useStream(
@@ -317,10 +317,20 @@ export function LaunchRunTree({ data, experiment }: { data: Status; experiment?:
     warnings: [], mission, where: "", experiments: data.experiments.map((row) => ({ experiment: row.name, variant: row.variant ?? [], settings: row.settings, checkpoints: [] })),
   }), live.state, scheduled, attempts), [mission, data.experiments, live.state, scheduled, attempts]);
   const unlisted = data.experiments.length > 0 ? <ExperimentTree runs={statusRuns} checkpointsLit runActions={runActions} /> : null;
+  const unfollowed = live.error && <Text size="xs" c="dimmed">How far its runs are could not be read: {live.error.message}</Text>;
+  if (runsOnly) {
+    return (
+      <Stack gap="xs">
+        <Title order={4}>Runs</Title>
+        {unfollowed}
+        {unlisted ?? <Text size="sm" c="dimmed">No runs reported yet.</Text>}
+      </Stack>
+    );
+  }
   return (
     <Stack gap="xs">
       <Title order={4}>Runs and checkpoints</Title>
-      {live.error && <Text size="xs" c="dimmed">How far its runs are could not be read: {live.error.message}</Text>}
+      {unfollowed}
       <CheckpointsRead mission={mission} experiments={data.mission.experiment_count ?? null} host={data.mission.launched_with_host ?? null}
         readAgain={saved} whileListing={unlisted}
         unread={(error) => (

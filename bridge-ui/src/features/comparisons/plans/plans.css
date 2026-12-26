@@ -1,0 +1,142 @@
+/* Two mission files' plans lined up (PlansLinedUp), in the overview's look (its colours are the overview's own). */
+
+.mission-overview .pl-grid {
+  display: flex;
+  flex-direction: column;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+/* A row: the baseline's cell, the focus's, then how they differ. Every row has the same tracks, so the two trees
+   stand in two columns. */
+.mission-overview .pl-row {
+  align-items: baseline;
+  border-left: 2px solid transparent;
+  border-radius: 3px;
+  column-gap: 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.8fr);
+  padding: 2px 6px;
+}
+
+.mission-overview .pl-head {
+  border-bottom: 1px solid var(--mo-edge);
+  border-radius: 0;
+  margin-bottom: 4px;
+  padding-bottom: 6px;
+}
+
+.mission-overview .pl-row[aria-expanded] {
+  cursor: pointer;
+}
+
+.mission-overview .pl-row[aria-expanded]:hover,
+.mission-overview .pl-row[aria-expanded]:focus-visible {
+  background: rgba(92, 225, 255, 0.07);
+  outline: none;
+}
+
+/* What is the same is dim; a row the two shown say differently is marked; one only another side says differently,
+   fainter. */
+.mission-overview .pl-row:not(.pl-head):not([data-differs]) {
+  color: var(--mo-dim);
+}
+
+.mission-overview .pl-row[data-differs="here"] {
+  border-left-color: var(--mo-best);
+}
+
+.mission-overview .pl-row[data-differs="elsewhere"] {
+  border-left-color: var(--mo-faint);
+}
+
+.mission-overview .pl-cell {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mission-overview .pl-head .pl-cell {
+  display: block;
+}
+
+/* A branch's mark: open or folded (a row with nothing under it keeps its room, so names line up). */
+.mission-overview .pl-twist {
+  color: var(--mo-dim);
+  flex: 0 0 12px;
+}
+
+.mission-overview .pl-row[aria-expanded="true"] .pl-twist::before {
+  content: "▾";
+}
+
+.mission-overview .pl-row[aria-expanded="false"] .pl-twist::before {
+  content: "▸";
+}
+
+.mission-overview .pl-word,
+.mission-overview .pl-key {
+  color: var(--mo-dim);
+}
+
+.mission-overview .pl-name,
+.mission-overview .pl-side {
+  font-family: var(--mantine-font-family-monospace);
+  font-weight: 700;
+}
+
+.mission-overview .pl-row[data-differs] .pl-name,
+.mission-overview .pl-side {
+  color: #fff;
+}
+
+.mission-overview .pl-value {
+  font-family: var(--mantine-font-family-monospace);
+  margin-left: 6px;
+}
+
+.mission-overview .pl-row[data-differs="here"] .pl-value {
+  color: var(--mo-text);
+}
+
+/* A value of a list the other plan does not have. */
+.mission-overview .pl-value [data-more] {
+  color: var(--mo-best);
+  font-weight: 700;
+}
+
+.mission-overview .pl-only {
+  color: var(--mo-best);
+  font-size: 11.5px;
+  margin-left: 6px;
+}
+
+.mission-overview .pl-how {
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  gap: 2px 12px;
+}
+
+.mission-overview .pl-row[data-differs="here"] .pl-how {
+  color: var(--mo-best);
+}
+
+.mission-overview .pl-how .pl-agree {
+  color: var(--mo-dim);
+  font-family: var(--mantine-font-family-monospace);
+}
+
+.mission-overview .pl-others {
+  border-top: 1px solid var(--mo-edge);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 12px;
+  gap: 4px 18px;
+  margin-top: 8px;
+  padding-top: 8px;
+}
+
+.mission-overview .pl-quiet {
+  font-size: 12.5px;
+}

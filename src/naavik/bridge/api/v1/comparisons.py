@@ -4,7 +4,7 @@ metric curves (`reporting.curves`)."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Sequence
 
 from fastapi import APIRouter, Depends, Query, Request
 
@@ -21,12 +21,18 @@ class Compared:
     """Which sessions to compare and how (a route's dependency), as
     `summarize` takes them: launches (read where they ran when that is this
     machine, else from the repository's fetched copies; never downloaded)
-    and recorded runs, never a path."""
+    and recorded runs, never a path. With `target`s: the sessions of the
+    experiments they name, of their launches read here; the others are
+    named (`not_here`), not refused."""
 
     def __init__(
             self,
             request: Request,
             mission: list[str] = Query([], description="A launch, by its ID (repeatable)."),
+            target: list[str] = Query([], description="What to compare, as `/comparisons/config` takes it: an "
+                                      "experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or "
+                                      "a tag (`tag:<name>`); repeatable. Their launches not here are left out "
+                                      "(the summary's `not_here`), unless none is here."),
             run: list[str] = Query([], description="A recorded run, by its id or the start of it (repeatable)."),
             include: list[str] = Query([], description="Only sessions whose id matches one of these globs."),
             exclude: list[str] = Query([], description="Not sessions whose id matches one of these globs."),
@@ -42,9 +48,36 @@ class Compared:
             sort: str | None = Query(None, description="Order by this metric (it needs a direction)."),
     ):
         self.root = request.app.state.settings.repository
-        self.missions, self.runs, self.include, self.exclude = mission, run, include, exclude
+        self.missions, self.runs, self.include, self.exclude = list(mission), run, list(include), exclude
         self.metrics, self.tags, self.last_n, self.seed_groups = metric, tag, last_n, seed_groups
         self.seed_keys, self.ignored_keys, self.sort = seed_key, ignore_key, sort
+        #: The targets' launches whose runs are not on this machine (fetch them).
+        self.not_here: list[str] = []
+        if target:
+            self._named(target)
+
+    def _named(self, targets: list[str]) -> None:
+        """Read the sessions `targets` name: their launches here join `missions`, their sessions `include`."""
+        from naavik.comparison.targets import chosen, session_globs
+        from naavik.launcher.actions.experiments import fetch_destination
+        from naavik.reporting.sources import NotFetched, mission_sources
+
+        if self.runs:
+            raise ApiError(422, "invalid", "targets name launches' experiments: compare them without recorded runs")
+        found = chosen(targets, root=self.root)
+        fetched = fetch_destination(self.root)
+        for launch in found.launches:
+            if launch in self.missions:
+                continue
+            try:
+                mission_sources([launch], fetched=fetched)
+            except NotFetched:
+                self.not_here.append(launch)
+            else:
+                self.missions.append(launch)
+        if not self.missions:
+            mission_sources(found.launches, fetched=fetched)          # none is here: refused, naming each
+        self.include += session_globs(found, self.missions)
 
     def sources(self):
         """Where each mission is read (`reporting.sources.mission_sources`)."""
@@ -71,11 +104,20 @@ class Compared:
 
         if not metrics and (self.metrics or self.tags):
             raise ApiError(422, "invalid", "metrics=false compares without any metric: drop metric and tag")
-        roots = session_roots(runs=self.runs, missions=self.missions, fetched=fetch_destination(self.root))
+        from naavik.reporting.summary import usual_keys
+
+        sources = self.sources()
+        roots = session_roots(runs=self.runs) + [source.path for source in sources]
         discovery = discover_sessions(*roots, include=self.include, exclude=self.exclude)
+        same = {}
+        if self.seed_groups and sources and usual_keys(self.seed_keys, self.ignored_keys):
+            # The launches' runs grouped as their overview groups them (the one rule).
+            from naavik.comparison.configurations import run_configurations
+
+            same = run_configurations(sources, discovery.sessions)
         return summarize_sessions(discovery, self.metrics if metrics else None, tags=self.tags, last_n=self.last_n,
                                   group_by_seed=self.seed_groups, seed_keys=self.seed_keys,
-                                  ignored_keys=self.ignored_keys, sort=self.sort)
+                                  ignored_keys=self.ignored_keys, sort=self.sort, configurations=same)
 
 
 # -- the summary -----------------------------------------------------------------------------
@@ -182,11 +224,14 @@ class GroupSummaryView(ApiModel):
     members: list[str]
     seeds: list[str]
     stats: list[GroupStatsView]
+    #: The settings its members do not agree on (their cell in `hyperparameters` is `varies`), each with their
+    #: values: runs of one configuration whose code differs, say.
+    varies: dict[str, list[Any]] = {}
 
     @classmethod
     def of(cls, group) -> "GroupSummaryView":
         return cls(name=group.name, hyperparameters=group.hyperparameters, members=group.members,
-                   seeds=group.seeds,
+                   seeds=group.seeds, varies=group.varies,
                    stats=[GroupStatsView(tag=tag, field=field, stats=StatsView.model_validate(stats))
                           for (tag, field), stats in group.stats.items()])
 
@@ -225,16 +270,18 @@ class SummaryView(ApiModel):
     sort: MetricView | None
     problems: list[str]
     sources: list[MissionSourceView]
+    #: Launches `target`s name whose runs are not on this machine: left out (fetch them).
+    not_here: list[str] = []
     #: The command showing the sessions compared in TensorBoard, each under
     #: its session id (`reporting.sources.tensorboard_command`), of those with
     #: TensorBoard files; None for none.
     tensorboard_command: str | None
 
     @classmethod
-    def of(cls, summary, sources) -> "SummaryView":
+    def of(cls, summary, sources, not_here: Sequence[str] = ()) -> "SummaryView":
         from naavik.reporting.sources import tensorboard_command
 
-        return cls(tensorboard_command=tensorboard_command(
+        return cls(not_here=list(not_here), tensorboard_command=tensorboard_command(
                        {session.session_id: session.record.session_dir for session in summary.sessions
                         if session.record.writers}),         # those with TensorBoard files
                    metrics=[MetricView.model_validate(metric) for metric in summary.metrics],
@@ -258,7 +305,7 @@ def compare_sessions(metrics: bool = Query(True, description="False: without any
     """The sessions of launches (`mission`) and runs (`run`) compared (`summarize`): the
     hyperparameters that differ, each metric per session, and sessions that
     differ only in their seed grouped (mean, std, min, max)."""
-    return SummaryView.of(compared.summary(metrics=metrics), compared.sources())
+    return SummaryView.of(compared.summary(metrics=metrics), compared.sources(), compared.not_here)
 
 
 # -- curves ----------------------------------------------------------------------------------
@@ -304,6 +351,118 @@ class CurvesView(FromDomain):
     #: Empty when sessions are not grouped by seed.
     bands: list[GroupBandView]
     problems: list[str]
+
+
+class OriginView(FromDomain):
+    """Where a value comes from (`comparison.Origin`): `session`, `include`,
+    `override`, `vary`, `checkpoint`, `launch` or `default`; the file and
+    where in the mission file; a value filled in when launched, as written."""
+
+    kind: str
+    file: str | None
+    at: str | None
+    as_written: str | None
+
+
+class ComparedValueView(FromDomain):
+    """One experiment's value of a fact (`comparison.Value`): absent when it
+    lacks the setting or its component; `default` when filled in."""
+
+    value: Any
+    present: bool
+    default: bool
+    origin: OriginView | None
+
+
+class FactView(FromDomain):
+    """A setting (`component`, null for the session's own entries, and `path`
+    in it; `address` as mission files write it) and each experiment's value."""
+
+    component: str | None
+    path: list[str]
+    address: str
+    values: list[ComparedValueView]
+
+
+class ComparedComponentView(FromDomain):
+    name: str
+    implementation: str
+    present: list[bool]
+
+
+class ConfigComparisonView(FromDomain):
+    """Experiments' configs compared by what they mean (`comparison.config_comparison`):
+    what varies, what is shared and what comes with a component not all have, and the groups of the same
+    configuration but the seed."""
+
+    experiments: list[str]
+    groups: list[list[str]] = []
+    components: list[ComparedComponentView]
+    varying: list[FactView]
+    shared: list[FactView]
+    defaults_filled: bool
+    problems: list[str]
+    #: What comes with a component not every experiment has (its own fact, `the X entry`, is in `varying`): its
+    #: settings, equal in every experiment that has it.
+    within: list[FactView] = []
+
+
+@domain_route(router, "/comparisons/config", ConfigComparisonView)
+def compare_configs(request: Request,
+                    target: list[str] = Query(..., description="An experiment (`experiment:<launch id>/<name>`), a "
+                                                                "launch (`launch:<id>`: its experiments) or a tag "
+                                                                "(`tag:<name>`: the experiments it selects); repeatable.")):
+    """Experiments' configs compared by what they mean: component by component, defaults filled in, each value
+    with where it comes from."""
+    from naavik.bridge.api.v1.configs import _root
+    from naavik.comparison.commands import compared
+
+    found, groups = compared(target, root=_root(request))
+    return ConfigComparisonView.model_validate(found, from_attributes=True).model_copy(
+        update={"groups": [list(group) for group in groups]})
+
+
+class RecordFactView(FromDomain):
+    """One thing the runs' records say (`comparison.records.RecordFact`): of each experiment, in their order."""
+
+    #: `code`, `where`, `environment`, `devices` or `cost`.
+    group: str
+    name: str
+    #: Null: the experiment has no record of it.
+    values: list[Any]
+    #: The experiments with a record do not all say the same.
+    differs: bool
+    #: What its values count when they add up over experiments (`hours`, `count`: several experiments' is their
+    #: sum); null: they are said, not added.
+    unit: str | None
+
+
+class RecordsView(FromDomain):
+    """What experiments' runs recorded beside their configs (`comparison.records.ExperimentRecords`)."""
+
+    experiments: list[str]
+    facts: list[RecordFactView]
+    #: How many runs (attempts) each experiment has a record of.
+    attempts: list[int]
+    #: The launches whose records are not on this machine (fetch them).
+    not_here: list[str]
+    problems: list[str]
+
+
+@domain_route(router, "/comparisons/records", RecordsView)
+def compare_records(request: Request,
+                    target: list[str] = Query(..., description="What to compare, as `/comparisons/config` takes "
+                                                                "it; repeatable.")):
+    """What the experiments' runs recorded beside their configs: the code each ran, where, its environment and
+    devices (of its latest run), and what it cost over every run of it; read on this machine (where the launch
+    ran, or its fetched copy), a launch not here named in `not_here`."""
+    from naavik.bridge.api.v1.configs import _root
+    from naavik.comparison.records import experiment_records
+    from naavik.comparison.targets import experiments_of
+    from naavik.launcher.actions.experiments import fetch_destination
+
+    root = _root(request)
+    return experiment_records(experiments_of(target, root=root), fetched=fetch_destination(root))
 
 
 @domain_route(router, "/comparisons/curves", CurvesView)

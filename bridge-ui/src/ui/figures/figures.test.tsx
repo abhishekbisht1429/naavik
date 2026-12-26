@@ -11,7 +11,7 @@ import { fakeRenderers } from "./renderers/fake";
 import { RenderersContext } from "./renderers/registry";
 import type { Scene, SceneBand, SceneDots, SceneGrid, SceneLine } from "./scene";
 import { pathsOf, withoutHidden, xExtent } from "./scene";
-import { acrossGridScene, acrossScene, curveSlots, curvesScene, drawnAsPoints, gridScene, histogramScene, linesScene, MOST_CLASSES, scatterScene, stripScene } from "./scenes";
+import { acrossGridScene, acrossScene, curveSlots, curvesScene, withGroupNames, drawnAsPoints, gridScene, histogramScene, linesScene, MOST_CLASSES, scatterScene, stripScene } from "./scenes";
 import { figureTheme, seriesColor, withAlpha } from "./theme";
 
 afterEach(cleanup);
@@ -707,4 +707,37 @@ test("where a curve's values are not finite it is broken, marked and read out as
   expect(inside.rows).toEqual([{ colour: figureTheme("light").notFinite, value: "20 not finite", name: "run, iterations 11–30" }]);
   // A hidden line's marks go with it.
   expect(withoutHidden(gone, new Set(["line:run"])).parts).toEqual([]);
+});
+
+test("curves: the y axis is named by the quantity drawn, as the x axis by the iteration", () => {
+  const scene = curvesScene({ ...CURVES, quantity: "KL" }, look);
+  expect([scene.axes.x.name, scene.axes.y.name]).toEqual(["iteration", "KL"]);
+});
+
+test("curves named alike by the reader stay apart: each line and each group its own", () => {
+  const named = withGroupNames(CURVES, () => "A2", () => "A2 run");
+  const scene = curvesScene(named, look);
+  const ids = scene.parts.map((part) => part.id);
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(new Set(named.lines.map((line) => line.session_id)).size).toBe(CURVES.lines.length);
+  expect(new Set(named.bands.map((band) => band.group)).size).toBe(CURVES.bands.length);
+});
+
+test("a seed group of one run is that run: one line of its own, no mean of one beside it", () => {
+  const alone: Curves = {
+    ...CURVES, lines: CURVES.lines.filter((line) => line.session_id === "a/s1"),
+    bands: [{ ...CURVES.bands[0]!, members: 1 }],
+  };
+  const scene = curvesScene(alone, look);
+  expect(scene.parts.map((part) => part.id)).toEqual(["line:a/s1"]);
+  expect(scene.legend.map((entry) => entry.name)).toEqual(["a/s1"]);
+  const [run] = scene.parts as SceneLine[];
+  expect([run!.colour, run!.width]).toEqual([seriesColor(0, "light"), 2]);                 // drawn as a run of its own is
+});
+
+test("curves' seed groups can be named as the reader knows their runs: its band, mean and members alike", () => {
+  const named = withGroupNames(CURVES, (group) => `A2 ${group}`);
+  const scene = curvesScene(named, look);
+  expect(scene.legend.map((entry) => entry.name)).toContain("A2 G1 mean");
+  expect(named.lines.filter((line) => line.group !== null).every((line) => line.group!.startsWith("A2 "))).toBe(true);
 });

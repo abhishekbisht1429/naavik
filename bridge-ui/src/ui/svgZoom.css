@@ -1,0 +1,5 @@
+/* While a zoom or a move goes on (`useSvgZoom` marks the drawing), its blurs rest: each would be drawn again at every
+   step's scale. They come back once it settles. */
+svg[data-moving] [filter] {
+  filter: none;
+}

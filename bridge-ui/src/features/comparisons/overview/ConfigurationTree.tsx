@@ -1,0 +1,296 @@
+/** The Tree view of the mission's configurations: the app's tree (`ui/tree`: a column per setting they differ in, a
+ * heading dragged moves its level, the branches from the mission on the left) with, of its own, a job or a recipe
+ * dragged in or clicked to add it as a level, a leaf per configuration with its score as a bar, its name and the
+ * launches it ran in, and the branch to the best in the best's gold. Hovering a leaf lights its row; clicking
+ * selects it. */
+
+import { memo, type PointerEvent as ReactPointerEvent, useMemo, useState } from "react";
+
+import type { TreeRuns } from "../../launches/experimentTree";
+import { Halo } from "../../../ui/glow";
+import { useRemembered } from "../../../ui/kept";
+import { useSettledWidth } from "../../../ui/settledWidth";
+import { useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
+import { evenColumns, HEADER, MONO, ROW, type TreeColumns } from "../../../ui/tree/frame";
+import { allExpanded, movedLevel, treeLayout, type TreeLayout, type TreeNode } from "../../../ui/tree/layout";
+import { type Heading, LevelHeadings, useLevelDrag } from "../../../ui/tree/LevelHeadings";
+import { TreeBody } from "../../../ui/tree/TreeBody";
+import "../../../ui/tree/tree.css";
+import { type ConfigurationPicking, pickSays } from "../picking/configurations";
+import { PickMark } from "../picking/PickMark";
+import { type RingSides, SHARED_CLICK, SHARED_SAYS, SideBand } from "./RingGraph";
+import { hiddenRunsText, type ShownRuns, shownRuns } from "./runStates";
+import { StateArcs, Wave } from "./StateMarks";
+import {
+  ADDABLE, configurationRuns, configurationTree, leafConfiguration, nodeValue, offeredLevels,
+} from "./configurationTree";
+import { BEST_COLOUR, fadedBy, type Overview, overviewKey, scoreColour, scoreFormat, scoreRange, scoring, shortText, valueNames } from "./overview";
+import { plural } from "../../missions/describe";
+
+const BACKGROUND = "#05060b";
+const DIM = "#7f8bb0";
+/** Room left of the root for the mission's name. */
+const LEFT = 100;
+/** What is drawn after the leaves' column: the bar (at most, at least), then the score, the name and launches. */
+const BAR = 170;
+const BAR_LEAST = 56;
+/** How thick a score's bar is. */
+const BAR_HEIGHT = 10;
+const AFTER_BAR = 210;
+const COLUMN_MAX = 150;
+const COLUMN_LEAST = 56;
+/** How far out of a leaf's mark the band of its sides' colours is: past its runs' states, inside the selected's ring. */
+const SIDE_BAND = 12.8;
+
+export interface ConfigurationTreeProps {
+  overview: Overview;
+  /** The mission's name (the tree's root) and its kind's colour. */
+  mission: string;
+  colour: string;
+  names: readonly string[];
+  launchNumbers: ReadonlyMap<string, number>;
+  selected: number | null;
+  onSelect: (index: number) => void;
+  /** The configurations lit (a launch hovered): the rest fade; null: all shown. */
+  lit: ReadonlySet<number> | null;
+  /** What is shown of its runs while states are hidden (`shownRuns`; all of them when not given): a leaf's ring,
+   * marks and words are of its shown runs alone; one with none shown is left faint where it is, not to be clicked. */
+  shown?: ShownRuns<Overview["experiments"][number]>;
+  /** Clicking the root (the mission: what every configuration shares): it is selected, in place of a configuration;
+   * `rootSelected`: it is the one selected, its box lit. */
+  onRoot?: () => void;
+  rootSelected?: boolean;
+  /** The sides compared (the Comparisons page): a leaf's mark wears the colours of the sides with runs of it, as its
+   * dot on the ring does. The pairs' joins are the ring's alone. */
+  sides?: RingSides;
+  /** The configurations picked for comparison: each leaf picked wears the pick's mark; while picking is on, a leaf
+   * says it is picked (not that it is selected), and what a click does. The click itself is `onSelect`. */
+  picking?: ConfigurationPicking;
+}
+
+
+export function ConfigurationTree({ overview, mission, colour, names, launchNumbers, selected, onSelect, lit, shown: shownOf, sides, picking, onRoot, rootSelected }: ConfigurationTreeProps) {
+  const { ref, width: measured } = useSettledWidth();
+  const width = Math.max(560, measured || 900);
+  // The levels as the reader ordered them and those added (job, recipe): kept per mission file.
+  const [order, setOrder] = useRemembered<string[]>(`missionTree:order:${overviewKey(overview)}`, []);
+  const [added, setAdded] = useRemembered<string[]>(`missionTree:added:${overviewKey(overview)}`, []);
+  const offered = useMemo(() => offeredLevels(overview), [overview]);
+  const made = useMemo(() => configurationRuns(overview, mission, added.filter((level) => offered.includes(level))),
+    [overview, mission, added, offered]);
+  const root = useMemo(() => configurationTree(made, order), [made, order]);
+  const layout = useMemo(() => treeLayout(root, allExpanded(root)), [root]);
+  const depth = Math.max(1, layout.depth);
+  // The columns as wide as there is room for beside a whole bar; short of room, the bar gives way first.
+  const room = width - LEFT - AFTER_BAR - 20;
+  const column = Math.max(COLUMN_LEAST, Math.min(COLUMN_MAX, (room - BAR) / depth));
+  const bar = Math.max(BAR_LEAST, Math.min(BAR, room - column * depth));
+  const columns = useMemo(() => evenColumns(depth, LEFT, column), [depth, column]);
+  const leafX = columns.x[depth]!;
+  const height = HEADER + layout.rows.length * ROW + 10;
+  const zoomed = useSvgZoom(width, height);
+
+  const range = scoreRange(overview);
+  const format = scoreFormat(overview.configurations.flatMap((configuration) => (configuration.score ? [configuration.score.mean] : [])));
+  const [least, most] = range ? [Math.min(range.worst, range.best), Math.max(range.worst, range.best)] : [0, 1];
+  const by = scoring(overview);
+
+  // The headings: each shown depth's level; dragged to move it (or a job or recipe dragged in to add it).
+  const headings: Heading[] = layout.levels.flatMap((level, at) => (level === null ? [] : [{
+    level, name: made.names.get(level) ?? level, x: columns.x[at]!, room: columns.room[at]!, removable: (ADDABLE as readonly string[]).includes(level),
+  }]));
+  const shown = headings.map((heading) => heading.level);
+  const move = (level: string, to: number) => setOrder(movedLevel(shown, level, to));
+  const add = (level: string, to: number = shown.length) => {
+    setAdded((now) => [...now.filter((each) => each !== level), level]);
+    setOrder(movedLevel(shown, level, to));
+  };
+  const remove = (level: string) => {
+    setAdded((now) => now.filter((each) => each !== level));
+    setOrder((now) => now.filter((each) => each !== level));
+  };
+  // A heading let go elsewhere moves its level; a level offered is added where it is let go (clicked: last).
+  const drag = useLevelDrag(headings, (level, to, adding) => {
+    if (adding) add(level, to ?? undefined);
+    else if (to !== null) move(level, to);
+  });
+  // Where the pointer is across the drawing, zoomed or not.
+  const pointerX = (event: ReactPointerEvent) => zoomed.local(event.clientX, event.clientY).x;
+
+  return (
+    <div ref={ref} className="tree-diagram" data-dark style={{ position: "relative", width: "100%" }}>
+      <svg ref={zoomed.ref} width={width} height={height}
+        role="img" aria-label="Configurations as a tree"
+        style={{ display: "block", cursor: zoomed.zoomed ? "grab" : undefined }}
+        onPointerMove={(event) => { drag.move(pointerX(event)); }} onPointerUp={() => { drag.end(); }}
+        onPointerCancel={drag.cancel} onPointerLeave={drag.cancel}>
+        <g transform={zoomed.transform} ref={zoomed.group}>
+        <LevelHeadings headings={headings} drag={drag} pointerX={pointerX} onMove={move} onRemove={remove} fit={shortText} />
+        {/* Over the scores' tracks: what they are, which way is better, and their ends. */}
+        {by && range && (
+          <g aria-label={`Scores: ${by.tag}, ${format(least)} to ${format(most)}, ${by.higher_is_better ? "higher" : "lower"} is better`} pointerEvents="none">
+            <text x={leafX + 18} y={13} fontSize={10} fill={DIM} fontFamily={MONO}>
+              {`${shortText(by.tag, 14)} · ${by.higher_is_better ? "higher is better →" : "← lower is better"}`}
+            </text>
+            <text x={leafX + 18} y={27} fontSize={9.5} fill={DIM} fontFamily={MONO}>{format(least)}</text>
+            <text x={leafX + 18 + bar} y={27} fontSize={9.5} fill={DIM} fontFamily={MONO} textAnchor="end">{format(most)}</text>
+          </g>
+        )}
+        {/* A job or a recipe to split by too: dragged onto the headings, or clicked. */}
+        {offered.filter((level) => !shown.includes(level)).map((level, place) => {
+          const at = width - 16 - (offered.length - place) * 74;
+          return (
+            <g key={`offer-${level}`} role="button" tabIndex={0} aria-label={`Split by ${level} too`} data-no-pan style={{ cursor: "grab", outline: "none" }}
+              transform={drag.now?.adding && drag.now.level === level ? `translate(${drag.now.x - drag.now.x0}, 0)` : undefined}
+              onPointerDown={(event) => {
+                if (event.button !== 0) return;
+                (event.currentTarget.ownerSVGElement as Element | null)?.setPointerCapture?.(event.pointerId);
+                drag.start(level, pointerX(event), true);
+              }}
+              onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); add(level); } }}>
+              <title>{`Drag ${level} onto the headings to split by it there, or click to split by it last`}</title>
+              <rect x={at} y={7} width={66} height={19} rx={9.5} fill="#0c1222" stroke="#2c3a63" strokeDasharray="3 2" />
+              <text x={at + 33} y={20} fontSize={11} fill="#aab6dc" textAnchor="middle">+ {level}</text>
+            </g>
+          );
+        })}
+
+        <ConfigurationBody overview={overview} mission={mission} colour={colour} names={names} launchNumbers={launchNumbers} selected={selected}
+          onSelect={onSelect} lit={lit} shown={shownOf} sides={sides} picking={picking} onRoot={onRoot} rootSelected={rootSelected} made={made} layout={layout} width={width} height={height} columns={columns} bar={bar} />
+        </g>
+      </svg>
+      <ZoomButtons zoom={zoomed} label="the tree" style={{ top: 4, left: 8 }} />
+    </div>
+  );
+}
+
+/** The tree's branches, nodes and leaves: drawn again only when what they show changes (a leaf hovered or selected,
+ * a launch lit, another layout), not as a heading is dragged or a zoom settles. */
+const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, colour, names, launchNumbers, selected, onSelect, lit, shown: given,
+  sides, picking, onRoot, rootSelected, made, layout, width, height, columns, bar }: ConfigurationTreeProps & {
+  made: TreeRuns; layout: TreeLayout; width: number; height: number;
+  /** Where the columns are, and how long the scores' track is. */
+  columns: TreeColumns; bar: number;
+}) {
+  const [hovered, setHovered] = useState<number | null>(null);
+  const depth = columns.x.length - 1;
+  const leafX = columns.x[depth]!;
+  const shownOf = useMemo(() => given ?? shownRuns(overview.configurations.length, overview.experiments, []),
+    [given, overview.configurations.length, overview.experiments]);
+  const hidden = shownOf.hidden;
+  const text = useMemo(() => valueNames(overview), [overview]);
+  const range = scoreRange(overview);
+  const format = scoreFormat(overview.configurations.flatMap((configuration) => (configuration.score ? [configuration.score.mean] : [])));
+  const higher = scoring(overview)?.higher_is_better !== false;
+  // How far a score's bar reaches along its track: the least score at its start, the most at its end (a larger score a
+  // longer bar, as every axis of the page grows; which way is better is said over the tracks).
+  const [least, most] = range ? [Math.min(range.worst, range.best), Math.max(range.worst, range.best)] : [0, 1];
+  const along = (value: number) => (most === least ? 0.5 : Math.min(1, Math.max(0, (value - least) / (most - least))));
+  const best = overview.best ?? null;
+  const scoreOf = (index: number) => overview.configurations[index]?.score?.mean ?? null;
+  const branchScore = (runs: readonly string[]) => runs.map(Number).map(scoreOf).filter((value): value is number => value !== null)
+    .reduce<number | null>((found, value) => (found === null || (higher ? value > found : value < found) ? value : found), null);
+  // Hidden (every configuration under it): fainter still than faded.
+  const away = (runs: readonly string[]) => runs.length > 0 && runs.every((run) => hidden.has(Number(run)));
+  // Faint while others are lit (never the selected one, nor the best): a branch all of whose configurations are.
+  const fades = fadedBy(lit, selected, best);
+  const faded = (runs: readonly string[]) => away(runs) || (lit !== null && runs.every((run) => fades(Number(run))));
+  const fadeTo = (runs: readonly string[], opacity: number) => (away(runs) ? opacity * 0.4 : opacity);
+  const pathNodes = new Set(best === null ? [] : layout.nodes.filter(({ node }) => node.runs.includes(String(best))).map(({ node }) => node.id));
+  /** A node's value, as said: the mission for the root; none for a leaf of its own. */
+  const said = (node: TreeNode) => (node.depth === 0 ? mission : node.level === null ? null : text(nodeValue(made, node)));
+  // A leaf's row: its score's mark with its runs' states round it, its score as a bar on its track, its name and launches.
+  const row = (node: TreeNode, { y: cy }: { y: number }) => {
+    const index = leafConfiguration(node);
+    if (index === null) return null;
+    const configuration = overview.configurations[index]!;
+    const score = configuration.score;
+    const tint = range ? scoreColour(score?.mean, range.worst, range.best) : DIM;
+    const chosen = selected === index;
+    // Of its runs, those shown: how they stand round its mark, the launches that ran them.
+    const runs = shownOf.of(index);
+    const hiddenRuns = shownOf.hiddenOf(index);
+    const launches = configuration.launches.filter((launch) => !hiddenRuns.length || runs.some((run) => run.launch === launch))
+      .map((launch) => `#${launchNumbers.get(launch) ?? "?"}`).join(" ");
+    const running = !score && configuration.so_far;
+    const label = score ? format(score.mean) : running ? `${format(configuration.so_far!.mean)} so far` : configuration.experiments.length ? "no score" : "not run";
+    // One with no finished run: "running" while a run of it is; else (stopped part way) its score so far.
+    const shownScore = running && runs.some((run) => run.state === "running") ? "… running" : label;
+    // The name after the score, however long the score is written.
+    const nameX = leafX + bar + 30 + Math.max(62, shownScore.length * (score ? 7.9 : 7)) + 12;
+    // The sides compared with runs of it: their colours round its mark, what each scores it by the pointer.
+    const of = (sides?.of[index] ?? []).map((side) => sides!.sides[side]!);
+    const sidesSay = of.length ? (sides!.says[index] ?? []).map((each) => ` · ${each}`).join("") : "";
+    // Picked for comparison: marked; while picking, it says that (not that it is selected) and what a click does.
+    const picked = picking?.picked.has(index) ?? false;
+    const refused = picking?.on ? picking.refused(index) : null;
+    const pickSaid = pickSays(picking, index);
+    return (
+      <g role="button" tabIndex={0} aria-label={`${names[index]} ${label}${picked ? " picked" : ""}`} aria-pressed={picking?.on ? picked : chosen}
+        aria-disabled={refused !== null || undefined}
+        opacity={faded(node.runs) ? fadeTo(node.runs, 0.25) : 1} style={{ cursor: refused !== null ? "not-allowed" : "pointer", outline: "none" }}
+        pointerEvents={away(node.runs) ? "none" : undefined} data-hidden={away(node.runs) || undefined}
+        onClick={() => onSelect(index)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(index); } }}
+        onMouseEnter={() => setHovered(index)} onMouseLeave={() => setHovered(null)}>
+        <title>{`${names[index]} · ${label}${score ? ` over ${plural(score.n, "finished run")}` : ""} · launches ${launches || "none"}${hiddenRuns.length ? ` · its runs: ${hiddenRunsText(hiddenRuns)}` : ""}${sidesSay}${pickSaid !== null ? ` · ${pickSaid}` : ""}`}</title>
+        <rect x={leafX - 14} y={cy - ROW / 2 + 2} width={width - leafX + 8} height={ROW - 4} rx={6}
+          fill={chosen ? "#0f1d33" : picked ? "#0d1830" : hovered === index ? "#0c1527" : "transparent"}
+          stroke={chosen ? "#5ce1ff" : picked ? "#ffffff" : "none"} strokeOpacity={0.35} strokeDasharray={chosen ? "4 3" : undefined} />
+        {runs.some((run) => run.state === "running") && <Wave cx={leafX} cy={cy} r={10} />}
+        {/* As on the ring: inside, its score; round it, its runs' states in Home's colours. */}
+        {score ? (
+          <>
+            <Halo id={`tree-halo-${index}`} cx={leafX} cy={cy} r={7} spread={7} colour={tint} opacity={0.4} />
+            <circle cx={leafX} cy={cy} r={7} fill={tint} stroke={BACKGROUND} strokeWidth={1.5} />
+          </>
+        )
+          : configuration.experiments.length ? <circle cx={leafX} cy={cy} r={7} fill="#161c2e" />
+          : <circle cx={leafX} cy={cy} r={7} fill={BACKGROUND} stroke="#5f6a8c" strokeWidth={1.4} strokeDasharray="2.5 2" />}
+        <StateArcs cx={leafX} cy={cy} r={10} runs={runs} hidden={hiddenRuns.length} />
+        {of.length > 0 && <SideBand cx={leafX} cy={cy} r={SIDE_BAND} sides={of} width={2.5} />}
+        {chosen && <circle cx={leafX} cy={cy} r={of.length ? 15.5 : 14} fill="none" stroke="#ffffff" strokeWidth={1.4} />}
+        {picked && <PickMark cx={leafX} cy={cy} r={10} />}
+        {/* Its score as a bar along its track (the least score: a stub, still seen); one still running: its score so far, fainter. */}
+        <rect x={leafX + 18} y={cy - BAR_HEIGHT / 2} width={bar} height={BAR_HEIGHT} rx={BAR_HEIGHT / 2} fill="#141b2e" />
+        {(score || running) && (
+          <rect x={leafX + 18} y={cy - BAR_HEIGHT / 2} height={BAR_HEIGHT} rx={BAR_HEIGHT / 2}
+            width={Math.max(BAR_HEIGHT, bar * along((score ?? configuration.so_far!).mean))}
+            fill={score ? tint : "#4b5573"} fillOpacity={score ? 0.95 : 0.6}
+            aria-label={score ? `${names[index]} on the scores' track` : undefined} />
+        )}
+        <text x={leafX + bar + 30} y={cy + 4} fontSize={score ? 13 : 11.5} fontWeight={700} fill={score ? "#eef2ff" : DIM} fontFamily={MONO}>
+          {shownScore}
+        </text>
+        <text x={nameX} y={cy + 4} fontSize={11} fill={DIM} fontFamily={MONO}>{`${names[index]}  ${launches}`}</text>
+        {best === index && (
+          <text x={nameX + (names[index]!.length + launches.length + 2) * 6.7 + 10} y={cy + 4} fontSize={11.5}
+            fill={BEST_COLOUR} fontWeight={700}>★ best</text>
+        )}
+      </g>
+    );
+  };
+
+  return (
+    <TreeBody layout={layout} columns={columns} top={HEADER} lines={[HEADER - 4, height - 6]} colour={colour} label={said} fit={shortText}
+      // A branch in the colour of the best score under it; the path to the best gold, thicker.
+      branch={(node) => ({
+        colour: pathNodes.has(node.id) ? BEST_COLOUR : range ? scoreColour(branchScore(node.runs), range.worst, range.best) : undefined,
+        strong: pathNodes.has(node.id), opacity: faded(node.runs) ? fadeTo(node.runs, 0.12) : undefined,
+      })}
+      // A dot and its value above it; a leaf's mark is its row's (its score), a dot too where it is before the last column.
+      // The root is the mission: clicked, what every configuration shares is selected.
+      node={(node) => (node.depth === 0 ? (onRoot ? {
+        title: `${mission} · ${SHARED_CLICK}`, chosen: rootSelected,
+        props: {
+          role: "button", tabIndex: 0, "aria-label": SHARED_SAYS, "aria-pressed": !!rootSelected, style: { cursor: "pointer", outline: "none" }, onClick: onRoot,
+          onKeyDown: (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onRoot(); } },
+        },
+      } : { title: mission }) : {
+        title: said(node) ?? undefined,
+        mark: node.run !== null && (node.level === null || node.depth === depth) ? "none" : "dot",
+        opacity: faded(node.runs) ? fadeTo(node.runs, 0.2) : undefined,
+        props: node.run === null ? { "aria-label": `${made.names.get(node.level!) ?? node.level} ${said(node)}` } : undefined,
+      })}
+      row={row} />
+  );
+});

@@ -13,6 +13,7 @@ import { valueText } from "../../ui/format";
 import { BackLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { TextBlock } from "../../ui/TextBlock";
+import { launchPage } from "../home/pages";
 
 type Change = Model<"Change">;
 
@@ -75,7 +76,7 @@ function Difference({
         return (
           <Stack>
             {mission && (
-              <BackLink to="/launches/$launch" params={{ launch: mission }}>Back to launch {mission}</BackLink>
+              <BackLink {...launchPage(mission)}>Back to launch {mission}</BackLink>
             )}
             <Group justify="space-between">
               <Title order={3} ff="monospace">

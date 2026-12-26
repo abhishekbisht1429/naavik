@@ -48,6 +48,9 @@ interface Lab {
   whereIs: (id: string) => At | null;
   whereIsRing: (id: string) => RingAt | null;
   namesWritten: () => { text: string; of: "dot" | "ring"; id: string; curved: boolean; left: number; right: number; top: number; bottom: number }[];
+  glowsDrawn: () => { id: string; left: number; top: number; radius: number; colours: string[] }[];
+  glowsOf: (scene: string) => { id: string; glow: string[] | null; dimmed: boolean }[];
+  colourAt: (left: number, top: number) => [number, number, number];
   forces: Record<string, number>;
   dispose: () => number;
   ringsOf: (scene: string) => { id: string; parent: string | null }[];
@@ -756,6 +759,81 @@ test("a dot at work glows, pulsing in place, seen zoomed out, faint when it is d
       const [run, dimmed] = ["run", "run/000"].map((id) => shown.find((glow) => glow.of === id)!);
       expect(Math.max(...dimmed!.bright), `${adapter}: a dimmed dot's glow is faint`).toBeLessThan(Math.max(...run!.bright) / 2);
     }
+  }
+});
+
+test("a dot in lit tags has a glow round it in their colours, in their order; no other dot has one", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    await lab(page, (it, name) => it.mount(name!), adapter);
+    await lab(page, (it) => it.draw("tagsLit"));
+    const scene = await lab(page, (it) => it.glowsOf("tagsLit"));
+    const glowing = scene.filter((dot) => dot.glow!.length > 0);
+    for (const zoomed of [false, true]) {
+      if (zoomed) await lab(page, (it) => { it.drawing.view.zoomBy!(0.2); });
+      const places = await everyDot(page, "tagsLit");
+      const glows = new Map((await lab(page, (it) => it.glowsDrawn())).map((glow) => [glow.id, glow]));
+      expect([...glows.keys()].sort(), `${adapter}: a glow round each dot in lit tags, no other`).toEqual(glowing.map((dot) => dot.id).sort());
+      for (const dot of glowing) {
+        const glow = glows.get(dot.id)!;
+        const where = `${adapter}: ${dot.id}'s glow (zoomed out: ${zoomed})`;
+        expect(apart(glow, places.get(dot.id)!), `${where} on its dot`).toBeLessThan(1.5);
+        expect(glow.colours, `${where} in its tags' colours, in order`).toEqual(dot.glow);
+      }
+    }
+    await lab(page, (it) => it.draw("tagsUnlit"));
+    await allSettled(page, "tagsUnlit");
+    expect(await lab(page, (it) => it.glowsDrawn()), `${adapter}: no glow with no tag lit`).toEqual([]);
+  }
+});
+
+/** The colours at `points` round (`left`, `top`), `out` from its middle, at eight angles. */
+async function coloursRound(page: Page, middle: At, out: number): Promise<[number, number, number][]> {
+  return Promise.all([...Array(8).keys()].map((at) => lab(page, (it, left, top) => it.colourAt(Number(left), Number(top)),
+    String(middle.left + out * Math.cos((at * Math.PI) / 4)), String(middle.top + out * Math.sin((at * Math.PI) / 4)))));
+}
+
+test("a glowing dot's ring keeps its own colour, its glow outside it in the tag's; while tags are lit a dot in none has no glow of its own", async ({ page }) => {
+  const hex = (colour: string) => [1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16));
+  const far = (one: number[], other: number[]) => Math.hypot(...one.map((part, at) => part - other[at]!));
+  const [ring, tag] = [hex("#4da3ff"), hex("#8cf834")];
+  for (const adapter of await opened(page)) {
+    await lab(page, (it, name) => it.mount(name!, "", "settled"), adapter);
+    await lab(page, (it) => it.draw("tagsLit"));
+    await allSettled(page, "tagsLit");
+    // run/000: a blue ring, in one lit tag (lime).
+    const glow = (await lab(page, (it) => it.glowsDrawn())).find((each) => each.id === "run/000")!;
+    const onRing = await coloursRound(page, glow, glow.radius);
+    const outside = await coloursRound(page, glow, glow.radius + 5);
+    // Most of the way round (a line or a name may cross it at a few angles).
+    expect(onRing.filter((colour) => far(colour, ring) < far(colour, tag)).length, `${adapter}: its ring is blue, not the tag's lime`)
+      .toBeGreaterThanOrEqual(6);
+    expect(outside.filter((colour) => far(colour, tag) < far(colour, ring)).length, `${adapter}: the glow outside its ring is lime`)
+      .toBeGreaterThanOrEqual(6);
+    // The mission (20 across, run/000 8): lit for its launch, in no lit tag. Just outside it, the darkest of eight is
+    // dark while tags are lit; with none lit (the same drawing, nothing moved) it glows in its own colour there.
+    const darkest = async () => {
+      const mission = (await lab(page, (it) => it.whereIs("mission")))!;
+      return Math.min(...(await coloursRound(page, mission, (glow.radius * 10) / 4 + 4)).map((colour) => colour[0] + colour[1] + colour[2]));
+    };
+    const lit = await darkest();
+    await lab(page, (it) => it.draw("tagsUnlit"));
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const unlit = await darkest();
+    expect(lit, `${adapter}: no glow of its own while tags are lit`).toBeLessThan(40);
+    expect(unlit, `${adapter}: its own glow when no tag is`).toBeGreaterThan(lit + 30);
+  }
+});
+
+test("lighting tags moves no dot: a drawing settled with tags lit has every dot where it has with none lit", async ({ page }) => {
+  for (const adapter of await opened(page)) {
+    const settledPlaces = async (scene: string) => {
+      await lab(page, (it, name) => it.mount(name!, "", "settled"), adapter);
+      await lab(page, (it, name) => it.draw(name!), scene);
+      return allSettled(page, scene);
+    };
+    const unlit = await settledPlaces("tagsUnlit");
+    const lit = await settledPlaces("tagsLit");
+    for (const [id, at] of unlit) expect(apart(lit.get(id)!, at), `${adapter}: ${id} stays`).toBeLessThan(0.5);
   }
 });
 

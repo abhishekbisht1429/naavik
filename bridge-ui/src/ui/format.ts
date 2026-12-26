@@ -61,3 +61,24 @@ export function settingText(value: unknown): string {
   if (typeof value === "object" && value !== null) return JSON.stringify(value);
   return valueText(value) || String(value);
 }
+
+/** Each of `names` (dotted settings: `probe.head.depth`) by its shortest tail no other of them ends in
+ * (`depth`, or `head.depth` beside `tail.depth`). */
+export function shortestNames(names: readonly string[]): Map<string, string> {
+  const distinct = [...new Set(names)];
+  const parts = distinct.map((name) => name.split(/[.:]/).filter(Boolean));
+  // How many of the names end so (each ending once a name: endings of different lengths never read alike).
+  const endings = new Map<string, number>();
+  for (const own of parts) {
+    for (let taken = 1; taken <= own.length; taken += 1) {
+      const ending = own.slice(-taken).join(".");
+      endings.set(ending, (endings.get(ending) ?? 0) + 1);
+    }
+  }
+  return new Map(distinct.map((name, index) => {
+    const own = parts[index]!;
+    let taken = 1;
+    while (taken < own.length && endings.get(own.slice(-taken).join("."))! > 1) taken += 1;
+    return [name, own.length ? own.slice(-taken).join(".") : name];
+  }));
+}

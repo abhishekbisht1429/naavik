@@ -2,7 +2,7 @@
  * adapter, and a handle (`window.lab`) the conformance spec drives each
  * adapter through (`e2e/graphs-conformance.spec.ts`). */
 
-import type { DotAt, GraphDrawing, NameAt, RingAt, Places } from "../src/ui/graphs/renderers/renderer";
+import type { DotAt, GlowAt, GraphDrawing, NameAt, RingAt, Places } from "../src/ui/graphs/renderers/renderer";
 import { GRAPH_ADAPTERS } from "../src/ui/graphs/renderers/registry";
 import { NEON_LOOK } from "../src/ui/graphs/look";
 import { DEFAULT_FORCES, type GraphScene, type SceneDot } from "../src/ui/graphs/scene";
@@ -196,6 +196,29 @@ function busy(): GraphScene {
   };
 }
 
+/** Tags lit: a launch and its experiments, named, some in one lit tag, two, three or four (each a glow round it in their
+ * colours), one in none (dimmed), and the mission they were launched from lit for them, in none. */
+function tagsLit(): GraphScene {
+  const [lime, violet, orange, sky] = ["#8cf834", "#d972f8", "#f87f02", "#50d0f2"];
+  const glows: Record<string, string[]> = { mission: [], run: [orange], "run/000": [lime], "run/001": [lime, sky],
+    "run/002": [sky], "run/003": [lime, sky, orange], "run/004": [], "run/005": [violet, lime, sky, orange] };
+  const scene = tagsUnlit();
+  return { ...scene, dots: scene.dots.map((each) => ({ ...each, glow: glows[each.id]!, dimmed: each.id === "run/004" })),
+    lines: scene.lines.map((line) => ({ ...line, dimmed: line.source === "run/004" })) };
+}
+
+/** `tagsLit` with no tag lit. */
+function tagsUnlit(): GraphScene {
+  const experiments = ["run/000", "run/001", "run/002", "run/003", "run/004", "run/005"];
+  return {
+    dots: [dot("mission", "#2fd6b5", { size: 20, named: true }), dot("run", "#7569ab", { size: 10, centreDot: "#4da3ff", named: true }),
+      ...experiments.map((id) => dot(id, "#4da3ff", { size: 8, named: true }))],
+    lines: [{ source: "run", target: "mission", says: "launched from", dashed: true, dimmed: false },
+      ...experiments.map((id) => ({ source: id, target: "run", says: "is an experiment of", dashed: false, dimmed: false }))],
+    rings: [], look: NEON_LOOK, forces: DEFAULT_FORCES,
+  };
+}
+
 function goneMission(): GraphScene {
   const scene = rowed();
   const ring = "vit/gone.yaml";
@@ -357,7 +380,7 @@ const SCENES: Record<string, () => GraphScene> = {
 /** Scenes drawn on asking (`draw`) but not among `scenes`, which a law draws every one of: large ones, to look at, and
  * ones only a law of their own draws. */
 const PROBES: Record<string, () => GraphScene> = {
-  ownLaunch, ownLaunchUnringed: unringed(ownLaunch), goneMission, realCampaign, busy,
+  ownLaunch, ownLaunchUnringed: unringed(ownLaunch), goneMission, realCampaign, busy, tagsLit, tagsUnlit,
 };
 const sceneOf = (name: string): GraphScene => (SCENES[name] ?? PROBES[name]!)();
 const lab = document.getElementById("lab") as HTMLElement;
@@ -427,6 +450,21 @@ const handle = {
   /** The names the drawing wrote last, and where. */
   namesWritten(): NameAt[] {
     return handle.drawing!.namesWritten();
+  },
+  /** The glows round dots in lit tags the drawing drew last. */
+  glowsDrawn(): GlowAt[] {
+    return handle.drawing!.glowsDrawn();
+  },
+  /** A scene's dots' glows (their lit tags' colours; null: no tag lit) and whether each is dimmed. */
+  glowsOf(name: string): { id: string; glow: string[] | null; dimmed: boolean }[] {
+    return sceneOf(name).dots.map((dot) => ({ id: dot.id, glow: dot.glow ? [...dot.glow] : null, dimmed: dot.dimmed }));
+  },
+  /** The colour (red, green, blue) the drawing's canvas has at (`left`, `top`), in the drawing's pixels. */
+  colourAt(left: number, top: number): [number, number, number] {
+    const canvas = handle.element!.querySelector("canvas")!;
+    const ratio = canvas.width / canvas.getBoundingClientRect().width;
+    const [red, green, blue] = canvas.getContext("2d")!.getImageData(Math.round(left * ratio), Math.round(top * ratio), 1, 1).data;
+    return [red!, green!, blue!];
   },
   /** The forces every scene settles under, for a spec changing some of them. */
   forces: DEFAULT_FORCES,

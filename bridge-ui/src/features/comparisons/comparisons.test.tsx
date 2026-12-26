@@ -11,6 +11,8 @@ import { fakeBridge, json, type Sent } from "../../api/testing";
 
 type Asked = Sent & { url: URL };
 import { routeTree } from "../../app/router";
+import { overviewLink } from "./overview/overviewAddress";
+import { launchOf } from "./overview/overviewPageTesting";
 
 afterEach(cleanup);
 
@@ -41,9 +43,9 @@ const SUMMARY: Model<"SummaryView"> = {
     { session_id: "lr0.3/s1", record: record("/c"), hyperparameters: { "optimizer.lr": 0.3, "session_config.rng_seed": 1 }, metrics: {}, group: "G2" },
   ],
   groups: [
-    { name: "G1", hyperparameters: { "optimizer.lr": 0.1 }, members: ["lr0.1/s1", "lr0.1/s2"], seeds: ["1", "2"],
+    { name: "G1", hyperparameters: { "optimizer.lr": 0.1 }, members: ["lr0.1/s1", "lr0.1/s2"], seeds: ["1", "2"], varies: {},
       stats: [{ tag: "loss", field: "best", stats: { mean: 0.6, std: 0.141421, min: 0.5, max: 0.7, n: 2, nonfinite: 0, missing: 0 } }] },
-    { name: "G2", hyperparameters: { "optimizer.lr": 0.3 }, members: ["lr0.3/s1"], seeds: ["1"], stats: [] },
+    { name: "G2", hyperparameters: { "optimizer.lr": 0.3 }, members: ["lr0.3/s1"], seeds: ["1"], varies: {}, stats: [] },
   ],
   seed_keys: ["session_config.rng_seed"],
   shared: { "session_config.max_iterations": 10 },
@@ -51,7 +53,7 @@ const SUMMARY: Model<"SummaryView"> = {
   ignored_keys: [],
   sort: null,
   problems: ["lr0.3/s1: loss is not written by this session"],
-  sources: [],
+  sources: [], not_here: [],
   tensorboard_command: null,
 };
 
@@ -206,6 +208,34 @@ test("a mission not fetched yet offers to fetch its metrics, without checkpoints
   expect(prepare?.body).toEqual({ mission: "sweep-2", state: "all", checkpoints: "none", logs: false });
 });
 
+test("a mission not fetched yet is fetched with one click: started and followed at once, nothing to confirm", async () => {
+  const refused = {
+    code: "not_fetched", message: "--mission sweep-2 ran on cluster; fetch it first",
+    problems: [{ kind: "missing_reference", message: "--mission sweep-2 ran on cluster; fetch it first",
+                 location: { file: null, path: ["mission", 1] } }],
+  };
+  const summary = { kind: "fetch", mission: "sweep-2", would_do: ["fetch sweep-2's metrics"], files: 40, bytes_to_fetch: 4096,
+    total_bytes: 4096, present: 0, present_bytes: 0 };
+  const running = { operation: "op-1", kind: "fetch", mission: "sweep-2", state: "running", summary, created: "2026-12-23T10:00:00Z",
+    finished: null, cancel_requested: false, result: null, error: null, question: null };
+  const { sent } = renderAt("/comparisons?mission=sweep-1&mission=sweep-2", (url) => {
+    if (url.pathname === "/api/v1/comparisons/summary") return json(refused, 409);
+    if (url.pathname === "/api/v1/operations/fetch/prepare") {
+      return json({ prepared: "p1", kind: "fetch", mission: "sweep-2", expires: "2026-12-23T10:10:00Z", summary, warnings: [] });
+    }
+    if (url.pathname === "/api/v1/operations/fetch") return json(running, 202);
+    if (url.pathname === "/api/v1/operations/op-1") return json(running);
+    return undefined;
+  });
+
+  fireEvent.click(await screen.findByRole("button", { name: "Fetch sweep-2's metrics" }));
+
+  const followed = await screen.findByRole("dialog", { name: "Fetch sweep-2's metrics" });
+  expect(sent.filter((request) => request.url.pathname === "/api/v1/operations/fetch").map((request) => request.body)).toEqual([{ prepared: "p1" }]);
+  expect(within(followed).queryByRole("button", { name: "Confirm" })).toBeNull();
+  expect(within(followed).queryByText("Planned actions (checked again at start):")).toBeNull();
+});
+
 test("a mission read from a fetched copy says from where and when, and can be fetched again", async () => {
   const sources: Model<"MissionSourceView">[] = [
     { mission: "sweep-1", path: "/here/sweep-1", fetched: false, host: null, fetched_at: null },
@@ -271,4 +301,19 @@ test("sessions that analysed no checkpoints, or all at one iteration, are not dr
   renderAt("/comparisons?mission=sweep-1", (url) => (url.pathname === "/api/v1/comparisons/summary" ? json(SUMMARY) : undefined));
   await screen.findByRole("table", { name: "Sessions" });
   expect(screen.queryByLabelText("Across checkpoints")).toBeNull();
+});
+
+test("each launch compared links up to its mission's overview, opened on the first run picked of it", async () => {
+  const file = "campaigns/vit/missions/sweep.yaml";
+  const status = {
+    mission: { ...launchOf("sweep-1", "2026-12-01T09:00:00Z"), launched_file: file, file_now: file },
+    host: { transport: "ssh", name: "cluster" }, problem: null, warnings: [], experiments: [], steps: [],
+  };
+  const { router } = renderAt("/comparisons?mission=sweep-1&experiment=sweep-1%2Fprobes%2Flr%2F001&metric=loss%3Amin", (url) =>
+    url.pathname === "/api/v1/comparisons/summary" ? json(SUMMARY) : url.pathname === "/api/v1/missions/sweep-1" ? json(status) : undefined,
+  );
+
+  const up = await screen.findByRole("link", { name: /^The overview of mission / });
+
+  expect(up.getAttribute("href")).toBe(router.buildLocation(overviewLink(file, { experiment: "sweep-1/probes/lr/001" })).href);
 });

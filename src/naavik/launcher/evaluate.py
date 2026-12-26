@@ -8,12 +8,17 @@ so the code checked is the code that will run. INPUT is JSON `{"tasks":
 [...]}`; `import_root`, the repository whose checkpoints a session's
 imports are read from, as the session canvas reads them);
 OUTPUT receives `{"framework": {...}, "tasks": {name: {"problems": [...],
-"notes": [...], "requirements": [...], "distributions": [...]}}}`, a
+"notes": [...], "requirements": [...], "distributions": [...], "defaults":
+[...]}}}`, a
 requirement being the data a planned component declares (`naavik.data`):
 `{"session", "component", "class", "requirement", "path", "location"}`; a
 distribution, an optional Python distribution one needs
 (`Component.optional_distributions`): `{"session", "component", "name",
-"extra"}`. Output goes to
+"extra"}`; `defaults`, per session (null for one with problems), what this
+code fills in where the session says nothing: `{"session_config": {setting:
+default}, "components": {implementation: {setting: default}}}`, which a
+launch's receipt keeps so that what ran can be compared later whatever the
+code has become. Output goes to
 a file: what the project's imports print cannot corrupt it.
 """
 
@@ -31,13 +36,14 @@ def evaluate(tasks: list[dict], import_root: str | None = None) -> dict:
 
     results = {}
     for task in tasks:
-        problems, notes, requirements, distributions = [], [], [], []
+        problems, notes, requirements, distributions, defaults = [], [], [], [], []
         sessions = (task.get("config") or {}).get("sessions") or []
         for index, session in enumerate(sessions):
             where = f"session {index}: " if len(sessions) > 1 else ""
             check = check_session_config(session, import_root=Path(import_root) if import_root else None)
             problems += [where + problem for problem in check.problems]
             notes += [where + note for note in check.notes]
+            defaults.append(None if check.problems else _defaults(check.components, session))
             if check.problems:
                 continue
             found, data_problems = _requirements(check.components, index)
@@ -48,8 +54,48 @@ def evaluate(tasks: list[dict], import_root: str | None = None) -> dict:
                               for planned in check.components
                               for needed in planned.component_class.optional_distributions]
         results[task["name"]] = {"problems": problems, "notes": notes,
-                                 "requirements": requirements, "distributions": distributions}
+                                 "requirements": requirements, "distributions": distributions,
+                                 "defaults": defaults}
     return {"framework": framework_facts(), "tasks": results}
+
+
+def _defaults(components, session) -> dict:
+    """What this code fills in where `session` says nothing: `session_config`'s
+    own defaults, and each planned component's, by its implementation's name
+    (as the catalog gives them: `schema_defaults` of its entry's schema). Only
+    what JSON can say is kept."""
+    from naavik.components.catalog import component_entry
+    from naavik.components.json_schema import schema_defaults
+    from naavik.components.naming import implementation_of
+    from naavik.launcher.framework import session_type_of
+    from naavik.session.config import describe_session_config
+
+    try:
+        session_type = session_type_of(session)
+    except (TypeError, ValueError):
+        session_type = None
+    found = {}
+    for planned in components:
+        implementation = implementation_of(planned.name)
+        if implementation in found or session_type is None:
+            continue
+        try:
+            found[implementation] = _plain(schema_defaults(component_entry(implementation, session_type).config_schema))
+        except (KeyError, ValueError):
+            continue
+    return {"session_config": _plain(dict(describe_session_config().optional)), "components": found}
+
+
+def _plain(defaults: dict) -> dict:
+    """`defaults` without those JSON cannot say as they are."""
+    kept = {}
+    for key, value in defaults.items():
+        try:
+            if json.loads(json.dumps(value)) == value:
+                kept[key] = value
+        except (TypeError, ValueError):
+            continue
+    return kept
 
 
 def _requirements(components, session: int) -> tuple[list[dict], list[str]]:

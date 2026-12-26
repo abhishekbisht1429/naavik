@@ -2,10 +2,13 @@
 (`stamp`), and whether any of some stamped files is no longer as stamped
 (`changed`). Used to keep what was read from files until one changes
 (component processes, the config file graph), and to parse a file again
-only when it changed (`parsed`: the sessions discovery finds)."""
+only when it changed (`parsed`: the sessions discovery finds). A folder's
+stamp (`tree_stamp`) changes when any file under it does (what was made
+from a launch's runs is kept until then)."""
 
 from __future__ import annotations
 
+import hashlib
 import os
 import pickle
 import threading
@@ -29,6 +32,32 @@ def stamp(path: str) -> list[int] | None:
     except OSError:
         return None
     return [status.st_mtime_ns, status.st_size, status.st_ino]
+
+
+def tree_stamp(root: str | os.PathLike, *, closed: tuple[str, ...] = ()) -> str | None:
+    """What changes when a file or folder under `root` is written, added, replaced or removed (None: `root` is
+    not a folder). A folder named one of `closed` is stamped by itself alone, not by what is in it: it changes
+    when something is added to it or taken from it (a run's `checkpoints`: many files nothing reads)."""
+    if not os.path.isdir(root):
+        return None
+    digest = hashlib.sha1()
+    pending = [os.fspath(root)]
+    while pending:
+        folder = pending.pop()
+        try:
+            entries = sorted(os.scandir(folder), key=lambda entry: entry.name)
+        except OSError:
+            digest.update(f"{folder}\0unreadable\0".encode())
+            continue
+        for entry in entries:
+            try:
+                status = entry.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            digest.update(f"{entry.path}\0{status.st_mtime_ns}\0{status.st_size}\0{status.st_ino}\0".encode())
+            if entry.is_dir(follow_symlinks=False) and entry.name not in closed:
+                pending.append(entry.path)
+    return digest.hexdigest()
 
 
 def changed(files: Mapping[str, list[int] | None]) -> bool:
@@ -68,4 +97,4 @@ def parsed(path: str, parse: Callable[[str], Any]) -> Any:
     return value
 
 
-__all__ = ["KEPT_BYTES", "changed", "parsed", "stamp"]
+__all__ = ["KEPT_BYTES", "changed", "parsed", "stamp", "tree_stamp"]

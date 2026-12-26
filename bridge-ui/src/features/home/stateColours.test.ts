@@ -11,7 +11,7 @@ const launch = (id: string, state: string): GraphNode => ({ id: `launch:${id}`, 
   description: null, experiment_count: 2, status: "submitted", error: null, origin: "local", submitted_from: null, now: null,
   state, active: false, experiment_states: null, problem: null, launch_notice: null, attempts: [], campaign: "vit",
   source_missions: [], observed_at: null, state_is_final: true, launched_file: null, file_now: null,
-  mission_file_version: null, one_session_file: null, session_values: null, trained_from: [] } } as GraphNode);
+  mission_file_version: null, number: null, version_number: null, one_session_file: null, session_values: null, trained_from: [] } } as GraphNode);
 const experiment = (name: string, state: string | null): GraphNode => ({ id: `experiment:${name}`, kind: "experiment", label: name,
   data: { type: "experiment", launch: "sweep", campaign: "vit", name, values: "", state } } as GraphNode);
 const GRAPH: Graph = { kinds: ["launch", "experiment"], relations: [], problems: [], edges: [],
@@ -37,7 +37,7 @@ test("an experiment is its state's colour all over (its kind's before it was obs
   const reading = { ...firstReading(style), kinds: ["launch", "experiment"] };
   const dots = new Map(drawnGraph(GRAPH, style, reading).scene.dots.map((dot) => [dot.id, dot]));
   expect(["000", "001", "002", "003"].map((name) => [dots.get(`experiment:sweep/${name}`)!.colour, dots.get(`experiment:sweep/${name}`)!.centreDot]))
-    .toEqual([TONE_COLOURS.red, TONE_COLOURS.green, TONE_COLOURS.yellow, TONE_COLOURS.gray].map((colour) => [colour, null]));
+    .toEqual([TONE_COLOURS.red, TONE_COLOURS.green, TONE_COLOURS.yellow, TONE_COLOURS.orange].map((colour) => [colour, null]));
   expect(dots.get("experiment:sweep/004")!.colour).toBe(style.colours!.kind!.Experiments);
   expect([dots.get("launch:sweep")!.colour, dots.get("launch:sweep")!.centreDot]).toEqual([style.colours!.kind!.Launches, [TONE_COLOURS.green, TONE_COLOURS.red]]);
 });

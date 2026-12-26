@@ -32,6 +32,16 @@ export interface LineAt {
   points: DotAt[];
 }
 
+/** A dot's glow as last drawn (its lit tags'): where the dot's middle is, the dot's radius, and the colours its glow is
+ * shared out in, clockwise from the top. */
+export interface GlowAt {
+  id: string;
+  left: number;
+  top: number;
+  radius: number;
+  colours: string[];
+}
+
 export interface NameAt {
   text: string;
   /** Whose: a dot's or a ring's, and its id. */
@@ -87,6 +97,8 @@ export interface GraphDrawing {
   namesWritten: () => NameAt[];
   /** The lines when it was last drawn, and the ways they took. */
   linesDrawn: () => LineAt[];
+  /** The glows round dots in lit tags when it was last drawn. */
+  glowsDrawn: () => GlowAt[];
   /** Called with the dot the pointer is over, and with null when it leaves it. */
   onHover: (listener: (id: string | null) => void) => () => void;
   /** Called when a dot is clicked (its id), or the empty drawing (null); `apart`: with Cmd or Ctrl held. */

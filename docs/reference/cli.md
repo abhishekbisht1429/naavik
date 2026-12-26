@@ -32,7 +32,7 @@ You can also use `navik` or `python -m naavik.cli`:
 | `naavik launches --analysing LAUNCH` / `--trained-from LAUNCH` | the launches analysing that launch's checkpoints / whose training starts from them (a fine-tune's checkpoint references or `from_mission` into an import's checkpoint) | [Checkpoint references](../guide/08-missions.md#starting-from-another-launchs-checkpoint-a-checkpoint-reference) |
 | `naavik events LAUNCH EXPERIMENT` / `SESSION_DIR [--type PATTERN] [--follow]` | a session's events, one JSON line each, read on its host or here | [Events](../guide/08-missions.md#events) |
 | `naavik hosts [HOST] [--hosts-file PATH] [--json]` | the hosts of the hosts file; with HOST, what it is doing now for you: its GPUs (memory, which of your experiments holds each, or busy outside naavik; a Slurm host lists none) and your queued and running jobs, with why those waiting wait | [Hosts](../guide/08-missions.md#hosts-this-machine-an-ssh-machine-or-a-cluster) |
-| `naavik checkpoints LAUNCH [--experiment GLOB] [--fetched-copy [DIR]] [--json]` | every complete checkpoint of a launch's experiments (its iteration, the run's iterations, when it was written; from its manifest, no tensor read), with what each experiment varied; read on the mission's host, read-only, or from its copy fetched into DIR (default `hpc-results`) | [Choosing checkpoints](../guide/08-missions.md#analysing-another-missions-checkpoints-from_mission) |
+| `naavik checkpoints LAUNCH [--experiment GLOB] [--fetched-copy [DIR]] [--json]` | every complete checkpoint of a launch's experiments (its iteration, the run's iterations, when it was written; from its manifest, no tensor read), with what each experiment varied; read on the mission's host, read-only, or from its copy fetched into DIR (default: [the project's fetched directory](../guide/08-missions.md#where-fetched-launches-are-kept)) | [Choosing checkpoints](../guide/08-missions.md#analysing-another-missions-checkpoints-from_mission) |
 | `naavik failures LAUNCH [--json]` | a launch's failed experiments, grouped by the last line of each one's recorded error with numbers, paths and hex ids masked, or by state when it has none (killed, no record); read with its status, no log read | [What failed](../guide/08-missions.md#what-failed-and-how-failures) |
 | `naavik gpu-hours LAUNCH [--json]` | a launch's GPU time from the runs of its experiments (every attempt), read on its host and in this machine's run registry: per run, the distinct GPUs its workers used x its hours (a run still going: to now; one without its end: to its last event, each marked); how many experiments have a run |
 | `naavik disk-use LAUNCH [--json]` | how much disk a launch takes on its host: its directory and each experiment's, the largest first, from one read-only `du -sk` there (exit 1 when its directory is gone) |
@@ -42,6 +42,9 @@ You can also use `navik` or `python -m naavik.cli`:
 | `naavik summarize ROOT... [--runs RUN] [--mission LAUNCH]` | compare sessions | [Comparing sessions](../guide/12-comparing-sessions.md) |
 | `naavik runs list / show / diff / sync` | every recorded run | [Every run is recorded](../guide/13-run-registry.md) |
 | `naavik campaigns list / show / new / move / rename / new-session / new-mission` | a repository's campaigns, and the files made and moved into them | [`naavik campaigns`](#naavik-campaigns) |
+| `naavik tags list / show / create / add / remove / members / rename / recolour / describe / delete / undo / redo / import-annotations` | a checkout's tags on its config files, launches and experiments, kept on this machine with every change undoable; what a tag selects through the graph | [`naavik tags`](#naavik-tags) |
+| `naavik compare TARGET... [--metric TAG[:min\|:max]] [--fetched DIR] [--repository PATH] [--json]` | experiments' configs compared by what they mean: what differs (each value with where it comes from), the experiments of the same configuration but the seed, and what they share; then, when their runs are here, how each configuration did by `--metric`, the best, and what each setting does. A TARGET is an experiment (`experiment:<launch ID>/<name>`), a launch (`launch:<ID>` or the ID: its experiments), a tag (`tag:<name>`: the experiments it selects in the checkout at `--repository`) or a config file of that checkout (`file:<path>`: the experiments under a mission file, a session file or a file sessions include). Exit status `2` for a TARGET that names nothing | [Comparing experiments](../concepts/comparing.md) |
+| `naavik compare --side NAME=TARGET[,TARGET...]... [--baseline NAME] [--step N] [--metric TAG[:min\|:max]] [--fetched DIR] [--repository PATH] [--json]` | what is named compared as sides: how each side and the baseline (the first, or `--baseline`) are related in the checkout's graph, what differs between them with the file that sets each value, and how the side did: the verdict between two configurations, where a run sits among the rest of what it is part of, sets pair by pair, or by the best of each. A session file is compared as written now, run or not; `--step` reads no verdict further than a step. Exit status `2` for a side that cannot be read | [Sides](../concepts/comparing.md#sides) |
 | `naavik delete TARGET... [--campaign NAME]... [--yes] [--repository PATH]` | delete files of the repository (a TARGET naming one) and launches (any other TARGET, a launch's ID) or whole campaigns as one deletion, recorded in the version history: the plan is printed first (what goes with them, what is in the way, the results kept on hosts) and asked about on a terminal; elsewhere `--yes` is needed. Refused while something left depends on them or a launch still runs | [Deleting and restoring](../concepts/campaigns.md#deleting-and-restoring) |
 | `naavik deletions list [--json] / show ID / restore ID [--yes]` | every deletion, newest first; what one removed; everything it removed brought back as it was (refused when a file is at one of its paths again) | [Deleting and restoring](../concepts/campaigns.md#deleting-and-restoring) |
 | `naavik components list / schema NAME / roles / events` | the registered components and the configuration each accepts, the declared roles, the event types | [`naavik components`](#naavik-components) |
@@ -111,6 +114,32 @@ campaign that does not exist, an existing file, a mission naming another
 campaign's session, a move breaking what a campaign's files may name, a new
 name that is no file name or is taken.
 
+## `naavik tags`
+
+A checkout's [tags](../concepts/tags.md): names put on its config files, the
+launches made from it here and their experiments, each with a colour and a
+description. Every command takes `--repository PATH` (default: the current
+folder). A TARGET is a graph id (`file:<path>`, `launch:<ID>`,
+`experiment:<launch ID>/<name>`) or a path to one of the checkout's files.
+
+| Command | Does |
+|---|---|
+| `naavik tags list [--json]` | every tag, in the order made: its colour, how many it is on (and how many of those are not in the graph now), its description |
+| `naavik tags show NAME [--json]` | one tag: what it is on (a file where it is now), and what is not in the graph now |
+| `naavik tags create NAME [--colour COLOUR] [--description TEXT]` | make a tag (its colour: lime, violet, orange or sky, by name or `#rrggbb`; the next of them unless given) |
+| `naavik tags add NAME TARGET...` | put a tag on what the graph has (made when there is none); putting it on twice changes nothing |
+| `naavik tags remove NAME TARGET...` | take a tag off |
+| `naavik tags members NAME [--of file\|launch\|experiment] [--direct] [--json]` | what a tag selects: what it is on, then what hangs under those in the graph (never another launch); `--direct`: only what it is on |
+| `naavik tags rename NAME NEW_NAME`, `recolour NAME COLOUR`, `describe NAME TEXT` | change a tag's name, colour or description |
+| `naavik tags delete NAME` | delete a tag (undo brings it back) |
+| `naavik tags undo`, `naavik tags redo` | take back the latest change to the tags; make it again |
+| `naavik tags import-annotations` | copy in the tags annotations put on this checkout's launches and experiments (those on runs and other checkouts' launches counted and left out) |
+
+Exit status `2` with the reason on standard error for what is refused: a
+target not in the graph or not well formed, a name taken or not well
+formed, a colour that is not one of the four, no tag by that name, nothing to undo
+or redo.
+
 ## `naavik components`
 
 The component catalog: every component registered for a session type (the
@@ -176,7 +205,7 @@ So far the API reads (`GET`; the OpenAPI description is
 | `/missions/LAUNCH/experiments/NAME/output?attempt&tail` | an experiment's raw output as `output.text` events, terminal codes kept; with `tail=BYTES`, from a line's start in about its last `BYTES` |
 | `/missions/LAUNCH/experiments/NAME/files` | the files of its latest session, listed on its host (`path` relative to the session directory, `size`, `modified`): regular files only, not checkpoints or unfinished data files |
 | `/missions/LAUNCH/experiments/NAME/file?path` | one of those files, read on its host: images and text (`png`, `jpg`, `gif`, `webp`, `svg`, `txt`, `log`, `md`, `yaml`, `csv`, `json`) as their type, any other as a download; each with `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`. A path outside the session directory (`..`, an absolute path, a link leading out) is `400 failed`; checkpoints, unfinished or missing files `404`; a file over 50 MiB `413 too_large` (fetch the mission to open it) |
-| `/missions/LAUNCH/checkpoints?fetched_copy` | every complete checkpoint of its experiments (iteration, the run's iterations, when written; from the manifests), with what each varied, read where it ran or (`fetched_copy`) from its copy in `hpc-results/`, as `naavik checkpoints` |
+| `/missions/LAUNCH/checkpoints?fetched_copy` | every complete checkpoint of its experiments (iteration, the run's iterations, when written; from the manifests), with what each varied, read where it ran or (`fetched_copy`) from its copy in the project's fetched directory, as `naavik checkpoints` |
 | `/missions/LAUNCH/failures` | its failed experiments grouped by how they failed (`signature`, each experiment's state, detail and whole `error`), the largest group first, as `naavik failures` |
 | `/missions/LAUNCH/gpu-hours` | its GPU time from its recorded runs (each run: `gpus`, `gpu_hours`, `open_ended`; `experiments_with_runs` of `experiment_count`), as `naavik gpu-hours` |
 | `/missions/LAUNCH/runs`, `/missions/LAUNCH/runs/RUN`, `/missions/LAUNCH/runs/A/diff/B?all_keys` | the mission's runs, read on its host (`where`, `problems`: what could not be read), as `naavik runs list / show / diff --mission` |
@@ -185,7 +214,13 @@ So far the API reads (`GET`; the OpenAPI description is
 | `/hosts`, `/hosts/HOST/usage` | the hosts of the hosts file, and what one is doing now for you, as `naavik hosts [HOST] --json` (a host not in the hosts file `422 invalid`) |
 | `/runs?cursor&limit&state`, `/runs/RUN`, `/runs/A/diff/B?all_keys` | the run registry, as `naavik runs list / show / diff` (a run by the start of its id; `state=running`: only the runs going now) |
 | `/annotations?starred&tag`, `POST /annotations` | every annotated launch, experiment and run (`target`, `starred`, `tags`, `note`, `changed`), only the starred or one tag's when asked; a change (`{target, kind: star\|tag\|note, value, present}`) answers what the target has now, as `naavik annotate` |
-| `/comparisons/summary?mission&run&metric&tag&metrics&last_n&seed_groups&seed_key&ignore_key&include&exclude&sort` | the sessions of launches and recorded runs compared as `summarize` compares them (a launch read where it ran when that is this machine, else from the repository's `hpc-results/` copy, never downloaded; never a path): columns, each session's hyperparameters and metrics (its scalars left out; `metrics=false`: without any metric, so also sessions that write none, `422 invalid` with `metric` or `tag`), seed groups with their stats, `shared`, problems, and `sources`: where each mission is read (`fetched`: from a copy, with its `host` and `fetched_at`, the last fetch); a mission that ran elsewhere with no copy `409 not_fetched`, a problem per such mission located at its place in the request (`["mission", i]`); what cannot be compared `422 invalid`; `tensorboard_command`: the command showing the sessions compared that have TensorBoard files in TensorBoard, each under its session id (null when none has) |
+| `/tags`, `POST /tags`, `POST /tags/members`, `POST /tags/edit`, `POST /tags/delete`, `POST /tags/undo`, `POST /tags/redo` | the checkout's [tags](../concepts/tags.md) as `naavik tags` keeps them: each `{name, colour, description, members, gone}` (`members`: what it is on in the graph now, a file where it is now; `gone`: what is not in the graph now) and `steps` (`{undo, redo}`: what each would take back or make again, null: nothing), and `palette` (the colours a tag may have, `{name, colour}`, in the order new tags take them). A tag made (`{name, colour, description}`), put on or taken off graph ids (`{name, nodes, present}`), renamed or given another colour or description (`{name, rename_to, colour, description}`), deleted (`{name}`), undone or redone; each answers the tags after it. Refused (`400 failed`): a node not in the graph or not well formed, a name taken, a colour not one of the palette's; no tag by that name: `404`; nothing to undo or redo: `409 nothing_to_undo` |
+| `/tags/members?name&of&direct` | what a tag selects (`items`, each `{node, direct}`): what it is on, then what hangs under those in the graph (never another launch); only files, launches or experiments with `of`; `direct`: only what it is on |
+| `/missions/overview?file&target&metric&reading&launch&analysis&quantity&own&part&field&checkpoint`, `/missions/overview/verdict?a&b&...` | launches seen at once: a mission `file`'s, or those of the experiments `target`s name (as `/comparisons/config` takes them, of any files): the configurations their experiments ran, placed and linked, each scored by the outcome (`metric`, read as `reading`) over its runs read here, the best and the path to it, what each setting does, and each launch (`here`: its runs are on this machine; its `file` and `number`); the verdict between any two configurations by their `key`s |
+| `/comparisons/config?target` | experiments' configs compared by what they mean, as `naavik compare --json` gives them (`target` repeatable: `experiment:<launch ID>/<name>`, `launch:<ID>`, `tag:<name>` of the bridge's checkout): `experiments`, `components` (each `{name, implementation, present}`), `varying` and `shared` facts (each `{component, path, address, values}`, a value `{value, present, default, origin}`, an origin `{kind, file, at, as_written}`), `groups` (the same configuration but the seed), `defaults_filled`, `problems`. A target naming nothing: `400 failed`; no such launch or experiment: `404` |
+| `/comparisons/sides?side&baseline&metric&reading&step` | what was picked compared as sides, as `naavik compare --side ... --json` gives it (`side` repeatable, `NAME=TARGET[,TARGET...]`; targets as `/comparisons/config` takes them, and `file:<path>`): `sides` (each with its `picks`, the `experiments` that count on it, its `cells` and `shape`), `cells` (a side's runs of one configuration, with their `score`), `facts`, `differences` (each side's values of a setting, each with the graph `node` that sets it; `same`, `between` or `inside`), and `against` (each side against the `baseline`: how they are `related`, the `reading` (`pair`, `within`, `matched`, `best_of_each`, or with a `reason`: `same_runs`, `unread`, `not_alternatives`, `analyses`), its `verdict`, `matched` pairs or where a run sits `within`) |
+| `/comparisons/summary?mission&target&run&metric&tag&metrics&last_n&seed_groups&seed_key&ignore_key&include&exclude&sort` | the sessions of launches and recorded runs compared as `summarize` compares them (a launch read where it ran when that is this machine, else from its copy in the project's fetched directory, never downloaded; never a path): columns, each session's hyperparameters and metrics (its scalars left out; `metrics=false`: without any metric, so also sessions that write none, `422 invalid` with `metric` or `tag`), seed groups with their stats, `shared`, problems, and `sources`: where each mission is read (`fetched`: from a copy, with its `host` and `fetched_at`, the last fetch); a mission that ran elsewhere with no copy `409 not_fetched`, a problem per such mission located at its place in the request (`["mission", i]`); with `target` (as `/comparisons/config` takes it) the sessions of the experiments named, of their launches read here, the others named in `not_here` (refused only when none is here); what cannot be compared `422 invalid`; `tensorboard_command`: the command showing the sessions compared that have TensorBoard files in TensorBoard, each under its session id (null when none has) |
+| `/comparisons/records?target` | what the experiments' runs recorded beside their configs (`target` as `/comparisons/config` takes it): `facts`, each `{group, name, values, differs, unit}` with a value per experiment (`group`: `code`, `where`, `environment`, `devices`, `cost`; `unit`: `hours` or `count` when its values add up over experiments, else null; the environment and devices of its latest run, the cost over every run of it), `attempts`, and `not_here`: the launches whose records are not on this machine |
 | `/comparisons/curves?curve&max_points&...` (the same sources and options) | the metric curves of `curve` tags: each session's points, each seed group's band (per step: mean, std, min, max, `n`, `missing`), a curve over `max_points` reduced keeping its extremes (`reduced_from`) |
 | `/presentation/curves?quantity&first_iteration&last_iteration&max_points&cursor&...` (the same sources and options) | a scalar quantity's curves as `naavik.presentation` gives them, read from the sessions' events: a line per session and a band per seed group in buckets of iterations (each member counting once in a band), within `max_points`; without `cursor` a reset holding everything, with the cursor of the curves shown only the buckets that changed, to replace by their `start` ([Presenting what sessions record](../concepts/presenting-recorded-values.md)) |
 | `/presentation/across?quantity&x&field&best&...` (the same sources and options) | one value per session (`field`: `last`, `best` with `best=min\|max`, `mean_last_n` with `last_n`, `mean` of all its values) against the setting `x` (a column of the summary): a line per combination of the other settings, seeds merged, each point with how many sessions, their mean, deviation, lowest and highest |
@@ -268,7 +303,8 @@ summary names the `session_file` or the `mission_file`, and its
 `overrides` as `naavik extend --override` takes them, at least one) answers what
 it would do (`summary`) and a `prepared` id, kept 10 minutes in the bridge's
 memory; `POST /operations/KIND` with `{prepared}` runs it (`202`) and
-answers the operation. A fetch copies into the repository's `hpc-results/`.
+answers the operation. A fetch copies into [the project's fetched
+directory](../guide/08-missions.md#where-fetched-launches-are-kept).
 
 | Route | Gives |
 |---|---|
@@ -504,10 +540,11 @@ missions (`/missions`: every mission file, each with how many launches it
 has and its newest, a session file launched by itself as its generated
 mission file; and the files launched from that are no longer in the
 repository), a mission
-(`/missions/PATH`: its Mission summary and version history, then New launch: Preview launch and Launch with a host
-(and a host per job, each host's jobs one launch) and the code to run, its launches each with the version of the file it ran,
+(`/missions/PATH`: its overview, with its launches listed under Mission history, each with the version of the file it ran,
 v1, v2, … and whether that is the file now, one launch's file shown or
-compared with the file now, two launches' files compared; its YAML) and the
+compared with the file now, two launches' files compared; then its Mission summary, version history and YAML, and
+Preview launch, one box with a host (and a host per job, each host's jobs one launch) and the code to run, what it
+would launch, what launching would do, and Launch) and the
 sweep builder (**Edit mission**, `/missions/PATH?edit=true`, or a new one
 from a session file at `/missions/new?from=PATH`: the mission's name and note; jobs added, renamed and
 removed, each with its resources (one added or taken away), the most at
@@ -570,10 +607,10 @@ naavik summarize ROOT [ROOT ...] [options]
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `ROOT` | | A directory to look for sessions (`session_*` directories) in: a `sessions_dir`, a directory above several, one session directory, a launch directory, or `hpc-results/<launch-id>`. A ROOT, `--runs` or `--mission` is needed |
+| `ROOT` | | A directory to look for sessions (`session_*` directories) in: a `sessions_dir`, a directory above several, one session directory, a launch directory, or a launch's fetched copy. A ROOT, `--runs` or `--mission` is needed |
 | `--runs RUN` | | The session directories of a [recorded run](../guide/13-run-registry.md) (a run id or a unique beginning; repeatable) |
 | `--mission LAUNCH` | | A launch (its ID or its receipt): read on this machine when it ran here, else from its fetched copy; never downloaded (repeatable) |
-| `--fetched DIR` | `hpc-results` | Where `naavik fetch` put launches from other hosts |
+| `--fetched DIR` | the project's fetched directory | Where `naavik fetch` put launches from other hosts |
 | `--metric TAG[:min\|:max]` | every tag, last only | A scalar tag to report; with a direction its best value too (repeatable) |
 | `--tags GLOB` | | Also report every tag matching `GLOB`, last value only (repeatable) |
 | `--last-n N` | | Also report the mean of each tag's last `N` points |

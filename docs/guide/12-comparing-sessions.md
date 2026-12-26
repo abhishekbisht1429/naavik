@@ -103,15 +103,16 @@ inside it (one directory per instance, `Tensorboard_tensorboard_<suffix>/`,
 whose tags are then prefixed with the directory name).
 
 A root can be a `sessions_dir`, any directory above several of them, a single
-session directory, a launch directory, or `hpc-results/<launch-id>/`.
+session directory, a launch directory, or a launch's fetched copy.
 `--runs RUN` (repeatable) adds the session directories of a
 [recorded run](13-run-registry.md) by its run id, so no root is needed:
 `naavik summarize --runs 01M7KMT17KHK --runs 01M7KMT4A2T9`.
 `--mission LAUNCH` (a launch's ID or its receipt; repeatable) adds a launch:
 its launch directory when it ran on this machine (also [under an earlier
 hostname](08-missions.md)), else its copy fetched by
-`naavik fetch` (in `hpc-results/<launch-id>`; `--fetched DIR` for another
-place). It never downloads: a launch not fetched yet is an error saying so.
+`naavik fetch` (in [the project's fetched
+directory](08-missions.md#where-fetched-launches-are-kept); `--fetched DIR`
+for another place). It never downloads: a launch not fetched yet is an error saying so.
 Several roots go in one report; each session's id then starts with its
 root's name:
 
@@ -222,7 +223,13 @@ run outside naavik whose uncommitted changes were not kept. A launch's
 experiment's comes from its `record.json` (next to `variant.json`), one run
 outside naavik from the [run registry](13-run-registry.md), matched by its
 session directory. Sessions on different code are never one seed group: a
-group's spread is then seed noise, not a code change. A session whose code
+group's spread is then seed noise, not a code change. The runs of a mission's
+launches (`--mission`, and the control room's charts) are the exception: they
+are grouped as the mission's overview groups them, by what each experiment's
+receipt says it ran, so a band on a chart holds exactly a dot's runs. There
+one configuration run on two commits is one group, whose `code` cell says
+`varies` (the JSON report lists each value under `varies`), and the overview
+marks it. Other `--seed-key` or `--ignore-key` choices keep the rule above. A session whose code
 was not recorded (from before these records) shows `unknown`; when no
 session's code is known, the report is as it was. `--ignore-key code` leaves
 the code out. A config that has a `code` setting of its own is reported as a
@@ -331,12 +338,42 @@ analysis that goes through many batches; picked there) against the
 iteration of the checkpoint analysed, a line per other setting that differs
 (a seed group's mean, with a ±std band), so how a trained model's analysis
 changes over its training is read at a glance.
+
+That is the page's **Outcomes**. Launches' experiments (not recorded runs)
+can be looked at through other lenses too, picked above the tables and kept
+in the address; a graph [tag](../concepts/tags.md) can be picked beside
+launches, for the experiments it selects, whatever launches they are of:
+
+- **Overview**: the [mission overview](08-missions.md) of what is picked,
+  whatever mission files its launches are of: their configurations on the
+  ring or as a tree, each scored, the best and the way to it, the selected
+  one with its runs and curves, what each setting does. A mission's own
+  Overview tab is this view of every launch of its file.
+- **Config**: what their configs differ in, by what they mean
+  ([comparing](../concepts/comparing.md)): a column per group of the same
+  configuration (*G1*, its experiments under it), each setting that differs
+  under its component, each value with where it comes from (*vary*,
+  *override*, *session file*, *default* when filled in). The components not
+  every one has come first; what comes with such a component, and what all
+  share, are folded below.
+- **Code & environment**: what their runs recorded: the commit, the host,
+  python, torch, CUDA and the packages, the framework's version, the devices.
+- **Cost**: over every run of each (resumes and restarts): how many, their
+  hours and GPU-hours, how the latest ended.
+
+A column says the value its experiments agree on, else *varies (n)* (the
+values its tooltip); what adds up (runs, hours) is summed over them. The
+metrics and seed groups above belong to Outcomes and show with it.
+
 Like the command, it reads only what is on this machine. A launch that ran
 elsewhere and is not fetched yet is named with a "Fetch its metrics" button:
-it is the Fetch operation of the launch page (shown, then confirmed) with
-what a comparison needs only, every experiment's files but its checkpoints
-and logs (`naavik fetch LAUNCH --state all --checkpoints none --no-logs`);
-once it succeeds the page compares again. A launch read from a copy says so,
+it is the Fetch operation of the launch page with what a comparison needs
+only, every experiment's files but its checkpoints and logs (`naavik fetch
+LAUNCH --state all --checkpoints none --no-logs`). It deletes nothing, is
+small and can be repeated, so one click starts it, with nothing to confirm;
+its plan is shown first only when something is wrong with it (a warning,
+nothing to fetch, or it did not start). The mission overview's **Fetch**
+buttons are the same. Once it succeeds the page compares again. A launch read from a copy says so,
 with where it ran and when it was last fetched; the copy is not refreshed by
 itself, so "Fetch again" brings what the experiments wrote since.
 

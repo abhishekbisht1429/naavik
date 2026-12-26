@@ -362,6 +362,76 @@ def rename_file(root: str | os.PathLike, path: str, name: str, *, kinds=None,
                         summary=f"renamed {move.source} -> {move.destination}")
 
 
+def plan_mission_rename(root: str | os.PathLike, path: str, name: str, *, kinds=None) -> MovePlan:
+    """What calling the mission of the mission file at `path` `name` would
+    write (nothing is written): its `name:` becomes `name`
+    (`MovePlan.mission_names`). Its file follows when it was named after
+    the mission and can take the new name, as `plan_rename` has the name
+    follow the file; a file with a name of its own keeps it (an analysis
+    mission's file is named by when it was made, so its name is never its
+    file's). Refused: a file that is not a mission file, a name that is no
+    mission's name, the name it has."""
+    from naavik.config_files import writing
+    from naavik.config_files.new_files import project_layout
+    from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
+    from naavik.launcher.names import check_name
+    from naavik.launcher.ports.repository import GitRepository
+
+    repository = Path(GitRepository(root).root)
+    graph = read_config_file_graph(repository, REPOSITORY_KINDS if kinds is None else kinds)
+    path = PurePosixPath(path).as_posix()
+    campaign = campaign_of(path, project_layout(repository))
+
+    def refused(why: str) -> MovePlan:
+        return MovePlan(campaign, (), problems=(
+            Problem(f"{path}: {why}", ProblemKind.INVALID_VALUE, Location(file=path)),))
+
+    item = graph.file(path)
+    if item is None or item.kind != MISSION:
+        return refused("only a mission file's mission is renamed")
+    data = (repository / path).read_bytes()
+    writer, document = writing.round_trip(data.decode("utf-8"))
+    if not isinstance(document, Mapping):
+        return refused("is not written as a mission file is")
+    if (problem := check_name(name, "a mission's name")) is not None:
+        return refused(problem)
+    old = document.get("name")
+    if old == name:
+        return refused(f"its mission is called {name} already")
+    if old == PurePosixPath(path).stem:
+        followed, _ = _rename_planned(repository, path, name, kinds)
+        if followed.movable and followed.mission_names:
+            return followed
+    document["name"] = name
+    return MovePlan(campaign, (), would_write={path: writing.dumped(writer, document)},
+                    read={path: hashlib.sha256(data).hexdigest()},
+                    mission_names={path: ("" if old is None else str(old), name)})
+
+
+def rename_mission(root: str | os.PathLike, path: str, name: str, *, kinds=None,
+                   may_write: Callable[[str], None] | None = None,
+                   history: versions.History | None = None) -> MovePlan:
+    """Call the mission of the mission file at `path` `name`, as
+    `plan_mission_rename` plans it: written as `rename_file` writes and
+    recorded in the mission files' history (with the file's move when the
+    file follows), so it can be undone. Refused as `rename_file` refuses.
+    Returns the plan carried out."""
+    from naavik.launcher.ports.repository import GitRepository
+
+    if history is None or not history.record:
+        raise versions.HistoryUnavailable(
+            f"the mission of {path} was not renamed: a rename is recorded in the version history, so that it "
+            "can be taken back, and this rename was asked without it")
+    repository = Path(GitRepository(root).root)
+    plan = plan_mission_rename(repository, path, name, kinds=kinds)
+    if not plan.movable:
+        raise PlanError(list(plan.problems))
+    ((file, (old, new)),) = plan.mission_names.items()
+    moved = "".join(f" (its file: {move.source} -> {move.destination})" for move in plan.moves)
+    return _carried_out(repository, plan, may_write, history, kind=versions.MISSION_FILES,
+                        summary=f"renamed the mission of {file}: {old or '(unnamed)'} -> {new}{moved}")
+
+
 def plan_sharing_move(root: str | os.PathLike, paths: Sequence[str], level: str, campaign: str | None = None, *,
                       kinds=None) -> MovePlan:
     """What moving the shared component files at `paths` to `level` would

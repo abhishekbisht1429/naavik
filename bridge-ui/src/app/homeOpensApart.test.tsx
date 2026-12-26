@@ -74,6 +74,26 @@ test("a dot double-clicked on Home opens its page in a tab of its own, and Home 
   expect(shown()).toMatch(/sweep/);
 });
 
+test("a mission double-clicked on Home is zoomed into first (its ring), then its page opens", async () => {
+  const { graphs } = renderAt("/");
+  await waitFor(() => expect(graphs.drawings.length).toBeGreaterThan(0));
+
+  act(() => graphs.drawings[0]!.open(`file:${SWEEP}`));
+  expect(graphs.drawings[0]!.commands).toContain(`focus mission-ring:${SWEEP} []`);
+  expect(titles()).toHaveLength(1);
+  await waitFor(() => expect(titles()).toHaveLength(2));
+  expect(shown()).toMatch(/sweep/);
+});
+
+test("a session file double-clicked on Home opens at once, nothing zoomed into", async () => {
+  const { graphs } = renderAt("/");
+  await waitFor(() => expect(graphs.drawings.length).toBeGreaterThan(0));
+
+  act(() => graphs.drawings[0]!.open(`file:${SMALL}`));
+  await waitFor(() => expect(titles()).toHaveLength(2));
+  expect(graphs.drawings[0]!.commands.filter((command) => command.startsWith("focus"))).toEqual([]);
+});
+
 test("the side panel's Open on Home opens the page in a tab of its own", async () => {
   const { graphs } = renderAt("/");
   await waitFor(() => expect(graphs.drawings.length).toBeGreaterThan(0));

@@ -36,6 +36,14 @@ JSON_SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
 UNTYPED_KEYWORD = "x-naavik-untyped"
 
 
+def schema_defaults(schema: Mapping | None) -> dict[str, Any]:
+    """The settings a schema (`json_schema` of a component's `config_schema`) gives a default, with it."""
+    properties = (schema or {}).get("properties") if isinstance(schema, Mapping) else None
+    if not isinstance(properties, Mapping):
+        return {}
+    return {key: item["default"] for key, item in properties.items() if isinstance(item, Mapping) and "default" in item}
+
+
 class SchemaMarker:
     """`Annotated[T, marker]` metadata: keywords it adds to `T`'s schema, and
     the same rule checked when a config is parsed, so what a schema says and

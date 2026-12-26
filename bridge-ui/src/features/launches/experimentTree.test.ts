@@ -1,10 +1,11 @@
 import { expect, test } from "vitest";
 
+import contract from "../../../openapi.json";
 import type { Listed } from "./checkpointSelection";
 import { niceTicks } from "../../ui/axis";
 import {
-  allExpanded, axisText, checkpointAxis, collapsed, defaultAxis, experimentTree, firstExpanded, labelRow, levelNames, movedLevel,
-  nodeOf, parents, reopened, runsOfListing, strip, treeLayout,
+  allExpanded, axisText, checkpointAxis, collapsed, defaultAxis, experimentTree, firstExpanded, jobAndRecipe, labelRow, levelNames, movedLevel,
+  nodeOf, parents, reopened, runsOfListing, SEED_SETTINGS, strip, treeLayout,
   type TreeNode,
 } from "./experimentTree";
 import { withSettings } from "./listedForTests";
@@ -195,4 +196,16 @@ test("a run is placed under its value of what other runs varied and it fixed, as
     ["job a", [["recipe lr", ["optimizer:optimizer.kwargs.lr 0.01", "optimizer:optimizer.kwargs.lr 0.1"]]]],
     ["job b", [["recipe depth", ["model.depth 2", "model.depth 8"]]]],
   ]);
+});
+
+test("an experiment's name says its job and recipe when it has them: job/recipe/NNN, or longer", () => {
+  expect(jobAndRecipe("probes/lr/001")).toEqual({ job: "probes", recipe: "lr" });
+  expect(jobAndRecipe("probes/lr/from-sweep/001")).toEqual({ job: "probes", recipe: "lr" });
+  expect(jobAndRecipe("probe-001")).toBeNull();
+  expect(jobAndRecipe("probes/001")).toBeNull();
+});
+
+test("what tells replicates apart is what the bridge groups sessions by", () => {
+  const asked = contract.paths["/api/v1/comparisons/summary"].get.parameters.find((parameter) => parameter.name === "seed_key");
+  expect(asked?.schema).toMatchObject({ default: SEED_SETTINGS });
 });

@@ -11,6 +11,7 @@ import { DataTable, columnsOf } from "../../ui/DataTable";
 import { size } from "../../ui/format";
 import { AnchorLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
+import { runPage } from "../home/pages";
 
 type RunHours = Model<"RunGpuHoursView">;
 
@@ -25,7 +26,7 @@ function runColumns(mission: string) {
       header: "Experiment",
       cell: (cell) =>
         cell.getValue() ? (
-          <AnchorLink to="/launches/$launch/experiments/$" params={{ launch: mission, _splat: cell.getValue() ?? "" }} ff="monospace" size="sm">
+          <AnchorLink {...runPage(mission, cell.getValue() ?? "")} ff="monospace" size="sm">
             {cell.getValue()}
           </AnchorLink>
         ) : (

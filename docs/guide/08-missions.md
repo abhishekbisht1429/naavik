@@ -364,6 +364,12 @@ leaves the editor.
 a mission file (the **Missions** page, `/missions`, or a campaign's
 **Missions** tab, each file with how many launches it has and its newest)
 shows its page, `/missions/PATH`, where nothing is compiled until asked.
+It is one page: its overview (below), with the list of its launches folded
+under **Mission history**, then its **Mission summary**. **New launch**, in
+the header, brings the summary into view, as the ring's middle does. An
+address that named a tab still opens its part: `?tab=launches` with the list
+unfolded, `?tab=file` with the summary in view. A mission never launched has
+no overview yet: its page is its **Launches** (none) and its summary.
 Its **Mission summary** says what the file runs: its **Session file** (the
 base session config), its **Jobs**, each with the resources every
 experiment of it gets and, as a tree always open, the experiments its
@@ -376,16 +382,141 @@ current file**, or *not launched yet (edited since v2)*), with **Version
 history** (each version a launch ran: when it was first launched, how many
 launches ran it, its file shown or compared with the file now) and **Edit
 mission**, which opens the builder above (`/missions/PATH?edit=true`).
-Below a divider, **New launch** has the host and the code to run,
-**Preview launch** (the experiments it would launch and every problem) and
-**Launch** once the preview has none (the commit runs the file once it is
-committed, and the control room never commits; the working tree runs it as
-it is, and the preview says what its snapshot takes: see
-[Uncommitted work](#uncommitted-work-code_to_run-working_tree)); then its
-**Launches**, each with the version of the file it ran (v1, v2, … in the
-order each was first launched, marked **current file** or **edited
-since**), where one picked shows the file it ran or compares it with the
-file now, and two picked compare their files.
+At its end, **Preview launch** opens one box, **New launch**: the host and
+the code to run; the experiments it would launch and every problem,
+previewed as it opens; once the preview has no problem, the **planned
+actions** (what launching would do, checked again at start); and **Launch**,
+which runs it as shown, with no second box to confirm in (the commit runs
+the file once it is committed, and the control room never commits; the
+working tree runs it as it is, and the preview says what its snapshot takes:
+see [Uncommitted work](#uncommitted-work-code_to_run-working_tree)). A
+choice changed there leaves what is shown as it was, held, until **Preview
+again**, which also reads the same choices anew (after a commit made in a
+terminal, say). The launch is followed in the same box; closing it leaves the
+launch running. Data this machine lacks is downloaded from the same box
+(**Review downloads**), and the launch is planned again once it is there.
+The mission's **Launches**, under **Mission history**, say of each the
+version of the file it ran (v1, v2, … in the order each was first launched,
+marked **current file** or **edited since**); one picked shows the file it
+ran or compares it with the file now, and two picked compare their files.
+
+**A mission's overview.** Its page draws all of a mission's
+launches as one picture. A *configuration* is the settings an experiment ran
+with, its seed left out; the experiments of one configuration are its runs,
+whichever launch made them. **Mission history** puts each experiment at
+its outcome under its launch, with the best so far as a line. The **mission
+ring** puts a dot per configuration: the settings every session file shares
+in the middle, a first dot per session file as written, and each further ring
+one more setting changed from that file. An arrow joins two configurations
+that differ the least. The ring writes no change at rest, so its text never
+piles up: hover a dot and its arrows say what each changes; hover an arrow
+and it lights up, its tip saying what changed and by how much the outcome
+moved. An arrow's head stops short of the dot it points at, clear of the
+marks round it. The path to
+the best is lit in gold, the colour of its ★ best (white is the selected
+one's, page-wide), its arrows pointing along it from the session file's dot
+out to the best, scored or not; under the ring it is said a step a line
+(*A0 → A2 · lr → 1e-4 · the step's verdict*), and a step clicked selects the
+configuration it leads to. A run is read as a report reads it: one whose last
+value is not a number has no score by it.
+
+A component one configuration has and another lacks is one change (*the
+`other_model` entry*), however many settings it brings; one that took
+another's place where a binding names it (`role_bindings.model`) is one too.
+
+**When a difference counts.** A difference is *better* only past its margin:
+the noise of the difference times the 5% point of Student's t. The noise comes
+from how far runs of one configuration lie apart (their seeds), pooled over
+every configuration of the overview, so a pair with one run a side is judged
+by what the others' seeds show; a side whose own runs lie wider apart counts
+by its own. Over equal configurations about one verdict in twenty says
+*better*, whatever the number of runs. When no configuration ran twice there
+is no noise to judge by, and a verdict only says whose mean is ahead. Runs of
+unequal length are compared at the step both reached. A verdict also says
+what else may explain it: the two ran **different code** (more than one
+commit: an orange mark on the arrow, and on a dot whose own runs are of
+several), **a step is not the same amount of data** (the batch size or the
+processes differ), **a side has failed or stopped runs** (left out of its
+score), or **a side has one run** (its noise is borrowed from the others).
+The ★ best is the best mean; when it is not clearly better than some others,
+its panel names them. A step of the path counts as better by the same rule. **Outcome** picks what scores the dots (a tag of
+its sessions, the last value or the best, which way is better), and **Graph
+| Tree** draws the same configurations as a tree. Clicking a dot shows that
+configuration: its score, what differs from its session file, its runs and
+curves, **Compare with…** and **Launch again with…**. Below: **What each
+setting does** (the pairs that differ in one setting only: the value ahead in
+most of them, in how many past the noise, and its gain at the median), **Every experiment**
+(a line per experiment across its settings, then the step its outcome was read
+at, *step read*: its last point's, or its best point's when read by the best;
+*checkpoint iteration* when an analysis of the checkpoints scores it, so runs
+compared at unlike steps show; drag an axis' name sideways to move it, the
+outcome staying last; every axis grows upwards) and, when the mission's
+checkpoints were analysed, **Training vs analysis**.
+
+The ring and the tree zoom with Ctrl (⌘ on a Mac) and the wheel, or a pinch;
+a plain wheel still scrolls the page. Drag to move round, double-click (or
+**Fit the whole**) to see it all again. The bar between the drawing and the
+selected configuration drags to share the width (double-click: back to its
+first share). Inside a dot is its score, coloured from deep violet for the
+worst to gold for the best, lighter all the way (in the tree, a longer bar
+along its track is a larger score, and the heading says which way is better);
+the same colours mark a score wherever the overview draws one. Round a dot are its runs' states, in Home's colours (green done, blue
+running, yellow waiting, orange stopped, red failed; an arc each when they
+differ), and a wave round a dot still running. The state pills over the drawing hide runs by their
+states: on the ring and the tree a dot's arcs, its wave, its launches and its tip are then of its shown runs alone
+(the tip says how many are hidden), and a configuration none of whose runs is shown stays faint where it is. Its
+score stays what it is, over its finished runs; the selected configuration's panel and **Mission history** list
+every run, whatever is hidden. On **Mission
+history** a run running or stopped part way (interrupted, preempted,
+cancelled) is a diamond, and one that failed a cross. Each run
+opens its experiment page (↗). **Compare with…** and a second dot compare the
+two in place: their scores, the verdict (by the arrows' rule, whether an
+arrow joins them or not) and what they differ in, with their curves; **Open in Comparisons ↗** takes the pair to the Comparisons page. A
+path to the best that goes through configurations with no score yet is
+drawn dashed and says so.
+
+An analysis mission whose `from_mission` reads this mission's launches is
+listed in the header (*analysed by probes.yaml*), and **Outcome** offers
+what its analyses recorded (*probe/acc · probes.yaml · depth 12*): the dots
+are then scored at each configuration's latest checkpoint analysed (or its
+best), and the ones never analysed are grey. An analysis mission's own
+overview places its configurations on the training configurations it read
+(a training session file × its own as the starting dots, the training's
+settings named *source lr*), scores them by what its analyses recorded, and
+shows below **What its analyses recorded**: every quantity at each checkpoint
+analysed, a family's or tensor's entries as a grid. Analyses not fetched to
+this machine are read once fetched.
+
+A checkpoint an analysis read is named by its launch and run, not its path:
+*#1 sweep/003* (launch #1's run `sweep/003`), with its iteration (*@12k*), or
+when it was saved, only where two of one run are named; the whole path is its
+tooltip. Two analysis
+missions made in the builder from one draft (`launch-analysis/…-20261221T060128Z.yaml`)
+are told apart by the day they were made, *(Dec 21)*, with the time where
+the day is shared. The selected configuration's charts are the figures of
+the other pages (zoom, a read-out under the pointer, a legend that hides
+lines): what scores the page first, each as wide as the panel and side by
+side only where both have room. Scored by an analysis, the first is that
+quantity at the configuration's checkpoints analysed, and its own sessions'
+metric is a second chart that says so (*its own sessions: not what scores
+the page*). Values at a single checkpoint are no chart: they are said in its
+place (*one checkpoint is no curve*), as is a configuration not analysed, in
+the pair compared too; no other metric is drawn for them. A single run is
+one line, with no mean of one beside it. **Results** links each training
+launch's analysis results page, read by the session file its analyses ran.
+
+The address says what is shown (`?tab=overview&configuration=…&launch=…`,
+and the outcome), so a copied link opens the same view. Every name that has a
+page links to it: a launch's number (*#3*, on the timeline too) to the launch,
+a run to its experiment page, a session file to its page, an analysis mission
+to its overview. Under the timeline, a line says how many launches there are
+and how the newest stands; **show the list** unfolds the list of them, which
+numbers each launch as the overview does (#1 the oldest). A row hovered
+lights that launch's configurations, and its number keeps it lit. The list
+does not wait for the overview: where that cannot be read, it stands for the
+history. A launch's page, a run's page
+and a launch compared in Comparisons link up to their mission's overview, and
+a campaign's launches grouped by mission file link to theirs.
 
 **A host per job.** Every job runs on the launch host unless **Hosts per
 job** (on a mission of several jobs) gives it another. The jobs on one host
@@ -398,6 +529,41 @@ host. **Remember these choices** keeps each job's host too.
 A launch's page (`/launches/LAUNCH`) says the mission it is of and the
 version of its file it ran.
 
+**An analysis launch's page.** A launch whose every experiment analyses a
+checkpoint is titled **Analysis launch** and leads with what an analysis is
+looked at for. Under its title, a line links each launch it analysed and
+says how many runs and checkpoints, the analysis session file and the host.
+**What it analysed** is a table of the training runs it read (rows) and
+their checkpoints' iterations (columns); each cell is this launch's
+experiment for that run and checkpoint, shown by its state and linked to its
+page, and one that failed is marked and links to its log. An experiment whose
+checkpoint is not known (one chosen when it starts has a column *when it
+starts*; one the launch does not name is listed under the table) is still on
+the page. **What it recorded** draws this launch's results in place, as its
+results page does, with every checkpoint it analysed selected; **Open
+results** opens that page, and one line says so while it has recorded
+nothing. Everything a training launch's page shows -- the Launch, Setup and
+Experiment Run phases with its runs, Usage, Action history, its chain, and
+the actions an analysis rarely needs (Resume or restart, Extend, Compare
+sessions, Cancel some) -- is under **Run details**, below. It is closed
+until you open it, which the browser remembers, and it opens by itself when
+something in it needs you: a setup step that failed or is blocked, a launch
+that reports a problem, or a link to a setup step's log. A launch that
+trains, or that mixes training and analysis, has the page described here
+unchanged.
+
+**An analysis experiment's page.** An experiment of such a launch is
+titled by what it analysed (*Analysis: RUN at iteration N*), with its own
+name under it and links to the launch it analysed and to its own launch.
+Its page has no tabs: **Recorded** shows its numbers (a table of the values
+it recorded, or their charts) and its recorded data, then **Log** shows its
+run's log. **Run details**, below, holds the rest as a training
+experiment's page has it: progress in iterations with loss, grad norm and
+learning rate, checkpoints and attempts, its files, its records and **View
+config**. It opens by itself when the experiment failed before it recorded
+anything or a setup prerequisite failed. **Retry**, **Cancel** and
+**Resume** stay beside its title.
+
 **A generated mission's page.** A session file launched by itself is
 launched as the mission file naavik generates from it, so it has a
 mission page too (`/missions/SESSION-PATH`, marked **generated**; a
@@ -406,9 +572,12 @@ launch with no choices of its own would generate now (the project's run
 defaults); its version is the session file's. **Edit session file** opens
 the session, and **Save as a mission file** starts a regular one from it
 (`/missions/new?from=PATH`): a generated mission file is not edited, and
-`?edit=true` says so. **New launch** launches the session file by itself,
-asking its host, GPUs, time limit and code as the session's **Launch**
-does. A launch of it picked under **Launches** shows the mission file it
+`?edit=true` says so. **Launch**, at the end of its summary, launches the
+session file by itself, as the session's **Launch** does, in one box: its
+host, GPUs, time limit and code; **Preview**, which shows under them what
+launching with them would do; and **Launch**, which runs it as shown and is
+followed there (a choice changed since holds it until **Preview again**). A
+launch of it picked under **Launches** shows the mission file it
 generated, then the session file it was generated from as it was then (a
 launch from before naavik kept the generated text shows only the latter).
 
@@ -495,38 +664,42 @@ training ran on, saying how many experiments it would launch, or each
 problem (a checkpoint missing, a session check failing, the host unable to
 read the training's checkpoints), a problem of many experiments said once
 with how many, at most five listed. Only what this page decides is
-checked: how it is launched -- its job's GPUs, CPUs and walltime, how many
-experiments a job holds, uncommitted files -- is the builder's, so it is
-left out here. **Analyse selected checkpoints** opens the builder on a new
-mission file analysing exactly those, its job asking for the GPUs the
-session needs (none for one on the CPU): a recipe per set of iterations
-(more than three named by how many and their range,
+checked: how it is launched -- its GPUs, CPUs and walltime, its code -- is
+its launch box's, so it is left out here. **Analyse selected checkpoints**
+opens the launch box of the analysis session file (the box a session file
+launched by itself has: host, GPUs, time limit, code, a note; **Preview**,
+then **Launch**, followed there) on exactly those checkpoints: a recipe per
+set of iterations (more than three named by how many and their range,
 `at-19-from-2000-to-38000`), each
 with its [`from_mission`](#analysing-another-missions-checkpoints-from_mission)
 (`checkpoint: [iterations]`). With the rule open, **Analyse matching**
-opens it on a new mission file that keeps the rule instead (one recipe,
-`checkpoint: {multiple_of: ...}`, see
-[the rule](../reference/mission-files.md#from_mission)): launching that
-file again later analyses the checkpoints that match then. The builder shows each recipe's `from_mission`
-and, for each experiment it would launch, the checkpoint it analyses. It
-is previewed for the host the training launch ran on (where
-its checkpoints are; it says so when your hosts file no longer lists that
-host), and you can pick another; then create, commit and launch it as any
-mission file. Each analysis is a new file of its own, saved by default in
-the `launch-analysis/` folder of the missions folder of the analysis
-session file's campaign (`campaigns/<name>/missions/launch-analysis/`),
-since a campaign's session runs only from its own campaign's mission files;
-a session file outside every campaign gives `missions/launch-analysis/`.
-It is named by the session file, the analysed launch's mission name and
-the UTC time the builder opened (`probe-train-20261210T143005Z.yaml`), so
-another analysis never needs a new name; its mission `name` stays the
-session file's, so its launch IDs carry one time only. An analysis whose
+opens it on the checkpoints the rule matches when it is launched (one
+recipe, `checkpoint: {multiple_of: ...}`, see
+[the rule](../reference/mission-files.md#from_mission)).
+
+Such an analysis is a launch of the session file's own mission, the one
+generated from it (as `naavik launch --session` makes): what it analyses is
+a choice of that launch, beside its host and GPUs, and no mission file is
+written or committed. So an analysis session file has one mission, however
+many launches and checkpoints it analysed: analysing other checkpoints, or
+another launch, with it is one more launch of that mission, and its page's
+launches each say what they analysed (the launch, how many checkpoints,
+with their results). The box suggests the host the training launch ran on
+(where its checkpoints are) unless you remembered another, and, where
+neither you nor the project says its GPUs, gives each experiment the GPUs
+the session needs, so the checkpoints are analysed side by side rather than
+each holding the host's whole pool in turn. On a host that takes no session
+file by itself (a scheduler that needs an allocation, see
+[launching a session file](#one-session-file-followed-naavik-launch---session)), the box
+says so and links the mission builder on a mission file for the same
+analysis, whose job says the allocation; a sweep over the analysis's own
+settings is likewise a mission file you write, its recipes'
+`from_mission` naming the checkpoints. An analysis whose
 session file the repository no longer has (as an analysis session file)
 keeps its card, to see its results, but cannot be picked for another.
 
-While the launch runs, **Analyse when it ends** opens the builder on an
+While the launch runs, **Analyse when it ends** opens the same box on an
 analysis that runs after it, on each experiment's newest checkpoint then.
-The builder's **Back to Launch …** (the launch as the trail names it) returns to this page.
 
 Then **Analyses run**: a card for each analysis launched on
 these checkpoints, the newest first. A card names its launch (linked), its
@@ -683,8 +856,8 @@ ok: 6 experiment(s) in 1 job(s); commit ...
 - **What there is to choose from:** `naavik checkpoints <id>` lists every
   complete checkpoint of the training launch, each experiment with what it
   varied and each checkpoint's iteration and when it was written (read from
-  the manifests on its host; `--fetched-copy` reads `./hpc-results/<id>`
-  instead).
+  the manifests on its host; `--fetched-copy` reads its fetched copy
+  instead, in [the project's fetched directory](#where-fetched-launches-are-kept)).
 
   ```text
   $ naavik checkpoints arch-20261118T090000Z-9e04101571a2
@@ -707,15 +880,18 @@ ok: 6 experiment(s) in 1 job(s); commit ...
   running gives the checkpoints written so far -- unless the analysis runs
   `after` it: then each task chooses its checkpoint when it starts
   ([below](#running-after-another-launch-after)).
-- **Where the source is read.** On the host the analysis runs on, if the
-  training ran there. For a launch on this machine, a training launch
-  from another host is read from its fetched copy, `./hpc-results/<id>`,
-  when there is one (`naavik fetch <id>`; add `--checkpoints all` for
-  `checkpoint: all`), without reaching the training's host. Otherwise it
-  is read on the training's host, and the checkpoints the analysis
-  chooses are copied when it is launched
-  ([below](#checkpoint-copies-an-analysis-on-another-host)). The source's
-  receipt must be on this machine.
+- **Where the source is read.** Where the training ran, read-only,
+  whatever of it is fetched here: on the host the analysis runs on, if
+  the training ran there; otherwise on the training's host, and the
+  checkpoints the analysis chooses are copied when it is launched
+  ([below](#checkpoint-copies-an-analysis-on-another-host)). Only when
+  the training cannot be read where it ran (its host is not reached, or
+  its folder there is gone), a launch on this machine reads its fetched
+  copy (`<id>/` in
+  [the project's fetched directory](#where-fetched-launches-are-kept))
+  alone, if there is one: the launch's notes say so, and a checkpoint
+  that copy lacks is reported as missing there, not as one the training
+  never wrote. The source's receipt must be on this machine.
 - **Fine-tuning from each checkpoint.** In a training session, `into`
   must be an import's checkpoint (`{path: import_components.<name>.checkpoint}`):
   each checkpoint chosen makes one fine-tune starting from it. The receipt
@@ -743,6 +919,13 @@ ok: 6 experiment(s) in 1 job(s); commit ...
   as `overrides` writes one, such as `session_config.max_iterations`),
   offering the places whose values differ between its launches. A launch
   whose receipt was written before receipts recorded this is "not recorded".
+- **A launch's receipt keeps what tells later what ran.** Beside the
+  sessions: where each value comes from, with each session file as written
+  (`experiment_origins`), and what the launch's own code filled in where a
+  session says nothing (`experiment_defaults`, from the code check; left out
+  when the check is off). Comparisons read them from the receipt, so they
+  need neither the repository as it was nor the code as it was
+  ([what an experiment ran](../concepts/comparing.md#what-an-experiment-ran)).
 
 #### Checkpoint copies: an analysis on another host
 
@@ -768,7 +951,8 @@ note: the 6 chosen checkpoint(s) of arch-20261118T090000Z-9e04101571a2 are copie
   `manifest.json` (which records every component file's) and of its
   `session.pt`.
 - **Through this machine**: a copy the host lacks is first fetched into
-  the training's fetched copy here, `./hpc-results/<id>` (that checkpoint
+  the training's fetched copy here, `<id>/` in the project's fetched
+  directory (that checkpoint
   and the launch's own small files only, recorded in its `fetched.json`),
   checked against its manifest and its key, then uploaded like any other
   upload. The fetched copy is kept, so a later analysis of it elsewhere
@@ -784,12 +968,13 @@ note: the 6 chosen checkpoint(s) of arch-20261118T090000Z-9e04101571a2 are copie
   launch it once the training has ended.
 - A training launch on this machine analysed on a host is copied from
   its own folder, with nothing to fetch.
-- **An analysis on this machine** of a training launch on a host, with no
-  fetched copy of it here yet, fetches the checkpoints it chooses into
-  that fetched copy when it is launched, and reads them there: the
-  fetched copy is the copy, and nothing is sent. Later launches read the
-  fetched copy as it is, without reaching the training's host; to analyse
-  other checkpoints of it, `naavik fetch` them first.
+- **An analysis on this machine** of a training launch on a host fetches
+  the checkpoints it chooses into the training's fetched copy here when
+  it is launched, and reads them there: the fetched copy is the copy, and
+  nothing is sent. A checkpoint that copy holds already is not fetched
+  again; one it lacks is fetched, whether the copy was made by
+  `naavik fetch` (of its metrics alone, say) or by an earlier analysis of
+  other checkpoints.
 
 ### Starting from another launch's checkpoint: a checkpoint reference
 
@@ -1247,7 +1432,8 @@ training must be on the same host (as `after` requires), and the launch's
 naavik must be one that chooses checkpoints at start (its setup says so
 otherwise). In the control room, a running training launch's page has
 **Analyse when it ends** under **New analysis** (beside **Analyse selected checkpoints**):
-it opens the builder with such an analysis, and the builder's **Run after
+it opens the launch box on such an analysis, a launch of the analysis
+session file's own mission; in a mission file, the builder's **Run after
 it** on a recipe's `from_mission` turns the waiting on or off. The cards of
 analyses not ended yet say their state; their results are shown when they end.
 
@@ -1952,17 +2138,17 @@ Every experiment also has a [run record](13-run-registry.md) in its launch's
 --mission <launch-id>` reads them on the host, and `fetch` copies them.
 
 ```bash
-naavik fetch <launch-id>            # into ./hpc-results/<launch-id>/
+naavik fetch <launch-id>            # into <the project's fetched directory>/<launch-id>/
 ```
 
 ```
-fetch vit-probes-20261014T220100Z-9a8b7c6d5e4f: 2 experiment(s) from bigred200 into hpc-results/vit-probes-...
+fetch vit-probes-20261014T220100Z-9a8b7c6d5e4f: 2 experiment(s) from bigred200 into ~/.local/share/naavik/fetched/home-me-vit-1c0f5a9be27d/vit-probes-...
   probes/frozen/000              done                     iteration 6000
   probes/frozen/001              done                     iteration 6000
 50 file(s), 1.2 GiB; already here: 0 file(s), 0 B
 fetched 50 of 50 file(s) (1.2 GiB); 0 were already here
 checkpoints: 2 verified
-view: tensorboard --logdir hpc-results/vit-probes-.../tasks
+view: tensorboard --logdir ~/.local/share/naavik/fetched/home-me-vit-1c0f5a9be27d/vit-probes-.../tasks
 ```
 
 For each selected experiment, `fetch` downloads its `record.json`,
@@ -1975,7 +2161,7 @@ relative to the launch directory, under `<dest>/<launch-id>/`.
 
 | Option | Effect |
 |---|---|
-| `--dest DIR` | download into `DIR/<launch-id>/` (default `./hpc-results`) |
+| `--dest DIR` | download into `DIR/<launch-id>/` (default: [the project's fetched directory](#where-fetched-launches-are-kept)) |
 | `--state done` (default) / `finished` / `all` | successful experiments only; any experiment that ended (interrupted and failed ones too, for debugging); also experiments still queued or running (their files may be mid-write) |
 | `--experiment NAME` | these experiments, whatever their state (repeatable) |
 | `--checkpoints latest` (default) / `all` / `none` | which checkpoints of each experiment |
@@ -1991,6 +2177,38 @@ manifest (the SHA-256 of every component file); a mismatch is reported and
 `fetch` exits non-zero. `fetched.json` in the launch's local directory
 records what was fetched, from which host, and each checkpoint's iteration
 and verification. Nothing on the host changes.
+
+### Where fetched launches are kept
+
+A project keeps the launches it fetches in one *fetched directory*, each in
+`<launch-id>/` there. `naavik fetch`, the bridge's **Fetch**, and everything
+that reads a fetched copy (`summarize --mission`, `compare`, `checkpoints
+--fetched-copy`, the mission pages, an analysis launched on this machine)
+use the same one:
+
+1. the directory `naavik-project.yaml` names, `fetched_directory: DIR`: an
+   absolute one, one in your home directory (`~/...`), or one written from
+   the repository's root;
+2. else a folder of the project's own in naavik's data directory,
+   `~/.local/share/naavik/fetched/<the repository's path>-<hash>/`
+   (`$XDG_DATA_HOME/naavik/...` when that is set), so nothing lands in the
+   repository;
+3. except in a repository that already has `hpc-results/` at its root, where
+   fetched launches went before: that folder is used where it is. naavik
+   says so once each time it runs (a command, or the bridge when it first
+   reads it) and moves nothing, so no fetched launch stops being found.
+
+To keep an `hpc-results/` for good, write `fetched_directory: hpc-results`
+in the project file (and commit it, as any change to that file). To move it
+to the project's own folder, run the `mkdir -p ... && mv ...` the notice
+gives. Do not move it while an analysis launched on this machine still has
+to run, or be resumed, on checkpoints fetched there: its plan records their
+paths. Outside a Git repository, the folder the command runs in stands for
+the project.
+
+A folder named on a command is used instead: `fetch --dest DIR`,
+`checkpoints --fetched-copy DIR`, `summarize --fetched DIR`, `compare
+--fetched DIR`.
 
 Fetched checkpoints load locally like any other
 (`Checkpointer.load_checkpoint(path)`, `load_component`, analysis

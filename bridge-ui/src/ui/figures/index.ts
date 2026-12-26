@@ -10,6 +10,7 @@ export { AcrossFigure, ChartFigure, CurvesFigure, GRIDS_UP_TO, opensAsGrid, Scat
 export type { Strip } from "./scenes";
 export { type ChartSlot, type ChartSlotName, type ChartSlots, type CoordinateNames, PLACE_ALONG_TRAINING, slotName } from "./chart";
 export { IterationStrip } from "./IterationStrip";
+export { withGroupNames } from "./scenes";
 export { drawnHeightIn, FigureHeight } from "./height";
 export { type FigurePreferences, useFigurePreferences } from "./preferences";
 export type { ShownRange } from "./range";

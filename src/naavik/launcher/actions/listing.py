@@ -47,6 +47,23 @@ class MissionStatus:
                          receipt_path=str(self.receipt_path) if self.receipt_path else None)
 
     @property
+    def kind(self) -> str | None:
+        """What its experiments run: `analysis`, `training`, or `mixed`
+        (`services.receipt.launch_kind`); None when that is not known."""
+        from naavik.launcher.services.receipt import launch_kind
+
+        return launch_kind(self.receipt)
+
+    @property
+    def analysed(self) -> dict[str, dict]:
+        """What each of its analysis experiments analyses, by experiment
+        name: `{mission, experiment, iteration}`
+        (`services.receipt.analysed_checkpoints`); those not known left out."""
+        from naavik.launcher.services.receipt import analysed_checkpoints
+
+        return analysed_checkpoints(self.receipt)
+
+    @property
     def experiments(self) -> list:
         """Its experiments' rows (empty when its files could not be read)."""
         from naavik.launcher.services.status import is_task

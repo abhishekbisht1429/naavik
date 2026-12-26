@@ -29,7 +29,7 @@ function summary(sessions: Summary["sessions"], columns: string[] = []): Summary
   return {
     metrics: [{ tag: "acc", direction: null }], last_n: null, fields: ["last", "best"],
     columns: columns.map((name) => ({ name, source: "config", seed: false })), sessions, groups: null, seed_keys: [], shared: {},
-    unknown_config_sessions: [], ignored_keys: [], sort: null, problems: [], tensorboard_command: null,
+    unknown_config_sessions: [], ignored_keys: [], sort: null, problems: [], not_here: [], tensorboard_command: null,
     sources: ["eval-old", "eval-older", "eval-oldest", "eval-new", "other"].map((mission) => ({ mission, path: `/fetched/${mission}`, fetched: true, host: null, fetched_at: null })),
   };
 }

@@ -25,12 +25,14 @@ export interface SelectionShared {
   seeds: boolean;
   /** What could not be read of the launch's listing, said. */
   unread?: string;
+  /** Every analysed checkpoint is selected when the selection is first shown; else none is. */
+  allFirst?: boolean;
 }
 
 export function ResultsSelection({ shared, keptAs }: { shared: SelectionShared; keptAs: string }) {
   const { tree, along, locked, fold, seeds, unread } = shared;
-  // Nothing selected at first: the charts wait for checkpoints selected on the tree.
-  const [selected, setSelected] = useKept<Set<string>>(`results-selected:${keptAs}`, () => new Set());
+  // Nothing selected at first: the charts wait for checkpoints selected on the tree (`allFirst`: every one is).
+  const [selected, setSelected] = useKept<Set<string>>(`results-selected:${keptAs}`, () => new Set(shared.allFirst ? tree.selectable : []));
   const [averaged, setAveraged] = useKept<boolean>(`results-averaged:${keptAs}`, false);
   const [branch, setBranch] = useState<TreeNode | null>(null);
   const selectedCount = useMemo(() => [...selected].filter((key) => tree.selectable.has(key)).length, [selected, tree.selectable]);

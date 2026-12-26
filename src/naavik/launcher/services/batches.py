@@ -13,6 +13,7 @@ Nothing else is written.
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
@@ -20,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Iterable
 
 from naavik.launcher.ports.targets import Target, target_of_receipt
 from naavik.launcher.scheduler import LEGACY_SCHEDULER
@@ -93,6 +94,8 @@ class BatchView:
     #: Where launched files are now, shared by the views of one listing
     #: (`config_files.versions.FilesNow`); None: this view reads its own.
     files_now: "FilesNow | None" = field(default=None, repr=False, compare=False)
+    #: The launches it is numbered among (`FileLaunches`), shared by the views of one listing; None: not numbered.
+    of_file: "FileLaunches | None" = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if self.receipt.get("status") != SUBMITTING:
@@ -217,6 +220,18 @@ class BatchView:
         from naavik.launcher.services.mission_file_versions import version_of
 
         return version_of(self.receipt)
+
+    @property
+    def number(self) -> int | None:
+        """Its number among the launches of the file it is listed under, 1 the first launched (`FileLaunches`); None
+        for one found only on its host, or whose file is not known."""
+        return None if self.of_file is None else self.of_file.number(self)
+
+    @property
+    def version_number(self) -> int | None:
+        """The number of the version of that file it ran (`mission_file_version`), 1 the first launched; None when
+        either is not known."""
+        return None if self.of_file is None else self.of_file.version_number(self)
 
     @property
     def one_session_file(self) -> str | None:
@@ -376,7 +391,53 @@ def load_receipts(directory: str) -> list[BatchView]:
             receipt = {"batch_id": name[:-len(".json")], "status": "unreadable receipt",
                        "error": f"{path}: {error}", "nodes": {}}
         views.append(BatchView(receipt, "local", launch=launch, receipt_path=path, files_now=files_now))
+    of_file = FileLaunches(views)
+    for view in views:
+        view.of_file = of_file
     return sort_views(views)
+
+
+def oldest_first(views: Iterable[BatchView]) -> list[BatchView]:
+    """`views` in the order launched (then by id); one whose time is not known counts as launched last."""
+    return sorted(views, key=lambda view: (view.created is None, view.created or datetime.min, view.batch_id))
+
+
+class FileLaunches:
+    """Every launch from here, numbered among those of the file it is listed under (`BatchView.listed_file`, in its
+    repository), and that file's versions they ran, each in the order first launched: what a launch is called
+    (`#3`, of `v2`) wherever it is shown, whichever launches are listed with it."""
+
+    def __init__(self, views: Iterable[BatchView]) -> None:
+        self._views = tuple(views)
+        self._versions: dict[tuple[str | None, str], dict[str, int]] = {}
+
+    @functools.cached_property
+    def _numbers(self) -> dict[str, int]:
+        numbers: dict[str, int] = {}
+        for members in self._by_file.values():
+            numbers.update({view.batch_id: number for number, view in enumerate(members, 1)})
+        return numbers
+
+    @functools.cached_property
+    def _by_file(self) -> dict[tuple[str | None, str], list[BatchView]]:
+        found: dict[tuple[str | None, str], list[BatchView]] = {}
+        for view in oldest_first(self._views):
+            if view.listed_file is not None:
+                found.setdefault((view.repository, view.listed_file), []).append(view)
+        return found
+
+    def number(self, view: BatchView) -> int | None:
+        return self._numbers.get(view.batch_id)
+
+    def version_number(self, view: BatchView) -> int | None:
+        if view.batch_id not in self._numbers:
+            return None
+        file = (view.repository, view.listed_file)
+        if file not in self._versions:          # a version may be looked up in Git: only those of the files asked of
+            ran = dict.fromkeys(each.mission_file_version for each in self._by_file[file])
+            ran.pop(None, None)
+            self._versions[file] = {version: number for number, version in enumerate(ran, 1)}
+        return self._versions[file].get(view.mission_file_version)
 
 
 def sort_views(views: list[BatchView]) -> list[BatchView]:

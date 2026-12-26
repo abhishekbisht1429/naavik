@@ -415,3 +415,18 @@ test("a mission's card is titled by the mission's name, not its file's, and its 
   const order = () => list.getAllByLabelText(/^Mission campaigns/).map((item) => item.getAttribute("aria-label")!.slice("Mission ".length));
   expect(order()).toEqual([missions[1], missions[2], missions[0]]);   // alpha_probe, c_session, zeta_sweep
 });
+
+test("a campaign's launches grouped by their mission file link up to that mission's overview", async () => {
+  const file = "campaigns/vit/missions/sweep.yaml";
+  const answer = repository();
+  renderAt("/campaigns/vit", (url, sent) => (url.pathname === "/api/v1/missions"
+    ? json({ items: [{ mission: "vit-2", status: "running", campaign: "vit", launched_file: file, file_now: file }],
+      next_cursor: null, warnings: [], unreachable_hosts: [] })
+    : answer(url, sent)));
+
+  fireEvent.click(await screen.findByRole("tab", { name: "Launches" }));
+  const launches = await screen.findByLabelText("Launched from this campaign");
+  const up = await within(launches).findByRole("link", { name: `The overview of mission ${file}` });
+
+  expect(up.getAttribute("href")).toBe(`/missions/${file}?tab=overview`);
+});

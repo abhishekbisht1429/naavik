@@ -2,7 +2,6 @@
  * file two of them ran (or one ran and the file now) compared. */
 
 import { Badge, Button, Checkbox, Code, Group, Stack, Text, Tooltip } from "@mantine/core";
-import { useState } from "react";
 
 import { useDomain, usePaged } from "../../api/hooks";
 import type { Model } from "../../api/models";
@@ -16,9 +15,36 @@ import { useLaunchObservation } from "./launchStates";
 import { REFRESH_MS } from "./LaunchesPage";
 import { versionLabels, type VersionLabel } from "./versions";
 import { attemptCount, byLastAttempt, lastResumed } from "./attempts";
+import { AnchorLink } from "../../ui/links";
+import { overviewLink } from "../comparisons/overview/overviewAddress";
+import { useKept } from "../../ui/kept";
+import { plural } from "../missions/describe";
 
 type Launch = Model<"Mission">;
 
+
+/** What an analysis launch analysed: each launch whose checkpoints it read (its page), how many checkpoints (an
+ * experiment each), and the results of this launch's analyses of it. */
+function AnalysedCell({ launch }: { launch: Launch }) {
+  const sources = launch.source_missions ?? [];
+  if (sources.length === 0) return null;
+  const count = launch.experiment_count ?? null;
+  return (
+    <Stack gap={0}>
+      {sources.map((source) => (
+        <Text key={source} size="sm" span style={{ whiteSpace: "nowrap" }}>
+          <AnchorLink to="/launches/$launch" params={{ launch: source }} size="sm" ff="monospace"
+            aria-label={`Analysed launch ${source}`}>{source}</AnchorLink>
+          {sources.length === 1 && count !== null && ` · ${plural(count, "checkpoint")}`}
+          {" · "}
+          <AnchorLink to="/launches/$launch/analysis/results" params={{ launch: source }}
+            search={{ file: launch.one_session_file ?? "", launches: [launch.mission] }}
+            size="sm" aria-label={`The results of ${launch.mission} on ${source}`}>results</AnchorLink>
+        </Text>
+      ))}
+    </Stack>
+  );
+}
 
 function VersionCell({ label, version }: { label: VersionLabel | undefined; version: string | null }) {
   if (!label) return null;
@@ -86,11 +112,16 @@ export function FileComparison({ comparison }: { comparison: Comparison }) {
   );
 }
 
-export function MissionLaunches({ file, currentVersion }: { file: string; currentVersion: string | null }) {
+export function MissionLaunches({ file, currentVersion, onHoverLaunch }: {
+  file: string; currentVersion: string | null;
+  /** Told the launch whose row the pointer is on (null: none): the mission's overview lights it. */
+  onHoverLaunch?: (launch: string | null) => void;
+}) {
   const launches = usePaged("/api/v1/missions", { params: { query: { launched_file: file } } }, { refetchInterval: REFRESH_MS });
   const observation = useLaunchObservation(() => launches.refetch());
-  const [picked, setPicked] = useState<string[]>([]);
-  const [comparison, setComparison] = useState<Comparison | null>(null);
+  // Kept while the page is open: the list folded away and shown again has the launches picked, and what compares them.
+  const [picked, setPicked] = useKept<string[]>(`missionLaunches:picked:${file}`, []);
+  const [comparison, setComparison] = useKept<Comparison | null>(`missionLaunches:comparison:${file}`, null);
   if (launches.error) return <ErrorPanel error={launches.error} />;
   // A launch resumed (or retried, or extended) lately comes first: by its last attempt, then when it was launched.
   const rows = [...new Map(launches.items.map((row) => [row.mission, row])).values()].sort(byLastAttempt);
@@ -112,6 +143,16 @@ export function MissionLaunches({ file, currentVersion }: { file: string; curren
           onChange={(event) => pick(mission, event.currentTarget.checked)} />;
       },
     }),
+    column.display({
+      id: "number", header: "#",
+      cell: (cell) => {
+        const said = `#${cell.row.original.number ?? "?"}`;
+        return (
+          <AnchorLink {...overviewLink(file, { launch: cell.row.original.mission })} size="sm" ff="monospace"
+            aria-label={`Launch ${said} on the overview`} title="Light it on the mission's overview">{said}</AnchorLink>
+        );
+      },
+    }),
     column.accessor("created", {
       header: "Launched", sortFn: "datetime",
       cell: (cell) => (
@@ -120,6 +161,9 @@ export function MissionLaunches({ file, currentVersion }: { file: string; curren
         </Tooltip>
       ),
     }),
+    // Of a mission whose launches analyse (an analysis session file's own: each analysis is a launch of it).
+    ...(rows.some((row) => (row.source_missions ?? []).length > 0)
+      ? [column.display({ id: "analysed", header: "Analysed", cell: (cell) => <AnalysedCell launch={cell.row.original} /> })] : []),
     column.display({
       id: "version", header: "Mission file version",
       cell: (cell) => <VersionCell label={labels.get(cell.row.original.mission)} version={cell.row.original.mission_file_version ?? null} />,
@@ -137,7 +181,8 @@ export function MissionLaunches({ file, currentVersion }: { file: string; curren
       {launches.isPending ? <Text size="sm" c="dimmed">Loading…</Text> : rows.length === 0 ? (
         <Text size="sm" c="dimmed">Not launched yet</Text>
       ) : (
-        <DataTable rows={rows} columns={columns} rowKey={(launch) => launch.mission} label="Launches" />
+        <DataTable rows={rows} columns={columns} rowKey={(launch) => launch.mission} label="Launches"
+          onHover={onHoverLaunch && ((launch) => onHoverLaunch(launch?.mission ?? null))} />
       )}
       {launches.hasNextPage && (
         <Button variant="light" size="xs" w="fit-content" loading={launches.isFetchingNextPage}

@@ -17,6 +17,7 @@ import { DeleteButton } from "../deletions/DeleteButton";
 import { Dot, FileRow, fileName, LIST_WIDTH } from "../components/SharedFile";
 import { GeneratedBadge, type LaunchedFile } from "./launchedFiles";
 import { missionName } from "./missionName";
+import { launchPage } from "../home/pages";
 
 /** A mission's name: the one its file gives (`name`, what its launches are named by), else its file's name. */
 export function missionNameOf(path: string, files: readonly Model<"ConfigFileView">[]): string {
@@ -66,7 +67,7 @@ export function MissionCard({ path, name, generated, runs, modified, launched, p
         ? (
           <Group gap={6} wrap="nowrap" aria-label="Its launches">
             <Text size="xs" c="dimmed">{launched.launch_count} launch{launched.launch_count === 1 ? "" : "es"} · newest</Text>
-            <AnchorLink to="/launches/$launch" params={{ launch: launched.newest.mission }} size="xs">
+            <AnchorLink {...launchPage(launched.newest.mission)} size="xs">
               {ago(launched.newest.created) || launched.newest.mission}
             </AnchorLink>
             {launched.newest.state && <StateBadge state={launched.newest.state} />}

@@ -25,6 +25,8 @@ class MissionSource:
     fetched: bool
     host: str | None
     fetched_at: str | None
+    #: Its receipt's file (None: not known).
+    receipt: str | None = None
 
 
 @dataclass(frozen=True)
@@ -166,7 +168,7 @@ def _batch_sources(batches, fetched: str) -> list[MissionSource]:
             if not os.path.isdir(receipt["batch_dir"]):
                 raise ReportError(f"--mission {batch_id} ran on this machine, but its mission "
                                   f"directory {receipt['batch_dir']} is gone")
-            sources.append(MissionSource(batch_id, receipt["batch_dir"], False, None, None))
+            sources.append(MissionSource(batch_id, receipt["batch_dir"], False, None, None, receipt=path))
             continue
         host = None if target is None else str(target)
         copy = os.path.join(fetched, batch_id)
@@ -176,7 +178,7 @@ def _batch_sources(batches, fetched: str) -> list[MissionSource]:
                                   f"(looked at {copy})")
             missing.append(MissingCopy(index, batch_id, host, copy))
             continue
-        sources.append(MissionSource(batch_id, copy, True, host, last_fetch(copy)))
+        sources.append(MissionSource(batch_id, copy, True, host, last_fetch(copy), receipt=path))
     if missing:
         raise NotFetched(missing)
     return sources

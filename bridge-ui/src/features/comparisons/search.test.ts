@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 
 import { comparisonSearch, comparisonQuery, hasSources } from "./search";
-import { fieldHeader, statsText } from "./tables";
+import { fieldHeader, groupCell, statsText } from "./tables";
 import { ApiError } from "../../api/client";
 import { missionsToFetch } from "./search";
 
@@ -51,4 +51,11 @@ test("experiments picked are compared alone, beside the whole of the other missi
   expect(comparisonQuery(two).include).toEqual(["a/run/x/000", "a/run/x/000/session_*", "b/*"]);
   expect(comparisonQuery(comparisonSearch({ mission: "a" }))).not.toHaveProperty("include");
   expect(comparisonSearch({ mission: "a", run: "r", experiment: "a/x" }).experiment).toBeUndefined();
+});
+
+test("a group's cell says each value where its members do not agree", () => {
+  const row = { name: "G1", hyperparameters: { lr: 0.1, note: "varies" }, members: ["a", "b"], seeds: ["1", "2"], stats: [],
+    varies: { note: ["first", "second"] } };
+  expect(groupCell(row, "lr")).toBe("0.1");
+  expect(groupCell(row, "note")).toBe("first · second");
 });

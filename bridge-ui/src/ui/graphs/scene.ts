@@ -27,8 +27,14 @@ export interface SceneDot {
   dimmed: boolean;
   /** The dot of the page the reader is at (a light goes out from it), or of one they have been at (it glows). */
   mark?: "here" | "visited";
+  /** Picked by the page (for whatever it picks dots: Home, to compare them): a white ring of its own outside every
+   * other, with a tick, as strong round a dimmed dot. */
+  picked?: boolean;
   /** At work now (a launch running): it glows, pulsing, in its middle's colour (else its own). */
   busy?: boolean;
+  /** While tags are lit (a spotlight with colours): the colours of the lit tags it is in, in the order lit (a glow
+   * round it, outside its ring; none: in none of them), and no dot glows in its own colour. None while no tag is lit. */
+  glow?: readonly string[];
   /** Its name is written beside it (all names asked for, or lit). */
   named: boolean;
   /** Its name is left out where it would be written over another name or a dot that has one. */

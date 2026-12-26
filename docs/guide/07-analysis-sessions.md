@@ -91,6 +91,11 @@ class labels:
 (not checkpoints) and previews pictures, text and tensors; any file can be
 downloaded, up to 50 MiB.
 
+An experiment that analyses a checkpoint has a page without tabs: what it
+recorded (its numbers, then this data) comes first, then its log, and its
+files, attempts and records are under **Run details** (see
+[an analysis experiment's page](08-missions.md#building-a-mission-file-in-the-control-room)).
+
 ### Saying what the numbers are
 
 An analysis usually goes through a test set batch by batch, and what it

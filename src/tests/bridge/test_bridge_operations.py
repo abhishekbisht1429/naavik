@@ -56,20 +56,42 @@ def run(api, kind: str, request: dict) -> tuple[dict, dict]:
     return prepared.json(), ended(api, started.json()["operation"])
 
 
-def test_a_fetch_is_shown_then_copies_into_the_repository(hosts, api, nothing_queued,
-                                                         bridge_repository):
+def fetched(repository):
+    """Where the project in `repository` keeps the launches it fetches."""
+    from naavik.launcher.actions.experiments import fetch_destination
+
+    return fetch_destination(repository)
+
+
+def test_a_fetch_is_shown_then_copies_into_the_projects_fetched_directory(hosts, api, nothing_queued,
+                                                                         bridge_repository):
     batch_dir, *_ = hosts
     prepared, done = run(api, "fetch", {"mission": batch_dir.name, "state": "all"})
     summary = prepared["summary"]
     assert summary["kind"] == "fetch" and summary["mission"] == batch_dir.name
-    assert summary["destination"] == str(bridge_repository / "hpc-results" / batch_dir.name)
+    assert summary["destination"] == str(fetched(bridge_repository) / batch_dir.name)
+    assert bridge_repository not in fetched(bridge_repository).parents      # naavik's own, not the repository
     assert summary["files"] > 0 and summary["would_do"][0].startswith("into ")
     assert prepared["mission"] == batch_dir.name and prepared["expires"]
 
     assert done["state"] == "succeeded" and done["error"] is None and done["finished"]
     assert done["summary"] == summary
     assert done["result"]["kind"] == "fetch" and done["result"]["fetched"] == summary["files"]
-    assert (bridge_repository / "hpc-results" / batch_dir.name / "plan.json").exists()
+    assert (fetched(bridge_repository) / batch_dir.name / "plan.json").exists()
+    assert not (bridge_repository / "hpc-results").exists()
+
+
+def test_a_fetch_copies_where_the_project_file_says_and_is_read_there(hosts, api, nothing_queued,
+                                                                     bridge_repository):
+    batch_dir, *_ = hosts
+    (bridge_repository / "naavik-project.yaml").write_text(
+        "code: {framework_from: installed, python_paths: ['.']}\nfetched_directory: results/fetched\n")
+    prepared, done = run(api, "fetch", {"mission": batch_dir.name, "state": "all"})
+    copy = bridge_repository / "results" / "fetched" / batch_dir.name
+    assert prepared["summary"]["destination"] == str(copy) and done["state"] == "succeeded", done["error"]
+    assert (copy / "plan.json").exists()
+    listed = api.get(f"/api/v1/missions/{batch_dir.name}/checkpoints", params={"fetched_copy": True})
+    assert listed.status_code == 200 and listed.json()["where"] == f"from its fetched copy {copy}", listed.text
 
 
 def test_a_fetch_prepared_before_the_mission_changed_does_nothing_and_says_so(
@@ -85,7 +107,7 @@ def test_a_fetch_prepared_before_the_mission_changed_does_nothing_and_says_so(
     done = ended(api, started["operation"])
     assert done["state"] == "failed" and done["result"] is None
     assert done["error"]["code"] == "plan_changed" and f"now also: {EXPERIMENT}" in done["error"]["message"]
-    assert not (bridge_repository / "hpc-results").exists()
+    assert not fetched(bridge_repository).exists()
 
 
 def test_an_operations_events_end_with_how_it_ended(hosts, api, nothing_queued):
@@ -267,8 +289,8 @@ def test_a_mission_from_a_cluster_is_compared_once_its_metrics_are_fetched(on_a_
     assert refused.json()["code"] == "not_fetched", refused.text
     _, done = run(api, "fetch", {"mission": mission, "state": "all", "checkpoints": "none", "logs": False})
     assert done["state"] == "succeeded", done["error"]
-    copy = bridge_repository / "hpc-results" / mission
-    assert not list(copy.glob("**/checkpoints/*/manifest.json"))           # metrics only
+    copy = fetched(bridge_repository) / mission
+    assert copy.is_dir() and not list(copy.glob("**/checkpoints/*/manifest.json"))           # metrics only
     compared = api.get("/api/v1/comparisons/summary", params={"mission": mission})
     assert compared.status_code == 200, compared.text
     assert len(compared.json()["sessions"]) == 4

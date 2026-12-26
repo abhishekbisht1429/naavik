@@ -805,3 +805,10 @@ def test_a_report_and_a_chart_of_the_same_sessions_say_the_same(tmp_path):
     for field, read in (("mean_last_n", lambda metric: metric.mean_last_n), ("best", lambda metric: metric.best)):
         shown = presentation.across(selection, "loss", lr, field=field, best="min", last_n=3)
         assert {point.x: point.mean for point in shown.lines[0].points} == {rate: read(metric) for rate, metric in reported.items()}
+
+
+def test_a_setting_written_as_another_kind_of_number_is_the_same_setting(tmp_path):
+    for name, rate, seed in (("a", 1, 1), ("b", 1.0, 2), ("c", True, 3), ("d", "1", 4)):
+        write_session(tmp_path / name, losses(1.0), config(lr=rate, seed=seed, sessions_dir=str(tmp_path / name)))
+    summary = _summary(tmp_path)
+    assert sorted(len(group.members) for group in summary.groups) == [1, 1, 2]

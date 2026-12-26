@@ -20,6 +20,7 @@ import { type ChartEncoding, coordinateText, figureSlots, valuesOf } from "./cha
 import { MarkedBar } from "./Checkpoints";
 import type { AxisKind } from "./experimentTree";
 import { analysisOfLine, placeText, type ResultsTable, resultsTable, type TableRow, type RunAnalysis, type Shown } from "./resultsTable";
+import { runPage } from "../home/pages";
 
 /** What every chart is asked and arranged with: the page's choices and the checkpoints it shows. */
 export interface Asking {
@@ -266,7 +267,7 @@ function CellPanel({ table, opened, quantity, field, marked, onMarked, onOpened 
           </Stack>
           {cell.analysis_launch && cell.analysis_experiment && (
             <Stack gap={6}>
-              <AnchorLink to="/launches/$launch/experiments/$" params={{ launch: cell.analysis_launch, _splat: cell.analysis_experiment }} size="sm"
+              <AnchorLink {...runPage(cell.analysis_launch, cell.analysis_experiment)} size="sm"
                 title={`${cell.analysis_launch} · ${cell.analysis_experiment}`}>
                 Open its analysis: its logs and recorded data
               </AnchorLink>

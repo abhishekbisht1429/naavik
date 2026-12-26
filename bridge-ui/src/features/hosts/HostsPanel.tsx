@@ -18,6 +18,7 @@ import { Loading } from "../../ui/Loading";
 import { StateBadge, stateTone } from "../../ui/StateBadge";
 import { HostSettingsLink } from "../settings/HostSettingsDialog";
 import { AddHostButton, HOST_REFRESH_MS, memoryText, poolText } from "./HostsPage";
+import { launchPage, runPage } from "../home/pages";
 
 type Host = Model<"HostEntryView">;
 type Gpu = Model<"GpuUsageView">;
@@ -171,7 +172,7 @@ function Runs({ mission, experiment, node, name, job }: { mission: string | null
   const says = (what: string | null) => [what, `job ${job}`].filter(Boolean).join("\n");
   if (mission && experiment) {
     return (
-      <AnchorLink to="/launches/$launch/experiments/$" params={{ launch: mission, _splat: experiment }} ff="monospace" size="xs" display="block"
+      <AnchorLink {...runPage(mission, experiment)} ff="monospace" size="xs" display="block"
         truncate="start" ta="left" title={says(experiment)}>
         <bdi dir="ltr">{experiment}</bdi>
       </AnchorLink>
@@ -179,7 +180,7 @@ function Runs({ mission, experiment, node, name, job }: { mission: string | null
   }
   if (mission) {
     return (
-      <AnchorLink to="/launches/$launch" params={{ launch: mission }} ff="monospace" size="xs" display="block" truncate="start" ta="left" title={says(mission)}>
+      <AnchorLink {...launchPage(mission)} ff="monospace" size="xs" display="block" truncate="start" ta="left" title={says(mission)}>
         <bdi dir="ltr">{node ?? mission}</bdi>
       </AnchorLink>
     );
@@ -216,7 +217,7 @@ function Jobs({ jobs }: { jobs: Job[] }) {
       {jobsByLaunch(jobs).map(({ launch, jobs: of }) => (
         <Box key={launch ?? ""}>
           {launch
-            ? <AnchorLink to="/launches/$launch" params={{ launch }} size="xs" fw={600} display="block" truncate title={launch}>{launch}</AnchorLink>
+            ? <AnchorLink {...launchPage(launch)} size="xs" fw={600} display="block" truncate title={launch}>{launch}</AnchorLink>
             : <Text size="xs" fw={600}>Of no launch known here</Text>}
           <Stack role="list" aria-label={launch ? `Jobs of ${launch}` : "Other jobs"} gap={4} pl="xs">
             {of.map((job, at) => (

@@ -43,10 +43,13 @@ export interface TreeRunProgress {
 const NOT_STARTED = new Set(["pending", "waiting", "held", "queued", "submitted", "staged", "not started", "not submitted yet"]);
 
 /** A scheduler's state, as one of the tree's ended states (null: not ended). */
+/** The other ends by failing (the core's `FAILED_STATES`). */
+const FAILED = new Set(["ended without a record", "timeout", "out_of_memory", "node_fail", "boot_fail", "deadline", "revoked"]);
+
 function endedState(state: string): RunState | null {
   if (state === "done" || state === "completed" || state === "succeeded") return "completed";
-  if (state === "cancelled" || state === "interrupted") return "cancelled";
-  if (state.startsWith("failed") || state === "ended without a record" || state === "timeout" || state === "out_of_memory") return "failed";
+  if (state === "cancelled" || state === "interrupted" || state === "preempted") return "cancelled";
+  if (state.startsWith("failed") || FAILED.has(state)) return "failed";
   return null;
 }
 

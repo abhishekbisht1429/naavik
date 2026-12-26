@@ -135,6 +135,8 @@ export interface GraphStyle {
   tiersAtFirst?: boolean;
   /** The kinds of ring on until the reader chooses; none: the first of `groupings`. */
   ringsAtFirst?: string[];
+  /** Every dot's name is written until the reader chooses (a graph of few dots, read by their names). */
+  namesAtFirst?: boolean;
 }
 
 /** What the reader chose. */
@@ -152,6 +154,10 @@ export interface GraphReading {
   /** The groups of states lit, the rest dimmed (`GraphStyle.states`); none: no filter. A dot in no state (a file) is
    * never dimmed by it. */
   states: string[];
+  /** The dots lit by what the page picked (lit tags' selections), each with the colours of the glow round it (its lit
+   * tags', in the order lit; none: lit, but not in one), the rest dimmed; while there is one, no dot glows in its own
+   * colour. Null: none picked. */
+  spotlight: ReadonlyMap<string, readonly string[]> | null;
   /** The groups of states hidden: their dots are not drawn, nor those drawn `under` one (a launch hidden takes its
    * experiments); the page the reader is at, the dot selected and a local graph's own dots stay. */
   hiddenStates: string[];
@@ -161,6 +167,8 @@ export interface GraphReading {
   visited: string[];
   /** The dot selected (lit; shown whatever its kind or group). */
   selected: string | null;
+  /** The dots the page picked (by id), each ringed as picked and named; none given: none. */
+  picked?: ReadonlySet<string>;
   /** Only the dots up to `depth` lines from these (a local graph; they are shown whatever their kind); null: all. */
   around: { ids: string[]; depth: number } | null;
   /** Dots with no lines shown are shown too. */
@@ -179,8 +187,8 @@ export function firstReading(style: GraphStyle, around: GraphReading["around"] =
     kinds: Object.entries(style.kinds).filter(([, kind]) => kind.shown).map(([name]) => name),
     colouring: Object.keys(style.colourings)[0] ?? "",
     rings: style.ringsAtFirst?.filter((kind) => kind in (style.groupings ?? {})) ?? Object.keys(style.groupings ?? {}).slice(0, 1),
-    hiddenGroups: [], search: "", selected: null, around, lone: true, allNames: false, tiers: style.tiersAtFirst ?? false,
-    forces: DEFAULT_FORCES, states: [], hiddenStates: [], here: null, visited: [],
+    hiddenGroups: [], search: "", selected: null, around, lone: true, allNames: style.namesAtFirst ?? false, tiers: style.tiersAtFirst ?? false,
+    forces: DEFAULT_FORCES, states: [], hiddenStates: [], here: null, visited: [], spotlight: null,
   };
 }
 
@@ -373,11 +381,13 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
   const lit = new Set(nodes.filter((node) => (search !== "" && matches(node)) || node.id === reading.selected)
     .map((node) => node.id));
   const stateOf = new Map(nodes.map((node) => [node.id, style.states?.of(node) ?? null]));
+  const spotlight = reading.spotlight;
   const dimmedDot = (id: string) => id !== reading.here && id !== reading.selected
-    && ((search !== "" && !lit.has(id)) || (reading.states.length > 0 && !reading.states.includes(stateOf.get(id) ?? "")));
+    && ((search !== "" && !lit.has(id)) || (reading.states.length > 0 && !reading.states.includes(stateOf.get(id) ?? ""))
+      || (spotlight !== null && !spotlight.has(id)));
   const visited = new Set(reading.visited);
   const near = reading.here === null ? [] : around(edges, [reading.here], 1).slice(1);
-  const named = new Set([...visited, ...(reading.here ? [reading.here] : []), ...(near.length <= NAMED_ROUND_HERE ? near : [])]);
+  const named = new Set([...visited, ...(reading.here ? [reading.here] : []), ...(near.length <= NAMED_ROUND_HERE ? near : []), ...(reading.picked ?? [])]);
   const dots: SceneDot[] = nodes.map((node) => {
     const kind = style.kinds[node.kind]!;
     const tone = style.centreDot?.(node) ?? null;
@@ -391,6 +401,8 @@ export function drawnGraph(graph: Graph, style: GraphStyle, reading: GraphReadin
       ...(node.id === reading.here ? { mark: "here" as const } : visited.has(node.id) ? { mark: "visited" as const } : {}),
       says: style.says(node), tier: reading.tiers ? kind.tier ?? null : null, rings: ringed.of.get(node.id) ?? [],
       ...(style.busy?.(node) ? { busy: true } : {}),
+      ...(reading.picked?.has(node.id) ? { picked: true } : {}),
+      ...(spotlight !== null ? { glow: [...(spotlight.get(node.id) ?? [])] } : {}),
     };
   });
   const dimmed = new Set(dots.filter((dot) => dot.dimmed).map((dot) => dot.id));

@@ -81,7 +81,10 @@ PROJECT_FILE = "naavik-project.yaml"
 #: project file may not repeat them: one setting has one place).
 PROJECT_MISSION_FILE_KEYS = ("code_to_run", "code_transfer", "code", "python_packages", "data_sources")
 EARLIER_PROJECT_KEYS = frozenset({"quick_run_defaults", "code_transfer"})
-PROJECT_KEYS = (frozenset(PROJECT_MISSION_FILE_KEYS) | {"layout", "dataset_preparations"}) - EARLIER_PROJECT_KEYS
+#: The project file's key naming where the launches it fetches go (`Project.fetched_directory`).
+FETCHED_DIRECTORY = "fetched_directory"
+PROJECT_KEYS = ((frozenset(PROJECT_MISSION_FILE_KEYS) | {"layout", "dataset_preparations", FETCHED_DIRECTORY})
+                - EARLIER_PROJECT_KEYS)
 HOOK_PHASES = ("common", "setup", "prepare", "task")
 LOCATIONS = ("job", "login")
 
@@ -1104,6 +1107,11 @@ class Project:
     renamed: tuple[str, ...] = ()
     layout: Layout = field(default_factory=lambda: Layout())
     dataset_preparations: Mapping[str, "PreparationRecipe"] = field(default_factory=dict)
+    #: Where the launches it fetches from other hosts go, as written: an
+    #: absolute directory, one in the home directory (`~/...`), or one from
+    #: the repository's root. None: not named (where they go then:
+    #: `actions.experiments.fetch_destination`).
+    fetched_directory: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1182,8 +1190,8 @@ def _parse_dataset_preparations(raw: Any, where: str | Location, problems: Probl
 
 def parse_project(raw: Any, source: str) -> Project:
     """A project file: `code`, `code_to_run`, `python_packages`,
-    `data_sources` (as in a mission file), `dataset_preparations` and `layout: {sessions, missions,
-    campaigns, shared_components}` (`Layout`). Earlier names and forms are
+    `data_sources` (as in a mission file), `dataset_preparations`, `layout: {sessions, missions,
+    campaigns, shared_components}` (`Layout`) and `fetched_directory`. Earlier names and forms are
     read too (`config/names.py`), and the earlier `quick_run_defaults:
     {per_experiment, max_parallel_experiments, host}`."""
     from naavik.launcher.config.names import project_file_from_earlier
@@ -1217,6 +1225,13 @@ def parse_project(raw: Any, source: str) -> Project:
         problems.add(f"{source}: code_transfer is an earlier form of code_to_run; keep code_to_run")
     recipes = _parse_dataset_preparations(reader.get("dataset_preparations", {}),
                                          reader.at("dataset_preparations"), problems)
+    fetched = reader.get(FETCHED_DIRECTORY)
+    # `~` is the home directory of whoever runs naavik; `~name` would be read as a folder of the repository.
+    if fetched is not None and (not isinstance(fetched, str) or not fetched.strip()
+                                or (fetched.startswith("~") and not fetched.startswith("~/"))):
+        problems.add(f"{source}.{FETCHED_DIRECTORY} must be a directory: an absolute one, one in the home "
+                     f"directory ('~/...'), or one written from the repository's root (such as "
+                     f"'hpc-results'); got {fetched!r}", kind=_INVALID, at=_location(at, FETCHED_DIRECTORY))
     problems.raise_if_any()
     return Project(
         mission_file_keys={key: reader.raw[key] for key in PROJECT_MISSION_FILE_KEYS
@@ -1225,6 +1240,7 @@ def parse_project(raw: Any, source: str) -> Project:
         renamed=tuple(renamed),
         layout=layout,
         dataset_preparations=recipes,
+        fetched_directory=fetched,
     )
 
 

@@ -14,8 +14,10 @@ import { Loading } from "../../ui/Loading";
 import { StateBadge } from "../../ui/StateBadge";
 import { TextBlock } from "../../ui/TextBlock";
 import { AnnotationBar } from "../annotations/Annotations";
+import { InMission } from "../comparisons/overview/InMission";
 import { RecordFields } from "./RecordFields";
 import { launchOf } from "./launch";
+import { launchPage, runPage } from "../home/pages";
 
 const checkpointColumn = columnsOf<Model<"RunCheckpoint">>();
 const checkpointColumns = [
@@ -40,11 +42,14 @@ export function MissionRunPage({ mission, run }: { mission: string; run: string 
             data={data}
             head={
               task ? (
-                <BackLink to="/launches/$launch/experiments/$" params={{ launch: mission, _splat: task }}>
-                  Back to experiment {task}
-                </BackLink>
+                <Stack gap={4}>
+                  <BackLink {...runPage(mission, task)}>
+                    Back to experiment {task}
+                  </BackLink>
+                  <InMission launch={mission} experiment={task} />
+                </Stack>
               ) : (
-                <BackLink to="/launches/$launch" params={{ launch: mission }}>Back to launch {mission}</BackLink>
+                <BackLink {...launchPage(mission)}>Back to launch {mission}</BackLink>
               )
             }
           />

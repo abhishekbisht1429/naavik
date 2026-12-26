@@ -22,6 +22,7 @@ import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useMemo,
 import { useShownScheme } from "../appearance";
 import { canvasDrawn } from "../canvas";
 import { valueText } from "../format";
+import { endResizing, watchSettledSize } from "../settledWidth";
 import { ImageViewer } from "./ImageViewer";
 import { PictureViewer } from "./PictureViewer";
 import { linePointReadOut, pointNear, type ReadOut, readOutAt, readOutOfPart } from "./readout";
@@ -225,10 +226,11 @@ function Drawn<V extends View, Shown>({ renderer, label, scene, height, view, on
       }),
     ];
     drawn.draw(shown.current);
-    const resized = new ResizeObserver(() => drawn.resize());
-    resized.observe(element.current);
+    // Drawn again at a new size once it has settled (a pane dragged, the window resized), not at every step of it.
+    const box = element.current;
+    const unwatch = watchSettledSize(box, () => { drawn.resize(); endResizing(box); });
     return () => {
-      resized.disconnect();
+      unwatch();
       for (const leave of left) leave();
       drawn.dispose();
       drawing.current = null;

@@ -11,6 +11,7 @@ import { AnchorLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
 import { type Annotated, useAnnotations } from "./annotations";
 import { StarToggle, TagBadges } from "./Annotations";
+import { launchPage, runPage } from "../home/pages";
 
 export interface AnnotationFilters {
   starred?: boolean;
@@ -36,13 +37,13 @@ function TargetLink({ item }: { item: Annotated }) {
   }
   if (mission && experiment) {
     return (
-      <AnchorLink to="/launches/$launch/experiments/$" params={{ launch: mission, _splat: experiment }} ff="monospace" size="sm">
+      <AnchorLink {...runPage(mission, experiment)} ff="monospace" size="sm">
         {mission} {experiment}
       </AnchorLink>
     );
   }
   return (
-    <AnchorLink to="/launches/$launch" params={{ launch: mission ?? "" }} ff="monospace" size="sm">
+    <AnchorLink {...launchPage(mission ?? "")} ff="monospace" size="sm">
       {mission}
     </AnchorLink>
   );

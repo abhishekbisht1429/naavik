@@ -58,17 +58,17 @@ class Analysed:
 
     @property
     def placement(self) -> tuple:
-        return (_told_apart(self.analysis), self.trained, self.checkpoint)
+        return (told_apart(self.analysis), self.trained, self.checkpoint)
 
     @property
     def run(self) -> tuple:
         """The analysis of one training session, whatever the checkpoint."""
-        return (_told_apart(self.analysis), self.trained)
+        return (told_apart(self.analysis), self.trained)
 
     @property
     def group(self) -> tuple:
         """Its seed group: its analysis group and its training's settings, the seeds of both left out."""
-        return (_told_apart(self.analysis_group), _told_apart(tuple(sorted(self.training.items()))))
+        return (told_apart(self.analysis_group), told_apart(tuple(sorted(self.training.items()))))
 
     @property
     def group_settings(self) -> dict[str, Any]:
@@ -79,11 +79,11 @@ class Analysed:
         return {**own, **{f"training {name}" if name in own else name: value for name, value in self.training.items()}}
 
 
-def _told_apart(value: Any) -> Any:
+def told_apart(value: Any) -> Any:
     """A setting as something two of which are equal or not: a list or a
     mapping (which a setting may be) by how it is written."""
     if isinstance(value, tuple):
-        return tuple(_told_apart(item) for item in value)
+        return tuple(told_apart(item) for item in value)
     try:
         hash(value)
     except TypeError:

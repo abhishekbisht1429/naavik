@@ -1619,14 +1619,14 @@ test("launching a session asks what it runs with; the choices remembered (not th
     await waitFor(() => expect((launch as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(launch);
     const dialog = await screen.findByRole("dialog", { name: "Launch with" });
-    await waitFor(() => expect((within(dialog).getByRole("button", { name: "Continue" }) as HTMLButtonElement).disabled).toBe(false));
+    await waitFor(() => expect((within(dialog).getByRole("button", { name: "Preview" }) as HTMLButtonElement).disabled).toBe(false));
     // Nothing is prepared before the choices are made.
     expect(posted(view.sent, "/api/v1/operations/launch/prepare")).toHaveLength(0);
     return { dialog, ...view };
   };
   const go = async ({ dialog, sent }: Awaited<ReturnType<typeof ask>>) => {
-    // The GPUs and host chosen are checked against the session first (Continue waits for it).
-    const proceed = within(dialog).getByRole<HTMLButtonElement>("button", { name: "Continue" });
+    // The GPUs and host chosen are checked against the session first (Preview waits for it).
+    const proceed = within(dialog).getByRole<HTMLButtonElement>("button", { name: "Preview" });
     await waitFor(() => expect(proceed.disabled).toBe(false));
     fireEvent.click(proceed);
     await waitFor(() => expect(posted(sent, "/api/v1/operations/launch/prepare")).toHaveLength(1));

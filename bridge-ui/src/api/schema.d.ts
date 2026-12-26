@@ -21,6 +21,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/missions/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mission Overview
+         * @description A mission's launches at once: the configurations their experiments
+         *     ran (equal but the seed, across launches), placed by the settings each
+         *     changed from its session file as written and linked to those it differs
+         *     from least; each scored by the outcome over its runs read here (where
+         *     they ran or fetched copies); the best and the path to it; the launches
+         *     whose runs are not here (fetch them). The analyses of their checkpoints
+         *     (by the launches whose receipts name them as their source), by analysis
+         *     mission file: what may be asked of them, each configuration's values
+         *     along training; with `analysis` and `quantity`, the configurations are
+         *     scored by that outcome from analyses (`training_scores`: by the runs' own).
+         */
+        get: operations["mission_overview_api_v1_missions_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/missions/overview/verdict": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mission Verdict
+         * @description The verdict between any two configurations of a mission's overview (asked as it is), linked or not: from
+         *     `a` to `b`, by the rule of its links' (their finished runs, read at the step all of them reached).
+         */
+        get: operations["mission_verdict_api_v1_missions_overview_verdict_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/missions/overview/recorded": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mission Recorded
+         * @description What the analysis experiments asked recorded: every quantity, its value
+         *     at each checkpoint they analysed (over them), and a family's or tensor's
+         *     entries at each; read where they ran or from fetched copies.
+         */
+        get: operations["mission_recorded_api_v1_missions_overview_recorded_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/missions": {
         parameters: {
             query?: never;
@@ -420,8 +492,8 @@ export interface paths {
         /**
          * Mission Checkpoints
          * @description Every complete checkpoint of the launch's experiments, read where it
-         *     ran (read-only), or (`fetched_copy`) from its copy in the repository's
-         *     `hpc-results/`, as `naavik checkpoints` does.
+         *     ran (read-only), or (`fetched_copy`) from its copy in the project's
+         *     fetched directory, as `naavik checkpoints` does.
          */
         get: operations["mission_checkpoints_api_v1_missions__mission__checkpoints_get"];
         put?: never;
@@ -653,6 +725,49 @@ export interface paths {
          *     differ only in their seed grouped (mean, std, min, max).
          */
         get: operations["compare_sessions_api_v1_comparisons_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/comparisons/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare Configs
+         * @description Experiments' configs compared by what they mean: component by component, defaults filled in, each value
+         *     with where it comes from.
+         */
+        get: operations["compare_configs_api_v1_comparisons_config_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/comparisons/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare Records
+         * @description What the experiments' runs recorded beside their configs: the code each ran, where, its environment and
+         *     devices (of its latest run), and what it cost over every run of it; read on this machine (where the launch
+         *     ran, or its fetched copy), a launch not here named in `not_here`.
+         */
+        get: operations["compare_records_api_v1_comparisons_records_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2241,6 +2356,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mission-renames/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Plan Mission Rename
+         * @description What calling the mission `name` would do (`moves.plan_mission_rename`:
+         *     its `name:` changes; its file follows only when it was named after the
+         *     mission); nothing is written.
+         */
+        post: operations["plan_mission_rename_api_v1_mission_renames_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mission-renames": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rename Mission
+         * @description Call the mission `name`: its file's `name:` written (and the file
+         *     renamed when it was named after the mission), recorded in the version
+         *     history (refused as a file's rename is). Never commits.
+         */
+        post: operations["rename_mission_api_v1_mission_renames_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/config-versions": {
         parameters: {
             query?: never;
@@ -2875,6 +3034,224 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tags
+         * @description Every tag of the checkout, as it is now.
+         */
+        get: operations["tags_api_v1_tags_get"];
+        put?: never;
+        /**
+         * Create
+         * @description Make a tag; refused when one has its name.
+         */
+        post: operations["create_api_v1_tags_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tags/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Selection
+         * @description What the tag `name` selects now: what it is on, then (unless `direct`)
+         *     what hangs under those in the graph; only files, launches or experiments with `of`.
+         */
+        get: operations["selection_api_v1_tags_members_get"];
+        put?: never;
+        /**
+         * Change Members
+         * @description Put a tag on graph ids (each must be in the checkout's graph now), or take it off them.
+         */
+        post: operations["change_members_api_v1_tags_members_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tags/edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Edit
+         * @description Rename a tag, or give it another colour or description.
+         */
+        post: operations["edit_api_v1_tags_edit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tags/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete
+         * @description Delete a tag (undo brings it back).
+         */
+        post: operations["delete_api_v1_tags_delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tags/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo
+         * @description Take back the latest change to the tags.
+         */
+        post: operations["undo_api_v1_tags_undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tags/redo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Redo
+         * @description Make again the change undo took back last.
+         */
+        post: operations["redo_api_v1_tags_redo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/comparisons/sides": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare Sides
+         * @description What was picked, compared as sides: sides share no run (one two sides name counts on the side that names
+         *     it most closely, or on neither when they only overlap); every run that counts and every session file picked
+         *     (as written now, run or not) is placed among the configurations; each side reads against the baseline by what
+         *     meets what.
+         */
+        get: operations["compare_sides_api_v1_comparisons_sides_get"];
+        put?: never;
+        /**
+         * Compare Sides Asked
+         * @description As `GET /comparisons/sides`, asked in a body; nothing is written.
+         */
+        post: operations["compare_sides_asked_api_v1_comparisons_sides_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/comparisons/components": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compare Components Asked
+         * @description The components of the sides compared, as one graph: asked as `/comparisons/sides` is; each side's
+         *     session is planned with the repository's code in its own process; nothing is written.
+         */
+        post: operations["compare_components_asked_api_v1_comparisons_components_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/comparisons/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compare Plans Asked
+         * @description The mission files of the sides compared as plans: asked as `/comparisons/sides` is; a side's plan is the
+         *     mission file it picks as written now, or the one its launch ran; nothing is written.
+         */
+        post: operations["compare_plans_asked_api_v1_comparisons_plans_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/comparisons/text-difference": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compare Texts
+         * @description The text of two files, or of the mission files two launches ran, line by line; nothing is written.
+         */
+        post: operations["compare_texts_api_v1_comparisons_text_difference_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2945,6 +3322,28 @@ export interface components {
             jobs: string[];
         };
         /**
+         * AgainstView
+         * @description A side against the baseline: how they are related, and how the side reads: `pair` (a verdict between two
+         *     configurations), `within` (a run among the rest of what it is part of), `matched` (pair by pair),
+         *     `best_of_each` (the verdict between each side's best: it carries the caution `picked_best`), or, with a
+         *     `reason` and no verdict, `same_runs`, `unread`, `not_alternatives`, `analyses`. `apart`: the settings the two
+         *     differ in, each having one value; `mixed`: those varying inside one of them.
+         */
+        AgainstView: {
+            related: components["schemas"]["RelatedView"];
+            /** Reading */
+            reading: string;
+            verdict: components["schemas"]["VerdictView"] | null;
+            matched: components["schemas"]["MatchedView"] | null;
+            within: components["schemas"]["WithinView"] | null;
+            /** Reason */
+            reason: string | null;
+            /** Apart */
+            apart: number[];
+            /** Mixed */
+            mixed: number[];
+        };
+        /**
          * AnalysedCheckpoint
          * @description A checkpoint as one analysis analysed it: the training run
          *     `experiment` of the launch `launch`, at its training iteration
@@ -2965,6 +3364,36 @@ export interface components {
             };
         };
         /**
+         * AnalysedCheckpoints
+         * @description What a launch of an analysis session file analyses
+         *     (`actions.missions.Analysed`): checkpoints of the launch `mission`,
+         *     exactly one of those picked (`picks`: source experiment -> iterations),
+         *     those a rule chooses (`rule`, of `experiments`; none: every one), and
+         *     each experiment's newest when it ends (`when_it_ends`).
+         */
+        AnalysedCheckpoints: {
+            /** Mission */
+            mission: string;
+            /** Picks */
+            picks?: {
+                [key: string]: number[];
+            } | null;
+            /** Rule */
+            rule?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Experiments
+             * @default []
+             */
+            experiments?: string[];
+            /**
+             * When It Ends
+             * @default false
+             */
+            when_it_ends?: boolean;
+        };
+        /**
          * AnalysedRunView
          * @description A training run whose checkpoints were analysed (`presentation.AnalysedRun`).
          */
@@ -2983,6 +3412,20 @@ export interface components {
             analysed_with: components["schemas"]["AnalysedWithView"][];
             /** Total Iterations */
             total_iterations: number | null;
+        };
+        /**
+         * AnalysedSource
+         * @description The checkpoint an analysis experiment analyses: the launch, its
+         *     experiment, and the checkpoint's iteration (None: chosen when the
+         *     analysis starts, or its folder is not named by its iteration).
+         */
+        AnalysedSource: {
+            /** Mission */
+            mission: string;
+            /** Experiment */
+            experiment: string;
+            /** Iteration */
+            iteration: number | null;
         };
         /**
          * AnalysedWithView
@@ -3364,6 +3807,19 @@ export interface components {
             /** Step */
             step: number;
             stats: components["schemas"]["StatsView"];
+        };
+        /**
+         * BestSoFarView
+         * @description The best configuration by a launch's runs and those before it (by the rule of `MissionOverviewView.best`),
+         *     its score's mean, and how much better than the best before it (null: no better, or none before).
+         */
+        BestSoFarView: {
+            /** Configuration */
+            configuration: number;
+            /** Value */
+            value: number;
+            /** Gain */
+            gain: number | null;
         };
         /**
          * BlockerView
@@ -3811,6 +4267,21 @@ export interface components {
             would_do: string[];
         };
         /**
+         * CheckpointSourceView
+         * @description The checkpoint a value is the path of (`comparison.checkpoint_paths.CheckpointSource`): its launch, its
+         *     experiment, the iteration (null: its folder is named by when it was saved) and its folder's name.
+         */
+        CheckpointSourceView: {
+            /** Launch */
+            launch: string;
+            /** Experiment */
+            experiment: string;
+            /** Iteration */
+            iteration: number | null;
+            /** Checkpoint */
+            checkpoint: string;
+        };
+        /**
          * CheckpointView
          * @description A complete checkpoint (`services.checkpoints.FoundCheckpoint`), from
          *     its manifest.
@@ -3837,6 +4308,15 @@ export interface components {
             /** Seed */
             seed: boolean;
         };
+        /** ComparedComponentView */
+        ComparedComponentView: {
+            /** Name */
+            name: string;
+            /** Implementation */
+            implementation: string;
+            /** Present */
+            present: boolean[];
+        };
         /**
          * ComparedTableView
          * @description Two tables row by row (`presentation.ComparedTable`).
@@ -3862,6 +4342,20 @@ export interface components {
             only_a: string[];
             /** Only B */
             only_b: string[];
+        };
+        /**
+         * ComparedValueView
+         * @description One experiment's value of a fact (`comparison.Value`): absent when it
+         *     lacks the setting or its component; `default` when filled in.
+         */
+        ComparedValueView: {
+            /** Value */
+            value: unknown;
+            /** Present */
+            present: boolean;
+            /** Default */
+            default: boolean;
+            origin: components["schemas"]["OriginView"] | null;
         };
         /**
          * Component
@@ -3904,6 +4398,107 @@ export interface components {
             origin: string;
             /** Source File */
             source_file: string | null;
+        };
+        /**
+         * ComponentEdgeView
+         * @description An arrow between two components (`relation`: `requires`, `wraps`, `companion`, `reads`; source needs,
+         *     wraps, brings along or reads from target), the sides that have it and, of `reads`, the keys read.
+         */
+        ComponentEdgeView: {
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+            /** Relation */
+            relation: string;
+            /** Sides */
+            sides: number[];
+            /** Asked */
+            asked: string[];
+        };
+        /**
+         * ComponentNodeView
+         * @description A component of the sides compared (`comparison.components.ComponentCompared`): its node's `id` and `kind`
+         *     (`step`, `hook`, `resource`; `component`: not known, its session could not be planned; `settings`: the
+         *     session's own entries), what it is called, the registered
+         *     component it is (null for the session's own entries), the sides that have it, its settings that differ
+         *     (`SidesView.facts`, by index) and the sides in groups that agree on them (one group: the same).
+         */
+        ComponentNodeView: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label: string;
+            /** Component */
+            component: string | null;
+            /** Sides */
+            sides: number[];
+            /** Facts */
+            facts: number[];
+            /** Groups */
+            groups: number[][];
+        };
+        /**
+         * ComponentsComparedView
+         * @description The components the sides are made of, laid over each other as one graph
+         *     (`comparison.components.components_compared`): its kinds of node and relations, its nodes and edges; the
+         *     sides' names and the baseline as `SidesView` gives them; what each side's components were read from (null:
+         *     not known, `problems` saying why).
+         */
+        ComponentsComparedView: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Kinds */
+            kinds: string[];
+            /** Relations */
+            relations: string[];
+            /** Nodes */
+            nodes: components["schemas"]["ComponentNodeView"][];
+            /** Edges */
+            edges: components["schemas"]["ComponentEdgeView"][];
+            /** Sides */
+            sides: string[];
+            /** Baseline */
+            baseline: number;
+            /** Read From */
+            read_from: (string | null)[];
+            /** Problems */
+            problems: string[];
+        };
+        /**
+         * ConfigComparisonView
+         * @description Experiments' configs compared by what they mean (`comparison.config_comparison`):
+         *     what varies, what is shared and what comes with a component not all have, and the groups of the same
+         *     configuration but the seed.
+         */
+        ConfigComparisonView: {
+            /** Experiments */
+            experiments: string[];
+            /**
+             * Groups
+             * @default []
+             */
+            groups: string[][];
+            /** Components */
+            components: components["schemas"]["ComparedComponentView"][];
+            /** Varying */
+            varying: components["schemas"]["FactView"][];
+            /** Shared */
+            shared: components["schemas"]["FactView"][];
+            /** Defaults Filled */
+            defaults_filled: boolean;
+            /** Problems */
+            problems: string[];
+            /**
+             * Within
+             * @default []
+             */
+            within: components["schemas"]["FactView"][];
         };
         /**
          * ConfigFileGraphView
@@ -4558,6 +5153,9 @@ export interface components {
             checkpoints: components["schemas"]["ExperimentCheckpoint"][];
             /** Steps */
             steps: components["schemas"]["ExperimentStep"][];
+            /** Kind */
+            kind: ("training" | "analysis") | null;
+            analysed: components["schemas"]["AnalysedSource"] | null;
         };
         /** ExperimentDiskUseView */
         ExperimentDiskUseView: {
@@ -4715,6 +5313,21 @@ export interface components {
             notes: string[];
             /** Overrides */
             overrides: string[];
+        };
+        /**
+         * FactView
+         * @description A setting (`component`, null for the session's own entries, and `path`
+         *     in it; `address` as mission files write it) and each experiment's value.
+         */
+        FactView: {
+            /** Component */
+            component: string | null;
+            /** Path */
+            path: string[];
+            /** Address */
+            address: string;
+            /** Values */
+            values: components["schemas"]["ComparedValueView"][];
         };
         /**
          * FailedExperimentView
@@ -5054,6 +5667,13 @@ export interface components {
             seeds: string[];
             /** Stats */
             stats: components["schemas"]["GroupStatsView"][];
+            /**
+             * Varies
+             * @default {}
+             */
+            varies: {
+                [key: string]: unknown[];
+            };
         };
         /**
          * Host
@@ -5449,6 +6069,10 @@ export interface components {
             file_now: string | null;
             /** Mission File Version */
             mission_file_version: string | null;
+            /** Number */
+            number: number | null;
+            /** Version Number */
+            version_number: number | null;
             /** One Session File */
             one_session_file: string | null;
             /** Campaign */
@@ -5476,9 +6100,12 @@ export interface components {
          *     select part of it): exactly one of `edit` and `mission_file`. On `host`
          *     (None: the project's, else the default one); `code_from` takes the code
          *     as `naavik launch --code-from` does (None: as the host says).
+         *     `analysed`: the edit is an analysis session's, and this launch of its
+         *     mission analyses these checkpoints, an experiment each.
          */
         LaunchRequest: {
             edit?: components["schemas"]["Edit"] | null;
+            analysed?: components["schemas"]["AnalysedCheckpoints"] | null;
             /** Mission File */
             mission_file?: string | null;
             /**
@@ -5651,6 +6278,34 @@ export interface components {
             entries: components["schemas"]["MappingEntry"][];
         };
         /**
+         * MatchedView
+         * @description Two sides' configurations paired, each pair differing in the same settings alone (`facts`; none: the
+         *     same configurations ran on both sides): the pairs (the baseline's cell, the side's), each one's verdict;
+         *     of the pairs with a score on both sides (`of`), those the side is ahead in, those past the noise (`clear`),
+         *     those the baseline is ahead in past it (`behind`); the median of how much better the side is (`gain`); the
+         *     cells of the baseline and of the side with no pair.
+         */
+        MatchedView: {
+            /** Pairs */
+            pairs: number[][];
+            /** Facts */
+            facts: number[];
+            /** Verdicts */
+            verdicts: components["schemas"]["VerdictView"][];
+            /** Of */
+            of: number;
+            /** Ahead */
+            ahead: number;
+            /** Clear */
+            clear: number;
+            /** Behind */
+            behind: number;
+            /** Gain */
+            gain: number | null;
+            /** Unmatched */
+            unmatched: number[][];
+        };
+        /**
          * Meta
          * @description The bridge a client talks to.
          */
@@ -5754,6 +6409,10 @@ export interface components {
             file_now: string | null;
             /** Mission File Version */
             mission_file_version: string | null;
+            /** Number */
+            number: number | null;
+            /** Version Number */
+            version_number: number | null;
             /** One Session File */
             one_session_file: string | null;
             /** Campaign */
@@ -5977,6 +6636,137 @@ export interface components {
             new: string;
         };
         /**
+         * MissionOverviewView
+         * @description Launches at once (`comparison.overview.mission_overview`): a mission file's, or those of the experiments
+         *     `targets` name.
+         */
+        MissionOverviewView: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** File */
+            file: string | null;
+            /**
+             * Targets
+             * @default []
+             */
+            targets: string[];
+            /** Launches */
+            launches: components["schemas"]["OverviewLaunchView"][];
+            /** Experiments */
+            experiments: components["schemas"]["OverviewExperimentView"][];
+            /** Facts */
+            facts: components["schemas"]["OverviewFactView"][];
+            /** Shared */
+            shared: components["schemas"]["SharedFactView"][];
+            /**
+             * Within
+             * @default []
+             */
+            within: components["schemas"]["SharedFactView"][];
+            /**
+             * Components
+             * @default []
+             */
+            components: components["schemas"]["OverviewComponentView"][];
+            /** Starts */
+            starts: components["schemas"]["OverviewStartView"][];
+            /** Configurations */
+            configurations: components["schemas"]["OverviewConfigurationView"][];
+            /** Links */
+            links: components["schemas"]["OverviewLinkView"][];
+            /** Tags */
+            tags: string[];
+            /**
+             * Lower Is Better
+             * @default []
+             */
+            lower_is_better: string[];
+            outcome: components["schemas"]["OverviewOutcomeView"] | null;
+            /** Best */
+            best: number | null;
+            /** Path */
+            path: number[];
+            /** Path Links */
+            path_links: number[];
+            /** Path Improves */
+            path_improves: boolean;
+            /** Path Scored */
+            path_scored: boolean;
+            /** Path Note */
+            path_note: string | null;
+            /**
+             * Rivals
+             * @default []
+             */
+            rivals: number[];
+            seed_spread: components["schemas"]["SeedSpreadView"] | null;
+            /**
+             * Effects
+             * @default []
+             */
+            effects: components["schemas"]["SettingEffectView"][];
+            /** Defaults Filled */
+            defaults_filled: boolean;
+            /** Problems */
+            problems: string[];
+            /** Analyses */
+            analyses: components["schemas"]["OverviewAnalysisMissionView"][];
+            /** Analysis Entries */
+            analysis_entries: components["schemas"]["OverviewAnalysisEntryView"][];
+            /** Analysed */
+            analysed: components["schemas"]["OverviewAnalysedView"][];
+            analysis: components["schemas"]["OverviewAnalysisOutcomeView"] | null;
+            /** Training Scores */
+            training_scores: (components["schemas"]["SpreadView"] | null)[];
+            /**
+             * Training Ranks
+             * @default []
+             */
+            training_ranks: (number | null)[];
+            /**
+             * Kind
+             * @default training
+             */
+            kind: string;
+            /**
+             * Quantities
+             * @default []
+             */
+            quantities: components["schemas"]["OverviewQuantityView"][];
+            /**
+             * Trained
+             * @default []
+             */
+            trained: components["schemas"]["OverviewTrainedView"][];
+            /** Training Read */
+            training_read: [
+                number,
+                number
+            ] | null;
+            /** Outcome Field */
+            outcome_field: string | null;
+            /** Outcome Part */
+            outcome_part: string | null;
+        };
+        /**
+         * MissionRename
+         * @description A mission file (the repository's path) and the new name of its mission.
+         */
+        MissionRename: {
+            /**
+             * Without History
+             * @default false
+             */
+            without_history?: boolean;
+            /** Path */
+            path: string;
+            /** Name */
+            name: string;
+        };
+        /**
          * MissionRunList
          * @description A mission's runs (`actions.mission_runs.MissionRuns`).
          */
@@ -6022,6 +6812,12 @@ export interface components {
             problem: string | null;
             /** Experiments */
             experiments: components["schemas"]["ExperimentState"][];
+            /** Kind */
+            kind: ("training" | "analysis" | "mixed") | null;
+            /** Analysed */
+            analysed: {
+                [key: string]: components["schemas"]["AnalysedSource"];
+            };
             /** Steps */
             steps: components["schemas"]["ExperimentState"][];
             /** Setup Stages */
@@ -6047,6 +6843,14 @@ export interface components {
             kind: "move_session_settings_into_sessions";
             /** File */
             file: string;
+        };
+        /** NearView */
+        NearView: {
+            /** Cell */
+            cell: number;
+            /** Facts */
+            facts: number[];
+            verdict: components["schemas"]["VerdictView"];
         };
         /**
          * NewCampaign
@@ -6187,6 +6991,21 @@ export interface components {
             components_package?: string | null;
         };
         /**
+         * NewTag
+         * @description A tag to make: `colour` one of the tag colours, by `#rrggbb` or name (none: the next of them).
+         */
+        NewTag: {
+            /** Name */
+            name: string;
+            /** Colour */
+            colour?: string | null;
+            /**
+             * Description
+             * @default
+             */
+            description?: string;
+        };
+        /**
          * OperationQuestionView
          * @description A question a running operation waits on (`operation.question_asked`).
          */
@@ -6266,6 +7085,22 @@ export interface components {
             entry: components["schemas"]["Component"] | null;
         };
         /**
+         * OriginView
+         * @description Where a value comes from (`comparison.Origin`): `session`, `include`,
+         *     `override`, `vary`, `checkpoint`, `launch` or `default`; the file and
+         *     where in the mission file; a value filled in when launched, as written.
+         */
+        OriginView: {
+            /** Kind */
+            kind: string;
+            /** File */
+            file: string | null;
+            /** At */
+            at: string | null;
+            /** As Written */
+            as_written: string | null;
+        };
+        /**
          * OutsideCampaignsView
          * @description The repository's config files in no campaign
          *     (`campaigns.FilesOutsideCampaigns`): its shared components, shared by
@@ -6324,12 +7159,460 @@ export interface components {
             /** Overrides */
             overrides: components["schemas"]["Override-Output"][];
         };
+        /**
+         * OverviewAnalysedPointView
+         * @description A configuration's value at a checkpoint (its training iteration), over its training and analysis seeds.
+         */
+        OverviewAnalysedPointView: {
+            /** Iteration */
+            iteration: number;
+            value: components["schemas"]["SpreadView"];
+        };
+        /**
+         * OverviewAnalysedView
+         * @description A configuration as an analysis entry (`analysis_entries`, of the quantity its mission shows) found it
+         *     along training, and the analysis experiments that did.
+         */
+        OverviewAnalysedView: {
+            /** Configuration */
+            configuration: number;
+            /** Entry */
+            entry: number;
+            /** Points */
+            points: components["schemas"]["OverviewAnalysedPointView"][];
+            /** Analyses */
+            analyses: string[];
+            /** Launches */
+            launches: string[];
+            score: components["schemas"]["SpreadView"] | null;
+            /** Rank */
+            rank: number | null;
+            /** Iteration */
+            iteration: number | null;
+        };
+        /**
+         * OverviewAnalysisEntryView
+         * @description What may be asked of an analysis mission file: a quantity it recorded with one combination of its own
+         *     settings (by name, its own seed left out), and how many configurations were analysed with it.
+         */
+        OverviewAnalysisEntryView: {
+            /** File */
+            file: string | null;
+            /** Quantity */
+            quantity: string;
+            /** Kind */
+            kind: string;
+            /** Entries */
+            entries: string[];
+            /** Role */
+            role: string;
+            /** Fields */
+            fields: string[];
+            /** Settings */
+            settings: {
+                [key: string]: unknown;
+            };
+            /** Configurations */
+            configurations: number;
+            /**
+             * Higher Is Better
+             * @default true
+             */
+            higher_is_better: boolean;
+            /**
+             * Named
+             * @default {}
+             */
+            named: {
+                [key: string]: unknown;
+            };
+            /** Version */
+            version: number | null;
+        };
+        /**
+         * OverviewAnalysisMissionView
+         * @description A mission file whose launches analysed these launches' checkpoints: its launches (the first first), those
+         *     read here (the rest: fetch them), the launches each read, the quantity `analysed` shows of it.
+         */
+        OverviewAnalysisMissionView: {
+            /** File */
+            file: string | null;
+            /** Launches */
+            launches: string[];
+            /** Here */
+            here: string[];
+            /** Reads */
+            reads: {
+                [key: string]: string[];
+            };
+            /** Quantity */
+            quantity: string | null;
+            /** Problems */
+            problems: string[];
+            /**
+             * Versions
+             * @default []
+             */
+            versions: components["schemas"]["OverviewAnalysisVersionView"][];
+            /**
+             * Files
+             * @default []
+             */
+            files: string[];
+            /**
+             * Numbers
+             * @default []
+             */
+            numbers: (number | null)[];
+        };
+        /**
+         * OverviewAnalysisOutcomeView
+         * @description The outcome from analyses the configurations are scored by: an entry (`analysis_entries`), read as
+         *     `field` (null: its role's first) of its `part` (a family's key, a tensor's label; null: their mean), at each
+         *     configuration's latest checkpoint analysed or its best.
+         */
+        OverviewAnalysisOutcomeView: {
+            /** Entry */
+            entry: number;
+            /** File */
+            file: string | null;
+            /** Quantity */
+            quantity: string;
+            /** Settings */
+            settings: {
+                [key: string]: unknown;
+            };
+            /** Part */
+            part: string | null;
+            /** Field */
+            field: string | null;
+            /** Checkpoint */
+            checkpoint: string;
+            /** Higher Is Better */
+            higher_is_better: boolean;
+        };
+        /**
+         * OverviewAnalysisVersionView
+         * @description A version of an analysis mission's analyses: the settings it fixes, and those that differ from the one before.
+         */
+        OverviewAnalysisVersionView: {
+            /** Settings */
+            settings: {
+                [key: string]: unknown;
+            };
+            /** Differs */
+            differs: string[];
+        };
+        /**
+         * OverviewComponentView
+         * @description A component instance of the configurations (`structure.ConfigurationGraph.components`): its name, the
+         *     registered component it is, and which configurations have it (by `configurations`).
+         */
+        OverviewComponentView: {
+            /** Name */
+            name: string;
+            /** Component */
+            component: string;
+            /** Present */
+            present: boolean[];
+        };
+        /**
+         * OverviewConfigurationView
+         * @description A configuration: experiments equal in every setting but the seed,
+         *     from every launch (none: a starting point no experiment ran); its
+         *     starting point and level (1 and how many settings it changed from it:
+         *     `changes`, indices into `facts`), the one it grew from (`parent`), and
+         *     its score: over its finished runs, its running ones so far, how many
+         *     failed, how many are not read here.
+         */
+        OverviewConfigurationView: {
+            /** Experiments */
+            experiments: string[];
+            /** Launches */
+            launches: string[];
+            /** Start */
+            start: number;
+            /** Level */
+            level: number;
+            /** Changes */
+            changes: number[];
+            /** Parent */
+            parent: number | null;
+            score: components["schemas"]["SpreadView"] | null;
+            so_far: components["schemas"]["SpreadView"] | null;
+            /** Failed */
+            failed: number;
+            /** Unread */
+            unread: number;
+            /** Rank */
+            rank: number | null;
+            /**
+             * Key
+             * @default
+             */
+            key: string;
+            /**
+             * Commits
+             * @default []
+             */
+            commits: string[];
+            /**
+             * Along
+             * @default []
+             */
+            along: components["schemas"]["OverviewAnalysedPointView"][];
+        };
+        /**
+         * OverviewExperimentView
+         * @description An experiment placed: its configuration, seed, how its run stands
+         *     (`finished`, `running`, `stopped`, `queued`, `failed`; null: not known)
+         *     and its reading of the outcome (null: none, or not read here).
+         */
+        OverviewExperimentView: {
+            /** Experiment */
+            experiment: string;
+            /** Launch */
+            launch: string;
+            /** Name */
+            name: string;
+            /** Configuration */
+            configuration: number;
+            /** Seed */
+            seed: unknown;
+            /** State */
+            state: string | null;
+            /** Status */
+            status: string | null;
+            /** Value */
+            value: number | null;
+            /** Last Step */
+            last_step: number | null;
+            /** Value Step */
+            value_step: number | null;
+            source: components["schemas"]["OverviewSourceView"] | null;
+        };
+        /**
+         * OverviewFactView
+         * @description A setting whose value differs between configurations or starting
+         *     points, each configuration's value (`configurations`' order); `common`:
+         *     every session file writes the same value (a recipe changed it).
+         */
+        OverviewFactView: {
+            /** Component */
+            component: string | null;
+            /** Path */
+            path: string[];
+            /** Address */
+            address: string;
+            /** Common */
+            common: boolean;
+            /** Values */
+            values: components["schemas"]["OverviewValueView"][];
+            /**
+             * Source
+             * @default false
+             */
+            source: boolean;
+        };
+        /**
+         * OverviewLaunchView
+         * @description A launch of the mission (the first launched first): when, its commit
+         *     and file version, how it stands as last observed, whether its runs are
+         *     read here (else fetch it), its experiments and the settings they differ in.
+         */
+        OverviewLaunchView: {
+            /** Launch */
+            launch: string;
+            /** Number */
+            number: number | null;
+            /** File */
+            file: string | null;
+            /** Created */
+            created: string | null;
+            /** Commit */
+            commit: string | null;
+            /** Commit Changed */
+            commit_changed: boolean;
+            /** Mission File Version */
+            mission_file_version: string | null;
+            /** Version Number */
+            version_number: number | null;
+            /** State */
+            state: string | null;
+            /** Experiment States */
+            experiment_states: {
+                [key: string]: number;
+            } | null;
+            /** Host */
+            host: string | null;
+            /** Here */
+            here: boolean;
+            /** Experiments */
+            experiments: string[];
+            /** Varied */
+            varied: number[];
+            /** Problems */
+            problems: string[];
+            best_so_far: components["schemas"]["BestSoFarView"] | null;
+        };
+        /**
+         * OverviewLinkView
+         * @description Two configurations (`a` < `b`), one among those the other differs
+         *     from least: the settings apart (`settings`) and the session files' own
+         *     (`file`, one step however many); `kind` `setting`, `file` or `several`.
+         *     And its verdict, from `a` to `b`.
+         */
+        OverviewLinkView: {
+            /** Verdict */
+            verdict: string;
+            /** Difference */
+            difference: number | null;
+            /** Noise */
+            noise: number | null;
+            /** Step */
+            step: number | null;
+            /** Better */
+            better: number | null;
+            /** Margin */
+            margin: number | null;
+            /**
+             * Cautions
+             * @default []
+             */
+            cautions: string[];
+            /** A */
+            a: number;
+            /** B */
+            b: number;
+            /** Settings */
+            settings: number[];
+            /** File */
+            file: number[];
+            /** Steps */
+            steps: number;
+            /** Kind */
+            kind: string;
+        };
+        /**
+         * OverviewOutcomeView
+         * @description What runs are scored by: a metric, how its points are read (`last`,
+         *     `best`, `mean_last_n`: the mean of its last `last_n`), which way is better.
+         *     Of an analysis mission: a quantity its analyses recorded (read as
+         *     `MissionOverviewView.outcome_field` of `outcome_part`), a run's points
+         *     its checkpoints analysed (`last`: the latest, `best`).
+         */
+        OverviewOutcomeView: {
+            /** Tag */
+            tag: string;
+            /** Reading */
+            reading: string;
+            /** Higher Is Better */
+            higher_is_better: boolean;
+            /** Last N */
+            last_n: number;
+        };
+        /**
+         * OverviewQuantityView
+         * @description What an analysis mission's analyses recorded: a quantity, its kind (`scalar`, `family`, `tensor`,
+         *     `summary`) and entries, its role and the fields it may be read as (the first by default).
+         */
+        OverviewQuantityView: {
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string;
+            /** Entries */
+            entries: string[];
+            /** Role */
+            role: string;
+            /** Fields */
+            fields: string[];
+        };
+        /**
+         * OverviewSourceView
+         * @description The training experiment an analysis read: its launch, its name, the checkpoint's iteration.
+         */
+        OverviewSourceView: {
+            /** Experiment */
+            experiment: string;
+            /** Launch */
+            launch: string;
+            /** Name */
+            name: string;
+            /** Iteration */
+            iteration: number;
+        };
+        /**
+         * OverviewStartView
+         * @description A starting point: a session file as written at a commit (one per
+         *     version of it: `version`, from 1); its configuration; each of `facts`'
+         *     values as the file writes it.
+         */
+        OverviewStartView: {
+            /** Session File */
+            session_file: string;
+            /** Commit */
+            commit: string | null;
+            /** Version */
+            version: number;
+            /** Configuration */
+            configuration: number;
+            /** Written */
+            written: components["schemas"]["ComparedValueView"][];
+            /** Source File */
+            source_file: string | null;
+            /** Source Version */
+            source_version: number | null;
+        };
+        /**
+         * OverviewTrainedView
+         * @description A training launch an analysis mission read: the file it was launched from, its number among that file's.
+         */
+        OverviewTrainedView: {
+            /** Launch */
+            launch: string;
+            /** File */
+            file: string | null;
+            /** Number */
+            number: number;
+        };
+        /**
+         * OverviewValueView
+         * @description A configuration's value of a setting (`ComparedValueView`), and the checkpoint it is the path of (null: it
+         *     is not one's, as far as the launches known here tell).
+         */
+        OverviewValueView: {
+            /** Value */
+            value: unknown;
+            /** Present */
+            present: boolean;
+            /** Default */
+            default: boolean;
+            origin: components["schemas"]["OriginView"] | null;
+            source: components["schemas"]["CheckpointSourceView"] | null;
+        };
         /** Page[OperationView] */
         Page_OperationView_: {
             /** Items */
             items: components["schemas"]["OperationView"][];
             /** Next Cursor */
             next_cursor: string | null;
+        };
+        /**
+         * PickView
+         * @description One thing picked (`comparison.picks.Pick`): its target; what it is (`experiment`, `launch`, `tag`,
+         *     `mission_file`, `session_file`, `included_file`); its nodes in the file-and-launch graph (a tag's: its
+         *     members); the experiments it stands for.
+         */
+        PickView: {
+            /** Target */
+            target: string;
+            /** Kind */
+            kind: string;
+            /** Nodes */
+            nodes: string[];
+            /** Experiments */
+            experiments: string[];
         };
         /** PlaceAddress */
         PlaceAddress: {
@@ -6353,6 +7636,55 @@ export interface components {
             file: string;
             /** Shared With */
             shared_with: string[];
+        };
+        /**
+         * PlanLineView
+         * @description One thing the plans say (`comparison.plans.PlanLine`): where (`path`: the keys down to it, a named item of
+         *     a list by its name), each side's value, and the sides with a plan in groups that agree (one group: the same).
+         */
+        PlanLineView: {
+            /** Path */
+            path: string[];
+            /** Values */
+            values: components["schemas"]["PlanValueView"][];
+            /** Groups */
+            groups: number[][];
+        };
+        /**
+         * PlanValueView
+         * @description What a plan says at a line: `present` false when it does not say it (`value` null then).
+         */
+        PlanValueView: {
+            /** Present */
+            present: boolean;
+            /** Value */
+            value: unknown;
+        };
+        /**
+         * PlansComparedView
+         * @description The sides' mission files compared as plans, line by line (`comparison.plans.plans_compared`): the sides'
+         *     names and the baseline as `SidesView` gives them; what each side's plan was read from (`file:<path>`: as
+         *     written now; `launch:<id>`: as that launch ran it; null: it has none, `no_plan` saying why for that side,
+         *     and `problems` saying it of each by name).
+         */
+        PlansComparedView: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Lines */
+            lines: components["schemas"]["PlanLineView"][];
+            /** Sides */
+            sides: string[];
+            /** Baseline */
+            baseline: number;
+            /** Read From */
+            read_from: (string | null)[];
+            /** No Plan */
+            no_plan: (string | null)[];
+            /** Problems */
+            problems: string[];
         };
         /** PointView */
         PointView: {
@@ -6665,6 +7997,56 @@ export interface components {
             views: string[];
         };
         /**
+         * RecordFactView
+         * @description One thing the runs' records say (`comparison.records.RecordFact`): of each experiment, in their order.
+         */
+        RecordFactView: {
+            /** Group */
+            group: string;
+            /** Name */
+            name: string;
+            /** Values */
+            values: unknown[];
+            /** Differs */
+            differs: boolean;
+            /** Unit */
+            unit: string | null;
+        };
+        /**
+         * RecordedQuantityView
+         * @description What analyses recorded of one quantity (`comparison.analysed.RecordedQuantity`): its value at each checkpoint
+         *     analysed (`points`: [iteration, value]); of a family or tensor, each entry's (its first 16) at each of
+         *     `iterations` (`grid`: [entry, [value or null]]).
+         */
+        RecordedQuantityView: {
+            /** Name */
+            name: string;
+            /** Kind */
+            kind: string;
+            /** Role */
+            role: string;
+            /** Fields */
+            fields: string[];
+            /** Entries */
+            entries: number;
+            /** Field */
+            field: string | null;
+            /** Points */
+            points: [
+                number,
+                number
+            ][];
+            /** Grid */
+            grid: [
+                string,
+                (number | null)[]
+            ][];
+            /** Iterations */
+            iterations: number[];
+            /** Problem */
+            problem: string | null;
+        };
+        /**
          * RecordedValueView
          * @description A recorded tensor, table or picture as a view draws it (`presentation.RecordedValue`).
          */
@@ -6701,6 +8083,35 @@ export interface components {
             notes: string[];
         };
         /**
+         * RecordedView
+         * @description Everything some of an analysis mission's experiments recorded, a quantity each, the most analysed first.
+         */
+        RecordedView: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Quantities */
+            quantities: components["schemas"]["RecordedQuantityView"][];
+        };
+        /**
+         * RecordsView
+         * @description What experiments' runs recorded beside their configs (`comparison.records.ExperimentRecords`).
+         */
+        RecordsView: {
+            /** Experiments */
+            experiments: string[];
+            /** Facts */
+            facts: components["schemas"]["RecordFactView"][];
+            /** Attempts */
+            attempts: number[];
+            /** Not Here */
+            not_here: string[];
+            /** Problems */
+            problems: string[];
+        };
+        /**
          * ReferenceView
          * @description `source` names `target` by `relation` (includes, runs, uses_project,
          *     installs), written at `at` in `source` (None: not where it is written).
@@ -6714,6 +8125,22 @@ export interface components {
             relation: string;
             /** At */
             at: (string | number)[] | null;
+        };
+        /**
+         * RelatedView
+         * @description How a side and the baseline are related, as picked (`comparison.picks.Related`): `same` (the same runs),
+         *     `under` (the side's runs are among the baseline's) or `holds` (the reverse), `overlap` (some are both's:
+         *     `common`), `stage` (`stages`), `side_by_side` (under `shared`: graph nodes, the nearest first), `apart`.
+         */
+        RelatedView: {
+            /** Kind */
+            kind: string;
+            /** Common */
+            common: string[];
+            /** Stages */
+            stages: components["schemas"]["StageView"][];
+            /** Shared */
+            shared: string[];
         };
         /**
          * ReleasedJob
@@ -7109,6 +8536,32 @@ export interface components {
             tag: "null" | "bool" | "int" | "float" | "str";
         };
         /**
+         * SeedSpreadView
+         * @description How far runs of one configuration lie apart (`comparison.outcome.SeedSpread`): the verdicts' noise comes
+         *     from it. `freedom`: the runs past one a configuration it is known from.
+         */
+        SeedSpreadView: {
+            /** Std */
+            std: number;
+            /** Freedom */
+            freedom: number;
+        };
+        /**
+         * SelectedView
+         * @description A node a tag selects (`tags.Selected`): on it, or under one it is on.
+         */
+        SelectedView: {
+            /** Node */
+            node: string;
+            /** Direct */
+            direct: boolean;
+        };
+        /** Selection */
+        Selection: {
+            /** Items */
+            items: components["schemas"]["SelectedView"][];
+        };
+        /**
          * SessionAddresses
          * @description Every place of a session file a mission file can name, with its
          *     address (a list item with no key naming it is left out).
@@ -7405,6 +8858,21 @@ export interface components {
             changes: components["schemas"]["SettingChange"][];
         };
         /**
+         * SettingEffectView
+         * @description What one setting does (`comparison.outcome.SettingEffect`): the configurations that differ in it alone,
+         *     paired, and each of its values over those pairs.
+         */
+        SettingEffectView: {
+            /** Fact */
+            fact: number | null;
+            /** Pairs */
+            pairs: number[];
+            /** Values */
+            values: components["schemas"]["ValueEffectView"][];
+            /** Winner */
+            winner: number | null;
+        };
+        /**
          * SettingEntryView
          * @description An entry (`settings.Entry`); one that is not `editable` says why, and
          *     how it is changed by hand.
@@ -7532,6 +9000,30 @@ export interface components {
             components_package?: string | null;
         };
         /**
+         * SharedFactView
+         * @description A setting every configuration and session file shares, and its value.
+         */
+        SharedFactView: {
+            /** Component */
+            component: string | null;
+            /** Path */
+            path: string[];
+            /** Address */
+            address: string;
+            /** Value */
+            value: unknown;
+            /** Present */
+            present: boolean;
+            /** Default */
+            default: boolean;
+            origin: components["schemas"]["OriginView"] | null;
+            /**
+             * Source
+             * @default false
+             */
+            source: boolean;
+        };
+        /**
          * SharedFileMove
          * @description Shared component files (the repository's paths) and the level to
          *     move them to: their campaign's shared components (`campaign`, the
@@ -7553,6 +9045,184 @@ export interface components {
             /** Campaign */
             campaign?: string | null;
         };
+        /**
+         * SideCellView
+         * @description A side's runs of one configuration: the configuration (its `key`, as a mission overview of the same
+         *     targets names it), the runs, and their score (null: no finished run with the outcome).
+         */
+        SideCellView: {
+            /** Configuration */
+            configuration: string;
+            /** Experiments */
+            experiments: string[];
+            score: components["schemas"]["SpreadView"] | null;
+        };
+        /**
+         * SideComponentView
+         * @description A component (null: the session's own entries) the sides do not agree on: its settings that differ
+         *     (`SidesView.facts`, by index), the sides in groups that agree on all of them, and the sides without it.
+         */
+        SideComponentView: {
+            /** Component */
+            component: string | null;
+            /** Facts */
+            facts: number[];
+            /** Groups */
+            groups: number[][];
+            /** Lacking */
+            lacking: number[];
+        };
+        /**
+         * SideDifferenceView
+         * @description A setting among the sides: each side's values of it (none: the side has no configuration), and what that
+         *     makes it: `same` (one value on every side), `between` (each side has one, not all the same), `inside` (a
+         *     side has several).
+         */
+        SideDifferenceView: {
+            /** Fact */
+            fact: number;
+            /** Kind */
+            kind: string;
+            /** Values */
+            values: components["schemas"]["SideValueView"][][];
+            /** Groups */
+            groups: number[][];
+            /** Lacking */
+            lacking: number[];
+        };
+        /**
+         * SideFactView
+         * @description A setting that differs among the configurations placed (`component`, null for the session's own entries,
+         *     and `path` in it; `address` as mission files write it).
+         */
+        SideFactView: {
+            /** Component */
+            component: string | null;
+            /** Path */
+            path: string[];
+            /** Address */
+            address: string;
+        };
+        /**
+         * SideStartView
+         * @description A starting point: a session file as written (one per content: `version`, from 1; `commit` null: as it is
+         *     now, never launched so), and its configuration's `key`.
+         */
+        SideStartView: {
+            /** Session File */
+            session_file: string;
+            /** Commit */
+            commit: string | null;
+            /** Version */
+            version: number;
+            /** Configuration */
+            configuration: string;
+        };
+        /**
+         * SideValueView
+         * @description A value of a setting on a side, and the graph node that sets it (`file:<path>`: the session file, a file
+         *     it includes, the mission file whose recipe overrides or sweeps it; null: none does: filled in when launched,
+         *     or the code's default).
+         */
+        SideValueView: {
+            /** Value */
+            value: unknown;
+            /** Present */
+            present: boolean;
+            /** Default */
+            default: boolean;
+            origin: components["schemas"]["OriginView"] | null;
+            /** Node */
+            node: string | null;
+        };
+        /**
+         * SideView
+         * @description A side as it is compared (`comparison.sides.SideRead`).
+         */
+        SideView: {
+            /** Name */
+            name: string;
+            /** Picks */
+            picks: components["schemas"]["PickView"][];
+            /** Experiments */
+            experiments: string[];
+            /** Elsewhere */
+            elsewhere: string[];
+            /** Unplaced */
+            unplaced: string[];
+            /** Runs */
+            runs: string;
+            /** Shape */
+            shape: string;
+            /** Cells */
+            cells: number[];
+            /** Files */
+            files: (number | null)[];
+            /** Best */
+            best: number | null;
+            /** Low */
+            low: number | null;
+            /** High */
+            high: number | null;
+            /** Not Here */
+            not_here: string[];
+        };
+        /**
+         * SidesAsked
+         * @description `GET /comparisons/sides`' arguments in a body: for sides naming more experiments than an address holds.
+         */
+        SidesAsked: {
+            /** Side */
+            side: string[];
+            /** Baseline */
+            baseline?: string | null;
+            /** Metric */
+            metric?: string | null;
+            /**
+             * Reading
+             * @default mean_last_n
+             */
+            reading?: string;
+            /** Step */
+            step?: number | null;
+        };
+        /**
+         * SidesView
+         * @description Sides compared (`comparison.sides.compare_sides`). Settings are named by their place in `facts`, cells by
+         *     theirs in `cells` (a verdict's `better` is a cell), starting points by theirs in `starts`.
+         */
+        SidesView: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            outcome: components["schemas"]["OverviewOutcomeView"] | null;
+            /** Tags */
+            tags: string[];
+            /** Sides */
+            sides: components["schemas"]["SideView"][];
+            /** Baseline */
+            baseline: number;
+            /** Upto */
+            upto: number | null;
+            /** Cells */
+            cells: components["schemas"]["SideCellView"][];
+            /** Facts */
+            facts: components["schemas"]["SideFactView"][];
+            /** Starts */
+            starts: components["schemas"]["SideStartView"][];
+            /** Differences */
+            differences: components["schemas"]["SideDifferenceView"][];
+            /** Components */
+            components: components["schemas"]["SideComponentView"][];
+            /** Against */
+            against: (components["schemas"]["AgainstView"] | null)[];
+            /** Shared */
+            shared: string[];
+            /** Problems */
+            problems: string[];
+        };
         /** SkippedExperiment */
         SkippedExperiment: {
             /** Task */
@@ -7561,6 +9231,33 @@ export interface components {
             state: string;
             /** Reason */
             reason: string | null;
+        };
+        /**
+         * SpreadView
+         * @description Values over runs: their mean, sample standard deviation (null for one), how many.
+         */
+        SpreadView: {
+            /** Mean */
+            mean: number;
+            /** Std */
+            std: number | null;
+            /** N */
+            n: number;
+        };
+        /**
+         * StageView
+         * @description A launch of one side joined to a launch of the other: `source` was `relation` (`trained_from`,
+         *     `analyses`) `target`; `forward`: `source` is of the side (not of the baseline).
+         */
+        StageView: {
+            /** Relation */
+            relation: string;
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+            /** Forward */
+            forward: boolean;
         };
         /**
          * StatsView
@@ -7730,6 +9427,11 @@ export interface components {
             problems: string[];
             /** Sources */
             sources: components["schemas"]["MissionSourceView"][];
+            /**
+             * Not Here
+             * @default []
+             */
+            not_here: string[];
             /** Tensorboard Command */
             tensorboard_command: string | null;
         };
@@ -7794,6 +9496,125 @@ export interface components {
             error: string | null;
         };
         /**
+         * TagColour
+         * @description A colour a tag may have (`tags.TAG_COLOUR_NAMES`): its name and `#rrggbb`.
+         */
+        TagColour: {
+            /** Name */
+            name: string;
+            /** Colour */
+            colour: string;
+        };
+        /**
+         * TagEdit
+         * @description A tag renamed (`rename_to`), given another of the tag colours or description: what is not given stays.
+         */
+        TagEdit: {
+            /** Name */
+            name: string;
+            /** Rename To */
+            rename_to?: string | null;
+            /** Colour */
+            colour?: string | null;
+            /** Description */
+            description?: string | null;
+        };
+        /**
+         * TagList
+         * @description Every tag, in the order made, what undo and redo would do, and the
+         *     colours a tag may have, in the order new tags take them.
+         */
+        TagList: {
+            /** Items */
+            items: components["schemas"]["TagView"][];
+            steps: components["schemas"]["TagsUndo"];
+            /** Palette */
+            palette: components["schemas"]["TagColour"][];
+        };
+        /**
+         * TagMembersChange
+         * @description A tag put on (`present`) or taken off these graph ids; put on, the tag is made when there is none.
+         */
+        TagMembersChange: {
+            /** Name */
+            name: string;
+            /** Nodes */
+            nodes: string[];
+            /**
+             * Present
+             * @default true
+             */
+            present?: boolean;
+        };
+        /** TagNamed */
+        TagNamed: {
+            /** Name */
+            name: string;
+        };
+        /**
+         * TagView
+         * @description A tag as it is now (`tags.TagHere`): what it is on here (a file where
+         *     it has moved to), in the order tagged, and what it was put on that is
+         *     not here now (as tagged).
+         */
+        TagView: {
+            /** Name */
+            name: string;
+            /** Colour */
+            colour: string;
+            /** Description */
+            description: string;
+            /** Members */
+            members: string[];
+            /** Gone */
+            gone: string[];
+        };
+        /**
+         * TagsUndo
+         * @description What undo and redo would do now (`tags.UndoState`): each the summary
+         *     of the change it takes back or makes again; none when there is none.
+         */
+        TagsUndo: {
+            /** Undo */
+            undo: string | null;
+            /** Redo */
+            redo: string | null;
+        };
+        /**
+         * TextDifferenceView
+         * @description How the text of `right` differs from that of `left` (`comparison.plans.TextDifference`): their unified
+         *     difference, left to right; empty when they are the `same`, or either cannot be read (`problems` saying which).
+         */
+        TextDifferenceView: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Left */
+            left: string;
+            /** Right */
+            right: string;
+            /** Same */
+            same: boolean;
+            /** Difference */
+            difference: string;
+            /** Problems */
+            problems: string[];
+        };
+        /**
+         * TextSources
+         * @description Two texts to compare: each `file:<path>` (a config file of the repository, as written now) or
+         *     `launch:<id>` (the mission file as that launch ran it), as `read_from` of the compared plans and components
+         *     names them.
+         */
+        TextSources: {
+            /** Left */
+            left: string;
+            /** Right */
+            right: string;
+        };
+        /**
          * UndoStateView
          * @description What undo and redo of a file would do now (`versions.UndoState`).
          */
@@ -7834,6 +9655,26 @@ export interface components {
             row_labels: string[] | null;
             /** Column Labels */
             column_labels: string[] | null;
+        };
+        /**
+         * ValueEffectView
+         * @description One value of a setting over the pairs it is in that have a score on both sides: in how many (`of`) its
+         *     side's mean is ahead (`wins`), in how many of those past the noise (`clear`), and the median of how much
+         *     better its side is (`gain`; negative: worse).
+         */
+        ValueEffectView: {
+            /** Value */
+            value: unknown;
+            /** Configurations */
+            configurations: number[];
+            /** Of */
+            of: number;
+            /** Wins */
+            wins: number;
+            /** Clear */
+            clear: number;
+            /** Gain */
+            gain: number | null;
         };
         /**
          * ValueHistogramView
@@ -7970,6 +9811,60 @@ export interface components {
             /** Value */
             value: unknown;
         };
+        /**
+         * VerdictView
+         * @description Two configurations' verdict (`comparison.outcome.Verdict`), linked or not: `better` (the difference is past
+         *     its `margin`), `about` (within it), `one_run` (no configuration compared has two runs, so no noise is known:
+         *     the mean ahead), `unknown`; the difference (the second's less the first's, at `step`: the step both reached,
+         *     null when their runs ended at one), its noise (the standard error of the difference, from the seed spread of
+         *     the configurations compared), the margin (the noise times Student's 5% point) and the better one.
+         */
+        VerdictView: {
+            /** Verdict */
+            verdict: string;
+            /** Difference */
+            difference: number | null;
+            /** Noise */
+            noise: number | null;
+            /** Step */
+            step: number | null;
+            /** Better */
+            better: number | null;
+            /** Margin */
+            margin: number | null;
+            /**
+             * Cautions
+             * @default []
+             */
+            cautions: string[];
+        };
+        /**
+         * WithinView
+         * @description Where a run sits among the rest of what it is part of: its cell and the rest's; of the rest's with a
+         *     score (`of`), those it is ahead of, clearly (`clear`), and those clearly ahead of it (`behind`); its place
+         *     by the mean (1: the best); the rest's configurations it differs from least; and, of a session file picked,
+         *     the settings it changed from the file as written (null: the whole is no session file).
+         */
+        WithinView: {
+            /** Part */
+            part: number;
+            /** Rest */
+            rest: number[];
+            /** Of */
+            of: number;
+            /** Ahead */
+            ahead: number;
+            /** Clear */
+            clear: number;
+            /** Behind */
+            behind: number;
+            /** Place */
+            place: number | null;
+            /** Nearest */
+            nearest: components["schemas"]["NearView"][];
+            /** Changed */
+            changed: number[] | null;
+        };
         /** WorkstationFetchDone */
         WorkstationFetchDone: {
             /**
@@ -8017,6 +9912,148 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Meta"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    mission_overview_api_v1_missions_overview_get: {
+        parameters: {
+            query?: {
+                /** @description The mission file, from the repository's root (its launches: those launched from it). */
+                file?: string | null;
+                /** @description In place of `file`, what to compare, of any files: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`: its experiments) or a tag (`tag:<name>`: the experiments it selects); repeatable. */
+                target?: string[];
+                /** @description The outcome's metric, `tag[:max|:min]` (which way is better; default max); none: one chosen. */
+                metric?: string | null;
+                /** @description How a run's points are read: `last`, `best`, or `mean_last_n` (of its last 5). */
+                reading?: string;
+                /** @description Only these of its launches (repeatable); none: all. */
+                launch?: string[];
+                /** @description Score by an outcome from analyses instead: the mission file whose launches analysed these launches' checkpoints (with `quantity`). */
+                analysis?: string | null;
+                /** @description That outcome's quantity, `name[:max|:min]` (which way is better; default max). */
+                quantity?: string | null;
+                /** @description The analysis's own settings it ran with, a JSON object by name (its own seed left out; none: none). */
+                own?: string | null;
+                /** @description Of a family or tensor quantity, this entry (a key, a label); none: their mean. */
+                part?: string | null;
+                /** @description How each analysis is read (`mean`, `min`, `max`, `last`); none: its quantity's first. */
+                field?: string | null;
+                /** @description At each configuration's `latest` checkpoint analysed, or its `best`. */
+                checkpoint?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MissionOverviewView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    mission_verdict_api_v1_missions_overview_verdict_get: {
+        parameters: {
+            query: {
+                /** @description A configuration of the overview, by its `key`. */
+                a: string;
+                /** @description Another, by its `key`. */
+                b: string;
+                /** @description The mission file, from the repository's root (its launches: those launched from it). */
+                file?: string | null;
+                /** @description In place of `file`, what to compare, of any files: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`: its experiments) or a tag (`tag:<name>`: the experiments it selects); repeatable. */
+                target?: string[];
+                /** @description The outcome's metric, `tag[:max|:min]` (which way is better; default max); none: one chosen. */
+                metric?: string | null;
+                /** @description How a run's points are read: `last`, `best`, or `mean_last_n` (of its last 5). */
+                reading?: string;
+                /** @description Only these of its launches (repeatable); none: all. */
+                launch?: string[];
+                /** @description Score by an outcome from analyses instead: the mission file whose launches analysed these launches' checkpoints (with `quantity`). */
+                analysis?: string | null;
+                /** @description That outcome's quantity, `name[:max|:min]` (which way is better; default max). */
+                quantity?: string | null;
+                /** @description The analysis's own settings it ran with, a JSON object by name (its own seed left out; none: none). */
+                own?: string | null;
+                /** @description Of a family or tensor quantity, this entry (a key, a label); none: their mean. */
+                part?: string | null;
+                /** @description How each analysis is read (`mean`, `min`, `max`, `last`); none: its quantity's first. */
+                field?: string | null;
+                /** @description At each configuration's `latest` checkpoint analysed, or its `best`. */
+                checkpoint?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerdictView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    mission_recorded_api_v1_missions_overview_recorded_get: {
+        parameters: {
+            query?: {
+                /** @description The analysis mission file, from the repository's root (none: the experiments' launches, of any file). */
+                file?: string | null;
+                /** @description Its analysis experiments (repeatable; `experiment:<launch>/<name>`), say those of a configuration of its overview. */
+                experiment?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordedView"];
                 };
             };
             /** @description an error, in the one shape */
@@ -9007,6 +11044,8 @@ export interface operations {
                 metrics?: boolean;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */
@@ -9054,6 +11093,70 @@ export interface operations {
             };
         };
     };
+    compare_configs_api_v1_comparisons_config_get: {
+        parameters: {
+            query: {
+                /** @description An experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`: its experiments) or a tag (`tag:<name>`: the experiments it selects); repeatable. */
+                target: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigComparisonView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    compare_records_api_v1_comparisons_records_get: {
+        parameters: {
+            query: {
+                /** @description What to compare, as `/comparisons/config` takes it; repeatable. */
+                target: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordsView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     compare_curves_api_v1_comparisons_curves_get: {
         parameters: {
             query: {
@@ -9063,6 +11166,8 @@ export interface operations {
                 max_points?: number;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */
@@ -11664,6 +13769,72 @@ export interface operations {
             };
         };
     };
+    plan_mission_rename_api_v1_mission_renames_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MissionRename"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileRenamePlanView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    rename_mission_api_v1_mission_renames_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MissionRename"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileRenamePlanView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     config_versions_api_v1_config_versions_get: {
         parameters: {
             query: {
@@ -12224,6 +14395,8 @@ export interface operations {
                 cursor?: string | null;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */
@@ -12276,6 +14449,8 @@ export interface operations {
             query?: {
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */
@@ -12328,6 +14503,8 @@ export interface operations {
             query?: {
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */
@@ -12388,6 +14565,8 @@ export interface operations {
                 best?: string | null;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */
@@ -12442,6 +14621,8 @@ export interface operations {
                 analysis?: string | null;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */
@@ -12506,6 +14687,8 @@ export interface operations {
                 along?: string;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */
@@ -12570,6 +14753,8 @@ export interface operations {
                 along?: string;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */
@@ -12811,6 +14996,8 @@ export interface operations {
                 along?: string;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */
@@ -12869,6 +15056,8 @@ export interface operations {
                 along?: string;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */
@@ -12927,6 +15116,8 @@ export interface operations {
                 analysis?: string | null;
                 /** @description A launch, by its ID (repeatable). */
                 mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
                 /** @description A recorded run, by its id or the start of it (repeatable). */
                 run?: string[];
                 /** @description Only sessions whose id matches one of these globs. */
@@ -13023,6 +15214,430 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChartCheckView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    tags_api_v1_tags_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_api_v1_tags_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTag"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    selection_api_v1_tags_members_get: {
+        parameters: {
+            query: {
+                name: string;
+                of?: ("file" | "launch" | "experiment") | null;
+                direct?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Selection"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    change_members_api_v1_tags_members_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagMembersChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    edit_api_v1_tags_edit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_api_v1_tags_delete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TagNamed"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    undo_api_v1_tags_undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    redo_api_v1_tags_redo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    compare_sides_api_v1_comparisons_sides_get: {
+        parameters: {
+            query: {
+                /** @description A side, `NAME=TARGET[,TARGET...]`: its name and what it is: experiments (`experiment:<launch id>/<name>`), launches (`launch:<id>`), tags (`tag:<name>`), config files (`file:<path>`: a mission file, a session file or a file sessions include); repeatable. */
+                side: string[];
+                /** @description The side the others are read against, by its name (none: the first). */
+                baseline?: string | null;
+                /** @description The outcome's metric, `tag[:max|:min]` (which way is better; default max); none: one chosen. */
+                metric?: string | null;
+                /** @description How a run's points are read: `last`, `best`, or `mean_last_n` (of its last 5). */
+                reading?: string;
+                /** @description Read no verdict further than this step. */
+                step?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SidesView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    compare_sides_asked_api_v1_comparisons_sides_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SidesAsked"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SidesView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    compare_components_asked_api_v1_comparisons_components_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SidesAsked"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComponentsComparedView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    compare_plans_asked_api_v1_comparisons_plans_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SidesAsked"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlansComparedView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    compare_texts_api_v1_comparisons_text_difference_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TextSources"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TextDifferenceView"];
                 };
             };
             /** @description an error, in the one shape */

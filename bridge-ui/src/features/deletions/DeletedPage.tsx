@@ -12,6 +12,7 @@ import { ActionGlyph } from "../../ui/actionIcons";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { AnchorLink } from "../../ui/links";
 import { Loading } from "../../ui/Loading";
+import { launchPage } from "../home/pages";
 
 export function deletedSearch(search: Record<string, unknown>): { deletion?: string } {
   return typeof search.deletion === "string" && search.deletion ? { deletion: search.deletion } : {};
@@ -96,7 +97,7 @@ function DeletionDetail({ deletion }: { deletion: Model<"DeletionView"> }) {
             {deletion.launches.map((item) => (
               <List.Item key={item.launch}>
                 {item.back
-                  ? <AnchorLink to="/launches/$launch" params={{ launch: item.launch }} size="sm" ff="monospace">{item.launch}</AnchorLink>
+                  ? <AnchorLink {...launchPage(item.launch)} size="sm" ff="monospace">{item.launch}</AnchorLink>
                   : <Text span size="sm" ff="monospace">{item.launch}</Text>}
                 {item.back && <Text span size="xs" c="dimmed"> (here again)</Text>}
               </List.Item>

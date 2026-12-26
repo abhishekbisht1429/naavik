@@ -22,6 +22,7 @@ import { Drawing } from "./Drawing";
 import { Pills, StateFilter } from "./Pills";
 import { LINE_DASHES, NEON_LOOK } from "./look";
 import { drawnGraph, type Graph, type GraphNode, type GraphReading, type GraphStyle, type LineKind, ringKindColours, type StateCount } from "./model";
+import { lessMotion } from "./renderers/neon";
 import type { GraphDrawingView } from "./renderers/renderer";
 import type { Forces } from "./scene";
 import { DEPTHS, defaultSettings, FORCE_CONTROLS, type GraphSettings, useGraphSettings, useHiddenStates } from "./settings";
@@ -45,6 +46,9 @@ export interface NetworkGraphProps {
   panel?: (node: GraphNode, actions: PanelActions) => ReactNode;
   /** Called when a dot (or a row of the list) is opened. */
   onOpen?: (node: GraphNode) => void;
+  /** The dot or ring a node opened from the drawing is zoomed into first (Home: a mission's ring), then opened; null:
+   * opened at once. Never when the reader asked for less motion. */
+  zoomInto?: (node: GraphNode) => string | null;
   /** A local graph: only the dots up to a depth (1 at first, the reader may change it) from these. */
   around?: string[];
   /** The dot (or ring) of the page the reader is at, and the dots of those they have been at: marked. */
@@ -53,31 +57,50 @@ export interface NetworkGraphProps {
   /** The settings name the states it hides are kept under, shared with that graph (the map hides what Home hides);
    * none: its own. */
   hideAs?: string;
+  /** The dots lit by what the page picked (Home: lit tags' selections), each with the colours of the glow round it,
+   * the rest dimmed; null or none: none picked (`GraphReading.spotlight`). */
+  spotlight?: ReadonlyMap<string, readonly string[]> | null;
+  /** The page's own controls, before the kinds and the view (Home: its tags). */
+  controls?: ReactNode;
+  /** The dot selected, when the page says it (what is picked beside the graph selects its dot; null: none); none
+   * given: the graph's own, as the reader selects. `onSelected`: told each selection the reader makes. */
+  selected?: string | null;
+  onSelected?: (id: string | null) => void;
+  /** The dots the page says are picked (Home: to compare them), by id: each wears a ring of its own and its name, and
+   * its row of the list says so. A page that picks by a click takes it as the selection told (`onSelected`). None
+   * given: none. */
+  picked?: ReadonlySet<string>;
 }
 
 const NONE: string[] = [];
 
+/** How long the view glides into what is zoomed into before opening it (the renderer's glide). */
+const ZOOM_INTO_MS = 450;
+
 /** A see-through background for what is laid over the drawing. */
 const OVER_DRAWING = { background: "color-mix(in srgb, var(--mantine-color-body) 82%, transparent)", zIndex: 1 } as const;
 
-export function NetworkGraph({ graph, style, label, settingsName, height, panel, onOpen, around, here = null, visited = NONE, hideAs }: NetworkGraphProps) {
+export function NetworkGraph({ graph, style, label, settingsName, height, panel, onOpen, zoomInto, around, here = null, visited = NONE, hideAs,
+  spotlight = null, controls, selected: selectedGiven, onSelected, picked }: NetworkGraphProps) {
   const [settings, changeSettings, resetSettings] = useGraphSettings(settingsName, style);
   const [hiddenStates, hideStates] = useHiddenStates(hideAs ?? settingsName, style);
   const [search, setSearch] = useState("");
   const [states, setStates] = useState<string[]>(NONE);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selectedHere, setSelected] = useState<string | null>(null);
+  const selected = selectedGiven === undefined ? selectedHere : selectedGiven;
   const [aroundIds] = useState(around ?? null);
   const reading = useMemo<GraphReading>(() => {
     const { depth, legendFolded: _, ...kept } = settings;
-    return { ...kept, hiddenStates, search, states, selected, here, visited, around: aroundIds && { ids: aroundIds, depth } };
-  }, [settings, hiddenStates, search, states, selected, here, visited, aroundIds]);
+    return { ...kept, hiddenStates, search, states, selected, here, visited, spotlight,
+      around: aroundIds && { ids: aroundIds, depth }, ...(picked ? { picked } : {}) };
+  }, [settings, hiddenStates, search, states, selected, here, visited, aroundIds, spotlight, picked]);
   const [shownAs, setShownAs] = useState<"graph" | "list">("graph");
   /** The search and the selection are this visit's; every other choice is a setting, kept. */
-  const change = (next: Partial<Omit<GraphReading, "states" | "here" | "visited">>) => {
+  const change = (next: Partial<Omit<GraphReading, "states" | "here" | "visited" | "spotlight" | "picked">>) => {
     const { search: nextSearch, selected: nextSelected, around: nextAround, hiddenStates: nextHidden, ...kept } = next;
     if (nextSearch !== undefined) setSearch(nextSearch);
     if (nextHidden !== undefined) hideStates(nextHidden);
-    if ("selected" in next) setSelected(nextSelected ?? null);
+    if ("selected" in next) { setSelected(nextSelected ?? null); onSelected?.(nextSelected ?? null); }
     const depth = nextAround ? { depth: nextAround.depth } : {};
     if (Object.keys(kept).length > 0 || nextAround) changeSettings({ ...kept, ...depth });
   };
@@ -95,6 +118,14 @@ export function NetworkGraph({ graph, style, label, settingsName, height, panel,
   const filled = useFillHeight(row, height === "fill");
   const shownHeight = height === "fill" ? filled ?? FILL_AT_FIRST : height;
   const open = (id: string) => { const node = byId.get(id); if (node) onOpen?.(node); };
+  // Opened from the drawing: zoomed into first, where asked (the view glides there), then opened.
+  const openFromDrawing = (id: string) => {
+    const node = byId.get(id);
+    const into = node && zoomInto ? zoomInto(node) : null;
+    if (!node || into === null || !view.current || lessMotion()) { open(id); return; }
+    view.current.focus(into, []);
+    window.setTimeout(() => onOpen?.(node), ZOOM_INTO_MS);
+  };
   // A graph its style does not cover is a mistake in the control room, said where the graph would be.
   if (drawing.refused !== null) {
     return <Alert color="red" title="This graph cannot be drawn" role="alert">{drawing.refused}</Alert>;
@@ -126,6 +157,7 @@ export function NetworkGraph({ graph, style, label, settingsName, height, panel,
               data={DEPTHS.map((depth) => ({ value: String(depth), label: `${depth} step${depth > 1 ? "s" : ""}` }))}
               onChange={(value) => change({ around: { ids: reading.around!.ids, depth: Number(value) } })} />
           )}
+          {controls}
           <KindsMenu kinds={drawn.kinds} onChange={(kinds) => change({ kinds })} />
           <ViewMenu style={style} settings={settings} reading={reading} states={drawn.states} onChange={change} />
           <SegmentedControl size="xs" aria-label="Shown as" value={shownAs} onChange={(value) => setShownAs(value as "graph" | "list")}
@@ -139,7 +171,7 @@ export function NetworkGraph({ graph, style, label, settingsName, height, panel,
             ? (
               <>
                 <Drawing scene={drawn.scene} height={shownHeight} label={label} view={view}
-                  onSelect={(id) => change({ selected: id })} onOpen={open} />
+                  onSelect={(id) => change({ selected: id })} onOpen={openFromDrawing} />
                 <DrawingControls view={view} forces={reading.forces} onForces={(forces) => change({ forces })}
                   onDefaults={() => { resetSettings(); if (hideAs) hideStates([]); }} />
                 {(colourBy || drawn.legend.length > 1 || drawn.lineKinds.length > 0) && (
@@ -150,7 +182,7 @@ export function NetworkGraph({ graph, style, label, settingsName, height, panel,
                 )}
               </>
             )
-            : <NodeList nodes={drawn.nodes} style={style} height={shownHeight} selected={reading.selected}
+            : <NodeList nodes={drawn.nodes} style={style} height={shownHeight} selected={reading.selected} picked={picked}
               onSelect={(id) => change({ selected: id })} onOpen={open} />}
         </div>
         {panel && selectedNode && (
@@ -327,8 +359,8 @@ function DrawingControls({ view, forces, onForces, onDefaults }: {
   );
 }
 
-function NodeList({ nodes, style, height, selected, onSelect, onOpen }: {
-  nodes: GraphNode[]; style: GraphStyle; height: number | string; selected: string | null;
+function NodeList({ nodes, style, height, selected, picked, onSelect, onOpen }: {
+  nodes: GraphNode[]; style: GraphStyle; height: number | string; selected: string | null; picked?: ReadonlySet<string> | undefined;
   onSelect: (id: string) => void; onOpen: (id: string) => void;
 }) {
   return (
@@ -338,7 +370,11 @@ function NodeList({ nodes, style, height, selected, onSelect, onOpen }: {
         <Table.Tbody>
           {nodes.map((node) => (
             <Table.Tr key={node.id} aria-selected={node.id === selected} onClick={() => onSelect(node.id)} style={{ cursor: "pointer" }}>
-              <Table.Td><Text size="sm" ff="monospace" style={{ overflowWrap: "anywhere" }}>{node.label}</Text></Table.Td>
+              <Table.Td>
+                <Text size="sm" ff="monospace" style={{ overflowWrap: "anywhere" }}>
+                  {node.label}{picked?.has(node.id) && <Text span size="xs" fw={700} ff="text" ml={8} aria-label="Picked">✓ picked</Text>}
+                </Text>
+              </Table.Td>
               <Table.Td><Text size="sm">{style.what?.(node) ?? style.kinds[node.kind]!.name[0]}</Text></Table.Td>
               <Table.Td><Button size="compact-xs" variant="subtle" onClick={(event) => { event.stopPropagation(); onOpen(node.id); }}>Open</Button></Table.Td>
             </Table.Tr>

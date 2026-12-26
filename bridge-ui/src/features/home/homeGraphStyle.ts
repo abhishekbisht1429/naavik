@@ -203,6 +203,10 @@ const RING_NAMES = { campaign: "Campaigns", folder: "Folders", mission: "Mission
  * neon ground, colour-blind too, with every colour a ring takes). */
 export const RING_KIND_COLOURS = { campaign: "#e8e8f0", folder: "#cd74b9", mission: KIND_COLOURS["Training missions"]!,
   launch: KIND_COLOURS.Launches! };
+/** A mission's colour by its kind, as its dot and ring are drawn (the mission page's ring too). */
+export function missionKindColour(kind: "training" | "analysis" | "mixed"): string {
+  return KIND_COLOURS[{ training: "Training missions", analysis: "Analysis missions", mixed: "Mixed missions" }[kind]]!;
+}
 /** The colours mission and launch rings take, their dots' (View's key). */
 const RING_SWATCHES = {
   mission: ["Training missions", "Analysis missions", "Mixed missions"].map((group) => KIND_COLOURS[group]!),
@@ -236,7 +240,6 @@ function stateGroup(node: GraphNode): string | null {
   if (state === null) return null;
   // Grey badges, as a state that is not known has.
   if (/^not[ _]submitted/.test(state)) return "Waiting";
-  if (state === "cancelled") return "Stopped";
   if (state === PARTLY_FAILED) return "Partly failed";
   return STATES.find((group) => group.tone === stateTone(state))?.name ?? null;
 }
@@ -275,8 +278,15 @@ export function says(node: GraphNode): string[] {
   return [node.label, kind];
 }
 
-/** Home's style for `graph` (its rings read the graph's launches). */
-export function homeGraphStyle(graph: Graph): GraphStyle {
+/** A tag as the graph shows it: its name (said on hover). */
+export interface ShownTag {
+  name: string;
+}
+
+/** Home's style for `graph` (its rings read the graph's launches); `tags`: each node's tags, by its id (said on
+ * hover). */
+export function homeGraphStyle(graph: Graph, tags: ReadonlyMap<string, readonly ShownTag[]> = new Map()): GraphStyle {
+  const tagged = (node: GraphNode) => tags.get(node.id) ?? [];
   return {
     kinds: KINDS,
     relations: RELATIONS,
@@ -301,7 +311,10 @@ export function homeGraphStyle(graph: Graph): GraphStyle {
     },
     busy: (node) => stateGroup(node) === "Running",
     states: { groups: STATES, of: stateGroup, under: (node) => { const experiment = experimentData(node); return experiment ? launchNodeId(experiment.launch) : null; } },
-    says,
+    says: (node) => {
+      const own = tagged(node);
+      return own.length === 0 ? says(node) : [...says(node), `tags: ${own.map((tag) => tag.name).join(", ")}`];
+    },
     wrong: (node) => Boolean(fileData(node)?.problem ?? launchData(node)?.error),
   };
 }

@@ -527,25 +527,29 @@ export interface LaidRoute {
 const sideLeaving = (a: Point, b: Point): PinSide =>
   Math.abs(b.x - a.x) >= Math.abs(b.y - a.y) ? (b.x >= a.x ? "right" : "left") : (b.y >= a.y ? "bottom" : "top");
 
+/** Whether a route is drawn as laid out: nothing it joins moved (or all of it moved alike), and no moved card now lies on it. */
+function asLaid({ laid, moved }: LaidRoute, movedRects: Rect[]): boolean {
+  const [dx, dy] = [moved[0]!.x - laid[0]!.x, moved[0]!.y - laid[0]!.y];
+  const alike = moved.every((point, at) => Math.abs(point.x - laid[at]!.x - dx) < 0.5 && Math.abs(point.y - laid[at]!.y - dy) < 0.5);
+  const ends = new Set([laid[0]!.anchor, laid.at(-1)!.anchor]);
+  const covered = movedRects.some((card) => !ends.has(card.id)
+    && moved.slice(1).some((point, at) => lengthInside(moved[at]!, point, card, 0) > 0.5));
+  return laid.length < 2 || (alike && !covered);
+}
+
 /** The routes drawn now: each as laid out where nothing it joins moved (or
  * all of it moved alike), and no moved card now lies on it; the others
  * routed again (`routeWires`) between their pins where they are now, leaving
  * and entering them as laid out, round `cards`, through `frames` as walls
  * (`framesRound`: the frames round a node), kept off the routes left as
- * they were. */
+ * they were and off those already drawn (`placed`). */
 export function rerouteMoved(routes: LaidRoute[], cards: Rect[], movedCards: Set<string>, frames: Rect[],
-  framesRound: (node: string) => string[]): Map<string, RoutedWire> {
+  framesRound: (node: string) => string[], placed: Point[][] = []): Map<string, RoutedWire> {
   const drawn = new Map<string, RoutedWire>();
   const again: LaidRoute[] = [];
   const movedRects = cards.filter((card) => movedCards.has(card.id));
   for (const route of routes) {
-    const { laid, moved } = route;
-    const [dx, dy] = [moved[0]!.x - laid[0]!.x, moved[0]!.y - laid[0]!.y];
-    const alike = moved.every((point, at) => Math.abs(point.x - laid[at]!.x - dx) < 0.5 && Math.abs(point.y - laid[at]!.y - dy) < 0.5);
-    const ends = new Set([laid[0]!.anchor, laid.at(-1)!.anchor]);
-    const covered = movedRects.some((card) => !ends.has(card.id)
-      && moved.slice(1).some((point, at) => lengthInside(moved[at]!, point, card, 0) > 0.5));
-    if (laid.length < 2 || (alike && !covered)) drawn.set(route.id, { points: moved, pinched: false });
+    if (asLaid(route, movedRects)) drawn.set(route.id, { points: route.moved, pinched: false });
     else again.push(route);
   }
   if (again.length === 0) return drawn;
@@ -561,9 +565,33 @@ export function rerouteMoved(routes: LaidRoute[], cards: Rect[], movedCards: Set
       ...framesCrossed({ node: source, side: leaving }, { node: target, side: entered }, frames, framesRound),
     };
   });
-  const routed = routeWires({ cards, frames, wires, placed: [...drawn.values()].map((item) => item.points) });
+  const routed = routeWires({ cards, frames, wires, placed: [...placed, ...[...drawn.values()].map((item) => item.points)] });
   for (const [id, item] of routed) drawn.set(id, item);
   return drawn;
+}
+
+/** What `rerouteMoved` reads, as plain data (so that it can be compared by
+ * what it says, and handed to a worker): `moved`, the cards not where they
+ * were laid out; `round`, the frames round each node, innermost first. */
+export interface RoutingInput {
+  routes: LaidRoute[];
+  cards: Rect[];
+  moved: string[];
+  frames: Rect[];
+  round: Record<string, string[]>;
+  placed?: Point[][];
+}
+
+/** Whether any of an input's routes is routed again: if none, `routesOf` is quick (each is as laid out). */
+export function routedAgain(input: RoutingInput): boolean {
+  const movedRects = input.cards.filter((card) => input.moved.includes(card.id));
+  return input.routes.some((route) => !asLaid(route, movedRects));
+}
+
+/** `rerouteMoved` for an input. */
+export function routesOf(input: RoutingInput): Map<string, RoutedWire> {
+  return rerouteMoved(input.routes, input.cards, new Set(input.moved), input.frames,
+    (node) => (Object.hasOwn(input.round, node) ? input.round[node]! : []), input.placed);
 }
 
 /** A route whose ends moved by `start` and `end`: the same turns, its first
