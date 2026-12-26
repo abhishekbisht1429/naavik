@@ -135,6 +135,8 @@ export interface GraphStyle {
   tiersAtFirst?: boolean;
   /** The kinds of ring on until the reader chooses; none: the first of `groupings`. */
   ringsAtFirst?: string[];
+  /** Every dot's name is written until the reader chooses (a graph of few dots, read by their names). */
+  namesAtFirst?: boolean;
 }
 
 /** What the reader chose. */
@@ -183,7 +185,7 @@ export function firstReading(style: GraphStyle, around: GraphReading["around"] =
     kinds: Object.entries(style.kinds).filter(([, kind]) => kind.shown).map(([name]) => name),
     colouring: Object.keys(style.colourings)[0] ?? "",
     rings: style.ringsAtFirst?.filter((kind) => kind in (style.groupings ?? {})) ?? Object.keys(style.groupings ?? {}).slice(0, 1),
-    hiddenGroups: [], search: "", selected: null, around, lone: true, allNames: false, tiers: style.tiersAtFirst ?? false,
+    hiddenGroups: [], search: "", selected: null, around, lone: true, allNames: style.namesAtFirst ?? false, tiers: style.tiersAtFirst ?? false,
     forces: DEFAULT_FORCES, states: [], hiddenStates: [], here: null, visited: [], spotlight: null,
   };
 }

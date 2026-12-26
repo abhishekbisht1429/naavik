@@ -62,6 +62,10 @@ export interface NetworkGraphProps {
   spotlight?: ReadonlyMap<string, readonly string[]> | null;
   /** The page's own controls, before the kinds and the view (Home: its tags). */
   controls?: ReactNode;
+  /** The dot selected, when the page says it (what is picked beside the graph selects its dot; null: none); none
+   * given: the graph's own, as the reader selects. `onSelected`: told each selection the reader makes. */
+  selected?: string | null;
+  onSelected?: (id: string | null) => void;
 }
 
 const NONE: string[] = [];
@@ -73,12 +77,13 @@ const ZOOM_INTO_MS = 450;
 const OVER_DRAWING = { background: "color-mix(in srgb, var(--mantine-color-body) 82%, transparent)", zIndex: 1 } as const;
 
 export function NetworkGraph({ graph, style, label, settingsName, height, panel, onOpen, zoomInto, around, here = null, visited = NONE, hideAs,
-  spotlight = null, controls }: NetworkGraphProps) {
+  spotlight = null, controls, selected: selectedGiven, onSelected }: NetworkGraphProps) {
   const [settings, changeSettings, resetSettings] = useGraphSettings(settingsName, style);
   const [hiddenStates, hideStates] = useHiddenStates(hideAs ?? settingsName, style);
   const [search, setSearch] = useState("");
   const [states, setStates] = useState<string[]>(NONE);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selectedHere, setSelected] = useState<string | null>(null);
+  const selected = selectedGiven === undefined ? selectedHere : selectedGiven;
   const [aroundIds] = useState(around ?? null);
   const reading = useMemo<GraphReading>(() => {
     const { depth, legendFolded: _, ...kept } = settings;
@@ -91,7 +96,7 @@ export function NetworkGraph({ graph, style, label, settingsName, height, panel,
     const { search: nextSearch, selected: nextSelected, around: nextAround, hiddenStates: nextHidden, ...kept } = next;
     if (nextSearch !== undefined) setSearch(nextSearch);
     if (nextHidden !== undefined) hideStates(nextHidden);
-    if ("selected" in next) setSelected(nextSelected ?? null);
+    if ("selected" in next) { setSelected(nextSelected ?? null); onSelected?.(nextSelected ?? null); }
     const depth = nextAround ? { depth: nextAround.depth } : {};
     if (Object.keys(kept).length > 0 || nextAround) changeSettings({ ...kept, ...depth });
   };
