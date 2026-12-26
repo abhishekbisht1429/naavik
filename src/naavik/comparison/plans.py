@@ -49,11 +49,12 @@ class PlanLine:
 @dataclass(frozen=True)
 class PlansCompared:
     """`plans_compared`'s answer: every line any plan says, in the order first met; what each side's plan was
-    read from (`file:<path>`, `launch:<id>`; None: it has none, see `problems`)."""
+    read from (`file:<path>`, `launch:<id>`; None: it has none, `no_plan` saying why)."""
 
     lines: tuple[PlanLine, ...]
     read_from: tuple[str | None, ...]
-    problems: tuple[str, ...] = ()
+    #: Why each side has no plan (None: it has one).
+    no_plan: tuple[str | None, ...] = ()
 
 
 def _named(item: Any) -> tuple[str, tuple[str, ...]] | None:
@@ -87,7 +88,7 @@ def said(plan: Any, path: tuple[str, ...] = ()) -> dict[tuple[str, ...], Any]:
 
 
 def plans_compared(plans: Sequence[Mapping | None], read_from: Sequence[str | None] = (),
-                   problems: Sequence[str] = ()) -> PlansCompared:
+                   no_plan: Sequence[str | None] = ()) -> PlansCompared:
     """`plans` (each side's mission file, parsed; None: the side has none) line by line (see the module)."""
     from naavik.comparison.sides import _agreeing
 
@@ -98,7 +99,68 @@ def plans_compared(plans: Sequence[Mapping | None], read_from: Sequence[str | No
         held = [None if mine is None else json.dumps(mine.get(path, "\0absent"), sort_keys=True, default=repr)
                 for mine in each]
         lines.append(PlanLine(path, values, _agreeing(held)))
-    return PlansCompared(tuple(lines), tuple(read_from) or (None,) * len(plans), tuple(problems))
+    return PlansCompared(tuple(lines), tuple(read_from) or (None,) * len(plans),
+                         tuple(no_plan) or tuple(None if plan is not None else "no plan" for plan in plans))
+
+
+def source_text(source: str, *, root: str | os.PathLike, receipts_dir: str | os.PathLike | None = None
+                ) -> tuple[str | None, str | None]:
+    """The text `source` stands for and, when it has none, why: `file:<path>`, the config file as written now in
+    the checkout at `root`; `launch:<id>`, the mission file as that launch ran it (the one it generated, for a
+    session file launched by itself)."""
+    from naavik.launcher.actions.receipts import load_receipt
+    from naavik.launcher.errors import HpcError
+    from naavik.launcher.services.mission_file_versions import launched_file
+
+    kind, _, name = source.partition(":")
+    if kind == "file":
+        base = Path(root).resolve()
+        file = (base / name).resolve()
+        if base != file and base not in file.parents:
+            return None, f"{name} is not in the repository"
+        try:
+            return file.read_text(), None
+        except (OSError, UnicodeDecodeError) as error:
+            return None, f"{name} cannot be read ({error})"
+    if kind == "launch":
+        try:
+            _, receipt = load_receipt(name, Path(receipts_dir) if receipts_dir else None)
+            content = launched_file(receipt)
+        except (HpcError, OSError) as error:
+            return None, str(error)
+        made = content.generated_mission_file if content.generated_from else content.text
+        return made, None if made is not None else content.problem or "its receipt keeps no mission file"
+    return None, f"{source} is neither a file (file:<path>) nor a launch (launch:<id>)"
+
+
+@dataclass(frozen=True)
+class TextDifference:
+    """How the text of `right` differs from that of `left` (each a `source_text` source): their unified
+    difference, left to right ("" when they are the same or either cannot be read, `problems` saying which)."""
+
+    left: str
+    right: str
+    same: bool
+    difference: str
+    problems: tuple[str, ...] = ()
+
+
+def text_difference(left: str, right: str, *, root: str | os.PathLike,
+                    receipts_dir: str | os.PathLike | None = None) -> TextDifference:
+    """The texts of two sources, compared line by line."""
+    import difflib
+
+    texts, problems = [], []
+    for source in (left, right):
+        found, why = source_text(source, root=root, receipts_dir=receipts_dir)
+        texts.append(found)
+        if found is None:
+            problems.append(f"{source}: {why}")
+    if problems:
+        return TextDifference(left, right, False, "", tuple(problems))
+    lines = difflib.unified_diff(texts[0].splitlines(keepends=True), texts[1].splitlines(keepends=True),
+                                 fromfile=left, tofile=right)
+    return TextDifference(left, right, texts[0] == texts[1], "".join(lines))
 
 
 def plans_of(found: "Sides", *, root: str | os.PathLike, receipts_dir: str | os.PathLike | None = None
@@ -107,41 +169,25 @@ def plans_of(found: "Sides", *, root: str | os.PathLike, receipts_dir: str | os.
     import yaml
 
     from naavik.comparison.picks import LAUNCH, MISSION_FILE
-    from naavik.launcher.actions.receipts import load_receipt
-    from naavik.launcher.errors import HpcError
-    from naavik.launcher.services.mission_file_versions import launched_file
 
     plans: list[Mapping | None] = []
     sources: list[str | None] = []
-    problems: list[str] = []
+    lacking: list[str | None] = []
     for side in found.sides:
         source, text, why = None, None, "it picks no mission file and is not one launch"
-        files = [pick for pick in side.picks if pick.kind == MISSION_FILE]
-        launches = [pick for pick in side.picks if pick.kind == LAUNCH]
-        if len(files) == 1 and len(side.picks) == 1:
-            source = files[0].target
-            try:
-                text = (Path(root) / files[0].path).read_text()
-            except OSError as error:
-                why = f"{files[0].path} cannot be read ({error})"
-        elif len(launches) == 1 and len(side.picks) == 1:
-            source = launches[0].target
-            try:
-                _, receipt = load_receipt(source.partition(":")[2], Path(receipts_dir) if receipts_dir else None)
-                content = launched_file(receipt)
-                text = content.generated_mission_file if content.generated_from else content.text
-                why = content.problem or "its receipt keeps no mission file"
-            except (HpcError, OSError) as error:
-                why = str(error)
+        if len(side.picks) == 1 and side.picks[0].kind in (MISSION_FILE, LAUNCH):
+            source = side.picks[0].target
+            text, why = source_text(source, root=root, receipts_dir=receipts_dir)
         plan = None
         if text is not None:
             try:
                 plan = yaml.safe_load(text)
+                why = "its mission file is not a mapping"
             except yaml.YAMLError as error:
                 why = f"its mission file does not parse ({error})"
         if not isinstance(plan, Mapping):
             plan, source = None, None
-            problems.append(f"{side.name}: no plan to compare ({why})")
         plans.append(plan)
         sources.append(source)
-    return plans_compared(plans, sources, problems)
+        lacking.append(None if plan is not None else f"no plan to compare ({why})")
+    return plans_compared(plans, sources, lacking)

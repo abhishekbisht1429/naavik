@@ -334,12 +334,14 @@ class PlanLineView(ApiModel):
 class PlansComparedView(Reported):
     """The sides' mission files compared as plans, line by line (`comparison.plans.plans_compared`): the sides'
     names and the baseline as `SidesView` gives them; what each side's plan was read from (`file:<path>`: as
-    written now; `launch:<id>`: as that launch ran it; null: it has none, `problems` saying why)."""
+    written now; `launch:<id>`: as that launch ran it; null: it has none, `no_plan` saying why for that side,
+    and `problems` saying it of each by name)."""
 
     lines: list[PlanLineView]
     sides: list[str]
     baseline: int
     read_from: list[str | None]
+    no_plan: list[str | None]
     problems: list[str]
 
 
@@ -357,7 +359,40 @@ def compare_plans_asked(body: SidesAsked, request: Request, listing: Reading = D
                             values=[PlanValueView(present=value is not ABSENT, value=None if value is ABSENT else value)
                                     for value in line.values]) for line in made.lines],
         sides=[side.name for side in found.sides], baseline=found.baseline, read_from=list(made.read_from),
-        problems=list(made.problems), warnings=listing.warnings)
+        no_plan=list(made.no_plan),
+        problems=[f"{side.name}: {why}" for side, why in zip(found.sides, made.no_plan) if why is not None],
+        warnings=listing.warnings)
+
+
+class TextSources(ApiModel):
+    """Two texts to compare: each `file:<path>` (a config file of the repository, as written now) or
+    `launch:<id>` (the mission file as that launch ran it), as `read_from` of the compared plans and components
+    names them."""
+
+    left: str
+    right: str
+
+
+class TextDifferenceView(Reported):
+    """How the text of `right` differs from that of `left` (`comparison.plans.TextDifference`): their unified
+    difference, left to right; empty when they are the `same`, or either cannot be read (`problems` saying which)."""
+
+    left: str
+    right: str
+    same: bool
+    difference: str
+    problems: list[str]
+
+
+@router.post("/comparisons/text-difference", response_model=TextDifferenceView)
+def compare_texts(body: TextSources, request: Request, listing: Reading = Depends()) -> Any:
+    """The text of two files, or of the mission files two launches ran, line by line; nothing is written."""
+    from naavik.bridge.api.v1.configs import _root
+    from naavik.comparison.plans import text_difference
+
+    made = text_difference(body.left, body.right, root=_root(request), receipts_dir=listing.arguments["receipts_dir"])
+    return TextDifferenceView(left=made.left, right=made.right, same=made.same, difference=made.difference,
+                              problems=list(made.problems), warnings=listing.warnings)
 
 
 @router.post("/comparisons/sides", response_model=SidesView)

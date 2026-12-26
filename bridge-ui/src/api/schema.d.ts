@@ -3232,6 +3232,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/comparisons/text-difference": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compare Texts
+         * @description The text of two files, or of the mission files two launches ran, line by line; nothing is written.
+         */
+        post: operations["compare_texts_api_v1_comparisons_text_difference_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -7570,7 +7590,8 @@ export interface components {
          * PlansComparedView
          * @description The sides' mission files compared as plans, line by line (`comparison.plans.plans_compared`): the sides'
          *     names and the baseline as `SidesView` gives them; what each side's plan was read from (`file:<path>`: as
-         *     written now; `launch:<id>`: as that launch ran it; null: it has none, `problems` saying why).
+         *     written now; `launch:<id>`: as that launch ran it; null: it has none, `no_plan` saying why for that side,
+         *     and `problems` saying it of each by name).
          */
         PlansComparedView: {
             /**
@@ -7586,6 +7607,8 @@ export interface components {
             baseline: number;
             /** Read From */
             read_from: (string | null)[];
+            /** No Plan */
+            no_plan: (string | null)[];
             /** Problems */
             problems: string[];
         };
@@ -9482,6 +9505,40 @@ export interface components {
             undo: string | null;
             /** Redo */
             redo: string | null;
+        };
+        /**
+         * TextDifferenceView
+         * @description How the text of `right` differs from that of `left` (`comparison.plans.TextDifference`): their unified
+         *     difference, left to right; empty when they are the `same`, or either cannot be read (`problems` saying which).
+         */
+        TextDifferenceView: {
+            /**
+             * Warnings
+             * @default []
+             */
+            warnings: string[];
+            /** Left */
+            left: string;
+            /** Right */
+            right: string;
+            /** Same */
+            same: boolean;
+            /** Difference */
+            difference: string;
+            /** Problems */
+            problems: string[];
+        };
+        /**
+         * TextSources
+         * @description Two texts to compare: each `file:<path>` (a config file of the repository, as written now) or
+         *     `launch:<id>` (the mission file as that launch ran it), as `read_from` of the compared plans and components
+         *     names them.
+         */
+        TextSources: {
+            /** Left */
+            left: string;
+            /** Right */
+            right: string;
         };
         /**
          * UndoStateView
@@ -15474,6 +15531,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlansComparedView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    compare_texts_api_v1_comparisons_text_difference_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TextSources"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TextDifferenceView"];
                 };
             };
             /** @description an error, in the one shape */

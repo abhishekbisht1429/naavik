@@ -11432,6 +11432,48 @@
           }
         }
       }
+    },
+    "/api/v1/comparisons/text-difference": {
+      "post": {
+        "tags": [
+          "comparisons"
+        ],
+        "summary": "Compare Texts",
+        "description": "The text of two files, or of the mission files two launches ran, line by line; nothing is written.",
+        "operationId": "compare_texts_api_v1_comparisons_text_difference_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TextSources"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TextDifferenceView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -23478,6 +23520,20 @@
             "type": "array",
             "title": "Read From"
           },
+          "no_plan": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "No Plan"
+          },
           "problems": {
             "items": {
               "type": "string"
@@ -23493,10 +23549,11 @@
           "sides",
           "baseline",
           "read_from",
+          "no_plan",
           "problems"
         ],
         "title": "PlansComparedView",
-        "description": "The sides' mission files compared as plans, line by line (`comparison.plans.plans_compared`): the sides'\nnames and the baseline as `SidesView` gives them; what each side's plan was read from (`file:<path>`: as\nwritten now; `launch:<id>`: as that launch ran it; null: it has none, `problems` saying why)."
+        "description": "The sides' mission files compared as plans, line by line (`comparison.plans.plans_compared`): the sides'\nnames and the baseline as `SidesView` gives them; what each side's plan was read from (`file:<path>`: as\nwritten now; `launch:<id>`: as that launch ran it; null: it has none, `no_plan` saying why for that side,\nand `problems` saying it of each by name)."
       },
       "PointView": {
         "properties": {
@@ -28505,6 +28562,71 @@
         ],
         "title": "TagsUndo",
         "description": "What undo and redo would do now (`tags.UndoState`): each the summary\nof the change it takes back or makes again; none when there is none."
+      },
+      "TextDifferenceView": {
+        "properties": {
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "default": []
+          },
+          "left": {
+            "type": "string",
+            "title": "Left"
+          },
+          "right": {
+            "type": "string",
+            "title": "Right"
+          },
+          "same": {
+            "type": "boolean",
+            "title": "Same"
+          },
+          "difference": {
+            "type": "string",
+            "title": "Difference"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "warnings",
+          "left",
+          "right",
+          "same",
+          "difference",
+          "problems"
+        ],
+        "title": "TextDifferenceView",
+        "description": "How the text of `right` differs from that of `left` (`comparison.plans.TextDifference`): their unified\ndifference, left to right; empty when they are the `same`, or either cannot be read (`problems` saying which)."
+      },
+      "TextSources": {
+        "properties": {
+          "left": {
+            "type": "string",
+            "title": "Left"
+          },
+          "right": {
+            "type": "string",
+            "title": "Right"
+          }
+        },
+        "type": "object",
+        "required": [
+          "left",
+          "right"
+        ],
+        "title": "TextSources",
+        "description": "Two texts to compare: each `file:<path>` (a config file of the repository, as written now) or\n`launch:<id>` (the mission file as that launch ran it), as `read_from` of the compared plans and components\nnames them."
       },
       "UndoStateView": {
         "properties": {

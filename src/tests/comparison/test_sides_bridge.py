@@ -149,6 +149,7 @@ def test_the_bridge_compares_two_launches_mission_files_as_plans(bridge):
     # Each launch's plan is its mission file as it ran it; the file picked is read as it is now (as last launched).
     assert found["read_from"] == [f"launch:{short.launch}", f"launch:{long.launch}", "file:batch.yaml", None]
     assert any(problem.startswith("one: no plan to compare") for problem in found["problems"])
+    assert found["no_plan"][:3] == [None, None, None] and found["no_plan"][3].startswith("no plan to compare")
     lines = {tuple(line["path"]): line for line in found["lines"]}
     # A recipe is matched by its name, and what it overrides by the setting named: the long launch alone had it.
     (override,) = [path for path in lines if path[-2:] == ("session_config.max_iterations", "value")]
@@ -158,3 +159,21 @@ def test_the_bridge_compares_two_launches_mission_files_as_plans(bridge):
     # What they vary is the same in all three plans.
     (rates,) = [path for path in lines if path[-3:-1] == ("vary", "optimizer: optimizer.kwargs.lr")]
     assert lines[rates]["groups"] == [[0, 1, 2]]
+
+
+def test_the_bridge_gives_the_text_difference_of_what_two_launches_ran(bridge):
+    api, short, long = bridge
+    asked = {"left": f"launch:{short.launch}", "right": f"launch:{long.launch}"}
+
+    answered = api.post("/api/v1/comparisons/text-difference", json=asked, headers={"Origin": "http://127.0.0.1:8791"})
+
+    assert answered.status_code == 200, answered.text
+    found = answered.json()
+    # The mission file was edited between the two launches: the later one overrides how long it runs.
+    assert not found["same"] and found["problems"] == []
+    added = [line for line in found["difference"].splitlines() if line.startswith("+") and not line.startswith("+++")]
+    assert any("max_iterations" in line for line in added)
+    now = api.post("/api/v1/comparisons/text-difference", json={"left": asked["right"], "right": "file:batch.yaml"},
+                   headers={"Origin": "http://127.0.0.1:8791"}).json()
+    # The file as it is now is what the later launch ran.
+    assert now["same"] and now["difference"] == ""

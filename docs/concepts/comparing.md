@@ -200,6 +200,9 @@ agrees. A side's plan is the mission file it picks as written now, or, of a
 side that is one launch, the mission file as that launch ran it: two launches
 of a file edited in between show the edit. `naavik compare --side` prints the lines
 that differ after the sides, when two sides or more have a plan.
+The control room also gives the two texts line by line
+(`/comparisons/text-difference`: two config files as written now, or the
+mission files two launches ran).
 
 Analyses are not read as alternatives to the training they analyse: score
 the training's runs by what the analysis recorded instead
