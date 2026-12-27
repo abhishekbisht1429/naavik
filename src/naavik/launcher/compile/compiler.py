@@ -1573,6 +1573,28 @@ def _check_into(experiment, origin, base_session, overrides, matrix, e_where, pr
     return into
 
 
+def _check_run_length(base_session, overrides, matrix, e_where, problems) -> None:
+    """A recipe that sets or varies the run length of a session that takes
+    none (an analysis: it runs one pass) is refused: the value would not be
+    used, and varying it would launch the same experiment again."""
+    from naavik.session.config import RUN_LENGTH_FIELDS
+    from naavik.session.registry import run_length_fields_for
+
+    session_type = base_session.get("session_type", "training")
+    try:
+        taken = run_length_fields_for(session_type)
+    except (TypeError, ValueError):
+        return                      # an unregistered type: said where the session is checked
+    for key, entries in (("overrides", overrides), ("vary", matrix)):
+        for target, _ in entries:
+            path = tuple(target.path)
+            if (target.component is None and len(path) == 2 and path[0] == "session_config"
+                    and path[1] in RUN_LENGTH_FIELDS and path[1] not in taken):
+                problems.add(f"{e_where}.{key}: {target.describe()} is not used by a session of type "
+                             f"{str(session_type).strip()!r}, which runs one pass (its data_manager's batches "
+                             "once, or its steps once when it has none); remove it")
+
+
 def _imports_checkpoint(into) -> bool:
     """Whether the address `into` is an import's checkpoint
     (`import_components.<name>.checkpoint`, a list entry's too): where a
@@ -1779,6 +1801,7 @@ def _expand(manifest, session_of, dialect, problems, fill, chosen=None, files_of
                                            base_session, found, recipe_at / "overrides")
                 matrix = _parse_entries(experiment.matrix, "values", f"{e_where}.vary", base_session,
                                         found, recipe_at / "vary")
+                _check_run_length(base_session, overrides, matrix, e_where, found)
                 session = base_session
                 for target, value in overrides:
                     try:

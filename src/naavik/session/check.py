@@ -59,7 +59,7 @@ def check_session_config(config: Mapping, session_type: str | None = None, *,
     from naavik.components.config_schema import _message, component_config_problems
     from naavik.session.ask_at_launch import asked_in
     from naavik.session.components import PlanningGaps
-    from naavik.session.config import device_spelling_problem
+    from naavik.session.config import device_spelling_problem, unused_run_length, unused_run_length_note
     from naavik.session.imports import IMPORT_COMPONENTS_KEY
 
     result = ConfigCheck()
@@ -74,6 +74,8 @@ def check_session_config(config: Mapping, session_type: str | None = None, *,
     gaps = PlanningGaps() if config.get(IMPORT_COMPONENTS_KEY) else None
     try:
         kind, session_class, settings = _settings(config, session_type)
+        if unused := unused_run_length(config["session_config"], session_class.run_length_fields):
+            result.notes.append(unused_run_length_note(kind, unused))
         device_problem = device_spelling_problem(settings["device"])
         if device_problem is not None:
             result.problems.append(device_problem)
@@ -183,8 +185,7 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
         resources=[item for item in instances if isinstance(item, Resource)],
         hooks=[item for item in instances if isinstance(item, Hook)],
         steps=[item for item in instances if isinstance(item, Step)],
-        max_iterations=settings.get("max_iterations"),
-        epochs=settings.get("epochs"),
+        **_planned_length(session_class, settings, components, plan),
         role_bindings=components.role_bindings,
         session_type=kind,
         imported=components.imported,
@@ -228,7 +229,23 @@ def _settings(config: Mapping, session_type: str | None):
     from naavik.session.registry import session_class_for_type
 
     kind = normalize_session_type(session_type or config.get("session_type") or TRAINING_SESSION_TYPE)
-    return kind, session_class_for_type(kind), normalize_session_config(config["session_config"])
+    session_class = session_class_for_type(kind)
+    return kind, session_class, normalize_session_config(config["session_config"],
+                                                          run_length=session_class.run_length_fields)
+
+
+def _planned_length(session_class, settings: Mapping, components, plan) -> dict:
+    """The planned graph's `max_iterations` and `epochs`: as the settings
+    give them; of a session that takes no length, its one pass (one epoch of
+    its `data_manager`, counted when it is built, or one iteration)."""
+    from naavik.session.run_length import EPOCH_SOURCE_NAME
+
+    if session_class.run_length_fields:
+        return {"max_iterations": settings.get("max_iterations"), "epochs": settings.get("epochs")}
+    planned = {item.name for item in plan.components} | set(components.components)
+    if components.resolve_name(EPOCH_SOURCE_NAME) in planned:
+        return {"max_iterations": None, "epochs": 1}
+    return {"max_iterations": 1, "epochs": None}
 
 
 def _settings_as_written(config: Mapping, session_type: str | None):

@@ -50,22 +50,24 @@ export function NewSession({ campaign, types, sessionType, onClose }: {
   sessionType: string;
   onClose: () => void;
 }) {
-  const described = useDomain("/api/v1/session-config", {}, { staleTime: Infinity });
   const create = useDomainChange("/api/v1/sessions/new");
   const queries = useQueryClient();
   const navigate = useNavigate();
   const [kind, setKind] = useState(sessionType);
+  // Of a session of the chosen type: an analysis takes no run length (it runs one pass).
+  const described = useDomain("/api/v1/session-config", { params: { query: { session_type: kind } } }, { staleTime: Infinity });
   const [name, setName] = useState("");
   const [componentsPackage, setComponentsPackage] = useState("");
   const [sessionsDir, setSessionsDir] = useState("runs");
   const [seed, setSeed] = useState<number | string>(0);
-  // How long it runs: exactly one of the fields the bridge names (the first until another is picked).
+  // How long it runs: exactly one of the fields the bridge names for its type (the first until another is
+  // picked); none named: the type takes no length, and none is asked.
   const lengths = described.data?.run_length ?? [];
   const [picked, setUnit] = useState<string | null>(null);
-  const unit = picked ?? lengths[0] ?? null;
+  const unit = picked !== null && lengths.includes(picked) ? picked : lengths[0] ?? null;
   const [length, setLength] = useState<number | string>("");
-  const filled = name.trim() !== "" && componentsPackage.trim() !== "" && sessionsDir.trim() !== "" && unit !== null &&
-    length !== "";
+  const lengthGiven = described.data !== undefined && (unit === null || length !== "");
+  const filled = name.trim() !== "" && componentsPackage.trim() !== "" && sessionsDir.trim() !== "" && lengthGiven;
   const body = useMemo(() => ({
     name: name.trim(),
     session_type: kind,

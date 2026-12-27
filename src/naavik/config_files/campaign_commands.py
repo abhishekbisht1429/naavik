@@ -6,7 +6,7 @@ moved into them (`naavik.config_files.campaigns`, `.new_files`, `.moves`).
     naavik campaigns new NAME [--description TEXT]
     naavik campaigns move PATH... --to NAME [--dry-run]
     naavik campaigns new-session NAME [--campaign C] --components-package P
-        (--iterations N | --epochs N) --seed S --sessions-dir D [--type T] [--device D]
+        [--iterations N | --epochs N] --seed S --sessions-dir D [--type T] [--device D]
     naavik campaigns new-mission NAME [--campaign C] --session PATH...
 
 `--repository` (default: the current folder) is the repository whose
@@ -77,9 +77,10 @@ def _parser(prog: str) -> argparse.ArgumentParser:
     campaign(session)
     session.add_argument("--type", dest="session_type", help="its session type (default: training)")
     session.add_argument("--components-package", required=True, help="the package registering its components")
-    length = session.add_mutually_exclusive_group(required=True)
+    length = session.add_mutually_exclusive_group()
     length.add_argument("--iterations", type=count(1), help="how long it runs: max_iterations")
-    length.add_argument("--epochs", type=count(1), help="how long it runs: epochs")
+    length.add_argument("--epochs", type=count(1), help="how long it runs: epochs (one of the two, but for an "
+                                                        "analysis session, which takes neither: it runs one pass)")
     session.add_argument("--seed", type=count(0), required=True, help="session_config.rng_seed")
     session.add_argument("--sessions-dir", required=True, help="session_config.sessions_dir")
     session.add_argument("--device", help="session_config.device (default: the session's own)")
@@ -219,7 +220,21 @@ def _new_session(args) -> int:
 
     settings = {"rng_seed": args.seed, "sessions_dir": args.sessions_dir,
                 "components_package": args.components_package}
-    settings |= {"max_iterations": args.iterations} if args.iterations else {"epochs": args.epochs}
+    if args.iterations:
+        settings["max_iterations"] = args.iterations
+    elif args.epochs:
+        settings["epochs"] = args.epochs
+    from naavik.session.config import TRAINING_SESSION_TYPE, unused_run_length
+    from naavik.session.registry import registered_session_types, run_length_fields_for
+
+    kind = (args.session_type or TRAINING_SESSION_TYPE).strip()
+    if kind in registered_session_types():
+        taken = run_length_fields_for(kind)
+        if taken and not (args.iterations or args.epochs):
+            raise _Refused("one of --iterations and --epochs is required: how long it runs")
+        for field in unused_run_length(settings, taken):
+            print(f"session_config.{field} is not written: a session of type {kind!r} takes no run length, "
+                  "it runs one pass")
     if args.device:
         settings["device"] = args.device
     history = _history()

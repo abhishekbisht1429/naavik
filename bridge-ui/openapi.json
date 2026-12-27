@@ -4506,8 +4506,26 @@
           "sessions"
         ],
         "summary": "Session Config Description",
-        "description": "What a `session_config` holds (`describe_session_config`).",
+        "description": "What a `session_config` holds (`describe_session_config`): of a\nsession of `session_type` (left out: a training session). A type that\ntakes no run length (an analysis: it runs one pass) has no `run_length`\nfields; a type that is not registered is answered as a training\nsession (the new-session check names it).",
         "operationId": "session_config_description_api_v1_session_config_get",
+        "parameters": [
+          {
+            "name": "session_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Type"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",

@@ -610,12 +610,11 @@ While the session is active, `data_manager.data_iter` is an iterator over the
 `DataLoader` (also exposed as `data_manager.dataloader`), and the dataset's
 optional `collate_fn` is used the same way as in training. When a step calls
 `next(data_iter)` after the last batch, the `StopIteration` ends the analysis
-session cleanly, so a run stops at whichever comes first: the end of the data
-or `max_iterations`. The partial final iteration is not counted. Give
-`session_config.epochs: 1` instead of `max_iterations` to run exactly one full
-pass: the session sets `max_iterations` to the number of batches, so progress
-shows the real total. Any other number of epochs is refused, because the data
-does not repeat.
+session cleanly; that partial final iteration is not counted. An analysis
+session gives no run length: it runs exactly one full pass of this data, and
+sets its own `max_iterations` to the number of batches, so progress shows
+the real total (see
+[run length](../guide/04-configuration.md#run-length-in-epochs)).
 
 ```python
 @requires_resource("data_manager")

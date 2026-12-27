@@ -157,7 +157,6 @@ session_type: analysis
 session_config:
   rng_seed: 42
   sessions_dir: ./analysis-runs
-  max_iterations: 1
   components_package: my_project.analysis_components
   device: cpu
   show_execution_graph: true
@@ -175,9 +174,11 @@ written at `trained_model.model_checkpoint_path`, compared in summaries by
 the training settings behind it. See
 [`from_mission`](08-missions.md#analysing-another-missions-checkpoints-from_mission).
 
-`max_iterations: 1` runs a single iteration. To go through the whole analysis
-dataset once, give `epochs: 1` in its place. The session then runs as many
-iterations as the analysis `data_manager` has batches
+An analysis session takes no run length: it runs one pass. With an analysis
+`data_manager` that is its data once, in order, an iteration per batch;
+without one, its steps once. To go over something several times, loop inside
+a step. `max_iterations` or `epochs` in an analysis file is not used (a
+warning says so, and a later release refuses it)
 ([details](04-configuration.md#run-length-in-epochs)).
 
 ## Running an analysis

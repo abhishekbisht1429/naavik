@@ -457,9 +457,76 @@ def test_one_analysis_epoch_is_one_full_pass(
     assert session.iteration == expected
 
 
-def test_analysis_runs_only_one_epoch(tmp_path):
-    with pytest.raises(ValueError, match="exactly 1 epoch, not 2"):
-        _analysis_session(tmp_path, epochs=2)
+def test_an_analysis_given_epochs_still_runs_one_pass(tmp_path):
+    with pytest.warns(FutureWarning, match="epochs is not used by an analysis session"):
+        session = _analysis_session(tmp_path, epochs=2)
+
+    assert session.session_config.max_iterations == 3
+    assert session.session_config.epochs == 1
+
+
+def test_an_analysis_takes_no_run_length_and_runs_its_data_once(tmp_path, recwarn):
+    session = _analysis_session(tmp_path)
+
+    assert session.session_config.max_iterations == 3
+    assert session.session_config.epochs == 1
+    assert not {"max_iterations", "epochs"} & session.full_config["session_config"].keys()
+    assert not [warning for warning in recwarn if "not used by an analysis session" in str(warning.message)]
+    with session:
+        for _ in session:
+            pass
+    assert session.iteration == 3
+
+
+def test_a_written_run_length_is_not_kept_in_an_analysis_config(tmp_path):
+    with pytest.warns(FutureWarning, match="max_iterations is not used"):
+        session = _analysis_session(tmp_path, max_iterations=1_000_000)
+
+    assert session.session_config.max_iterations == 3
+    assert "max_iterations" not in session.full_config["session_config"]
+
+
+def test_an_analysis_without_a_data_manager_runs_its_steps_once(tmp_path):
+    _register_components()
+    source = TrainingSession({
+        "session_config": _session_settings(tmp_path / "training", max_iterations=1),
+        "component_bindings": {"model": "run_length_source_model"},
+        "run_length_source_model": {},
+    })
+    checkpoint = tmp_path / "training-session.pt"
+    torch.save(source, checkpoint)
+    session = AnalysisSession({
+        "session_config": _session_settings(tmp_path / "analysis"),
+        "trained_model": {"model_checkpoint_path": str(checkpoint)},
+    })
+
+    assert session.session_config.max_iterations == 1
+    assert session.session_config.epochs is None
+    with session:
+        for _ in session:
+            pass
+    assert session.iteration == 1
+
+
+def test_a_session_types_run_length_fields_are_described():
+    from naavik.session.config import describe_session_config
+
+    assert describe_session_config().run_length == ("max_iterations", "epochs")
+    assert describe_session_config("training").run_length == ("max_iterations", "epochs")
+    assert describe_session_config("analysis").run_length == ()
+
+
+def test_the_check_of_an_analysis_notes_a_run_length_it_does_not_use(tmp_path):
+    from naavik.session.check import check_session_config
+
+    settings = _session_settings(tmp_path / "analysis", max_iterations=5)
+    written = check_session_config({"session_type": "analysis", "session_config": settings, "trained_model": {}})
+    assert any("max_iterations is not used by an analysis session" in note for note in written.notes)
+
+    del settings["max_iterations"]
+    bare = check_session_config({"session_type": "analysis", "session_config": settings, "trained_model": {}})
+    assert not any("not used by an analysis session" in note for note in bare.notes)
+    assert not any("exactly one of" in problem for problem in bare.problems)
 
 
 @pytest.mark.parametrize(

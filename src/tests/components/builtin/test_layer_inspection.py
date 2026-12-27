@@ -15,7 +15,7 @@ from naavik.components import (
 )
 from naavik.components.builtin import LayerInspector
 from naavik.session import AnalysisSession, TrainingSession
-from tests.test_utils import inject_dependencies
+from tests.test_utils import analysis_batches, inject_dependencies
 
 
 class _AttentionBlock(nn.Module):
@@ -136,12 +136,14 @@ def _analysis_config(
         max_iterations=2,
         extra=None,
 ):
+    session_config = _session_config(tmp_path / "analysis")
+    del session_config["max_iterations"]
     config = {
-        "session_config": _session_config(
-            tmp_path / "analysis", max_iterations=max_iterations
-        ),
+        "session_config": session_config,
         "trained_model": {"model_checkpoint_path": str(checkpoint_path)},
         "layer_inspector": layer_inspector_config,
+        # An analysis takes no run length: its iterations are its data's batches.
+        **analysis_batches(max_iterations),
     }
     if extra:
         config.update(extra)

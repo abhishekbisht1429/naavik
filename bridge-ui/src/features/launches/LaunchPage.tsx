@@ -273,6 +273,7 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
     <OperationAction kind="resume" request={{ mission, ...stoppedOnes, restart: true }} label="Resume or restart" size="xs"
       disabled={!canResume} disabledReason={resumeReason} />
   );
+  // A training launch's: an analysis runs one pass, so a finished one has nothing left to run on.
   const extend = <ExtendForm mission={mission} experiments={data.experiments} />;
   const compare = (
     <ButtonLink to="/comparisons" search={comparisonSearch({ mission })} variant="light" size="xs" leftSection={<ActionGlyph action="compare" />}>
@@ -392,7 +393,6 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
             <Group gap="xs" role="group" aria-label="More actions">
               {!canResume && resume}
               {restart}
-              {extend}
               {compare}
               {cancelSome}
             </Group>

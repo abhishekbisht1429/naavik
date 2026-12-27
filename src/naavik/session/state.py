@@ -9,9 +9,11 @@ import numpy as np
 import torch
 
 from naavik.session.config import (
+    RUN_LENGTH_FIELDS,
     SessionConfig,
     normalize_session_config,
 )
+from naavik.session.registry import run_length_fields_for
 
 
 #: Bumped when the shape of a captured session state changes. Version 2
@@ -165,7 +167,11 @@ def configuration_from_state(
         raise ValueError(
             "Checkpoint config does not contain the required 'session_config'"
         )
-    session_settings = normalize_session_config(config["session_config"])
+    # A state says its session type: one that takes no run length (an
+    # analysis) holds none, or one from before that, which is dropped.
+    run_length = (run_length_fields_for(state["session_type"]) if "session_type" in state
+                  else RUN_LENGTH_FIELDS)
+    session_settings = normalize_session_config(config["session_config"], run_length=run_length)
     config["session_config"] = deepcopy(session_settings)
     session_config = state["session_config"]
     if isinstance(session_config, Mapping):

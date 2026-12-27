@@ -92,6 +92,25 @@ def test_a_mission_running_another_campaigns_session_is_refused(repository, caps
     assert not (repository / "campaigns/vit/missions").exists()
 
 
+def test_a_training_session_needs_a_length_and_an_analysis_takes_none(repository, capsys):
+    code, _, err = _run(capsys, repository, "new-session", "small", "--components-package", "p", "--seed", "0",
+                        "--sessions-dir", "runs")
+    assert code == 2 and "one of --iterations and --epochs is required" in err
+
+    code, out, err = _run(capsys, repository, "new-session", "probe", "--type", "analysis", "--components-package", "p",
+                          "--seed", "0", "--sessions-dir", "runs")
+    assert code == 0, err
+    written = yaml.safe_load((repository / "campaigns/scratch/sessions/probe.yaml").read_text())
+    assert written == {"session_type": "analysis",
+                       "session_config": {"rng_seed": 0, "sessions_dir": "runs", "components_package": "p"}}
+
+    code, out, err = _run(capsys, repository, "new-session", "probe2", "--type", "analysis", "--components-package", "p",
+                          "--seed", "0", "--sessions-dir", "runs", "--iterations", "5")
+    assert code == 0, err
+    assert "max_iterations is not written" in out
+    assert "max_iterations" not in (repository / "campaigns/scratch/sessions/probe2.yaml").read_text()
+
+
 def test_a_session_needs_exactly_one_length(repository, capsys):
     with pytest.raises(SystemExit):
         naavik(["campaigns", "new-session", "small", "--components-package", "p", "--seed", "0",

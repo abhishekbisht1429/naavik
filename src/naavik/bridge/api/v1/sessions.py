@@ -499,11 +499,18 @@ class SessionConfigDescriptionView(FromDomain):
 
 
 @domain_route(router, "/session-config", SessionConfigDescriptionView)
-def session_config_description():
-    """What a `session_config` holds (`describe_session_config`)."""
+def session_config_description(session_type: str | None = None):
+    """What a `session_config` holds (`describe_session_config`): of a
+    session of `session_type` (left out: a training session). A type that
+    takes no run length (an analysis: it runs one pass) has no `run_length`
+    fields; a type that is not registered is answered as a training
+    session (the new-session check names it)."""
     from naavik.session.config import describe_session_config
 
-    return describe_session_config()
+    try:
+        return describe_session_config(session_type)
+    except (TypeError, ValueError):
+        return describe_session_config()
 
 
 class SessionImportsView(ApiModel):

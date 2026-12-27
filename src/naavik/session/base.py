@@ -27,7 +27,10 @@ from naavik.session.components import (
 from naavik.session.config import (
     SessionConfig,
     SessionPhase,
+    RUN_LENGTH_FIELDS,
     normalize_session_config,
+    unused_run_length,
+    unused_run_length_note,
     normalize_session_type,
     resolve_device,
 )
@@ -65,6 +68,12 @@ from naavik.util import (
 
 class Session(Stateful, metaclass=CaptureInitMeta):
     _registered_session_type: str | None = None
+    #: The `session_config` fields a session of this type takes its length
+    #: by, of which its configuration gives exactly one. None: it takes no
+    #: length and runs one pass (one epoch of its `data_manager`, or one
+    #: iteration when it has none); one its configuration still gives is
+    #: not used, and said so.
+    run_length_fields: tuple[str, ...] = RUN_LENGTH_FIELDS
 
     def __init__(self, config: dict):
         registered_type = type(self)._registered_session_type
@@ -84,9 +93,12 @@ class Session(Stateful, metaclass=CaptureInitMeta):
 
         self._session_type = registered_type
         self._config = deepcopy(dict(config))
+        unused = unused_run_length(self._config["session_config"], self.run_length_fields)
         self._session_settings = normalize_session_config(
-            self._config["session_config"],
+            self._config["session_config"], run_length=self.run_length_fields,
         )
+        if unused:
+            warnings.warn(unused_run_length_note(self._session_type, unused), FutureWarning, stacklevel=3)
         self._config["session_config"] = deepcopy(self._session_settings)
 
         session_dir = os.path.join(
@@ -130,6 +142,7 @@ class Session(Stateful, metaclass=CaptureInitMeta):
             self._session_settings,
             session_dir=session_dir,
             components=self._components,
+            run_length=self.run_length_fields,
         )
 
     @classmethod

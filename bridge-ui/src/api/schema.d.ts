@@ -1408,7 +1408,11 @@ export interface paths {
         };
         /**
          * Session Config Description
-         * @description What a `session_config` holds (`describe_session_config`).
+         * @description What a `session_config` holds (`describe_session_config`): of a
+         *     session of `session_type` (left out: a training session). A type that
+         *     takes no run length (an analysis: it runs one pass) has no `run_length`
+         *     fields; a type that is not registered is answered as a training
+         *     session (the new-session check names it).
          */
         get: operations["session_config_description_api_v1_session_config_get"];
         put?: never;
@@ -12248,7 +12252,9 @@ export interface operations {
     };
     session_config_description_api_v1_session_config_get: {
         parameters: {
-            query?: never;
+            query?: {
+                session_type?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;

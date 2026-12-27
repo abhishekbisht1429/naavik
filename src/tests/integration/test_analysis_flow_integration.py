@@ -85,11 +85,20 @@ def _analysis_definition(
         max_iterations: int,
         **components: dict,
 ) -> dict[str, Any]:
+    session_config = _session_config(tmp_path / "analysis", max_iterations)
+    del session_config["max_iterations"]
+    if "data_manager" not in components:
+        # An analysis takes no run length: its iterations are its data's
+        # batches, here `max_iterations` samples, one a batch.
+        components = {
+            "component_bindings": {"dataset": "integration_analysis_dataset"},
+            "integration_analysis_dataset": {"size": max_iterations},
+            "data_manager": {"batch_size": 1},
+            **components,
+        }
     return {
         "session_type": "analysis",
-        "session_config": _session_config(
-            tmp_path / "analysis", max_iterations
-        ),
+        "session_config": session_config,
         "trained_model": {"model_checkpoint_path": str(checkpoint_path)},
         "integration_analysis_teardown_marker": {
             "marker_path": str(tmp_path / "teardown.json"),

@@ -46,3 +46,18 @@ def test_fields_are_checked_without_asking_the_project(api):
         "name": "../outside", "session_config": {**SETTINGS, "rng_seed": "zero"}}).json()
 
     assert set(checked["field_problems"]) == {"name", "session_config.rng_seed"}
+
+
+def test_the_run_length_fields_are_those_of_the_session_type(api):
+    assert api.get("/api/v1/session-config").json()["run_length"] == ["max_iterations", "epochs"]
+    assert api.get("/api/v1/session-config", params={"session_type": "training"}).json()["run_length"] == [
+        "max_iterations", "epochs"]
+    # An analysis takes no run length: it runs one pass.
+    described = api.get("/api/v1/session-config", params={"session_type": "analysis"})
+    assert described.status_code == 200, described.text
+    assert described.json()["run_length"] == []
+
+    settings = {name: value for name, value in SETTINGS.items() if name != "max_iterations"}
+    checked = api.post("/api/v1/sessions/new/check",
+                       json={"name": "probe", "session_type": "analysis", "session_config": settings}).json()
+    assert checked["saveable"], checked

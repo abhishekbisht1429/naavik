@@ -19,6 +19,7 @@ from tests.hpc.batch_repo import make_repo
 from tests.presentation.test_analyses import lines_of, through
 from tests.hpc.test_end_to_end import COMPONENTS, environment, session  # noqa: F401 (fixture)
 from tests.launcher.test_from_mission import analysis_mission, commit
+from tests.test_utils import ANALYSIS_BATCHES_SOURCE, analysis_batches
 from tests.launcher.test_host_end_to_end import here, launch, record  # noqa: F401 (fixture)
 
 LR = "optimizer.optimizer.kwargs.lr"
@@ -67,9 +68,11 @@ def test_real_analyses_are_presented_as_their_sessions_declare_and_the_second_la
     training = session(max_iterations=4)
     training["checkpointer"] = {"checkpoint_every": 2}
     analysis = {"session_type": "analysis",
-                "session_config": {"rng_seed": 0, "sessions_dir": "./runs", "max_iterations": 3, "device": "cpu",
+                "session_config": {"rng_seed": 0, "sessions_dir": "./runs", "device": "cpu",
                                    "components_package": "my_project.components", "show_execution_graph": False},
                 "trained_model": {"model_checkpoint_path": "unset"},
+                # An analysis takes no run length: its iterations are its data's batches.
+                **analysis_batches(3, register=False),
                 "probe": {},
                 "data_recorder": {
                     "scalars": {"call_every": 1, "values": {
@@ -88,7 +91,7 @@ def test_real_analyses_are_presented_as_their_sessions_declare_and_the_second_la
                              {"path": "session_config.rng_seed", "values": [1, 2]}]}]}},
     }
     root = make_repo(tmp_path, manifest=train_mission, config={"sessions": [training]}, requirements=None,
-                     extra_files={"my_project/components.py": COMPONENTS.read_text() + PROBE,
+                     extra_files={"my_project/components.py": COMPONENTS.read_text() + PROBE + ANALYSIS_BATCHES_SOURCE,
                                   "configs/analysis.yaml": yaml.safe_dump({"sessions": [analysis]})})
     train_dir, train_receipt = launch(root, here, capsys)
     trained = [f"cpu/sweep/00{index}" for index in range(4)]
