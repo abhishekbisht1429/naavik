@@ -533,19 +533,28 @@ version of its file it ran.
 checkpoint is titled **Analysis launch** and leads with what an analysis is
 looked at for. Under its title, a line links each launch it analysed and
 says how many runs and checkpoints, the analysis session file and the host.
-**What it analysed** is a table of the training runs it read (rows) and
-their checkpoints' iterations (columns); each cell is this launch's
-experiment for that run and checkpoint, shown by its state and linked to its
-page, and one that failed is marked and links to its log. An experiment whose
-checkpoint is not known (one chosen when it starts has a column *when it
-starts*; one the launch does not name is listed under the table) is still on
-the page. **What it recorded** draws this launch's results in place, as its
-results page does, with every checkpoint it analysed selected; **Open
-results** opens that page, and one line says so while it has recorded
-nothing. Everything a training launch's page shows -- the Launch, Setup and
+**Results** is this launch's results, here and nowhere else: **Runs** is
+the tree of the training runs it read, with every checkpoint it analyses on
+it from the moment the launch exists. A checkpoint whose analysis has
+results is bright and can be selected (all are, at first), and the charts
+under the tree are of those selected (described below, where **Analyses
+run** is); until then its dot says
+where its analysis stands: queued (a ring), running (a dashed ring), failed
+(a cross) or stopped (a bar), named in the tree's legend and on hover. Under
+the tree a line counts the analyses by state (*8 analyses · 5 done · 1
+running · 1 queued · 1 failed*), names each failed one with what it analysed
+and a link to its log, and **Each analysis** unfolds them all, each with its
+state and its page (one whose checkpoint is chosen when it starts says so).
+Until something is recorded the charts' place says *This launch has recorded
+nothing yet.* An experiment the launch names no checkpoint for is listed
+under the results, so each of its experiments is on the page. Where other
+launches analysed the same launch with the same session file, a line says
+how many and **view their results together** opens them on one page.
+Everything a training launch's page shows -- the Launch, Setup and
 Experiment Run phases with its runs, Usage, Action history, its chain, and
-the actions an analysis rarely needs (Resume or restart, Extend, Compare
-sessions, Cancel some) -- is under **Run details**, below. It is closed
+the actions an analysis rarely needs (Resume or restart, Compare sessions,
+Cancel some; an analysis runs one pass, so there is no Extend) -- is under
+**Run details**, below. It is closed
 until you open it, which the browser remembers, and it opens by itself when
 something in it needs you: a setup step that failed or is blocked, a launch
 that reports a problem, or a link to a setup step's log. A launch that
@@ -713,15 +722,18 @@ state while it has not ended, when it was launched, the session files it
 analysed with and how many checkpoints of how many runs it analysed (known
 once it has ended, whether or not it recorded a metric);
 **Mission YAML as it ran** shows the mission file as that launch ran it
-(not the file as it is now), and **View results** opens its own results.
+(not the file as it is now), and **View results** opens that launch's own
+page, where its results are.
 
 An experiment's page links here: **Analyse**, under **Checkpoints and
 attempts**, opens its launch's page with that experiment's newest complete
 checkpoint selected (an address of the analysis page this tree replaced,
 `/launches/<launch>/analysis`, opens it too).
 
-**View results** on a card opens what that analysis found, on a page of its
-own; **Show together with the other analyses with this file** shows the
+**View results** on a card opens what that analysis found: the analysis
+launch's own page, under **Results**. The results page
+(`/launches/<launch>/analysis/results?file=…`) is for several analysis
+launches at once: **View the results of its N analyses together** shows the
 results of every launch that analysed with its session file (found as
 `naavik launches --analysing` finds them, read as the Comparisons page
 reads them; one that ran elsewhere and is not fetched here is offered to
@@ -729,9 +741,13 @@ fetch). Each experiment records the session file it ran; for one launched
 before (2026-12-10) its launch's mission file says it, and when that
 cannot be read either, its launch is an analysis of its own ("session file
 not recorded"). Together, a checkpoint analysed by several shows the newest
-one's result, and each analysis is named and linked to its own page.
+one's result, and each analysis is named and linked to its own page. An
+address of that page that names one analysis launch (or whose file has but
+one) leads to that launch's page; a launch that trains too, or one launched
+before launches recorded what they run, has no results on its own page and
+keeps its results on this one.
 
-The page holds **selections**, in tabs: each its own selected checkpoints on the tree, its overview and its
+Both places hold **selections**, in tabs: each its own selected checkpoints on the tree, its overview and its
 charts (and whether seeds are averaged), in the same tab strip as the control room's pages. **+** adds an empty one;
 a tab's copy icon duplicates it (its selected checkpoints and charts); double-click a tab to rename it; its × closes it
 (never the last), and right-click offers the same. Only the open selection's charts ask for data. Where checkpoints
@@ -740,7 +756,7 @@ are placed is the page's, for every selection alike.
 **Runs** is the launch's own tree, as on its page (its levels and
 their order kept with it), each run split by the settings of the analysis
 under it, and each run's checkpoints along it, the analysed ones bright.
-Nothing is selected at first: click an analysed checkpoint to select it, drag
+Nothing is selected at first on the page of several launches (on an analysis launch's own, all it analysed is): click an analysed checkpoint to select it, drag
 to select a range of training across runs (Alt deselects), or **Select all analysed**; with a branch
 focused (clicked), both buttons act on it alone (**Clear selection in …**). A selected checkpoint is filled in the
 highlight color within its glowing ring, and the lines leading to it are lit (brightest in the neon look); a closed

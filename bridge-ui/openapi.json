@@ -19124,6 +19124,22 @@
             ],
             "title": "One Session File"
           },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "training",
+                  "analysis",
+                  "mixed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
           "campaign": {
             "anyOf": [
               {
@@ -19197,6 +19213,7 @@
           "number",
           "version_number",
           "one_session_file",
+          "kind",
           "campaign",
           "source_missions",
           "trained_from",
@@ -20263,6 +20280,22 @@
             ],
             "title": "One Session File"
           },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "training",
+                  "analysis",
+                  "mixed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
           "campaign": {
             "anyOf": [
               {
@@ -20330,6 +20363,7 @@
           "number",
           "version_number",
           "one_session_file",
+          "kind",
           "campaign",
           "source_missions",
           "trained_from",

@@ -39,6 +39,18 @@ export interface TreeCheckpoint {
   path?: string;
 }
 
+/** Where the analysis of a checkpoint stands while it has no results to show: waiting, running, or ended without. */
+export type MarkState = "queued" | "running" | "failed" | "stopped";
+
+/** A checkpoint's mark: where its analysis stands, and what is said of it on hover. */
+export interface CheckpointMark {
+  state: MarkState;
+  said: string;
+}
+
+/** What each mark is called (the legend's and a dot's words). */
+export const MARK_NAMES: Record<MarkState, string> = { queued: "queued", running: "running", failed: "failed", stopped: "stopped" };
+
 /** A run of a tree: its key (on a launch's tree, its experiment's name), its value of each level (absent:
  * not set), and its checkpoints. */
 export interface TreeRun {

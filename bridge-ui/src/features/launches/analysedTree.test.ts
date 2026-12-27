@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 
 import type { AnalysedRun, AnalysisSetting } from "../../api/analysis";
-import { analysesTree, checkpointsOf, listedTree, keptSelection, shownOf } from "./analysedTree";
+import type { Model } from "../../api/models";
+import { analysesTree, checkpointsOf, listedTree, keptSelection, markOf, shownOf, type Standing, withStanding } from "./analysedTree";
 import type { Listed } from "./checkpointSelection";
 import { experimentTree, runsOfListing, type TreeNode } from "./experimentTree";
 import { runAnalyses } from "./resultsTable";
@@ -126,4 +127,41 @@ test("with the launch's listing, runs of another launch are placed by the traini
   // Its recipe (fixed) apart from the listed one's (sweep); its lr and its seed 7 in the same columns as theirs.
   expect(shape(experimentTree(made.runs))).toEqual(["train-1", [["fixed", [["0.1", ["7"]]]], ["sweep", [["0.1", ["1", "2"]], ["0.5", ["1", "2"]]]]]]);
   expect(made.unlisted.map((each) => each.run.launch)).toEqual(["train-2"]);
+});
+
+const experiment = (name: string, state: string, detail = ""): Model<"ExperimentState"> => ({
+  name, values: "", variant: [], settings: [], state, detail, attempt: 1, live: false, in_queue: false, waiting: null,
+  config_file: null, blocked_by: null, log: null, waiting_for: null, location: null,
+});
+
+test("a state is a mark unless it ended well", () => {
+  expect(["done", "running", "queued", "pending", "failed (exit 1)", "timeout", "cancelled", "no status"].map(markOf))
+    .toEqual([null, "running", "queued", "queued", "failed", "failed", "stopped", "queued"]);
+});
+
+test("where a launch's analyses stand is joined to the tree: a mark where there is no result, every checkpoint it analyses on the tree", () => {
+  const made = listedTree(runsOfListing(LISTED), runAnalyses(RUNS, SETTINGS), SETTINGS);
+  const at = (run: string, iteration: number | null, mission = "train-1") => ({ mission, experiment: run, iteration });
+  const standing: Standing = {
+    mission: "eval-1", source: "train-1",
+    analysed: {
+      "eval/a": at("cpu/sweep/000", 200), "eval/b": at("cpu/sweep/002", 100), "eval/c": at("cpu/sweep/003", 300), "eval/d": at("cpu/sweep/003", 100),
+      "eval/e": at("cpu/sweep/002", 200, "train-9"), "eval/f": at("cpu/sweep/002", null), "eval/g": at("cpu/sweep/002", 100),
+    },
+    experiments: [experiment("eval/a", "running"), experiment("eval/b", "queued"), experiment("eval/c", "queued"), experiment("eval/d", "done"),
+      experiment("eval/e", "running"), experiment("eval/f", "queued"), experiment("eval/g", "failed (exit 1)", "boom")],
+  };
+  const { tree, marks, analysing } = withStanding(made, standing);
+  const [deep] = [...made.analysisOf].filter(([, analysis]) => analysis.run.experiment === "cpu/sweep/000" && analysis.analysis["probe.depth"] === 2).map(([key]) => key);
+  // 000 at 200: analysed with depth 1 (a result: no mark there), on its way for the row without one. 002 at 100: two
+  // analyses, the failure said first. 003 at 300: not listed, on the tree all the same. Another launch's run, and a
+  // checkpoint chosen later, are no dot.
+  expect([...marks].map(([key, mark]) => [key, mark.state])).toEqual([
+    [`200@${deep}`, "running"], ["100@cpu/sweep/002", "failed"], ["300@cpu/sweep/003", "queued"],
+  ]);
+  expect(marks.get("100@cpu/sweep/002")!.said).toBe("eval/b: queued\neval/g: failed (exit 1) (boom)");
+  expect(tree.runs.runs.find((each) => each.run === "cpu/sweep/003")!.checkpoints.map((each) => each.iteration)).toEqual([100, 200, 300]);
+  // One that ended well is among those it analyses, unmarked.
+  expect(analysing.has("100@cpu/sweep/003") && !marks.has("100@cpu/sweep/003")).toBe(true);
+  expect(tree.selectable).toEqual(made.selectable);
 });

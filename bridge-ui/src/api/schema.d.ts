@@ -6080,6 +6080,8 @@ export interface components {
             version_number: number | null;
             /** One Session File */
             one_session_file: string | null;
+            /** Kind */
+            kind: ("training" | "analysis" | "mixed") | null;
             /** Campaign */
             campaign: string | null;
             /** Source Missions */
@@ -6438,6 +6440,8 @@ export interface components {
             version_number: number | null;
             /** One Session File */
             one_session_file: string | null;
+            /** Kind */
+            kind: ("training" | "analysis" | "mixed") | null;
             /** Campaign */
             campaign: string | null;
             /** Source Missions */

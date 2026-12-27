@@ -447,6 +447,14 @@ test("a file's analyses open their results together: each run's value of the new
   expect([measured.searchParams.getAll("mission"), measured.searchParams.get("analysis")]).toEqual([["eval-2", "eval-1"], PROBE]);
 });
 
+test("an analysis launch's card opens that launch's own page for its results", async () => {
+  // Launches the listing says are analyses: their own pages show their results.
+  const analyses = TWO.analyses.map((each) => ({ ...each, kind: "analysis" }));
+  renderAt(`/launches/${SOURCE}`, { ...TWO, analyses, presented: probed() });
+  const ran = await screen.findByRole("region", { name: "Analysis launch eval-1" });
+  expect((await within(ran).findByRole("link", { name: "View results" })).getAttribute("href")).toBe("/launches/eval-1");
+});
+
 test("an analysis run's card opens its own results page; from it, the file's other analyses together, and back", async () => {
   const { router } = renderAt(`/launches/${SOURCE}`, { ...TWO, presented: probed() });
   const ran = await screen.findByRole("region", { name: "Analysis launch eval-1" });

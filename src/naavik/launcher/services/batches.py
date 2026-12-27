@@ -243,6 +243,15 @@ class BatchView:
         return one_session_file(self.receipt)
 
     @property
+    def kind(self) -> str | None:
+        """What its experiments run: `analysis` when each runs an analysis
+        session, `training` when none does, `mixed` otherwise
+        (`services.receipt.launch_kind`); None when that is not known."""
+        from naavik.launcher.services.receipt import launch_kind
+
+        return launch_kind(self.receipt)
+
+    @property
     def campaign(self) -> str | None:
         """The campaign of the file it is listed under (`listed_file`;
         `config_files.campaigns.launch_campaign`; None outside campaigns,

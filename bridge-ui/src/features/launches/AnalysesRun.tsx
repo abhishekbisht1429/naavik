@@ -1,7 +1,7 @@
 /** The analyses run on a training launch, newest first: a card per
  * analysis launch saying when it ran, its state, what it analysed with and
- * what, the mission file as it ran it (read when opened), and its own
- * results page. */
+ * what, the mission file as it ran it (read when opened), and the way to
+ * its results: its own page. */
 
 import { Badge, Box, Group, Paper, Stack, Text } from "@mantine/core";
 import { useState } from "react";
@@ -11,7 +11,9 @@ import { ActionGlyph } from "../../ui/actionIcons";
 import { ago } from "../../ui/format";
 import { ButtonLink } from "../../ui/links";
 import { plural } from "../missions/describe";
+import { launchPage } from "../home/pages";
 import type { RanAnalysis } from "./analysisCards";
+import { showsItsResults } from "./analysisResults";
 import type { AnalysedReading } from "./launchAnalyses";
 import { StateBadge } from "../../ui/StateBadge";
 import { LaunchLink, statesText } from "./Launches";
@@ -63,7 +65,15 @@ function RanCard({ ran, reading, live, listed, training }: {
           <summary><Text span size="xs">Mission YAML as it ran</Text></summary>
           {fileOpen && <Box pt={4}><FileComparison comparison={{ shown: ran.mission }} /></Box>}
         </details>
-        {analysed && (
+        {analysed && showsItsResults(launch) && (
+          <Group gap="xs">
+            <ButtonLink {...launchPage(ran.mission)} size="xs" variant="outline" leftSection={<ActionGlyph action="analyse" />}>
+              View results
+            </ButtonLink>
+          </Group>
+        )}
+        {/* A launch whose own page does not show its results (it trains too, or does not say what it runs). */}
+        {analysed && !showsItsResults(launch) && (
           <Group gap="xs">
             {ran.files.map((file) => (
               <ButtonLink key={file} to="/launches/$launch/analysis/results" params={{ launch: training }}

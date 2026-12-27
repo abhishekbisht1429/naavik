@@ -27,7 +27,7 @@ import { Fold } from "../../ui/Fold";
 import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { comparisonSearch } from "../comparisons/search";
 import { AnnotationBar } from "../annotations/Annotations";
-import { AnalysedLine, ResultsLinks, WhatItAnalysed, WhatItRecorded } from "./AnalysisLaunch";
+import { AnalysedLine, ItsResults } from "./AnalysisLaunch";
 import { LaunchChain } from "./Chain";
 import { missionNameOf } from "./launchIds";
 import { ExtendForm } from "./Extend";
@@ -343,7 +343,6 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
             <AnalysedLine data={data} />
             {/* What matters to an analysis; the rest of the launch's actions are in its run details. */}
             <Group gap="xs">
-              <ResultsLinks launch={data.mission} />
               {cancelAll}
               {fetch}
               {canResume && resume}
@@ -386,8 +385,7 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
       </Stack>
       {analysis ? (
         <>
-          <WhatItAnalysed data={data} />
-          <WhatItRecorded launch={data.mission} />
+          <ItsResults data={data} />
           <Fold title="Run details" keptBy="analysisLaunch:runDetails" openFor={detailsAttention(data, openSetup)}
             holds={["launch and setup steps", "runs", "usage", "action history", "chain", "resume and other actions"]}>
             <Group gap="xs" role="group" aria-label="More actions">

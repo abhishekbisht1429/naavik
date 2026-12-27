@@ -45,6 +45,10 @@ interface Options {
   sources?: string[];
   /** What its analyses measured (`/presentation/analysis/quantities`); none: the launch recorded nothing. */
   measured?: Model<"AnalysisQuantitiesView">;
+  /** The checkpoints of the launch it analysed, as listed (none: they cannot be listed). */
+  listing?: Model<"MissionCheckpointsView">;
+  /** The other launches that analysed the same launch (by name), with the session file each ran. */
+  others?: Record<string, string>;
 }
 
 function status(options: Options) {
@@ -67,7 +71,11 @@ function renderAt(path: string, options: Options = {}) {
     if (url.pathname === "/api/v1/meta") return json({ naavik_version: "0.9", api_version: 1, repository: "/work/repo" });
     if (url.pathname === `/api/v1/missions/${EVAL}`) return json(status(options));
     if (url.pathname === "/api/v1/missions" && url.searchParams.get("active") === "true") return json(NONE);
-    if (url.pathname === "/api/v1/missions") return json({ ...NONE, items: [{ mission: EVAL, created: null, one_session_file: FILE }] });
+    if (url.pathname === "/api/v1/missions") {
+      const others = Object.entries(options.others ?? {}).map(([mission, file]) => ({ mission, created: null, one_session_file: file, kind: "analysis" }));
+      return json({ ...NONE, items: [{ mission: EVAL, created: null, one_session_file: FILE, kind: "analysis" }, ...others] });
+    }
+    if (url.pathname === `/api/v1/missions/${SOURCE}/checkpoints` && options.listing) return json(options.listing);
     if (url.pathname === "/api/v1/presentation/analysis/quantities" && options.measured) return json(options.measured);
     if (url.pathname === "/api/v1/presentation/analysis/quantities") {
       return json({ analysis: FILE, launches: [], notes: [], quantities: [], runs: [], settings: [] });
@@ -101,56 +109,98 @@ test("an analysis launch's page is titled as one and says what it analysed, with
   expect(line.textContent).toContain("2 runs × 2 checkpoints");
   expect(href(within(line).getByRole("link", { name: FILE }))).toBe(`/sessions/${FILE}`);
   expect(line.textContent).toContain("on cluster");
-  // Its results, from the header: the page of this launch's analyses of the launch analysed, with its session file.
-  const results = new URL(screen.getByRole("link", { name: "Results" }).getAttribute("href")!, "http://x");
-  expect(decodeURIComponent(results.pathname)).toBe(`/launches/${SOURCE}/analysis/results`);
-  expect(results.search).toContain(encodeURIComponent(EVAL));
-  expect(results.search).toContain(encodeURIComponent(FILE));
+  // Its results are on this page: nothing in its header leads to another page of them.
+  expect(screen.queryByRole("link", { name: "Results" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Open results" })).toBeNull();
 });
 
-test("what it analysed is a table: a training run a row, a checkpoint a column, each cell its experiment's state and page", async () => {
+const standing = () => screen.findByLabelText("Where its analyses stand");
+
+test("where its analyses stand is said from the start: how many in each state, a failed one with its log, each one with its page", async () => {
   renderAt(`/launches/${EVAL}`);
-  const table = within(await screen.findByRole("table", { name: `What it analysed of ${SOURCE}` }));
-  expect(table.getAllByRole("columnheader").map((each) => each.textContent)).toEqual(["training run", "2", "4"]);
-  expect(table.getAllByRole("rowheader").map((each) => each.textContent)).toEqual(["lr1/s1", "lr2/s1"]);
-  expect(href(table.getByRole("link", { name: "Training run lr2/s1" }))).toBe(`/launches/${SOURCE}/experiments/lr2/s1`);
-
-  // Each cell: the experiment of this launch there, saying its state and opening its page.
-  const cellsOf = (run: string) => within(table.getByRole("rowheader", { name: `Training run ${run}` }).closest("tr")!).getAllByRole("cell");
-  expect(cellsOf("lr1/s1").map((cell) => cell.textContent)).toEqual(["done", "running"]);
-  expect(href(within(cellsOf("lr1/s1")[1]!).getByRole("link", { name: "eval/001: running" }))).toBe(`/launches/${EVAL}/experiments/eval/001`);
-
-  // One that failed is marked, and leads to its log.
-  const [done, failed] = cellsOf("lr2/s1");
-  expect(within(failed!).getByRole("link", { name: "eval/003: failed (exit 1)" })).toBeTruthy();
-  expect(href(within(failed!).getByRole("link", { name: "The log of eval/003" }))).toBe(`/launches/${EVAL}/experiments/eval/003`);
-  expect([done!.hasAttribute("data-failed"), failed!.hasAttribute("data-failed")]).toEqual([false, true]);
+  const line = within(await standing());
+  expect(line.getByText("4 analyses · 2 done · 1 running · 1 failed (exit 1)")).toBeTruthy();
+  // One that failed is named with what it analysed, and leads to its log.
+  const failed = within(line.getByRole("list", { name: "Analyses that failed" }));
+  expect(failed.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["failed (exit 1):lr2/s1 @ 4→ its log"]);
+  expect(href(failed.getByRole("link", { name: "The log of eval/003" }))).toBe(`/launches/${EVAL}/experiments/eval/003`);
+  // Each analysis: its state, what it analysed, its page.
+  const each = within(line.getByRole("list", { name: "Each analysis", hidden: true }));
+  expect(each.getAllByRole("listitem", { hidden: true }).map((item) => item.textContent))
+    .toEqual(["donelr1/s1 @ 2eval/000", "runninglr1/s1 @ 4eval/001", "donelr2/s1 @ 2eval/002", "failed (exit 1)lr2/s1 @ 4eval/003"]);
+  expect(href(each.getByRole("link", { name: "eval/001: running", hidden: true }))).toBe(`/launches/${EVAL}/experiments/eval/001`);
+  // The table it had of them is gone: the runs it read are the tree's.
+  expect(screen.queryByRole("table", { name: /^What it analysed/ })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "What it analysed" })).toBeNull();
 });
 
-test("an experiment that names no checkpoint is listed under the table, so none is missing from the page", async () => {
+const checkpoint = (iteration: number) => ({ path: `/runs/iteration_${iteration}`, iteration, total_iterations: 4, created_at: null });
+const listed = (experiment: string, lr: number, iterations: number[]) => ({
+  experiment, variant: [{ address: { path: ["lr"] }, value: lr }], settings: [{ label: "lr", value: lr }], checkpoints: iterations.map(checkpoint),
+});
+const LISTING = {
+  warnings: [], mission: SOURCE, where: "on cluster (read-only)",
+  experiments: [listed("lr1/s1", 1, [2, 4]), listed("lr2/s1", 2, [2, 4])],
+} as unknown as Model<"MissionCheckpointsView">;
+const dot = (name: string) => screen.getByRole("img", { name });
+
+test("the runs it reads are drawn before anything is recorded, each checkpoint it analyses marked with where its analysis stands", async () => {
+  renderAt(`/launches/${EVAL}`, { listing: LISTING, rows: [row("eval/000", "queued"), ROWS[1]!, ROWS[2]!, ROWS[3]!] });
+  const results = within((await title("Results")).closest("section")!);
+  await results.findByRole("tree");
+  await waitFor(() => expect(dot("lr1/s1 at 2, its analysis queued")).toBeTruthy());
+  expect(dot("lr1/s1 at 4, its analysis running").querySelector("[data-mark]")?.getAttribute("data-mark")).toBe("running");
+  expect(dot("lr2/s1 at 4, its analysis failed").querySelector("title")?.textContent).toContain("eval/003: failed (exit 1) (RuntimeError: boom)");
+  // One that ended well, with nothing read of it yet, has no mark.
+  expect(dot("lr2/s1 at 2").querySelector("[data-mark]")).toBeNull();
+  // What the marks are, and nothing to select yet.
+  expect(within(results.getByRole("list", { name: "What the dots are" })).getAllByRole("listitem").map((item) => item.textContent))
+    .toEqual(["queued", "running", "failed", "done"]);
+  expect(results.queryByRole("checkbox")).toBeNull();
+  expect(await results.findByText("This launch has recorded nothing yet.")).toBeTruthy();
+  expect(results.getByText("4 analyses · 1 queued · 1 running · 1 done · 1 failed (exit 1)")).toBeTruthy();
+});
+
+test("an experiment that names no checkpoint is listed under the results, so none is missing from the page", async () => {
   renderAt(`/launches/${EVAL}`);
   const others = within(await screen.findByRole("list", { name: "Experiments whose checkpoint is not known" }));
   expect(others.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["eval/extrapending"]);
   expect(href(others.getByRole("link", { name: "eval/extra" }))).toBe(`/launches/${EVAL}/experiments/eval/extra`);
 });
 
-test("a checkpoint chosen when the analysis starts has a column of its own, after the iterations", async () => {
+test("a checkpoint chosen when the analysis starts is said so where its analysis is listed", async () => {
   renderAt(`/launches/${EVAL}`, { analysed: { "eval/000": at("lr1/s1", 4), "eval/001": at("lr1/s1", null) }, rows: ROWS.slice(0, 2) });
-  const table = within(await screen.findByRole("table", { name: `What it analysed of ${SOURCE}` }));
-  expect(table.getAllByRole("columnheader").map((each) => each.textContent)).toEqual(["training run", "4", "when it starts"]);
-  expect(table.getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["done", "running"]);
+  const each = within(within(await standing()).getByRole("list", { name: "Each analysis", hidden: true }));
+  expect(each.getAllByRole("listitem", { hidden: true }).map((item) => item.textContent))
+    .toEqual(["donelr1/s1 @ 4eval/000", "runninglr1/s1 @ the checkpoint chosen when it startseval/001"]);
 });
 
-test("an analysis of several launches has a table for each", async () => {
+test("an analysis of several launches has its results of each, under the launch's name", async () => {
   renderAt(`/launches/${EVAL}`, {
     sources: [SOURCE, OTHER], rows: ROWS.slice(0, 2),
     analysed: { "eval/000": at("lr1/s1", 4), "eval/001": at("lr9/s1", 8, OTHER) },
   });
-  expect(within(await screen.findByRole("table", { name: `What it analysed of ${SOURCE}` })).getAllByRole("rowheader").map((each) => each.textContent))
-    .toEqual(["lr1/s1"]);
-  expect(within(screen.getByRole("table", { name: `What it analysed of ${OTHER}` })).getAllByRole("columnheader").map((each) => each.textContent))
-    .toEqual(["training run", "8"]);
-  expect(screen.getAllByRole("link", { name: /^Results of / }).map((link) => link.textContent)).toEqual([`Results of ${SOURCE}`, `Results of ${OTHER}`]);
+  const results = within((await title("Results")).closest("section")!);
+  expect(results.getByRole("heading", { name: SOURCE })).toBeTruthy();
+  expect(results.getByRole("heading", { name: OTHER })).toBeTruthy();
+  await waitFor(() => expect(results.getAllByLabelText("Where its analyses stand").map((line) => line.firstChild?.textContent))
+    .toEqual(["1 analysis · 1 done", "1 analysis · 1 running"]));
+});
+
+test("other launches that analysed it with the same session file are said, with the way to see them together", async () => {
+  renderAt(`/launches/${EVAL}`, { others: { "eval-older": FILE, "eval-other-file": "configs/else.yaml" } });
+  const said = await screen.findByLabelText(`Other analyses of ${SOURCE} with this file`);
+  expect(said.textContent).toContain("1 other launch analysed it with this session file");
+  const together = new URL(within(said).getByRole("link", { name: "view their results together" }).getAttribute("href")!, "http://x");
+  expect(decodeURIComponent(together.pathname)).toBe(`/launches/${SOURCE}/analysis/results`);
+  expect(together.search).toContain(encodeURIComponent(FILE));
+  expect(together.search).not.toContain("launches");
+});
+
+test("the results address of one analysis launch leads to that launch's own page", async () => {
+  const { router } = renderAt(`/launches/${SOURCE}/analysis/results?file=${encodeURIComponent(FILE)}&launches=${encodeURIComponent(JSON.stringify([EVAL]))}`);
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/launches/${EVAL}`));
+  expect(await title(`Analysis launch: ${EVAL}`)).toBeTruthy();
 });
 
 test("how the launch went is under Run details, closed at first: its phases, runs and other actions are inside it, not outside", async () => {
@@ -214,19 +264,17 @@ test.each<[string, Kind | undefined]>([["training", "training"], ["mixed", "mixe
     await title(`Launch: ${EVAL}`);
     for (const name of ["Launch", "Setup", "Experiment Run"]) expect(phase(name)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Run details" })).toBeNull();
-    expect(screen.queryByRole("table", { name: /^What it analysed/ })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "What it recorded" })).toBeNull();
+    expect(screen.queryByLabelText("Where its analyses stand")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Results" })).toBeNull();
     expect(screen.getByText("More actions")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Runs and checkpoints" })).toBeTruthy();
   });
 
-test("what it recorded says so in a line while it has recorded nothing, and leads to its results page", async () => {
+test("its results say so in a line while it has recorded nothing", async () => {
   renderAt(`/launches/${EVAL}`);
-  const recorded = within((await title("What it recorded")).closest("section")!);
+  const recorded = within((await title("Results")).closest("section")!);
   expect(await recorded.findByText("This launch has recorded nothing yet.")).toBeTruthy();
-  const open = new URL(recorded.getByRole("link", { name: "Open results" }).getAttribute("href")!, "http://x");
-  expect(decodeURIComponent(open.pathname)).toBe(`/launches/${SOURCE}/analysis/results`);
-  expect(open.href).toBe(new URL(screen.getByRole("link", { name: "Results" }).getAttribute("href")!, "http://x").href);
+  expect(recorded.queryByRole("link", { name: "Open results" })).toBeNull();
 });
 
 const MEASURED: Model<"AnalysisQuantitiesView"> = {
@@ -237,9 +285,9 @@ const MEASURED: Model<"AnalysisQuantitiesView"> = {
   settings: [{ name: "lr", of: "training", values: [1, 2], seed: false }],
 };
 
-test("what it recorded is its results in place: this launch's alone, every checkpoint it analysed selected", async () => {
+test("its results are drawn in place: this launch's alone, every checkpoint it analysed selected", async () => {
   const { asked } = renderAt(`/launches/${EVAL}`, { measured: MEASURED });
-  const recorded = within((await title("What it recorded")).closest("section")!);
+  const recorded = within((await title("Results")).closest("section")!);
   await waitFor(() => expect(recorded.getByLabelText("How many selected").textContent).toBe("3 of 3 analysed checkpoints selected"));
   expect(recorded.queryByText(/^Select analysed checkpoints on the tree/)).toBeNull();
   expect(recorded.queryByText("This launch has recorded nothing yet.")).toBeNull();

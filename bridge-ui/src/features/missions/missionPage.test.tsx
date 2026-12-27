@@ -38,7 +38,7 @@ function launch(id: string, created: string, version: string | null, overrides: 
     batch_dir: `/scratch/${id}`, description: null, experiment_count: 2, status: "submitted", error: null,
     origin: "local", submitted_from: null, state: null, active: null, experiment_states: null, now: null,
     problem: null, observed_at: null, state_is_final: false, launch_notice: null, attempts: [], campaign: "vit", launched_file: PATH, file_now: PATH,
-    mission_file_version: version, number: 1, version_number: version === null ? null : 1, one_session_file: null, session_values: null, source_missions: [], trained_from: [], ...overrides,
+    mission_file_version: version, number: 1, version_number: version === null ? null : 1, one_session_file: null, kind: null, session_values: null, source_missions: [], trained_from: [], ...overrides,
   };
 }
 

@@ -1,5 +1,5 @@
 // The results of a sweep's analyses (src/tests/bridge/test_bridge_analysis_results_e2e.py: two learning
-// rates x two seeds, each checkpoint analysed for real): the runs analysed, a quantity through training,
+// rates x two seeds, each checkpoint analysed for real), on their analysis launch's page: the runs analysed, a quantity through training,
 // its table and a value's side panel, the analyses of one checkpoint selected, and one metric against another.
 import { expect, type Page, test } from "@playwright/test";
 
@@ -32,12 +32,14 @@ async function addChart(page: Page, slots: Partial<Record<keyof typeof SLOT, str
 test("a sweep's analyses: the runs analysed, a chart through training, a number's side panel, one value against another", async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto(address);
+  // The results address of the launch's one analysis launch leads to that launch's own page, where its results are.
   await page.goto(new URL(`/launches/${launch}/analysis/results?file=${encodeURIComponent(file)}`, address).toString());
-  // The launch's own tree, nothing selected: 4 runs x 2 checkpoints analysed.
-  await expect(page.getByLabel("How many selected")).toHaveText("0 of 8 analysed checkpoints selected", { timeout: 60_000 });
+  await expect(page.getByRole("heading", { name: /^Analysis launch: / })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole("heading", { name: "Results", exact: true })).toBeVisible();
+  // The training launch's own tree, all it analysed selected: 4 runs x 2 checkpoints; each analysis counted under it.
+  await expect(page.getByLabel("How many selected")).toHaveText("8 of 8 analysed checkpoints selected", { timeout: 60_000 });
   await expect(page.getByRole("tree").first()).toBeVisible();
-  await page.getByRole("button", { name: "Select all analysed" }).click();
-  await expect(page.getByLabel("How many selected")).toHaveText("8 of 8 analysed checkpoints selected");
+  await expect(page.getByLabel("Where its analyses stand")).toContainText("8 analyses · 8 done");
 
   await addChart(page, { x: PLACE, y: "acc" });
   const chart = page.getByRole("region", { name: "acc vs iteration" }).last();

@@ -27,8 +27,8 @@ import { BAND_PAD, bandColumns, HEADER, HEADING_BASELINE, HEADING_SIZE, LABEL_SI
 import { type Heading, LevelHeadings, REMOVE_ROOM, useLevelDrag } from "../../ui/tree/LevelHeadings";
 import { type NodeLook, nodeReach, TreeBody } from "../../ui/tree/TreeBody";
 import {
-  allExpanded, type Axis, type AxisKind, axisText, checkpointAxis, collapsed, defaultAxis, experimentTree, firstExpanded, labelRow, movedLevel,
-  nodeName, parents, type Placed, reopened, strip, type TreeCheckpoint, type TreeNode, type TreeRun, type TreeRuns, treeLayout,
+  allExpanded, type Axis, type AxisKind, axisText, checkpointAxis, type CheckpointMark, collapsed, defaultAxis, experimentTree, firstExpanded, labelRow,
+  MARK_NAMES, type MarkState, movedLevel, nodeName, parents, type Placed, reopened, strip, type TreeCheckpoint, type TreeNode, type TreeRun, type TreeRuns, treeLayout,
 } from "./experimentTree";
 
 /** Selecting checkpoints: those selected (by checkpoint key) and how to change them; `selectable`: the only ones that can
@@ -80,6 +80,30 @@ function Dot({ kind, lit, dense, x, y, radius }: { kind: DotKind; lit: boolean; 
         stroke={look.stroke} strokeWidth={look.strokeWidth} />
       {look.centre && <circle className="tree-dot-centre" cx={x} cy={y} r={Math.max(1.2, radius - 2.4)} />}
     </>
+  );
+}
+
+/** The colour a mark is drawn in. */
+const MARK_COLOUR: Record<MarkState, string> = {
+  queued: "var(--mantine-color-gray-6)", running: "var(--mantine-color-blue-filled)",
+  failed: "var(--mantine-color-red-filled)", stopped: "var(--mantine-color-orange-filled)",
+};
+
+/** A mark of where a checkpoint's analysis stands, drawn in the dot's place at (`x`, `y`): a hollow ring (queued), a
+ * dashed ring (running), a cross (failed), a bar (stopped). */
+function MarkGlyph({ state, x, y, radius }: { state: MarkState; x: number; y: number; radius: number }) {
+  const colour = MARK_COLOUR[state];
+  const arm = radius * 0.9;
+  return (
+    <g className="tree-mark" data-mark={state}>
+      <circle cx={x} cy={y} r={radius} fill="var(--mantine-color-body)" stroke={colour} strokeWidth={1.4}
+        strokeDasharray={state === "running" ? "2.2 1.8" : undefined} strokeOpacity={state === "failed" || state === "stopped" ? 0 : 1} />
+      {state === "failed" && (
+        <path d={`M ${x - arm} ${y - arm} L ${x + arm} ${y + arm} M ${x - arm} ${y + arm} L ${x + arm} ${y - arm}`}
+          fill="none" stroke={colour} strokeWidth={1.8} strokeLinecap="round" />
+      )}
+      {state === "stopped" && <path d={`M ${x - arm} ${y} L ${x + arm} ${y}`} fill="none" stroke={colour} strokeWidth={2} strokeLinecap="round" />}
+    </g>
   );
 }
 
@@ -145,7 +169,7 @@ export interface Folding {
   kept: (run: string, iteration: number) => boolean;
 }
 
-export function ExperimentTree({ runs: every, selecting, lit, analysed, checkpointsLit = false, runActions, branch = null, onBranch, along, locked, fold }: {
+export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, checkpointsLit = false, runActions, branch = null, onBranch, along, locked, fold }: {
   runs: TreeRuns;
   /** Where the checkpoints are placed, as the page chooses (its charts placed alike), and why they cannot be placed
    * by share of training where they cannot (null: they can); left out, the tree keeps its own. */
@@ -153,6 +177,9 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, checkpoi
   selecting?: Selecting;
   lit?: ReadonlySet<string>;
   analysed?: ReadonlyMap<string, string[]>;
+  /** Where the analysis of a checkpoint stands while it has no results (by checkpoint key): drawn in its dot's
+   * place, and never dimmed as one that cannot be selected is. */
+  marks?: ReadonlyMap<string, CheckpointMark>;
   /** Every checkpoint in the tree's light, a ring each (a launch's page: each one its training wrote; one that
    * cannot be selected yet, dim); left out, a checkpoint not analysed is a plain grey dot (a launch's results). */
   checkpointsLit?: boolean;
@@ -580,7 +607,7 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, checkpoi
         {progress && <RunStatusIcon run={run} x={statusX} y={y} progress={progress} />}
         <LeafDots run={run} index={index} y={y} dots={visibleDots(run)}
           removed={removedOf(run, analysed, byRun, axis, range)}
-          xOf={(checkpoint) => xOf(axis.x(run, checkpoint)!)} selecting={selecting} lit={lit} analysed={analysed} checkpointsLit={checkpointsLit}
+          xOf={(checkpoint) => xOf(axis.x(run, checkpoint)!)} selecting={selecting} lit={lit} analysed={analysed} marks={marks} checkpointsLit={checkpointsLit}
           focused={focus.node === node.id ? focus.dot : null}
           onFocusDot={(dot) => setFocus({ node: node.id, dot })} onDotKey={(event, dot, key) => onDotKey(event, node, dot, key)}
           onFlip={flip} />
@@ -616,8 +643,8 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, checkpoi
             + {every.names.get(level) ?? level}
           </Button>
         ))}
-        {selecting && <DotLegend analysed={Boolean(selecting.selectable || analysed)} lit={checkpointsLit} unlisted={checkpointsLit && unselectable}
-          others={!fold} />}
+        {(selecting || marks) && <DotLegend analysed={Boolean(selecting?.selectable || analysed)} lit={checkpointsLit} unlisted={checkpointsLit && unselectable}
+          others={!fold} selecting={Boolean(selecting)} marks={marks} />}
       </Group>
       <Text size="xs" c="dimmed">
         {plural(runs.runs.length, "run")}, split by the hyperparameters they differ in (drag a column's heading to reorder the split, × hides a column).
@@ -742,15 +769,27 @@ function dotTitle(run: string, checkpoint: Checkpoint, analyses: string[] | unde
 /** What the dots are: a checkpoint (`others`: unless only the kept ones are drawn, folded), analysed (when the tree
  * knows), selected, and (`unlisted`) one saved that cannot be selected until listed; drawn as on the rows (`lit`: as
  * `checkpointsLit` draws them). */
-function DotLegend({ analysed, lit, unlisted, others }: { analysed: boolean; lit: boolean; unlisted: boolean; others: boolean }) {
+function DotLegend({ analysed, lit, unlisted, others, selecting, marks }: {
+  analysed: boolean; lit: boolean; unlisted: boolean; others: boolean; selecting: boolean; marks?: ReadonlyMap<string, CheckpointMark>;
+}) {
   const entries: [DotKind, string, number | undefined][] = [
     ...(others ? [["checkpoint", "checkpoint", undefined] as [DotKind, string, undefined]] : []),
+    // Only the checkpoints being analysed are drawn, none of them with results to select yet: a plain one's has ended.
+    ...(!others && marks && !analysed ? [["checkpoint", "done", undefined] as [DotKind, string, undefined]] : []),
     ...(analysed ? [["analysed", "analysed", undefined] as [DotKind, string, undefined]] : []),
-    ["selected", "selected", undefined],
+    ...(selecting ? [["selected", "selected", undefined] as [DotKind, string, undefined]] : []),
     ...(unlisted ? [["checkpoint", "not listed yet", 0.35] as [DotKind, string, number]] : []),
   ];
+  // The marks the tree has, in the order an analysis goes through them.
+  const marked = (Object.keys(MARK_NAMES) as MarkState[]).filter((state) => [...(marks?.values() ?? [])].some((mark) => mark.state === state));
   return (
     <Group gap={10} ml="auto" role="list" aria-label="What the dots are" wrap="nowrap">
+      {marked.map((state) => (
+        <Group key={state} gap={4} wrap="nowrap" role="listitem">
+          <svg width={12} height={12} aria-hidden="true"><MarkGlyph state={state} x={6} y={6} radius={DOT} /></svg>
+          <Text size="xs" c="dimmed">{MARK_NAMES[state]}</Text>
+        </Group>
+      ))}
       {entries.map(([kind, name, opacity]) => (
         <Group key={name} gap={4} wrap="nowrap" role="listitem">
           <svg width={12} height={12} aria-hidden="true" opacity={opacity}>
@@ -764,7 +803,7 @@ function DotLegend({ analysed, lit, unlisted, others }: { analysed: boolean; lit
 }
 
 /** A run's checkpoints on its row: a line through them and a dot each. */
-function LeafDots({ run, index, y, dots, removed, xOf, selecting, lit, analysed, checkpointsLit, focused, onFocusDot, onDotKey, onFlip }: {
+function LeafDots({ run, index, y, dots, removed, xOf, selecting, lit, analysed, marks, checkpointsLit, focused, onFocusDot, onDotKey, onFlip }: {
   run: string;
   index: number;
   y: number;
@@ -774,6 +813,7 @@ function LeafDots({ run, index, y, dots, removed, xOf, selecting, lit, analysed,
   selecting?: Selecting;
   lit?: ReadonlySet<string>;
   analysed?: ReadonlyMap<string, string[]>;
+  marks?: ReadonlyMap<string, CheckpointMark>;
   checkpointsLit: boolean;
   focused: number | null;
   onFocusDot: (dot: number) => void;
@@ -784,13 +824,14 @@ function LeafDots({ run, index, y, dots, removed, xOf, selecting, lit, analysed,
   const placed = dots.map((checkpoint, dot) => {
     const key = checkpointKey(run, checkpoint.iteration!);
     return { checkpoint, dot, key, x: xOf(checkpoint.iteration!), selected: selecting?.selected.has(key) ?? false, lit: lit?.has(key) ?? false,
-      selectable: canSelect(selecting, key), analysed: isAnalysed(selecting, analysed, key) };
+      selectable: canSelect(selecting, key), analysed: isAnalysed(selecting, analysed, key), mark: marks?.get(key) };
   });
   const kept = new Map<number, (typeof placed)[number]>();
   for (const item of placed) {
     const slot = Math.round(item.x / DOT_SPACING);
     const there = kept.get(slot);
-    const rank = (candidate: typeof item) => Number(candidate.selected) * 2 + Number(candidate.lit || candidate.selectable) + (candidate.dot === focused ? 4 : 0);
+    const rank = (candidate: typeof item) => Number(candidate.selected) * 2 + Number(candidate.lit || candidate.selectable || candidate.mark !== undefined)
+      + (candidate.dot === focused ? 4 : 0);
     if (!there || rank(item) > rank(there)) kept.set(slot, item);
   }
   const first = placed[0];
@@ -818,13 +859,14 @@ function LeafDots({ run, index, y, dots, removed, xOf, selecting, lit, analysed,
       {[...kept.values()].map((item) => (
         <g key={item.key} className="tree-dot" data-dot={item.dot} data-lit={item.lit || undefined}
           role={item.selectable ? "checkbox" : "img"} aria-checked={item.selectable ? item.selected : undefined}
-          aria-label={item.selectable ? `Select ${run} at ${item.checkpoint.iteration}` : `${run} at ${item.checkpoint.iteration}`}
+          aria-label={item.selectable ? `Select ${run} at ${item.checkpoint.iteration}`
+            : `${run} at ${item.checkpoint.iteration}${item.mark ? `, its analysis ${MARK_NAMES[item.mark.state]}` : ""}`}
           tabIndex={selecting ? (focused === item.dot ? 0 : -1) : undefined}
           onClick={item.selectable ? (event) => { event.stopPropagation(); onFlip(item.key); onFocusDot(item.dot); } : undefined}
           onKeyDown={selecting ? (event) => onDotKey(event, item.dot, item.key) : undefined}
-          opacity={selecting?.selectable && !item.selectable ? 0.35 : undefined}
+          opacity={selecting?.selectable && !item.selectable && !item.mark ? 0.35 : undefined}
           style={{ cursor: item.selectable ? "pointer" : undefined, outline: "none" }}>
-          <title>{dotTitle(run, item.checkpoint, analysed?.get(item.key))}</title>
+          <title>{dotTitle(run, item.checkpoint, analysed?.get(item.key))}{item.mark ? `\n${item.mark.said}` : ""}</title>
           {/* a wider target than the dot */}
           <circle cx={item.x} cy={y} r={Math.max(radius + 3, Math.min(8, spacing / 2))} fill="transparent" />
           {item.lit && <circle cx={item.x} cy={y} r={radius + 3} fill="var(--mantine-color-yellow-filled)" fillOpacity={0.55} />}
@@ -834,8 +876,10 @@ function LeafDots({ run, index, y, dots, removed, xOf, selecting, lit, analysed,
               <circle className="tree-ring" cx={item.x} cy={y} r={radius + 3} />
             </>
           )}
-          <Dot kind={item.selected ? "selected" : item.analysed ? "analysed" : "checkpoint"} lit={checkpointsLit} dense={dense}
-            x={item.x} y={y} radius={item.selected ? radius + 1.5 : radius} />
+          {item.mark && !item.selected
+            ? <MarkGlyph state={item.mark.state} x={item.x} y={y} radius={Math.max(radius, 3)} />
+            : <Dot kind={item.selected ? "selected" : item.analysed ? "analysed" : "checkpoint"} lit={checkpointsLit} dense={dense}
+                x={item.x} y={y} radius={item.selected ? radius + 1.5 : radius} />}
         </g>
       ))}
     </g>

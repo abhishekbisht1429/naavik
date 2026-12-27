@@ -144,6 +144,11 @@ class Mission(FromDomain):
     #: records its own says it too); None when they ran several, or when
     #: that cannot be known.
     one_session_file: str | None = None
+    #: What its experiments run: `analysis` when each runs an analysis
+    #: session (its page then shows its results), `training` when none
+    #: does, `mixed` otherwise; None when that is not known (launched
+    #: before receipts recorded their sessions).
+    kind: Literal["training", "analysis", "mixed"] | None = None
     #: The campaign of the file it is listed under (where it is now, or
     #: launched from when gone); None outside campaigns, or when that
     #: cannot be known.
