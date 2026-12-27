@@ -259,6 +259,9 @@ class PlaceAddress(ApiModel):
     #: The JSON Schema of the value there, for a place holding a single value whose
     #: field is known (a component's parameter, an import's checkpoint); None otherwise.
     field_schema: dict[str, Any] | None = None
+    #: The session file leaves the value there to its launch (`ask_at_launch`): a mission's recipe
+    #: gives it by an override or a vary, a launch of the file by itself asks for it.
+    asked: bool = False
 
 
 class SessionAddresses(ApiModel):
@@ -274,6 +277,7 @@ def session_addresses(path: str, request: Request):
     """The address a mission file writes for each place of the session a
     session file makes (its includes merged)."""
     from naavik.config_files import address as addresses
+    from naavik.session.ask_at_launch import is_asked
 
     root = _root(request)
     reader = ConfinedFiles([root])
@@ -285,7 +289,8 @@ def session_addresses(path: str, request: Request):
     def walk(value: Any, at: tuple) -> None:
         if at and (found := addresses.address_of(session, at)) is not None:
             places.append(PlaceAddress(at=list(at), address=MissionAddress.model_validate(found.as_json()),
-                                       field_schema=None if isinstance(value, (dict, list)) else schema_of(at)))
+                                       field_schema=None if isinstance(value, (dict, list)) else schema_of(at),
+                                       asked=is_asked(value)))
         if isinstance(value, dict):
             for key, item in value.items():
                 walk(item, (*at, key))

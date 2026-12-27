@@ -20,6 +20,15 @@ export type Path = (string | number)[];
 
 export const TAGS: Tag[] = ["str", "int", "float", "bool", "null"];
 
+/** What a session file writes where the value is left to whoever launches it (`naavik.session.ask_at_launch`):
+ * a mission's recipe gives it by an override or a vary, a launch of the file by itself asks for it. */
+export const ASK_AT_LAUNCH = "ask_at_launch";
+
+/** Whether a value written as `text`, read as `tag`, leaves its place to the launch. */
+export function isAsked(text: string | undefined, tag: string | undefined): boolean {
+  return text === ASK_AT_LAUNCH && tag === "str";
+}
+
 export function nodeAt(node: ConfigNode | undefined, path: Path): ConfigNode | undefined {
   let current = node;
   for (const segment of path) {

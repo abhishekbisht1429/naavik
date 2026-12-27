@@ -8,7 +8,7 @@
 
 import { ActionIcon, Alert, Badge, Button, Code, Divider, Group, MultiSelect, Paper, Select, Stack, Switch, Text, TextInput, Title, Tooltip } from "@mantine/core";
 import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain, useDomainChange, useDomainPost, usePaged } from "../../api/hooks";
@@ -47,6 +47,7 @@ import {
   type MissionAddress,
   type Problem,
   problemsAt,
+  type Recipe,
   recipesOf,
   type RowField,
   rowPlace,
@@ -59,7 +60,9 @@ import {
   withRecipeKey,
   withRecipeRemoved,
   withRowAdded,
+  unanswered,
   withRowAddress,
+  withRowFor,
   withRowRemoved,
   withRowValue,
   type Picks,
@@ -153,6 +156,8 @@ function AddressPicker({ places, address, label, onPick }: {
 interface PlaceKinds {
   schemas: Map<string, Schema>;
   campaign: string | null;
+  /** The places the session file leaves to its launch (`ask_at_launch`): each recipe gives them. */
+  asked: MissionAddress[];
 }
 
 /** A row's value (a vary row's values) as typed; a checkpoint place's chosen too (`ChooseCheckpoint`: a vary
@@ -253,6 +258,11 @@ function OptionalRows({ job, index, field, rows, places, kinds, problems, change
   change: Change;
 }) {
   const [open, setOpen] = useState(rows.length > 0);
+  // Its first row added from outside (a place asked at launch answered): shown.
+  const any = rows.length > 0;
+  useEffect(() => {
+    if (any) setOpen(true);
+  }, [any]);
   return (
     <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>{field === "vary" ? "Vary" : "Overrides"} ({rows.length} configured)</summary>
@@ -261,6 +271,33 @@ function OptionalRows({ job, index, field, rows, places, kinds, problems, change
       </Text>
       <Rows job={job} index={index} field={field} rows={rows} places={places} kinds={kinds} problems={problems} change={change} />
     </details>
+  );
+}
+
+/** What the session file asks at launch and a recipe does not give yet: each with the two ways to give it,
+ * which add its row (a checkpoint place's row has its picker). Nothing when all are given. */
+function AskedPlaces({ job, index, recipe, asked, change }: {
+  job: string; index: number; recipe: Recipe; asked: MissionAddress[]; change: Change;
+}) {
+  const left = unanswered(recipe, asked);
+  if (left.length === 0) return null;
+  return (
+    <Alert color="cyan" p="xs" title="Asked at launch by the session file" aria-label={`Asked at launch in recipe ${index + 1} of ${job}`}>
+      <Stack gap={4}>
+        {left.map((address) => (
+          <Group key={addressKey(address)} gap="xs" wrap="nowrap">
+            <Text size="xs" ff="monospace" style={{ flex: 1 }}>{addressLabel(address)}</Text>
+            {(["overrides", "vary"] as const).map((field) => (
+              <Button key={field} size="compact-xs" variant="light" tt="none"
+                aria-label={`${field === "vary" ? "Vary" : "Override"} ${addressLabel(address)} in recipe ${index + 1} of ${job}`}
+                onClick={() => change((mission) => withRowFor(mission, job, index, field, address))}>
+                {field === "vary" ? "Vary it" : "Override it"}
+              </Button>
+            ))}
+          </Group>
+        ))}
+      </Stack>
+    </Alert>
   );
 }
 
@@ -308,6 +345,7 @@ function JobForm({ name, mission, slurm, places, kinds, problems, change }: {
               )}
               <Problems problems={problemsAt(problems, ["jobs", name, "recipes", index, "from_mission"], true)} />
               <RecipeSessions job={name} index={index} recipe={recipe} baseFile={baseFileOf(mission)} change={change} />
+              <AskedPlaces job={name} index={index} recipe={recipe} asked={kinds.asked} change={change} />
               <OptionalRows job={name} index={index} field="overrides" rows={rowsOf(recipe, "overrides")} places={places} kinds={kinds} problems={problems} change={change} />
               <OptionalRows job={name} index={index} field="vary" rows={rowsOf(recipe, "vary")} places={places} kinds={kinds} problems={problems} change={change} />
               <Problems problems={problemsAt(problems, ["jobs", name, "recipes", index])} />
@@ -435,6 +473,7 @@ function Builder({ initial, path: openedPath, sha256, suggestedHost = null, newP
     schemas: new Map((addresses.data?.places ?? []).filter((place) => place.field_schema)
       .map((place) => [addressKey(place.address), place.field_schema as Schema])),
     campaign: campaignOf(campaigns.data ?? [], path)?.name ?? null,
+    asked: (addresses.data?.places ?? []).filter((place) => place.asked).map((place) => place.address),
   }), [addresses.data, campaigns.data, path]);
   const [showMigration, setShowMigration] = useState(false);
   const draft = useMemo(

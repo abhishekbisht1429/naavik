@@ -23572,13 +23572,19 @@
               }
             ],
             "title": "Field Schema"
+          },
+          "asked": {
+            "type": "boolean",
+            "title": "Asked",
+            "default": false
           }
         },
         "type": "object",
         "required": [
           "at",
           "address",
-          "field_schema"
+          "field_schema",
+          "asked"
         ],
         "title": "PlaceAddress"
       },

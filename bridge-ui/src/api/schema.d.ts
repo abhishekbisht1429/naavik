@@ -7623,6 +7623,11 @@ export interface components {
             field_schema: {
                 [key: string]: unknown;
             } | null;
+            /**
+             * Asked
+             * @default false
+             */
+            asked: boolean;
         };
         /**
          * PlacedChangeView
