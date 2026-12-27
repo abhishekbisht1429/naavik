@@ -263,6 +263,16 @@ test("its runs are drawn by the stages they go through, not by iteration: the mi
   expect(inside.getByText("batch 57 of 157 · segmentation_scores")).toBeTruthy();              // said on its row too
 });
 
+test("an analysis launch's results are below its experiment runs", async () => {
+  renderAt(`/launches/${EVAL}`);
+  await title(`Analysis launch: ${EVAL}`);
+  const results = screen.getByRole("region", { name: "Results" });
+  expect(fold().compareDocumentPosition(results) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(fold());
+  const runs = screen.getByRole("region", { name: "Experiment Run" });
+  expect(runs.compareDocumentPosition(screen.getByRole("region", { name: "Results" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
 test("Run details open by themselves for a setup step that failed, and for a setup step the address asks for", async () => {
   renderAt(`/launches/${EVAL}`, { steps: [row("setup", "failed (exit 1)", { log: "logs/setup/1.out" })] });
   await title(`Analysis launch: ${EVAL}`);

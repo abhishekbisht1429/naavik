@@ -1,6 +1,6 @@
 /** One launch: where it went and how it stands, its experiments and setup
  * steps (refreshed while any is queued or running), and its own events. An analysis launch (the core's `kind`)
- * leads with what it analysed and what it recorded (`AnalysisLaunch`), the rest folded under "Run details". */
+ * says what it analysed, then how its launch went, folded ("Run details"), then what it recorded (`AnalysisLaunch`). */
 
 import { Accordion, Alert, Anchor, Box, Button, Code, Group, Loader, Modal, Paper, Stack, Text, Title } from "@mantine/core";
 import { IconCheck, IconCircle, IconClock, IconMinus, IconX } from "@tabler/icons-react";
@@ -218,7 +218,7 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
   const [annotations, setAnnotations] = useState(false);
   const [sections, setSections] = useState<string[]>([]);
   const phases = launchPhases(data);
-  // Every experiment of it analyses a checkpoint: its page leads with that, the launch's own steps folded.
+  // Every experiment of it analyses a checkpoint: its page has its results below the launch's own steps, folded.
   const analysis = data.kind === "analysis";
   const active = launching(data.mission) || [...data.steps, ...data.experiments].some(isActive);
   const goTo = (phase: Phase) => {
@@ -385,7 +385,6 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
       </Stack>
       {analysis ? (
         <>
-          <ItsResults data={data} />
           <Fold title="Run details" keptBy="analysisLaunch:runDetails" openFor={detailsAttention(data, openSetup)}
             holds={["launch and setup steps", "runs", "usage", "action history", "chain", "resume and other actions"]}>
             <Group gap="xs" role="group" aria-label="More actions">
@@ -396,6 +395,7 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
             </Group>
             {details}
           </Fold>
+          <ItsResults data={data} />
         </>
       ) : details}
       <Modal opened={annotations} onClose={() => setAnnotations(false)} title="Launch annotations"

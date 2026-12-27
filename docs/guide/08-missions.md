@@ -554,7 +554,7 @@ Everything a training launch's page shows -- the Launch, Setup and
 Experiment Run phases with its runs, Usage, Action history, its chain, and
 the actions an analysis rarely needs (Resume or restart, Compare sessions,
 Cancel some; an analysis runs one pass, so there is no Extend) -- is under
-**Run details**, below. Its **Runs** there are drawn by the stages a run
+**Run details**, above the results. Its **Runs** there are drawn by the stages a run
 goes through and not along training: the scale is a run's strip -- *setup*,
 then each step and hook of its one iteration, or *pass over the data* when
 it goes through a `data_manager`'s batches, then *wrap-up* -- named once
