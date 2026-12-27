@@ -8,7 +8,7 @@
 
 import { Menu } from "@mantine/core";
 import { Link } from "@tanstack/react-router";
-import { memo, type PointerEvent as ReactPointerEvent, useCallback, useMemo, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, memo, type PointerEvent as ReactPointerEvent, useCallback, useMemo, useState } from "react";
 
 import { useDomain } from "../../../api/hooks";
 
@@ -18,7 +18,7 @@ import { Halo } from "../../../ui/glow";
 import { useRemembered } from "../../../ui/kept";
 import { useSettledWidth } from "../../../ui/settledWidth";
 import { heldAt, heldFixed, useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
-import { evenColumns, fits, HEADER, HEADING_SIZE, MONO, ROW, rowMiddle, SANS_CHAR, textWidth, type TreeColumns } from "../../../ui/tree/frame";
+import { evenColumns, fits, HEADER, HEADING_SIZE, LABEL_SIZE, MONO, ROW, rowMiddle, SANS_CHAR, textWidth, type TreeColumns } from "../../../ui/tree/frame";
 import { allExpanded, movedLevel, treeLayout, type TreeLayout, type TreeNode } from "../../../ui/tree/layout";
 import { type Heading, LevelHeadings, useLevelDrag } from "../../../ui/tree/LevelHeadings";
 import { HeadingMenu, under } from "../../../ui/tree/HeadingMenu";
@@ -43,12 +43,17 @@ const BACKGROUND = "#05060b";
 const DIM = "#7f8bb0";
 /** Room left of the root for the mission's name. */
 const LEFT = 100;
-/** What is drawn after the leaves' column: the bar (at most, at least), then the score, the name and launches. */
-const BAR = 170;
-const BAR_LEAST = 56;
+/** What is drawn after the leaves' column, held at the right and kept narrow: the bar (at most, at least), then the
+ * score and the configuration's short name (what it is, its launches: by the pointer, and in the selected panel). */
+const BAR = 110;
+const BAR_LEAST = 40;
 /** How thick a score's bar is. */
 const BAR_HEIGHT = 10;
-const AFTER_BAR = 210;
+const AFTER_BAR = 176;
+/** Held with the scores while the columns scroll sideways, the leaves' column: how wide a leaf's value is written
+ * there at most, and what a leaf's mark keeps free round its middle. */
+const LEAF_LABEL_MOST = 84;
+const MARK_ROOM = 18;
 const COLUMN_MAX = 150;
 /** A column is never narrower: its name and values stay readable; more columns than fit scroll sideways. */
 const COLUMN_LEAST = 96;
@@ -150,6 +155,11 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
   const heldX = Math.min(leafX + track, width - bar - AFTER_BAR - 2);
   const tree = leafX + track - HELD_PAD;
   const wide = tree > heldX - HELD_PAD;
+  // Scrolling sideways, the leaves' column is held with the scores (a leaf's mark is never half under them): its
+  // values, its marks and its heading on the scores' ground, which starts `lead` before the tracks.
+  const leafRoom = Math.min(columns.room[depth]!, LEAF_LABEL_MOST);
+  const lead = wide ? track + Math.max(MARK_ROOM, leafRoom / 2 + 6, track - TRACK + 16) : HELD_PAD;
+  const heldLevel = wide ? last : null;
   const zoomed = useSvgZoom(tree, height, undefined, { width: heldX - HELD_PAD, height: shown });
   const { scroller } = zoomed;
   const boxed = useCallback((element: HTMLElement | null) => { boxWidth(element); scroller(element); }, [boxWidth, scroller]);
@@ -212,16 +222,22 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
         onPointerCancel={drag.cancel} onPointerLeave={drag.cancel}>
         <g transform={zoomed.transform} ref={zoomed.group}>
         <ConfigurationBody overview={overview} mission={mission} colour={colour} names={names} launchNumbers={launchNumbers} selected={selected}
-          onSelect={onSelect} lit={lit} shown={shownOf} sides={sides} picking={picking} onRoot={onRoot} rootSelected={rootSelected} made={made} parts={every.parts} layout={layout} width={width} height={height} columns={columns} bar={bar} track={track} heldX={heldX} shownHeight={shown} wide={wide} />
+          onSelect={onSelect} lit={lit} shown={shownOf} sides={sides} picking={picking} onRoot={onRoot} rootSelected={rootSelected} made={made} parts={every.parts} layout={layout} width={width} height={height} columns={columns} lead={lead} leafRoom={leafRoom} bar={bar} track={track} heldX={heldX} shownHeight={shown} wide={wide} />
         </g>
         {/* The headings' row, pinned over the rows that pass under it zoomed in: each heading over its column, as
             large as it is. */}
         <g ref={zoomed.pinned} data-pinned>
         <rect x={0} y={0} width={width} height={HEADER - 4} fill="var(--tree-ground)" data-pinned-ground />
-        <LevelHeadings headings={headings} drag={drag} pointerX={pointerX} onMove={move} onRemove={remove} onOpen={openMenu} fit={shortText} pinned={zoomed} />
+        <LevelHeadings headings={headings} drag={drag} pointerX={pointerX} onMove={move} onRemove={remove} onOpen={openMenu} fit={shortText} pinned={zoomed}
+          only={heldLevel === null ? undefined : (level) => level !== heldLevel} />
         {/* Over the scores' tracks, held at the right as they are (the columns' headings pass under it): what they
             are, which way is better, and their ends. */}
-        <rect x={heldX - HELD_PAD} y={0} width={width - heldX + HELD_PAD} height={HEADER - 4} fill="var(--tree-ground)" data-held-ground />
+        <rect x={heldX - lead} y={0} width={width - heldX + lead} height={HEADER - 4} fill="var(--tree-ground)" data-held-ground />
+        {/* The leaves' column held: its heading over its marks, where they are held. */}
+        {heldLevel !== null && (
+          <LevelHeadings headings={headings} drag={drag} pointerX={pointerX} onMove={move} onRemove={remove} onOpen={openMenu} fit={shortText}
+            pinned={{ scale: zoomed.scale, pin: () => ({ transform: `translate(${heldX - track - leafX}, 0)` }) }} only={(level) => level === heldLevel} />
+        )}
         {by && range && (
           <g aria-label={`Scores: ${by.tag}, ${format(least)} to ${format(most)}, ${by.higher_is_better ? "higher" : "lower"} is better`} pointerEvents="none">
             <text x={heldX} y={13} fontSize={10} fill={DIM} fontFamily={MONO}>
@@ -267,7 +283,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
 /** The tree's branches, nodes and leaves: drawn again only when what they show changes (a leaf hovered or selected,
  * a launch lit, another layout), not as a heading is dragged or a zoom settles. */
 const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, colour, names, launchNumbers, selected, onSelect, lit, shown: given,
-  sides, picking, onRoot, rootSelected, made, parts, layout, width, height, columns, bar, track, heldX, shownHeight, wide }: ConfigurationTreeProps & {
+  sides, picking, onRoot, rootSelected, made, parts, layout, width, height, columns, bar, track, heldX, shownHeight, wide, lead, leafRoom }: ConfigurationTreeProps & {
   made: TreeRuns; layout: TreeLayout; width: number; height: number;
   /** The runs each leaf of a configuration taken apart stands for (a run level is a column). */
   parts: ConfigurationRuns["parts"];
@@ -275,6 +291,8 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
   columns: TreeColumns; bar: number; track: number;
   /** Where the scores' tracks start across what is shown, how high that is, and whether columns scroll under them. */
   heldX: number; shownHeight: number; wide: boolean;
+  /** How far before the scores' tracks their ground starts; how wide a leaf's value is written on it (held). */
+  lead: number; leafRoom: number;
 }) {
   const [hovered, setHovered] = useState<number | null>(null);
   const depth = columns.x.length - 1;
@@ -369,53 +387,76 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
       },
     };
   };
-  // In the tree: its score's mark with its runs' states round it; the row is what is clicked and said.
-  const row = (node: TreeNode, { y: cy, row: place }: { y: number; row: number }) => {
-    const at = rowOf(node);
-    if (at === null) return null;
-    const { index, score, runs, hiddenRuns, of, picked, refused, chosen, tint } = at;
+  // A leaf's mark, its middle at `x`: inside, its score; round it, its runs' states in Home's colours.
+  const mark = (at: NonNullable<ReturnType<typeof rowOf>>, node: TreeNode, x: number, cy: number, place: number) => {
+    const { index, score, runs, hiddenRuns, of, picked, chosen, tint } = at;
     return (
-      <g role="button" tabIndex={0} aria-label={`${at.name} ${at.label}${picked ? " picked" : ""}`} aria-pressed={picking?.on ? picked : chosen}
-        aria-disabled={refused !== null || undefined} data-hidden={away(node.runs) || undefined} {...at.shared}
-        onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(index); } }}>
-        <title>{at.title}</title>
-        <rect x={leafX - 14} y={cy - ROW / 2 + 2} width={Math.max(track + 14, width - leafX + 8)} height={ROW - 4} rx={6}
-          fill={at.fill} stroke={at.stroke} strokeOpacity={0.35} strokeDasharray={chosen ? "4 3" : undefined} />
-        {runs.some((run) => run.state === "running") && <Wave cx={leafX} cy={cy} r={10} />}
-        {/* As on the ring: inside, its score; round it, its runs' states in Home's colours. */}
+      <>
+        {runs.some((run) => run.state === "running") && <Wave cx={x} cy={cy} r={10} />}
         {score ? (
           <>
-            <Halo id={`tree-halo-${node.run !== null && parts.has(node.run) ? `row-${place}` : index}`} cx={leafX} cy={cy} r={7} spread={7} colour={tint} opacity={0.4} />
-            <circle cx={leafX} cy={cy} r={7} fill={tint} stroke={BACKGROUND} strokeWidth={1.5} />
+            <Halo id={`tree-halo-${node.run !== null && parts.has(node.run) ? `row-${place}` : index}`} cx={x} cy={cy} r={7} spread={7} colour={tint} opacity={0.4} />
+            <circle cx={x} cy={cy} r={7} fill={tint} stroke={BACKGROUND} strokeWidth={1.5} />
           </>
         )
-          : at.ran ? <circle cx={leafX} cy={cy} r={7} fill="#161c2e" />
-          : <circle cx={leafX} cy={cy} r={7} fill={BACKGROUND} stroke="#5f6a8c" strokeWidth={1.4} strokeDasharray="2.5 2" />}
-        <StateArcs cx={leafX} cy={cy} r={10} runs={runs} hidden={hiddenRuns.length} />
-        {of.length > 0 && <SideBand cx={leafX} cy={cy} r={SIDE_BAND} sides={of} width={2.5} />}
-        {chosen && <circle cx={leafX} cy={cy} r={of.length ? 15.5 : 14} fill="none" stroke="#ffffff" strokeWidth={1.4} />}
-        {picked && <PickMark cx={leafX} cy={cy} r={10} />}
+          : at.ran ? <circle cx={x} cy={cy} r={7} fill="#161c2e" />
+          : <circle cx={x} cy={cy} r={7} fill={BACKGROUND} stroke="#5f6a8c" strokeWidth={1.4} strokeDasharray="2.5 2" />}
+        <StateArcs cx={x} cy={cy} r={10} runs={runs} hidden={hiddenRuns.length} />
+        {of.length > 0 && <SideBand cx={x} cy={cy} r={SIDE_BAND} sides={of} width={2.5} />}
+        {chosen && <circle cx={x} cy={cy} r={of.length ? 15.5 : 14} fill="none" stroke="#ffffff" strokeWidth={1.4} />}
+        {picked && <PickMark cx={x} cy={cy} r={10} />}
+      </>
+    );
+  };
+  // What makes a leaf's row a button: said, pressed, clicked by the keys too.
+  const pressed = (at: NonNullable<ReturnType<typeof rowOf>>, node: TreeNode) => ({
+    role: "button", tabIndex: 0, "aria-label": `${at.name} ${at.label}${at.picked ? " picked" : ""}`, "aria-pressed": picking?.on ? at.picked : at.chosen,
+    "aria-disabled": at.refused !== null || undefined, "data-hidden": away(node.runs) || undefined,
+    onKeyDown: (event: ReactKeyboardEvent) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(at.index); } },
+  });
+  // In the tree: its score's mark with its runs' states round it; the row is what is clicked and said. (Held with
+  // the scores while the columns scroll sideways: drawn there, not here.)
+  const row = (node: TreeNode, { y: cy, row: place }: { y: number; row: number }) => {
+    const at = rowOf(node);
+    if (at === null || wide) return null;
+    return (
+      <g {...pressed(at, node)} {...at.shared}>
+        <title>{at.title}</title>
+        <rect x={leafX - 14} y={cy - ROW / 2 + 2} width={Math.max(track + 14, width - leafX + 8)} height={ROW - 4} rx={6}
+          fill={at.fill} stroke={at.stroke} strokeOpacity={0.35} strokeDasharray={at.chosen ? "4 3" : undefined} />
+        {mark(at, node, leafX, cy, place)}
       </g>
     );
   };
   // Beside the tree, held at the right over the columns that pass under it: its score as a bar along its track (the
-  // least score: a stub, still seen; one still running: its score so far, fainter), its score, its name and launches.
-  // Drawn from its track's start at its row's middle.
+  // least score: a stub, still seen; one still running: its score so far, fainter), its score and its short name.
+  // Drawn from its track's start at its row's middle. While the columns scroll sideways, the leaf is held here too,
+  // before its track: its value over its mark, the whole row the button.
   const across = width - heldX - 6;
-  const scores = (node: TreeNode, cy: number) => {
+  const scores = (node: TreeNode, cy: number, place: number) => {
     const at = rowOf(node);
     if (at === null) return null;
-    const { configuration, score, launches, running, shownScore, chosen, picked, tint } = at;
+    const { configuration, score, running, shownScore, chosen, picked, tint } = at;
+    const short = names[at.index]!;
+    const value = wide && node.depth === depth && node.level !== null ? said(node) : null;
     // The name after the score, however long the score is written.
     const nameX = bar + 12 + Math.max(62, shownScore.length * (score ? 7.9 : 7)) + 12;
     const [top, bottom] = [-ROW / 2 + 2, ROW / 2 - 2];
     return (
-      <g key={`scores-${node.id}`} {...heldAt(heldX, cy)} {...at.shared} data-scores-of={at.name}>
+      <g key={`scores-${node.id}`} {...heldAt(heldX, cy)} {...(wide ? pressed(at, node) : {})} {...at.shared} data-scores-of={at.name}>
         <title>{at.title}</title>
-        <rect x={-HELD_PAD} y={top} width={across + HELD_PAD} height={ROW - 4} fill={at.fill === "transparent" ? BACKGROUND : at.fill} />
+        <rect x={-lead} y={top} width={across + lead} height={ROW - 4} fill={at.fill === "transparent" ? BACKGROUND : at.fill} />
         {(chosen || picked) && (
-          <path d={`M${-HELD_PAD},${top} H${across - 6} a6,6 0 0 1 6,6 V${bottom - 6} a6,6 0 0 1 -6,6 H${-HELD_PAD}`} fill="none"
+          <path d={`M${-lead},${top} H${across - 6} a6,6 0 0 1 6,6 V${bottom - 6} a6,6 0 0 1 -6,6 H${-lead}`} fill="none"
             stroke={at.stroke} strokeOpacity={0.35} strokeDasharray={chosen ? "4 3" : undefined} />
+        )}
+        {wide && (
+          <g data-held-leaf>
+            {value !== null && (
+              <text x={-track} y={-14} fontSize={LABEL_SIZE} fill="var(--tree-ink)" textAnchor="middle" fontFamily={MONO}>{shortText(value, fits(leafRoom, LABEL_SIZE))}</text>
+            )}
+            {mark(at, node, -track, 0, place)}
+          </g>
         )}
         <rect x={0} y={-BAR_HEIGHT / 2} width={bar} height={BAR_HEIGHT} rx={BAR_HEIGHT / 2} fill="#141b2e" />
         {(score || running) && (
@@ -427,9 +468,9 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
         <text x={bar + 12} y={4} fontSize={score ? 13 : 11.5} fontWeight={700} fill={score ? "#eef2ff" : DIM} fontFamily={MONO}>
           {shownScore}
         </text>
-        <text x={nameX} y={4} fontSize={11} fill={DIM} fontFamily={MONO}>{`${at.name}  ${launches}`}</text>
+        <text x={nameX} y={4} fontSize={11} fill={DIM} fontFamily={MONO}>{short}</text>
         {at.isBest && (
-          <text x={nameX + (at.name.length + launches.length + 2) * 6.7 + 10} y={4} fontSize={11.5}
+          <text x={nameX + short.length * 6.7 + 8} y={4} fontSize={11.5}
             fill={BEST_COLOUR} fontWeight={700}>★ best</text>
         )}
       </g>
@@ -438,7 +479,9 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
 
   return (
     <>
-    <TreeBody layout={layout} columns={columns} top={HEADER} lines={[HEADER - 4, height - 6]} colour={colour} label={said} fit={shortText}
+    <TreeBody layout={layout} columns={columns} top={HEADER} lines={[HEADER - 4, height - 6]} colour={colour} fit={shortText}
+      // A leaf of the last column held with the scores (the columns scrolling sideways) is said there.
+      label={(node) => (wide && node.run !== null && node.depth === depth ? null : said(node))}
       // A branch in the colour of the best score under it; the path to the best gold, thicker.
       branch={(node) => ({
         colour: pathNodes.has(node.id) ? BEST_COLOUR : range ? scoreColour(branchScore(node.runs), range.worst, range.best) : undefined,
@@ -462,11 +505,11 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
     {/* The scores, over the tree: on their own ground, which the columns pass under (a line at its start says so
         while they do). */}
     <g data-held-scores>
-      <g {...heldFixed(heldX - HELD_PAD, 0)}>
-        <rect x={0} y={0} width={width - heldX + HELD_PAD} height={shownHeight} fill={BACKGROUND} />
+      <g {...heldFixed(heldX - lead, 0)}>
+        <rect x={0} y={0} width={width - heldX + lead} height={shownHeight} fill={BACKGROUND} />
         {wide && <line x1={0.5} x2={0.5} y1={HEADER - 4} y2={shownHeight} stroke="var(--tree-column)" strokeWidth={1} />}
       </g>
-      {layout.rows.map((node, at) => scores(node, rowMiddle(at, HEADER)))}
+      {layout.rows.map((node, at) => scores(node, rowMiddle(at, HEADER), at))}
     </g>
     </>
   );

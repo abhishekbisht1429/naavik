@@ -135,3 +135,46 @@ test("what the runs' records say is offered once the list of columns is opened: 
   // Each configuration's runs are apart by their torch: more leaves than configurations.
   await waitFor(() => expect(leaves()).toBeGreaterThan(configurations));
 });
+
+test("the scores held at the right say a row's score and its short name alone; more columns than fit, the leaves are held with them", async () => {
+  renderOverviewAt(`/missions/${MISSION_PATH}`);
+  fireEvent.click(await screen.findByRole("radio", { name: "Tree" }));
+  const drawing = await screen.findByRole("img", { name: "Configurations as a tree" });
+  const tree = within(drawing);
+  const leaves = () => tree.getAllByRole("button", { name: /^[AB]\d / });
+  const scroller = drawing.closest(".tree-scroller")!;
+
+  // The columns fit: each leaf is in the tree, at its column; its scores beside it say its score and short name.
+  expect(scroller.hasAttribute("data-wide")).toBe(false);
+  expect(leaves().every((leaf) => leaf.closest("[data-held-scores]") === null)).toBe(true);
+  expect(drawing.querySelector("[data-held-leaf]")).toBeNull();
+  for (const row of drawing.querySelectorAll("[data-scores-of]")) {
+    const said = [...row.querySelectorAll("text")].map((each) => each.textContent).filter((each) => each !== "★ best");
+    expect(said).toEqual([expect.stringMatching(/^(\d|no score|not run|…)/), expect.stringMatching(/^[AB]\d$/)]);
+  }
+
+  // Every column there is to add, added: more than fit across, so they scroll sideways under the scores.
+  for (;;) {
+    fireEvent.click(screen.getByRole("button", { name: "Add a column" }));
+    const offered = (await screen.findAllByRole("menuitem")).find((item) => /^Split by .* too$/.test(item.getAttribute("aria-label") ?? item.textContent ?? ""));
+    if (!offered || scroller.hasAttribute("data-wide")) { fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }); break; }
+    fireEvent.click(offered);
+    await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
+  }
+  expect(scroller.hasAttribute("data-wide")).toBe(true);
+  // Each leaf is then held with its scores (its mark before its track: never half under them), and is the button.
+  const held = leaves();
+  expect(held.length).toBeGreaterThan(0);
+  for (const leaf of held) {
+    expect(leaf.closest("[data-held-scores]")).not.toBeNull();
+    expect(leaf.querySelector("[data-held-leaf] circle")).not.toBeNull();
+    expect(leaf.hasAttribute("data-hold-x")).toBe(true);
+  }
+  // The leaves' column keeps its one heading, held over them (not moving with the columns).
+  const last = tree.getAllByRole("button", { name: /^Level / }).at(-1)!;
+  expect(last.parentElement!.hasAttribute("data-pin-x")).toBe(false);
+  expect(last.parentElement!.getAttribute("transform")).toMatch(/^translate\(-/);
+  // A held leaf clicked selects its configuration.
+  fireEvent.click(held[0]!);
+  expect(within(screen.getByRole("region", { name: "The selected configuration" })).getByText(`${held[0]!.getAttribute("aria-label")!.slice(0, 2)} · selected`)).toBeTruthy();
+});

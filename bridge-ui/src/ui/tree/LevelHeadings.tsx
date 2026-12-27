@@ -69,7 +69,7 @@ function dropPlace(headings: readonly Heading[], level: string, x: number): numb
   return headings.filter((heading) => heading.level !== level && heading.x < x).length;
 }
 
-export function LevelHeadings({ headings, drag, pointerX, onMove, onRemove, onOpen, fit = clip, pinned }: {
+export function LevelHeadings({ headings, drag, pointerX, onMove, onRemove, onOpen, fit = clip, pinned, only }: {
   headings: readonly Heading[];
   drag: LevelDrag;
   /** Where a pointer is across the drawing. */
@@ -84,7 +84,10 @@ export function LevelHeadings({ headings, drag, pointerX, onMove, onRemove, onOp
   fit?: (text: string, characters: number) => string;
   /** The zoom of the drawing they are pinned to the top of (`SvgZoom.pinned` holds them): none, they are drawn
    * where they are, as part of what zooms. */
-  pinned?: Pick<SvgZoom, "pin" | "scale">;
+  pinned?: { pin: (x: number) => { transform: string; "data-pin-x"?: number }; scale: SvgZoom["scale"] };
+  /** Of the headings, those drawn here (their places and where one may be dropped are among them all): a row drawn
+   * in two layers draws some in each; the line where a dragged one would go is drawn where none is left out. */
+  only?: (level: string) => boolean;
 }) {
   const dragged = drag.now && drag.moved(drag.now.level) !== 0 ? drag.now : null;
   // Pinned, a heading is as large as it is while the drawing under it is larger: it follows the pointer by as much.
@@ -93,6 +96,7 @@ export function LevelHeadings({ headings, drag, pointerX, onMove, onRemove, onOp
   return (
     <>
       {headings.map(({ level, name: whole, x, room, removable = false }, place) => {
+        if (only && !only(level)) return null;
         const name = fit(whole, fits(room - (removable ? REMOVE_ROOM : 0), HEADING_SIZE, SANS_CHAR));
         const width = textWidth(name, HEADING_SIZE, SANS_CHAR);
         const dragging = dragged?.level === level && !dragged.adding;
@@ -127,7 +131,7 @@ export function LevelHeadings({ headings, drag, pointerX, onMove, onRemove, onOp
           </g>,
         );
       })}
-      {dragged && <DropLine headings={headings} level={dragged.level} x={dragged.x} over={over} />}
+      {dragged && !only && <DropLine headings={headings} level={dragged.level} x={dragged.x} over={over} />}
     </>
   );
 }

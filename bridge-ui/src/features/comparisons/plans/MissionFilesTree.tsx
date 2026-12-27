@@ -1,14 +1,15 @@
 /** Mission files against mission files, first on the page: what the files say, as a tree (the app's tree: `ui/tree`,
- * with its zoom, its headings' row held at the top and its own scroll box), a branch per job, recipe, setting or
- * key, and on each line's row what every side says of it, a column per side in its colour. What the sides say
- * alike is folded (`planTree`); a branch clicked opens or folds. Under it, folded: the two texts' difference. */
+ * with its zoom, its headings' row held at the top and its own scroll box), a column per kind (the jobs, their
+ * recipes, the settings), and on each setting's row what every side says of it, a column per side in its colour.
+ * What the sides say alike is folded (`planTree`); a branch clicked opens or folds. Under it, folded: the two
+ * texts' difference. */
 
 import { useCallback, useMemo, useState } from "react";
 
 import { useDomainPost } from "../../../api/hooks";
 import { useSettledWidth } from "../../../ui/settledWidth";
 import { useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
-import { evenColumns, fits, HEADER, HEADING_BASELINE, HEADING_SIZE, MONO, ROW, SANS_CHAR } from "../../../ui/tree/frame";
+import { BAND_PAD, fits, HEADER, HEADING_BASELINE, HEADING_SIZE, MONO, ROW, SANS_CHAR, type TreeColumns } from "../../../ui/tree/frame";
 import { type TreeNode, treeLayout } from "../../../ui/tree/layout";
 import { TreeBody } from "../../../ui/tree/TreeBody";
 import "../../../ui/tree/tree.css";
@@ -19,23 +20,38 @@ import type { LayoutProps } from "../overview/sidesLayouts";
 import { sidesQuery } from "../sides";
 import type { PlanLine, PlansCompared } from "./plans";
 import { TextFold } from "./PlansLinedUp";
-import { columnNames, lineDiffers, planTree, type PlanTree } from "./planTree";
+import { lineDiffers, planTree, type PlanTree } from "./planTree";
 import "./plans.css";
 
 const DIM = "#7f8bb0";
 const LEFT = 120;
 const COLUMN = [84, 150] as const;
+/** The settings' column at its widest: a setting is called by its whole path ("base.engine_options.seed"). */
+const SETTINGS_MOST = 280;
 /** A side's column of values: never narrower. */
 const CELL_LEAST = 130;
-/** Between the last column's line and the sides' values: room for half that column's heading. */
-const BEFORE_CELLS = 76;
+/** Between the last column's label and the sides' values. */
+const BEFORE_CELLS = 14;
+
+/** The tree's columns in `room` px: the jobs' and recipes' of one width, the last (the settings') as wide as is left. */
+function filesColumns(depth: number, room: number, lastIsSettings: boolean): TreeColumns {
+  const column = Math.max(COLUMN[0], Math.min(COLUMN[1], (room - BEFORE_CELLS) / (depth + 0.5)));
+  // Used: a column each to the last line, then half the last's own band after it.
+  const left = depth === 1 ? (room - BEFORE_CELLS) / 1.5 : room - BEFORE_CELLS - (depth - 0.5) * column;
+  const last = lastIsSettings ? Math.max(column, Math.min(SETTINGS_MOST, left)) : column;
+  const widths = Array.from({ length: depth + 1 }, (_, at) => (at === depth ? last : column));
+  const x = [LEFT];
+  for (let at = 1; at <= depth; at += 1) x.push(x[at - 1]! + (at === 1 ? widths[1]! : (widths[at - 1]! + widths[at]!) / 2));
+  return { x, room: widths.map((width, at) => (at === 0 ? LEFT - 21 : width - BAND_PAD)) };
+}
 /** Of the page's height, how much the files' tree takes at most: the runs' tree under it stays in sight. */
 const OF_SCREEN = 0.45;
 
-export function MissionFilesTree({ read, overview, asked }: LayoutProps) {
+export function MissionFilesTree({ read, asked }: LayoutProps) {
   const { answer, labels, colours, focus, picked } = read;
-  // Asked as the sides were: the same sides, baseline and score.
-  const plans = useDomainPost("/api/v1/comparisons/plans", sidesQuery(picked, asked.baseline, overview?.outcome));
+  // Asked of the same sides and baseline; not by the outcome (what the files say is the same whatever the runs
+  // are scored by: another outcome chosen reads them no more).
+  const plans = useDomainPost("/api/v1/comparisons/plans", sidesQuery(picked, asked.baseline, null));
   // The answer for the sides read now (not one kept while the next is read).
   const found = plans.data && plans.data.baseline === answer.baseline && plans.data.sides.length === answer.sides.length
     && plans.data.sides.every((name, index) => name === answer.sides[index]!.name) ? plans.data : null;
@@ -83,10 +99,11 @@ function FilesDrawing({ plans, tree, order, labels, colours, baseline, onToggle 
   const width = Math.max(480, measured || 900);
   const layout = useMemo(() => treeLayout(tree.root, tree.expanded), [tree]);
   const depth = Math.max(1, layout.depth);
-  // The branches' columns as wide as leaves each side a column of values; the sides share what is after them.
-  const column = Math.max(COLUMN[0], Math.min(COLUMN[1], (width - LEFT - BEFORE_CELLS - order.length * CELL_LEAST - 12) / depth));
-  const columns = useMemo(() => evenColumns(depth, LEFT, column), [depth, column]);
-  const cellsX = columns.x[depth]! + BEFORE_CELLS;
+  // The tree's columns as wide as leaves each side a column of values; the sides share what is after them.
+  const forTree = width - LEFT - order.length * CELL_LEAST - 12;
+  const lastIsSettings = tree.columns[depth] === "setting";
+  const columns = useMemo(() => filesColumns(depth, forTree, lastIsSettings), [depth, forTree, lastIsSettings]);
+  const cellsX = columns.x[depth]! + (columns.room[depth]! + BAND_PAD) / 2 + BEFORE_CELLS;
   const cell = Math.max(CELL_LEAST, (width - cellsX - 12) / order.length);
   const height = HEADER + layout.rows.length * ROW + 10;
   const shown = screen === null ? height : Math.min(height, Math.max(200, Math.round(screen * OF_SCREEN)));
@@ -94,8 +111,8 @@ function FilesDrawing({ plans, tree, order, labels, colours, baseline, onToggle 
   const { scroller } = zoomed;
   const boxed = useCallback((element: HTMLElement | null) => { boxWidth(element); scroller(element); }, [boxWidth, scroller]);
   const room = fits(cell - 14, 11, 0.62);
-  // What stands in each column, over it: a job, a recipe, a setting changed or varied, a key as written.
-  const headings = useMemo(() => columnNames(tree, layout.nodes.map((placed) => placed.node)), [tree, layout]);
+  // What stands in each column, over it: one kind each (the jobs, the recipes, the settings).
+  const headings = tree.columns.slice(0, depth + 1);
   const lineOf = new Map<string, PlanLine>(plans.lines.map((line) => [JSON.stringify(line.path), line]));
 
   // What a row says after its branch: a line's value on every side; a folded branch's count.
@@ -106,7 +123,7 @@ function FilesDrawing({ plans, tree, order, labels, colours, baseline, onToggle 
     if (!of) return null;
     const line = "row" in of ? of.row.line ?? lineOf.get(of.row.key) ?? null : null;
     if ("alike" in of || node.children.length > 0 || !line) {
-      const says = "alike" in of ? "said alike in every file" : of.differing ? `${of.differing} of ${plural(of.lines, "line")} said differently` : `${plural(of.lines, "line")}, said alike in every file`;
+      const says = "alike" in of ? (of.open ? "" : `${plural(of.alike, "line")}, said alike in every file`) : of.differing ? `${of.differing} of ${plural(of.lines, "line")} said differently` : `${plural(of.lines, "line")}, said alike in every file`;
       return <g>{leader}<text x={cellsX} y={y + 4} fontSize={11} fill={DIM} fontFamily={MONO}>{says}</text></g>;
     }
     const differs = lineDiffers(line, order);
@@ -143,8 +160,10 @@ function FilesDrawing({ plans, tree, order, labels, colours, baseline, onToggle 
                   if (node.depth === 0) return { title: "What the mission files say" };
                   const of = tree.of.get(node.id);
                   const alike = of !== undefined && ("alike" in of || of.differing === 0);
-                  if (node.children.length === 0) return { title: node.label, opacity: alike ? 0.6 : undefined };
-                  const open = tree.expanded.has(node.id);
+                  const group = of !== undefined && "alike" in of ? of : null;
+                  if (node.children.length === 0 && !group) return { title: node.label, opacity: alike ? 0.6 : undefined };
+                  // A branch, or what is alike of one kind under one: open, or folded.
+                  const open = group ? group.open : tree.expanded.has(node.id);
                   return {
                     title: `${node.label} · ${open ? "click to fold" : "click to open"}`, mark: open ? "ring" : "closed", opacity: alike ? 0.75 : undefined,
                     props: {
@@ -162,7 +181,7 @@ function FilesDrawing({ plans, tree, order, labels, colours, baseline, onToggle 
                 <g key={`column-${at}`} {...zoomed.pin(columns.x[at]!)} aria-label={`Column ${name}`}>
                   <text x={columns.x[at]} y={HEADING_BASELINE} textAnchor="middle" fontSize={HEADING_SIZE} fontWeight={700} fill="var(--tree-heading)">
                     <title>{`What stands in this column: ${name}`}</title>
-                    {shortText(name, fits(Math.min(columns.room[at]!, 2 * (BEFORE_CELLS - 14)), HEADING_SIZE, SANS_CHAR))}
+                    {shortText(name, fits(columns.room[at]!, HEADING_SIZE, SANS_CHAR))}
                   </text>
                 </g>
               )))}

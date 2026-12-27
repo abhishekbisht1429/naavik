@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { treeLayout } from "../../../ui/tree/layout";
 import { MISSIONS_LAYOUT } from "./plansLayout";
 import { NOT_SAID, type PlanSide, plansAnswer, renderPlans } from "./plansTesting";
-import { columnNames, lineDiffers, planTree } from "./planTree";
+import { lineDiffers, planTree } from "./planTree";
 
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
@@ -41,21 +41,41 @@ test("the lines as a tree: what differs is open, what every file says alike is f
   const [probes, steady] = tree.root.children;
   expect(tree.expanded.has(probes!.id)).toBe(true);
   expect(tree.expanded.has(steady!.id)).toBe(false);
-  // In the open job: its lines that differ, each its own; its three lines alike behind one node, shut.
-  expect(labels(probes!.children)).toEqual(["time", "recipe wide", "3 alike"]);
+  // In the open job: what differs, each its own; its three settings alike behind one node.
+  expect(labels(probes!.children)).toEqual(["time", "recipe wide", "3 settings alike"]);
   const alike = probes!.children[2]!;
-  expect(tree.expanded.has(alike.id)).toBe(false);
-  expect(labels(alike.children)).toEqual(["gpus", "cpus", "partition"]);
   // Drawn: a row per line that differs, one for what is alike, one for the job shut.
   const drawn = treeLayout(tree.root, tree.expanded);
-  expect(labels(drawn.rows)).toEqual(["time", "config_file", "3 alike", "job steady"]);
-  // Each column is named by the named things in it (the jobs; a job's recipes, its own keys beside them needing no
-  // word); a column of plain keys alone is the settings.
-  expect(columnNames(tree, drawn.nodes.map((placed) => placed.node))).toEqual(["", "job", "recipe", "setting"]);
+  expect(labels(drawn.rows)).toEqual(["time", "config_file", "3 settings alike", "job steady"]);
 
-  // Opened, its lines are rows; a branch clicked shut is one row.
+  // A column holds one kind only: the jobs, the recipes, the settings (a job's own setting stands past the recipes').
+  expect(tree.columns).toEqual(["", "job", "recipe", "setting"]);
+  const kinds = new Map<number, Set<string>>();
+  for (const { node } of drawn.nodes.slice(1)) kinds.set(node.depth, (kinds.get(node.depth) ?? new Set()).add(tree.of.get(node.id)!.kind));
+  expect([...kinds].sort(([a], [b]) => a - b).map(([, found]) => [...found])).toEqual([["job"], ["recipe"], ["setting"]]);
+
+  // Opened, what is alike is listed in its own column, over what folds it again; a branch clicked shut is one row.
   const opened = planTree(answer.lines, [0, 1], "mission files", new Map([[alike.id, true], [probes!.children[1]!.id, false]]));
-  expect(labels(treeLayout(opened.root, opened.expanded).rows)).toEqual(["time", "recipe wide", "gpus", "cpus", "partition", "job steady"]);
+  const rows = treeLayout(opened.root, opened.expanded).rows;
+  expect(labels(rows)).toEqual(["time", "recipe wide", "gpus", "cpus", "partition", "fold the 3 alike", "job steady"]);
+  expect(new Set(rows.filter((row) => ["time", "gpus", "cpus", "partition", "fold the 3 alike"].includes(row.label)).map((row) => row.depth))).toEqual(new Set([3]));
+});
+
+test("a setting is called by its whole path under its job or recipe: the keys it is nested in are no nodes of their own", () => {
+  const answer = plansAnswer(TWO, [
+    [["name"], "sweep", "wide"],
+    [["base", "config_file"], "a.yaml", "b.yaml"],
+    [["base", "engine_options", "seed"], 1, 2],
+    [["jobs", "probes", "recipes", "wide", "overrides", "optimizer.lr"], 0.1, 0.2],
+  ]);
+  const tree = planTree(answer.lines, [0, 1], "mission files");
+  const drawn = treeLayout(tree.root, tree.expanded);
+
+  expect(tree.columns).toEqual(["", "job", "recipe", "setting"]);
+  // The mission's own settings stand in the settings' column, not among the jobs.
+  expect(drawn.nodes.slice(1).map(({ node }) => [node.label, node.depth])).toEqual([
+    ["name", 3], ["base.config_file", 3], ["base.engine_options.seed", 3], ["job probes", 1], ["recipe wide", 2], ["changes optimizer.lr", 3],
+  ]);
 });
 
 test("the mission files are drawn as a tree: each side a column in its colour, each differing line every side's value", async () => {
@@ -74,8 +94,11 @@ test("the mission files are drawn as a tree: each side a column in its colour, e
   expect(tree.getByLabelText("config_file: old — · new configs/wide.yaml")).toBeTruthy();
   // What is alike is folded: not drawn until its node is clicked.
   expect(tree.queryByLabelText(/^gpus: /)).toBeNull();
-  fireEvent.click(tree.getByRole("button", { name: "3 alike, folded" }));
+  fireEvent.click(tree.getByRole("button", { name: "3 settings alike, folded" }));
   expect((await tree.findByLabelText("gpus: old 1 · new 1")).hasAttribute("data-differs")).toBe(false);
+  // …and folded again.
+  fireEvent.click(tree.getByRole("button", { name: "fold the 3 alike" }));
+  expect(tree.queryByLabelText(/^gpus: /)).toBeNull();
   // A whole job alike is shut, and opens.
   fireEvent.click(tree.getByRole("button", { name: "job steady, folded" }));
   expect(await tree.findByLabelText("time: old 05:00 · new 05:00")).toBeTruthy();

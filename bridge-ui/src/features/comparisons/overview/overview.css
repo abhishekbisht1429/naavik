@@ -67,6 +67,33 @@
   word-break: break-all;
 }
 
+/* The header: what the mission is in short, and its pickers held at the right, each in a place of one width
+   whatever it says (the words of one never move the other; what does not fit is cut, and said whole on hover). */
+.mission-overview .mo-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  align-items: start;
+}
+
+.mission-overview .mo-pickers {
+  display: grid;
+  grid-template-columns: 170px 400px;
+  gap: 10px;
+}
+
+@media (max-width: 1100px) {
+  .mission-overview .mo-header {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .mission-overview .mo-pickers {
+    grid-template-columns: minmax(0, 170px) minmax(0, 1fr);
+  }
+}
+
 .mission-overview .mo-picker {
   border: 1px solid rgba(92, 225, 255, 0.28);
   border-radius: 6px;
@@ -75,6 +102,20 @@
   padding: 6px 12px;
   font-size: 12.5px;
   cursor: pointer;
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  box-sizing: border-box;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.mission-overview .mo-picker .mo-picker-said {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .mission-overview .mo-picker b {
