@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { expect, test } from "vitest";
 
 import { bridgeClient } from "./client";
-import { BridgeProvider, markChanged, useBridge, useDomain, useDomainChange, usePaged, useStream } from "./hooks";
+import { BridgeProvider, CHANGED_CHANNEL, markChanged, useBridge, useChangedElsewhere, useDomain, useDomainChange, usePaged, useStream } from "./hooks";
 import type { StreamBatch } from "./stream";
 import { type Answer, event, eventStream, fakeBridge, json, message, scriptedFetch } from "./testing";
 
@@ -198,4 +198,71 @@ test("a change is done once the bridge answers it, not once the frame's graph is
   act(() => change.result.current.mutate({ kind: "session-configs", version: "v1" }, { onSuccess: () => done.push("restored") }));
   await waitFor(() => expect(done).toEqual(["restored"]));
   expect(graphs).toBe(2);
+});
+
+test("an answer asked for before a change is not taken as the newest: it is asked for again", async () => {
+  // The first answer to each is held back until let go: it is still on its way when something changes.
+  const held: (() => void)[] = [];
+  const asked: string[] = [];
+  const fetcher = (async (input: RequestInfo | URL) => {
+    const path = new URL(input instanceof Request ? input.url : String(input), window.location.origin).pathname;
+    const nth = asked.filter((each) => each === path).length;
+    asked.push(path);
+    if (nth === 0) await new Promise<void>((letGo) => held.push(letGo));
+    return json({ warnings: [], items: [{ mission: nth === 0 ? "before" : "after" }], next_cursor: null });
+  }) as typeof fetch;
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={queries}>
+      <BridgeProvider bridge={{ client: bridgeClient("t", fetcher), token: "t", fetcher }}>{children}</BridgeProvider>
+    </QueryClientProvider>
+  );
+  const times = (path: string) => asked.filter((each) => each === path).length;
+  const said = (hook: { result: { current: { data?: unknown } } }) => (hook.result.current.data as { items: { mission: string }[] } | undefined)?.items[0]?.mission;
+  // One is shown while it is asked for; the other was, and is not any more (its page was left).
+  const shown = renderHook(() => useDomain("/api/v1/missions", {}), { wrapper });
+  const left = renderHook(() => useDomain("/api/v1/launched-files", {}), { wrapper });
+  await waitFor(() => expect(held).toHaveLength(2));
+  left.unmount();
+
+  await act(() => markChanged(queries));
+  held.forEach((letGo) => letGo());
+  // What is shown was asked for again, and says what is so after the change.
+  await waitFor(() => expect(said(shown)).toBe("after"));
+  expect(times("/api/v1/missions")).toBe(2);
+  // What is not shown kept nothing of before the change: shown again, it asks, however fresh an answer would be.
+  const again = renderHook(() => useDomain("/api/v1/launched-files", {}), { wrapper });
+  await waitFor(() => expect(said(again)).toBe("after"));
+  expect(times("/api/v1/launched-files")).toBe(2);
+});
+
+test.skipIf(typeof BroadcastChannel === "undefined")("a change made in another tab of the control room is asked for again here, and one made here is told to the others", async () => {
+  let launches = ["a", "b"];
+  const { fetcher } = fakeBridge(() => json({ warnings: [], items: launches.map((mission) => ({ mission })), next_cursor: null }));
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={queries}>
+      <BridgeProvider bridge={{ client: bridgeClient("t", fetcher), token: "t", fetcher }}>{children}</BridgeProvider>
+    </QueryClientProvider>
+  );
+  const page = renderHook(() => {
+    useChangedElsewhere();
+    return useDomain("/api/v1/missions", {});
+  }, { wrapper });
+  const listed = () => (page.result.current.data as { items: { mission: string }[] } | undefined)?.items.map((item) => item.mission);
+  await waitFor(() => expect(listed()).toEqual(["a", "b"]));
+
+  // Another tab deletes a launch and says something changed: this page, left open, shows it gone.
+  const other = new BroadcastChannel(CHANGED_CHANNEL);
+  const heard: unknown[] = [];
+  other.onmessage = (event) => heard.push(event.data);
+  launches = ["b"];
+  other.postMessage({ from: "another tab" });
+  await waitFor(() => expect(listed()).toEqual(["b"]));
+
+  // A change made here is told to the others.
+  await act(() => markChanged(queries));
+  await waitFor(() => expect(heard).toHaveLength(1));
+  other.close();
+  page.unmount();
 });
