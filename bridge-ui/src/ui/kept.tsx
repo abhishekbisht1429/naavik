@@ -1,8 +1,9 @@
 /** State that outlives its component, in two ways.
  *
- * `useKept`: what is in hand on a page (picked, zoomed, compared): a page left and come back to (back, a link) is
- * as it was left. Kept in memory per page tab (the root route holds the store: `KeptStore`), until the control room
- * is reloaded; the most recently used `KEPT_AT_MOST` are kept. Outside a store, plain state.
+ * `useKept`: what is in hand on a page (picked, zoomed, compared, its charts): a page left and come back to (back, a
+ * link, its tab closed and the page opened again) is as it was left. Kept in memory by the control room (the root
+ * route holds the store, `KeptStore`, and every page tab is inside it: a tab closed takes nothing with it), until
+ * the control room is reloaded; the most recently used `KEPT_AT_MOST` are kept. Outside a store, plain state.
  *
  * `useRemembered`: how a page is looked at (what is hidden, drawn as what, in which order, how wide): remembered by
  * the browser, so it is the same after a reload, in another tab and the next day. What is asked (which data, what is
@@ -10,15 +11,17 @@
 
 import { createContext, type Dispatch, type ReactNode, type SetStateAction, useCallback, useContext, useEffect, useRef, useState } from "react";
 
-/** How many kept states a store holds at most: older ones are forgotten. */
-const KEPT_AT_MOST = 200;
+/** How many kept states a store holds at most: older ones are forgotten. (A page keeps ten or so.) */
+const KEPT_AT_MOST = 2000;
 
 const Store = createContext<Map<string, unknown> | null>(null);
 
-/** A store of kept states for what is inside it. */
+/** A store of kept states for what is inside it. One inside another is that other: a page tab (its own root
+ * route, so its own `KeptStore`) keeps its pages' states in the control room's store, where they outlive the tab. */
 export function KeptStore({ children }: { children: ReactNode }) {
-  const [store] = useState(() => new Map<string, unknown>());
-  return <Store.Provider value={store}>{children}</Store.Provider>;
+  const around = useContext(Store);
+  const [own] = useState(() => new Map<string, unknown>());
+  return <Store.Provider value={around ?? own}>{children}</Store.Provider>;
 }
 
 const first = <T,>(initial: T | (() => T)): T => (typeof initial === "function" ? (initial as () => T)() : initial);
