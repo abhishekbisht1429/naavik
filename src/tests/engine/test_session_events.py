@@ -14,6 +14,7 @@ import torch
 from naavik import events
 from naavik.engine import TrainingEngine, WorkerFailedError
 from naavik.engine.session_events import SESSION_EVENTS_FILE, session_event_store
+from naavik.session import stages
 from tests.engine.test_worker_failures import _EngineConfig, run_failing
 from tests.runs.test_engine_records import COMPONENTS, session
 
@@ -64,6 +65,24 @@ def test_a_finished_run_is_in_its_sessions_events(tmp_path, monkeypatch):
     assert logged[-1].data == {"outcome": "ok"}
     progress = [events.decode(event) for event in logged if event.type == "session.progress"]
     assert progress and progress[-1].iteration == 3
+
+
+def test_a_run_says_the_stages_it_goes_through_and_the_one_it_is_at(tmp_path, monkeypatch):
+    engine = _run(tmp_path, monkeypatch, max_iterations=3)
+    [session_dir] = engine.session_dirs
+    logged = _events_of(session_dir)
+
+    # Its plan, once, before its progress: how many iterations, and what each phase runs.
+    [plan] = [events.decode(event) for event in logged if event.type == "session.plan"]
+    assert plan.iterations == 3 and plan.steps and plan.setup and plan.teardown
+    types = [event.type for event in logged]
+    assert types.index("session.plan") < types.index("session.progress")
+    # Its progress says the stage as data: a phase of a session, and a component of the plan.
+    progress = [events.decode(event) for event in logged if event.type == "session.progress"]
+    staged = [each for each in progress if each.phase is not None]
+    assert staged, [each.stage for each in progress]
+    everything = {*plan.setup, *plan.pre_iteration, *plan.steps, *plan.post_iteration, *plan.teardown}
+    assert all(each.phase in stages.PHASES and each.component in everything for each in staged)
 
 
 def test_the_snapshot_says_how_the_session_ended(tmp_path, monkeypatch):

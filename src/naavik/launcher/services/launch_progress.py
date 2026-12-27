@@ -2,8 +2,9 @@
 runs' own session events where they run, every run in one read a round.
 
 Every run writes its progress to its session's events file
-(`session_events.SESSION_EVENTS_FILE`): `session.progress` (its iteration,
-at most once a second), `session.metrics` (with `max_iterations`),
+(`session_events.SESSION_EVENTS_FILE`): `session.progress` (its iteration and
+the stage it is at, at most once a second), `session.plan` (the stages it
+goes through), `session.metrics` (with `max_iterations`),
 `checkpoint.saved`, `run.started`, `run.stopping`, `run.finished`. The
 observer reads every run's file together (`events.ByteSourceBatch`: one
 round trip for all of them), each from where it left off; a run seen for
@@ -26,8 +27,11 @@ from naavik import events
 from naavik.launcher.services.watched_observer import WatchedObserver
 
 #: The session events a run's progress is told by.
-PROGRESS_EVENT_TYPES = frozenset({"session.progress", "session.metrics", "checkpoint.saved",
+PROGRESS_EVENT_TYPES = frozenset({"session.progress", "session.plan", "session.metrics", "checkpoint.saved",
                                   "run.started", "run.stopping", "run.finished"})
+
+#: What a run's plan says (`naavik.session.stages.SessionPlan`), as `RunProgress.plan` carries it.
+_PLAN_FIELDS = ("iterations", "epochs", "setup", "pre_iteration", "steps", "post_iteration", "teardown")
 
 
 @events.event_type("launch.run_progress")
@@ -55,6 +59,15 @@ class RunProgress:
     #: on; None: not said, the launch's own). A resumed run's status moves to its
     #: new attempt before that attempt writes here: a reader tells the two apart by it.
     attempt: int | None = None
+    #: The stage it is at (`session.progress`): its phase (`naavik.session.stages`)
+    #: and the component whose work it is; None: not said (a run from before
+    #: sessions said it, or a worker starting).
+    phase: str | None = None
+    component: str | None = None
+    #: The stages it goes through (`session.plan`: `iterations`, `epochs`, and
+    #: the component ids of `setup`, `pre_iteration`, `steps`, `post_iteration`
+    #: and `teardown`); None: not said.
+    plan: Mapping | None = None
 
 
 @events.event_type("launch.progress_failed")
@@ -69,7 +82,12 @@ def _applied(progress: RunProgress, event: events.Event) -> RunProgress:
     """`progress` after one session event of its run."""
     data = event.data
     if event.type == "session.progress":
-        return replace(progress, iteration=data.get("iteration"), per_second=data.get("per_second"))
+        return replace(progress, iteration=data.get("iteration"), per_second=data.get("per_second"),
+                       phase=data.get("phase"), component=data.get("component"))
+    if event.type == "session.plan":
+        plan = {name: data.get(name) for name in _PLAN_FIELDS}
+        return replace(progress, plan=plan, max_iterations=plan["iterations"] if progress.max_iterations is None
+                       else progress.max_iterations)
     if event.type == "session.metrics":
         found = data.get("max_iterations")
         return progress if found is None else replace(progress, max_iterations=found)
@@ -79,7 +97,7 @@ def _applied(progress: RunProgress, event: events.Event) -> RunProgress:
             return progress
         return replace(progress, checkpoints=tuple(sorted((*progress.checkpoints, iteration))))
     if event.type == "run.started":                     # another attempt: it runs again
-        return replace(progress, stopping=None, finished=None, attempt=data.get("attempt"))
+        return replace(progress, stopping=None, finished=None, attempt=data.get("attempt"), phase=None, component=None)
     if event.type == "run.stopping":
         return replace(progress, stopping=data.get("reason"))
     if event.type == "run.finished":

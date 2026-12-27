@@ -24,6 +24,7 @@ from typing import Any, Callable
 from naavik import events
 from naavik.session import session_events as _session_events
 from naavik.session.session_events import SESSION_EVENTS_FILE
+from naavik.session.stages import SessionPlan, session_plan, stage_of
 
 
 def session_event_store(session_dir) -> events.EventStore:
@@ -49,7 +50,13 @@ class SessionProgress:
     iteration: int
     #: Iterations per second over the last few seconds (None: not known yet).
     per_second: float | None = None
+    #: What rank 0 says it is doing, as its beacon is marked.
     stage: str = ""
+    #: `stage` as data (`naavik.session.stages`), when it is a stage of the
+    #: session's own: its phase, and the component whose work it is (None:
+    #: it is not one, a worker starting or synchronizing).
+    phase: str | None = None
+    component: str | None = None
 
 
 @events.event_type("run.stopping")
@@ -69,6 +76,20 @@ class RunFinished:
 
 def _warn(message: str) -> None:
     print(f"warning: session events: {message}", file=sys.stderr, flush=True)
+
+
+def record_plan(writer, rank: int, session) -> None:
+    """In rank 0's worker, before its session is entered: the stages the
+    session goes through (`SessionPlan`), as an event on the worker's writer,
+    so a reader of its progress can place the stage it is at. Fenced: a plan
+    that cannot be said is one warning, and the run goes on."""
+    if writer is None or rank != 0:
+        return
+    try:
+        writer.emit(SessionPlan(**{name: tuple(value) if isinstance(value, list) else value
+                                   for name, value in session_plan(session).items()}))
+    except Exception as error:
+        _warn(f"could not record the session's plan ({type(error).__name__}: {error}); the run goes on")
 
 
 # A worker's events, over its pipe --------------------------------------------------
@@ -238,8 +259,11 @@ class SessionEventWriters:
 
         def record():
             rate.update(wrapper.last_iteration, time.monotonic())
+            stage = stage_of(wrapper.last_stage)
             writer.emit(SessionProgress(iteration=wrapper.last_iteration,
-                                     per_second=rate.per_second, stage=wrapper.last_stage))
+                                     per_second=rate.per_second, stage=wrapper.last_stage,
+                                     phase=stage.phase if stage else None,
+                                     component=stage.component if stage else None))
         self._fenced("recording progress", record)
 
     def forward(self, wrapper, data) -> None:

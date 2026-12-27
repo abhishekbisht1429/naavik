@@ -14,6 +14,7 @@ from naavik.engine.session_events import RunFinished, RunStarted, RunStopping, S
 from naavik.launcher.actions.experiments import latest_sessions
 from naavik.launcher.ports.local import LocalExecutor
 from naavik.launcher.services.launch_progress import LaunchProgressObserver, RunProgress
+from naavik.session.stages import SessionPlan
 from tests.launcher.test_byte_source_batch import BATCHES
 
 
@@ -167,3 +168,34 @@ def test_a_run_s_progress_says_which_attempt_it_is_about(tmp_path, batch):
     again.observe()
     assert said(again)[0] == [RunProgress("a", iteration=40, attempt=2)]
     resumed.close()
+
+
+@pytest.mark.parametrize("batch", BATCHES)
+def test_a_run_s_progress_carries_its_plan_and_the_stage_it_is_at(tmp_path, batch):
+    path = tmp_path / "a" / "events.jsonl"
+    writer = writer_of(path)
+    plan = SessionPlan(iterations=5, epochs=1, setup=("model",), steps=("load", "score"), post_iteration=("recorder",),
+                       teardown=("model",))
+    wrote(writer, RunStarted(attempt=1), plan, SessionProgress(0, stage="Running setup model", phase="setup", component="model"))
+    writer.close()                                       # progress is said at most once a second: a writer each
+    observer = observer_of(batch()[0], lambda: {"a": str(path)}, 1)
+    observer.observe()                                   # read first: from its summary
+    said_plan = {"iterations": 5, "epochs": 1, "setup": ["model"], "pre_iteration": [], "steps": ["load", "score"],
+                 "post_iteration": ["recorder"], "teardown": ["model"]}
+    found, cursor = said(observer)
+    # The plan's iterations are how far it runs, until its metrics say (an analysis says none).
+    assert found == [RunProgress("a", iteration=0, max_iterations=5, attempt=1, phase="setup", component="model", plan=said_plan)]
+
+    writer = writer_of(path)
+    wrote(writer, SessionProgress(3, per_second=2.0, stage="Running score", phase="step", component="score"))
+    writer.close()
+    observer.observe()                                   # read as it goes
+    [now] = said(observer, cursor)[0]
+    assert (now.iteration, now.phase, now.component, now.plan) == (3, "step", "score", said_plan)
+
+    # A stage that is not the session's own (a worker synchronizing) says none.
+    writer = writer_of(path)
+    wrote(writer, SessionProgress(3, per_second=2.0, stage="Synchronizing stop request"))
+    writer.close()
+    observer.observe()
+    assert [(each.phase, each.component) for each in said(observer, cursor)[0]][-1] == (None, None)

@@ -4,6 +4,16 @@ from typing import TYPE_CHECKING, Any, cast
 from naavik.components.edges import context_mapping
 from naavik.session.failure_report import worker_failure_report
 from naavik.session.config import SessionPhase
+from naavik.session.stages import (
+    POST_ITERATION,
+    POST_SESSION,
+    PRE_ITERATION,
+    PRE_SESSION,
+    SETUP,
+    STEP,
+    TEARDOWN,
+    stage_text,
+)
 
 if TYPE_CHECKING:
     from naavik.session.base import Session
@@ -107,7 +117,7 @@ def run_iteration(session: "Session") -> int:
                     or session._iteration == session.session_config.max_iterations
                     or session._iteration % iteration_hook.call_every == 0
             ):
-                session.send_heartbeat(f"Running {iteration_hook.id}")
+                session.send_heartbeat(stage_text(PRE_ITERATION, iteration_hook.id))
                 _store_writes(
                     session,
                     iteration_hook,
@@ -116,7 +126,7 @@ def run_iteration(session: "Session") -> int:
                 )
 
         for step in session._sorted_steps:
-            session.send_heartbeat(f"Running {step.id}")
+            session.send_heartbeat(stage_text(STEP, step.id))
             _store_writes(
                 session,
                 step,
@@ -130,7 +140,7 @@ def run_iteration(session: "Session") -> int:
                     or session._iteration == session.session_config.max_iterations
                     or session._iteration % iteration_hook.call_every == 0
             ):
-                session.send_heartbeat(f"Running {iteration_hook.id}")
+                session.send_heartbeat(stage_text(POST_ITERATION, iteration_hook.id))
                 _nothing_returned(
                     iteration_hook,
                     iteration_hook.post_iteration_callback(
@@ -151,14 +161,12 @@ def run_iteration(session: "Session") -> int:
 
 def setup_resources(session: "Session") -> None:
     for component in session._sorted_resources:
-        session.send_heartbeat(f"Running setup {component.id}")
+        session.send_heartbeat(stage_text(SETUP, component.id))
         try:
             component.setup(session)
         except Exception:
             try:
-                session.send_heartbeat(
-                    f"Running setup rollback {component.id}"
-                )
+                session.send_heartbeat(stage_text(SETUP, component.id, rollback=True))
                 component.rollback_setup(session)
             except Exception as error:
                 print(
@@ -171,14 +179,12 @@ def setup_resources(session: "Session") -> None:
 
 def setup_session_hooks(session: "Session") -> None:
     for component in session._session_hooks:
-        session.send_heartbeat(f"Running pre-session {component.id}")
+        session.send_heartbeat(stage_text(PRE_SESSION, component.id))
         try:
             component.pre_session(session)
         except Exception:
             try:
-                session.send_heartbeat(
-                    f"Running pre-session rollback {component.id}"
-                )
+                session.send_heartbeat(stage_text(PRE_SESSION, component.id, rollback=True))
                 component.rollback_pre_session(session)
             except Exception as error:
                 print(
@@ -194,14 +200,11 @@ def teardown_resources(
         *,
         after_exception: bool = False,
 ) -> None:
-    stage_suffix = " after exception" if after_exception else ""
     for component in reversed(session._sorted_resources):
         if component.name not in session._successfully_setup_resource_names:
             continue
         try:
-            session.send_heartbeat(
-                f"Running teardown {component.id}{stage_suffix}"
-            )
+            session.send_heartbeat(stage_text(TEARDOWN, component.id, after_exception=after_exception))
             component.teardown(session)
         except Exception as error:
             print(f"Error releasing resource '{component.id}': {error}")
@@ -212,14 +215,11 @@ def teardown_session_hooks(
         *,
         after_exception: bool = False,
 ) -> None:
-    stage_suffix = " after exception" if after_exception else ""
     for component in reversed(session._session_hooks):
         if component.name not in session._successfully_setup_hook_names:
             continue
         try:
-            session.send_heartbeat(
-                f"Running post-session {component.id}{stage_suffix}"
-            )
+            session.send_heartbeat(stage_text(POST_SESSION, component.id, after_exception=after_exception))
             component.post_session(session)
         except Exception as error:
             print(f"Error running post-session '{component.name}': {error}")
