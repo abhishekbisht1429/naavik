@@ -122,6 +122,7 @@ interface SelectionTab {
 function ResultsOn({ measured, base, running, name, keptAs, allFirst = false, standing, listed, unread }: ResultsProps & { listed: Listed | null; unread?: string }) {
   // A recorded table has no value per run: it is no measure of a chart here.
   const quantities = useMemo(() => measured.quantities.filter((each) => each.kind !== "table"), [measured.quantities]);
+  const tables = useMemo(() => measured.quantities.filter((each) => each.kind === "table").map((each) => each.name), [measured.quantities]);
   const settings = measured.settings as AnalysisSetting[];
   const labels = useMemo(() => settingLabels(settings), [settings]);
   const analyses = useMemo(() => runAnalyses(measured.runs as AnalysedRun[], settings), [measured.runs, settings]);
@@ -161,7 +162,9 @@ function ResultsOn({ measured, base, running, name, keptAs, allFirst = false, st
   const copyKept = useKeptCopy();
   const open = tabs.find((each) => each.id === openId) ?? tabs[0]!;
   const slideFrom = useSlideFrom(tabs.map((each) => each.id), open.id);
-  if (quantities.length === 0) return <Text size="sm">These analyses recorded nothing to show yet.</Text>;
+  if (quantities.length === 0) {
+    return <Text size="sm">{tables.length > 0 ? `These analyses recorded only tables, shown on each analysis's own page: ${tables.join(", ")}` : "These analyses recorded nothing to show yet."}</Text>;
+  }
   const keptOf = (id: string) => `${keptAs}#${id}`;
   const nameOf = (id: string) => tabs.find((each) => each.id === id)?.name ?? "";
   /** A new selection after the others: empty, or a copy of `of` (its selected checkpoints and charts). */
@@ -182,7 +185,7 @@ function ResultsOn({ measured, base, running, name, keptAs, allFirst = false, st
     setOpenId(id);
   };
   const shared: SelectionShared = {
-    asking: { base: { ...base, along, seed_groups: false }, quantities, analyses, tree, settings, order, colouring, running },
+    asking: { base: { ...base, along, seed_groups: false }, quantities, tables, analyses, tree, settings, order, colouring, running },
     tree, along: { kind: along, onKind: setAlong, shareRefused }, locked: unanalysed, fold: folding, seeds, unread,
     // The selection the page opens with: one added later starts with nothing selected, as any does.
     allFirst: allFirst && open.id === "1",

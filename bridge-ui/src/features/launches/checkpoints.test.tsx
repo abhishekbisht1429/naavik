@@ -574,9 +574,9 @@ test("a quantity with no combine has no chart across checkpoints: its place says
   const sent: Sent[] = [];
   const none = { ...MEASURED, quantities: MEASURED.quantities.map((each) => (each.name === "acc" ? { ...each, combine: null, combine_source: null, weight: null } : each)) };
   await resultsPage(answerResults(asked, none, sent));
-  // The page opens on a quantity that has a value per run.
-  const opened = await screen.findByRole("region", { name: /^Overview: norm/ });
-  fireEvent.click(await optionOf(within(opened).getByRole("combobox", { name: "Overview metric" }), "acc"));
+  const values = await screen.findByRole("tree", { name: "Recorded values" });
+  expect(screen.queryByRole("region", { name: /^Overview: / })).toBeNull();                // opens on none without a value per run
+  fireEvent.click(within(values).getByRole("treeitem", { name: "acc" }));
   const overview = await screen.findByRole("region", { name: "Overview: acc vs iteration" });
   expect(await within(overview).findByText("acc has no combine; a chart across checkpoints needs one value per run")).toBeTruthy();
   expect((within(overview).getByRole("combobox", { name: "acc: combine over batches" }) as HTMLInputElement).value).toBe("none");
@@ -599,7 +599,8 @@ test("an analysis's results: a quantity through training and its numbers, a row 
   expect(rowsOf(table)).toEqual([["lr=1", "0.5", "0.71"], ["lr=2", "—", "0.64(2)"]]);
   const measured = asked.find((url) => url.pathname.endsWith("/quantities"))!;
   expect([measured.searchParams.getAll("mission"), measured.searchParams.get("analysis"), measured.searchParams.get("seed_groups")]).toEqual([["eval-1"], ANALYSIS, "false"]);
-  const chart = lastBody(asked, sent, "chart");                                                // the overview: acc up, training across
+  const chart = sent.map((each) => each.body as ReturnType<typeof lastBody> | undefined)         // the overview: acc up, training across
+    .find((body) => body?.measures?.[0]?.quantity === "acc")!;
   expect([chart.measures.map((each) => each.quantity), chart.keep, chart.checkpoints.length]).toEqual([["acc"], [PLACE], 3]);
   expect(asked.find((url) => url.pathname.endsWith("/analysis/chart"))!.searchParams.get("analysis")).toBe(ANALYSIS);
   const offered = asked.find((url) => url.pathname.endsWith("/chart-fields"))!;                 // what can be charted: asked once
@@ -614,27 +615,27 @@ test("an analysis's results: a quantity through training and its numbers, a row 
   expect(rowsOf(table).map((row) => row[0])).toEqual(["lr=2", "lr=1"]);
 });
 
-test("the overview: the first chart, its quantity picked in its title, folded away but never removed, as it was left", async () => {
+test("the overview: the tree of what was recorded, its first value charted, another clicked on it; folded away but never removed, as it was left", async () => {
   const asked: URL[] = [];
   const shown = await resultsPage(answerResults(asked));
-  const overview = await screen.findByRole("region", { name: "Overview: acc vs iteration" });
-  expect(within(overview).queryByRole("button", { name: /^Remove / })).toBeNull();
-  expect(within(overview).queryByRole("button", { name: /^More for / })).toBeNull();
+  await screen.findByRole("region", { name: "Overview: acc vs iteration" });
+  const values = () => screen.queryByRole("tree", { name: "Recorded values" });
+  expect(within(values()!).getAllByRole("treeitem").map((each) => each.getAttribute("aria-label"))).toEqual(["eval-1", "acc", "n", "norm", "norm/fc1", "norm/fc2"]);
   expect(screen.getByText(/^No charts yet: Add chart/)).toBeTruthy();                             // the list starts empty
-  fireEvent.click(await optionOf(within(overview).getByRole("combobox", { name: "Overview metric" }), "norm"));
-  const norm = await screen.findByRole("region", { name: "Overview: norm vs iteration × layer" });  // with entries: each run's
-  expect(await within(norm).findByRole("figure", { name: "norm vs iteration × layer: lr=1, seed=1" })).toBeTruthy();
-  const fold = within(norm).getByRole("button", { name: "Collapse overview" });
+  fireEvent.click(within(values()!).getByRole("treeitem", { name: "norm/fc2" }));
+  const norm = await screen.findByRole("region", { name: "Overview: norm[fc2] vs iteration" });
+  expect(await within(norm).findByRole("figure", { name: "norm[fc2] vs iteration" })).toBeTruthy();
+  const fold = screen.getByRole("button", { name: "Collapse recorded values" });
   expect(fold.getAttribute("aria-expanded")).toBe("true");
   fireEvent.click(fold);
-  expect(within(norm).queryByRole("figure")).toBeNull();
-  expect(within(norm).getByRole("button", { name: "Expand overview" }).getAttribute("aria-expanded")).toBe("false");
+  expect([values(), screen.queryByRole("region", { name: /^Overview: / })]).toEqual([null, null]);
   // Left for the launch's Analyse page and come back to: as it was left.
   await shown.router.navigate({ to: "/launches/$launch/analysis", params: { launch: SOURCE } });
-  await waitFor(() => expect(screen.queryByRole("region", { name: /^Overview: / })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Charts" })).toBeNull());
   shown.router.history.back();
-  const again = await screen.findByRole("region", { name: "Overview: norm vs iteration × layer" });
-  expect(within(again).getByRole("button", { name: "Expand overview" })).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: "Expand recorded values" }));
+  expect(screen.getAllByRole("region", { name: /^Overview: / }).map((each) => each.getAttribute("aria-label")))
+    .toEqual(["Overview: acc vs iteration", "Overview: norm[fc2] vs iteration"]);
 });
 
 test("the launch's own tree, nothing picked at first; the runs with an analysed checkpoint picked are shown", async () => {
@@ -649,7 +650,7 @@ test("the launch's own tree, nothing picked at first; the runs with an analysed 
   expect(screen.queryByRole("img", { name: "lr1/s2 at 2" })).toBeNull();
   expect(screen.getByRole("img", { name: "lr1/s2: 1 checkpoint not analysed (iteration 2)" })).toBeTruthy();
   fireEvent.click(screen.getByRole("checkbox", { name: "Select lr2/s1 at 4" }));
-  const table = await numbers();
+  let table = await numbers();                                                                // at one checkpoint, opens as its table
   expect(rowsOf(table)).toEqual([["lr=2", "0.64(2)"]]);
   expect(count()).toBe("1 of 3 analysed checkpoints selected");
   // Only the analyses of the checkpoint picked are asked for: it is sent in the request's body.
@@ -657,6 +658,8 @@ test("the launch's own tree, nothing picked at first; the runs with an analysed 
   expect(sent[values]).toEqual({ method: "POST", body: { checkpoints: [{ launch: SOURCE, experiment: "lr2/s1", iteration: 4, settings: {} }] } });
   expect(sent[asked.findIndex((url) => url.pathname.endsWith("/analysis/quantities"))]!.method).toBe("GET");   // every analysis, for the tree
   fireEvent.click(screen.getByRole("button", { name: "Select all analysed" }));
+  expect(await screen.findByRole("figure", { name: "acc vs iteration" })).toBeTruthy();       // at several, as lines
+  table = await numbers();
   await waitFor(() => expect(rowsOf(table)).toEqual([["lr=1", "0.5", "0.71"], ["lr=2", "—", "0.64(2)"]]));
   fireEvent.click(screen.getByRole("treeitem", { name: /^lr 1, / }));                            // a branch: the buttons act on it
   fireEvent.click(screen.getByRole("button", { name: "Clear selection in lr 1" }));
@@ -752,8 +755,8 @@ test("charts in a grid: each resized by its corner, a span and a height at a tim
 
   const overview = screen.getByRole("region", { name: /^Overview: / });
   const overviewTall = tall(overview)!;
-  fireEvent.keyDown(within(overview).getByRole("button", { name: "Resize the overview" }), { key: "ArrowRight" });
-  fireEvent.keyDown(within(overview).getByRole("button", { name: "Resize the overview" }), { key: "ArrowUp" });
+  fireEvent.keyDown(within(overview).getByRole("button", { name: "Resize acc vs iteration" }), { key: "ArrowRight" });
+  fireEvent.keyDown(within(overview).getByRole("button", { name: "Resize acc vs iteration" }), { key: "ArrowUp" });
   expect([span(overview), tall(overview)]).toEqual(["span 12", Math.ceil(overviewTall / 40) * 40 - 40]);   // always the whole row; only taller or shorter
 });
 

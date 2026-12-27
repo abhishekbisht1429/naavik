@@ -791,9 +791,20 @@ checkpoint was trained with (see [comparing analysis launches](12-comparing-sess
 analyses run before tasks kept that config: their varied values only).
 Runs that differ only in their seed can be shown each or averaged.
 
-First is the **overview**: the metric chosen in its title (**Overview metric**) against iteration (each
-run's entries as a heatmap, for a metric with entries such as a value per
-layer). It collapses but is never removed.
+First are the **Recorded values**: a tree, top to bottom, of the names of what the analyses recorded, split at
+`/`, a dict's entries its leaves. Under a leaf is its value, combined over each analysis's batches, at the
+checkpoint selected; at several checkpoints or of several runs, a line per run along training on the leaf's own
+scale, with its highest and lowest; and which strategy combined it (**no combine**: it has none, and nothing is
+assumed; a tensor says its axes). A branch clicked closes or opens. A leaf clicked adds its chart under the tree;
+clicked again, the chart goes. The page opens with the first value charted, unless that is a dict. A leaf's chart is:
+
+- a number, against iteration; with every selected checkpoint at one iteration, its **Table**, a row per run;
+- a tensor of one axis, as a heatmap of iteration and that axis; at one iteration, its values along the axis;
+- a tensor of more axes, as a heatmap of its first two at one checkpoint, chosen on the chart (the last at first).
+
+Any other chart of them, a dict's entries as a heatmap or surface too, is made with **Add chart**.
+Tables recorded are named under the tree; they are shown on each analysis's own page.
+The recorded values collapse but are never removed.
 Below it are the **Charts**, none at first.
 
 Charts are named as *y vs x*: `acc vs iteration`, `acc vs lr × wd`, `norm[fc1] vs iteration`,

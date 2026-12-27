@@ -41,6 +41,20 @@ test("a sweep's analyses: the runs analysed, a chart through training, a number'
   await expect(page.getByRole("tree").first()).toBeVisible();
   await expect(page.getByLabel("Where its analyses stand")).toContainText("8 analyses · 8 done");
 
+  // What was recorded, a tree by name: a dict's entries are its leaves, each with its own numbers; one clicked is charted.
+  const values = page.getByRole("tree", { name: "Recorded values" });
+  await expect(values.getByRole("treeitem", { name: "norm", exact: true })).toHaveAttribute("aria-expanded", "true");
+  for (const entry of ["norm/fc1", "norm/fc2"]) {
+    const under = page.getByRole("group", { name: `${entry}: its values` });
+    await expect(under.locator("circle")).toHaveCount(8, { timeout: 30_000 });                    // 4 runs x 2 checkpoints
+    await expect(under).toContainText("2–4");
+  }
+  await values.getByRole("treeitem", { name: "norm/fc2" }).click();
+  const entryChart = page.getByRole("region", { name: "Overview: norm[fc2] vs iteration" });
+  await expect(entryChart.locator("canvas").first()).toBeVisible({ timeout: 30_000 });
+  await values.getByRole("treeitem", { name: "norm/fc2" }).click();
+  await expect(entryChart).toBeHidden();
+
   await addChart(page, { x: PLACE, y: "acc" });
   const chart = page.getByRole("region", { name: "acc vs iteration" }).last();
   await chart.scrollIntoViewIfNeeded();                                     // a chart asks for its data once seen
