@@ -362,8 +362,11 @@ class ImportSelection:
 
 def import_manifest(spec: ComponentImport, path: str) -> dict:
     """Read a source checkpoint's manifest for the given import."""
+    from naavik.session.ask_at_launch import is_asked, unanswered_problem
     from naavik.session.checkpoint_references import is_reference, unresolved_problem
 
+    if is_asked(path):
+        raise FileNotFoundError(unanswered_problem(f"{spec.key}.checkpoint"))
     if is_reference(path):
         raise FileNotFoundError(unresolved_problem(path, f"{spec.key}.checkpoint"))
     if not os.path.exists(path):

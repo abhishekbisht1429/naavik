@@ -77,6 +77,10 @@ class Session(Stateful, metaclass=CaptureInitMeta):
             raise TypeError("config must be a mapping")
         if "session_config" not in config:
             raise ValueError("config must contain 'session_config'")
+        # A value left to the launch (`ask_at_launch`) that no launch gave: nothing is built from it.
+        from naavik.session.ask_at_launch import refuse_asked
+
+        refuse_asked(config)
 
         self._session_type = registered_type
         self._config = deepcopy(dict(config))

@@ -1700,6 +1700,27 @@ def _with_references_resolved(session: dict, resolve, name: str, taken: dict | N
     return session
 
 
+def _still_asked(session: dict) -> list[str]:
+    """Each place of an experiment's session still asked at launch
+    (`naavik.session.ask_at_launch`), as a mission file addresses it
+    (`optimizer:optimizer.kwargs.lr`; its plain path where it has no address)."""
+    from naavik.session.ask_at_launch import asked_in, place_text
+
+    places = []
+    for at in asked_in(session):
+        address = addresses.address_of(session, at)
+        places.append(place_text(at) if address is None else address.describe())
+    return places
+
+
+def _asked_problem(where: str, place: str, path: str) -> str:
+    """What a recipe is told of a place its session file asks and it does not give."""
+    from naavik.session.ask_at_launch import ASK_AT_LAUNCH
+
+    return (f"{where}: {place} is asked at launch ({ASK_AT_LAUNCH} in {path}): give it by an override or a vary "
+            "of the recipe (a session file launched by itself: --override PATH=VALUE)")
+
+
 def _replaced(value, at: tuple, new):
     """`value` with the place at `at` (keys and list positions) set to `new`, copied along the way."""
     if not at:
@@ -1783,6 +1804,7 @@ def _expand(manifest, session_of, dialect, problems, fill, chosen=None, files_of
                 if any(item[3] is None for item in per_file):
                     sources = []
             number = -1
+            asked: set[tuple[str, str]] = set()
             for source in sources:
                 for path, session, matrix, into in per_file:
                     combinations = list(itertools.product(*(values for _, values in matrix))) if matrix else [()]
@@ -1803,11 +1825,21 @@ def _expand(manifest, session_of, dialect, problems, fill, chosen=None, files_of
                                 problems.add(f"{e_where}: {error}")
                             variant.append({"address": target.as_json(), "value": value})
                         written = task_session
+                        # What the session file leaves to its launch (`ask_at_launch`) and the recipe did
+                        # not give: said once a recipe and file, on the recipe; how it is launched is not
+                        # checked against a value nobody gave.
+                        unanswered = _still_asked(written)
+                        for place in unanswered:
+                            if (path, place) not in asked:
+                                asked.add((path, place))
+                                problems.add(_asked_problem(e_where, place, path), kind=ProblemKind.MISSING_KEY,
+                                             at=Location(path=("jobs", group.name, "recipes",
+                                                               Item(recipe_index, experiment.name)), file_in_text=False))
                         task_session = fill(written, f"{group.name}/{experiment.name}/{number:03d}")
                         if resolve is not None:
                             task_session = _with_references_resolved(
                                 task_session, resolve, f"{group.name}/{experiment.name}/{number:03d}", taken)
-                        for problem in check_topology(task_session, group.resources, pool):
+                        for problem in () if unanswered else check_topology(task_session, group.resources, pool):
                             problems.add(f"{group.name}/{experiment.name}/{number:03d}: {problem.message}",
                                          kind=problem.kind)
                         tasks.append((group, experiment, number, array_index, task_session, variant,

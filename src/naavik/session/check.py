@@ -57,6 +57,7 @@ def check_session_config(config: Mapping, session_type: str | None = None, *,
     when the session starts) is a note, and so is each dependency on what it
     would bring: those are checked when the session is built."""
     from naavik.components.config_schema import _message, component_config_problems
+    from naavik.session.ask_at_launch import asked_in
     from naavik.session.components import PlanningGaps
     from naavik.session.config import device_spelling_problem
     from naavik.session.imports import IMPORT_COMPONENTS_KEY
@@ -64,6 +65,11 @@ def check_session_config(config: Mapping, session_type: str | None = None, *,
     result = ConfigCheck()
     if not _is_session_entry(config):
         result.problems.append(_NOT_A_SESSION)
+        return result
+    # Values the file leaves to its launch (`ask_at_launch`) are not yet given: said in a note, never a problem
+    # of their own; the rest is checked as it is written.
+    config = _without_asked(config, result)
+    if result.problems:
         return result
     gaps = PlanningGaps() if config.get(IMPORT_COMPONENTS_KEY) else None
     try:
@@ -82,10 +88,44 @@ def check_session_config(config: Mapping, session_type: str | None = None, *,
     for planned in plan.components:
         if planned.config is None or (gaps is not None and planned.name in gaps.unconfigured):
             continue
+        if next(asked_in(planned.config), None) is not None:
+            continue                    # checked once a launch gives what it asks (the note says so)
         result.problems += [f"{planned.name}: {problem}"
                             for problem in component_config_problems(planned.component_class, planned.config)]
     result.problems += _batch_split_problems(plan.components)
     return result
+
+
+#: What a session setting asked at launch is checked as, in its place: any value its kind admits (the launch's
+#: own is checked when it is given).
+_SETTING_STAND_INS = {"rng_seed": 0, "sessions_dir": "sessions", "device": "cpu", "show_execution_graph": True,
+                      "max_iterations": 0, "epochs": 0}
+
+
+def _without_asked(config: Mapping, result: ConfigCheck) -> Mapping:
+    """`config` as it is checked while it asks values at launch: a session
+    setting asked stands as a value of its kind; a component holding an
+    asked value is left to the launch's check (`check_session_config` skips
+    it). A note says what is asked; a setting that cannot be asked (the
+    session's components are read from it) is a problem."""
+    from naavik.session.ask_at_launch import ASK_AT_LAUNCH, asked_in, place_text
+
+    asked = list(asked_in(config))
+    if not asked:
+        return config
+    result.notes.append(
+        f"asked at launch ({ASK_AT_LAUNCH}): {', '.join(place_text(at) for at in asked)}. A launch gives each "
+        "(a mission's override or vary, or --override); a component holding one is checked then")
+    settings = dict(config["session_config"])
+    for at in asked:
+        if len(at) != 2 or at[0] != "session_config":
+            continue
+        if at[1] == "components_package":
+            result.problems.append("session_config.components_package cannot be asked at launch: "
+                                   "the session's components are read from it")
+        elif at[1] in _SETTING_STAND_INS:
+            settings[at[1]] = _SETTING_STAND_INS[at[1]]
+    return {**config, "session_config": settings}
 
 
 def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
