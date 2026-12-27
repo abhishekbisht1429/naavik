@@ -41,7 +41,8 @@ export type AnalysisPath =
   | "/api/v1/presentation/analysis/quantities"
   | "/api/v1/presentation/analysis/values"
   | "/api/v1/presentation/analysis/chart"
-  | "/api/v1/presentation/analysis/chart-fields";
+  | "/api/v1/presentation/analysis/chart-fields"
+  | "/api/v1/presentation/experiment/chart";
 
 export interface AskedAs {
   /** Asked only while true (on screen). */

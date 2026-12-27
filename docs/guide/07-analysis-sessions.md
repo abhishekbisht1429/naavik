@@ -162,11 +162,23 @@ Every place the bridge shows an analysis's quantity has the same control,
   shown; a chart across checkpoints of it says `<name> has no combine; a
   chart across checkpoints needs one value per run` and offers the control.
 
-An analysis experiment's page leads its **Recorded** section with a row per
-quantity: how many batches recorded it, the control, and the combined
-result (a number with `n`, `min` and `max`; an array, a table or a
-distribution as its figure). Under **Per batch** are the values as they
-were recorded.
+### An analysis run's page
+
+Its **Recorded** section is a tree, top to bottom, of the names of what it
+recorded, split at `/`: `geometry/dice` and `geometry/iou` are `geometry`
+with two branches. Under each leaf is the line of its batches, batch 1 at the
+top, a ring at every batch that recorded the value (smaller dots where they
+are close; the slider zooms in), and under that what it is and how many
+batches recorded it. A branch clicked closes or opens.
+
+- **A leaf clicked** adds its chart batch by batch below the tree (a tensor,
+  table or picture: its viewer); clicked again, the chart goes. The chart has
+  the quantity's **Combine over batches** control and the combined result.
+- **Add chart** opens the chart editor of the results page with `batch` in
+  place of the iteration: a value against the batch, a dict's entries against
+  the batch, values against each other (a point per batch), or a value's
+  distribution over the batches. These are the values as recorded: nothing is
+  combined in them.
 
 ## Configuring the source checkpoint
 

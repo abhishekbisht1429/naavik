@@ -20,10 +20,10 @@ import { hasExperimentError } from "../launches/phases";
 import { isActive, RESUMABLE_STATES } from "../launches/status";
 import { OperationAction } from "../operations/OperationAction";
 import { REFRESH_MS } from "../launches/LaunchesPage";
-import { CombinedPanel } from "./CombinedPanel";
 import { foldLive, LIVE_TYPES, metricsByIteration, NOT_LIVE } from "./live";
 import { LivePanel, LiveStages, LiveStanding } from "./LivePanel";
 import { AttemptsPanel, DataPanel, LogPanel, MetricsPanel, type MetricsShown, RecordPanel } from "./panels";
+import { RecordedPanel } from "./RecordedPanel";
 import { stageLabel } from "./stages";
 import { AnnotationBar } from "../annotations/Annotations";
 import { FilesTab } from "../sessionData/FilesTab";
@@ -50,8 +50,7 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
   // Null until chosen: the page opens on what matters in its state.
   const [tab, setTab] = useState<string | null>(null);
   const [configShown, setConfigShown] = useState(false);
-  // How its metrics are shown, once chosen: until then as charts, an analysis's as their numbers.
-  const [metricsChosen, setMetricsShown] = useState<MetricsShown | null>(null);
+  const [metricsShown, setMetricsShown] = useState<MetricsShown>("charts");
   return (
     <Loading query={detail}>
       {(data) => {
@@ -69,6 +68,9 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
         const analysed = analysis ? data.analysed : null;
         const active = isActive(row);
         const saved = live.state.saved;
+        // An analysis's iterations are its data's batches: how many, and the one it is at.
+        const batches = live.state.plan?.iterations ?? null;
+        const at = live.state.progress?.iteration ?? null;
         const session = {
           live, retrySeconds: NOT_FOUND_RETRY_MS / 1000, ended: active ? null : [row.state, row.detail].filter(Boolean).join(": "),
           succeeded, attempt: row.attempt,
@@ -111,7 +113,7 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
         );
         const metrics = (
           <MetricsPanel mission={mission} experiment={experiment} rows={metricRows} metrics={live.state.metrics} saved={saved} active={active}
-            shown={metricsChosen ?? (analysis ? "table" : "charts")} onShown={setMetricsShown} recordedOnly={analysis} />
+            shown={metricsShown} onShown={setMetricsShown} />
         );
         const recordedData = <DataPanel mission={mission} experiment={experiment} saved={saved} live={active} />;
         const log = <LogPanel mission={mission} experiment={experiment} attempts={data.attempts} noRun={noRun} />;
@@ -184,12 +186,9 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
                 {/* Where it stands among its stages: in sight while it runs, with its run's details once it ended. */}
                 {active && <LiveStages {...session} />}
                 <TitledSection title="Recorded">
-                  <Title order={5}>Combined over batches</Title>
-                  <CombinedPanel mission={mission} experiment={experiment} active={active} />
-                  <Title order={5}>Per batch</Title>
-                  {metrics}
-                  <Title order={5}>Data</Title>
-                  {recordedData}
+                  <RecordedPanel mission={mission} experiment={experiment} name={analysed ? analysed.experiment : row.name} saved={saved} active={active}
+                    total={batches} now={active ? at : null}
+                    status={`${stateLabel(row.state)}${active && at !== null ? ` · batch ${at}${batches !== null ? ` of ${batches}` : ""}` : ""}`} />
                 </TitledSection>
                 <TitledSection title="Log">{log}</TitledSection>
                 <Fold title="Run details" keptBy="analysisExperiment:runDetails" openFor={attention}

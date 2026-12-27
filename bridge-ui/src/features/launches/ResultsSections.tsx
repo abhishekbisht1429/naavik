@@ -305,7 +305,7 @@ export interface ChartChoices {
 
 /** A coordinate a chart does not keep on an axis, and what it does with it: a series each (`series`), averaged
  * over (`averaged`) or held at one of its `values` (`held`). */
-interface Treated {
+export interface Treated {
   name: string;
   /** `place`, `setting` or `entries`. */
   of: string;
@@ -322,6 +322,39 @@ function treatedAs(choices: ChartChoices, name: string, treatment: string, value
   if (treatment === "averaged") return { ...choices, held, averaged: [...averaged, name] };
   if (treatment.startsWith("at:")) return { ...choices, held: { ...held, [name]: values[Number(treatment.slice(3))] }, averaged };
   return { ...choices, held, averaged };
+}
+
+/** The coordinates a chart keeps on no axis that have a choice: told apart, averaged over or held at one value. */
+export function treatedIn(coordinates: readonly Treated[]): Treated[] {
+  return coordinates.filter((each) => each.values.length > 1 && ["series", "averaged", "held"].includes(each.treatment)
+    && !(each.of === "place" && each.treatment === "series"));
+}
+
+/** A choice per coordinate a chart keeps on no axis; `said`: a value of it, in words. */
+export function Treatments({ treated, choices, onChoices, names, said }: {
+  treated: readonly Treated[]; choices: ChartChoices; onChoices: (next: ChartChoices) => void; names: ReadonlyMap<string, string>;
+  said: (of: string, value: unknown) => string;
+}) {
+  return treated.map((each) => (
+    <Select key={each.name} size="xs" w={200} aria-label={coordinateText(each.name, names)} allowDeselect={false}
+      leftSection={<Text size="xs" c="dimmed" pl={6} truncate title={each.name}>{coordinateText(each.name, names)}</Text>} leftSectionWidth={70}
+      value={each.treatment === "held" ? `at:${each.values.findIndex((value) => settingText(value) === settingText(each.held))}` : each.treatment}
+      data={[
+        ...(each.of !== "place" ? [{ value: "series", label: "split" }] : []),
+        ...(each.of === "setting" ? [{ value: "averaged", label: "average" }] : []),
+        ...each.values.map((value, index) => ({ value: `at:${index}`, label: `= ${said(each.of, value)}` })),
+      ]}
+      onChange={(next) => next !== null && onChoices(treatedAs(choices, each.name, next, each.values))} />
+  ));
+}
+
+/** A spread as a dot per value, or counted in bins. */
+export function SpreadAs({ label, bins, onBins }: { label: string; bins: number | null; onBins: (bins: number | null) => void }) {
+  return (
+    <SegmentedControl size="xs" aria-label={`${label}: distribution as`} value={bins === null ? "strip" : "histogram"}
+      onChange={(next) => onBins(next === "strip" ? null : SPREAD_BINS)}
+      data={[{ value: "strip", label: "Strip" }, { value: "histogram", label: "Histogram" }]} />
+  );
 }
 
 /** The chart `check` says the encoding makes, drawn: asked only while `enabled`. `view`: a quantity through
@@ -353,17 +386,9 @@ export function EncodedChart({ asking, check, encoding, choices, onChoices, view
     return at.length === 1 ? { entry: at[0]! } : { entries: at };
   }, [values?.entry, entryAxes, choices.held]);
   const said = (of: string, value: unknown) => (of === "place" && typeof value === "number" ? placeText(asking.base.along, value) : settingText(value));
-  const treatments = (treated: Treated[]) => treated.map((each) => (
-    <Select key={each.name} size="xs" w={200} aria-label={coordinateText(each.name, names)} allowDeselect={false}
-      leftSection={<Text size="xs" c="dimmed" pl={6} truncate title={each.name}>{coordinateText(each.name, names)}</Text>} leftSectionWidth={70}
-      value={each.treatment === "held" ? `at:${each.values.findIndex((value) => settingText(value) === settingText(each.held))}` : each.treatment}
-      data={[
-        ...(each.of !== "place" ? [{ value: "series", label: "split" }] : []),
-        ...(each.of === "setting" ? [{ value: "averaged", label: "average" }] : []),
-        ...each.values.map((value, index) => ({ value: `at:${index}`, label: `= ${said(each.of, value)}` })),
-      ]}
-      onChange={(next) => next !== null && onChoices(treatedAs(choices, each.name, next, each.values))} />
-  ));
+  const treatments = (treated: Treated[]) => (
+    <Treatments treated={treated} choices={choices} onChoices={onChoices} names={names} said={said} />
+  );
   if (view === "numbers" && values) {
     // Its entries' axes are chosen here as on its lines: split (a row per entry) or held at one.
     const chosen: Treated[] = entryAxes.filter((axis) => axis.labels.length > 1).map((axis) => ({
@@ -382,8 +407,7 @@ export function EncodedChart({ asking, check, encoding, choices, onChoices, view
     );
   }
   // A coordinate on no axis is a series each, averaged over (a setting) or held at one value, as chosen here.
-  const treated = (chart.data?.coordinates ?? []).filter((each) => each.values.length > 1 && ["series", "averaged", "held"].includes(each.treatment)
-    && !(each.of === "place" && each.treatment === "series"));
+  const treated = treatedIn(chart.data?.coordinates ?? []);
   const slots = figureSlots(encoding);
   const lines = check.form === "lines" || check.form === "categories";
   const shownSlots = lines && !slots.colour && colourBy ? { ...slots, colour: { coordinate: colourBy } } : slots;
@@ -397,11 +421,7 @@ export function EncodedChart({ asking, check, encoding, choices, onChoices, view
     <Stack gap="xs">
       {(treated.length > 0 || spread) && (
         <Group gap="sm" align="flex-end">
-          {spread && (
-            <SegmentedControl size="xs" aria-label={`${label}: distribution as`} value={choices.bins === null ? "strip" : "histogram"}
-              onChange={(next) => onChoices({ bins: next === "strip" ? null : SPREAD_BINS })}
-              data={[{ value: "strip", label: "Strip" }, { value: "histogram", label: "Histogram" }]} />
-          )}
+          {spread && <SpreadAs label={label} bins={choices.bins} onBins={(bins) => onChoices({ bins })} />}
           {treatments(treated)}
         </Group>
       )}

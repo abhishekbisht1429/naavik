@@ -77,7 +77,6 @@ function show(detail: Model<"ExperimentDetail">, events: ReturnType<typeof event
 const TABS = [/^Metrics/, /^Data/, "Files", "Logs", /^Checkpoints and attempts/, "Record"];
 const fold = () => screen.getByRole("button", { name: "Run details" });
 const details = () => screen.queryByRole("region", { name: "Run details" });
-const section = (name: string) => within(screen.getByRole("heading", { name }).closest("section")!);
 
 test("an analysis's page is titled by the run and checkpoint it analysed, and links to the launch analysed and its own", async () => {
   show(ANALYSIS);
@@ -89,22 +88,6 @@ test("an analysis's page is titled by the run and checkpoint it analysed, and li
   expect(screen.getByText("done")).toBeTruthy();
 });
 
-test("what it recorded is in sight without choosing a tab: its numbers, its data, then its log", async () => {
-  const { outputs } = show(ANALYSIS);
-  await screen.findByRole("heading", { name: "Recorded" });
-  expect(TABS.map((name) => screen.queryByRole("tab", { name }))).toEqual(TABS.map(() => null));
-  // Its numbers: the values it recorded, without the columns of a training run's figures it has none of.
-  const numbers = await within(section("Recorded").getByRole("table", { name: "Metrics" })).findByText("0.712");
-  const table = within(numbers.closest("table")!);
-  expect(table.getAllByRole("columnheader").map((each) => each.textContent)).toEqual(["Iteration", "iou", "boundary_f"]);
-  expect(table.getAllByRole("cell").map((each) => each.textContent)).toEqual(["41502", "0.712", "0.644"]);
-  expect(section("Recorded").getByRole("radio", { name: "Charts" })).toBeTruthy();              // or as charts
-  expect((await section("Recorded").findByLabelText("Recorded value") as HTMLInputElement).value).toBe("masks");
-  // Its log is read at once.
-  expect(screen.getByRole("heading", { name: "Log" })).toBeTruthy();
-  await waitFor(() => expect(outputs().map((url) => url.pathname)).toEqual([`${BASE}/output`]));
-});
-
 /** A quantity the analysis recorded at 157 batches, with no combine unless `more` says one. */
 function quantity(name: string, more: Partial<Model<"AnalysisQuantityView">> = {}): Model<"AnalysisQuantityView"> {
   return {
@@ -114,50 +97,129 @@ function quantity(name: string, more: Partial<Model<"AnalysisQuantityView">> = {
   };
 }
 
-test("what it recorded is combined over its batches where a strategy says how: a row per quantity, its control, its result", async () => {
+/** A value as the run's listing says it, recorded at every one of 157 batches unless `more` says otherwise. */
+function listed(name: string, more: Partial<Model<"QuantityView">> = {}): Model<"QuantityView"> {
+  return {
+    name, kind: "scalar", sessions: 1, recordings: 157, first_iteration: 1, last_iteration: 157, shape: null, dtype: null, columns: null, view: null,
+    views: ["line"], recorded_at: [[1, 157, 1]], ...more,
+  };
+}
+
+const LISTED = [
+  listed("geometry/dice"), listed("geometry/iou"), listed("acc"),
+  listed("masks", { kind: "tensor", recordings: 2, first_iteration: 80, last_iteration: 157, shape: [2, 2], recorded_at: [[80, 157, 77]] }),
+];
+const field = (name: string, more: object = {}) => ({ name, kind: "measure", of: "value", ordered: false, values: [], axes: [], fields: [], combine: null, ...more });
+const FIELDS = [
+  field("batch", { kind: "coordinate", of: "place", ordered: true }), field("metric", { kind: "coordinate", of: "entries", values: ["dice", "iou"], axes: ["metric"] }),
+  field("acc"), field("geometry", { of: "entries", values: ["dice", "iou"], axes: ["metric"] }),
+];
+
+/** The run's page with what it recorded: `LISTED`; `asked`: each chart asked for; `chosen`: each combine changed. */
+function showRecorded(detail = ANALYSIS, events = RECORDED) {
+  const asked: { measures: { quantity: string; entry?: string | null }[]; keep: string[] }[] = [];
   const chosen: unknown[] = [];
-  show(ANALYSIS, RECORDED, (url, sent) => {
-    if (!url.pathname.startsWith("/api/v1/presentation/analysis/")) return undefined;
-    const route = url.pathname.slice("/api/v1/presentation/analysis/".length);
-    if (route === "combine") { chosen.push(sent.body); return json({ items: [] }); }
-    // Everything read of it is of this one analysis: its launch, narrowed to its experiment.
-    if ([url.searchParams.getAll("mission"), url.searchParams.getAll("include")].join() !== ["m", NAME].join()) return undefined;
-    if (route === "quantities") {
+  show(detail, events, (url, sent) => {
+    const { pathname, searchParams } = url;
+    const body = sent.body as never;
+    if (pathname === "/api/v1/presentation/experiment/quantities") return json(LISTED);
+    if (pathname === "/api/v1/presentation/experiment/chart-fields") return json({ fields: FIELDS });
+    if (pathname === "/api/v1/presentation/chart-check") {
+      const placed = Object.values((body as { placed: Record<string, { coordinate?: string; measure?: { quantity: string; entry?: string } }> }).placed);
+      const measures = placed.flatMap((each) => (each.measure ? [{ field: null, entry: null, change: null, distance: "l2", ...each.measure, name: each.measure.quantity }] : []));
+      return json({ complete: measures.length > 0 && placed.length === 2, form: "lines", measures, keep: ["batch"], reason: "place a measure", offers: [] });
+    }
+    if (pathname === "/api/v1/presentation/experiment/chart") {
+      asked.push(body);
+      return json({ measures: (body as { measures: object[] }).measures, keep: ["batch"], bins: null, along: "batch", repeats: "newest", notes: [], ranges: [[0.1, 0.9]],
+        coordinates: [{ name: "batch", of: "place", ordered: true, values: [1, 2], treatment: "kept", held: null }],
+        series: [{ name: "dice", settings: {}, histogram: null, points: [1, 2].map((at) => ({ at: [at], place: null, measures: [{ analyses: 1, mean: at / 4, deviation: null, low: at / 4, high: at / 4 }] })) }] });
+    }
+    if (pathname === "/api/v1/presentation/analysis/combine") { chosen.push(body); return json({ items: [] }); }
+    // How it is combined is read of this one analysis: its launch, narrowed to its experiment.
+    if ([searchParams.getAll("mission"), searchParams.getAll("include")].join() !== ["m", NAME].join()) return undefined;
+    if (pathname === "/api/v1/presentation/analysis/quantities") {
       return json({ analysis: null, launches: ["m"], notes: [], runs: [], settings: [], quantities: [
-        quantity("iou"), quantity("acc", { combine: "mean", combine_source: "config", weight: "n" }), quantity("n"),
-        quantity("confusion", { kind: "tensor", combine: "sum", combine_source: "override", axes: [{ name: "truth", labels: ["a", "b"] }, { name: "said", labels: ["a", "b"] }] }),
+        quantity("geometry", { kind: "family", axis: "metric", combine: "mean", combine_source: "override" }), quantity("acc"),
       ] });
     }
-    if (route === "values") {
-      return json({ quantity: "acc", field: "mean", role: "sample", repeats: "newest", axis: null, along: "iteration", notes: [],
-        cells: [{ value: 0.712, samples: 157, low: 0.21, high: 0.97, nonfinite: 0, missing_weight: 0, entry: null }] });
-    }
-    if (route === "combined") {
-      return json({ quantity: "confusion", kind: "tensor", iteration: 157, iterations: [157], shape: [2, 2], dtype: "float64", columns: null,
-        view: "table", views: ["heatmap", "table"], at: [], lines: [], cells: null, histogram: null, image: null,
-        table: { columns: ["0", "1"], rows: [[5, 1], [2, 5]], total_rows: 2 }, scatter: null, picture: null, notes: [], combine: "sum", batches: 157 });
+    if (pathname === "/api/v1/presentation/analysis/values") {
+      const entry = searchParams.get("entry");
+      return json({ quantity: "geometry", field: "mean", role: "sample", repeats: "newest", axis: "metric", along: "iteration", notes: [],
+        cells: [{ value: 0.712, samples: 157, low: 0.21, high: 0.97, nonfinite: 0, missing_weight: 0, entry }] });
     }
     return undefined;
   });
-  const combined = within(await screen.findByRole("group", { name: "Combined over batches" }));
-  const row = (name: string) => within(combined.getByRole("group", { name: `${name} over batches` }));
-  const strategy = (name: string) => (row(name).getByRole("combobox", { name: `${name}: combine over batches` }) as HTMLInputElement).value;
-  expect(["iou", "acc", "n", "confusion"].map(strategy)).toEqual(["none", "mean", "none", "sum"]);
-  expect(row("iou").getByText("157 values")).toBeTruthy();
-  expect(row("iou").queryByLabelText(/^iou: (mean|sum|min|max|last|concat)$/)).toBeNull();   // no strategy: no result, and nothing says it is owed one
-  // A number: its value, and what it is of; from the session file, with what weighs it.
-  expect((await row("acc").findByLabelText("acc: mean")).textContent).toContain("0.712");
-  expect(row("acc").getByLabelText("acc: mean").textContent).toContain("n 157 · min 0.21 · max 0.97");
-  expect([(row("acc").getByRole("combobox", { name: "acc: weight" }) as HTMLInputElement).value, row("acc").getByText("config").textContent]).toEqual(["n", "config"]);
-  // An array: drawn as any recorded value; chosen here, and undone here.
-  expect(row("confusion").getByText("157 arrays")).toBeTruthy();
-  expect((await row("confusion").findByLabelText("confusion: sum")).textContent).toContain("[2, 2] · 157 batches");
-  expect(row("confusion").getByText("override")).toBeTruthy();
-  fireEvent.click(row("confusion").getByRole("button", { name: "confusion: remove override" }));
-  await waitFor(() => expect(chosen).toEqual([{ session_file: "configs/probe.yaml", quantity: "confusion", combine: "none", weight: null, sample_axis: null, present: false }]));
-  // Its values batch by batch stay below.
-  expect(section("Recorded").getByRole("heading", { name: "Per batch" })).toBeTruthy();
-  expect(section("Recorded").getByRole("table", { name: "Metrics" })).toBeTruthy();
+  return { asked, chosen };
+}
+
+const leaf = (name: string) => screen.getByRole("treeitem", { name });
+
+test("what it recorded is a tree of the values' names, each leaf with the batches that recorded it", async () => {
+  showRecorded();
+  await screen.findByRole("tree", { name: "What it recorded" });
+  expect(TABS.map((name) => screen.queryByRole("tab", { name }))).toEqual(TABS.map(() => null));
+  expect(screen.getAllByRole("treeitem").map((each) => [each.getAttribute("aria-label"), each.getAttribute("aria-level")])).toEqual([
+    ["coco/000", "1"], ["geometry", "2"], ["geometry/dice", "3"], ["geometry/iou", "3"], ["acc", "2"], ["masks", "2"]]);
+  const batches = (name: string) => within(screen.getByRole("group", { name: `${name}: its batches` }));
+  expect(batches("masks").getByText("masks at batch 80")).toBeTruthy();
+  expect(batches("masks").getByText("masks at batch 157")).toBeTruthy();
+  expect(batches("masks").queryByText("masks at batch 81")).toBeNull();
+  expect([batches("masks").getByText("tensor"), batches("masks").getByText("2")]).toHaveLength(2);
+  expect(batches("acc").getByText("157")).toBeTruthy();
+  expect(screen.getByLabelText("How the run stands").textContent).toBe("done");
+  // A branch closed stands for its values; opened again, they are back.
+  fireEvent.click(leaf("geometry"));
+  expect(screen.queryByRole("treeitem", { name: "geometry/dice" })).toBeNull();
+  expect(batches("geometry").getByText("2 values")).toBeTruthy();
+  fireEvent.keyDown(leaf("geometry"), { key: "Enter" });
+  expect(leaf("geometry/dice")).toBeTruthy();
+});
+
+test("a leaf clicked is charted by batch with how it is combined; several stay open; clicked again it goes", async () => {
+  const { asked, chosen } = showRecorded();
+  await screen.findByRole("tree", { name: "What it recorded" });
+  await waitFor(() => expect((screen.getByRole("button", { name: "Add chart" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(leaf("geometry/dice"));
+  expect(leaf("geometry/dice").getAttribute("aria-selected")).toBe("true");
+  const chart = within(await screen.findByRole("region", { name: "geometry[dice] vs batch" }));
+  await waitFor(() => expect(asked).toHaveLength(1));
+  expect(asked[0]).toMatchObject({ measures: [{ quantity: "geometry", entry: "dice" }], keep: ["batch"] });   // an entry of its family
+  expect((await chart.findByLabelText("geometry/dice: mean")).textContent).toContain("0.712");
+  expect(chart.getByLabelText("geometry/dice: mean").textContent).toContain("n 157 · min 0.21 · max 0.97");
+  fireEvent.click(chart.getByRole("button", { name: "geometry: remove override" }));
+  await waitFor(() => expect(chosen).toEqual([
+    { session_file: "configs/probe.yaml", quantity: "geometry", combine: "none", weight: null, sample_axis: null, present: false }]));
+
+  fireEvent.click(leaf("acc"));
+  const plain = within(await screen.findByRole("region", { name: "acc vs batch" }));
+  expect((plain.getByRole("combobox", { name: "acc: combine over batches" }) as HTMLInputElement).value).toBe("none");
+  expect(plain.queryByLabelText(/^acc: (mean|sum|min|max|last|concat)$/)).toBeNull();                       // no strategy: no result
+  expect(screen.getByRole("region", { name: "geometry[dice] vs batch" })).toBeTruthy();
+  fireEvent.click(leaf("geometry/dice"));
+  expect(screen.queryByRole("region", { name: "geometry[dice] vs batch" })).toBeNull();
+  expect(screen.getByRole("region", { name: "acc vs batch" })).toBeTruthy();
+  // A tensor: its viewer, by batch.
+  fireEvent.click(leaf("masks"));
+  expect(await screen.findByRole("region", { name: "masks by batch" })).toBeTruthy();
+});
+
+test("Add chart places fields along the batch, not along training", async () => {
+  const { asked } = showRecorded();
+  const add = await screen.findByRole("button", { name: "Add chart" });
+  await waitFor(() => expect((add as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(add);
+  const dialog = within(await screen.findByRole("dialog", { name: "Add chart" }));
+  expect(dialog.getByRole("group", { name: "Batches" })).toBeTruthy();
+  expect(dialog.queryByRole("group", { name: "Training" })).toBeNull();
+  fireEvent.click(dialog.getByRole("button", { name: "Put batch in x" }));
+  fireEvent.click(dialog.getByRole("button", { name: "Put acc in y" }));
+  expect(dialog.queryByRole("combobox", { name: "y: transform" })).toBeNull();                               // no checkpoint to change from
+  await waitFor(() => expect((dialog.getByRole("button", { name: "Add" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(dialog.getByRole("button", { name: "Add" }));
+  expect(await screen.findByRole("region", { name: "acc vs batch" })).toBeTruthy();
+  await waitFor(() => expect(asked.at(-1)).toMatchObject({ measures: [{ quantity: "acc" }], keep: ["batch"] }));
+  expect(leaf("acc").getAttribute("aria-selected")).toBe("false");                                           // not the leaf's own
 });
 
 test("how its run went is under Run details, closed at first and remembered open: attempts, files, record, config", async () => {
@@ -206,7 +268,8 @@ test("Run details open by themselves when it failed before recording anything, o
 
   // One that failed after it recorded: its numbers and log are in sight, its run details stay closed.
   show({ ...ANALYSIS, experiment: state(NAME, { state: "failed (exit 1)" }) });
-  await within(await screen.findByRole("table", { name: "Metrics" })).findByText("0.712");
+  await screen.findByRole("heading", { name: "Recorded" });
+  await waitFor(() => expect(screen.queryByText("Ended before the session started")).toBeNull());
   expect(fold().getAttribute("aria-expanded")).toBe("false");
 });
 

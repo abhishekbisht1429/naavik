@@ -177,6 +177,9 @@ chooses (`{(analysis session file, quantity): CombineChoice(combine,
 weight=None, sample_axis=None)}`) or as it was recorded, and
 `CombineNotChosen` (a `PresentationError`) when neither says one;
 `repeats`: `newest` or `pooled`.
+`batch_fields(session)` and `batch_chart(session, measures, keep=(), *, held=None,
+bins=None)` are the same for one `RecordedSession`'s numbers batch by batch, along
+the coordinate `BATCH`, nothing combined.
 `compared_values(a, b, quantity, ...)` a `ValuesCompared` (`a`, `b`,
 `difference`, `summary`: a `Difference`; or `table`: a `ComparedTable`).
 A `RecordedSession(session_id, session_dir, group=None, scalars=None,

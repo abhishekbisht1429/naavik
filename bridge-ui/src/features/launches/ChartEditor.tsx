@@ -12,8 +12,8 @@ import { type DragEvent, useState } from "react";
 import type { AnalysisQuantity, ChartPick } from "../../api/analysis";
 import { useDomainPost } from "../../api/hooks";
 import type { ChartField } from "../../api/presentation";
-import { type ChartSlotName, PLACE_ALONG_TRAINING } from "../../ui/figures";
-import { chartTitle, type ChartEncoding, coordinateText, measureText, placedIn, removedFrom, SLOT_LABELS, SLOT_NAMES, swapped,
+import type { ChartSlotName } from "../../ui/figures";
+import { ALONG_TRAINING, chartTitle, type ChartEncoding, type ChartSpace, coordinateText, measureText, placedIn, removedFrom, SLOT_LABELS, SLOT_NAMES, swapped,
   throughTraining } from "./chartEncoding";
 import { CombineControl } from "./CombineControl";
 
@@ -24,8 +24,8 @@ export const FORM_TEXT: Record<string, string> = {
 };
 
 /** The groups fields are listed in, by what they are. */
-const GROUPS: { label: string; of: (field: ChartField) => boolean }[] = [
-  { label: "Training", of: (field) => field.kind === "coordinate" && field.of === "place" },
+const groupsOf = (space: ChartSpace): { label: string; of: (field: ChartField) => boolean }[] => [
+  { label: space.group, of: (field) => field.kind === "coordinate" && field.of === "place" },
   { label: "Hyperparameters", of: (field) => field.kind === "coordinate" && field.of === "setting" },
   { label: "Metric dimensions", of: (field) => field.kind === "coordinate" && field.of === "entries" },
   { label: "Metrics", of: (field) => field.kind === "measure" },
@@ -42,18 +42,18 @@ interface Row {
   hint: string;
 }
 
-function rowsOf(field: ChartField, names: ReadonlyMap<string, string>): Row[] {
+function rowsOf(field: ChartField, names: ReadonlyMap<string, string>, space: ChartSpace): Row[] {
   const axes = field.axes.join(", ") || "entry";
   if (field.kind === "coordinate") {
     const name = coordinateText(field.name, names);
     const values = `${field.values.length} values${field.ordered ? "" : ", categorical"}`;
-    const hint = field.of === "place" ? "where each checkpoint is along training" : name === field.name ? values : `${field.name} · ${values}`;
+    const hint = field.of === "place" ? space.placeHint : name === field.name ? values : `${field.name} · ${values}`;
     return [{ field, oneValue: false, name, hint }];
   }
-  if (field.of !== "entries") return [{ field, oneValue: false, name: field.name, hint: "a scalar per analysis" }];
+  if (field.of !== "entries") return [{ field, oneValue: false, name: field.name, hint: `a scalar per ${space.per}` }];
   return [
     { field, oneValue: false, name: `${field.name}[${axes}]`, hint: `a value per ${axes}, the ${axes} a coordinate too` },
-    { field, oneValue: true, name: `${field.name}[${axes}=…]`, hint: `a scalar per analysis: one ${axes}, or the Δ of all` },
+    { field, oneValue: true, name: `${field.name}[${axes}=…]`, hint: `a scalar per ${space.per}: one ${axes}${space.changes ? ", or the Δ of all" : ""}` },
   ];
 }
 
@@ -68,11 +68,13 @@ function pickOf(row: Row, encoding: ChartEncoding): ChartPick {
 }
 
 /** Shown while `opened`; each time it opens (mounted afresh by its owner), from `initial`. */
-export function ChartEditor({ opened, title, done, fields, quantities, names, initial, onClose, onDone }: {
+export function ChartEditor({ opened, title, done, fields, quantities, names, initial, onClose, onDone, space = ALONG_TRAINING }: {
   opened: boolean; title: string; done: string; fields: ChartField[]; quantities: AnalysisQuantity[];
   /** What coordinates are called on the page (`coordinateNames`). */
   names: ReadonlyMap<string, string>;
   initial: ChartEncoding; onClose: () => void; onDone: (encoding: ChartEncoding) => void;
+  /** What the charts are placed along (left out: training). */
+  space?: ChartSpace;
 }) {
   const [encoding, setEncoding] = useState<ChartEncoding>(initial);
   const [search, setSearch] = useState("");
@@ -83,11 +85,11 @@ export function ChartEditor({ opened, title, done, fields, quantities, names, in
   const put = (row: Row, slot: ChartSlotName) => setEncoding((now) => placedIn(now, slot, pickOf(row, now)));
   const firstFitting = (row: Row) => SLOT_NAMES.find((slot) => !encoding[slot] && offerOf(row, slot)?.fits !== false)
     ?? SLOT_NAMES.find((slot) => offerOf(row, slot)?.fits !== false);
-  const shown = fields.flatMap((field) => rowsOf(field, names)).filter((row) => row.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const shown = fields.flatMap((field) => rowsOf(field, names, space)).filter((row) => row.name.toLowerCase().includes(search.trim().toLowerCase()));
   const dropped = (slot: ChartSlotName) => (event: DragEvent) => {
     event.preventDefault();
     const raw = event.dataTransfer.getData(DRAGGED);
-    const row = raw && fields.flatMap((field) => rowsOf(field, names)).find((each) => `${each.field.kind}:${each.field.name}:${each.oneValue}` === raw);
+    const row = raw && fields.flatMap((field) => rowsOf(field, names, space)).find((each) => `${each.field.kind}:${each.field.name}:${each.oneValue}` === raw);
     if (row && offerOf(row, slot)?.fits !== false) put(row, slot);
   };
   const empty = Object.keys(encoding).length === 0;
@@ -101,7 +103,7 @@ export function ChartEditor({ opened, title, done, fields, quantities, names, in
               value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
             <ScrollArea.Autosize mah={420} type="auto">
               <Stack gap="sm" pr="xs">
-                {GROUPS.map((group) => {
+                {groupsOf(space).map((group) => {
                   const rows = shown.filter((row) => group.of(row.field));
                   if (rows.length === 0) return null;
                   return (
@@ -121,7 +123,7 @@ export function ChartEditor({ opened, title, done, fields, quantities, names, in
           <Stack gap="xs">
             {SLOT_NAMES.map((slot) => (
               <Box key={slot}>
-                <Slot slot={slot} pick={encoding[slot]} fields={fields} quantities={quantities} names={names} onDrop={dropped(slot)}
+                <Slot slot={slot} pick={encoding[slot]} fields={fields} quantities={quantities} names={names} changes={space.changes} onDrop={dropped(slot)}
                   onPick={(next) => setEncoding((now) => placedIn(now, slot, next))} onClear={() => setEncoding((now) => removedFrom(now, slot))} />
                 {slot === "x" && (
                   <Group justify="center" my={-4}>
@@ -140,7 +142,7 @@ export function ChartEditor({ opened, title, done, fields, quantities, names, in
             <Text size="xs" c="dimmed">Suggestions</Text>
             {suggested.map((field) => (
               <Button key={field.name} size="compact-xs" variant="light"
-                onClick={() => setEncoding(throughTraining({ name: field.name, axes: field.axes }))}>{field.name} vs {coordinateText(PLACE_ALONG_TRAINING, names)}</Button>
+                onClick={() => setEncoding(throughTraining({ name: field.name, axes: field.axes }, null, space.place))}>{field.name} vs {coordinateText(space.place, names)}</Button>
             ))}
           </Group>
         )}
@@ -196,8 +198,8 @@ function FieldRow({ row, encoding, offerOf, onPut, onFirst }: {
 }
 
 /** A channel: what it holds (cleared by its ×), a field dropped on it; a measure there set further. */
-function Slot({ slot, pick, fields, quantities, names, onDrop, onPick, onClear }: {
-  slot: ChartSlotName; pick: ChartPick | undefined; fields: ChartField[]; quantities: AnalysisQuantity[]; names: ReadonlyMap<string, string>;
+function Slot({ slot, pick, fields, quantities, names, changes, onDrop, onPick, onClear }: {
+  slot: ChartSlotName; pick: ChartPick | undefined; fields: ChartField[]; quantities: AnalysisQuantity[]; names: ReadonlyMap<string, string>; changes: boolean;
   onDrop: (event: DragEvent) => void; onPick: (next: ChartPick) => void; onClear: () => void;
 }) {
   const label = SLOT_LABELS[slot];
@@ -225,10 +227,10 @@ function Slot({ slot, pick, fields, quantities, names, onDrop, onPick, onClear }
                   data={[{ value: "", label: `all ${axes}` }, ...(field.values as unknown[]).map((each) => ({ value: String(each), label: String(each) }))]}
                   onChange={(next) => next !== null && changed({ entry: next === "" ? null : next })} />
               )}
-              <Select size="xs" w={210} aria-label={`${label}: transform`} allowDeselect={false} value={measure.change ?? ""}
+              {changes && <Select size="xs" w={210} aria-label={`${label}: transform`} allowDeselect={false} value={measure.change ?? ""}
                 data={[{ value: "", label: "none" }, { value: "previous", label: "Δ vs previous checkpoint" },
                   { value: "final", label: "Δ vs final checkpoint" }]}
-                onChange={(next) => next !== null && changed({ change: next === "" ? null : next })} />
+                onChange={(next) => next !== null && changed({ change: next === "" ? null : next })} />}
               {measure.change && (
                 <SegmentedControl size="xs" aria-label={`${label}: distance`} value={measure.distance ?? "l2"}
                   onChange={(next) => changed({ distance: next })}
