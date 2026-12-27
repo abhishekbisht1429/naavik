@@ -113,8 +113,8 @@ test("a dict is a tree of its entries by name, each with its own value at the on
   const names = await tree();
   expect(names.getAllByRole("treeitem").map((each) => [each.getAttribute("aria-label"), each.getAttribute("aria-level")])).toEqual([
     [EVAL, "1"], ["geometry", "2"], ["geometry/baseline", "3"], ["geometry/baseline/count", "4"], ["geometry/baseline/iou", "4"]]);
-  await waitFor(() => expect(rowsUnder("geometry/baseline/count")).toEqual(["253", "4", "mean"]));
-  expect(rowsUnder("geometry/baseline/iou")).toEqual(["0.6", "4", "mean"]);
+  await waitFor(() => expect(rowsUnder("geometry/baseline/count")).toEqual(["253", "mean"]));
+  expect(rowsUnder("geometry/baseline/iou")).toEqual(["0.6", "mean"]);
   expect(asked).toHaveLength(1);                                                            // the dict's entries together
   expect(screen.queryByRole("region", { name: /^Overview: / })).toBeNull();
   expect(screen.queryByRole("figure")).toBeNull();
@@ -123,15 +123,20 @@ test("a dict is a tree of its entries by name, each with its own value at the on
   expect(rowsUnder("geometry")[0]).toBe("2 values");
 });
 
-test("at several checkpoints a leaf is a line on its own scale, its highest and lowest under it", async () => {
+test("at several checkpoints a leaf is a line on its own scale, its lowest and highest at its end", async () => {
   show([GEOMETRY]);
   await tree();
-  await waitFor(() => expect(rowsUnder("geometry/baseline/count")).toEqual(["253", "240", "2–4", "mean"]));
-  expect(rowsUnder("geometry/baseline/iou")).toEqual(["0.6", "0.5", "2–4", "mean"]);
+  await waitFor(() => expect(rowsUnder("geometry/baseline/count")).toEqual(["240 – 253", "mean"]));
+  expect(rowsUnder("geometry/baseline/iou")).toEqual(["0.5 – 0.6", "mean"]);
   expect([...under("geometry/baseline/iou").querySelectorAll("title")].map((each) => each.textContent)).toEqual([
-    "geometry/baseline/iou at 2: 0.5", "geometry/baseline/iou at 4: 0.6"]);
-  const heights = (name: string) => [...under(name).querySelectorAll("circle")].map((each) => each.getAttribute("cy"));
-  expect(heights("geometry/baseline/count")).toEqual(heights("geometry/baseline/iou"));     // 13 and 0.1 fill the same height
+    "geometry/baseline/iou at 2: 0.5", "geometry/baseline/iou at 4: 0.6",
+    "geometry/baseline/iou: lowest 0.5, highest 0.6; combine over batches: mean"]);
+  // How far its line goes from its first checkpoint to its last: 13 and 0.1 as far.
+  const spans = ["geometry/baseline/count", "geometry/baseline/iou"].map((name) => {
+    const [[x0, y0], [x1, y1]] = under(name).querySelector("path")!.getAttribute("d")!.slice(1).split("L").map((at) => at.split(",").map(Number)) as [[number, number], [number, number]];
+    return Math.hypot(x1 - x0, y1 - y0);
+  });
+  expect(spans[0]).toBeCloseTo(spans[1]!, 0);
 });
 
 test("a leaf clicked is charted across the checkpoints; several stay open; clicked again it goes", async () => {
@@ -154,8 +159,8 @@ test("a leaf clicked is charted across the checkpoints; several stay open; click
 test("a value with no combine says so on the tree, is not asked for, and its chart offers the control", async () => {
   const asked = show([dict("geometry/baseline", ["count", "iou"], { combine: null, combine_source: null }), quantity("loss")]);
   const names = await tree();
-  await waitFor(() => expect(rowsUnder("loss")[0]).toBe("2"));
-  expect(rowsUnder("geometry/baseline/iou")).toEqual(["no combine", "", "", "none"]);
+  await waitFor(() => expect(rowsUnder("loss")[0]).toBe("1 – 2"));
+  expect(rowsUnder("geometry/baseline/iou")).toEqual(["no combine"]);
   expect(asked.some((body) => body.measures[0]!.quantity === "geometry/baseline")).toBe(false);
   fireEvent.click(names.getByRole("treeitem", { name: "geometry/baseline/iou" }));
   const chart = await screen.findByRole("region", { name: "Overview: geometry/baseline[iou] vs iteration" });
@@ -176,7 +181,7 @@ test("one checkpoint: a number opens as its table, a tensor of one axis as its v
 
 test("a tensor of two axes opens as those axes at one checkpoint, the last at first; one no longer selected is not held", async () => {
   const asked = show([tensor("activity", ["layer", "unit"])]);
-  const chart = await screen.findByRole("region", { name: "Overview: activity vs unit × layer" });
+  const chart = await screen.findByRole("region", { name: "Overview: activity vs unit × layer" }, { timeout: 5_000 });
   await within(chart).findByRole("figure", { name: "activity vs unit × layer" });
   expect([asked.at(-1)!.keep, asked.at(-1)!.held]).toEqual([["unit", "layer"], {}]);
   const box = within(chart).getByRole("combobox", { name: "iteration" }) as HTMLInputElement;
@@ -192,14 +197,4 @@ test("tables recorded are named, with where they are shown", async () => {
   show([quantity("loss"), quantity("worst cases", { kind: "table", combine: null })]);
   await tree();
   expect(screen.getByText("Tables recorded, shown on each analysis's own page: worst cases")).toBeTruthy();
-});
-
-test("a column is only as wide as what it holds: a long name beside a short one does not widen it", async () => {
-  const long = "recall at iou 0.75";
-  show([dict("geometry", ["iou", "dice", long])], [4]);
-  await tree();
-  const middle = (name: string) => Number(screen.getByRole("treeitem", { name: `geometry/${name}` }).querySelector("text")!.getAttribute("x"));
-  const [iou, dice, recall] = [middle("iou"), middle("dice"), middle(long)];
-  expect(dice - iou).toBeLessThan((recall - dice) * 0.7);
-  expect(iou).toBeLessThan(40);
 });

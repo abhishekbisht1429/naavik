@@ -791,11 +791,12 @@ checkpoint was trained with (see [comparing analysis launches](12-comparing-sess
 analyses run before tasks kept that config: their varied values only).
 Runs that differ only in their seed can be shown each or averaged.
 
-First are the **Recorded values**: a tree, top to bottom, of the names of what the analyses recorded, split at
-`/`, a dict's entries its leaves. Under a leaf is its value, combined over each analysis's batches, at the
-checkpoint selected; at several checkpoints or of several runs, a line per run along training on the leaf's own
-scale, with its highest and lowest; and which strategy combined it (**no combine**: it has none, and nothing is
-assumed; a tensor says its axes). A branch clicked closes or opens. A leaf clicked adds its chart under the tree;
+First are the **Recorded values**: a tree round its root of the names of what the analyses recorded, split at
+`/`, a dict's entries its leaves. Out from each leaf goes a line along training, the first checkpoint selected
+inmost: a line per run on the leaf's own scale, a ring per checkpoint. At its end is its value, combined over each
+analysis's batches (of several, the lowest and the highest), and which strategy combined it (**no combine**: it has
+none, and nothing is assumed; a tensor says its axes). Drag to move the tree; Ctrl or ⌘ and the wheel, a pinch, or
+its buttons zoom. A branch clicked closes or opens. A leaf clicked adds its chart under the tree;
 clicked again, the chart goes. The page opens with the first value charted, unless that is a dict. A leaf's chart is:
 
 - a number, against iteration; with every selected checkpoint at one iteration, its **Table**, a row per run;

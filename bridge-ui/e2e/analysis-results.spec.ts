@@ -47,7 +47,7 @@ test("a sweep's analyses: the runs analysed, a chart through training, a number'
   for (const entry of ["norm/fc1", "norm/fc2"]) {
     const under = page.getByRole("group", { name: `${entry}: its values` });
     await expect(under.locator("circle")).toHaveCount(8, { timeout: 30_000 });                    // 4 runs x 2 checkpoints
-    await expect(under).toContainText("2–4");
+    await expect(under).toContainText("lowest");                                                    // of several, both ends
   }
   await values.getByRole("treeitem", { name: "norm/fc2" }).click();
   const entryChart = page.getByRole("region", { name: "Overview: norm[fc2] vs iteration" });
