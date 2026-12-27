@@ -114,7 +114,7 @@ test("how its run went is under Run details, closed at first and remembered open
 
   fireEvent.click(fold());
   const inside = within(details()!);
-  expect(inside.getByText("loss (iteration 41502)")).toBeTruthy();                              // a training run's figures
+  expect(inside.queryByText(/^loss \(iteration/)).toBeNull();                                   // no training figures: it runs one pass
   expect(inside.getByRole("table", { name: "Attempts" })).toBeTruthy();
   expect(inside.getByText("no checkpoints yet")).toBeTruthy();
   expect(inside.getByRole("heading", { name: "Files" })).toBeTruthy();
@@ -150,6 +150,44 @@ test("Run details open by themselves when it failed before recording anything, o
   show({ ...ANALYSIS, experiment: state(NAME, { state: "failed (exit 1)" }) });
   await within(await screen.findByRole("table", { name: "Metrics" })).findByText("0.712");
   expect(fold().getAttribute("aria-expanded")).toBe("false");
+});
+
+/** What its session says it goes through: a pass over 157 batches, two steps and a hook each. */
+const PLAN = event("session.plan", 3, {
+  iterations: 157, epochs: 1, setup: ["trained_model"], pre_iteration: [], steps: ["forward", "segmentation_scores"],
+  post_iteration: ["data_recorder"], teardown: ["trained_model"],
+});
+const stages = () => screen.queryByRole("group", { name: "Its progress by stage" });
+
+test("while it runs, where it stands among its stages is in sight: its milestones, and what it runs now", async () => {
+  show({ ...ANALYSIS, experiment: state(NAME, { state: "running", live: true }), record: null }, [
+    PLAN, event("session.progress", 4, { iteration: 57, per_second: 2, stage: "Running step segmentation_scores", phase: "step", component: "segmentation_scores" }),
+  ]);
+  const strip = within(await screen.findByRole("group", { name: "Its progress by stage" }));
+  expect(details()).toBeNull();                                                                 // in sight, not folded
+  expect(strip.getByLabelText("What it runs now").textContent).toBe("batch 57 of 157 · segmentation_scores");
+  expect(strip.getByRole("progressbar").getAttribute("aria-valuetext")).toBe("batch 57 of 157 · segmentation_scores");
+  expect(strip.getByLabelText("What each batch runs").textContent).toBe("each batch: forward › segmentation_scores › data_recorder");
+  expect(strip.getByText("pass over the data · 157 batches")).toBeTruthy();
+  expect(screen.queryByText(/^iteration 57/)).toBeNull();                                       // not by iteration
+});
+
+test("once it ended, the stages it went through are with its run details, and where it failed is said", async () => {
+  show(ANALYSIS, [...RECORDED, PLAN, event("run.finished", 5, { status: "ok" })]);
+  await screen.findByRole("heading", { name: "Recorded" });
+  expect(stages()).toBeNull();
+  fireEvent.click(fold());
+  expect(within(await within(details()!).findByRole("group", { name: "Its progress by stage" })).getByLabelText("What it runs now").textContent)
+    .toBe("done · 157 batches");
+  cleanup();
+
+  show({ ...ANALYSIS, experiment: state(NAME, { state: "failed (exit 1)" }), record: { exit_status: 1 } }, [
+    ...RECORDED, PLAN, event("session.progress", 4, { iteration: 0, per_second: null, stage: "Setting up trained_model", phase: "setup", component: "trained_model" }),
+    event("run.finished", 5, { status: "failed", error: "boom" }),
+  ]);
+  await screen.findByRole("heading", { name: "Recorded" });
+  const strip = within(await within(details()!).findByRole("group", { name: "Its progress by stage" }));
+  expect(strip.getByLabelText("What it runs now").textContent).toBe("failed in setup: trained_model");
 });
 
 test("an analysis whose checkpoint is not known is titled by its own name", async () => {

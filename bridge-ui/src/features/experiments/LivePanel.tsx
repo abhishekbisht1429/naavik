@@ -8,6 +8,7 @@ import type { Streamed } from "../../api/hooks";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { notFiniteText, valueText } from "../../ui/format";
 import { type Live, liveOfAttempt, progressTone } from "./live";
+import { RunStrip } from "./RunStrip";
 
 /** A finished run's title, by the run registry's status. */
 const RUN_FINISHED: Record<string, string> = {
@@ -95,13 +96,9 @@ export function LiveStanding({ live: streamed, retrySeconds, ended, succeeded, a
   );
 }
 
-/** Its session's figures as it trains: how far it is (its iteration, of how many, how fast), and its latest loss,
- * grad norm, learning rate and first few recorded values; nothing while its session cannot be read. */
-export function LiveFigures({ live: streamed, ended, succeeded, attempt }: Omit<LiveProps, "retrySeconds">) {
-  const live = ofAttempt(streamed, attempt);
-  if (live.error) return null;
-  const { progress, maxIterations, metrics } = live.state;
-  const latest = metrics.at(-1);
+/** How far its session is, by iteration: its iteration, of how many, how fast, what it runs, and a bar of it. */
+function LiveIterations({ live, ended, succeeded }: { live: Streamed<Live>; ended: string | null; succeeded: boolean }) {
+  const { progress, maxIterations } = live.state;
   const share = progress && maxIterations ? Math.min(100, (100 * progress.iteration) / maxIterations) : null;
   return (
     <>
@@ -128,6 +125,38 @@ export function LiveFigures({ live: streamed, ended, succeeded, attempt }: Omit<
         return <Bar value={share} aria-label="progress" data-tone={tone} color="var(--tone)"
           striped={tone === "highlight"} animated={tone === "highlight"} />;
       })()}
+    </>
+  );
+}
+
+/** How far its session is, by stage (an analysis: one pass, so its iterations are no axis): the strip of the
+ * stages it goes through, filled to where it stands (`RunStrip`); by iteration for one that did not say its
+ * stages (run before sessions did); nothing while its session cannot be read. */
+export function LiveStages({ live: streamed, ended, succeeded, attempt }: Omit<LiveProps, "retrySeconds">) {
+  const live = ofAttempt(streamed, attempt);
+  if (live.error) return null;
+  const { progress, plan, finished } = live.state;
+  // No stages said (run before sessions said theirs): by iteration, and nothing of one that ended saying none.
+  if (!plan) return progress || (ended === null && !succeeded) ? <LiveIterations live={live} ended={ended} succeeded={succeeded} /> : null;
+  const done = succeeded || finished?.status === "ok";
+  // It stopped short: how its run says it ended, else that it did.
+  const stoppedAs = done ? null : finished ? finished.status : ended !== null ? "stopped" : null;
+  return (
+    <RunStrip plan={plan} done={done} tone={progressTone(live.state, ended, succeeded)} perSecond={progress?.perSecond ?? null}
+      stoppedAs={stoppedAs} now={progress ? { phase: progress.phase, component: progress.component, iteration: progress.iteration } : null} />
+  );
+}
+
+/** Its session's figures as it trains: how far it is (its iteration, of how many, how fast), and its latest loss,
+ * grad norm, learning rate and first few recorded values; nothing while its session cannot be read. */
+export function LiveFigures({ live: streamed, ended, succeeded, attempt }: Omit<LiveProps, "retrySeconds">) {
+  const live = ofAttempt(streamed, attempt);
+  if (live.error) return null;
+  const { metrics } = live.state;
+  const latest = metrics.at(-1);
+  return (
+    <>
+      <LiveIterations live={live} ended={ended} succeeded={succeeded} />
       {latest && (
         <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="xs">
           <Figure label={`loss (iteration ${latest.iteration})`} value={latest.loss} />

@@ -5,6 +5,7 @@
 
 import type { StreamBatch } from "../../api/stream";
 import type { TreeCheckpoint, TreeRuns } from "./experimentTree";
+import { placeWithoutPlan, planOf, type RunPlan, type RunStrip, runStrip, samePlan, stagePlace, stageSaid } from "./runStages";
 
 /** One run's progress, as the launch's progress stream says it (`launch.run_progress`). */
 export interface RunProgress {
@@ -19,6 +20,11 @@ export interface RunProgress {
   finished: string | null;
   /** The attempt its state is about, as its latest `run.started` names it (null or absent: not said, the launch's own). */
   attempt?: number | null;
+  /** The stage it is at: its phase and the component whose work it is (null or absent: not said). */
+  phase?: string | null;
+  component?: string | null;
+  /** The stages it goes through (`session.plan`, read by `planOf`; null or absent: not said). */
+  plan?: unknown;
 }
 
 /** The progress stream's event of one run's progress. */
@@ -37,6 +43,9 @@ export interface TreeRunProgress {
   perSecond: number | null;
   /** The later attempt (a resume or retry: 2 and on) its state is about; absent for the launch's own. */
   attempt?: number;
+  /** Where it stands by stage, for a run drawn by stage and not along training (`withStages`): how far along
+   * its strip (0 to 1; null: it said nothing of where it is), and what it runs, or where it stopped, in words. */
+  stage?: { position: number | null; said: string };
 }
 
 /** Scheduler states in which a run has not started. */
@@ -163,7 +172,7 @@ export function progressMarks(progress: TreeRunProgress, xOf: (iteration: number
 
 /** What a run's row says of its progress, read aloud and on hover. */
 export function progressText(run: string, progress: TreeRunProgress): string {
-  const said = stateText(run, progress);
+  const said = progress.stage ? `${run}: ${progress.stage.said}` : stateText(run, progress);
   return progress.attempt ? `${said} (attempt ${progress.attempt})` : said;
 }
 
@@ -207,4 +216,29 @@ export function withProgress(runs: TreeRuns, progress: ReadonlyMap<string, RunPr
  * as this grows). */
 export function unlistedSaved(runs: TreeRuns): number {
   return runs.runs.reduce((count, run) => count + run.checkpoints.filter((checkpoint) => checkpoint.path === undefined).length, 0);
+}
+
+/** `runs` (each with its progress: `withProgress`) drawn by stage (an analysis launch's: each runs one pass, so
+ * its iterations are no axis): each run's place on its strip and what it runs, from its plan and the stage its
+ * `progress` says (`runStages`); one that said no plan (run before sessions said theirs), by its iteration.
+ * `strip`: the strip they all have, for the scale to name its milestones (null: their plans differ, or none
+ * said one yet). */
+export function withStages(runs: TreeRuns, progress: ReadonlyMap<string, RunProgress>): { runs: TreeRuns; strip: RunStrip | null } {
+  const plans: RunPlan[] = [];
+  const staged = runs.runs.map((run) => {
+    if (!run.progress) return run;
+    const said = progress.get(run.run);
+    const plan = planOf(said?.plan);
+    if (plan) plans.push(plan);
+    const done = run.progress.state === "completed";
+    const now = said && (said.phase || said.iteration !== null)
+      ? { phase: said.phase ?? "", component: said.component ?? "", iteration: said.iteration } : null;
+    const place = now === null && !done ? null
+      : plan ? stagePlace(plan, now, done) : placeWithoutPlan(said?.iteration ?? null, said?.max_iterations ?? null, done);
+    return { ...run, progress: { ...run.progress, stage: { position: place?.position ?? null, said: stageSaid(run.progress.state, place) } } };
+  });
+  return {
+    runs: { ...runs, runs: staged },
+    strip: plans.length > 0 && plans.every((plan) => samePlan(plans[0]!, plan)) ? runStrip(plans[0]!) : null,
+  };
 }

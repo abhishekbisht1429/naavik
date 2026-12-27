@@ -87,6 +87,19 @@
 @media (prefers-reduced-motion: reduce) {
   .experiment-tree .tree-progress-head { animation: none; }
 }
+/* A tree drawn by stage: each run's strip under its line, and what it runs now, in words (red where it failed). */
+.experiment-tree .tree-stage-track {
+  stroke: var(--mantine-color-default-border);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.experiment-tree .tree-stage-said { fill: var(--mantine-color-text); }
+.experiment-tree .tree-stage-said[data-state="queued"],
+.experiment-tree .tree-stage-said[data-state="completed"],
+.experiment-tree .tree-stage-said[data-state="cancelled"] { fill: var(--mantine-color-dimmed); }
+.experiment-tree .tree-stage-said[data-state="failed"] { fill: var(--mantine-color-red-text); }
+.experiment-tree .tree-stage-name[data-kind="step"] text,
+.experiment-tree .tree-stage-name[data-kind="hook"] text { font-family: var(--mantine-font-family-monospace); }
 /* A run's status icon, in the status column. */
 .experiment-tree .tree-status-queued { fill: none; stroke: var(--mantine-color-gray-5); stroke-width: 1.5; }
 .experiment-tree .tree-status-running { fill: var(--mantine-color-green-6); }

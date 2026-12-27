@@ -15,7 +15,7 @@ test("progress and metrics say where the session is", () => {
       event("log.message", 4, { message: "ignored" }),
     ),
   );
-  expect(live.progress).toEqual({ iteration: 12, perSecond: 3.5, stage: "training" });
+  expect(live.progress).toEqual({ iteration: 12, perSecond: 3.5, stage: "training", phase: "", component: "" });
   expect(live.maxIterations).toBe(100); // kept from the metrics that knew it
   expect(live.metrics.map((row) => [row.iteration, row.loss, row.gradNorm, row.learningRates])).toEqual([
     [10, 0.5, 2, [0.001]],
@@ -76,4 +76,15 @@ test("a resumed run's last attempt's stop and end are not its new attempt's, unt
   expect(liveOfAttempt(live, null)).toBe(live);                                        // no attempt said: as its events say
   live = foldLive(live, batch(event("run.started", 4, { attempt: 2 }), event("run.finished", 5, { status: "failed", error: "boom" })));
   expect(progressTone(liveOfAttempt(live, 2), "failed", false)).toBe("red");
+});
+
+test("a session's plan and the stage it is at are read as data", () => {
+  const plan = { iterations: 157, epochs: 1, setup: ["trained_model"], pre_iteration: [], steps: ["forward", "scores"], post_iteration: ["recorder"], teardown: [] };
+  const live = foldLive(NOT_LIVE, batch(
+    event("session.plan", 1, plan),
+    event("session.progress", 2, { iteration: 57, per_second: 2, stage: "Running step scores", phase: "step", component: "scores" }),
+  ));
+  expect(live.plan).toEqual(plan);
+  expect(live.progress).toMatchObject({ iteration: 57, phase: "step", component: "scores" });
+  expect(NOT_LIVE.plan).toBeNull();                       // none said: a run from before sessions said theirs
 });

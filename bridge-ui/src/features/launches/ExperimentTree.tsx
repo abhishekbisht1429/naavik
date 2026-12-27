@@ -23,13 +23,14 @@ import { checkpointKey } from "./checkpointSelection";
 import { RunProgressLine, RunStatusIcon } from "./RunProgressLine";
 import { niceTicks } from "../../ui/axis";
 import { SvgResizeHandle } from "../../ui/SvgResizeHandle";
-import { BAND_PAD, bandColumns, HEADER, HEADING_BASELINE, HEADING_SIZE, LABEL_SIZE, ROOT_SIZE, ROW, rowMiddle, SANS_CHAR, textWidth } from "../../ui/tree/frame";
+import { BAND_PAD, bandColumns, clip, fits, HEADER, HEADING_BASELINE, HEADING_SIZE, LABEL_SIZE, ROOT_SIZE, ROW, rowMiddle, SANS_CHAR, textWidth } from "../../ui/tree/frame";
 import { type Heading, LevelHeadings, REMOVE_ROOM, useLevelDrag } from "../../ui/tree/LevelHeadings";
 import { type NodeLook, nodeReach, TreeBody } from "../../ui/tree/TreeBody";
 import {
   allExpanded, type Axis, type AxisKind, axisText, checkpointAxis, type CheckpointMark, collapsed, defaultAxis, experimentTree, firstExpanded, labelRow,
   MARK_NAMES, type MarkState, movedLevel, nodeName, parents, type Placed, reopened, strip, type TreeCheckpoint, type TreeNode, type TreeRun, type TreeRuns, treeLayout,
 } from "./experimentTree";
+import type { RunStrip } from "./runStages";
 
 /** Selecting checkpoints: those selected (by checkpoint key) and how to change them; `selectable`: the only ones that can
  * be selected (the others drawn faint; none given: every one). */
@@ -129,6 +130,11 @@ const COLUMN_MIN = 24;
 /** What is left free after the last column's line at least: its marks. */
 const TAIL = 14;
 const SELECTED_COLUMN = 84;
+/** The last column's width in a tree drawn by stage: what each run runs now, in words. */
+const SAID_COLUMN = 250;
+/** The size of a milestone's name on the scale, and of what a run's row says. */
+const STAGE_SIZE = 10;
+const SAID_SIZE = 11;
 /** The status column's width, between the checkpoints and "selected": where a run's status icon is (only while
  * the runs have progress: a launch's page). */
 const STATUS_COLUMN = 48;
@@ -169,8 +175,13 @@ export interface Folding {
   kept: (run: string, iteration: number) => boolean;
 }
 
-export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, checkpointsLit = false, runActions, branch = null, onBranch, along, locked, fold }: {
+export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, checkpointsLit = false, runActions, branch = null, onBranch, along, locked, fold, stages }: {
   runs: TreeRuns;
+  /** The runs drawn by stage and not along training (an analysis launch's: each runs one pass): the scale is a
+   * run's strip (`strip`: the one they all have, its milestones named; null: only its start and end), each row
+   * its run's line to where it stands (its progress's `stage`) and what it runs, in words. Nothing to zoom or
+   * to place otherwise. */
+  stages?: { strip: RunStrip | null };
   /** Where the checkpoints are placed, as the page chooses (its charts placed alike), and why they cannot be placed
    * by share of training where they cannot (null: they can); left out, the tree keeps its own. */
   along?: { kind: AxisKind; onKind: (kind: AxisKind) => void; shareRefused?: string | null };
@@ -222,7 +233,12 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
   }, [hiddenNow]); // eslint-disable-line react-hooks/exhaustive-deps
   if (hiddenNow === split.current.hidden.join("\u0000")) split.current = { root, hidden: hiding.hidden };
   const layout = useMemo(() => treeLayout(root, expanded), [root, expanded]);
-  const { kind, setKind, axis, shown, setShown, range } = useAxis(runs, along, fold);
+  const placed = useAxis(runs, along, fold);
+  const { kind, setKind, axis, setShown } = placed;
+  // By stage: the scale is the whole strip, from 0 to 1.
+  const byStage = stages !== undefined;
+  const shown: [number, number] = byStage ? [0, 1] : placed.shown;
+  const range: [number, number] = byStage ? [0, 1] : placed.range;
   const byRun = useMemo(() => new Map(runs.runs.map((item) => [item.run, item])), [runs]);
   /** Whether a checkpoint cannot be selected (on a launch's page: saved, not listed yet). */
   const unselectable = useMemo(() => selecting?.selectable !== undefined && runs.runs.some((item) => item.checkpoints
@@ -297,7 +313,8 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
   const box = useRef<HTMLDivElement>(null);
   const at = useScrolled(box);
   const statusColumn = runs.runs.some((item) => item.progress) ? STATUS_COLUMN : 0;
-  const axisWidth = Math.max(AXIS_MIN, at.width - axisStart - statusColumn - SELECTED_COLUMN - 12);
+  const lastColumn = byStage ? SAID_COLUMN : SELECTED_COLUMN;
+  const axisWidth = Math.max(AXIS_MIN, at.width - axisStart - statusColumn - lastColumn - 12);
   /** The widest the tree is made: the checkpoints keep at least AXIS_MIN. */
   const spanMax = span + Math.max(0, axisWidth - AXIS_MIN);
   /** Where the status column's icons are, and where the selected column starts. */
@@ -310,7 +327,7 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
   wheeling.current = { shown, axisStart, axisWidth };
   useEffect(() => {
     const element = box.current;
-    if (!element) return undefined;
+    if (!element || byStage) return undefined;
     const onWheel = (event: WheelEvent) => {
       const now = wheeling.current;
       const x = event.clientX - element.getBoundingClientRect().left + element.scrollLeft;
@@ -329,11 +346,11 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
     };
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => element.removeEventListener("wheel", onWheel);
-  }, [setShown]);
+  }, [setShown, byStage]);
   const [zoomBand, setZoomBand] = useState<{ x0: number; x1: number } | null>(null);
   const onScaleDown = (event: ReactPointerEvent<SVGSVGElement>) => {
     const x = event.clientX - event.currentTarget.getBoundingClientRect().left;
-    if (event.button !== 0 || x < axisStart || x > axisStart + axisWidth) return;
+    if (byStage || event.button !== 0 || x < axisStart || x > axisStart + axisWidth) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
     setZoomBand({ x0: x, x1: x });
   };
@@ -349,7 +366,7 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
     const [from, to] = [Math.min(zoomBand.x0, zoomBand.x1), Math.max(zoomBand.x0, zoomBand.x1)];
     if (to - from >= 4) setShown(fitShown(fractionAt(from), fractionAt(to) - fractionAt(from)));
   };
-  const width = axisStart + axisWidth + statusColumn + SELECTED_COLUMN;
+  const width = axisStart + axisWidth + statusColumn + lastColumn;
   const xOf = (value: number) => axisStart + ((value - range[0]) / (range[1] - range[0] || 1)) * axisWidth;
   const valueOf = (x: number) => range[0] + ((x - axisStart) / axisWidth) * (range[1] - range[0]);
 
@@ -520,7 +537,9 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
   const folded = isFolded(axis) ? axis : null;
   const inRange = (each: Fold) => each.at >= range[0] && each.at <= range[1];
   const folds = folded ? folded.folds.filter(inRange) : [];
-  const ticks = folded
+  /** By stage: the strip's milestones, each from its start (none said: the strip as one part). */
+  const milestones = !byStage ? [] : stages.strip?.milestones ?? [{ kind: "pass" as const, label: "start", from: 0, to: 1, members: [] }];
+  const ticks = byStage ? [...milestones.map((milestone) => milestone.from), 1] : folded
     ? spacedMarks(folded.marks.filter((mark) => mark >= range[0] && mark <= range[1]), ((range[1] - range[0]) * 60) / Math.max(1, axisWidth))
     : niceTicks(range[0], range[1], Math.max(2, Math.floor(axisWidth / 90)));
   /** What a place on the axis is, said: on a folded axis, the place along training it stands for. */
@@ -572,6 +591,38 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
         )}
       </>
     );
+    if (byStage && node.run === null) {
+      // A closed branch: how many of its runs are done.
+      const done = node.runs.filter((run) => byRun.get(run)?.progress?.state === "completed").length;
+      return (
+        <>
+          {ends}
+          <text className="tree-stage-said" x={selectedX} y={y + 4} fontSize={SAID_SIZE}>{done} of {plural(node.runs.length, "run")} done</text>
+        </>
+      );
+    }
+    if (byStage) {
+      const progress = byRun.get(node.run!)?.progress;
+      const said = progress?.stage?.said;
+      return (
+        <>
+          {ends}
+          <line className="tree-stage-track" x1={axisStart} x2={axisStart + axisWidth} y1={y} y2={y} aria-hidden="true" />
+          {progress && (
+            // Its line along the strip: its place as the iteration of a run of one.
+            <RunProgressLine y={y} progress={{ ...progress, iteration: progress.stage?.position ?? null, total: 1 }}
+              xOf={xOf} extent={[axisStart, axisStart + axisWidth]} />
+          )}
+          {progress && <RunStatusIcon run={node.run!} x={statusX} y={y} progress={progress} />}
+          {said && (
+            <text className="tree-stage-said" data-state={progress.state} x={selectedX} y={y + 4} fontSize={SAID_SIZE} aria-hidden="true">
+              <title>{said}</title>
+              {clip(said, fits(SAID_COLUMN - 20, SAID_SIZE, SANS_CHAR))}
+            </text>
+          )}
+        </>
+      );
+    }
     if (node.run === null) {
       const counts = strips.get(node.id) ?? [];
       const most = Math.max(1, node.runs.length);
@@ -620,7 +671,7 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
   return (
     <Stack gap="xs" className="experiment-tree tree-diagram">
       <Group gap="sm" wrap="wrap">
-        {axis.unknownLength.length < runs.runs.length && (
+        {!byStage && axis.unknownLength.length < runs.runs.length && (
           <SegmentedControl size="xs" value={kind} onChange={(value) => setKind(value as AxisKind)}
             aria-label="Place the checkpoints by"
             data={[{ value: "share", label: "fraction of training", disabled: Boolean(along?.shareRefused) }, { value: "iteration", label: "iteration" }]} />
@@ -628,11 +679,13 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
         {along?.shareRefused && axis.unknownLength.length < runs.runs.length && (
           <Text size="xs" c="dimmed">not by fraction of training: {along.shareRefused}</Text>
         )}
-        <Box w={240}>
-          <RangeSlider size="xs" min={0} max={1} step={0.005} minRange={MIN_SHOWN} value={shown} onChange={setShown}
-            label={(value) => placeText(axis.low + value * (axis.high - axis.low))}
-            thumbFromLabel="Show from" thumbToLabel="Show to" aria-label="Part of training shown" />
-        </Box>
+        {!byStage && (
+          <Box w={240}>
+            <RangeSlider size="xs" min={0} max={1} step={0.005} minRange={MIN_SHOWN} value={shown} onChange={setShown}
+              label={(value) => placeText(axis.low + value * (axis.high - axis.low))}
+              thumbFromLabel="Show from" thumbToLabel="Show to" aria-label="Part of training shown" />
+          </Box>
+        )}
         {zoomed && <Button size="compact-xs" variant="light" onClick={() => setShown([0, 1])}>Show all of training</Button>}
         <Button size="compact-xs" variant="subtle" onClick={() => setExpanded(allExpanded(root))}>Expand all</Button>
         <Button size="compact-xs" variant="subtle" onClick={() => setExpanded(collapsed(root))}>Collapse all</Button>
@@ -649,19 +702,24 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
       <Text size="xs" c="dimmed">
         {plural(runs.runs.length, "run")}, split by the hyperparameters they differ in (drag a column's heading to reorder the split, × hides a column).
         {selecting ? ` Click a checkpoint to select it, drag to select a range (Alt: deselect)${selecting.selectable ? "; only analysed ones can be selected" : ""}.` : ""}
-        {" Ctrl/⌘ + scroll zooms, or drag across the scale; scroll sideways to pan."}
-        {kind === "share" && axis.unknownLength.length > 0 && ` ${plural(axis.unknownLength.length, "run")} without a recorded length end at their last checkpoint.`}
+        {byStage ? " Each run's line is how far it is through its stages: what it sets up, what it runs, its wrap-up."
+          : " Ctrl/⌘ + scroll zooms, or drag across the scale; scroll sideways to pan."}
+        {!byStage && kind === "share" && axis.unknownLength.length > 0 && ` ${plural(axis.unknownLength.length, "run")} without a recorded length end at their last checkpoint.`}
         {withoutIteration > 0 && ` ${plural(withoutIteration, "checkpoint")} without an iteration cannot be placed.`}
       </Text>
       <Box ref={box} mah={LONG_LIST_HEIGHT} h={`min(${LONG_LIST_HEIGHT}, ${HEADER + drawingHeight + 12}px)`}
         style={{ overflow: "auto", position: "relative", userSelect: "none", WebkitUserSelect: "none" }}>
         <Box style={{ position: "sticky", top: 0, zIndex: 1, background: "var(--tree-ground)", width }}>
-          <svg width={width} height={HEADER} role="group" aria-label="The scale of training: drag across it to zoom in"
+          <svg width={width} height={HEADER} role="group"
+            aria-label={byStage ? "The stages of a run" : "The scale of training: drag across it to zoom in"}
             style={{ display: "block", touchAction: "none" }} onPointerDown={onScaleDown} onPointerMove={onScaleMove}
-            onPointerUp={onScaleUp} onPointerCancel={() => { setZoomBand(null); levelDrag.cancel(); }} onDoubleClick={() => setShown([0, 1])}>
-            <rect x={axisStart} y={0} width={axisWidth} height={HEADER} fill="transparent" style={{ cursor: "zoom-in" }}>
-              <title>Drag across to show that part of training; double-click to show all of it</title>
-            </rect>
+            onPointerUp={onScaleUp} onPointerCancel={() => { setZoomBand(null); levelDrag.cancel(); }}
+            onDoubleClick={byStage ? undefined : () => setShown([0, 1])}>
+            {!byStage && (
+              <rect x={axisStart} y={0} width={axisWidth} height={HEADER} fill="transparent" style={{ cursor: "zoom-in" }}>
+                <title>Drag across to show that part of training; double-click to show all of it</title>
+              </rect>
+            )}
             {zoomBand && Math.abs(zoomBand.x1 - zoomBand.x0) >= 4 && (
               <rect x={Math.min(zoomBand.x0, zoomBand.x1)} y={2} width={Math.abs(zoomBand.x1 - zoomBand.x0)} height={HEADER - 4}
                 fill="var(--mantine-primary-color-light)" stroke="var(--mantine-primary-color-filled)" pointerEvents="none" />
@@ -676,7 +734,17 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
                 onReset={() => setColumnWidths(Object.fromEntries(Object.entries(columnWidths).filter(([key]) => key !== level)))}
                 label={`Width of the ${headingOf(level)} column`} />
             ))}
-            {ticks.map((tick) => (
+            {/* by stage: each milestone named from its mark, cut to its part (whole, and what it is made of, on hover) */}
+            {byStage && stages.strip && milestones.map((milestone, index) => (
+              <g key={`${milestone.label} ${index}`} className="tree-stage-name" data-kind={milestone.kind}>
+                <title>{milestone.members.length > 0 ? `${milestone.label}: ${milestone.members.join(" › ")}` : milestone.label}</title>
+                <line x1={xOf(milestone.from)} x2={xOf(milestone.from)} y1={HEADER - 6} y2={HEADER} stroke="var(--mantine-color-gray-5)" />
+                <text x={xOf(milestone.from) + 2} y={HEADER - 10} fontSize={STAGE_SIZE} fill="var(--mantine-color-dimmed)">
+                  {clip(milestone.label, fits((milestone.to - milestone.from) * axisWidth - 6, STAGE_SIZE))}
+                </text>
+              </g>
+            ))}
+            {!byStage && ticks.map((tick) => (
               <g key={tick}>
                 <line x1={xOf(tick)} x2={xOf(tick)} y1={HEADER - 6} y2={HEADER} stroke="var(--mantine-color-gray-5)" />
                 <text x={xOf(tick)} y={HEADER - 10} fontSize={10} fill="var(--mantine-color-dimmed)"
@@ -690,6 +758,7 @@ export function ExperimentTree({ runs: every, selecting, lit, analysed, marks, c
             {/* the headings of what is after the checkpoints, written as the levels' are */}
             {statusColumn > 0 && <text x={statusX} y={HEADING_BASELINE} textAnchor="middle" fontSize={HEADING_SIZE} fontWeight={700} fill="var(--tree-heading)">status</text>}
             {selecting && <text x={selectedX} y={HEADING_BASELINE} fontSize={HEADING_SIZE} fontWeight={700} fill="var(--tree-heading)">selected</text>}
+            {byStage && <text x={selectedX} y={HEADING_BASELINE} fontSize={HEADING_SIZE} fontWeight={700} fill="var(--tree-heading)">now</text>}
           </svg>
         </Box>
         <svg width={width} height={drawingHeight} style={{ display: "block", touchAction: "none", userSelect: "none" }}

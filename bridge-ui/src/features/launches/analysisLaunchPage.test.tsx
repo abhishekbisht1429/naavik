@@ -7,7 +7,7 @@ import { afterEach, expect, test } from "vitest";
 import { bridgeClient } from "../../api/client";
 import { BridgeProvider } from "../../api/hooks";
 import type { Model } from "../../api/models";
-import { fakeBridge, json } from "../../api/testing";
+import { event, fakeBridge, json, liveEventStream, message } from "../../api/testing";
 import { routeTree } from "../../app/router";
 
 afterEach(cleanup);
@@ -49,6 +49,8 @@ interface Options {
   listing?: Model<"MissionCheckpointsView">;
   /** The other launches that analysed the same launch (by name), with the session file each ran. */
   others?: Record<string, string>;
+  /** What its runs said of their progress (`launch.run_progress`'s data, one per run); none: its stream is not there. */
+  progress?: Record<string, unknown>[];
 }
 
 function status(options: Options) {
@@ -74,6 +76,11 @@ function renderAt(path: string, options: Options = {}) {
     if (url.pathname === "/api/v1/missions") {
       const others = Object.entries(options.others ?? {}).map(([mission, file]) => ({ mission, created: null, one_session_file: file, kind: "analysis" }));
       return json({ ...NONE, items: [{ mission: EVAL, created: null, one_session_file: FILE, kind: "analysis" }, ...others] });
+    }
+    if (url.pathname === `/api/v1/missions/${EVAL}/progress/events` && options.progress) {
+      const stream = liveEventStream();
+      stream.send(message("events", "1", { reset: false, events: options.progress.map((data, index) => event("launch.run_progress", index + 1, data)) }));
+      return stream.response;
     }
     if (url.pathname === `/api/v1/missions/${SOURCE}/checkpoints` && options.listing) return json(options.listing);
     if (url.pathname === "/api/v1/presentation/analysis/quantities" && options.measured) return json(options.measured);
@@ -226,6 +233,34 @@ test("how the launch went is under Run details, closed at first: its phases, run
   expect(inside.queryByRole("button", { name: "Select by rule" })).toBeNull();
   expect(inside.queryByRole("checkbox")).toBeNull();
   expect(screen.getAllByRole("button", { name: "Cancel all" })).toHaveLength(1);                // each action once
+});
+
+test("its runs are drawn by the stages they go through, not by iteration: the milestones named, each run's place and what it runs", async () => {
+  const plan = { iterations: 157, epochs: 1, setup: ["trained_model"], pre_iteration: [], steps: ["forward", "segmentation_scores"], post_iteration: ["data_recorder"], teardown: [] };
+  const progressOf = (experiment: string, over: Record<string, unknown>) => ({
+    experiment, iteration: null, per_second: 2, max_iterations: 157, checkpoints: [], stopping: null, finished: null, plan, ...over,
+  });
+  renderAt(`/launches/${EVAL}`, { progress: [
+    progressOf("eval/000", { iteration: 157, finished: "ok" }),
+    progressOf("eval/001", { iteration: 57, phase: "step", component: "segmentation_scores" }),
+    progressOf("eval/003", { iteration: 0, phase: "setup", component: "trained_model", finished: "failed" }),
+  ] });
+  await title(`Analysis launch: ${EVAL}`);
+  fireEvent.click(fold());
+  const inside = within(details()!);
+  expect(await inside.findByRole("img", { name: "eval/001: batch 57 of 157 · segmentation_scores" })).toBeTruthy();
+  expect(inside.getByRole("img", { name: "eval/003: failed in setup: trained_model" })).toBeTruthy();
+  expect(inside.getByRole("img", { name: "eval/000: done" })).toBeTruthy();
+  expect(inside.getByRole("img", { name: "eval/extra: queued" })).toBeTruthy();
+  // The scale is a run's strip: its milestones, nothing of training to place by or to zoom into.
+  // (each named from its mark, cut to its part; whole, with what it is made of, on hover)
+  const scale = inside.getByRole("group", { name: "The stages of a run" });
+  expect([...scale.querySelectorAll(".tree-stage-name title")].map((each) => each.textContent)).toEqual([
+    "setup: trained_model", "pass over the data: forward › segmentation_scores › data_recorder", "wrap-up",
+  ]);
+  expect(inside.queryByRole("radiogroup", { name: "Place the checkpoints by" })).toBeNull();
+  expect(inside.queryByLabelText("Part of training shown")).toBeNull();
+  expect(inside.getByText("batch 57 of 157 · segmentation_scores")).toBeTruthy();              // said on its row too
 });
 
 test("Run details open by themselves for a setup step that failed, and for a setup step the address asks for", async () => {
