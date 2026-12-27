@@ -39,6 +39,18 @@ export interface TreeCheckpoint {
   path?: string;
 }
 
+/** Where the analysis of a checkpoint stands while it has no results to show: waiting, running, or ended without. */
+export type MarkState = "queued" | "running" | "failed" | "stopped";
+
+/** A checkpoint's mark: where its analysis stands, and what is said of it on hover. */
+export interface CheckpointMark {
+  state: MarkState;
+  said: string;
+}
+
+/** What each mark is called (the legend's and a dot's words). */
+export const MARK_NAMES: Record<MarkState, string> = { queued: "queued", running: "running", failed: "failed", stopped: "stopped" };
+
 /** A run of a tree: its key (on a launch's tree, its experiment's name), its value of each level (absent:
  * not set), and its checkpoints. */
 export interface TreeRun {
@@ -65,6 +77,24 @@ export interface TreeRuns {
   /** Levels split by last, after the seeds, unless the levels are put in another order (what a run was
    * analysed with, under the run's own settings). */
   lastLevels?: ReadonlySet<string>;
+  /** The name a level is hidden under where it is not its own (`withoutHidden`): a setting hidden is hidden in
+   * every tree, by the name the core gives it. */
+  hiddenAs?: ReadonlyMap<string, string>;
+}
+
+/** The name `level` of `made` is hidden under. */
+export const hiddenName = (made: TreeRuns, level: string) => made.hiddenAs?.get(level) ?? level;
+
+/** `made` split no more by the levels the reader hid (`hidden`: the names they are hidden under): its runs without
+ * their values of them, so runs told apart by nothing else stand side by side under one branch. `left`: the levels
+ * left out that its runs differ in (what hiding changed here: each may be shown again). */
+export function withoutHidden(made: TreeRuns, hidden: readonly string[]): { made: TreeRuns; left: string[] } {
+  if (hidden.length === 0) return { made, left: [] };
+  const left = [...valueCounts(made.runs)].filter(([level, count]) => count > 1 && hidden.includes(hiddenName(made, level)))
+    .map(([level]) => level);
+  if (left.length === 0) return { made, left };
+  const runs = made.runs.map((run) => ({ ...run, values: new Map([...run.values].filter(([level]) => !left.includes(level))) }));
+  return { made: { ...made, runs }, left };
 }
 
 /** The short name of each setting of a listing (`optimizer:optimizer.kwargs.lr` -> `lr`; a seed is "seed"). */
@@ -176,18 +206,21 @@ export function experimentTree(made: TreeRuns, asked: string[] = []): TreeNode {
   return build(made.runs, new Set(), "", null, made.name, 0);
 }
 
-/** A node told apart from its levels' order: the values on its path, in any order. */
-const valuesOf = (id: string) => id.split("\u0000").filter(Boolean).sort().join("\u0000");
+/** A node told apart from its levels' order: the values on its path, in any order, those of the levels `ignoring`
+ * left out. */
+const valuesOf = (id: string, ignoring: readonly string[] = []) => id.split("\u0000")
+  .filter((part) => part !== "" && !ignoring.some((level) => part.startsWith(`${level}=`))).sort().join("\u0000");
 
 /** What is open in `next`, the tree again with its levels in another order: each node whose path has the
  * values of a node open in `before` (lr 0.1 under wd 0 is wd 0 under lr 0.1); the first-open rule when
- * branches were open but none is any more (all closed stays all closed). */
-export function reopened(before: TreeNode, expanded: ReadonlySet<string>, next: TreeNode): Set<string> {
-  const wasOpen = new Set([...expanded].filter((id) => nodeOf(before, id) !== null).map(valuesOf));
+ * branches were open but none is any more (all closed stays all closed). `ignoring`: levels one of the two trees
+ * is split by and the other is not (hidden, or shown again): a node is the same whatever its value of them. */
+export function reopened(before: TreeNode, expanded: ReadonlySet<string>, next: TreeNode, ignoring: readonly string[] = []): Set<string> {
+  const wasOpen = new Set([...expanded].filter((id) => nodeOf(before, id) !== null).map((id) => valuesOf(id, ignoring)));
   const open = new Set<string>();
   const walk = (node: TreeNode) => {
     if (node.children.length === 0) return;
-    if (node.depth === 0 || wasOpen.has(valuesOf(node.id))) open.add(node.id);
+    if (node.depth === 0 || wasOpen.has(valuesOf(node.id, ignoring))) open.add(node.id);
     node.children.forEach(walk);
   };
   walk(next);

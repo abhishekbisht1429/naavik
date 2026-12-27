@@ -299,6 +299,28 @@ values), in the plan and in its `record.json`. An experiment that reads a
 checkpoint copy also records `copied_from: {host, checkpoint}`, the
 original; its `checkpoint` is the copy it read.
 
+### Values asked at launch
+
+A session file writes the plain word `ask_at_launch` where a value goes
+(`lr: ask_at_launch`, `model_checkpoint_path: ask_at_launch`) to leave it
+to whoever launches the session. Each recipe that uses the file gives the
+value in the mission file: an `overrides` entry, a `vary` row, or, for the
+place `from_mission` writes a checkpoint at (`into`), the checkpoint. A
+recipe that leaves a place asked is an error naming the recipe, the place
+and the session file, wherever the mission is compiled (`naavik validate`,
+`launch`, the preview). An override whose value is `ask_at_launch` gives
+nothing.
+
+A session file launched by itself is given the value with `--override
+PATH=VALUE` (`naavik launch --session`, `naavik run`); the control room's
+launch box asks for each such place. A check of the file as written (the
+session editor's, `check_session_config`) reports no problem for an asked
+place: a note lists what is asked, and a component holding one is checked
+when a launch gives the value. A session built directly from a config that
+still asks is refused before anything is built. It stands
+for a value of any kind, not for a key or a component's name;
+`session_config.components_package` cannot be asked.
+
 ### Addresses
 
 `{component?, path}` names one value in the selected session of the

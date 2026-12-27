@@ -65,7 +65,8 @@ const TYPES = { str: "string", int: "integer", float: "number", bool: "boolean",
 /** `described` (`/session-config`) as the schema of a session_config whose
  * fields are `written`: its optional fields with their defaults; the fields
  * saying how long it runs, integers, while none of them is written (it
- * gives exactly one). A required field is not offered: none has a default,
+ * gives exactly one; a type that takes no length, an analysis, names none).
+ * A required field is not offered: none has a default,
  * and a missing one is the session's check to name. */
 export function sessionConfigSchema(described: Model<"SessionConfigDescriptionView">, written: Set<string>): Schema {
   const properties: Record<string, Schema> = {};
@@ -105,7 +106,9 @@ export function useCatalog(session: ConfigNode) {
   };
   const components = useDomain("/api/v1/catalog/components", init, { staleTime: 60_000 });
   const roles = useDomain("/api/v1/catalog/roles", init, { staleTime: 60_000 });
-  const described = useDomain("/api/v1/session-config", {}, { staleTime: Infinity });
+  // Of a session of its type: an analysis takes no run length, so none is offered for one.
+  const described = useDomain("/api/v1/session-config", sessionType ? { params: { query: { session_type: sessionType } } } : {},
+    { staleTime: Infinity });
   // naavik's own: the same while the bridge runs.
   const imports = useDomain("/api/v1/session-imports", {}, { staleTime: Infinity });
   const kind = sessionType ?? "training";

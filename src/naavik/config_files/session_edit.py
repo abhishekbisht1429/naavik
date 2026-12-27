@@ -435,16 +435,58 @@ class SharedComponentEditPlan:
 
     @property
     def saveable(self) -> bool:
-        return not self.problems and not any(self.checks.values())
+        """Whether saving would write it: the component checks, and so does
+        every session using it."""
+        return self.writable and not any(self.checks.values())
+
+    @property
+    def writable(self) -> bool:
+        """Whether its file can be written, whatever the sessions' checks
+        say: the component itself checks (what
+        `save_shared_component_edit(allow_invalid_sessions=True)` writes; a
+        session using it may fail for a reason of its own, to be finished
+        later, as `SessionEditPlan.writable` has it)."""
+        return not self.problems
+
+
+#: (registered name, its values, session_type=, components_package=) -> the component's problems
+#: (`naavik.components.isolated_project.check_component`, of a repository).
+ComponentCheck = Callable[..., Sequence[str]]
+
+
+def _made_as(sessions: Mapping[str, Mapping]) -> list[tuple[str, str | None]]:
+    """How each of `sessions` (file -> its config) makes its components: its
+    (session type, components package), each once, in their order."""
+    from naavik.session.config import TRAINING_SESSION_TYPE, normalize_session_type
+
+    made: dict[tuple[str, str | None], None] = {}
+    for config in sessions.values():
+        settings = config.get("session_config")
+        package = settings.get("components_package") if isinstance(settings, Mapping) else None
+        try:
+            kind = normalize_session_type(config.get("session_type") or TRAINING_SESSION_TYPE)
+        except (TypeError, ValueError):
+            continue            # its own check says so
+        made[kind, package if isinstance(package, str) and package.strip() else None] = None
+    return list(made)
 
 
 def plan_shared_component_edit(
         edit: ConfigEdit, instance: str, *, root: str | os.PathLike,
-        check_component: Callable[[str, Mapping], Sequence[str]],
-        session_type: str, reader=None, check_sessions: SessionsCheck = check_in_this_process,
+        check_component: ComponentCheck,
+        session_type: str, components_package: str | None = None,
+        reader=None, check_sessions: SessionsCheck = check_in_this_process,
 ) -> SharedComponentEditPlan:
-    """Plan an edit to a component defined by a fragment, checking its users."""
+    """Plan an edit to a component defined by a fragment, checking its users.
+    The component is checked as the sessions using it make it: with each
+    one's session type and components package (it checks when it does for
+    one of them; a session that cannot use it says so in its own check), and
+    with `session_type` and `components_package` only when none uses it.
+    A component holding a value asked at launch (`ask_at_launch`) is left to
+    the launch's check, as a session's check leaves it: its own code is not
+    asked about a value it does not have yet."""
     from naavik.components.config import parse_session_config
+    from naavik.session.ask_at_launch import asked_in
     from naavik.config_files.edits import resolve_or_refuse
     from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
 
@@ -467,35 +509,54 @@ def plan_shared_component_edit(
             or _without_entry(base.session, entry) != _without_entry(resolved.session, entry)):
         raise PlanError([Problem(f"Edit only the component '{instance}' defined in this file.")])
     data = edited_file_text(edit, path, reader=reader)
-    try:
-        selected = parse_session_config(
-            framework.with_entry({}, instance, framework.component_entry_of(resolved.session, instance)),
-            session_type=session_type,
-        ).components[instance]
-        messages = check_component(framework.registered_name_of(instance), selected.config)
-    except (TypeError, ValueError) as error:
-        messages = (str(error),)
+    users = graph.affected_by(path, (SESSION,), component=instance)
+    loaded = _loaded(users, {path: data}, reader)
+
+    def said(kind: str, package: str | None) -> Sequence[str]:
+        try:
+            selected = parse_session_config(
+                framework.with_entry({}, instance, framework.component_entry_of(resolved.session, instance)),
+                session_type=kind,
+            ).components[instance]
+            if next(asked_in(selected.config), None) is not None:
+                return ()
+            return check_component(framework.registered_name_of(instance), selected.config,
+                                   session_type=kind, components_package=package)
+        except (TypeError, ValueError) as error:
+            return (str(error),)
+
+    messages: dict[str, None] = {}
+    for kind, package in _made_as(loaded[0]) or [(session_type, components_package)]:
+        found = said(kind, package)
+        if not found:
+            messages = {}
+            break
+        messages.update(dict.fromkeys(found))
     problems = tuple(Problem(message, ProblemKind.INVALID_VALUE, Location(file=path, path=entry))
                      for message in messages)
-    users = graph.affected_by(path, (SESSION,), component=instance)
-    return SharedComponentEditPlan(data, expected, problems, _checks(users, {path: data}, reader, check_sessions))
+    return SharedComponentEditPlan(data, expected, problems,
+                                   _checks(users, {path: data}, reader, check_sessions, loaded))
 
 
 def save_shared_component_edit(
         edit: ConfigEdit, instance: str, *, root: str | os.PathLike,
-        check_component: Callable[[str, Mapping], Sequence[str]],
-        session_type: str, reader=None, check_sessions: SessionsCheck = check_in_this_process,
-        history: versions.History | None = None,
+        check_component: ComponentCheck,
+        session_type: str, components_package: str | None = None,
+        reader=None, check_sessions: SessionsCheck = check_in_this_process,
+        history: versions.History | None = None, allow_invalid_sessions: bool = False,
 ) -> ConfigSource:
     """Write the edit `plan_shared_component_edit` plans, if its file has
     not changed since and every session using the component checks; refused
-    (`PlanError`, every problem) otherwise. `history` as `save_session_edit`
-    says. Returns the file written."""
+    (`PlanError`, every problem) otherwise. `allow_invalid_sessions` writes
+    it whatever the sessions' checks say, the component itself checking
+    (a session using it is finished later, as `save_session_edit` has it).
+    `history` as `save_session_edit` says. Returns the file written."""
     from naavik.config_files import writing
 
     plan = plan_shared_component_edit(edit, instance, root=root, check_component=check_component,
-                                      session_type=session_type, reader=reader, check_sessions=check_sessions)
-    if not plan.saveable:
+                                      session_type=session_type, components_package=components_package,
+                                      reader=reader, check_sessions=check_sessions)
+    if not (plan.writable if allow_invalid_sessions else plan.saveable):
         raise PlanError([*plan.problems, *(Problem(f"{file}: {message}", ProblemKind.INVALID_VALUE,
                                                    Location(file=file))
                                            for file, messages in plan.checks.items() for message in messages)])
@@ -723,18 +784,27 @@ def _affected_sessions(edit: SessionEdit, would_write: Mapping[str, bytes], grap
     return [edit.session_file, *sorted(others)]
 
 
-def _checks(sessions: Sequence[str], would_write: Mapping[str, bytes], reader,
-            check_sessions: SessionsCheck) -> dict[str, tuple[str, ...]]:
-    """Each session's problems with the plan applied: why it would not load,
-    or what its check says."""
+def _loaded(sessions: Sequence[str], would_write: Mapping[str, bytes],
+            reader) -> tuple[dict[str, Any], dict[str, tuple[str, ...]]]:
+    """Each session's config with the plan applied, and why each other one
+    would not load."""
     pending = PendingFiles(reader, would_write)
-    checks: dict[str, tuple[str, ...]] = {}
     loaded: dict[str, Any] = {}
+    failed: dict[str, tuple[str, ...]] = {}
     for session in sessions:
         try:
             loaded[session] = load_session(session, reader=pending, allow_path_placeholders=True).session
         except ConfigFileError as error:
-            checks[session] = (str(error),)
+            failed[session] = (str(error),)
+    return loaded, failed
+
+
+def _checks(sessions: Sequence[str], would_write: Mapping[str, bytes], reader,
+            check_sessions: SessionsCheck, read=None) -> dict[str, tuple[str, ...]]:
+    """Each session's problems with the plan applied: why it would not load,
+    or what its check says (`read`: what `_loaded` found of them)."""
+    loaded, failed = read if read is not None else _loaded(sessions, would_write, reader)
+    checks = dict(failed)
     found = check_sessions(loaded) if loaded else {}
     for session in sessions:
         if session not in checks:

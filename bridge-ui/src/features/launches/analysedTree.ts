@@ -5,8 +5,10 @@
  * a run not analysed (its experiment). Selections are by checkpoint key (`iteration@row`), as on the Analyse page. */
 
 import type { AnalysedCheckpoint, AnalysisSetting } from "../../api/analysis";
+import type { Model } from "../../api/models";
+import { stateLabel, stateTone } from "../../ui/StateBadge";
 import { checkpointKey } from "./checkpointSelection";
-import { experimentLevels, type TreeCheckpoint, type TreeRun, type TreeRuns } from "./experimentTree";
+import { type CheckpointMark, experimentLevels, type MarkState, type TreeCheckpoint, type TreeRun, type TreeRuns } from "./experimentTree";
 import { type RunAnalysis, settingLabels } from "./resultsTable";
 
 /** A tree of the runs analysed, and which of its checkpoints were. */
@@ -147,4 +149,75 @@ export function checkpointsOf(selected: ReadonlySet<string>, tree: AnalysedTree)
 export function keptSelection(kept: readonly string[], tree: AnalysedTree): Set<string> {
   const rows = new Set(kept);
   return new Set([...tree.selectable].filter((key) => rows.has(key) || rows.has(key.slice(key.indexOf("@") + 1))));
+}
+
+/** Where the analyses of an analysis launch stand: the launch, the training launch they read (`source`), what each
+ * of its experiments analyses (`MissionStatus.analysed`) and its experiments' states. */
+export interface Standing {
+  mission: string;
+  source: string;
+  analysed: Model<"MissionStatus">["analysed"];
+  experiments: readonly Model<"ExperimentState">[];
+}
+
+/** Where an experiment in `state` stands as a mark; null: it ended well (its results are what shows it). */
+export function markOf(state: string): MarkState | null {
+  const tone = stateTone(state);
+  return tone === "green" ? null : tone === "red" ? "failed" : tone === "orange" ? "stopped" : tone === "blue" ? "running" : "queued";
+}
+
+/** Of several analyses of one checkpoint, the mark that is said: a failure first, then what still runs or waits. */
+const MARK_RANK: Record<MarkState, number> = { failed: 3, running: 2, queued: 1, stopped: 0 };
+
+/** The experiments of `standing`'s launch that analyse a checkpoint of its `source`: each with what it analyses and
+ * its state ("no status": the launch does not say it yet), in the launch's order. */
+export function standingAnalyses(standing: Standing) {
+  const states = new Map(standing.experiments.map((each) => [each.name, each]));
+  const named = [...standing.experiments.map((each) => each.name), ...Object.keys(standing.analysed).filter((name) => !states.has(name))];
+  return named.flatMap((name) => {
+    const of = standing.analysed[name];
+    if (!of || of.mission !== standing.source) return [];
+    const row = states.get(name);
+    return [{ name, run: of.experiment, iteration: of.iteration, state: row?.state ?? "no status", why: (row?.waiting ?? row?.detail) || null }];
+  });
+}
+
+/** `tree` with where the launch's analyses stand: every checkpoint it analyses is on the tree (`analysing`, by
+ * checkpoint key; a row given one its listing lacks), and one whose analysis has not ended well is marked, on every
+ * row of its training run that has no result there. A run analysed with several of the analysis's own settings has
+ * a row for each: the mark is on each of them without a result, since the launch does not say which experiment is
+ * which row's. */
+export function withStanding(tree: AnalysedTree, standing: Standing): { tree: AnalysedTree; marks: Map<string, CheckpointMark>; analysing: Set<string> } {
+  // By training run, then iteration: the mark there (null: its analysis ended well).
+  const at = new Map<string, Map<number, CheckpointMark | null>>();
+  for (const each of standingAnalyses(standing)) {
+    if (each.iteration === null) continue;
+    const state = markOf(each.state);
+    const of = at.get(each.run) ?? new Map<number, CheckpointMark | null>();
+    const there = of.get(each.iteration) ?? null;
+    const said = `${each.name}: ${stateLabel(each.state)}${each.why ? ` (${each.why})` : ""}`;
+    of.set(each.iteration, state === null ? there
+      : !there ? { state, said }
+        : { state: MARK_RANK[state] > MARK_RANK[there.state] ? state : there.state, said: `${there.said}\n${said}` });
+    at.set(each.run, of);
+  }
+  const marks = new Map<string, CheckpointMark>();
+  const analysing = new Set<string>();
+  const rows = tree.runs.runs.map((run): TreeRun => {
+    const analysis = tree.analysisOf.get(run.run);
+    if (analysis && analysis.run.launch !== standing.source) return run;      // another launch's run
+    const found = at.get(analysis ? analysis.run.experiment : run.run);
+    if (!found) return run;
+    const listedAt = new Set(run.checkpoints.map((checkpoint) => checkpoint.iteration));
+    const added: TreeCheckpoint[] = [];
+    for (const [iteration, mark] of found) {
+      const key = checkpointKey(run.run, iteration);
+      analysing.add(key);
+      if (tree.selectable.has(key)) continue;
+      if (mark) marks.set(key, mark);
+      if (!listedAt.has(iteration)) added.push({ iteration, total_iterations: run.checkpoints[0]?.total_iterations ?? null });
+    }
+    return added.length ? { ...run, checkpoints: [...run.checkpoints, ...added] } : run;
+  });
+  return { tree: { ...tree, runs: { ...tree.runs, runs: rows } }, marks, analysing };
 }

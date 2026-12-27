@@ -162,18 +162,22 @@ def default_outcome(tags: Sequence[str], *, reading: str = "mean_last_n") -> Out
 
 def run_state(state: str | None) -> str | None:
     """How a run stands (`FINISHED` ... `FAILED`) from its row's state
-    (`services.status`); None when not known."""
+    (`services.status`); None when not known: no row, or a row whose
+    state says it is not (`NOT_KNOWN_STATES`: never taken as waiting).
+    One that will never run (`NEVER_RAN_STATES`) failed; it does not wait."""
     if state is None:
         return None
     if state == "done":
         return FINISHED
     if state == "running":
         return RUNNING
-    from naavik.launcher.services.status import STOPPED_STATES, ended_failing
+    from naavik.launcher.services.status import NEVER_RAN_STATES, NOT_KNOWN_STATES, STOPPED_STATES, ended_failing
 
+    if state in NOT_KNOWN_STATES:
+        return None
     if state in STOPPED_STATES:
         return STOPPED
-    if ended_failing(state):
+    if ended_failing(state) or state in NEVER_RAN_STATES:
         return FAILED
     return QUEUED
 

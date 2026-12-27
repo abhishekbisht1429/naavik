@@ -255,12 +255,44 @@ export function useStream<State>(
  * changes, as it is never shown anew. */
 export const FRAME_QUERIES = ["/api/v1/graphs/file-and-launch"];
 
+/** Where the control room's pages (this browser's tabs on one bridge) tell each other that something changed. */
+export const CHANGED_CHANNEL = "naavik:changed";
+/** This page, among them: what it says itself it does not hear as news. */
+const THIS_PAGE = `${Date.now()}-${Math.random()}`;
+
 /** Something changed what the bridge answers: every answer kept is asked
  * for again when next shown (not now: a screen refreshes what it changed),
- * and what the frame shows at once. */
+ * and what the frame shows at once. An answer still on its way was asked
+ * for before the change, so it is not taken as the newest: one for what is
+ * shown is asked for again, one for what is not is dropped (asked for when
+ * next shown). The control room's other pages are told (`useChangedElsewhere`). */
 export async function markChanged(queries: QueryClient): Promise<void> {
+  const underway = new Set(queries.getQueryCache().findAll({ fetchStatus: "fetching" }));
+  // Dropped first: dropping one puts it back as it was before it was asked for, which must not undo the marking.
+  await queries.cancelQueries({ fetchStatus: "fetching" });
   await queries.invalidateQueries({ refetchType: "none" });
   for (const key of FRAME_QUERIES) void queries.refetchQueries({ queryKey: [key], type: "active" });
+  void queries.refetchQueries({ type: "active", predicate: (query) => underway.has(query) && query.state.fetchStatus !== "fetching" });
+  if (typeof BroadcastChannel !== "undefined") {
+    const channel = new BroadcastChannel(CHANGED_CHANNEL);
+    channel.postMessage({ from: THIS_PAGE });
+    channel.close();
+  }
+}
+
+/** For the control room's frame: when another of its pages (another tab on the same bridge) changes something
+ * (`markChanged` there), what this one holds is of before it too. What it shows is asked for again at once, the
+ * rest when next shown: a mission's page left open does not go on showing a launch deleted from Home in another tab. */
+export function useChangedElsewhere(): void {
+  const queries = useQueryClient();
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel(CHANGED_CHANNEL);
+    channel.onmessage = (event: MessageEvent) => {
+      if ((event.data as { from?: string } | null)?.from !== THIS_PAGE) void queries.invalidateQueries();
+    };
+    return () => channel.close();
+  }, [queries]);
 }
 
 // -- operations ------------------------------------------------------------------------

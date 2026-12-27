@@ -7,7 +7,12 @@ from naavik.session.registry import register_session_type
 
 @register_session_type(ANALYSIS_SESSION_TYPE)
 class AnalysisSession(Session):
-    """Analysis workflow driven by a trained-model session checkpoint."""
+    """Analysis workflow driven by a trained-model session checkpoint.
+
+    It takes no run length: it runs one pass, the batches of its
+    `data_manager` once, or its steps once when it has none."""
+
+    run_length_fields = ()
 
     @classmethod
     def _replaced_defaults(cls) -> Mapping[str, str]:

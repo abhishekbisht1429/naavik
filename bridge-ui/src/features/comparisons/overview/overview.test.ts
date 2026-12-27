@@ -115,13 +115,13 @@ test("the overview is asked its outcome and launches", () => {
   expect(overviewQuery("m.yaml", { reading: "last", launches: [] })).not.toHaveProperty("metric");
 });
 
-test("long values are said in short: a path by its last parts, other text cut in the middle", () => {
+test("long values are said in short: a path by its last parts, other text by its start", () => {
   const path = "/root/project/tmp/missions/checkpoint-copies/b2f75ac91b478e534d6fcbe105/tasks/job_0/sessions/s1/checkpoints/1950";
   expect(shortText(path)).toBe("…/sessions/s1/checkpoints/1950");
   expect(shortText(path, 20)).toBe("…/checkpoints/1950");
   expect(shortText("short")).toBe("short");
   const long = "a".repeat(20) + "b".repeat(20);
-  expect(shortText(long, 11)).toBe("aaaaa…bbbbb");
+  expect(shortText(long, 11)).toBe("aaaaaaaaaa…");
   expect(shortText("/" + "x".repeat(40), 12)).toHaveLength(12);         // a last part too long itself: cut too
 });
 

@@ -2,11 +2,17 @@
  * hover), centred on its column's line. A heading dragged to another column's place, or moved with Alt and an arrow
  * key, moves its level (`onMove`); one that can be removed has a × after its name. `useLevelDrag` is the drag: the
  * headings start it, and so may anything else dragged in as a level (a level offered beside the tree); the drawing
- * they are in gives it the pointer as it moves and is let go. */
+ * they are in gives it the pointer as it moves and is let go. In a drawing that zooms the strip may be pinned to its
+ * top (`pinned`: the zoom's `pin` and `scale`): each heading then stays over its column, as large as it is. */
 
-import { type PointerEvent as ReactPointerEvent, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, type ReactNode, useState } from "react";
+
+import type { SvgZoom } from "../svgZoom";
 
 import { clip, fits, HEADING_BASELINE, HEADING_SIZE, SANS_CHAR, textWidth } from "./frame";
+
+/** The room a heading's × takes after its name (px): a column that shows its name whole is that much wider. */
+export const REMOVE_ROOM = 14;
 
 /** How far a press moves before it is a drag, not a click (px). */
 const DRAG_FROM = 4;
@@ -63,7 +69,7 @@ function dropPlace(headings: readonly Heading[], level: string, x: number): numb
   return headings.filter((heading) => heading.level !== level && heading.x < x).length;
 }
 
-export function LevelHeadings({ headings, drag, pointerX, onMove, onRemove, fit = clip }: {
+export function LevelHeadings({ headings, drag, pointerX, onMove, onRemove, onOpen, fit = clip, pinned, only }: {
   headings: readonly Heading[];
   drag: LevelDrag;
   /** Where a pointer is across the drawing. */
@@ -72,20 +78,32 @@ export function LevelHeadings({ headings, drag, pointerX, onMove, onRemove, fit 
   onMove: (level: string, to: number) => void;
   /** The tree split no more by a `removable` level. */
   onRemove?: (level: string) => void;
+  /** A heading asked for what it offers by the keys (Enter, Space); a click is the drag's, let go in place. */
+  onOpen?: (level: string) => void;
   /** A name made to fit so many characters (cut at the end when left out). */
   fit?: (text: string, characters: number) => string;
+  /** The zoom of the drawing they are pinned to the top of (`SvgZoom.pinned` holds them): none, they are drawn
+   * where they are, as part of what zooms. */
+  pinned?: { pin: (x: number) => { transform: string; "data-pin-x"?: number }; scale: SvgZoom["scale"] };
+  /** Of the headings, those drawn here (their places and where one may be dropped are among them all): a row drawn
+   * in two layers draws some in each; the line where a dragged one would go is drawn where none is left out. */
+  only?: (level: string) => boolean;
 }) {
   const dragged = drag.now && drag.moved(drag.now.level) !== 0 ? drag.now : null;
+  // Pinned, a heading is as large as it is while the drawing under it is larger: it follows the pointer by as much.
+  const scale = pinned?.scale ?? 1;
+  const over = (key: string, x: number, drawn: ReactNode) => (pinned ? <g key={key} {...pinned.pin(x)}>{drawn}</g> : drawn);
   return (
     <>
       {headings.map(({ level, name: whole, x, room, removable = false }, place) => {
-        const name = fit(whole, fits(room - (removable ? 14 : 0), HEADING_SIZE, SANS_CHAR));
+        if (only && !only(level)) return null;
+        const name = fit(whole, fits(room - (removable ? REMOVE_ROOM : 0), HEADING_SIZE, SANS_CHAR));
         const width = textWidth(name, HEADING_SIZE, SANS_CHAR);
         const dragging = dragged?.level === level && !dragged.adding;
-        return (
+        return over(level, x,
           <g key={level} className="tree-heading" role="button" tabIndex={0} data-level={level} data-no-pan
             aria-label={`Level ${whole}: drag it to another column, or Alt and an arrow key, to split by it earlier or later`}
-            transform={dragging ? `translate(${drag.moved(level)}, 0)` : undefined}
+            transform={dragging ? `translate(${drag.moved(level) * scale}, 0)` : undefined}
             style={{ cursor: dragging ? "grabbing" : "grab", outline: "none" }}
             onPointerDown={(event) => {
               if (event.button !== 0) return;
@@ -93,35 +111,40 @@ export function LevelHeadings({ headings, drag, pointerX, onMove, onRemove, fit 
               event.currentTarget.ownerSVGElement?.setPointerCapture?.(event.pointerId);
               drag.start(level, pointerX(event));
             }}
+            aria-haspopup={onOpen ? "menu" : undefined}
             onKeyDown={(event) => {
+              if (onOpen && !event.altKey && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onOpen(level); return; }
               if (!event.altKey || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
               event.preventDefault();
               onMove(level, place + (event.key === "ArrowLeft" ? -1 : 1));
             }}>
             <title>{`${whole}: drag to split by it earlier or later`}</title>
-            <rect className="heading-box" x={x - width / 2 - 6} y={6} width={width + 12 + (removable ? 14 : 0)} height={20} rx={5}
+            <rect className="heading-box" x={x - width / 2 - 6} y={6} width={width + 12 + (removable ? REMOVE_ROOM : 0)} height={20} rx={5}
               fill={dragging ? "var(--tree-drag-fill)" : "transparent"} />
             <text x={x} y={HEADING_BASELINE} textAnchor="middle" fontSize={HEADING_SIZE} fontWeight={700}
               fill={dragging ? "var(--tree-drag-ink)" : "var(--tree-heading)"}>{name}</text>
             {removable && onRemove && (
               <text x={x + width / 2 + 4} y={HEADING_BASELINE} fontSize={11} fill="var(--tree-dim)" role="button" aria-label={`Split no more by ${whole}`}
                 style={{ cursor: "pointer" }} onPointerDown={(event) => event.stopPropagation()}
-                onClick={() => onRemove(level)}>×</text>
+                onClick={() => onRemove(level)}><title>{`Hide the ${whole} column: split no more by it`}</title>×</text>
             )}
-          </g>
+          </g>,
         );
       })}
-      {dragged && <DropLine headings={headings} level={dragged.level} x={dragged.x} />}
+      {dragged && !only && <DropLine headings={headings} level={dragged.level} x={dragged.x} over={over} />}
     </>
   );
 }
 
 /** Where a level dragged to `x` would go: a line before the column it would take (after the last, past them all). */
-function DropLine({ headings, level, x }: { headings: readonly Heading[]; level: string; x: number }) {
+function DropLine({ headings, level, x, over }: {
+  headings: readonly Heading[]; level: string; x: number; over: (key: string, x: number, drawn: ReactNode) => ReactNode;
+}) {
   const others = headings.filter((heading) => heading.level !== level);
   if (others.length === 0) return null;
   const before = others[dropPlace(headings, level, x)];
   const last = others[others.length - 1]!;
   const at = before ? before.x - before.room / 2 - 10 : last.x + last.room / 2 + 10;
-  return <line x1={at} x2={at} y1={4} y2={30} stroke="var(--tree-drag-ink)" strokeWidth={2} aria-hidden="true" pointerEvents="none" />;
+  return over("drop", at,
+    <line x1={at} x2={at} y1={4} y2={30} stroke="var(--tree-drag-ink)" strokeWidth={2} aria-hidden="true" pointerEvents="none" />);
 }

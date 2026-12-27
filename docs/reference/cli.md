@@ -104,7 +104,7 @@ current folder); nothing is ever committed.
 | `naavik campaigns new NAME [--description TEXT]` | make a campaign: `<layout.campaigns>/NAME/campaign.yaml` |
 | `naavik campaigns move PATH... --to NAME [--dry-run]` | move files that are in no campaign into one (sessions to its `sessions/`, missions to its `missions/`, fragments to its `shared-components/`), every reference to and from them rewritten; the moves and rewritten names are printed first (`--dry-run`: only printed) |
 | `naavik campaigns rename PATH NAME [--dry-run]` | give a session, mission or shared component file a new name in its folder (`.yaml` kept unless given), every file naming it rewritten and a mission's `name:` following its file's name when they were the same; the plan is printed first (`--dry-run`: only printed). Recorded in the version history, so the launches made from it follow it and undo takes it back |
-| `naavik campaigns new-session NAME --components-package P (--iterations N \| --epochs N) --seed S --sessions-dir D [--campaign C] [--type T] [--device D]` | a new session file in the campaign's `sessions/` |
+| `naavik campaigns new-session NAME --components-package P [--iterations N \| --epochs N] --seed S --sessions-dir D [--campaign C] [--type T] [--device D]` | a new session file in the campaign's `sessions/`; one of `--iterations` and `--epochs` for a training session, neither for an analysis (`--type analysis`), which runs one pass |
 | `naavik campaigns new-mission NAME --session PATH... [--campaign C]` | a new mission file in the campaign's `missions/`, running those sessions of the campaign (as `naavik launch --session` would run the first; one recipe more per further session) |
 
 `--campaign` defaults to `scratch`, the default campaign, made when first
@@ -373,7 +373,7 @@ them). A campaign's page (`/campaigns/NAME`) has **Missions** (its mission
 files as cards: name, when edited, the sessions it runs, its launches in short with the newest one's
 state; **New mission** from one of its sessions, saved in its `missions/`),
 **Sessions** (a tab per type, filtered by name; **New session**, its
-length in iterations or epochs as the bridge describes a `session_config`;
+length in iterations or epochs as the bridge describes a `session_config` of its type (none for an analysis, which runs one pass);
 a list of cards, one per session, by folder, pinned ones first: its name,
 which opens its canvas, when it was edited, the shared files it includes
 (three, the rest on **Show more**; each tagged this campaign or global), and
@@ -514,7 +514,8 @@ be written); see
 The UI's pages: the launches (filters in the address: `/launches?active=1&since=7d`), a
 launch (`/launches/LAUNCH`: of which mission, linked; its experiments, steps, its own events, live, and its operations;
 what it runs after and what runs after it; Resume, Resume or restart
-(those without a checkpoint run again from their config), Extend (the
+(those without a checkpoint run again from their config; both ask for every experiment the page shows
+stopped, one cancelled by itself included, which `naavik resume` takes only when named), Extend (the
 overrides, one PATH=VALUE a line, and which finished experiments), Fetch
 and Cancel), an experiment (its live progress and metrics,
 raw output from its last 256 KiB in its **Logs** tab, record, its [runs](../guide/13-run-registry.md#a-launchs-runs) (each its page; two compared; a notice when one says otherwise than the launch how it ended), its config file as written on

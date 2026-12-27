@@ -15,7 +15,7 @@ from naavik.engine.topology import (
     pin_process_device,
 )
 from naavik import events
-from naavik.engine.session_events import WorkerPipeStore
+from naavik.engine.session_events import WorkerPipeStore, record_plan
 from naavik.session import Session, TrainingSession
 from naavik.runs.recorder import record_worker_device
 from naavik.components.config import (
@@ -311,6 +311,8 @@ def session_process_worker(
             "stop_sync_grace_period": stop_sync_grace_period,
             "stop_sync_poll_interval": stop_sync_poll_interval,
         }
+        # The stages it goes through, for a reader of its progress to place it.
+        record_plan(event_writer, rank, session)
         with session:
             # Its device as this worker uses it, into the launch's run record.
             record_worker_device(event_writer, rank, session)

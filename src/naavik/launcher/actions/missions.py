@@ -622,7 +622,7 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
                             fresh_env: bool = False, cancellation: Cancellation | None = None,
                             override_entries: Sequence[Mapping] = (), fetch_here: bool = True,
                             after: Sequence[str] = (), engine_options: Sequence[str] = (),
-                            analysed: Analysed | None = None):
+                            analysed: Analysed | None = None, vary: Sequence[Mapping] = ()):
     """A session file as a mission of one experiment, built from its
     repository's project file: (CompiledMission, host profile).
     `override_entries`: overrides as a recipe holds them, after
@@ -632,7 +632,9 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
     `analysed`: what this launch of an analysis session file analyses: the
     same mission (the one generated from the session file, so every such
     analysis is a launch of it), with one experiment per checkpoint
-    `analysed`'s recipes choose in place of the one experiment."""
+    `analysed`'s recipes choose in place of the one experiment. `vary`:
+    values to vary, as a recipe holds them: an experiment per combination
+    of them (of each checkpoint analysed)."""
     from naavik.config_files.campaigns import refuse_crossing_campaigns
     from naavik.launcher.compile.compiler import compile_plan
     from naavik.launcher.config.schema import PROJECT_FILE
@@ -654,7 +656,7 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
         config=relative, project=PROJECT_FILE, run_defaults=project.run_defaults,
         overrides=list(overrides), note=note, gpus=gpus, walltime=walltime,
         override_entries=override_entries, after=[*after, *(analysed.after if analysed else ())],
-        engine_options=engine_options, recipes=analysed.recipes() if analysed else None)
+        engine_options=engine_options, recipes=analysed.recipes() if analysed else None, vary=vary)
     label = f"{SESSION_LAUNCH_LABEL}{relative}"
     compiled = compile_plan(
         manifest_path=label, repository=repository, profile=profile,
@@ -731,16 +733,17 @@ def prepare_session_launch(session_file: Path, selection: HostSelection, *, fact
                            note: str | None = None, gpus: int | None = None,
                            walltime: str | None = None, fresh_env: bool = False,
                            fetch_here: bool = True, engine_options: Sequence[str] = (),
-                           analysed: Analysed | None = None) -> LaunchPlan:
+                           analysed: Analysed | None = None, vary: Sequence[Mapping] = ()) -> LaunchPlan:
     """What launching a session file (with `override_entries`, as a recipe
     holds them) as a mission of one experiment (`analysed`: an analysis
-    session file, of one per checkpoint it analyses) would do: compiled
-    with every check, nothing staged (`compile_session_mission`)."""
+    session file, of one per checkpoint it analyses; `vary`: of one per
+    combination of the values varied, as a recipe holds them) would do:
+    compiled with every check, nothing staged (`compile_session_mission`)."""
     def prepare(report: Reporter) -> LaunchPlan:
         mission, profile = compile_session_mission(
             session_file, selection, facts_for=facts_for, report=report, note=note, gpus=gpus,
             walltime=walltime, fresh_env=fresh_env, override_entries=override_entries,
-            fetch_here=fetch_here, engine_options=engine_options, analysed=analysed)
+            fetch_here=fetch_here, engine_options=engine_options, analysed=analysed, vary=vary)
         return LaunchPlan(mission, profile, again=prepare)
 
     return prepare(report)

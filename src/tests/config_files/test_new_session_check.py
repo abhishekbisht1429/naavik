@@ -145,3 +145,16 @@ def test_a_path_that_names_no_module_is_refused_on_its_field(root, written, said
 
     [message] = plan.field_problems["session_config.components_package"]
     assert said in message
+
+
+def test_a_new_analysis_session_takes_no_run_length(root):
+    settings = {name: value for name, value in SETTINGS.items() if name != "max_iterations"}
+
+    plan = plan_new_session(root, "probe", settings, session_type="analysis", check_package=_no_such_package)
+    assert plan.saveable, (plan.field_problems, plan.problems)
+    # A training session still gives exactly one.
+    assert "session_config.max_iterations" in plan_new_session(root, "probe", settings).field_problems
+
+    # One given all the same is not written: its session would not use it.
+    written = new_session_file(root, "probe", SETTINGS, session_type="analysis", check_package=_no_such_package)
+    assert "max_iterations" not in (root / written.path).read_text()

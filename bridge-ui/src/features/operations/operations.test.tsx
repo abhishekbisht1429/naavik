@@ -461,3 +461,17 @@ test("nothing active: Cancel some is not offered", async () => {
   renderAt("/launches/sweep-1", () => undefined);
   expect((await screen.findByRole("button", { name: "Cancel some…" }) as HTMLButtonElement).disabled).toBe(true);
 });
+
+test("the launch's resume names the experiments shown stopped, so one cancelled by itself runs again too", async () => {
+  const { sent } = renderAt(
+    "/launches/sweep-1",
+    (url) => (url.pathname === "/api/v1/operations/resume/prepare" ? json(prepared(RESUME_SUMMARY)) : undefined),
+    withExperimentsIn("cancelled", "done", "interrupted", "failed"),
+  );
+  fireEvent.click(await screen.findByText("More actions", { selector: "summary" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Resume or restart" }));
+  await screen.findByRole("dialog");
+  expect(posted(sent, "/api/v1/operations/resume/prepare")[0]?.body).toEqual({
+    mission: "sweep-1", experiments: ["run/0", "run/2"], restart: true,
+  });
+});

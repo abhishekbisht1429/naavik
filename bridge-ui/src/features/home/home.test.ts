@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { firstReading, type Graph, type GraphNode } from "../../ui/graphs";
+import { drawnGraph, firstReading, type Graph, type GraphNode } from "../../ui/graphs";
 import { homeGraphStyle, mapStyle, RING_KIND_COLOURS } from "./homeGraphStyle";
 import { launchedAt } from "../launches/launchIds";
 import { experimentNodeId, launchRingId, missionRingId, pageOf } from "./pages";
@@ -26,7 +26,7 @@ function launch(id: string, created: string, state: string | null, more: { campa
       experiment_count: 1, status: "submitted", error: more.error ?? null, origin: "local", submitted_from: null, now: null, state,
       active: state === "running", experiment_states: null, problem: null, launch_notice: null, attempts: [], campaign: more.campaign ?? null,
       source_missions: [], observed_at: null, state_is_final: false, launched_file: null, file_now: null, mission_file_version: null, number: null, version_number: null,
-      one_session_file: null, session_values: null, trained_from: [],
+      one_session_file: null, kind: null, session_values: null, trained_from: [],
     },
   };
 }
@@ -129,6 +129,33 @@ describe("Home's graph style", () => {
     // Drawn round a launch with two experiments or more.
     expect(ofLaunch!(training)[0]!.least).toBe(3);
     expect([sweep, small].map((each) => ofLaunch!(each))).toEqual([[], []]);
+  });
+
+  test("a mission with no file of its own and one launch still has its ring, round its launch's", () => {
+    // An analysis session launched from a training's page: its mission is the session file's own, so no mission
+    // file's dot is beside its launch, and the mission holds the very dots its launch does.
+    const session = file("campaigns/vit/sessions/probe.yaml", "session", { campaign: "vit" });
+    const PROBE = "probe-20261208T091000Z-0123456789ab";
+    const made = launch(PROBE, "2026-12-08T09:10:00Z", "completed", { campaign: "vit" });
+    const analysis: GraphNode = { ...made, data: { ...made.data, launched_file: session.label, file_now: session.label,
+      source_missions: ["sweep-20261207T055700Z-0123456789ab"] } as GraphNode["data"] };
+    const experiments = ["a/000", "a/001"].map((name): GraphNode => ({ id: experimentNodeId(PROBE, name), kind: "experiment", label: name,
+      data: { type: "experiment", launch: PROBE, campaign: "vit", name, values: "", state: "done" } }));
+    const graph = { ...GRAPH, nodes: [session, analysis, ...experiments], edges: [] };
+    const drawn = (shown: GraphNode[]) => {
+      const own = homeGraphStyle({ ...graph, nodes: shown });
+      const { scene } = drawnGraph({ ...graph, nodes: shown }, own,
+        { ...firstReading(own), kinds: ["session", "launch", "experiment"], rings: ["mission", "launch"] });
+      return { rings: scene.rings.map((ring) => [ring.id, ring.name, ring.parent]), of: new Map(scene.dots.map((dot) => [dot.id, dot.rings])) };
+    };
+    const [mission, ofLaunch] = [missionRingId(session.label), launchRingId(PROBE)];
+    const both = drawn(graph.nodes);
+    expect(both.rings).toEqual([[mission, "probe", null], [ofLaunch, `Analysis ${launchedAt(PROBE)}`, mission]]);
+    expect(both.of.get(experiments[0]!.id)).toEqual([mission, ofLaunch]);
+    // The session file is no part of the mission: missions share it.
+    expect(both.of.get(session.id)).toEqual([]);
+    // A launch too small for a ring of its own (one experiment): the mission's ring alone, under the mission's name.
+    expect(drawn([session, analysis, experiments[0]!]).rings).toEqual([[mission, "probe", null]]);
   });
 
   test("tiers put the project's own files at the top, then shared components, sessions, missions, launches, and experiments last", () => {

@@ -120,6 +120,15 @@ def test_each_analysis_with_a_session_file_is_a_launch_of_its_one_mission(traine
         assert [(task["source"]["experiment"], task["source"]["iteration"]) for task in plan["tasks"]] == [(RUN, iteration)]
 
 
+def test_a_listing_says_which_launches_are_analyses(trained):
+    api, _, mission = trained
+    result = launched(api, analysis_of(api, mission, picks={RUN: [4]}))
+    kinds = {item["mission"]: item["kind"] for item in api.get("/api/v1/missions").json()["items"]}
+    assert kinds[result["mission"]] == "analysis"
+    # The launch it analysed is never one (its kind is as far as its receipt lets it be known).
+    assert kinds[mission] != "analysis"
+
+
 def test_an_analysis_launch_says_it_is_one_and_what_each_experiment_analyses(trained, tmp_path):
     api, _, mission = trained
     result = launched(api, analysis_of(api, mission, picks={RUN: [4, 8]}))

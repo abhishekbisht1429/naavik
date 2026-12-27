@@ -119,6 +119,14 @@ STOPPED_STATES = frozenset({"cancelled", "interrupted", "preempted"})
 FAILED_STATES = frozenset((TERMINAL_STATES - STOPPED_STATES - {"completed"}) | {NO_RECORD})
 
 
+#: What will not run, having never started: a step it runs after did not complete, or its job's submission was
+#: refused. Not waiting: an end by failing, for whoever tells how a run stands (`comparison.outcome.run_state`).
+NEVER_RAN_STATES = frozenset({"not started", "refused"})
+#: What says nothing of how a task stands: its job's submission had an outcome that is not known, or a cancel of
+#: it failed (it may run still, or not).
+NOT_KNOWN_STATES = frozenset({"unknown", "cancel failed"})
+
+
 def ended_failing(state: str) -> bool:
     """Whether `state` (a task's, a step's or a run row's) is an end by failing (`FAILED_STATES`)."""
     return state.startswith("failed") or state in FAILED_STATES
@@ -393,7 +401,7 @@ def task_rows(receipt: dict, files: BatchFiles | None, live: dict) -> list[Row]:
             where = node.get("log") if is_login_ref(ref or "") else f"logs/{node_id}/{ref}.out"
             state, detail = NO_RECORD, live.ended.get(ref) or f"see {where}"
         else:
-            state, detail = _node_state(node, receipt), ""
+            state, detail = _node_told(node, receipt)
         rows.append(Row(node_id, "", step_state(state), detail, record=record, location=location))
     rows = [dataclasses.replace(row, log=step_log(receipt, row.name)) for row in rows]
     steps = {row.name: row for row in rows}
@@ -420,12 +428,27 @@ def task_rows(receipt: dict, files: BatchFiles | None, live: dict) -> list[Row]:
     return rows
 
 
+#: A receipt's states of a launch that ended before it had submitted every node.
+_ENDED_SHORT = ("failed", "needs reconciliation")
+#: Why a node of such a launch never started.
+_LAUNCH_ENDED = "its launch ended before submitting it"
+
+
 def _node_state(node: dict, receipt: dict) -> str:
     """The receipt's state of a node; one its launch has not come to is not
-    `pending`, which is a queued job's."""
+    `pending`, which is a queued job's: not submitted yet while the launch
+    goes on, not started once it ended without coming to it."""
     if node["status"] == "pending" and receipt.get("status") == "submitting":
         return NOT_SUBMITTED
+    if node["status"] == "pending" and receipt.get("status") in _ENDED_SHORT:
+        return "not started"
     return node["status"]
+
+
+def _node_told(node: dict, receipt: dict) -> tuple[str, str]:
+    """A node's state (`_node_state`) and what there is to say of it."""
+    state = _node_state(node, receipt)
+    return state, _LAUNCH_ENDED if state == "not started" else ""
 
 
 def _no_record_detail(node, group, index, live) -> str:
@@ -532,7 +555,7 @@ def _task_state_row(task, values, index, group, record, receipt, attempts, live,
     elif node["status"] == "submitted":
         state, detail = NO_RECORD, _no_record_detail(node, group, index, live)
     else:
-        state, detail = _node_state(node, receipt), ""
+        state, detail = _node_told(node, receipt)
     rows.append(Row(task, values, state, detail))
 
 

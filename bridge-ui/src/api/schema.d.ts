@@ -1408,7 +1408,11 @@ export interface paths {
         };
         /**
          * Session Config Description
-         * @description What a `session_config` holds (`describe_session_config`).
+         * @description What a `session_config` holds (`describe_session_config`): of a
+         *     session of `session_type` (left out: a training session). A type that
+         *     takes no run length (an analysis: it runs one pass) has no `run_length`
+         *     fields; a type that is not registered is answered as a training
+         *     session (the new-session check names it).
          */
         get: operations["session_config_description_api_v1_session_config_get"];
         put?: never;
@@ -1492,7 +1496,8 @@ export interface paths {
         put?: never;
         /**
          * Save Shared Component Edit
-         * @description Write one shared component edit if the file and its checks still agree.
+         * @description Write one shared component edit if the file and its checks still agree
+         *     (`allow_invalid_sessions`: whatever the sessions using it say).
          */
         post: operations["save_shared_component_edit_api_v1_shared_component_edits_post"];
         delete?: never;
@@ -6075,6 +6080,8 @@ export interface components {
             version_number: number | null;
             /** One Session File */
             one_session_file: string | null;
+            /** Kind */
+            kind: ("training" | "analysis" | "mixed") | null;
             /** Campaign */
             campaign: string | null;
             /** Source Missions */
@@ -6101,11 +6108,29 @@ export interface components {
          *     (None: the project's, else the default one); `code_from` takes the code
          *     as `naavik launch --code-from` does (None: as the host says).
          *     `analysed`: the edit is an analysis session's, and this launch of its
-         *     mission analyses these checkpoints, an experiment each.
+         *     mission analyses these checkpoints, an experiment each. `overrides` and
+         *     `vary`: more of an edit's launch, as a mission file's recipe holds them
+         *     (`{component?, path, value}`, after the edit's own; `{component?, path,
+         *     values}`: an experiment per combination of the values, of each
+         *     checkpoint analysed), checked as a recipe's are.
          */
         LaunchRequest: {
             edit?: components["schemas"]["Edit"] | null;
             analysed?: components["schemas"]["AnalysedCheckpoints"] | null;
+            /**
+             * Overrides
+             * @default []
+             */
+            overrides?: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Vary
+             * @default []
+             */
+            vary?: {
+                [key: string]: unknown;
+            }[];
             /** Mission File */
             mission_file?: string | null;
             /**
@@ -6415,6 +6440,8 @@ export interface components {
             version_number: number | null;
             /** One Session File */
             one_session_file: string | null;
+            /** Kind */
+            kind: ("training" | "analysis" | "mixed") | null;
             /** Campaign */
             campaign: string | null;
             /** Source Missions */
@@ -7623,6 +7650,11 @@ export interface components {
             field_schema: {
                 [key: string]: unknown;
             } | null;
+            /**
+             * Asked
+             * @default false
+             */
+            asked: boolean;
         };
         /**
          * PlacedChangeView
@@ -8970,7 +9002,13 @@ export interface components {
             /** Fragment */
             fragment?: string | null;
         };
-        /** SharedComponentEditPlanView */
+        /**
+         * SharedComponentEditPlanView
+         * @description What saving the edit would write, the component's own problems, and
+         *     the check of every session using it; `saveable` (the component and every
+         *     session check) and `writable` (the component checks, the sessions as
+         *     they may be: saved with `allow_invalid_sessions`).
+         */
         SharedComponentEditPlanView: {
             would_write: components["schemas"]["FileText"];
             /** Problems */
@@ -8979,8 +9017,18 @@ export interface components {
             checks: components["schemas"]["SessionCheckView"][];
             /** Saveable */
             saveable: boolean;
+            /** Writable */
+            writable: boolean;
         };
-        /** SharedComponentEditRequest */
+        /**
+         * SharedComponentEditRequest
+         * @description An edit of the component `instance` in the shared file that defines
+         *     it; saving it, `allow_invalid_sessions` writes it whatever the checks of
+         *     the sessions using it say (the component itself checking). The component
+         *     is checked as the sessions using it make it (each one's session type and
+         *     components package); `session_type` and `components_package` are for one
+         *     no session uses yet.
+         */
         SharedComponentEditRequest: {
             /**
              * Without History
@@ -8998,6 +9046,11 @@ export interface components {
             session_type?: "training" | "analysis";
             /** Components Package */
             components_package?: string | null;
+            /**
+             * Allow Invalid Sessions
+             * @default false
+             */
+            allow_invalid_sessions?: boolean;
         };
         /**
          * SharedFactView
@@ -12206,7 +12259,9 @@ export interface operations {
     };
     session_config_description_api_v1_session_config_get: {
         parameters: {
-            query?: never;
+            query?: {
+                session_type?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;

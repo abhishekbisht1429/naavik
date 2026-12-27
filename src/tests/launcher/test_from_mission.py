@@ -171,6 +171,16 @@ def test_into_set_by_vary_or_overrides_too_is_an_error(tmp_path, key, entry):
         compile_with(tmp_path, mission(**{key: [entry]}))
 
 
+@pytest.mark.parametrize("key, entry", [
+    ("overrides", {"path": "session_config.max_iterations", "value": 5}),
+    ("vary", {"path": "session_config.epochs", "values": [1, 2]}),
+])
+def test_a_run_length_set_for_an_analysis_is_refused(tmp_path, key, entry):
+    # An analysis takes no run length (it runs one pass): the value would not be used.
+    with pytest.raises(PlanError, match=rf"recipes\[test-set\]\.{key}: .* is not used by a session of type 'analysis'"):
+        compile_with(tmp_path, mission(**{key: [entry]}))
+
+
 def test_a_training_session_cannot_take_checkpoints(tmp_path):
     config = copy.deepcopy(ANALYSIS)
     del config["sessions"][0]["session_type"]

@@ -78,6 +78,8 @@ function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessi
   const [pin, setPin] = useState<{ consumer: string; pin: Pin } | null>(null);
   const [saved, setSaved] = useState(false);
   const [lastSave, setLastSave] = useState<LastSave | null>(null);
+  // The sessions using the component that did not check when it was last saved (shown until the next change).
+  const [unchecked, setUnchecked] = useState<string[]>([]);
   const [autoSave] = useAutoSavePreference();
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [reloading, setReloading] = useState(false);
@@ -104,8 +106,12 @@ function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessi
   const current = overrides.length ? preview.data ?? view : view;
   const busy = save.isPending || reloading;
   const editable = !busy && !refreshFailed;
-  const saveable = overrides.length > 0 && edit === draft && !plan.isFetching && !plan.isPlaceholderData
-    && Boolean(plan.data?.saveable) && editable;
+  // Saved once the component itself checks: a session using it may fail for a reason of its own, and is
+  // finished later (as a session's own edit is saved); which have a problem is said when it is saved.
+  const planned = overrides.length > 0 && edit === draft && !plan.isFetching && !plan.isPlaceholderData ? plan.data : undefined;
+  const saveable = Boolean(planned?.writable) && editable;
+  // Why the change stays unsaved: the component's own problems.
+  const refused = planned && !planned.writable ? planned.problems.map((problem) => problem.message) : [];
 
   const components = current.components.filter((component) => componentFile(view, component) === view.path);
   const item = components.find((component) => component.instance === chosen) ?? null;
@@ -173,9 +179,11 @@ function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessi
   };
   const saveNow = (withoutHistory = false) => {
     const alsoChanged = plan.data?.checks.length ?? 0;
-    save.mutate({ ...request, ...(withoutHistory ? { without_history: true } : {}) }, {
+    const failing = (plan.data?.checks ?? []).filter((check) => check.problems.length > 0).map((check) => check.session);
+    save.mutate({ ...request, allow_invalid_sessions: true, ...(withoutHistory ? { without_history: true } : {}) }, {
       onSuccess: async (written) => {
         setSaved(true);
+        setUnchecked(failing);
         setLastSave({ at: new Date(), alsoChanged, historyProblem: written.history_problem ?? null });
         savedUndo.refresh();
         await refresh();
@@ -253,6 +261,20 @@ function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessi
       )}
       {save.error && autoSave && (
         <Text size="xs" c="dimmed">Auto-save is paused until a save succeeds or the change is discarded.</Text>
+      )}
+      {refused.length > 0 && (
+        <Alert color="red" p="xs" title={`Not saved: ${editing ?? "the component"} has a problem`} aria-label="Why it is not saved">
+          <Stack gap={2}>
+            {refused.map((message, index) => <Text key={index} size="sm">{message}</Text>)}
+            <Text size="xs" c="dimmed">It is saved once this is fixed; Discard puts it back as it was.</Text>
+          </Stack>
+        </Alert>
+      )}
+      {saved && unchecked.length > 0 && overrides.length === 0 && (
+        <Text size="sm" c="orange" aria-label="Saved with problems">
+          Saved. {unchecked.length === 1 ? "A session using it has" : `${unchecked.length} sessions using it have`} a problem
+          (fix {unchecked.length === 1 ? "it" : "them"} before launching): {unchecked.join(", ")}
+        </Text>
       )}
       {refreshFailed && <Alert color="orange" title="The component was saved">
         <Button size="xs" variant="light" loading={reloading} onClick={() => void refresh()}>Reload component</Button>

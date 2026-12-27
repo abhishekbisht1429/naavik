@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import type { StreamBatch } from "../../api/stream";
 import type { TreeRuns } from "./experimentTree";
-import { foldProgress, progressMarks, progressText, type RunProgress, runState, treeProgressOf, unlistedSaved, withProgress } from "./runProgress";
+import { foldProgress, progressMarks, progressText, type RunProgress, runState, treeProgressOf, unlistedSaved, withProgress, withStages } from "./runProgress";
 
 const said = (over: Partial<RunProgress> = {}): RunProgress => ({
   experiment: "r/000", iteration: 40, per_second: 2, max_iterations: 100, checkpoints: [], stopping: null, finished: null, ...over,
@@ -115,4 +115,46 @@ test("a resumed run stands as its new attempt does, not as its last one ended", 
   expect(treeProgressOf(started, "interrupted", 1).attempt).toBe(2);   // the later attempt is the one marked
   // Waiting for its new attempt, it keeps the line its last one drew, and no marker of how that one ended.
   expect(progressMarks(treeProgressOf(before, "pending", 2), x, [10, 110])).toEqual({ line: [10, 50], pulse: false, tick: 110, end: null });
+});
+
+test("a run that will never start failed, and one whose scheduler state says nothing is not drawn as queued", () => {
+  for (const state of ["not started", "refused"]) expect(runState(undefined, state)).toBe("failed");
+  const runs: TreeRuns = {
+    name: "launch", names: new Map(), seeds: new Set(), keptAs: "launch",
+    runs: ["r/000", "r/001", "r/002"].map((run) => ({ run, values: new Map(), checkpoints: [] })),
+  };
+  const progress = new Map([["r/002", said({ experiment: "r/002", iteration: 5 })]]);
+  const made = withProgress(runs, progress, new Map([["r/000", "unknown"], ["r/001", "cancel failed"], ["r/002", "unknown"]]));
+  expect(made.runs.slice(0, 2).map((run) => run.progress)).toEqual([undefined, undefined]);   // no status: not known
+  expect(made.runs[2]!.progress?.state).toBe("running");                                      // its own events say
+});
+
+test("runs drawn by stage: each one's place on its strip and what it runs, the strip they share named once", () => {
+  const plan = { iterations: 100, epochs: 1, setup: ["trained_model"], pre_iteration: [], steps: ["forward", "scores"], post_iteration: ["recorder"], teardown: [] };
+  const runs: TreeRuns = {
+    name: "launch", names: new Map(), seeds: new Set(), keptAs: "launch",
+    runs: ["a/000", "a/001", "a/002", "a/003", "a/004"].map((run) => ({ run, values: new Map(), checkpoints: [] })),
+  };
+  const progress = new Map([
+    ["a/000", said({ experiment: "a/000", iteration: 57, phase: "step", component: "scores", plan })],
+    ["a/001", said({ experiment: "a/001", iteration: 0, phase: "setup", component: "trained_model", plan, finished: "failed" })],
+    ["a/002", said({ experiment: "a/002", iteration: 100, plan, finished: "ok" })],
+    ["a/004", said({ experiment: "a/004", iteration: 40, max_iterations: 100 })],              // said no plan: by its iteration
+  ]);
+  const staged = withStages(withProgress(runs, progress, new Map([["a/003", "pending"]])), progress);
+  const stages = staged.runs.runs.map((run) => run.progress?.stage);
+  expect(stages.map((stage) => stage?.said)).toEqual([
+    "batch 57 of 100 · scores", "failed in setup: trained_model", "done", "queued", "iteration 40 of 100",
+  ]);
+  expect(stages[0]!.position).toBeGreaterThan(0.1);
+  expect(stages[0]!.position).toBeLessThan(0.9);
+  expect(stages[1]!.position).toBeLessThan(0.1);
+  expect([stages[2]!.position, stages[3]!.position, stages[4]!.position]).toEqual([1, null, 0.4]);
+  expect(staged.strip?.milestones.map((each) => each.label)).toEqual(["setup", "pass over the data", "wrap-up"]);
+  expect(progressText("a/001", staged.runs.runs[1]!.progress!)).toBe("a/001: failed in setup: trained_model");
+
+  // Plans that differ (another file's steps) share no strip; nor do runs that said none yet.
+  const other = new Map([...progress, ["a/002", said({ experiment: "a/002", plan: { ...plan, steps: ["rollout"] } })]]);
+  expect(withStages(withProgress(runs, other, new Map()), other).strip).toBeNull();
+  expect(withStages(withProgress(runs, new Map(), new Map([["a/000", "pending"]])), new Map()).strip).toBeNull();
 });

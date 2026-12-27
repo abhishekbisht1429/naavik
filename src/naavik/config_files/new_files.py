@@ -236,8 +236,14 @@ def plan_new_session(root: str | os.PathLike, name: str, session_config: Mapping
     from naavik.config_files.campaigns import DEFAULT_CAMPAIGN, SESSIONS_FOLDER
     from naavik.launcher.errors import HpcError, PlanError
     from naavik.launcher.ports.repository import GitRepository
-    from naavik.session.config import TRAINING_SESSION_TYPE, normalize_session_type, session_config_problems
-    from naavik.session.registry import registered_session_types
+    from naavik.session.config import (
+        RUN_LENGTH_FIELDS,
+        TRAINING_SESSION_TYPE,
+        normalize_session_type,
+        session_config_problems,
+        unused_run_length,
+    )
+    from naavik.session.registry import registered_session_types, run_length_fields_for
 
     fields: dict[str, list[str]] = {}
 
@@ -256,7 +262,12 @@ def plan_new_session(root: str | os.PathLike, name: str, session_config: Mapping
         refused("session_type", f"session_type {kind!r} is not registered; registered: "
                                 f"{', '.join(registered_session_types())}")
     problems: list[str] = []
-    for problem in session_config_problems(session_config):
+    # The fields a session of its type takes its length by (an analysis: none, it runs one pass).
+    run_length = (run_length_fields_for(kind) if kind is not None and kind in registered_session_types()
+                  else RUN_LENGTH_FIELDS)
+    # One given all the same is not written: its session would not use it.
+    unused = unused_run_length(session_config, run_length)
+    for problem in session_config_problems(session_config, run_length=run_length):
         if problem.fields:
             for field in problem.fields:
                 refused(f"session_config.{field}", problem.message)
@@ -275,7 +286,8 @@ def plan_new_session(root: str | os.PathLike, name: str, session_config: Mapping
         except PlanError as error:
             refused("name", said(error))
 
-    written = dict(session_config) if isinstance(session_config, Mapping) else None
+    written = ({field: value for field, value in session_config.items() if field not in unused}
+               if isinstance(session_config, Mapping) else None)
     package = written.get("components_package") if written is not None else None
     if isinstance(package, str) and package.strip() and "session_config.components_package" not in fields:
         try:

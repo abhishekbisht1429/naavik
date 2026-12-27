@@ -4,6 +4,7 @@
 import { type StreamBatch, type StreamedEvent, streamedNumber } from "../../api/stream";
 import type { Tone } from "../../ui/theme";
 import { laterSource } from "../launches/runProgress";
+import { planOf, type RunPlan } from "../launches/runStages";
 import { foldSaved, type DataSaved } from "../sessionData/views";
 
 export interface Progress {
@@ -11,6 +12,10 @@ export interface Progress {
   /** Iterations per second lately (null: not known yet). */
   perSecond: number | null;
   stage: string;
+  /** `stage` as data, where it is a stage of the session's own: its phase and the component whose work it is
+   * ("": not one, or a session from before it said so). */
+  phase: string;
+  component: string;
 }
 
 /** One recorded iteration's values (`session.metrics`). */
@@ -25,6 +30,8 @@ export interface Metrics {
 
 export interface Live {
   progress: Progress | null;
+  /** The stages it goes through (`session.plan`; null: not said). */
+  plan: RunPlan | null;
   /** From the latest metrics that know it. */
   maxIterations: number | null;
   /** The recent metrics, oldest first. */
@@ -40,13 +47,13 @@ export interface Live {
   saved: DataSaved[];
 }
 
-export const NOT_LIVE: Live = { progress: null, maxIterations: null, metrics: [], stopping: null, finished: null, attempt: null, saved: [] };
+export const NOT_LIVE: Live = { progress: null, plan: null, maxIterations: null, metrics: [], stopping: null, finished: null, attempt: null, saved: [] };
 
 /** The most metrics kept (the latest). */
 export const KEPT_METRICS = 500;
 
 /** The event types the live panel asks its stream for. */
-export const LIVE_TYPES = "session.progress,session.metrics,session.data_saved,run.*";
+export const LIVE_TYPES = "session.progress,session.plan,session.metrics,session.data_saved,run.*";
 
 
 function apply(live: Live, event: StreamedEvent): Live {
@@ -55,8 +62,13 @@ function apply(live: Live, event: StreamedEvent): Live {
     case "session.progress":
       return {
         ...live,
-        progress: { iteration: streamedNumber(data.iteration) ?? 0, perSecond: streamedNumber(data.per_second), stage: String(data.stage ?? "") },
+        progress: {
+          iteration: streamedNumber(data.iteration) ?? 0, perSecond: streamedNumber(data.per_second), stage: String(data.stage ?? ""),
+          phase: typeof data.phase === "string" ? data.phase : "", component: typeof data.component === "string" ? data.component : "",
+        },
       };
+    case "session.plan":
+      return { ...live, plan: planOf(data) };
     case "session.metrics": {
       const metrics: Metrics = {
         iteration: streamedNumber(data.iteration) ?? 0,

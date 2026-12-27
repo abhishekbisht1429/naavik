@@ -18,7 +18,7 @@ function launch(id: string, file: string | null, now: string | null, sources: st
     description: null, experiment_count: 1, status: "submitted", error: null, origin: "local", submitted_from: null, now: null,
     state: "completed", active: false, experiment_states: null, problem: null, launch_notice: null, attempts: [], campaign: "vit",
     source_missions: sources, observed_at: null, state_is_final: true, launched_file: file, file_now: now, mission_file_version: null, number: null, version_number: null,
-    one_session_file: null, session_values: null, trained_from: [] } } as GraphNode;
+    one_session_file: null, kind: null, session_values: null, trained_from: [] } } as GraphNode;
 }
 
 const TRAIN = "campaigns/vit/missions/train.yaml";

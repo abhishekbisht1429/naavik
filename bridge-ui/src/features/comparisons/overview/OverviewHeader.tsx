@@ -45,7 +45,7 @@ export function OverviewHeader({ overview, file, keptBy, asked, onAsk, allLaunch
   const versions = [...new Set(overview.launches.flatMap((launch) => (launch.mission_file_version ? [launch.mission_file_version] : [])))];
   const notHere = overview.launches.filter((launch) => !launch.here);
   return (
-    <header style={{ display: "flex", justifyContent: "space-between", gap: 16, flexWrap: "wrap", alignItems: "flex-start" }}>
+    <header className="mo-header">
       <div style={{ minWidth: 0 }}>
         {/* A mission's own page names its file above; of picked experiments, the files of their launches. */}
         {file === null && <div className="mo-file">{launchFiles(overview).join(" · ") || "what is compared"}</div>}
@@ -62,7 +62,8 @@ export function OverviewHeader({ overview, file, keptBy, asked, onAsk, allLaunch
         </div>
         {notHere.length > 0 && <FetchAll launches={notHere.map((launch) => launch.launch)} launchNumbers={launchNumbers} />}
       </div>
-      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+      {/* Each picker in a place of its own, of one width whatever it says: neither moves as the other's words change. */}
+      <div className="mo-pickers">
         <LaunchesPicker keptBy={keptBy} asked={asked} onAsk={onAsk} allLaunches={allLaunches} />
         {overview.kind === "analysis"
           ? <RecordedPicker overview={overview} asked={asked} onAsk={onAsk} />
@@ -129,8 +130,8 @@ function LaunchesPicker({ keptBy, asked, onAsk, allLaunches }: Pick<HeaderProps,
     <Popover opened={opened} onChange={setOpened} position="bottom-end" withinPortal>
       <Popover.Target>
         <button type="button" className="mo-picker" data-open={opened || undefined} onClick={() => setOpened((open) => !open)}
-          aria-label="Launches shown">
-          Launches <b>{shown}</b>{picked.length ? <> · <b>{picked.join(", ")}</b></> : null} ▾
+          aria-label="Launches shown" title={`Launches ${shown}${picked.length ? ` · ${picked.join(", ")}` : ""}`}>
+          <span className="mo-picker-said">Launches <b>{shown}</b>{picked.length ? <> · <b>{picked.join(", ")}</b></> : null}</span> ▾
         </button>
       </Popover.Target>
       <Popover.Dropdown>
@@ -158,7 +159,7 @@ function OutcomePicker({ overview, asked, onAsk, launchNumbers }: Pick<HeaderPro
   const analysis = overview.analysis;
   const entries = overview.analysis_entries;
   if (!outcome && !entries.length) {
-    return <span className="mo-picker" aria-label="Outcome">Outcome <b>none</b>: no run read here writes a metric</span>;
+    return <span className="mo-picker" aria-label="Outcome" title="No run read here writes a metric"><span className="mo-picker-said">Outcome <b>none</b>: no run read here writes a metric</span></span>;
   }
   const ownAsk = (change: Partial<OverviewAsked>) => onAsk({
     ...asked, analysis: undefined, metric: outcome?.tag, higherIsBetter: outcome?.higher_is_better, reading: outcome?.reading, ...change,
@@ -178,8 +179,8 @@ function OutcomePicker({ overview, asked, onAsk, launchNumbers }: Pick<HeaderPro
     <Popover opened={opened} onChange={setOpened} position="bottom-end" withinPortal width={entries.length ? 600 : 380}>
       <Popover.Target>
         <button type="button" className="mo-picker" data-open={opened || undefined} onClick={() => setOpened((open) => !open)}
-          aria-label="Outcome">
-          Outcome <b>{shown}</b> {opened ? "▴" : "▾"}
+          aria-label="Outcome" title={`Outcome ${shown}`}>
+          <span className="mo-picker-said">Outcome <b>{shown}</b></span> {opened ? "▴" : "▾"}
         </button>
       </Popover.Target>
       <Popover.Dropdown className="mo-outcomes">
@@ -303,7 +304,7 @@ function RecordedPicker({ overview, asked, onAsk }: Pick<HeaderProps, "overview"
   const [opened, setOpened] = useState(false);
   const outcome = overview.outcome;
   if (!outcome) {
-    return <span className="mo-picker" aria-label="Outcome">Outcome <b>none</b>: no analysis read here recorded anything</span>;
+    return <span className="mo-picker" aria-label="Outcome" title="No analysis read here recorded anything"><span className="mo-picker-said">Outcome <b>none</b>: no analysis read here recorded anything</span></span>;
   }
   const quantity = overview.quantities.find((each) => each.name === outcome.tag);
   const checkpoint = outcome.reading === "best" ? "best" : "latest";
@@ -316,8 +317,8 @@ function RecordedPicker({ overview, asked, onAsk }: Pick<HeaderProps, "overview"
     <Popover opened={opened} onChange={setOpened} position="bottom-end" withinPortal width={520}>
       <Popover.Target>
         <button type="button" className="mo-picker" data-open={opened || undefined} onClick={() => setOpened((open) => !open)}
-          aria-label="Outcome">
-          Outcome <b>{shown}</b> {opened ? "▴" : "▾"}
+          aria-label="Outcome" title={`Outcome ${shown}`}>
+          <span className="mo-picker-said">Outcome <b>{shown}</b></span> {opened ? "▴" : "▾"}
         </button>
       </Popover.Target>
       <Popover.Dropdown className="mo-outcomes">

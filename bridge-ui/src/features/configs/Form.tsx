@@ -53,6 +53,8 @@ import {
   type SessionComponent,
   startsWith,
   type Tag,
+  ASK_AT_LAUNCH,
+  isAsked,
   TAGS,
   suggestionsOf,
   tagOf,
@@ -166,11 +168,27 @@ function FieldHelp({ text, id }: { text?: string; id?: string }) {
   return text ? <Text size="xs" c="dimmed" id={id}>{text}</Text> : null;
 }
 
-function Controls({ props, path }: { props: FormProps; path: Path }) {
+/** Leaves the value at `address` to whoever launches the session (`ASK_AT_LAUNCH`). */
+function AskAtLaunch({ address, onAsk }: { address: string; onAsk: () => void }) {
+  return (
+    <Tooltip label="ask at launch: leave the value to whoever launches it (a mission's override or vary, or the launch box)">
+      <ActionIcon variant="subtle" size="sm" color="cyan" aria-label={`ask ${address} at launch`} onClick={onAsk}>
+        ?
+      </ActionIcon>
+    </Tooltip>
+  );
+}
+
+function Controls({ props, path, askable = false }: {
+  props: FormProps; path: Path;
+  /** A single value not asked yet: it can be left to the launch. */
+  askable?: boolean;
+}) {
   const address = addressOf(path);
   const overridden = props.overrides.some((item) => item.path === address);
   return (
     <Group gap={2} wrap="nowrap">
+      {askable && <AskAtLaunch address={address} onAsk={() => props.onOverride({ path: address, value: { text: ASK_AT_LAUNCH, tag: "str" } })} />}
       {overridden && (
         <Tooltip label="reset to the base">
           <ActionIcon variant="subtle" size="sm" aria-label={`reset ${address}`} onClick={() => props.onReset(address)}>
@@ -225,10 +243,13 @@ function ScalarField({ props, path, scalar, onYaml, bare = false }: {
   const text = override?.value?.text ?? scalar.text;
   const schemaTag = tagOf(schema);
   const tag: Tag = override?.value?.tag ?? (scalar.tag as Tag);
-  const set = (next: string, nextTag: Tag = tag) => props.onOverride({ path: address, value: { text: next, tag: nextTag } });
+  // Left to the launch: typed over, it is a value of the field's own kind again.
+  const asked = isAsked(text, tag);
+  const set = (next: string, nextTag: Tag = asked && schemaTag ? schemaTag : tag) =>
+    props.onOverride({ path: address, value: { text: next, tag: nextTag } });
   const errors = problemsAt(props.problems, path);
   const error = errors.length ? errors.map((problem) => problem.message).join("; ") : undefined;
-  const choices = choicesOf(schema);
+  const choices = asked ? undefined : choicesOf(schema);
   const name = String(path[path.length - 1]);
   const help = schema?.description;
   let widget;
@@ -305,10 +326,15 @@ function ScalarField({ props, path, scalar, onYaml, bare = false }: {
           <Text size="sm" ff="monospace" fw={override ? 700 : 400}>
             {name}
           </Text>
-          <Controls props={props} path={path} />
+          <Controls props={props} path={path} askable={!asked} />
         </Group>
       )}
-      {schemaTag && schemaTag !== tag && !choices && (
+      {asked ? (
+        <Group gap={6} role="note" aria-label={`${address} is asked at launch`}>
+          <Badge size="xs" color="cyan" variant="light" tt="none">asked at launch</Badge>
+          <Text size="xs" c="dimmed">no value here: a mission's override or vary gives it, or the launch box asks for it</Text>
+        </Group>
+      ) : schemaTag && schemaTag !== tag && !choices && (
         <Text size="xs" c="yellow">
           written as {tag}; the schema says {schemaTag}
         </Text>
@@ -688,6 +714,7 @@ function UnsetField({ props, path, field, required, focus = false }: {
     <Group gap={6}>
       <Text size="xs" ff="monospace" fw={600}>{name}{format === "yaml" ? " (YAML)" : ""}</Text>
       {field.default !== undefined && <Text size="xs" c="dimmed">default</Text>}
+      <AskAtLaunch address={address} onAsk={() => props.onOverride({ path: address, value: { text: ASK_AT_LAUNCH, tag: "str" } })} />
     </Group>
   );
   if (options.length > 1) return <Alternatives props={props} path={path} options={options} unset={{ required }} />;

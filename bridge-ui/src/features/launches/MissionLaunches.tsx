@@ -14,7 +14,9 @@ import { LaunchLink, LaunchState, ObservationProblem, statesText } from "./Launc
 import { useLaunchObservation } from "./launchStates";
 import { REFRESH_MS } from "./LaunchesPage";
 import { versionLabels, type VersionLabel } from "./versions";
+import { showsItsResults } from "./analysisResults";
 import { attemptCount, byLastAttempt, lastResumed } from "./attempts";
+import { launchPage } from "../home/pages";
 import { AnchorLink } from "../../ui/links";
 import { overviewLink } from "../comparisons/overview/overviewAddress";
 import { useKept } from "../../ui/kept";
@@ -37,9 +39,13 @@ function AnalysedCell({ launch }: { launch: Launch }) {
             aria-label={`Analysed launch ${source}`}>{source}</AnchorLink>
           {sources.length === 1 && count !== null && ` · ${plural(count, "checkpoint")}`}
           {" · "}
-          <AnchorLink to="/launches/$launch/analysis/results" params={{ launch: source }}
-            search={{ file: launch.one_session_file ?? "", launches: [launch.mission] }}
-            size="sm" aria-label={`The results of ${launch.mission} on ${source}`}>results</AnchorLink>
+          {showsItsResults(launch)
+            ? <AnchorLink {...launchPage(launch.mission)} size="sm" aria-label={`The results of ${launch.mission} on ${source}`}>results</AnchorLink>
+            : (
+              <AnchorLink to="/launches/$launch/analysis/results" params={{ launch: source }}
+                search={{ file: launch.one_session_file ?? "", launches: [launch.mission] }}
+                size="sm" aria-label={`The results of ${launch.mission} on ${source}`}>results</AnchorLink>
+            )}
         </Text>
       ))}
     </Stack>

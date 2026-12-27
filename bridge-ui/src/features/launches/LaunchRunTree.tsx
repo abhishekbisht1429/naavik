@@ -29,7 +29,7 @@ import { levelNames, nodeName, runsOfListing, type TreeNode } from "./experiment
 import { checkpointKey, latestOf, latestOfEach, type Listed, picksOf } from "./checkpointSelection";
 import { RUN_LINKS_WIDTH, RunLinks } from "./RunLinks";
 import { SelectByRule, useRuleMatches } from "./SelectByRule";
-import { foldProgress, type RunProgress, unlistedSaved, withProgress } from "./runProgress";
+import { foldProgress, type RunProgress, unlistedSaved, withProgress, withStages } from "./runProgress";
 import { isActive, type useMissionStatus } from "./status";
 
 /** How long selecting settles before the opened analysis is checked again (ms). */
@@ -294,7 +294,8 @@ const NO_PROGRESS: ReadonlyMap<string, RunProgress> = new Map();
 
 /** A launch's runs as they train (its page's run phase). `experiment`: that experiment's newest checkpoint
  * selected. Its runs' progress is followed while the launch is active, read once otherwise. `runsOnly`: an analysis
- * launch, whose runs save no checkpoints to select or analyse: its runs as its status has them, alone. */
+ * launch, whose runs save no checkpoints to select or analyse: its runs as its status has them, alone, each drawn
+ * by the stages it goes through (one pass: its iterations are no axis; `withStages`). */
 export function LaunchRunTree({ data, experiment, runsOnly = false }: { data: Status; experiment?: string; runsOnly?: boolean }) {
   const mission = data.mission.mission;
   const active = data.mission.active ?? false;
@@ -318,12 +319,15 @@ export function LaunchRunTree({ data, experiment, runsOnly = false }: { data: St
   }), live.state, scheduled, attempts), [mission, data.experiments, live.state, scheduled, attempts]);
   const unlisted = data.experiments.length > 0 ? <ExperimentTree runs={statusRuns} checkpointsLit runActions={runActions} /> : null;
   const unfollowed = live.error && <Text size="xs" c="dimmed">How far its runs are could not be read: {live.error.message}</Text>;
-  if (runsOnly) {
+  const staged = useMemo(() => (runsOnly ? withStages(statusRuns, live.state) : null), [runsOnly, statusRuns, live.state]);
+  if (staged) {
     return (
       <Stack gap="xs">
         <Title order={4}>Runs</Title>
         {unfollowed}
-        {unlisted ?? <Text size="sm" c="dimmed">No runs reported yet.</Text>}
+        {data.experiments.length > 0
+          ? <ExperimentTree runs={staged.runs} stages={{ strip: staged.strip }} runActions={runActions} />
+          : <Text size="sm" c="dimmed">No runs reported yet.</Text>}
       </Stack>
     );
   }

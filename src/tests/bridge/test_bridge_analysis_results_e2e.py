@@ -1,6 +1,7 @@
 """The results of a sweep's analyses, in a browser: a training launch (two learning rates, two seeds,
 checkpoints at 2 and 4) and an analysis mission over all of its checkpoints, run for real, then the
-results page's flows (`bridge-ui/e2e/analysis-results.spec.ts`) against the real bridge -- the tree of
+flows of its results (`bridge-ui/e2e/analysis-results.spec.ts`: the results address of its one analysis
+launch leads to that launch's own page, where they are) against the real bridge -- the tree of
 the runs analysed, a quantity through training, its numbers and a number's side panel, and one value
 against another.
 
@@ -20,6 +21,7 @@ from tests.hpc.test_end_to_end import COMPONENTS, environment, session  # noqa: 
 from tests.launcher.test_from_mission import analysis_mission, commit  # noqa: E402
 from tests.launcher.test_host_end_to_end import here, launch, record  # noqa: F401,E402 (fixture)
 from tests.presentation.test_analyses_of_real_launches import PROBE, analysed_by, wait  # noqa: E402
+from tests.test_utils import ANALYSIS_BATCHES_SOURCE, analysis_batches  # noqa: E402
 
 pytestmark = [
     pytest.mark.skipif(not web.built(), reason=f"the UI is not built: {web.BUILD_COMMAND}"),
@@ -37,9 +39,11 @@ def test_a_sweeps_analyses_are_shown_on_the_results_page_in_a_browser(tmp_path, 
     training = session(max_iterations=4)
     training["checkpointer"] = {"checkpoint_every": 2}
     analysis = {"session_type": "analysis",
-                "session_config": {"rng_seed": 0, "sessions_dir": "./runs", "max_iterations": 3, "device": "cpu",
+                "session_config": {"rng_seed": 0, "sessions_dir": "./runs", "device": "cpu",
                                    "components_package": "my_project.components", "show_execution_graph": False},
                 "trained_model": {"model_checkpoint_path": "unset"},
+                # An analysis takes no run length: its iterations are its data's batches.
+                **analysis_batches(3, register=False),
                 "probe": {},
                 "data_recorder": {"scalars": {"call_every": 1, "values": {
                     "weight": "weight", "acc": {"key": "accuracy", "weight": "size"}, "size": "size",
@@ -55,7 +59,7 @@ def test_a_sweeps_analyses_are_shown_on_the_results_page_in_a_browser(tmp_path, 
                              {"path": "session_config.rng_seed", "values": [1, 2]}]}]}},
     }
     root = make_repo(tmp_path, manifest=train_mission, config={"sessions": [training]}, requirements=None,
-                     extra_files={"my_project/components.py": COMPONENTS.read_text() + PROBE,
+                     extra_files={"my_project/components.py": COMPONENTS.read_text() + PROBE + ANALYSIS_BATCHES_SOURCE,
                                   ANALYSIS_FILE: yaml.safe_dump({"sessions": [analysis]})})
     train_dir, train_receipt = launch(root, here, capsys)
     trained = [f"cpu/sweep/00{index}" for index in range(4)]

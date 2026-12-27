@@ -44,6 +44,14 @@ def session_class_for_type(session_type: str) -> type:
         ) from error
 
 
+def run_length_fields_for(session_type: str) -> tuple[str, ...]:
+    """The fields a session of `session_type` takes its length by
+    (`Session.run_length_fields`; none: it takes no length)."""
+    import naavik.session  # noqa: F401  (registers the built-in session types)
+
+    return session_class_for_type(session_type).run_length_fields
+
+
 def registered_session_types() -> tuple[str, ...]:
     """The session types a session class is registered for, sorted."""
     import naavik.session  # noqa: F401  (registers the built-in session types)

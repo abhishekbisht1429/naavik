@@ -4,6 +4,7 @@
  * setting and the outcome, a line per experiment). */
 
 import { niceTicks } from "../../../ui/axis";
+import type { TreeRuns } from "../../launches/experimentTree";
 import { configurationRuns, FILE_LEVEL } from "./configurationTree";
 import { type Overview, scoring, settingNames, startNames, valueText } from "./overview";
 
@@ -100,9 +101,10 @@ export interface ExperimentLine {
 
 /** The axes of every experiment's line, launch first, then the session file and the settings the configurations
  * differ in, the step each outcome was read at (when the answer says it: so they are seen compared at like steps, or
- * not), the outcome last; and each experiment's line through them. */
-export function experimentLines(overview: Overview, mission: string): { axes: Axis[]; lines: ExperimentLine[] } {
-  const made = configurationRuns(overview, mission);
+ * not), the outcome last; and each experiment's line through them. `made`: the configurations' values, when not all
+ * of them (the columns a reader hid left out: no axis is drawn for one). */
+export function experimentLines(overview: Overview, mission: string,
+  made: TreeRuns = configurationRuns(overview, mission)): { axes: Axis[]; lines: ExperimentLine[] } {
   const names = made.names;
   const levels = [...new Set(made.runs.flatMap((run) => [...run.values.keys()]))]
     .filter((level) => new Set(made.runs.map((run) => key(run.values.get(level)))).size > 1)

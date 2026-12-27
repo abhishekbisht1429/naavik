@@ -229,14 +229,18 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, at, onAt, fold, 
   // overview). Sides compared are drawn on the ring (the joins of the pairs are only there): it is what is shown of
   // them until the reader chooses.
   const [viewChosen, setView] = useRemembered<"graph" | "tree" | null>(`missionOverview:view:${keptBy}`, null);
-  const view = viewChosen ?? (sides.on ? "graph" : "tree");
+  // Missions compared are their launches' runs: a tree, a leaf a run (the layout says so).
+  const splitBy = partsOf(sides.read)?.splitBy;
+  const view = viewChosen ?? (sides.on && !splitBy ? "graph" : "tree");
   // The states hidden (by name), remembered per overview: their runs are not shown on the ring nor the tree (a
   // configuration with none left shown: faint).
   const [hiddenStates, setHiddenStates] = useRemembered<string[]>(`missionOverview:hidden:${keptBy}`, []);
   const shownOf = useMemo(() => shownRuns(overview.configurations.length, overview.experiments, hiddenStates),
     [overview.configurations.length, overview.experiments, hiddenStates]);
   // The panel beside the ring folded to a strip at its side (the ring takes its room): remembered per overview.
-  const [folded, setFolded] = useRemembered<boolean>(`missionOverview:selectedFolded:${keptBy}`, false);
+  // Missions compared start with it folded (the tree of their runs takes the room); what is selected opens it.
+  const [foldedChosen, setFolded] = useRemembered<boolean | null>(`missionOverview:selectedFolded:${keptBy}`, null);
+  const folded = foldedChosen ?? !!splitBy;
   const foldPanel = useCallback(() => setFolded(true), [setFolded]);
   // An analysis mission's own page: its configurations on the training it read, what its analyses recorded.
   const analysisMission = overview.kind === "analysis";
@@ -276,12 +280,14 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, at, onAt, fold, 
     setCompared(null);
     setChosen(index);
     setSharedChosen(false);
+    if (splitBy) setFolded(false);
     onAt?.({ configuration: overview.configurations[index]?.key, experiment: undefined, shared: undefined });
   };
   const selectShared = () => {
     setComparing(false);
     setCompared(null);
     setSharedChosen(true);
+    if (splitBy) setFolded(false);
     onAt?.({ shared: true });
   };
   // The configuration the ring and the tree mark as selected: none while what they share is.
@@ -352,10 +358,11 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, at, onAt, fold, 
           <ul style={{ margin: "4px 0" }}>{overview.problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>
         </details>
       )}
-      {/* Sides compared: what is compared first, then the ring with the verdict beside it; the history last. */}
+      {/* Sides compared: what is compared first, then the layout's own drawing (the mission files); the history is
+          over the configurations, as on a mission's page. */}
       {sidesAsked && (sides.on || sidesAsked.onRemove) && <SidesFrame asked={sidesAsked} sides={sides} />}
-      {!sides.on && historyPanel}
       {sidesAsked && sides.read && parts?.Above && <parts.Above read={sides.read} overview={overview} asked={sidesAsked} onSelect={select} />}
+      {historyPanel}
       {sidesAsked && !sides.on && <SplitOffer asked={sidesAsked} sides={sides} />}
       <SplitPanes keptBy={keptBy} start={(
         <section className="mo-panel" aria-label="Configurations">
@@ -389,7 +396,7 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, at, onAt, fold, 
           {view === "tree" ? (
             <ConfigurationTree overview={overview} mission={name} colour={colour} names={names}
               launchNumbers={numbers} selected={marked} onSelect={clicked} lit={lit} shown={shownOf} sides={sides.ring}
-              onRoot={selectShared} rootSelected={sharedChosen} picking={picking} />
+              onRoot={selectShared} rootSelected={sharedChosen} picking={picking} splitBy={splitBy} />
           ) : (
             <>
               <RingGraph overview={overview} names={names} launchNumbers={numbers} mission={name} colour={colour}
@@ -400,8 +407,9 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, at, onAt, fold, 
           )}
         </section>
       )} end={sidesAsked && sides.read && parts?.Beside ? (
-        // The side read against the baseline, and under it the configuration selected on the ring.
-        <div className="mo-side-column">
+        // The side read against the baseline, and under it the configuration selected on the ring: as tall as the
+        // ring's panel, the two scroll as one (the first has the fold control, so the keyboard reaches it).
+        <div className="mo-side-column" role="region" aria-label="Beside the configurations">
           <parts.Beside read={sides.read} overview={overview} asked={sidesAsked} onSelect={select} onFold={foldPanel} />{shown}
         </div>
       ) : shown} strip={folded ? <FoldedStrip said={foldedSays()} onOpen={() => setFolded(false)} /> : null} />
@@ -436,7 +444,6 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, at, onAt, fold, 
           <SettingEffects overview={overview} names={names} selected={selected} onSelect={select} lit={lit} />
         )}
       </section>
-      {sides.on && historyPanel}
     </>
   );
 }

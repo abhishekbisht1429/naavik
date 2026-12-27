@@ -27,7 +27,7 @@ import { Fold } from "../../ui/Fold";
 import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { comparisonSearch } from "../comparisons/search";
 import { AnnotationBar } from "../annotations/Annotations";
-import { AnalysedLine, ResultsLinks, WhatItAnalysed, WhatItRecorded } from "./AnalysisLaunch";
+import { AnalysedLine, ItsResults } from "./AnalysisLaunch";
 import { LaunchChain } from "./Chain";
 import { missionNameOf } from "./launchIds";
 import { ExtendForm } from "./Extend";
@@ -245,11 +245,15 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
     section?.focus({ preventScroll: true });
     section?.scrollIntoView?.({ block: "start" });
   };
+  // Those the page shows stopped, named: resume's own choice leaves out an experiment cancelled by itself (it was
+  // meant to stop), which here is asked for as any other that stopped; what it would do lists each before it is done.
+  const stopped = data.experiments.filter((row) => RESUMABLE_STATES.has(row.state) && !row.in_queue).map((row) => row.name);
+  const stoppedOnes = stopped.length ? { experiments: stopped } : {};
   const resumeReason = active ? "Waits until no job of this launch is active. One experiment that stopped can be resumed now, from its own page"
     : `No interrupted or cancelled experiments to resume${failed.length ? "; Retry failed runs the failed ones again" : ""}`;
   // The launch's actions, each once: where they are depends on the page's shape.
   const resume = (
-    <OperationAction kind="resume" request={{ mission }} label="Resume" size="xs" variant="filled"
+    <OperationAction kind="resume" request={{ mission, ...stoppedOnes }} label="Resume" size="xs" variant="filled"
       disabled={!canResume} disabledReason={resumeReason} />
   );
   const retry = failures.length > 0 && (
@@ -266,9 +270,10 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
       onDeleted={() => void navigate({ to: "/launches" })} />
   );
   const restart = (
-    <OperationAction kind="resume" request={{ mission, restart: true }} label="Resume or restart" size="xs"
+    <OperationAction kind="resume" request={{ mission, ...stoppedOnes, restart: true }} label="Resume or restart" size="xs"
       disabled={!canResume} disabledReason={resumeReason} />
   );
+  // A training launch's: an analysis runs one pass, so a finished one has nothing left to run on.
   const extend = <ExtendForm mission={mission} experiments={data.experiments} />;
   const compare = (
     <ButtonLink to="/comparisons" search={comparisonSearch({ mission })} variant="light" size="xs" leftSection={<ActionGlyph action="compare" />}>
@@ -338,7 +343,6 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
             <AnalysedLine data={data} />
             {/* What matters to an analysis; the rest of the launch's actions are in its run details. */}
             <Group gap="xs">
-              <ResultsLinks launch={data.mission} />
               {cancelAll}
               {fetch}
               {canResume && resume}
@@ -381,14 +385,12 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
       </Stack>
       {analysis ? (
         <>
-          <WhatItAnalysed data={data} />
-          <WhatItRecorded launch={data.mission} />
+          <ItsResults data={data} />
           <Fold title="Run details" keptBy="analysisLaunch:runDetails" openFor={detailsAttention(data, openSetup)}
             holds={["launch and setup steps", "runs", "usage", "action history", "chain", "resume and other actions"]}>
             <Group gap="xs" role="group" aria-label="More actions">
               {!canResume && resume}
               {restart}
-              {extend}
               {compare}
               {cancelSome}
             </Group>

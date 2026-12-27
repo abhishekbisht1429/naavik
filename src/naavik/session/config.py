@@ -35,18 +35,25 @@ class SessionConfigDescription:
     """What a `session_config` holds, as `normalize_session_config` reads
     it: the fields it must give (`required`), those it may give with the
     default used otherwise (`optional`), and the fields of which it gives
-    exactly one (`run_length`, how long the session runs)."""
+    exactly one (`run_length`, how long the session runs; none: a session
+    of that type takes no length, see `Session.run_length_fields`)."""
 
     required: tuple[str, ...]
     optional: dict[str, Any]
     run_length: tuple[str, ...]
 
 
-def describe_session_config() -> SessionConfigDescription:
+def describe_session_config(session_type: str | None = None) -> SessionConfigDescription:
     """What a `session_config` holds (`SessionConfigDescription`), for a
-    client building one."""
+    client building one: a session of `session_type`'s (None: a training
+    session's)."""
+    run_length = RUN_LENGTH_FIELDS
+    if session_type is not None:
+        from naavik.session.registry import run_length_fields_for
+
+        run_length = run_length_fields_for(session_type)
     return SessionConfigDescription(tuple(sorted(_REQUIRED_SESSION_CONFIG_FIELDS)),
-                                    dict(_OPTIONAL_SESSION_CONFIG_DEFAULTS), RUN_LENGTH_FIELDS)
+                                    dict(_OPTIONAL_SESSION_CONFIG_DEFAULTS), run_length)
 
 
 @dataclass(frozen=True)
@@ -92,11 +99,36 @@ class SessionConfigProblem:
     error_type: type[Exception] = ValueError
 
 
-def session_config_problems(config: Any) -> list[SessionConfigProblem]:
+def unused_run_length(config: Any, run_length: tuple[str, ...] = RUN_LENGTH_FIELDS) -> tuple[str, ...]:
+    """The run-length fields `config` (a `session_config`) gives that a
+    session taking `run_length` does not use (`Session.run_length_fields`;
+    an analysis takes none)."""
+    if not isinstance(config, Mapping):
+        return ()
+    return tuple(name for name in RUN_LENGTH_FIELDS if name in config and name not in run_length)
+
+
+def unused_run_length_note(session_type: str, fields: tuple[str, ...]) -> str:
+    """What is said of the run-length `fields` a session of `session_type`
+    is given and does not use."""
+    named = " and ".join(f"session_config.{name}" for name in fields)
+    return (f"{named} {'is' if len(fields) == 1 else 'are'} not used by {_a(session_type)} session, which runs "
+            "one pass: its data_manager's batches once, or its steps once when it has none. Remove "
+            f"{'it' if len(fields) == 1 else 'them'}: a later release refuses {'it' if len(fields) == 1 else 'them'}")
+
+
+def _a(word: str) -> str:
+    return f"{'an' if word[:1].lower() in 'aeiou' else 'a'} {word}"
+
+
+def session_config_problems(config: Any, *,
+                            run_length: tuple[str, ...] = RUN_LENGTH_FIELDS) -> list[SessionConfigProblem]:
     """Every reason building a session would refuse `config` as its
     `session_config` (none: it is accepted), in the order
     `normalize_session_config` meets them: a field missing or unknown, then
-    each given field's value."""
+    each given field's value. `run_length`: the fields the session takes
+    its length by, of which it gives exactly one (none: it takes no length;
+    one given is not used, `unused_run_length`, and is no problem yet)."""
     if not isinstance(config, Mapping):
         return [SessionConfigProblem("'session_config' must be a mapping", (), TypeError)]
     problems = []
@@ -115,16 +147,17 @@ def session_config_problems(config: Any) -> list[SessionConfigProblem]:
         if not isinstance(rng_seed, int) or isinstance(rng_seed, bool):
             problems.append(SessionConfigProblem(
                 "session_config.rng_seed must be an integer", ("rng_seed",), TypeError))
-    try:
-        field = run_length_field(given)
-    except ValueError as error:
-        problems.append(SessionConfigProblem(
-            str(error), tuple(name for name in RUN_LENGTH_FIELDS if name in given) or RUN_LENGTH_FIELDS))
-    else:
-        length = given[field]
-        if not isinstance(length, int) or isinstance(length, bool) or length < 0:
+    if run_length:
+        try:
+            field = run_length_field(given)
+        except ValueError as error:
             problems.append(SessionConfigProblem(
-                f"session_config.{field} must be a non-negative integer", (field,)))
+                str(error), tuple(name for name in RUN_LENGTH_FIELDS if name in given) or RUN_LENGTH_FIELDS))
+        else:
+            length = given[field]
+            if not isinstance(length, int) or isinstance(length, bool) or length < 0:
+                problems.append(SessionConfigProblem(
+                    f"session_config.{field} must be a non-negative integer", (field,)))
     for name in ("sessions_dir", "components_package", "device"):
         if name in given and (not isinstance(given[name], str) or not given[name]):
             problems.append(SessionConfigProblem(f"session_config.{name} must be a non-empty string", (name,)))
@@ -134,13 +167,17 @@ def session_config_problems(config: Any) -> list[SessionConfigProblem]:
     return problems
 
 
-def normalize_session_config(config: Mapping[str, Any]) -> dict[str, Any]:
+def normalize_session_config(config: Mapping[str, Any], *,
+                             run_length: tuple[str, ...] = RUN_LENGTH_FIELDS) -> dict[str, Any]:
     """`config` (a `session_config`) with the defaults of the fields it
-    leaves out; raises the first of its `session_config_problems`."""
-    problems = session_config_problems(config)
+    leaves out, and without a run length the session does not use
+    (`run_length`: the fields it takes its length by); raises the first of
+    its `session_config_problems`."""
+    problems = session_config_problems(config, run_length=run_length)
     if problems:
         raise problems[0].error_type(problems[0].message)
-    normalized = dict(config)
+    unused = unused_run_length(config, run_length)
+    normalized = {name: value for name, value in config.items() if name not in unused}
     for name, default in _OPTIONAL_SESSION_CONFIG_DEFAULTS.items():
         normalized.setdefault(name, default)
     return normalized

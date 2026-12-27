@@ -1222,3 +1222,45 @@ test("the numbers of 230 runs at 40 checkpoints draw those in view", async () =>
   expect(within(table).getAllByRole("row").length).toBeLessThan(60);
   expect(rowsOf(table)[0]![0]).toBe("lr=0");
 });
+
+test("a quantity with entries, as numbers: its entries chosen as on its lines, a row per entry or held at one", async () => {
+  const asked: URL[] = [];
+  const sent: Sent[] = [];
+  const answer = answerResults(asked, MEASURED, sent);
+  const layers = ["fc1", "fc2"];
+  await resultsPage((url, how) => {
+    const route = url.pathname.split("/api/v1/presentation/analysis/")[1];
+    const body = how?.body as Parameters<typeof charted>[0] | undefined;
+    // Every entry's cells of norm (fc1's ten times acc, fc2's a hundred), and its chart with its entries' axis.
+    if (route === "values" && url.searchParams.get("quantity") === "norm" && !url.searchParams.get("entry")) {
+      return json({ ...VALUES, quantity: "norm", axis: "layer",
+        cells: layers.flatMap((entry, index) => VALUES.cells.map((each) => ({ ...each, entry, value: each.value! * 10 ** (index + 1) }))) });
+    }
+    if (route === "chart" && body?.measures[0]?.quantity === "norm" && body.keep.length === 1) {
+      answer(url, how);
+      const made = charted(body, MEASURED);
+      const held = body.held?.layer ?? null;
+      return json({ ...made, coordinates: [...made.coordinates,
+        { name: "layer", of: "entries", ordered: false, values: layers, treatment: held === null ? "series" : "held", held }] });
+    }
+    return answer(url, how);
+  });
+  await screen.findByRole("figure", { name: "acc vs iteration" });
+  await addChart({ x: PLACE, y: "norm[layer]" });
+  const chart = await screen.findByRole("region", { name: "norm vs iteration" });
+  const view = (name: string) => fireEvent.click(within(within(chart).getByRole("radiogroup", { name: /: view$/ })).getByRole("radio", { name }));
+  const layer = () => within(chart).findByRole("combobox", { name: "layer" });
+  expect(await layer()).toHaveProperty("value", "split");                                    // on its lines: a line per entry
+
+  const table = await numbers("norm");                                                       // as numbers: chosen there too
+  expect(await layer()).toHaveProperty("value", "split");
+  expect(rowsOf(table)).toEqual([
+    ["fc1 · lr=1", "5", "7.1"], ["fc1 · lr=2", "—", "6.4(2)"], ["fc2 · lr=1", "50", "71"], ["fc2 · lr=2", "—", "64(2)"]]);
+  fireEvent.click(await optionOf(await layer(), "= fc2"));                                   // held at one: a row per run, of it
+  await waitFor(() => expect(rowsOf(within(chart).getByRole("table", { name: "norm: table" }))).toEqual([["lr=1", "50", "71"], ["lr=2", "—", "64(2)"]]));
+  expect(await layer()).toHaveProperty("value", "= fc2");
+
+  view("Lines");                                                                             // the same choice on its lines
+  await waitFor(() => expect(lastBody(asked, sent, "chart").held).toEqual({ layer: "fc2" }));
+  expect(await layer()).toHaveProperty("value", "= fc2");
+});

@@ -12,6 +12,10 @@ export function notRecorded(mission: string): string {
   return `${mission}: session file not recorded`;
 }
 
+/** Whether a launch's own page shows its results: an analysis launch's does (each of its experiments analyses a
+ * checkpoint); one that trains too, or whose receipt does not say what it runs, has them on the results page. */
+export const showsItsResults = (launch: { kind?: string | null } | undefined) => launch?.kind === "analysis";
+
 export interface AnalysisResult {
   /** The analysis mission and its experiment (the session's task). */
   mission: string;

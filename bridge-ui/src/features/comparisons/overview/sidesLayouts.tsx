@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 
 import { FILES_LAYOUT } from "../components";
 import type { Layout } from "../layoutOf";
-import { PLANS_LAYOUT } from "../plans/plansLayout";
+import { MISSIONS_LAYOUT } from "../plans/plansLayout";
 import { BeforeAndAfter } from "./BeforeAndAfter";
 import { NotAlternatives } from "./NotAlternatives";
 import type { Overview } from "./overview";
@@ -35,7 +35,11 @@ export interface LayoutParts {
   Beside: ((props: LayoutProps) => ReactNode) | null;
   /** The configurations the ring lights (by their places on it), the rest faint; none or null: all of them. */
   lit?: (read: SidesRead) => ReadonlySet<number> | null;
+  /** What the tree is split by too until the reader chooses (so a leaf is a run of a launch of a side), and shown
+   * first: the tree, not the ring. None: a leaf is a configuration, on the ring first. */
+  splitBy?: readonly string[];
 }
+
 
 /** Runs against runs: the verdict beside the ring, with what differs among the sides under it. */
 const RUNS: LayoutParts = { Beside: SidesVerdict };
@@ -44,8 +48,8 @@ export const LAYOUT_PARTS: Record<Layout, LayoutParts> = {
   runs: RUNS,
   // The components the files hold, laid over each other, over the ring; the verdict beside it as with runs.
   files: FILES_LAYOUT,
-  // The two plans as written, lined up, over the ring; the verdict beside it as with runs.
-  plans: PLANS_LAYOUT,
+  // What the mission files say, as a tree, over the tree of their launches' runs; the verdict beside that.
+  plans: MISSIONS_LAYOUT,
   // The part lit on the ring; beside it, the whole's configurations as bars with the part among them.
   where_it_sits: { Beside: WhereItSits, lit: sitsLit },
   // The relay over the ring; the verdict beside it as with runs, without the two's curves again.

@@ -182,10 +182,11 @@ def test_analysis_data_manager_honors_drop_last(tmp_path):
     assert _run(session).batches == [[0, 1], [2, 3]]
 
 
-def test_max_iterations_still_bounds_analysis(tmp_path):
-    session = _analysis_session(tmp_path, max_iterations=2)
+def test_a_written_max_iterations_no_longer_cuts_the_pass_short(tmp_path):
+    with pytest.warns(FutureWarning, match="max_iterations is not used by an analysis session"):
+        session = _analysis_session(tmp_path, max_iterations=2)
 
-    assert _run(session).batches == [[0, 1], [2, 3]]
+    assert _run(session).batches == [[0, 1], [2, 3], [4]]
 
 
 def test_analysis_data_manager_uses_dataset_collate_function(tmp_path):

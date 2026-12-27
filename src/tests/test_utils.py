@@ -24,6 +24,49 @@ from naavik.components import (
 
 COMPONENTS_PACKAGE = "tests.test_components"
 
+#: The component `analysis_batches` configures, as source: for a test whose project is written to files.
+ANALYSIS_BATCHES_SOURCE = '''
+
+from torch.utils.data import Dataset as _Dataset
+from naavik.components import Resource as _Resource, resource as _resource
+
+
+@_resource("counted_batches", session_type="analysis")
+class CountedBatches(_Dataset, _Resource):
+    """As many samples as its analysis has iterations."""
+
+    def __init__(self, config):
+        self._size = int(config["size"])
+
+    def __len__(self):
+        return self._size
+
+    def __getitem__(self, index):
+        return index
+
+    def setup(self, session):
+        pass
+
+    def teardown(self, session):
+        pass
+'''
+
+
+def analysis_batches(count: int, *, register: bool = True) -> dict[str, Any]:
+    """The entries that make an analysis session run `count` iterations: a
+    dataset of `count` samples under the analysis data manager, one a batch.
+    An analysis takes no run length: it goes through its data once.
+    `register`: the dataset's component is registered here, for this test
+    (the registry is reset around every test); else the project's own
+    components hold it (`ANALYSIS_BATCHES_SOURCE`)."""
+    if register:
+        from naavik.components.registry import component_registry
+
+        if "counted_batches" not in component_registry("analysis"):
+            exec(ANALYSIS_BATCHES_SOURCE, {"__name__": __name__})
+    return {"role_bindings": {"dataset": "counted_batches"}, "counted_batches": {"size": count},
+            "data_manager": {"batch_size": 1}}
+
 
 def register_test_components() -> ModuleType:
     """Register test-only components after the fixture restores the built-ins.

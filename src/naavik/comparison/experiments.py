@@ -35,7 +35,21 @@ KEPT = 8
 CLOSED = ("checkpoints",)
 
 _kept: OrderedDict[tuple, "Compared"] = OrderedDict()
+#: The experiments placed (`_Placed`), by what that is made from: not the outcome, nor the runs' points. An answer
+#: by another outcome, or after its runs wrote more, places nothing again.
+_kept_placed: OrderedDict[tuple, "_Placed"] = OrderedDict()
 _keeping = threading.Lock()
+
+
+@dataclass(frozen=True)
+class _Placed:
+    """The experiments as configurations: what of an answer is the same whatever it is scored by."""
+
+    graph: ConfigurationGraph
+    #: What could not be placed.
+    problems: tuple[str, ...]
+    #: Whether it is one to keep (not when a catalog took too long to read: it may be read next time).
+    keep: bool
 
 
 @dataclass(frozen=True)
@@ -84,22 +98,36 @@ def compare_experiments(experiments: Iterable[str], views: Sequence, *, fetched:
     for experiment in experiments:
         of_launch.setdefault(parts_of(experiment)[0], []).append(experiment)
     views = [view for view in views if view.receipt_path is not None]
-    key = _made_from(experiments, views, fetched, outcome, reading, defaults)
-    if key is not None:
+    key = placed_key = None
+    if (keys := _made_from(experiments, views, fetched, outcome, reading, defaults)) is not None:
         # A file placed is what it says now: kept by its content.
-        key = (*key, tuple((file.experiment, json.dumps(file.session, sort_keys=True, default=repr)) for file in files))
+        written = tuple((file.experiment, json.dumps(file.session, sort_keys=True, default=repr)) for file in files)
+        key, placed_key = (*keys[0], written), (*keys[1], written)
         with _keeping:
             if (found := _kept.get(key)) is not None:
                 _kept.move_to_end(key)
                 return found
-    made, keep = _compared(experiments, of_launch, views, fetched, outcome, reading, defaults, files)
-    if key is not None and keep:
-        with _keeping:
-            _kept[key] = made
-            _kept.move_to_end(key)
-            while len(_kept) > KEPT:
-                _kept.popitem(last=False)
+            placed = _kept_placed.get(placed_key)
+            if placed is not None:
+                _kept_placed.move_to_end(placed_key)
+    else:
+        placed = None
+    if placed is None:
+        placed = _placed(of_launch, views, defaults, files)
+        if placed_key is not None and placed.keep:
+            _keep(_kept_placed, placed_key, placed)
+    made = _compared(experiments, of_launch, views, fetched, outcome, reading, placed)
+    if key is not None and placed.keep:
+        _keep(_kept, key, made)
     return made
+
+
+def _keep(kept: OrderedDict, key: tuple, made) -> None:
+    with _keeping:
+        kept[key] = made
+        kept.move_to_end(key)
+        while len(kept) > KEPT:
+            kept.popitem(last=False)
 
 
 def launches_of(experiments: Iterable[str], *, receipts_dir: str | Path | None = None) -> list:
@@ -114,14 +142,13 @@ def launches_of(experiments: Iterable[str], *, receipts_dir: str | Path | None =
     return oldest_first(views)
 
 
-def _compared(experiments, of_launch, views, fetched, outcome, reading, defaults, files=()) -> tuple[Compared, bool]:
-    """The answer, and whether it is one to keep (not when a catalog took too long to read: it may be read next time)."""
+def _placed(of_launch, views, defaults, files=()) -> _Placed:
+    """The launches' experiments asked, placed as configurations (`structure.configuration_graph`)."""
     from naavik.comparison.config import LaunchDefaults
     from naavik.comparison.effective import effective_configs
     from naavik.launcher.errors import HpcError
 
-    problems = [f"{launch} is not among the launches known here: its experiments are left out"
-                for launch in of_launch if launch not in {view.batch_id for view in views}]
+    problems = []
     configs = []
     for view in views:
         try:
@@ -131,6 +158,15 @@ def _compared(experiments, of_launch, views, fetched, outcome, reading, defaults
     filled = LaunchDefaults() if defaults == "catalog" else defaults
     graph = configuration_graph([config for config in configs if not is_analysis(config)], defaults=filled,
                                 files=files)
+    return _Placed(graph, tuple(problems), not getattr(filled, "timed_out", False))
+
+
+def _compared(experiments, of_launch, views, fetched, outcome, reading, placed: _Placed) -> Compared:
+    """The answer: the experiments as `placed`, their runs read and scored by `outcome`."""
+    graph = placed.graph
+    problems = [f"{launch} is not among the launches known here: its experiments are left out"
+                for launch in of_launch if launch not in {view.batch_id for view in views}]
+    problems += placed.problems
 
     statuses: dict[str, str | None] = {}
     records: dict[str, Any] = {}
@@ -161,11 +197,13 @@ def _compared(experiments, of_launch, views, fetched, outcome, reading, defaults
         scored=None if outcome is None else scored(graph, runs, outcome), runs=MappingProxyType(runs),
         states=MappingProxyType(states), statuses=MappingProxyType(statuses), here=MappingProxyType(here),
         unread=MappingProxyType(unread), problems=tuple(problems) + graph.problems)
-    return made, not getattr(filled, "timed_out", False)
+    return made
 
 
-def _made_from(experiments, views, fetched, outcome, reading, defaults) -> tuple | None:
-    """What the answer is made from, to keep it by: None when that cannot be said (then nothing is kept)."""
+def _made_from(experiments, views, fetched, outcome, reading, defaults) -> tuple[tuple, tuple] | None:
+    """What the answer is made from, to keep it by, and what of that its experiments are placed from (their
+    receipts and their code: not the outcome, nor their runs or how they stand); None when that cannot be said
+    (then nothing is kept)."""
     from naavik.components.isolated_project import code_state
     from naavik.file_stamps import stamp, tree_stamp
     from naavik.launcher.services.receipt import recorded_defaults
@@ -175,6 +213,7 @@ def _made_from(experiments, views, fetched, outcome, reading, defaults) -> tuple
     if not (defaults is None or defaults == "catalog"):
         return None                        # defaults of the asker's own: nothing says when they change
     launches = []
+    receipts = []
     code: dict[str, str] = {}
     for view in views:
         try:
@@ -189,6 +228,7 @@ def _made_from(experiments, views, fetched, outcome, reading, defaults) -> tuple
             return None
         launches.append((view.batch_id, tuple(receipt), view.state,
                          tuple((row.name, row.state) for row in view.rows or ()), runs))
+        receipts.append((view.batch_id, tuple(receipt)))
         repository = view.receipt.get("repository") if isinstance(view.receipt, Mapping) else None
         # The code matters only to a launch whose receipt does not keep what its code filled in.
         asks_code = defaults == "catalog" and recorded_defaults(view.receipt) is None
@@ -197,13 +237,16 @@ def _made_from(experiments, views, fetched, outcome, reading, defaults) -> tuple
             if state is None:
                 return None                # not a Git repository: nothing says when its code changes
             code[repository] = state
-    return (experiments, tuple(launches), str(fetched), outcome, reading, defaults, tuple(sorted(code.items())))
+    coded = tuple(sorted(code.items()))
+    return ((experiments, tuple(launches), str(fetched), outcome, reading, defaults, coded),
+            (experiments, tuple(receipts), defaults, coded))
 
 
 def forget() -> None:
     """Forget every answer kept."""
     with _keeping:
         _kept.clear()
+        _kept_placed.clear()
 
 
 # -- a launch's experiments: how they stand, and their runs ----------------------------------

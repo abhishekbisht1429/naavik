@@ -6,15 +6,20 @@
  * lines glowing white. Dragging along an axis keeps the lines inside
  * that part of it (on several axes: inside all); a click on an axis lets it
  * go. An axis' name dragged sideways (or Alt and an arrow) moves it among the
- * others. A line clicked selects its configuration. */
+ * others; the × after a setting's hides its axis, as a tree's column is hidden
+ * (in every tree and here, by the setting's name), and the list at the left
+ * shows one again. A line clicked selects its configuration. */
 
 import { type PointerEvent as ReactPointerEvent, useMemo, useState } from "react";
 
 import { movedLevel } from "../../launches/experimentTree";
+import { useHiddenLevels } from "../../launches/hiddenLevels";
+import { AddColumn } from "../../../ui/AddColumn";
 import { shortNumber } from "../../../ui/axis";
 import { useRemembered } from "../../../ui/kept";
 import { useSettledWidth } from "../../../ui/settledWidth";
 import { glowStrokes } from "../../../ui/glow";
+import { configurationRuns } from "./configurationTree";
 import { experimentLines, keptLines, scaleTicks, STEP_AXIS } from "./effects";
 import { BEST_COLOUR, type Overview, scoreColour, scoreFormat, scoreRange, valueNames } from "./overview";
 
@@ -45,10 +50,22 @@ export function EveryExperiment({ overview, mission, keptBy, names, launchNumber
   const valueOf = useMemo(() => valueNames(overview), [overview]);
   const { ref, width: measured } = useSettledWidth();
   const width = Math.max(560, measured || 1100);
-  const { axes, lines } = useMemo(() => experimentLines(overview, mission), [overview, mission]);
+  // The settings a reader hid have no axis: hidden here or as a tree's column, by the same name.
+  const every = useMemo(() => configurationRuns(overview, mission), [overview, mission]);
+  const hiding = useHiddenLevels(every);
+  const { axes, lines } = useMemo(() => experimentLines(overview, mission, hiding.runs), [overview, mission, hiding.runs]);
+  const hideable = (key: string) => every.runs.some((run) => run.values.has(key));
+  const offers = hiding.hidden.map((level) => {
+    const name = every.names.get(level) ?? level;
+    return { key: level, name, label: `Show the ${name} axis`, note: "hidden in every tree" };
+  });
   const [ranges, setRanges] = useState<Map<string, [number, number]>>(new Map());
   const [brushing, setBrushing] = useState<{ axis: string; from: number; to: number } | null>(null);
-  const kept = useMemo(() => (ranges.size ? keptLines(lines, axes, ranges) : null), [lines, axes, ranges]);
+  // A part kept of an axis since hidden keeps nothing out.
+  const kept = useMemo(() => {
+    const drawn = new Map([...ranges].filter(([key]) => axes.some((axis) => axis.key === key)));
+    return drawn.size ? keptLines(lines, axes, drawn) : null;
+  }, [lines, axes, ranges]);
   // The axes in the order asked (the outcome last, always): each axis' index in `axes` at its place.
   const [asked, setAsked] = useRemembered<string[]>(`missionOverview:axes:${keptBy}`, []);
   const movable = axes.filter((axis) => axis.key !== "outcome").map((axis) => axis.key);
@@ -188,6 +205,14 @@ export function EveryExperiment({ overview, mission, keptBy, names, launchNumber
                   </text>
                 </g>
               )}
+              {hideable(axis.key) && (
+                <text x={x(index) + (index === 0 ? axis.name.length * 6.8 + 4 : axis.name.length * 3.4 + 5)} y={TOP - 16} fontSize={11} fill={DIM}
+                  role="button" tabIndex={0} aria-label={`Hide the ${axis.name} axis`} style={{ cursor: "pointer", outline: "none" }}
+                  onPointerDown={(event) => event.stopPropagation()} onClick={() => hiding.hide(axis.key)}
+                  onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); hiding.hide(axis.key); } }}>
+                  <title>{`Hide the ${axis.name} axis: here and as a column of every tree`}</title>×
+                </text>
+              )}
               {ticks.map((tick) => (
                 <g key={`${axis.key}-${tick.at}`}>
                   <rect x={x(index) - 2.5} y={y(tick.at) - 2.5} width={5} height={5} fill="#8fa3e0" />
@@ -215,6 +240,11 @@ export function EveryExperiment({ overview, mission, keptBy, names, launchNumber
           );
         })}
       </svg>
+      {/* The axes hidden (here, or as a tree's column), to show again. */}
+      {offers.length > 0 && (
+        <AddColumn offers={offers} onAdd={hiding.show} label="Show an axis hidden" heading="Hidden axes"
+          none="Every axis is shown" style={{ top: 6, left: 8 }} />
+      )}
     </div>
   );
 }

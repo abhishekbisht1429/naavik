@@ -15,7 +15,8 @@ import { plural } from "./describe";
 import { jobsOf, type Mission } from "./draft";
 import { groupsText, type HostGroup, hostGroups, hostName } from "./hostGroups";
 import { type CodeFrom, JobHostChoices, type LaunchChoiceState, LaunchChoices, useLaunchChoices } from "./LaunchChoices";
-import { experimentColumns, Problems } from "./MissionFilesPage";
+import { experimentColumns } from "./MissionFilesPage";
+import { Problems } from "./RecipeRows";
 
 /** The preview of `group`'s launch of the file at `path` (`split`: only its jobs). */
 function previewDraft(path: string, mission: Mission, group: HostGroup, split: boolean, codeFrom: CodeFrom | null) {

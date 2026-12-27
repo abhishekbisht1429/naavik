@@ -26,7 +26,7 @@ function launch(id: string, created: string): Model<"Mission"> {
     batch_dir: `/scratch/${id}`, description: null, experiment_count: 4, status: "submitted", error: null,
     origin: "local", submitted_from: null, state: null, active: null, experiment_states: null, now: null,
     problem: null, observed_at: null, state_is_final: false, launch_notice: null, attempts: [], campaign: "vit", launched_file: PATH,
-    file_now: PATH, mission_file_version: "v2", number: null, version_number: null, one_session_file: null, session_values: null, source_missions: [], trained_from: [],
+    file_now: PATH, mission_file_version: "v2", number: null, version_number: null, one_session_file: null, kind: null, session_values: null, source_missions: [], trained_from: [],
   };
 }
 
@@ -161,13 +161,13 @@ test("the configurations as a tree: a leaf per configuration, a click selects it
   fireEvent.click(tree.getByRole("button", { name: /^A0 / }));
   expect(within(screen.getByRole("region", { name: "The selected configuration" })).getByText("A0 · selected")).toBeTruthy();
 
-  const recipe = tree.getByRole("button", { name: "Split by recipe too" });
-  fireEvent.pointerDown(recipe, { button: 0, clientX: 10 });
-  fireEvent.pointerUp(recipe, { button: 0, clientX: 10 });
+  fireEvent.click(screen.getByRole("button", { name: "Add a column" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Split by recipe too" }));
   expect(await tree.findByRole("button", { name: /^Level recipe/ })).toBeTruthy();
-  expect(tree.queryByRole("button", { name: "Split by recipe too" })).toBeNull();
+  await waitFor(() => expect(screen.queryByRole("menuitem", { name: "Split by recipe too" })).toBeNull());
   fireEvent.click(tree.getByRole("button", { name: "Split no more by recipe" }));
-  expect(await tree.findByRole("button", { name: "Split by recipe too" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Add a column" }));
+  expect(await screen.findByRole("menuitem", { name: "Split by recipe too" })).toBeTruthy();
 });
 
 test("the bottom: what each setting does, or every experiment, a part of an axis kept by dragging along it", async () => {

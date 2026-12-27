@@ -31,6 +31,8 @@ const COLOURS: Record<string, StateTone> = {
   submit_interrupted: "orange",
   needs_reconciliation: "orange",
   "not started": "red",
+  // Its job's submission was refused: it will not run (the core's `NEVER_RAN_STATES`).
+  refused: "red",
   "ended without a record": "red",
   built: "green",
   prepared: "green",

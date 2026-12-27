@@ -16,6 +16,7 @@ from naavik.cli import main as naavik_cli
 from tests.hpc.batch_repo import make_repo
 from tests.hpc.test_end_to_end import COMPONENTS, environment, session  # noqa: F401 (fixture)
 from tests.launcher.test_from_mission import analysis_mission, commit
+from tests.test_utils import ANALYSIS_BATCHES_SOURCE, analysis_batches
 from tests.launcher.test_host_end_to_end import here, launch, record  # noqa: F401 (fixture)
 
 LR, SEED = "source optimizer.optimizer.kwargs.lr", "source session_config.rng_seed"
@@ -49,9 +50,11 @@ def test_analyses_are_placed_at_the_iteration_of_the_checkpoint_each_analysed(tm
     training = session(max_iterations=4)
     training["checkpointer"] = {"checkpoint_every": 2}
     analysis = {"session_type": "analysis",
-                "session_config": {"rng_seed": 0, "sessions_dir": "./runs", "max_iterations": 2, "device": "cpu",
+                "session_config": {"rng_seed": 0, "sessions_dir": "./runs", "device": "cpu",
                                    "components_package": "my_project.components", "show_execution_graph": False},
                 "trained_model": {"model_checkpoint_path": "unset"},
+                # An analysis takes no run length: its iterations are its data's batches.
+                **analysis_batches(2, register=False),
                 "probe": {},
                 "data_recorder": {"scalars": {"call_every": 1, "values": {"weight": "weight", "sample": "sample"}}}}
     train_mission = {
@@ -65,7 +68,7 @@ def test_analyses_are_placed_at_the_iteration_of_the_checkpoint_each_analysed(tm
                              {"path": "session_config.rng_seed", "values": [1, 2]}]}]}},
     }
     root = make_repo(tmp_path, manifest=train_mission, config={"sessions": [training]}, requirements=None,
-                     extra_files={"my_project/components.py": COMPONENTS.read_text() + PROBE,
+                     extra_files={"my_project/components.py": COMPONENTS.read_text() + PROBE + ANALYSIS_BATCHES_SOURCE,
                                   "configs/analysis.yaml": yaml.safe_dump({"sessions": [analysis]})})
     train_dir, train_receipt = launch(root, here, capsys)
     trained = [f"cpu/sweep/00{index}" for index in range(4)]

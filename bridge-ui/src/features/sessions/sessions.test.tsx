@@ -85,7 +85,8 @@ function repository(files: ConfigFile[]) {
       return json({ ...CAMPAIGN, sessions: known.filter((item) => item.kind === "session").map((item) => item.path) });
     if (url.pathname === "/api/v1/session-types") return json(["analysis", "training"]);
     if (url.pathname === "/api/v1/session-config")
-      return json({ required: ["components_package", "rng_seed", "sessions_dir"], optional: { device: "cpu" }, run_length: ["max_iterations", "epochs"] });
+      return json({ required: ["components_package", "rng_seed", "sessions_dir"], optional: { device: "cpu" },
+        run_length: url.searchParams.get("session_type") === "analysis" ? [] : ["max_iterations", "epochs"] });
     if (url.pathname === "/api/v1/configs/configs/sessions/vit/tiny.yaml")
       return json({ path: "configs/sessions/vit/tiny.yaml", sha256: "a", text: "", sources: [], session: { kind: "mapping", entries: [] }, components: [], problems: [] });
     if (url.pathname === "/api/v1/sessions/new/check" && sent.method === "POST") {
@@ -219,6 +220,30 @@ test("New session runs for a number of epochs instead, when asked", async () => 
     session_type: "training",
     campaign: "vit",
     session_config: { rng_seed: 0, sessions_dir: "runs", components_package: "project.components", epochs: 3 },
+  });
+});
+
+test("New session asks no length of an analysis session, which runs one pass", async () => {
+  const { router, sent } = renderAt("/campaigns/vit", repository(FILES));
+  const window = await openSessions();
+  fireEvent.click(within(window).getByRole("button", { name: "New session" }));
+  const dialog = await screen.findByRole("dialog", { name: "New session" });
+  expect(await within(dialog).findByText("Length")).toBeTruthy();
+  fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "vit/probe" } });
+  fireEvent.change(within(dialog).getByLabelText("Components package"), { target: { value: "project.components" } });
+  fireEvent.click(within(dialog).getByLabelText("Session type"));
+  fireEvent.click(await screen.findByRole("option", { name: "Analysis", hidden: true }));
+  await waitFor(() => expect(within(dialog).queryByText("Length")).toBeNull());
+  const create = within(dialog).getByRole("button", { name: "Create" });
+  await waitFor(() => expect(create.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(create);
+  await waitFor(() => expect(router.state.location.pathname).toBe("/sessions/configs/sessions/vit/probe.yaml"));
+  const posted = sent.filter((item) => item.url.pathname === "/api/v1/sessions/new").at(-1)!;
+  expect(posted.body).toEqual({
+    name: "vit/probe",
+    session_type: "analysis",
+    campaign: "vit",
+    session_config: { rng_seed: 0, sessions_dir: "runs", components_package: "project.components" },
   });
 });
 

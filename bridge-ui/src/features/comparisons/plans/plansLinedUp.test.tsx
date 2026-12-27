@@ -155,7 +155,7 @@ test("another side in focus is the one lined up with the baseline, and a launch 
 
   const shown = within(await panel());
   await waitFor(() => expect(shown.getByLabelText("How much differs").textContent).toBe("4 of 7 lines differ between now and #1"));
-  expect(shown.getByRole("columnheader", { name: "The baseline's plan" }).textContent).toBe("#1 (baseline) · as launch sweep-20261201…-000000000001 ran it");
+  expect(shown.getByRole("columnheader", { name: "The baseline's plan" }).textContent).toBe("#1 (baseline) · as launch sweep-20261201T090000Z-0000… ran it");
   expect(shown.getByRole("columnheader", { name: "The plan of the side shown" }).textContent).toBe("now · batch.yaml as written now");
   expect(await rows()).toContainEqual(["gpus 1", "gpus 2", "differs#1 · #2 | now"]);
 });

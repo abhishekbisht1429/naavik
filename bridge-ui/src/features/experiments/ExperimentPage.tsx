@@ -21,7 +21,7 @@ import { isActive, RESUMABLE_STATES } from "../launches/status";
 import { OperationAction } from "../operations/OperationAction";
 import { REFRESH_MS } from "../launches/LaunchesPage";
 import { foldLive, LIVE_TYPES, metricsByIteration, NOT_LIVE } from "./live";
-import { LiveFigures, LivePanel, LiveStanding } from "./LivePanel";
+import { LivePanel, LiveStages, LiveStanding } from "./LivePanel";
 import { AttemptsPanel, DataPanel, LogPanel, MetricsPanel, type MetricsShown, RecordPanel } from "./panels";
 import { stageLabel } from "./stages";
 import { AnnotationBar } from "../annotations/Annotations";
@@ -85,10 +85,14 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
               <OperationAction kind="cancel" request={{ mission, experiments: [row.name] }}
                 label="Cancel" size="compact-xs" color="red" />
             )}
-            {RESUMABLE_STATES.has(row.state) && (
+            {RESUMABLE_STATES.has(row.state) && (data.checkpoints.length > 0 ? (
               <OperationAction kind="resume" request={{ mission, experiments: [row.name] }}
                 label="Resume" size="compact-xs" />
-            )}
+            ) : (
+              // No checkpoint to go on from: it runs again from its config (`resume --restart`).
+              <OperationAction kind="resume" request={{ mission, experiments: [row.name], restart: true }}
+                label="Restart" size="compact-xs" />
+            ))}
             <AnnotationBar target={{ mission, experiment }} compact />
           </>
         );
@@ -176,6 +180,8 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
             {analysis ? (
               <>
                 <LiveStanding {...session} />
+                {/* Where it stands among its stages: in sight while it runs, with its run's details once it ended. */}
+                {active && <LiveStages {...session} />}
                 <TitledSection title="Recorded">
                   {metrics}
                   <Title order={5}>Data</Title>
@@ -183,8 +189,8 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
                 </TitledSection>
                 <TitledSection title="Log">{log}</TitledSection>
                 <Fold title="Run details" keptBy="analysisExperiment:runDetails" openFor={attention}
-                  holds={["progress, loss, grad norm, learning rate", "checkpoints and attempts", "files", "record", "config"]}>
-                  <LiveFigures {...session} />
+                  holds={["the stages it went through", "checkpoints and attempts", "files", "record", "config"]}>
+                  {!active && <LiveStages {...session} />}
                   <TitledSection title="Checkpoints and attempts">{attempts}</TitledSection>
                   <TitledSection title="Files"><FilesTab mission={mission} experiment={experiment} /></TitledSection>
                   <TitledSection title="Record">{record}</TitledSection>

@@ -29,7 +29,7 @@ test("Home's mission rings stand for the missions' tier, its launch rings for th
       description: null, experiment_count: 1, status: "submitted", error: null, origin: "local", submitted_from: null, now: null, state: null,
       active: null, experiment_states: null, problem: null, launch_notice: null, attempts: [], campaign: "vit", source_missions: [],
       observed_at: null, state_is_final: false, launched_file: "campaigns/vit/missions/x.yaml", file_now: null, mission_file_version: null, number: null, version_number: null,
-      one_session_file: null, session_values: null, trained_from: [] } } as GraphNode;
+      one_session_file: null, kind: null, session_values: null, trained_from: [] } } as GraphNode;
   const own = homeGraphStyle({ kinds: ["launch"], relations: [], problems: [], nodes: [launch], edges: [] });
   expect(own.groupings!.mission!(launch).map((step) => step.tier)).toEqual([style.kinds.mission!.tier]);
   expect(own.groupings!.launch!(launch).map((step) => step.tier)).toEqual([style.kinds.launch!.tier]);

@@ -259,6 +259,9 @@ class PlaceAddress(ApiModel):
     #: The JSON Schema of the value there, for a place holding a single value whose
     #: field is known (a component's parameter, an import's checkpoint); None otherwise.
     field_schema: dict[str, Any] | None = None
+    #: The session file leaves the value there to its launch (`ask_at_launch`): a mission's recipe
+    #: gives it by an override or a vary, a launch of the file by itself asks for it.
+    asked: bool = False
 
 
 class SessionAddresses(ApiModel):
@@ -274,6 +277,7 @@ def session_addresses(path: str, request: Request):
     """The address a mission file writes for each place of the session a
     session file makes (its includes merged)."""
     from naavik.config_files import address as addresses
+    from naavik.session.ask_at_launch import is_asked
 
     root = _root(request)
     reader = ConfinedFiles([root])
@@ -285,7 +289,8 @@ def session_addresses(path: str, request: Request):
     def walk(value: Any, at: tuple) -> None:
         if at and (found := addresses.address_of(session, at)) is not None:
             places.append(PlaceAddress(at=list(at), address=MissionAddress.model_validate(found.as_json()),
-                                       field_schema=None if isinstance(value, (dict, list)) else schema_of(at)))
+                                       field_schema=None if isinstance(value, (dict, list)) else schema_of(at),
+                                       asked=is_asked(value)))
         if isinstance(value, dict):
             for key, item in value.items():
                 walk(item, (*at, key))
@@ -682,10 +687,16 @@ class LaunchRequest(ApiModel):
     (None: the project's, else the default one); `code_from` takes the code
     as `naavik launch --code-from` does (None: as the host says).
     `analysed`: the edit is an analysis session's, and this launch of its
-    mission analyses these checkpoints, an experiment each."""
+    mission analyses these checkpoints, an experiment each. `overrides` and
+    `vary`: more of an edit's launch, as a mission file's recipe holds them
+    (`{component?, path, value}`, after the edit's own; `{component?, path,
+    values}`: an experiment per combination of the values, of each
+    checkpoint analysed), checked as a recipe's are."""
 
     edit: Edit | None = None
     analysed: AnalysedCheckpoints | None = None
+    overrides: list[dict[str, Any]] = []
+    vary: list[dict[str, Any]] = []
     mission_file: str | None = None
     jobs: list[str] = []
     recipes: list[str] = []
@@ -705,6 +716,8 @@ class LaunchRequest(ApiModel):
             raise ValueError("'jobs' and 'recipes' select part of a mission file; an edit is one experiment")
         if self.mission_file is not None and self.analysed is not None:
             raise ValueError("'analysed' is an edit's; a mission file says what it analyses (from_mission)")
+        if self.mission_file is not None and (self.overrides or self.vary):
+            raise ValueError("'overrides' and 'vary' are an edit's; a mission file's recipes say their own")
         if self.mission_file is not None and any(
                 value is not None for value in (self.note, self.gpus, self.walltime)):
             raise ValueError("'note', 'gpus' and 'walltime' are an edit's; a mission file sets its own")
@@ -736,7 +749,8 @@ def prepare_launch(request: LaunchRequest, root: Path, report, *, fetch_here: bo
     edit = checked_edit(request.edit, root)
     return prepare_session_launch(
         Path(edit.base_file), HostSelection(host=request.host, code_from=request.code_from), facts_for=WorkstationFacts,
-        report=report, override_entries=edit.overrides, note=request.note, gpus=request.gpus,
+        report=report, override_entries=[*edit.overrides, *request.overrides], vary=request.vary,
+        note=request.note, gpus=request.gpus,
         walltime=request.walltime, fresh_env=request.fresh_env, fetch_here=fetch_here,
         engine_options=request.engine_options,
         analysed=request.analysed.domain() if request.analysed else None)

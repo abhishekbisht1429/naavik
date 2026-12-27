@@ -4506,8 +4506,26 @@
           "sessions"
         ],
         "summary": "Session Config Description",
-        "description": "What a `session_config` holds (`describe_session_config`).",
+        "description": "What a `session_config` holds (`describe_session_config`): of a\nsession of `session_type` (left out: a training session). A type that\ntakes no run length (an analysis: it runs one pass) has no `run_length`\nfields; a type that is not registered is answered as a training\nsession (the new-session check names it).",
         "operationId": "session_config_description_api_v1_session_config_get",
+        "parameters": [
+          {
+            "name": "session_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Type"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -4654,7 +4672,7 @@
           "sessions"
         ],
         "summary": "Save Shared Component Edit",
-        "description": "Write one shared component edit if the file and its checks still agree.",
+        "description": "Write one shared component edit if the file and its checks still agree\n(`allow_invalid_sessions`: whatever the sessions using it say).",
         "operationId": "save_shared_component_edit_api_v1_shared_component_edits_post",
         "requestBody": {
           "content": {
@@ -19106,6 +19124,22 @@
             ],
             "title": "One Session File"
           },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "training",
+                  "analysis",
+                  "mixed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
           "campaign": {
             "anyOf": [
               {
@@ -19179,6 +19213,7 @@
           "number",
           "version_number",
           "one_session_file",
+          "kind",
           "campaign",
           "source_missions",
           "trained_from",
@@ -19209,6 +19244,24 @@
                 "type": "null"
               }
             ]
+          },
+          "overrides": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Overrides",
+            "default": []
+          },
+          "vary": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Vary",
+            "default": []
           },
           "mission_file": {
             "anyOf": [
@@ -19312,7 +19365,7 @@
         },
         "type": "object",
         "title": "LaunchRequest",
-        "description": "Launch an edit as a launch of one experiment (`naavik launch\n--session`; `note`, `gpus`, `walltime` are its), or a committed mission\nfile of the repository (`naavik launch MISSION_FILE`; `jobs` / `recipes`\nselect part of it): exactly one of `edit` and `mission_file`. On `host`\n(None: the project's, else the default one); `code_from` takes the code\nas `naavik launch --code-from` does (None: as the host says).\n`analysed`: the edit is an analysis session's, and this launch of its\nmission analyses these checkpoints, an experiment each."
+        "description": "Launch an edit as a launch of one experiment (`naavik launch\n--session`; `note`, `gpus`, `walltime` are its), or a committed mission\nfile of the repository (`naavik launch MISSION_FILE`; `jobs` / `recipes`\nselect part of it): exactly one of `edit` and `mission_file`. On `host`\n(None: the project's, else the default one); `code_from` takes the code\nas `naavik launch --code-from` does (None: as the host says).\n`analysed`: the edit is an analysis session's, and this launch of its\nmission analyses these checkpoints, an experiment each. `overrides` and\n`vary`: more of an edit's launch, as a mission file's recipe holds them\n(`{component?, path, value}`, after the edit's own; `{component?, path,\nvalues}`: an experiment per combination of the values, of each\ncheckpoint analysed), checked as a recipe's are."
       },
       "LaunchSummary": {
         "properties": {
@@ -20227,6 +20280,22 @@
             ],
             "title": "One Session File"
           },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "training",
+                  "analysis",
+                  "mixed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
           "campaign": {
             "anyOf": [
               {
@@ -20294,6 +20363,7 @@
           "number",
           "version_number",
           "one_session_file",
+          "kind",
           "campaign",
           "source_missions",
           "trained_from",
@@ -23572,13 +23642,19 @@
               }
             ],
             "title": "Field Schema"
+          },
+          "asked": {
+            "type": "boolean",
+            "title": "Asked",
+            "default": false
           }
         },
         "type": "object",
         "required": [
           "at",
           "address",
-          "field_schema"
+          "field_schema",
+          "asked"
         ],
         "title": "PlaceAddress"
       },
@@ -27130,6 +27206,10 @@
           "saveable": {
             "type": "boolean",
             "title": "Saveable"
+          },
+          "writable": {
+            "type": "boolean",
+            "title": "Writable"
           }
         },
         "type": "object",
@@ -27137,9 +27217,11 @@
           "would_write",
           "problems",
           "checks",
-          "saveable"
+          "saveable",
+          "writable"
         ],
-        "title": "SharedComponentEditPlanView"
+        "title": "SharedComponentEditPlanView",
+        "description": "What saving the edit would write, the component's own problems, and\nthe check of every session using it; `saveable` (the component and every\nsession check) and `writable` (the component checks, the sessions as\nthey may be: saved with `allow_invalid_sessions`)."
       },
       "SharedComponentEditRequest": {
         "properties": {
@@ -27174,6 +27256,11 @@
               }
             ],
             "title": "Components Package"
+          },
+          "allow_invalid_sessions": {
+            "type": "boolean",
+            "title": "Allow Invalid Sessions",
+            "default": false
           }
         },
         "type": "object",
@@ -27181,7 +27268,8 @@
           "edit",
           "instance"
         ],
-        "title": "SharedComponentEditRequest"
+        "title": "SharedComponentEditRequest",
+        "description": "An edit of the component `instance` in the shared file that defines\nit; saving it, `allow_invalid_sessions` writes it whatever the checks of\nthe sessions using it say (the component itself checking). The component\nis checked as the sessions using it make it (each one's session type and\ncomponents package); `session_type` and `components_package` are for one\nno session uses yet."
       },
       "SharedFactView": {
         "properties": {

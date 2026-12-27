@@ -2,10 +2,12 @@
  * the code, a note), then, previewed, what launching that would do, and
  * Launch, which runs it as shown and is followed there. An analysis session
  * launched on a launch's checkpoints (`LaunchAnalysis`) is the same box:
- * what it analyses is one more choice of that launch of its mission. */
+ * what it analyses is one more choice of that launch of its mission, and
+ * so are its overrides and the values it varies (an experiment per
+ * combination of them, of each checkpoint). */
 
 import { ActionIcon, Alert, Button, Checkbox, Divider, Group, Modal, NumberInput, Select, Stack, Text, TextInput, Tooltip } from "@mantine/core";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
 import { type OperationRequest, useDomain, useDomainPost } from "../../api/hooks";
@@ -14,6 +16,11 @@ import { useDebounced } from "../../ui/debounce";
 import { WalltimeInput } from "../../ui/DurationInputs";
 import { ErrorPanel } from "../../ui/ErrorPanel";
 import { Loading } from "../../ui/Loading";
+import { ChooseCheckpoint } from "../checkpoints/CheckpointPicker";
+import { isCheckpointField } from "../checkpoints/references";
+import { isAsked, type Schema, tagOf } from "../configs/session";
+import { addressKey, addressOfRow, DEFAULT_CHECKPOINT_INTO, type Mission, type MissionAddress, placeKey, type Recipe, recipesOf, jobsOf, rowsOf, unanswered } from "../missions/draft";
+import { OptionalRows, type PlaceKinds } from "../missions/RecipeRows";
 import { OperationPanel } from "../operations/OperationPanel";
 import { PreparedConfirm, PreparedPlan, usePrepared } from "../operations/prepared";
 import { keepChoices, type KeptLaunchChoices, type LaunchChoices, NO_CHOICES, readChoices } from "./launchChoices";
@@ -68,12 +75,14 @@ function source(chosen: boolean, otherwise: string, from: string): string {
 
 /** What a launch runs with, and Preview, which asks what launching with them would do (`onPreview`); `previewed`:
  * asked before, so it asks again; `onChanged`: a choice was changed. */
-function Choices({ repository, session, edit, analysis, onPreview, previewed, onChanged }: {
+function Choices({ repository, session, edit, analysis, missing = [], onPreview, previewed, onChanged }: {
   repository: string;
   session: string;
   /** What is launched: the session its GPUs are checked against. */
   edit: Edit;
   analysis?: OfAnalysis;
+  /** The places asked at launch with no value yet: nothing is previewed until each has one. */
+  missing?: string[];
   onPreview: (choices: LaunchChoices, note: string | null, engineOptions: string[]) => void;
   previewed: boolean;
   onChanged: () => void;
@@ -181,9 +190,10 @@ function Choices({ repository, session, edit, analysis, onPreview, previewed, on
       <Checkbox label="Remember these choices" description="for the next launch, in this browser (engine parameters too; not the note)" checked={remember}
         onChange={(event) => setRemember(event.currentTarget.checked)} />
       <Group justify="flex-end">
+        {missing.length > 0 && <Text size="xs" c="dimmed" role="status">Give {missing.join(", ")} first: the session asks {missing.length === 1 ? "it" : "them"} at launch</Text>}
         {/* A remembered host is checked against the hosts file first. */}
         {/* GPUs that do not fit the session are refused here, as the launch would refuse them. */}
-        <Button variant={previewed ? "default" : "filled"} disabled={hosts.isPending || Boolean(defaults?.refused) || invalidEngine || gpuProblems.length > 0 || (edit !== null && edit !== undefined && unsettled)}
+        <Button variant={previewed ? "default" : "filled"} disabled={missing.length > 0 || hosts.isPending || Boolean(defaults?.refused) || invalidEngine || gpuProblems.length > 0 || (edit !== null && edit !== undefined && unsettled)}
           onClick={() => {
           // Only the options the framework lists: one it no longer takes is neither sent nor kept.
           const chosenEngine = Object.fromEntries(engineFields.flatMap(([option]) =>
@@ -200,6 +210,97 @@ function Choices({ repository, session, edit, analysis, onPreview, previewed, on
   );
 }
 
+/** A place the session leaves to its launch: its override path, and the schema of the value there. */
+interface AskedPlace {
+  path: string;
+  schema: Schema | undefined;
+}
+
+/** The job of the mission generated from a session file, whose one recipe a launch's rows are of. */
+const ROWS_JOB = "run";
+/** That mission with no row yet: only what the rows' forms change of it (`RecipeRows`). */
+const NO_ROWS: Mission = { jobs: { [ROWS_JOB]: { recipes: [{}] } } };
+const recipeOf = (rows: Mission): Recipe => recipesOf(jobsOf(rows)[0]?.[1] ?? {})[0] ?? {};
+/** The rows of `field` that name a place (one with no address picked yet says nothing). */
+const said = (rows: Mission, field: "overrides" | "vary") => rowsOf(recipeOf(rows), field).filter((row) => addressOfRow(row) !== null);
+
+/** An analysis's overrides and the values it varies, as a mission file's recipe has them: the same rows as the
+ * mission builder's, of the session's places. */
+function AnalysisRows({ session, rows, onRows }: { session: string; rows: Mission; onRows: (change: (rows: Mission) => Mission) => void }) {
+  const addresses = useDomain("/api/v1/session-addresses/{path}", { params: { path: { path: session } } }, { enabled: session !== "" });
+  const places = useMemo(() => (addresses.data?.places ?? []).map((place) => place.address), [addresses.data]);
+  const kinds = useMemo<PlaceKinds>(() => ({
+    schemas: new Map((addresses.data?.places ?? []).filter((place) => place.field_schema)
+      .map((place) => [addressKey(place.address), place.field_schema as Schema])),
+    campaign: null, asked: [],
+  }), [addresses.data]);
+  return (
+    <Stack gap={4} aria-label="Overrides and values to vary">
+      {(["overrides", "vary"] as const).map((field) => (
+        <OptionalRows key={field} job={ROWS_JOB} index={0} field={field} rows={rowsOf(recipeOf(rows), field)} places={places} kinds={kinds}
+          problems={[]} change={onRows} plain />
+      ))}
+    </Stack>
+  );
+}
+
+/** The places of the session `edit` makes that are still left to the launch (`ask_at_launch`): those its file
+ * asks and the edit does not give, and those the edit itself leaves asked. An analysis is given where its
+ * checkpoint goes by what it analyses, and a place one of its `rows` names (an override, a vary) by that row. */
+function useAsked(edit: Edit, analysis: boolean, rows: Mission): AskedPlace[] {
+  const base = edit?.base_file ?? "";
+  const addresses = useDomain("/api/v1/session-addresses/{path}", { params: { path: { path: base } } }, { enabled: base !== "" });
+  return useMemo(() => {
+    const overrides = edit?.overrides ?? [];
+    const places = addresses.data?.places ?? [];
+    const schemas = new Map(places.map((place) => [place.at.join("."), place.field_schema as Schema | undefined]));
+    const asks = (override: (typeof overrides)[number]) => isAsked(override.value?.text, override.value?.tag);
+    const given = new Set(overrides.filter((override) => !asks(override)).map((override) => override.path));
+    const left = new Set(unanswered(recipeOf(rows), places.map((place) => place.address as MissionAddress)).map(placeKey));
+    const written = places
+      .filter((place) => place.asked && left.has(placeKey(place.address))
+        && !(analysis && placeKey(place.address) === placeKey(DEFAULT_CHECKPOINT_INTO)))
+      .map((place) => place.at.join("."))
+      .filter((path) => !given.has(path));
+    const paths = [...new Set([...written, ...overrides.filter(asks).map((override) => override.path)])];
+    return paths.map((path) => ({ path, schema: schemas.get(path) }));
+  }, [edit, analysis, rows, addresses.data]);
+}
+
+/** A value for each place asked at launch, typed: read as the field's own kind where its schema says one, as
+ * YAML otherwise. A checkpoint place has its picker. */
+function AskedValues({ asked, values, onValue }: {
+  asked: AskedPlace[]; values: Record<string, string>; onValue: (path: string, text: string) => void;
+}) {
+  if (asked.length === 0) return null;
+  return (
+    <Stack gap="xs" aria-label="Asked at launch">
+      <Text size="sm" fw={600}>Asked at launch by the session</Text>
+      {asked.map(({ path, schema }) => (
+        <Group key={path} gap={4} wrap="nowrap" align="flex-end">
+          <TextInput label={path} description={schema?.description} required ff="monospace" style={{ flex: 1 }}
+            placeholder={tagOf(schema) ?? "a value"} value={values[path] ?? ""}
+            onChange={(event) => onValue(path, event.currentTarget.value)} />
+          {isCheckpointField(schema) && (
+            <ChooseCheckpoint address={path} current={values[path] ?? ""} onPick={([picked]) => picked && onValue(path, picked)} />
+          )}
+        </Group>
+      ))}
+    </Stack>
+  );
+}
+
+/** `edit` with each asked place given the value typed for it. */
+function answered(edit: Edit, asked: AskedPlace[], values: Record<string, string>): Edit {
+  if (!edit || asked.length === 0) return edit;
+  const paths = new Set(asked.map((place) => place.path));
+  const answers = asked.filter(({ path }) => (values[path] ?? "").trim() !== "").map(({ path, schema }) => {
+    const [text, tag] = [(values[path] ?? "").trim(), tagOf(schema)];
+    return tag ? { path, value: { text, tag } } : { path, value_yaml: text };
+  });
+  return { ...edit, overrides: [...(edit.overrides ?? []).filter((override) => !paths.has(override.path)), ...answers] };
+}
+
 /** The box's content: the choices; once previewed, what launching with them would do; Launch, which runs it as
  * shown; then the launch as it goes, in the same place. A choice changed since the preview holds Launch back until
  * it is previewed again. */
@@ -210,6 +311,13 @@ function Launching({ repository, edit, analysis, onClose }: { repository: string
   const [stale, setStale] = useState(false);
   // What it started: the launch, or first the download of data this machine lacks.
   const [started, setStarted] = useState<{ operation: string; fetched: boolean } | null>(null);
+  // What the session leaves to its launch, given here: part of what is launched.
+  // An analysis's overrides and the values it varies: rows of its launch's one recipe.
+  const [rows, setRows] = useState<Mission>(NO_ROWS);
+  const asked = useAsked(edit, analysis !== undefined, rows);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const launched = useMemo(() => answered(edit, asked, values), [edit, asked, values]);
+  const missing = asked.filter(({ path }) => (values[path] ?? "").trim() === "").map(({ path }) => path);
   const close = <Button variant="default" onClick={onClose}>Close</Button>;
   if (started && !started.fetched) {
     return (
@@ -222,9 +330,22 @@ function Launching({ repository, edit, analysis, onClose }: { repository: string
   const waiting = request === null ? "Preview first" : plan.preparing ? "Working out what it would do…" : "It cannot be launched as it is";
   return (
     <Stack gap="sm">
-      <Choices repository={repository} session={edit?.base_file ?? ""} edit={edit} analysis={analysis} previewed={request !== null} onChanged={() => setStale(true)}
+      <AskedValues asked={asked} values={values} onValue={(path, text) => {
+        setValues((current) => ({ ...current, [path]: text }));
+        setStale(true);
+      }} />
+      {analysis && (
+        <AnalysisRows session={edit?.base_file ?? ""} rows={rows} onRows={(change) => {
+          setRows(change);
+          setStale(true);
+        }} />
+      )}
+      <Choices repository={repository} session={edit?.base_file ?? ""} edit={launched} analysis={analysis} previewed={request !== null} onChanged={() => setStale(true)}
+        missing={missing}
         onPreview={(choices, note, engineOptions) => {
-          const asked = { edit, ...(analysis ? { analysed: analysis.analysed } : {}), ...choices, note,
+          const [overrides, vary] = [said(rows, "overrides"), said(rows, "vary")];
+          const asked = { edit: launched, ...(analysis ? { analysed: analysis.analysed } : {}), ...choices, note,
+            ...(overrides.length ? { overrides } : {}), ...(vary.length ? { vary } : {}),
             ...(engineOptions.length ? { engine_options: engineOptions } : {}) };
           setRequest(asked);
           setStale(false);

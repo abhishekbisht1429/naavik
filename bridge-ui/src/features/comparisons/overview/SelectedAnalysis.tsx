@@ -9,7 +9,7 @@ import { Link } from "@tanstack/react-router";
 
 import { AnchorLink, MenuItemLink } from "../../../ui/links";
 import { ComparePair } from "./ComparePair";
-import { FoldButton } from "./PanelFold";
+import { FoldButton, PanelBody } from "./PanelFold";
 import { ValueChange } from "./ValueChange";
 
 import { iterationSpan, launchReads, namesText, provenanceText, stepText } from "./analyses";
@@ -61,68 +61,70 @@ export function SelectedAnalysis({ overview, asked, index, names, launchNumbers,
         ))}
         {onFold && <FoldButton onFold={onFold} />}
       </div>
-      <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
-        <span className="mo-mono" style={{ fontSize: 34, fontWeight: 700, color: colour, lineHeight: 1 }} aria-label="Its score">
-          {score ? format(score.mean) : "–"}
-        </span>
-        <span style={{ fontSize: 12.5 }}>
-          {score
-            ? <>{by.tag} at the {checkpoint} checkpoint{checkpoint === "latest" && latest ? ` (${stepText(latest.iteration)})` : ""}
-              {" · "}{score.std !== null && score.std !== undefined ? `±${format(score.std)} over ` : ""}{plural(score.n, "training run")}</>
-            : configuration.experiments.length ? "its analyses are not read here" : "no analysis of this training configuration"}
-          <br />
-          <span className="mo-dim">
-            the analysis of {trainedFiles.map(fileShort).join(", ") || "the training"}: {start.source_file ? fileShort(start.source_file) : "?"}
-            {sourceChanges.map((difference) => `, ${difference.name.replace(/^source /, "")} ${shortText(valueText(difference.value.value, difference.value.present))}`).join("")}
-            {score && runnerUp ? ` · ${rank === 0 ? "2nd best" : "best"}: ${format(runnerUp.mean)} (${names[runnerUp.at]})` : ""}
+      <PanelBody label="Of the selected configuration">
+        <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
+          <span className="mo-mono" style={{ fontSize: 34, fontWeight: 700, color: colour, lineHeight: 1 }} aria-label="Its score">
+            {score ? format(score.mean) : "–"}
           </span>
-        </span>
-      </div>
-
-      <div>
-        <div className="mo-title" style={{ marginBottom: 4 }}>Differs from the files as written</div>
-        <div className="mo-rows" style={{ gridTemplateColumns: "var(--mo-name-track) minmax(0, auto) minmax(0, auto)" }} aria-label="Its settings changed">
-          {changed.map((difference) => (
-            <div key={difference.fact} style={{ display: "contents" }}>
-              <span title={difference.address}>{difference.name}{overview.facts[difference.fact]?.source ? "" : " (its own)"}</span>
-              <ValueChange written={difference.written} value={difference.value} text={valueNames(overview)} />
-              <span className="mo-dim" style={{ fontSize: 11.5, textAlign: "right" }} title={difference.value.origin?.at ?? undefined}>
-                {provenanceText(overview, index, difference, launchNumbers, file)}
-              </span>
-            </div>
-          ))}
-          <span>files as written</span>
-          <span className="mo-mono" style={{ fontWeight: 700 }}>{starts[configuration.start]}</span>
-          <span />
+          <span style={{ fontSize: 12.5 }}>
+            {score
+              ? <>{by.tag} at the {checkpoint} checkpoint{checkpoint === "latest" && latest ? ` (${stepText(latest.iteration)})` : ""}
+                {" · "}{score.std !== null && score.std !== undefined ? `±${format(score.std)} over ` : ""}{plural(score.n, "training run")}</>
+              : configuration.experiments.length ? "its analyses are not read here" : "no analysis of this training configuration"}
+            <br />
+            <span className="mo-dim">
+              the analysis of {trainedFiles.map(fileShort).join(", ") || "the training"}: {start.source_file ? fileShort(start.source_file) : "?"}
+              {sourceChanges.map((difference) => `, ${difference.name.replace(/^source /, "")} ${shortText(valueText(difference.value.value, difference.value.present))}`).join("")}
+              {score && runnerUp ? ` · ${rank === 0 ? "2nd best" : "best"}: ${format(runnerUp.mean)} (${names[runnerUp.at]})` : ""}
+            </span>
+          </span>
         </div>
-      </div>
 
-      <AlongOrSaid quantity={by.tag} label={`${by.tag} of ${names[index]} along training`} format={format}
-        heading={`${by.tag} along training`} detail="at each checkpoint's iteration"
-        lines={[{ name: names[index]!, points: along }, ...(bestAlong.length ? [{ name: names[best!]!, points: bestAlong }] : [])]} />
-
-      {experiments.length > 0 && <ItsExperiments overview={overview} experiments={experiments} launchNumbers={launchNumbers} file={file} />}
-
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-        <button type="button" className="mo-button" data-active={comparing || undefined} onClick={onCompare}
-          aria-pressed={comparing}>{comparing ? "Click another configuration…" : "Compare with…"}</button>
-        {analyseAgain && <Link className="mo-button" {...analyseAgain}>Analyse again with…</Link>}
-        <Menu position="bottom-start" withinPortal>
-          <Menu.Target>
-            <button type="button" className="mo-button" disabled={sources.length === 0}>Pick checkpoints</button>
-          </Menu.Target>
-          <Menu.Dropdown>
-            <Menu.Label>The training runs it read</Menu.Label>
-            {sources.map((source) => (
-              <MenuItemLink key={source.experiment} {...launchPage(source.launch)}
-                search={{ analyseExperiment: source.name }}>
-                {source.name}
-              </MenuItemLink>
+        <div>
+          <div className="mo-title" style={{ marginBottom: 4 }}>Differs from the files as written</div>
+          <div className="mo-rows" style={{ gridTemplateColumns: "var(--mo-name-track) minmax(0, auto) minmax(0, auto)" }} aria-label="Its settings changed">
+            {changed.map((difference) => (
+              <div key={difference.fact} style={{ display: "contents" }}>
+                <span title={difference.address}>{difference.name}{overview.facts[difference.fact]?.source ? "" : " (its own)"}</span>
+                <ValueChange written={difference.written} value={difference.value} text={valueNames(overview)} />
+                <span className="mo-dim" style={{ fontSize: 11.5, textAlign: "right" }} title={difference.value.origin?.at ?? undefined}>
+                  {provenanceText(overview, index, difference, launchNumbers, file)}
+                </span>
+              </div>
             ))}
-          </Menu.Dropdown>
-        </Menu>
-      </div>
-      {compared !== null && compared !== index && <ComparePair overview={overview} asked={asked} a={index} b={compared} names={names} onClose={onCloseCompare} />}
+            <span>files as written</span>
+            <span className="mo-mono" style={{ fontWeight: 700 }}>{starts[configuration.start]}</span>
+            <span />
+          </div>
+        </div>
+
+        <AlongOrSaid quantity={by.tag} label={`${by.tag} of ${names[index]} along training`} format={format}
+          heading={`${by.tag} along training`} detail="at each checkpoint's iteration"
+          lines={[{ name: names[index]!, points: along }, ...(bestAlong.length ? [{ name: names[best!]!, points: bestAlong }] : [])]} />
+
+        {experiments.length > 0 && <ItsExperiments overview={overview} experiments={experiments} launchNumbers={launchNumbers} file={file} />}
+
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button type="button" className="mo-button" data-active={comparing || undefined} onClick={onCompare}
+            aria-pressed={comparing}>{comparing ? "Click another configuration…" : "Compare with…"}</button>
+          {analyseAgain && <Link className="mo-button" {...analyseAgain}>Analyse again with…</Link>}
+          <Menu position="bottom-start" withinPortal>
+            <Menu.Target>
+              <button type="button" className="mo-button" disabled={sources.length === 0}>Pick checkpoints</button>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Label>The training runs it read</Menu.Label>
+              {sources.map((source) => (
+                <MenuItemLink key={source.experiment} {...launchPage(source.launch)}
+                  search={{ analyseExperiment: source.name }}>
+                  {source.name}
+                </MenuItemLink>
+              ))}
+            </Menu.Dropdown>
+          </Menu>
+        </div>
+        {compared !== null && compared !== index && <ComparePair overview={overview} asked={asked} a={index} b={compared} names={names} onClose={onCloseCompare} />}
+      </PanelBody>
     </section>
   );
 }

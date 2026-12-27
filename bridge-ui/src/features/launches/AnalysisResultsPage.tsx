@@ -1,17 +1,19 @@
-/** An analysis's results over a training launch's checkpoints
- * (`/launches/$launch/analysis/results?file=&launches=`): "what did this
- * analysis find as the model trained?". One analysis launch's own page
- * (`launches` one), or every launch that analysed with that session file
- * together (none; several: those), each linked to its own; the runs shown
+/** An analysis's results over a training launch's checkpoints: "what did this
+ * analysis find as the model trained?". One analysis launch's results are a
+ * part of that launch's own page (`LaunchResults`); this page
+ * (`/launches/$launch/analysis/results?file=&launches=`) is of every launch
+ * that analysed with that session file together (none asked; several: those),
+ * each linked to its own page, and leads to that page when there is but one
+ * analysis launch to show; the runs shown
  * (by the settings they differ in), page-wide choices (the value of each
  * analysis, each run or seeds averaged, what colours the lines), and one
  * quantity at a time: a single value through training and its numbers; a quantity with an axis per run and at one point.
- * Every number is the core's (`naavik.presentation`); the page arranges. One analysis launch's results are also a
- * part of that launch's own page (`LaunchResults`). */
+ * Every number is the core's (`naavik.presentation`); the page arranges. */
 
 import { ActionIcon, Code, Group, Menu, Stack, Text, TextInput, Title, Tooltip } from "@mantine/core";
 import { IconCopy, IconPlus } from "@tabler/icons-react";
-import { useMemo, useState } from "react";
+import { Navigate } from "@tanstack/react-router";
+import { type ReactNode, useMemo, useState } from "react";
 
 import { type AnalysedRun, type AnalysisQuantities, type AnalysisSetting, useAnalysis } from "../../api/analysis";
 import { useDomain } from "../../api/hooks";
@@ -22,10 +24,13 @@ import { AnchorLink, BackLink, ButtonLink } from "../../ui/links";
 import { NotFetched } from "../comparisons/FetchMetrics";
 import { comparisonSearch, missionsToFetch } from "../comparisons/search";
 import { plural } from "../missions/describe";
-import { analysesTree, listedTree } from "./analysedTree";
+import { AnalysesStanding, RunsBox } from "./AnalysesStanding";
+import { showsItsResults } from "./analysisResults";
+import { analysesTree, listedTree, type Standing, withStanding } from "./analysedTree";
 import type { Listed } from "./checkpointSelection";
 import { CheckpointsRead } from "./Checkpoints";
 import { type AxisKind, defaultAxis, runsOfListing, type TreeNode } from "./experimentTree";
+import { ExperimentTree } from "./ExperimentTree";
 import { runAnalyses, runSettings, settingLabels } from "./resultsTable";
 import { ResultsSelection, type SelectionShared } from "./ResultsSelection";
 import { InMission } from "../comparisons/overview/InMission";
@@ -37,10 +42,10 @@ const ANALYSES_READ = 200;
 /** While analyses are still queued or running, how often they are looked up again (ms). */
 const PENDING_REFRESH = 60_000;
 
-type Launch = { mission: string; created?: string | null; description?: string | null; launched_file?: string | null };
+type Launch = { mission: string; created?: string | null; description?: string | null; launched_file?: string | null; kind?: string | null };
 
-/** The analyses shown: one (its own page, with the way to see it with the file's others), or several
- * together, each linked to its own page. */
+/** The analyses shown: one (a launch whose own page does not show its results, with the way to see it with the
+ * file's others), or several together, each linked to where its own results are. */
 function ShownAnalyses({ training, file, launches, items, own, shown }: {
   training: string; file: string; launches: string[]; items: Map<string, Launch>; own: string | null; shown: string[];
 }) {
@@ -64,12 +69,17 @@ function ShownAnalyses({ training, file, launches, items, own, shown }: {
     <Stack gap={2} aria-label="Analyses shown">
       <Group gap={6}>
         <Text size="sm">{`${shown.length} analyses with this file, together:`}</Text>
-        {shown.map((launch) => (
-          <AnchorLink key={launch} to="/launches/$launch/analysis/results" params={{ launch: training }} search={{ file, launches: [launch] }}
-            size="sm" ff="monospace" title={items.get(launch)?.created ? `launched ${ago(items.get(launch)!.created!)}` : undefined}>
-            {launch}
-          </AnchorLink>
-        ))}
+        {shown.map((launch) => {
+          const title = items.get(launch)?.created ? `launched ${ago(items.get(launch)!.created!)}` : undefined;
+          return showsItsResults(items.get(launch))
+            ? <AnchorLink key={launch} {...launchPage(launch)} size="sm" ff="monospace" title={title}>{launch}</AnchorLink>
+            : (
+              <AnchorLink key={launch} to="/launches/$launch/analysis/results" params={{ launch: training }} search={{ file, launches: [launch] }}
+                size="sm" ff="monospace" title={title}>
+                {launch}
+              </AnchorLink>
+            );
+        })}
       </Group>
       <Text size="xs" c="dimmed">A checkpoint analysed by several shows the newest's result. Each opens on its own page.</Text>
     </Stack>
@@ -96,6 +106,9 @@ interface ResultsProps {
   /** Every analysed checkpoint is selected when first shown (one analysis launch's results on its own page: all
    * it analysed is what is looked at there); else none is. */
   allFirst?: boolean;
+  /** Where the launch's analyses stand (one analysis launch's results on its own page): those without results are
+   * marked on the tree, and counted under it. */
+  standing?: Standing;
 }
 
 /** The page's choices: the checkpoints selected on the tree (`listed`: the launch's listing; null, unread:
@@ -106,20 +119,24 @@ interface SelectionTab {
   name: string;
 }
 
-function ResultsOn({ measured, base, running, name, keptAs, allFirst = false, listed, unread }: ResultsProps & { listed: Listed | null; unread?: string }) {
+function ResultsOn({ measured, base, running, name, keptAs, allFirst = false, standing, listed, unread }: ResultsProps & { listed: Listed | null; unread?: string }) {
   const quantities = measured.quantities;
   const settings = measured.settings as AnalysisSetting[];
   const labels = useMemo(() => settingLabels(settings), [settings]);
   const analyses = useMemo(() => runAnalyses(measured.runs as AnalysedRun[], settings), [measured.runs, settings]);
-  const tree = useMemo(() => (listed ? listedTree(runsOfListing(listed), analyses, settings) : analysesTree(analyses, settings, name, keptAs)),
-    [listed, analyses, settings, name, keptAs]);
-  // A branch with no analysed checkpoint under it stays closed: nothing in it can be selected.
+  const { tree, marks, analysing } = useMemo(() => {
+    const made = listed ? listedTree(runsOfListing(listed), analyses, settings) : analysesTree(analyses, settings, name, keptAs);
+    return standing ? withStanding(made, standing) : { tree: made, marks: undefined, analysing: undefined };
+  }, [listed, analyses, settings, name, keptAs, standing]);
+  // A branch with no analysed checkpoint under it (nor one whose analysis is on its way) stays closed: nothing in it
+  // can be selected.
   const unanalysed = useMemo(() => {
-    const analysedRuns = new Set([...tree.selectable].map((key) => key.slice(key.indexOf("@") + 1)));
+    const analysedRuns = new Set([...tree.selectable, ...(analysing ?? [])].map((key) => key.slice(key.indexOf("@") + 1)));
     return (node: TreeNode) => (node.runs.some((run) => analysedRuns.has(run)) ? null : "none analysed");
-  }, [tree.selectable]);
+  }, [tree.selectable, analysing]);
   // Along training, the stretches with nothing analysed between analysed checkpoints are folded.
-  const folding = useMemo(() => ({ kept: (run: string, iteration: number) => tree.selectable.has(`${iteration}@${run}`) }), [tree.selectable]);
+  const folding = useMemo(() => ({ kept: (run: string, iteration: number) => tree.selectable.has(`${iteration}@${run}`) || (analysing?.has(`${iteration}@${run}`) ?? false) }),
+    [tree.selectable, analysing]);
   // Placed by share of training when the runs trained for different lengths (the tree's dots and the charts alike),
   // and only when the analyses say how long their runs trained: the charts place them by that, not by the listing.
   const shareRefused = useMemo(() => ((measured.runs as AnalysedRun[]).some((run) => run.total_iterations != null) ? null
@@ -168,6 +185,7 @@ function ResultsOn({ measured, base, running, name, keptAs, allFirst = false, li
     tree, along: { kind: along, onKind: setAlong, shareRefused }, locked: unanalysed, fold: folding, seeds, unread,
     // The selection the page opens with: one added later starts with nothing selected, as any does.
     allFirst: allFirst && open.id === "1",
+    marks, standing: standing && <AnalysesStanding standing={standing} />,
   };
   return (
     <Stack gap="sm">
@@ -225,11 +243,16 @@ function ResultsOn({ measured, base, running, name, keptAs, allFirst = false, li
   }
 }
 
+/** The launches analysing `launch` (newest first, as the bridge lists them). */
+export function useAnalysesOf(launch: string) {
+  return useDomain("/api/v1/missions", { params: { query: { analysing: launch, limit: ANALYSES_READ } } });
+}
+
 /** What a training launch's analyses with a session file recorded, read: the launches analysing `launch`, those not
  * ended yet, and what those `asked` for measured (none asked, or none of them with results: every launch that
  * analysed with `file`). */
 function useResultsRead(launch: string, file: string, asked: string[]) {
-  const analyses = useDomain("/api/v1/missions", { params: { query: { analysing: launch, limit: ANALYSES_READ } } });
+  const analyses = useAnalysesOf(launch);
   const newestFirst = useMemo(() => (analyses.data?.items ?? []).map((item) => item.mission), [analyses.data]);
   // Analyses still queued or running: looked up on their hosts, apart, so the results do not wait for it.
   const running = useDomain(
@@ -283,19 +306,52 @@ function notRead({ analyses, newestFirst, toFetch, measured, chosen, chosenMeasu
  * wherever they are drawn (their page, an analysis launch's own). */
 const keptResults = (launch: string, file: string, chosen: string[]) => `results:${launch}:${file}:${chosen.join(",")}`;
 
+/** The runs an analysis launch reads while it has no results to draw: the training launch's tree, each checkpoint
+ * it analyses marked with where its analysis stands, and what is said in the charts' place (`said`). */
+function NotRecordedYet({ standing, said }: { standing: Standing; said: ReactNode }) {
+  const line = <AnalysesStanding standing={standing} />;
+  return (
+    <Stack gap="lg">
+      <CheckpointsRead mission={standing.source}
+        unread={(error) => <RunsBox><Text size="xs" c="dimmed">its checkpoints could not be listed ({error.message})</Text>{line}</RunsBox>}>
+        {(listed) => <StandingTree listed={listed} standing={standing} line={line} />}
+      </CheckpointsRead>
+      {said}
+    </Stack>
+  );
+}
+
+function StandingTree({ listed, standing, line }: { listed: Listed; standing: Standing; line: ReactNode }) {
+  const { tree, marks, analysing } = useMemo(() => withStanding(listedTree(runsOfListing(listed), [], []), standing), [listed, standing]);
+  // Along training, the stretches between the checkpoints it analyses are folded, as once it has results.
+  const fold = useMemo(() => ({ kept: (run: string, iteration: number) => analysing.has(`${iteration}@${run}`) }), [analysing]);
+  return (
+    <RunsBox>
+      <ExperimentTree runs={tree.runs} marks={marks} fold={analysing.size > 0 ? fold : undefined} />
+      {line}
+    </RunsBox>
+  );
+}
+
 /** One analysis launch's results, as a part of that launch's own page: what `analysis` recorded of the training
- * launch `launch` with the session file `file` (none: whatever it ran), drawn as its results page draws them, every
- * checkpoint it analysed selected at first; one line while it has recorded nothing. */
-export function LaunchResults({ launch, file, analysis }: { launch: string; file: string; analysis: string }) {
+ * launch `launch` with the session file `file` (none: whatever it ran), every checkpoint it analysed selected at
+ * first. `status`: the launch's, so the runs it reads are drawn from the moment it exists, each checkpoint whose
+ * analysis has no results marked with where it stands; without it, one line while it has recorded nothing. */
+export function LaunchResults({ launch, file, analysis, status }: {
+  launch: string; file: string; analysis: string; status?: { analysed?: Standing["analysed"]; experiments: Standing["experiments"] };
+}) {
   const read = useResultsRead(launch, file, [analysis]);
+  const analysed = status?.analysed;
+  const experiments = status?.experiments;
+  const standing = useMemo<Standing | undefined>(() => (analysed && experiments ? { mission: analysis, source: launch, analysed, experiments } : undefined),
+    [analysis, launch, analysed, experiments]);
   const nothing = "This launch has recorded nothing yet.";
-  const said = notRead(read, nothing);
-  if (said) return said;
-  // Results there are, of the file's other launches alone.
-  if (read.chosen.length === 0) return <Text size="sm">{nothing}</Text>;
+  // Results there may be of the file's other launches alone: nothing of this one, then.
+  const said = notRead(read, nothing) ?? (read.chosen.length === 0 ? <Text size="sm">{nothing}</Text> : null);
+  if (said) return standing ? <NotRecordedYet standing={standing} said={said} /> : said;
   return (
     <Results training={launch} measured={read.shownMeasured.data!} base={{ mission: read.chosen, analysis: read.analysis }}
-      running={read.pending.length > 0} name={analysis} keptAs={keptResults(launch, file, read.chosen)} allFirst />
+      running={read.pending.length > 0} name={analysis} keptAs={keptResults(launch, file, read.chosen)} allFirst standing={standing} />
   );
 }
 
@@ -311,6 +367,10 @@ export function AnalysisResultsPage({ launch, file, launches: asked = [] }: {
   // file they ran): those shown, else every one analysing this launch, when they are of one.
   const missionFiles = new Set((shown.length ? shown : newestFirst).map((mission) => items.get(mission)?.launched_file ?? null));
   const analysisMission = missionFiles.size === 1 ? [...missionFiles][0] ?? undefined : undefined;
+  // One analysis launch to show, whose own page shows its results: that page is where they are (what is selected
+  // and charted is kept under the same key there).
+  const onItsPage = asked.length === 1 ? asked[0]! : own;
+  if (onItsPage !== null && showsItsResults(items.get(onItsPage))) return <Navigate {...launchPage(onItsPage)} replace />;
   const body = notRead(read, "No results of this analysis for this launch yet.") ?? (
     <Stack gap="md">
       <ShownAnalyses training={launch} file={file} launches={withFile} items={items} own={own} shown={shown} />

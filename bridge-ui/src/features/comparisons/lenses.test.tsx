@@ -1,7 +1,7 @@
 import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 
 import { bridgeClient } from "../../api/client";
@@ -9,37 +9,13 @@ import { BridgeProvider } from "../../api/hooks";
 import { fakeBridge, json, type Sent } from "../../api/testing";
 import { routeTree } from "../../app/router";
 import { overviewAnswer } from "./overview/overviewTesting";
-import { agreed, type ConfigCompared, hoursText, lensColumns, lensFacts, type Records, recordText } from "./lenses";
+import { agreed, hoursText, lensColumns, lensFacts, type Records, recordText } from "./lenses";
 import { cellText } from "./LensTable";
 import { comparisonQuery, comparisonSearch, hasSources, targetsOf } from "./search";
 
 afterEach(cleanup);
 
 const [A, B, C] = ["experiment:sweep-1/probes/lr/000", "experiment:sweep-1/probes/lr/001", "experiment:sweep-2/probes/lr/000"];
-
-const value = (given: unknown, kind: string | null = "vary", more: object = {}) => ({
-  value: given, present: true, default: false,
-  origin: kind === null ? null : { kind, file: "batch.yaml", at: "jobs.probes.recipes[0].vary[0]", as_written: null }, ...more,
-});
-const ABSENT = { value: null, present: false, default: false, origin: null };
-
-/** A and B are one configuration (seeds 1 and 2); C has another lr, the default warmup, and a scheduler of its own. */
-const CONFIG: ConfigCompared = {
-  experiments: [A, B, C], groups: [[A, B], [C]],
-  components: [
-    { name: "optimizer", implementation: "torch.optim.SGD", present: [true, true, true] },
-    { name: "scheduler", implementation: "naavik.Cosine", present: [false, false, true] },
-  ],
-  varying: [
-    { component: "optimizer", path: ["kwargs", "lr"], address: "optimizer: optimizer.kwargs.lr", values: [value(0.1), value(0.1), value(0.3)] },
-    { component: "optimizer", path: ["kwargs", "warmup"], address: "optimizer: optimizer.kwargs.warmup",
-      values: [value(5, "override"), value(5, "override"), value(0, null, { default: true })] },
-    { component: null, path: ["rng_seed"], address: "session_config.rng_seed", values: [value(1), value(2), value(1)] },
-  ],
-  shared: [{ component: null, path: ["max_iterations"], address: "session_config.max_iterations", values: [value(10, "session"), value(10, "session"), value(10, "session")] }],
-  within: [{ component: "scheduler", path: ["kwargs", "t_max"], address: "scheduler: scheduler.kwargs.t_max", values: [ABSENT, ABSENT, value(10, "session")] }],
-  defaults_filled: true, problems: [],
-};
 
 const RECORDS: Records = {
   experiments: [A, B, C], attempts: [1, 2, 0], not_here: [], problems: [],
@@ -112,68 +88,20 @@ function renderAt(path: string, answer: (url: URL, sent: Sent) => Response | und
   return { router, sent: bridge.sent };
 }
 
-const lenses = (url: URL) => (url.pathname === "/api/v1/comparisons/config" ? json(CONFIG)
-  : url.pathname === "/api/v1/comparisons/records" ? json(RECORDS) : undefined);
+test("the page is the overview alone: there is no lens to choose, whatever the address names; recorded runs alone have none", async () => {
+  const overview = { ...overviewAnswer(), file: null, targets: ["launch:sweep-1", "launch:sweep-2"] };
+  const { sent } = renderAt("/comparisons?mission=sweep-1&mission=sweep-2&lens=config",
+    (url) => (url.pathname === "/api/v1/missions/overview" ? json(overview) : undefined));
+  expect(await screen.findByLabelText("Mission overview")).toBeTruthy();
+  expect(screen.queryByRole("radiogroup", { name: "What is looked at" })).toBeNull();
+  // Nothing the lenses read is asked for.
+  const asked = sent.map((request) => request.url.pathname);
+  for (const route of ["/api/v1/comparisons/summary", "/api/v1/comparisons/config"]) expect(asked).not.toContain(route);
+  cleanup();
 
-test("the Config lens shows what differs under its component, a column per configuration, each value with where it comes from", async () => {
-  const { sent } = renderAt("/comparisons?mission=sweep-1&mission=sweep-2&lens=config", lenses);
-  const table = within(await screen.findByRole("table", { name: "What their configs differ in" }));
-  expect(table.getByRole("columnheader", { name: "G1: 2 experiments" }).textContent).toMatch(/probes\/lr\/000.*probes\/lr\/001/);
-  expect(table.getByRole("columnheader", { name: "G2: 1 experiment" })).toBeTruthy();
-
-  const cells = (row: string) => within(table.getByRole("row", { name: row })).getAllByRole("cell").slice(1).map((cell) => cell.textContent);
-  expect(cells("optimizer: optimizer.kwargs.lr")).toEqual(["0.1vary", "0.3vary"]);
-  expect(cells("optimizer: optimizer.kwargs.warmup")).toEqual(["5override", "0default"]);          // a default filled in says so
-  expect(cells("session_config.rng_seed")).toEqual(["varies (2)vary", "1vary"]);                  // the seeds of one configuration
-  expect(cells("component scheduler")).toEqual(["—", "has it"]);                                  // a component not every one has
-  expect(table.getByText("components not every one has")).toBeTruthy();
-
-  // What comes with that component, and what all share, are folded below.
-  expect(screen.getByRole("button", { name: "Comes with a component not every one has (1)" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Shared by every one (1)" })).toBeTruthy();
-  const asked = sent.find((request) => request.url.pathname === "/api/v1/comparisons/config")!;
-  expect(asked.url.searchParams.getAll("target")).toEqual(["launch:sweep-1", "launch:sweep-2"]);
-});
-
-test("the lens looked at is kept in the address; code and cost read the runs' records under the Config lens's columns", async () => {
-  const { router, sent } = renderAt("/comparisons?mission=sweep-1&mission=sweep-2&lens=code", lenses);
-  const code = within(await screen.findByRole("table", { name: "Their code and environment" }));
-  await waitFor(() => expect(code.getByRole("columnheader", { name: "G1: 2 experiments" })).toBeTruthy());
-  const cells = (table: ReturnType<typeof within>, row: string) =>
-    within(table.getByRole("row", { name: row })).getAllByRole("cell").slice(1).map((cell) => cell.textContent);
-  expect(cells(code, "environment torch")).toEqual(["varies (2)", "—"]);
-  expect(code.queryByRole("row", { name: "cost runs" })).toBeNull();
-  expect(screen.getByText("1 of 3 experiments have no run recorded here: they say nothing.")).toBeTruthy();
-
-  fireEvent.click(within(screen.getByRole("radiogroup", { name: "What is looked at" })).getByRole("radio", { name: "Cost" }));
-  await waitFor(() => expect(router.state.location.search).toMatchObject({ lens: "cost" }));
-  const cost = within(await screen.findByRole("table", { name: "What they cost" }));
-  expect(cells(cost, "cost GPU-hours")).toEqual(["3.5 h", "—"]);
-  expect(cells(cost, "cost runs")).toEqual(["3", "—"]);
-  expect(sent.filter((request) => request.url.pathname === "/api/v1/comparisons/summary")).toHaveLength(0);   // outcomes not looked at
-  // How outcomes are read (their metrics, seed groups) is asked only where they are looked at.
-  expect(screen.queryByRole("switch", { name: "Seed groups" })).toBeNull();
-  fireEvent.click(within(screen.getByRole("radiogroup", { name: "What is looked at" })).getByRole("radio", { name: "Outcomes" }));
-  expect(await screen.findByRole("switch", { name: "Seed groups" })).toBeTruthy();
-});
-
-test("a tag picked is compared by what it selects; a launch of it that is not here is offered to fetch", async () => {
-  const summary = {
-    metrics: [], last_n: null, fields: ["last"], columns: [], sessions: [], groups: null, seed_keys: [], shared: {},
-    unknown_config_sessions: [], ignored_keys: [], sort: null, problems: [], sources: [], not_here: ["sweep-9"], tensorboard_command: null,
-  };
-  const { sent } = renderAt("/comparisons?tag=keep", (url) => (url.pathname === "/api/v1/comparisons/summary" ? json(summary) : undefined));
-  expect(await screen.findByRole("button", { name: "Fetch sweep-9's metrics" })).toBeTruthy();
-  const asked = sent.find((request) => request.url.pathname === "/api/v1/comparisons/summary")!;
-  expect(asked.url.searchParams.getAll("target")).toEqual(["tag:keep"]);
-  expect(asked.url.searchParams.getAll("mission")).toEqual([]);
-  expect(screen.getByRole("radiogroup", { name: "What is looked at" })).toBeTruthy();
-});
-
-test("recorded runs alone have their outcomes to look at: no other lens is offered", async () => {
   renderAt("/comparisons?run=4f2a", () => undefined);
-  await screen.findByRole("heading", { name: "Comparisons" });
-  await waitFor(() => expect(screen.queryByRole("radiogroup", { name: "What is looked at" })).toBeNull());
+  expect(await screen.findByText("Recorded runs alone have no overview: pick launches or tags to compare.")).toBeTruthy();
+  expect(screen.queryByRole("radiogroup", { name: "What is looked at" })).toBeNull();
 });
 
 test("the Overview lens shows what is picked as a mission's launches are overviewed, whatever files they are of", async () => {

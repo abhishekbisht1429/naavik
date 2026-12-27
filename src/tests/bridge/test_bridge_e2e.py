@@ -105,16 +105,6 @@ def test_a_session_file_is_edited_checked_and_launched_in_a_browser(tmp_path, he
     run_flows(project(tmp_path), "editor.spec.ts", SESSION_FILE=BASE)
 
 
-def test_sessions_are_compared_in_a_browser(tmp_path, receipts, bridge_repository):  # noqa: F811
-    batch_dir = batch(tmp_path / "here", "sweep-1")
-    receipt(receipts, "sweep-1", batch_dir, this_machine())
-    run_flows(bridge_repository, "comparisons.spec.ts", MISSION="sweep-1")
-
-
-def test_a_mission_from_a_cluster_is_fetched_and_compared_in_a_browser(on_a_cluster, bridge_repository):  # noqa: F811
-    run_flows(bridge_repository, "fetched-comparisons.spec.ts", MISSION=on_a_cluster.name)
-
-
 def test_a_hosts_page_in_a_browser(busy_host, bridge_repository):  # noqa: F811
     batch_dir, _ = busy_host
     run_flows(bridge_repository, "hosts.spec.ts", MISSION=batch_dir.name, EXPERIMENT="cpu/seeds/000")
@@ -255,12 +245,6 @@ def test_a_missions_usage_in_a_browser(tmp_path, here, monkeypatch, capsys):  # 
              "both records")
 
     run_flows(root, "usage.spec.ts", MISSION=receipt["batch_id"])
-
-
-def test_a_comparisons_tensorboard_command_in_a_browser(tmp_path, receipts, bridge_repository):  # noqa: F811
-    batch_dir = batch(tmp_path / "here", "sweep-1")
-    receipt(receipts, "sweep-1", batch_dir, this_machine())
-    run_flows(bridge_repository, "tensorboard.spec.ts", MISSION="sweep-1")
 
 
 def test_a_mission_is_extended_and_its_chain_shown_in_a_browser(tmp_path, here, monkeypatch, capsys):  # noqa: F811

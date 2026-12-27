@@ -10,7 +10,7 @@ import { useId, useMemo, useState } from "react";
 import { useKept, useRemembered } from "../../../ui/kept";
 import { StaticTree, type StaticTreeNode } from "../../../ui/StaticTree";
 import { plural } from "../../missions/describe";
-import { FoldButton } from "./PanelFold";
+import { FoldButton, PanelBody } from "./PanelFold";
 import { type Overview, overviewKey } from "./overview";
 import { type ComponentGroup, countsText, matching, settingCount, type SettingNode, sharedTree } from "./sharedConfiguration";
 
@@ -54,17 +54,19 @@ export function SharedConfiguration({ overview, onFold }: SharedProps) {
         <TextInput size="xs" type="search" placeholder={`Filter its ${tree.settings} settings: an address, a value`} aria-label="Filter the settings"
           value={filter} onChange={(event) => { setFilter(event.currentTarget.value); setShut([]); }} />
       )}
-      {tree.groups.length === 0 ? (
-        <span className="mo-dim" style={{ fontSize: 12.5 }}>No setting is known: the sessions of its configurations could not be read.</span>
-      ) : groups.length === 0 ? (
-        <span className="mo-dim" style={{ fontSize: 12.5 }}>no setting has “{filter.trim()}” in its address or its value</span>
-      ) : (
-        <div className="mo-shared-groups">
-          {groups.map(({ group, nodes }) => (
-            <Component key={group.key} group={group} nodes={nodes} filtered={!!wanted} open={isOpen(group)} onToggle={() => toggle(group)} />
-          ))}
-        </div>
-      )}
+      <PanelBody label="Its components and their settings">
+        {tree.groups.length === 0 ? (
+          <span className="mo-dim" style={{ fontSize: 12.5 }}>No setting is known: the sessions of its configurations could not be read.</span>
+        ) : groups.length === 0 ? (
+          <span className="mo-dim" style={{ fontSize: 12.5 }}>no setting has “{filter.trim()}” in its address or its value</span>
+        ) : (
+          <div className="mo-shared-groups">
+            {groups.map(({ group, nodes }) => (
+              <Component key={group.key} group={group} nodes={nodes} filtered={!!wanted} open={isOpen(group)} onToggle={() => toggle(group)} />
+            ))}
+          </div>
+        )}
+      </PanelBody>
     </section>
   );
 }

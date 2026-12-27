@@ -110,6 +110,27 @@ def test_the_answer_is_kept_until_a_run_writes_more(two):
     assert compare(chosen, first, fetched) is after
 
 
+def test_another_outcome_or_more_points_scores_again_what_is_already_placed(two):
+    """The experiments are placed as configurations once: asked by another outcome, or after a run wrote more,
+    the answer is scored anew over the same configurations; a receipt that changed places them again."""
+    first, second, fetched = two
+    chosen = [first.experiment("probes/sweep/000"), first.experiment("probes/sweep/001")]
+    before = compare(chosen, first, fetched)
+
+    by_best = compare(chosen, first, fetched, outcome=Outcome("val/acc", reading="best"))
+    assert by_best is not before and by_best.graph is before.graph
+    assert by_best.scored.nodes[by_best.graph.node_of(chosen[1])].score.mean == pytest.approx(0.8)
+
+    fetch(fetched, first, {"probes/sweep/000": {"val/acc": [(0, 0.5), (1, 0.6), (2, 0.9), (3, 0.9)]}}, again=1)
+    after = compare(chosen, first, fetched)
+    assert after is not before and after.graph is before.graph
+    assert after.scored.nodes[after.graph.node_of(chosen[0])].score.mean == pytest.approx(0.725)
+
+    receipt = first.receipts / f"{first.launch}.json"
+    receipt.write_text(json.dumps({**json.loads(receipt.read_text()), "created": "2026-12-01T09:00:00+00:00"}))
+    assert compare(chosen, first, fetched).graph is not before.graph
+
+
 def test_the_answer_follows_what_is_asked_and_what_the_launch_records(two):
     first, second, fetched = two
     chosen = [first.experiment("probes/sweep/000"), first.experiment("probes/sweep/001")]

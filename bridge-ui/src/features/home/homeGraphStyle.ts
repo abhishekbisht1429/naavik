@@ -134,7 +134,8 @@ function folderSteps(node: GraphNode): GroupStep[] {
  * folders of sessions and shared components, missions (a mission file and the launches made from it, which their
  * experiments are in too; never a session or a shared component, which missions share) and launches (a launch and
  * its experiments, drawn when two of them or more are shown). A launch is in its own mission's ring (an analysis
- * in its analysis mission's), under the name it recorded when its file is gone; a mission's ring is named as the
+ * in its analysis mission's), under the name it recorded when its file is gone, and that ring is drawn round a
+ * single launch too, never as one with the launch's; a mission's ring is named as the
  * mission is (`missionName`), a launch's as the trail names it. */
 function ringKindsOf(graph: Graph): Record<string, (node: GraphNode) => GroupStep[]> {
   const launches = new Map(graph.nodes.flatMap((node): [string, LaunchData][] => {
@@ -172,7 +173,9 @@ function ringKindsOf(graph: Graph): Record<string, (node: GraphNode) => GroupSte
   }
   const missionStep = (path: string): GroupStep => {
     const colour = colours.get(path);
-    return { key: missionRingId(path), name: missionName(path, declared.get(path), recorded.get(path)), least: 2,
+    // Its own ring also round one launch and nothing else (a session file launched by itself, an analysis from a
+    // launch's page: no mission file's dot beside the launch), as a mission with a file has.
+    return { key: missionRingId(path), name: missionName(path, declared.get(path), recorded.get(path)), least: 2, apart: true,
       tier: KINDS.mission!.tier!, ...(colour === undefined ? {} : { colour }) };
   };
   return {

@@ -139,6 +139,39 @@ export function withRowRemoved(mission: Mission, job: string, index: number, fie
   return withRows(mission, job, index, field, (rows) => rows.filter((_, at) => at !== row));
 }
 
+/** A row added to a recipe's `field`, for `address`. */
+export function withRowFor(mission: Mission, job: string, index: number, field: RowField, address: MissionAddress): Mission {
+  const recipe = recipesOf(jobsOf(mission).find(([name]) => name === job)?.[1] ?? {})[index] ?? {};
+  return withRowAddress(withRowAdded(mission, job, index, field), job, index, field, rowsOf(recipe, field).length, address);
+}
+
+/** `from_mission.into` when a recipe does not say it: where an analysis session loads a trained model from
+ * (`DEFAULT_CHECKPOINT_INTO` of the launcher's schema). */
+export const DEFAULT_CHECKPOINT_INTO: MissionAddress = { component: "trained_model", path: ["model_checkpoint_path"] };
+
+/** A place by its component and path together: an address naming a component and one from the session's top
+ * (a component not listed in a group) are the same place. */
+export function placeKey(address: MissionAddress): string {
+  return JSON.stringify([...(address.component ? [address.component] : []), ...address.path]);
+}
+
+/** Of the places the session file asks at launch (`asked`), those `recipe` does not give: neither an override
+ * nor a vary row names it, nor is it where `from_mission` writes the checkpoint. */
+export function unanswered(recipe: Recipe, asked: MissionAddress[]): MissionAddress[] {
+  const given = new Set<string>();
+  for (const field of ["overrides", "vary"] as const) {
+    for (const row of rowsOf(recipe, field)) {
+      const address = addressOfRow(row);
+      if (address) given.add(placeKey(address));
+    }
+  }
+  if (isRecord(recipe.from_mission)) {
+    const into = isRecord(recipe.from_mission.into) ? addressOfRow(recipe.from_mission.into) : DEFAULT_CHECKPOINT_INTO;
+    if (into) given.add(placeKey(into));
+  }
+  return asked.filter((address) => !given.has(placeKey(address)));
+}
+
 /** Row `row` with `address` as its target (its value kept). */
 export function withRowAddress(mission: Mission, job: string, index: number, field: RowField, row: number,
   address: MissionAddress): Mission {

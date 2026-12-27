@@ -41,16 +41,17 @@ data_recorder:
 |---|:---:|---|
 | `rng_seed` | Yes | Seed used for Python, NumPy, PyTorch, and CUDA RNG initialization |
 | `sessions_dir` | Yes | Parent directory for timestamped session directories |
-| `max_iterations` | One of these two | Number of training or analysis iterations |
-| `epochs` | One of these two | Length of the run in epochs of the data; the session turns it into `max_iterations` (see below) |
+| `max_iterations` | One of these two (training) | Number of training iterations. An analysis session takes neither: it runs one pass (see below) |
+| `epochs` | One of these two (training) | Length of the run in epochs of the data; the session turns it into `max_iterations` (see below) |
 | `components_package` | Yes | Importable package recursively scanned for decorated components |
 | `device` | No | `cpu` (default), `cuda` or `cuda:N`, N counting the devices `CUDA_VISIBLE_DEVICES` leaves visible. Anything else, CUDA where it is not available, or an N past the visible devices is refused when the session is built. A checkpoint restored where its CUDA device is unavailable loads on CPU with a warning. Under `nccl` DDP each rank runs on its own GPU instead (see [Devices and ranks](06-distributed-training.md#devices-and-ranks)) |
 | `show_execution_graph` | No | Print the resolved lifecycle graph on entry; defaults to `true` |
 
 ### Run length in epochs
 
-Give the run's length as exactly one of `max_iterations` or `epochs`. Giving
-both, or neither, is an error. With `epochs`, the session asks its
+Give a training run's length as exactly one of `max_iterations` or `epochs`.
+Giving both, or neither, is an error. An analysis session takes neither (see
+*Analysis* below). With `epochs`, the session asks its
 `data_manager` resource how many iterations that many epochs take. It asks
 once, when the session is built, and the answer becomes
 `session_config.max_iterations`, which everything else reads (the iteration
@@ -73,9 +74,15 @@ session_config:
   the next epoch, and every sample is seen at least `epochs` times. An empty
   dataset or a `batch_size` that `ddp.world_size` does not divide is refused
   when the session is built.
-- **Analysis.** The analysis `DataManager` makes a single in-order pass, so
-  only `epochs: 1` is accepted. It means one full pass: `ceil(N /
-  batch_size)` batches, or `floor` with `drop_last`.
+- **Analysis.** An analysis session runs one pass and its file gives no run
+  length. With a `data_manager` the pass is its data, once, in order:
+  `ceil(N / batch_size)` iterations, or `floor` with `drop_last` (the
+  session's `max_iterations`, with `epochs` 1). Without one, the steps run
+  once. To go over something several times, loop inside a step. A file that
+  still gives `max_iterations` or `epochs` runs the same single pass with a
+  warning, and the value is not kept; a later release refuses it. A recipe
+  that overrides or varies either for an analysis session is refused when
+  the mission is compiled.
 - **Your own data manager.** If you bind `data_manager` to your own resource,
   it counts epochs only if it subclasses
   `naavik.components.EpochSource` and implements

@@ -82,6 +82,9 @@ export interface GroupStep {
   name: string;
   least?: number;
   colour?: string;
+  /** Never one ring with the group just inside it, also when they hold the same dots: a mission's ring stays round
+   * its only launch's (a mission with no file of its own is no less a mission than its launch is a launch). */
+  apart?: boolean;
   /** With tiers, the tier its ring stands for (`SceneRing.tier`): a mission's ring, the missions', also when its
    * mission's dot is not in it (gone, or in no ring of its own). */
   tier?: number;
@@ -274,7 +277,7 @@ function checkStyled(graph: Graph, style: GraphStyle): void {
 
 /** The rings round the dots' groups (`paths`: each dot's groups, outermost first), and each dot's rings.
  * A group holding the same dots as the one just inside it is one ring with it, their names joined with
- * "/" (a chain of folders is one ring). Then a ring is drawn only round its group's `least` dots or more (else its
+ * "/" (a chain of folders is one ring), unless it is to stay apart (`GroupStep.apart`). Then a ring is drawn only round its group's `least` dots or more (else its
  * dots are its parent's): two for one inside another, one for an outermost one. A ring's colour is its kind's (`colourOf`; a
  * joined ring's, the inner kind's). */
 function ringsOf(paths: Map<string, KindStep[]>, colourOf: ReadonlyMap<string, string>, tiers: boolean): { rings: SceneRing[]; of: Map<string, string[]> } {
@@ -287,7 +290,7 @@ function ringsOf(paths: Map<string, KindStep[]>, colourOf: ReadonlyMap<string, s
     const joined: KindStep[] = [];
     path.forEach((step, at) => {
       const outer = path[at - 1];
-      if (outer && total.get(outer.key) === total.get(step.key)) {
+      if (outer && !outer.apart && total.get(outer.key) === total.get(step.key)) {
         // One ring for both, drawn where either would be.
         const was = joined.pop()!;
         const least = was.least === undefined || step.least === undefined ? undefined : Math.min(was.least, step.least);

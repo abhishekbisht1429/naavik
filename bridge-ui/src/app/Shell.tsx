@@ -7,7 +7,7 @@ import { Group, Stack, Text, Title } from "@mantine/core";
 import { Link } from "@tanstack/react-router";
 import { useEffect } from "react";
 
-import { useDomain } from "../api/hooks";
+import { useChangedElsewhere, useDomain } from "../api/hooks";
 import { LaunchWatches } from "../features/launches/notifications";
 import { AppearanceMenu } from "../ui/appearance";
 import { ErrorPanel } from "../ui/ErrorPanel";
@@ -74,6 +74,8 @@ function TopBar({ repository, version }: { repository?: string; version?: string
 
 export function Shell() {
   const meta = useDomain("/api/v1/meta", {}, { staleTime: Infinity });
+  // What another tab of the control room changes is asked for again here too.
+  useChangedElsewhere();
   if (meta.error) {
     return (
       <Stack p="md">

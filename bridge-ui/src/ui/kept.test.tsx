@@ -77,3 +77,18 @@ test("what is kept under a key that changes while mounted is that key's: the ear
   rerender(shown("a"));
   expect(screen.getByRole("button").textContent).toBe("picked in a");
 });
+
+test("what a page tab's page keeps outlives the tab: the page opened again, in another tab, is as it was left", () => {
+  // The control room's store, and a page tab inside it (a tab has its own root, so its own store).
+  const room = (tabs: string[]) => (
+    <KeptStore>{tabs.map((tab) => <KeptStore key={tab}><Kept of="page" /></KeptStore>)}</KeptStore>
+  );
+  const { rerender } = render(room(["tab-1"]));
+  act(() => screen.getByRole("button").click());
+  expect(screen.getByRole("button").textContent).toBe("picked in page");
+
+  rerender(room([]));                                   // its tab closed
+  expect(screen.queryByRole("button")).toBeNull();
+  rerender(room(["tab-2"]));                            // the page opened again
+  expect(screen.getByRole("button").textContent).toBe("picked in page");
+});

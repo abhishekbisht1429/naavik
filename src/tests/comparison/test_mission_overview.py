@@ -349,6 +349,20 @@ def test_a_run_stopped_part_way_is_told_from_one_that_failed():
     assert (run_state("done"), run_state("running"), run_state("pending"), run_state(None)) == (FINISHED, RUNNING, QUEUED, None)
 
 
+def test_a_run_whose_state_is_not_known_is_not_taken_as_waiting():
+    # A submission whose outcome is not known, a cancel that failed: neither says the run waits.
+    for state in ("unknown", "cancel failed"):
+        assert run_state(state) is None
+    for state in ("pending", "waiting", "held", "not submitted yet"):
+        assert run_state(state) == QUEUED
+
+
+def test_a_run_that_will_never_start_failed_and_does_not_wait():
+    # A step it runs after did not complete; its job's submission was refused.
+    for state in ("not started", "refused"):
+        assert run_state(state) == FAILED
+
+
 def test_every_end_but_done_or_a_stop_is_a_failure_and_steps_and_runs_tell_it_alike():
     from naavik.launcher.services.status import STOPPED_STATES, ended_failing
 

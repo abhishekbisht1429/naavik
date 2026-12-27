@@ -1,44 +1,74 @@
-/** What is compared, where sides are: each side on a line, with its colour and name, what it is, its runs and its
- * best score, and how it reads against the baseline in a few words. A line's own controls make its side the
+/** What is compared, where sides are: each side on a line, with its colour and name, what it is (a file by the end
+ * of its path, the whole on hover), its runs and its best score, and how it reads against the baseline in a few
+ * words. What of it is not counted or not here is a short note under that: the launches not here by their count,
+ * which opened lists them, each a link to its page (where it is fetched). A line's own controls make its side the
  * baseline, split it (a side per configuration it has runs of) or put a split one together again, and, where the
  * sides are said outright in the address, take it out; with more than two sides, a side's name clicked shows its
  * reading (the ring's joins and the verdict are that side's). */
 
+import { Link } from "@tanstack/react-router";
+
+import { launchPage } from "../../home/pages";
 import { plural } from "../../missions/describe";
 import type { PickedSide } from "../sides";
 import { readingShort, targetsSay } from "../sidesSay";
-import { readingText } from "./overview";
+import { readingText, shortText } from "./overview";
 import type { SidesAsked, SidesCompared, SidesRead } from "./sidesCompared";
 import { sideColour } from "./RingGraph";
 
+type Path = (file: string) => string;
+/** How long a file's path is written on a side's line: a longer one keeps its end. */
+const short: Path = (file) => shortText(file, 40);
+
 /** What a side as picked stands for, in a few words: a launch, a tag, or what the targets it was said by name
  * (`kinds`: what the bridge read each to be, once it has). */
-function pickedSays(side: PickedSide, kinds?: ReadonlyMap<string, string>): string {
+function pickedSays(side: PickedSide, kinds?: ReadonlyMap<string, string>, path?: Path): string {
   if ("tag" in side.picked) return `tag ${side.picked.tag}`;
-  if ("targets" in side.picked) return targetsSay(side.picked.targets, kinds);
+  if ("targets" in side.picked) return targetsSay(side.picked.targets, kinds, path);
   return `launch ${side.picked.launch}`;
 }
 
 /** What a side is, as picked. */
-function whatSays(side: PickedSide, partOf: string | null, kinds: ReadonlyMap<string, string>): string {
+function whatSays(side: PickedSide, partOf: string | null, kinds: ReadonlyMap<string, string>, path?: Path): string {
   if (side.part) return `one configuration of ${partOf ?? side.part.of}`;
   if ("tag" in side.picked) return "tag";
-  if ("targets" in side.picked) return pickedSays(side, kinds);
+  if ("targets" in side.picked) return pickedSays(side, kinds, path);
   const { launch, experiments } = side.picked;
   return experiments ? `${plural(experiments, "experiment")} picked of launch ${launch}` : `launch ${launch}`;
 }
 
-/** A side's runs and best score, and what of it is not counted or not here. */
+/** A side's runs and best score. */
 function runsSay(read: SidesRead, index: number): string {
   const side = read.answer.sides[index]!;
   const best = side.best === null || side.best === undefined ? null : read.answer.cells[side.best]?.score;
   return [
     side.experiments.length ? `${plural(side.experiments.length, "run")} of ${plural(side.cells.length, "configuration")}` : "nothing run",
     ...(best ? [`${side.cells.length > 1 ? "best " : ""}${read.format(best.mean)}`] : []),
-    ...(side.elsewhere.length ? [`${plural(side.elsewhere.length, "run")} it names counted on another side`] : []),
-    ...(side.not_here.length ? [`runs of ${side.not_here.join(", ")} not here: fetch them`] : []),
-    ...(side.unplaced.length ? [`${plural(side.unplaced.length, "experiment")} not placed`] : []),
   ].join(" · ");
+}
+
+/** What of a side is not counted or not here, each a short note under its line (none: nothing). */
+function SideNotes({ read, index }: { read: SidesRead; index: number }) {
+  const side = read.answer.sides[index]!;
+  if (!side.elsewhere.length && !side.not_here.length && !side.unplaced.length) return null;
+  return (
+    <span className="mo-side-notes" aria-label="What of it is not counted">
+      {side.elsewhere.length > 0 && (
+        <span title="Runs it names that another side names too: counted there">{plural(side.elsewhere.length, "run")} counted on another side</span>
+      )}
+      {side.unplaced.length > 0 && <span>{plural(side.unplaced.length, "experiment")} not placed</span>}
+      {side.not_here.length > 0 && (
+        <details className="mo-side-missing">
+          <summary title="Their runs are not counted until they are fetched: which they are">
+            {plural(side.not_here.length, "launch", "launches")} not here: fetch {side.not_here.length === 1 ? "it" : "them"}
+          </summary>
+          <span className="mo-mono">
+            {side.not_here.map((launch) => <Link key={launch} className="mo-link" {...launchPage(launch)}>{launch}</Link>)}
+          </span>
+        </details>
+      )}
+    </span>
+  );
 }
 
 export function SidesFrame({ asked, sides }: { asked: SidesAsked; sides: SidesCompared }) {
@@ -71,6 +101,8 @@ export function SidesFrame({ asked, sides }: { asked: SidesAsked; sides: SidesCo
           const baseline = read ? read.answer.baseline === index : false;
           const against = read?.answer.against[index];
           const first = side.part && picked.findIndex((each) => each.part?.of === side.part!.of) === index;
+          // What it is: a file's path cut to its end where it is long, the whole on hover.
+          const [what, whole] = [whatSays(side, partOf(side), kinds, short), whatSays(side, partOf(side), kinds)];
           return (
             <div key={side.name} role="listitem" aria-label={`Side ${label}`} className="mo-side" data-shown={(several && read?.focus === index) || undefined}>
               {several && read && !baseline ? (
@@ -81,7 +113,10 @@ export function SidesFrame({ asked, sides }: { asked: SidesAsked; sides: SidesCo
               ) : (
                 <span className="mo-side-name"><span className="mo-side-swatch" style={{ background: colour }} />{label}</span>
               )}
-              <span className="mo-dim">{whatSays(side, partOf(side), kinds)}{read ? ` · ${runsSay(read, index)}` : ""}</span>
+              <span className="mo-dim">
+                <span title={what === whole ? undefined : whole}>{what}{read ? ` · ${runsSay(read, index)}` : ""}</span>
+                {read && <SideNotes read={read} index={index} />}
+              </span>
               <span aria-label="How it reads">
                 {baseline ? <b>baseline</b> : read && against ? readingShort(against, read.answer.sides[index]!.cells, read.format) : ""}
                 {several && read?.focus === index && !baseline ? <span className="mo-dim"> ◀ shown</span> : null}

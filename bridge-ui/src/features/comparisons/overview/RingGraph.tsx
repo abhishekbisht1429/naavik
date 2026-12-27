@@ -62,6 +62,8 @@ export interface RingSides {
   pairs: readonly { from: number; to: number; ahead: boolean; says: string }[];
   /** What each configuration's dot says of its sides, by the pointer (each side's score of it). */
   says: readonly (readonly string[])[];
+  /** The side each run is on, by its experiment (the first that has it): what a tree is split by, by side. */
+  runs?: ReadonlyMap<string, string>;
 }
 
 const BACKGROUND = "#05060b";
