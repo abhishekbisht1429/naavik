@@ -10,6 +10,8 @@ import { Menu } from "@mantine/core";
 import { Link } from "@tanstack/react-router";
 import { memo, type PointerEvent as ReactPointerEvent, useCallback, useMemo, useState } from "react";
 
+import { useDomain } from "../../../api/hooks";
+
 import type { TreeRuns } from "../../launches/experimentTree";
 import { AddColumn } from "../../../ui/AddColumn";
 import { Halo } from "../../../ui/glow";
@@ -31,7 +33,7 @@ import { hiddenRunsText, type ShownRuns, shownRuns } from "./runStates";
 import { StateArcs, Wave } from "./StateMarks";
 import {
   ADDED_LEVELS, configurationOf, type ConfigurationRuns, configurationRuns, configurationTree, leafConfiguration, nodeValue, offeredLevels,
-  offeredRunLevels, type RunsTold, sidesByLevel,
+  offeredRunLevels, RECORD_LEVEL, recordColumns, type RunsTold, sidesByLevel,
 } from "./configurationTree";
 import { comparisonOf } from "../search";
 import { BEST_COLOUR, fadedBy, type Overview, overviewKey, scoreColour, scoreFormat, scoreRange, scoring, shortText, valueNames } from "./overview";
@@ -108,8 +110,15 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
   const [addedChosen, setAddedChosen] = useRemembered<string[] | null>(`missionTree:added:${overviewKey(overview)}`, null);
   const added = addedChosen ?? splitBy;
   const setAdded = (next: (now: readonly string[]) => string[]) => setAddedChosen((now) => next(now ?? splitBy));
-  // What the page knows of the runs: each launch's number, the side each is on.
-  const told = useMemo((): RunsTold => ({ launchNumbers, sideOf: sides?.runs }), [launchNumbers, sides?.runs]);
+  // What the runs' records say of each (its environment, its devices): asked for once the list of columns is opened,
+  // or one of them is a column already; of every launch here.
+  const [listOpened, setListOpened] = useState(false);
+  const wantsRecords = (listOpened || added.some((level) => level.startsWith(RECORD_LEVEL))) && overview.launches.length > 0;
+  const recordsOf = useMemo(() => ({ params: { query: { target: overview.launches.map((launch) => `launch:${launch.launch}`) } } }), [overview.launches]);
+  const records = useDomain("/api/v1/comparisons/records", recordsOf, { enabled: wantsRecords, refetchOnWindowFocus: false });
+  const also = useMemo(() => (records.data ? recordColumns(records.data) : undefined), [records.data]);
+  // What the page knows of the runs: each launch's number, the side each is on, what their records say.
+  const told = useMemo((): RunsTold => ({ launchNumbers, sideOf: sides?.runs, also }), [launchNumbers, sides?.runs, also]);
   const offered = useMemo(() => [...offeredLevels(overview), ...offeredRunLevels(overview, told)], [overview, told]);
   const every = useMemo(() => configurationRuns(overview, mission, added.filter((level) => offered.includes(level)), told),
     [overview, mission, added, offered, told]);
@@ -154,7 +163,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
   const headings: Heading[] = layout.levels.flatMap((level, at) => (level === null ? [] : [{
     level, name: made.names.get(level) ?? level, x: columns.x[at]!, room: columns.room[at]!, removable: true,
   }]));
-  const addable = (level: string) => ADDED_LEVELS.includes(level);
+  const addable = (level: string) => ADDED_LEVELS.includes(level) || level.startsWith(RECORD_LEVEL);
   const shownLevels = headings.map((heading) => heading.level);
   const move = (level: string, to: number) => setOrder(movedLevel(shownLevels, level, to));
   const add = (level: string, to: number = shownLevels.length) => {
@@ -248,7 +257,9 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
         })()}
       </HeadingMenu>
       <AddColumn offers={offers} onAdd={(level) => add(level)} label="Add a column" heading="Split by too"
-        none="Every column is shown" style={{ top: 4, left: ADD_AT }} />
+        none="Every column is shown" style={{ top: 4, left: ADD_AT }} onOpen={() => setListOpened(true)}
+        more={!listOpened ? "" : records.isLoading ? "reading the runs' code and environment…" : records.error ? "the runs' code and environment cannot be read"
+          : offers.length ? undefined : "nothing else tells the runs apart"} />
     </div>
   );
 }

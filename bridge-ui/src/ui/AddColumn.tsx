@@ -23,14 +23,19 @@ export interface AddColumnProps {
   none: string;
   /** Where it is over the drawing. */
   style?: CSSProperties;
+  /** Its list was opened (more may be asked for then). */
+  onOpen?: () => void;
+  /** Said last in its list: more is being read, or could not be. With it, the button is there with nothing to add. */
+  more?: string;
 }
 
-export function AddColumn({ offers, onAdd, label, heading, none, style }: AddColumnProps) {
+export function AddColumn({ offers, onAdd, label, heading, none, style, onOpen, more }: AddColumnProps) {
+  const nothing = offers.length === 0 && more === undefined;
   return (
     <div style={{ position: "absolute", ...style }}>
-      <Menu position="bottom-start" withinPortal>
+      <Menu position="bottom-start" withinPortal onOpen={onOpen}>
         <Menu.Target>
-          <ActionIcon size="sm" variant="default" aria-label={label} disabled={offers.length === 0} title={offers.length ? label : none}>
+          <ActionIcon size="sm" variant="default" aria-label={label} disabled={nothing} title={nothing ? none : label}>
             <IconColumnInsertRight size={14} />
           </ActionIcon>
         </Menu.Target>
@@ -42,6 +47,7 @@ export function AddColumn({ offers, onAdd, label, heading, none, style }: AddCol
               {offer.name}
             </Menu.Item>
           ))}
+          {more ? <Menu.Label aria-label="More columns">{more}</Menu.Label> : null}
         </Menu.Dropdown>
       </Menu>
     </div>

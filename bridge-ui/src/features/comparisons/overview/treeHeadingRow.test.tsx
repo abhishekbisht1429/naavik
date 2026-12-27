@@ -5,7 +5,9 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test } from "vitest";
 
+import { json } from "../../../api/testing";
 import { MISSION_PATH, renderOverviewAt } from "./overviewPageTesting";
+import { overviewAnswer } from "./overviewTesting";
 
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
@@ -99,4 +101,37 @@ test("the launch and the run added as columns: a leaf is a run, named by its con
   fireEvent.click(tree.getByRole("button", { name: "Split no more by run" }));
   fireEvent.click(tree.getByRole("button", { name: "Split no more by launch" }));
   await waitFor(() => expect(leaves()).toHaveLength(configurations));
+});
+
+test("what the runs' records say is offered once the list of columns is opened: a run's environment as a column", async () => {
+  const overview = overviewAnswer();
+  const experiments = overview.experiments.map((experiment) => experiment.experiment);
+  const asked: string[][] = [];
+  // Every other run ran with another torch; they all ran the same python (so that is no column).
+  const fact = (group: string, name: string, of: (at: number) => unknown) => {
+    const values = experiments.map((_, at) => of(at));
+    return { group, name, values, differs: new Set(values.map((value) => JSON.stringify(value))).size > 1, unit: null };
+  };
+  renderOverviewAt(`/missions/${MISSION_PATH}`, () => overview, (url) => {
+    if (url.pathname !== "/api/v1/comparisons/records") return undefined;
+    asked.push(url.searchParams.getAll("target"));
+    return json({
+      warnings: [], experiments, attempts: experiments.map(() => 1), not_here: [], problems: [],
+      facts: [fact("environment", "torch", (at) => (at % 2 ? "2.5.0" : "2.4.1")), fact("environment", "python", () => "3.11.9"), fact("cost", "hours", (at) => at)],
+    });
+  });
+  fireEvent.click(await screen.findByRole("radio", { name: "Tree" }));
+  const tree = within(await screen.findByRole("img", { name: "Configurations as a tree" }));
+  expect(asked).toEqual([]);                                             // not asked for until wanted
+  const leaves = () => tree.getAllByRole("button", { name: /^[AB]\d / }).length;
+  const configurations = leaves();
+
+  fireEvent.click(screen.getByRole("button", { name: "Add a column" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Split by torch too" }));
+  expect(asked[0]).toEqual(overview.launches.map((launch) => `launch:${launch.launch}`));     // of every launch here
+  expect(screen.queryByRole("menuitem", { name: "Split by python too" })).toBeNull();        // the same for all: no column
+  expect(screen.queryByRole("menuitem", { name: "Split by hours too" })).toBeNull();         // what a run cost: no column
+  expect(await tree.findByRole("button", { name: /^Level torch/ })).toBeTruthy();
+  // Each configuration's runs are apart by their torch: more leaves than configurations.
+  await waitFor(() => expect(leaves()).toBeGreaterThan(configurations));
 });

@@ -24,17 +24,44 @@ const RUN_NAMES: Record<RunLevel, string> = {
 export const ADDED_LEVELS: readonly string[] = [...ADDABLE, ...RUN_LEVELS];
 const isRunLevel = (level: string): level is RunLevel => (RUN_LEVELS as readonly string[]).includes(level);
 
-/** What the page knows of the runs beyond the overview: each launch's number, and (sides compared) the side each
- * run is on, by its experiment. */
+/** Something more told of each run (what its records say: its environment, its devices), as a level of its own. */
+export interface RunColumn {
+  level: string;
+  name: string;
+  /** Each run's value, by its experiment. */
+  of: ReadonlyMap<string, unknown>;
+}
+
+/** What the page knows of the runs beyond the overview: each launch's number, (sides compared) the side each run
+ * is on, by its experiment, and what else is told of each (`also`). */
 export interface RunsTold {
   launchNumbers?: ReadonlyMap<string, number>;
   sideOf?: ReadonlyMap<string, string>;
+  also?: readonly RunColumn[];
+}
+
+/** What a level of the runs' records is called: `record:<group>/<name>`. */
+export const RECORD_LEVEL = "record:";
+/** The records' groups that tell runs apart (what each cost is no column of a tree). */
+const RECORD_GROUPS: readonly string[] = ["code", "where", "environment", "devices"];
+/** What the launch already says of its runs (the tree's own `commit` and `host`). */
+const SAID_BY_LAUNCH: readonly string[] = ["commit", "host"];
+
+/** The runs' records (`/comparisons/records`) as levels: what they say of the code, the environment and the devices
+ * that two runs differ in. */
+export function recordColumns(records: { experiments: readonly string[]; facts: readonly { group: string; name: string; values: readonly unknown[]; differs: boolean }[] }): RunColumn[] {
+  return records.facts.filter((fact) => fact.differs && RECORD_GROUPS.includes(fact.group) && !SAID_BY_LAUNCH.includes(fact.name))
+    .map((fact) => ({
+      level: `${RECORD_LEVEL}${fact.group}/${fact.name}`, name: fact.name,
+      of: new Map(records.experiments.map((experiment, at) => [experiment, fact.values[at] ?? null])),
+    }));
 }
 
 type Experiment = Overview["experiments"][number];
 
 /** A run's value of a run level, as the tree writes it (null: it has none). */
-function runValue(level: RunLevel, experiment: Experiment, launch: Overview["launches"][number] | undefined, told: RunsTold): unknown {
+function runValue(level: string, experiment: Experiment, launch: Overview["launches"][number] | undefined, told: RunsTold): unknown {
+  if (!isRunLevel(level)) return told.also?.find((column) => column.level === level)?.of.get(experiment.experiment) ?? null;
   switch (level) {
     case "side": return told.sideOf?.get(experiment.experiment) ?? null;
     case "launch": return `#${told.launchNumbers?.get(experiment.launch) ?? launch?.number ?? "?"}`;
@@ -82,7 +109,7 @@ export function offeredLevels(overview: Pick<Overview, "configurations" | "exper
 /** The run levels the reader may add: what is told of the runs (`told`) where two runs differ in it. */
 export function offeredRunLevels(overview: Pick<Overview, "experiments" | "launches">, told: RunsTold = {}): string[] {
   const launches = new Map(overview.launches.map((launch) => [launch.launch, launch]));
-  return RUN_LEVELS.filter((level) => new Set(overview.experiments
+  return [...RUN_LEVELS, ...(told.also ?? []).map((column) => column.level)].filter((level) => new Set(overview.experiments
     .map((experiment) => JSON.stringify(runValue(level, experiment, launches.get(experiment.launch), told) ?? null))).size > 1);
 }
 
@@ -96,7 +123,9 @@ export function configurationRuns(overview: Overview, mission: string, added: re
   const files = startNames(overview);
   const jobs = jobsAndRecipes(overview);
   const names = new Map<string, string>([[FILE_LEVEL, "session file"], [JOB_LEVEL, "job"], [RECIPE_LEVEL, "recipe"], ...Object.entries(RUN_NAMES)]);
-  const byRun = added.filter(isRunLevel);
+  const also = told.also ?? [];
+  for (const column of also) names.set(column.level, column.name);
+  const byRun = added.filter((level) => isRunLevel(level) || also.some((column) => column.level === level));
   const launches = new Map(overview.launches.map((launch) => [launch.launch, launch]));
   const ofConfiguration = new Map<number, number[]>();
   if (byRun.length) overview.experiments.forEach((experiment, at) => ofConfiguration.set(experiment.configuration, [...(ofConfiguration.get(experiment.configuration) ?? []), at]));
@@ -141,7 +170,7 @@ export function configurationRuns(overview: Overview, mission: string, added: re
   });
   // A setting is hidden by the name the core gives it (`component:a.b`), as a launch's tree hides it; a job and a
   // recipe are the reader's to add here, and hidden by nothing else.
-  const hiddenAs = new Map<string, string>(ADDED_LEVELS.map((level) => [level, `mission:${level}`]));
+  const hiddenAs = new Map<string, string>([...ADDED_LEVELS, ...also.map((column) => column.level)].map((level) => [level, `mission:${level}`]));
   overview.facts.forEach((fact, index) => hiddenAs.set(factLevel(index), `${fact.component ? `${fact.component}:` : ""}${fact.path.join(".")}`));
   // First, unless the reader orders them: the side, the launch, then the session file.
   const firstLevels = [...byRun.filter((level) => level === "side" || level === "launch"), ...(several ? [FILE_LEVEL] : [])];
