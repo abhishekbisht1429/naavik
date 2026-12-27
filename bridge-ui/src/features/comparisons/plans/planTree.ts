@@ -29,21 +29,22 @@ export interface PlanTree {
 
 const ROOT = "plans";
 
-/** What a plain key of a mission file is called over its column. */
-const KEY = "key";
+/** What a column of plain keys alone is called: what a mission file sets, as written. */
+const SETTINGS = "setting";
 
-/** What stands in each column of the tree as drawn (`shown`: its nodes), by depth: the words of the rows there
- * ("job", "recipe", "varies", "changes"), then "key" for the keys as written; a column of both says both. */
+/** What each column of the tree as drawn (`shown`: its nodes) is called, by depth: what the named things in it are
+ * ("job", "recipe", "varies", "changes": the plain keys beside them, each called by its own name, need no word),
+ * and "setting" for a column of plain keys alone. */
 export function columnNames(tree: Pick<PlanTree, "of">, shown: readonly TreeNode[]): string[] {
-  const found: string[][] = [];
+  const found: { words: string[]; keys: boolean }[] = [];
   for (const node of shown) {
     const of = tree.of.get(node.id);
     if (!of || !("row" in of)) continue;
-    const word = of.row.word ?? KEY;
-    const at = found[node.depth] ?? (found[node.depth] = []);
-    if (!at.includes(word)) at.push(word);
+    const at = found[node.depth] ?? (found[node.depth] = { words: [], keys: false });
+    if (of.row.word === null) at.keys = true;
+    else if (!at.words.includes(of.row.word)) at.words.push(of.row.word);
   }
-  return Array.from(found, (words) => (words ? [...words.filter((word) => word !== KEY), ...words.filter((word) => word === KEY)].join(" / ") : ""));
+  return Array.from(found, (at) => (!at ? "" : at.words.length ? at.words.join(" / ") : at.keys ? SETTINGS : ""));
 }
 
 /** The tree of `lines` for the sides `planned` (the first two: the rows are named as those two line up), named

@@ -49,8 +49,9 @@ test("the lines as a tree: what differs is open, what every file says alike is f
   // Drawn: a row per line that differs, one for what is alike, one for the job shut.
   const drawn = treeLayout(tree.root, tree.expanded);
   expect(labels(drawn.rows)).toEqual(["time", "config_file", "3 alike", "job steady"]);
-  // Each column is named by what stands in it: the jobs; a job's recipes and its own keys; a recipe's keys.
-  expect(columnNames(tree, drawn.nodes.map((placed) => placed.node))).toEqual(["", "job", "recipe / key", "key"]);
+  // Each column is named by the named things in it (the jobs; a job's recipes, its own keys beside them needing no
+  // word); a column of plain keys alone is the settings.
+  expect(columnNames(tree, drawn.nodes.map((placed) => placed.node))).toEqual(["", "job", "recipe", "setting"]);
 
   // Opened, its lines are rows; a branch clicked shut is one row.
   const opened = planTree(answer.lines, [0, 1], "mission files", new Map([[alike.id, true], [probes!.children[1]!.id, false]]));
@@ -65,7 +66,7 @@ test("the mission files are drawn as a tree: each side a column in its colour, e
   expect(panel.getByLabelText("How much differs").textContent).toBe("2 of 7 lines said differently · the rest folded");
 
   // Each column of the tree has its name over it; each side is over its column of values, the baseline said.
-  for (const name of ["job", "recipe / key", "key"]) expect(tree.getByLabelText(`Column ${name}`).querySelector("text")!.lastChild!.textContent).toBe(name);
+  for (const name of ["job", "recipe", "setting"]) expect(tree.getByLabelText(`Column ${name}`).querySelector("text")!.lastChild!.textContent).toBe(name);
   expect(tree.getByLabelText("Side old (baseline)")).toBeTruthy();
   expect(tree.getByLabelText("Side new")).toBeTruthy();
   // A line that differs says every side's value; one only one file has says so for the other.

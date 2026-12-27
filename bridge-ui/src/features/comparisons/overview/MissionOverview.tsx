@@ -358,10 +358,11 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, at, onAt, fold, 
           <ul style={{ margin: "4px 0" }}>{overview.problems.map((problem) => <li key={problem}>{problem}</li>)}</ul>
         </details>
       )}
-      {/* Sides compared: what is compared first, then the ring with the verdict beside it; the history last. */}
+      {/* Sides compared: what is compared first, then the layout's own drawing (the mission files); the history is
+          over the configurations, as on a mission's page. */}
       {sidesAsked && (sides.on || sidesAsked.onRemove) && <SidesFrame asked={sidesAsked} sides={sides} />}
-      {!sides.on && historyPanel}
       {sidesAsked && sides.read && parts?.Above && <parts.Above read={sides.read} overview={overview} asked={sidesAsked} onSelect={select} />}
+      {historyPanel}
       {sidesAsked && !sides.on && <SplitOffer asked={sidesAsked} sides={sides} />}
       <SplitPanes keptBy={keptBy} start={(
         <section className="mo-panel" aria-label="Configurations">
@@ -443,7 +444,6 @@ function Drawn({ overview, of, name, asked, onAsk, allLaunches, at, onAt, fold, 
           <SettingEffects overview={overview} names={names} selected={selected} onSelect={select} lit={lit} />
         )}
       </section>
-      {sides.on && historyPanel}
     </>
   );
 }

@@ -55,6 +55,11 @@ test("mission files compared open as the tree of their launches' runs, the panel
   const runs = tree.getAllByRole("button", { name: /^[AB]\d · \S+ / });
   expect(runs.length).toBeGreaterThan(2);
 
+  // Over it, as on a mission's page: the launches' history (under the mission files, which come first).
+  const [files_, history, configurations] = ["The mission files", "Launch history", "Configurations"].map((name) => screen.getByRole("region", { name }));
+  expect(files_!.compareDocumentPosition(history!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(history!.compareDocumentPosition(configurations!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
   // Beside it, folded: the strip says how the side reads. A run clicked opens it.
   expect(screen.queryByRole("region", { name: "The verdict of the sides" })).toBeNull();
   expect(screen.getByRole("button", { name: /^Open the panel: new against old/ })).toBeTruthy();
