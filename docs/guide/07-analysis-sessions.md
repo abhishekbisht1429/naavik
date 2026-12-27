@@ -181,6 +181,14 @@ a step. `max_iterations` or `epochs` in an analysis file is not used (a
 warning says so, and a later release refuses it)
 ([details](04-configuration.md#run-length-in-epochs)).
 
+Because it is one pass, an analysis's progress is shown by stage and not by
+iteration: its setup, the hooks and steps of an iteration in the order they
+run, and its teardown. A run under the engine says these once, as a
+`session.plan` event in its `events.jsonl` (how many iterations, and the
+component ids of each part), and each `session.progress` event names the
+stage it is at (`phase` and `component`). The bridge's pages draw them as a
+strip ([an analysis experiment's page](08-missions.md)).
+
 ## Running an analysis
 
 For direct execution, construct the concrete analysis subclass:

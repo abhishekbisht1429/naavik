@@ -554,7 +554,15 @@ Everything a training launch's page shows -- the Launch, Setup and
 Experiment Run phases with its runs, Usage, Action history, its chain, and
 the actions an analysis rarely needs (Resume or restart, Compare sessions,
 Cancel some; an analysis runs one pass, so there is no Extend) -- is under
-**Run details**, below. It is closed
+**Run details**, below. Its **Runs** there are drawn by the stages a run
+goes through and not along training: the scale is a run's strip -- *setup*,
+then each step and hook of its one iteration, or *pass over the data* when
+it goes through a `data_manager`'s batches, then *wrap-up* -- named once
+where every run has the same stages, each row is its run's line to where it
+stands, and **now** says it in words (*batch 57 of 157 ·
+segmentation_scores*, *failed in setup: trained_model*, *done*). There is
+nothing to zoom and no choice of iteration or fraction of training. Run
+details are closed
 until you open it, which the browser remembers, and it opens by itself when
 something in it needs you: a setup step that failed or is blocked, a launch
 that reports a problem, or a link to a setup step's log. A launch that
@@ -566,10 +574,17 @@ titled by what it analysed (*Analysis: RUN at iteration N*), with its own
 name under it and links to the launch it analysed and to its own launch.
 Its page has no tabs: **Recorded** shows its numbers (a table of the values
 it recorded, or their charts) and its recorded data, then **Log** shows its
-run's log. **Run details**, below, holds the rest as a training
-experiment's page has it: progress in iterations with loss, grad norm and
-learning rate, checkpoints and attempts, its files, its records and **View
-config**. It opens by itself when the experiment failed before it recorded
+run's log. While it runs, a strip under its title shows where it stands
+among its stages: *setup*, each step and hook of its one iteration (or
+*pass over the data*, with the batch it is at, how fast, about how long is
+left, and the chain each batch runs with the step running now in bold),
+then *wrap-up*; what it runs now is said under it. Once it ended the strip
+is in **Run details**, below, with where it stopped if it stopped short
+(*failed in setup: trained_model*), beside the rest a training experiment's
+page has: checkpoints and attempts, its files, its records and **View
+config**. An analysis has no loss, grad norm or learning rate boxes. A run
+from before sessions said their stages shows its iteration instead. Run
+details open by themselves when the experiment failed before it recorded
 anything or a setup prerequisite failed. **Retry**, **Cancel** and
 **Resume** stay beside its title.
 
