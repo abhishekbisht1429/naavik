@@ -684,7 +684,12 @@ written or committed. So an analysis session file has one mission, however
 many launches and checkpoints it analysed: analysing other checkpoints, or
 another launch, with it is one more launch of that mission, and its page's
 launches each say what they analysed (the launch, how many checkpoints,
-with their results). The box suggests the host the training launch ran on
+with their results). The box also has the **Overrides** and **Vary** rows
+of a mission file's recipe, of the session file's places: an override is
+set in every experiment of this launch, and a vary row makes an experiment
+per combination of its values, of each checkpoint analysed (two seeds on
+three checkpoints: six experiments). A place the session file leaves to its
+launch (`ask_at_launch`) is given by either. The box suggests the host the training launch ran on
 (where its checkpoints are) unless you remembered another, and, where
 neither you nor the project says its GPUs, gives each experiment the GPUs
 the session needs, so the checkpoints are analysed side by side rather than

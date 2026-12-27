@@ -19210,6 +19210,24 @@
               }
             ]
           },
+          "overrides": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Overrides",
+            "default": []
+          },
+          "vary": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Vary",
+            "default": []
+          },
           "mission_file": {
             "anyOf": [
               {
@@ -19312,7 +19330,7 @@
         },
         "type": "object",
         "title": "LaunchRequest",
-        "description": "Launch an edit as a launch of one experiment (`naavik launch\n--session`; `note`, `gpus`, `walltime` are its), or a committed mission\nfile of the repository (`naavik launch MISSION_FILE`; `jobs` / `recipes`\nselect part of it): exactly one of `edit` and `mission_file`. On `host`\n(None: the project's, else the default one); `code_from` takes the code\nas `naavik launch --code-from` does (None: as the host says).\n`analysed`: the edit is an analysis session's, and this launch of its\nmission analyses these checkpoints, an experiment each."
+        "description": "Launch an edit as a launch of one experiment (`naavik launch\n--session`; `note`, `gpus`, `walltime` are its), or a committed mission\nfile of the repository (`naavik launch MISSION_FILE`; `jobs` / `recipes`\nselect part of it): exactly one of `edit` and `mission_file`. On `host`\n(None: the project's, else the default one); `code_from` takes the code\nas `naavik launch --code-from` does (None: as the host says).\n`analysed`: the edit is an analysis session's, and this launch of its\nmission analyses these checkpoints, an experiment each. `overrides` and\n`vary`: more of an edit's launch, as a mission file's recipe holds them\n(`{component?, path, value}`, after the edit's own; `{component?, path,\nvalues}`: an experiment per combination of the values, of each\ncheckpoint analysed), checked as a recipe's are."
       },
       "LaunchSummary": {
         "properties": {

@@ -6,9 +6,9 @@
  * committed (the bridge never commits), or as a snapshot of the working
  * tree (`code_from: working_tree`, as `naavik launch --code-from` does). */
 
-import { ActionIcon, Alert, Badge, Button, Code, Divider, Group, MultiSelect, Paper, Select, Stack, Switch, Text, TextInput, Title, Tooltip } from "@mantine/core";
+import { ActionIcon, Alert, Badge, Button, Code, Divider, Group, MultiSelect, Paper, Stack, Switch, Text, TextInput, Title, Tooltip } from "@mantine/core";
 import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 
 import { ActionGlyph } from "../../ui/actionIcons";
 import { useDomain, useDomainChange, useDomainPost, usePaged } from "../../api/hooks";
@@ -23,8 +23,6 @@ import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
 import { RenameFileDialog } from "../configs/RenameFile";
 import { fileName } from "../components/SharedFile";
 import type { Schema } from "../configs/session";
-import { ChooseCheckpoint, ReferenceNote } from "../checkpoints/CheckpointPicker";
-import { isCheckpointField } from "../checkpoints/references";
 import { campaignOf, newAnalysisMissionPath, newMissionPath } from "../campaigns/campaigns";
 import { useFileTimes } from "../configs/fileTimes";
 import { plural } from "./describe";
@@ -36,7 +34,6 @@ import {
   type AgainRecipe, withAgainRecipe,
   addressKey,
   addressLabel,
-  addressOfRow,
   afterOf,
   baseFileOf,
   type CheckpointRule,
@@ -49,45 +46,28 @@ import {
   problemsAt,
   type Recipe,
   recipesOf,
-  type RowField,
-  rowPlace,
   rowsOf,
-  valueOf,
-  valuesOf,
-  valuesText,
   valueText,
   withRecipeAdded,
   withRecipeKey,
   withRecipeRemoved,
-  withRowAdded,
   unanswered,
-  withRowAddress,
   withRowFor,
-  withRowRemoved,
-  withRowValue,
   type Picks,
   withAfter,
   withJobAdded,
 } from "./draft";
 import { launchPage, sessionPage } from "../home/pages";
+import { type Change, OptionalRows, type PlaceKinds, Problems } from "./RecipeRows";
 import { SessionLink } from "./JobTree";
 
 /** How long typing settles before the draft is previewed again. */
 export const PREVIEW_AFTER_MS = 400;
 
 type Experiment = Model<"PreviewedExperiment">;
-type Change = (change: (mission: Mission) => Mission) => void;
 
 /** The keys of the Advanced part, whose problems are shown under it. */
 const YAML_PROBLEM_KEYS = ["project_file", "base", "code_to_run", "code", "code_transfer", "python_packages", "data_sources"];
-
-export function Problems({ problems }: { problems: Problem[] }) {
-  return problems.map((problem) => (
-    <Text key={`${problem.kind}:${problem.message}`} size="xs" c={launchOnly(problem) ? "yellow.8" : "red"}>
-      {problem.message}
-    </Text>
-  ));
-}
 
 /** The missions it runs after (`after`): picked from those launched from
  * here, each with its host (a mission runs after missions on its own host;
@@ -115,162 +95,6 @@ function AfterField({ mission, problems, change }: { mission: Mission; problems:
       />
       <Problems problems={problemsAt(problems, ["after"], true)} />
     </Stack>
-  );
-}
-
-/** An address picked from the session's places (the row's own kept as an
- * option when the session has no such place: the preview says why). */
-function AddressPicker({ places, address, label, onPick }: {
-  places: MissionAddress[];
-  address: MissionAddress | null;
-  label: string;
-  onPick: (address: MissionAddress) => void;
-}) {
-  const options = useMemo(() => {
-    const listed = places.map((place) => ({ value: addressKey(place), label: addressLabel(place) }));
-    if (address && !listed.some((option) => option.value === addressKey(address))) {
-      listed.unshift({ value: addressKey(address), label: addressLabel(address) });
-    }
-    return listed;
-  }, [places, address]);
-  const byKey = useMemo(() => new Map([...places, ...(address ? [address] : [])].map((place) => [addressKey(place), place])), [places, address]);
-  return (
-    <Select
-      size="xs"
-      searchable
-      aria-label={label}
-      placeholder="pick a value of the session"
-      data={options}
-      value={address ? addressKey(address) : null}
-      onChange={(key) => {
-        const picked = key ? byKey.get(key) : undefined;
-        if (picked) onPick(picked);
-      }}
-      miw={260}
-    />
-  );
-}
-
-/** What the session's places hold, as their schemas say (`PlaceAddress.field_schema`), by `addressKey`; and the
- * campaign the mission is in (its launches offered first where a checkpoint is chosen). */
-interface PlaceKinds {
-  schemas: Map<string, Schema>;
-  campaign: string | null;
-  /** The places the session file leaves to its launch (`ask_at_launch`): each recipe gives them. */
-  asked: MissionAddress[];
-}
-
-/** A row's value (a vary row's values) as typed; a checkpoint place's chosen too (`ChooseCheckpoint`: a vary
- * row's several, an experiment each). */
-function RowValue({ field, row, label, kinds, onValue }: {
-  field: RowField; row: Record<string, unknown>; label: string; kinds: PlaceKinds; onValue: (value: unknown) => void;
-}) {
-  // Drawn again with what was chosen: the box keeps what is typed in it, not what the row holds.
-  const [chosen, setChosen] = useState(0);
-  const address = addressOfRow(row);
-  const checkpoint = address !== null && isCheckpointField(kinds.schemas.get(addressKey(address)));
-  const text = field === "vary" ? valuesText(row.values) : valueText(row.value);
-  return (
-    <>
-      <TextInput
-        key={chosen}
-        size="xs"
-        aria-label={label}
-        placeholder={field === "vary" ? "1, 2, 3" : "value"}
-        defaultValue={text}
-        onChange={(event) => {
-          const typed = event.currentTarget.value;
-          onValue(field === "vary" ? valuesOf(typed) : valueOf(typed));
-        }}
-      />
-      {checkpoint && (
-        <ChooseCheckpoint address={label} current={field === "vary" ? "" : text} several={field === "vary"} campaign={kinds.campaign}
-          onPick={(texts) => {
-            onValue(field === "vary" ? texts : texts[0]);
-            setChosen((count) => count + 1);
-          }} />
-      )}
-    </>
-  );
-}
-
-function Rows({ job, index, field, rows, places, kinds, problems, change }: {
-  job: string;
-  index: number;
-  field: RowField;
-  rows: Record<string, unknown>[];
-  places: MissionAddress[];
-  kinds: PlaceKinds;
-  problems: Problem[];
-  change: Change;
-}) {
-  const what = field === "vary" ? "Vary" : "Override";
-  return (
-    <Stack gap={4}>
-      {rows.map((row, at) => {
-        // Keyed by place and count: a row removed remounts those after it,
-        // so a typed value never stays on another row.
-        const name = `${at}:${rows.length}`;
-        return (
-          <Stack key={name} gap={2}>
-            <Group gap="xs" wrap="nowrap">
-              <AddressPicker
-                places={places}
-                address={addressOfRow(row)}
-                label={`${what} ${at + 1} of recipe ${index + 1} in ${job}: address`}
-                onPick={(address) => change((mission) => withRowAddress(mission, job, index, field, at, address))}
-              />
-              <RowValue field={field} row={row} kinds={kinds}
-                label={`${what} ${at + 1} of recipe ${index + 1} in ${job}: ${field === "vary" ? "values" : "value"}`}
-                onValue={(value) => change((mission) => withRowValue(mission, job, index, field, at, value))} />
-              <ActionIcon
-                size="sm"
-                variant="subtle"
-                color="gray"
-                aria-label={`Remove ${what.toLowerCase()} ${at + 1} of recipe ${index + 1} in ${job}`}
-                onClick={() => change((mission) => withRowRemoved(mission, job, index, field, at))}
-              >
-                ×
-              </ActionIcon>
-            </Group>
-            {field === "overrides" && typeof row.value === "string" && <ReferenceNote text={row.value} />}
-            <Problems problems={problemsAt(problems, rowPlace(job, index, field, at), true)} />
-          </Stack>
-        );
-      })}
-      <Group>
-        <Button size="compact-xs" variant="subtle" tt="none" onClick={() => change((mission) => withRowAdded(mission, job, index, field))}>
-          Add {field === "vary" ? "a vary row" : "an override"} to recipe {index + 1} in {job}
-        </Button>
-      </Group>
-    </Stack>
-  );
-}
-
-function OptionalRows({ job, index, field, rows, places, kinds, problems, change }: {
-  job: string;
-  index: number;
-  field: RowField;
-  rows: Record<string, unknown>[];
-  places: MissionAddress[];
-  kinds: PlaceKinds;
-  problems: Problem[];
-  change: Change;
-}) {
-  const [open, setOpen] = useState(rows.length > 0);
-  // Its first row added from outside (a place asked at launch answered): shown.
-  const any = rows.length > 0;
-  useEffect(() => {
-    if (any) setOpen(true);
-  }, [any]);
-  return (
-    <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>{field === "vary" ? "Vary" : "Overrides"} ({rows.length} configured)</summary>
-      <Text size="xs" c="dimmed">
-        {field === "vary" ? "An experiment per combination of these values" : "Set in each experiment"}
-      </Text>
-      <Rows job={job} index={index} field={field} rows={rows} places={places} kinds={kinds} problems={problems} change={change} />
-    </details>
   );
 }
 

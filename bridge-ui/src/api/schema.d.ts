@@ -6101,11 +6101,29 @@ export interface components {
          *     (None: the project's, else the default one); `code_from` takes the code
          *     as `naavik launch --code-from` does (None: as the host says).
          *     `analysed`: the edit is an analysis session's, and this launch of its
-         *     mission analyses these checkpoints, an experiment each.
+         *     mission analyses these checkpoints, an experiment each. `overrides` and
+         *     `vary`: more of an edit's launch, as a mission file's recipe holds them
+         *     (`{component?, path, value}`, after the edit's own; `{component?, path,
+         *     values}`: an experiment per combination of the values, of each
+         *     checkpoint analysed), checked as a recipe's are.
          */
         LaunchRequest: {
             edit?: components["schemas"]["Edit"] | null;
             analysed?: components["schemas"]["AnalysedCheckpoints"] | null;
+            /**
+             * Overrides
+             * @default []
+             */
+            overrides?: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Vary
+             * @default []
+             */
+            vary?: {
+                [key: string]: unknown;
+            }[];
             /** Mission File */
             mission_file?: string | null;
             /**

@@ -60,13 +60,16 @@ def experiment_name(config: str) -> str:
 def run_manifest(*, config: str, project: str, run_defaults, overrides: list[str],
                  note: str | None, gpus: int | None, walltime: str | None,
                  override_entries: Sequence[Mapping] = (), after: Sequence[str] = (),
-                 engine_options: Sequence[str] = (), recipes: Sequence[Mapping] | None = None) -> dict:
+                 engine_options: Sequence[str] = (), recipes: Sequence[Mapping] | None = None,
+                 vary: Sequence[Mapping] = ()) -> dict:
     """The mission file of `naavik run`, in the current names
     (repository-relative `config` and `project`). `overrides` are as the
     command line writes them; `override_entries` already as a recipe holds
     them (`{component?, path, value}` or `remove`), after those. `recipes`:
     its job's recipes in place of the one that runs the session file as it
-    is (an analysis's `from_mission` ones), each with those overrides."""
+    is (an analysis's `from_mission` ones), each with those overrides.
+    `vary`: an experiment per combination of these values, of each recipe
+    (as a recipe holds them: `{component?, path, values}`)."""
     resources = dict(run_defaults.resources)
     if gpus is not None:
         resources["gpus"] = gpus
@@ -75,8 +78,10 @@ def run_manifest(*, config: str, project: str, run_defaults, overrides: list[str
     changed = [*(parse_override(item) for item in overrides), *(dict(entry) for entry in override_entries)]
     if recipes is None:
         recipes = [{"name": experiment_name(config)}]
+    varied = [dict(entry) for entry in vary]
     job = {"per_experiment": resources,
-           "recipes": [{**recipe, "overrides": [*recipe.get("overrides", ()), *changed]} for recipe in recipes]}
+           "recipes": [{**recipe, "overrides": [*recipe.get("overrides", ()), *changed],
+                        **({"vary": [*recipe.get("vary", ()), *varied]} if varied else {})} for recipe in recipes]}
     if run_defaults.max_parallel:
         job["max_parallel_experiments"] = run_defaults.max_parallel
     manifest = {"format_version": 1, "name": experiment_name(config), "project_file": project,

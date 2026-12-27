@@ -687,10 +687,16 @@ class LaunchRequest(ApiModel):
     (None: the project's, else the default one); `code_from` takes the code
     as `naavik launch --code-from` does (None: as the host says).
     `analysed`: the edit is an analysis session's, and this launch of its
-    mission analyses these checkpoints, an experiment each."""
+    mission analyses these checkpoints, an experiment each. `overrides` and
+    `vary`: more of an edit's launch, as a mission file's recipe holds them
+    (`{component?, path, value}`, after the edit's own; `{component?, path,
+    values}`: an experiment per combination of the values, of each
+    checkpoint analysed), checked as a recipe's are."""
 
     edit: Edit | None = None
     analysed: AnalysedCheckpoints | None = None
+    overrides: list[dict[str, Any]] = []
+    vary: list[dict[str, Any]] = []
     mission_file: str | None = None
     jobs: list[str] = []
     recipes: list[str] = []
@@ -710,6 +716,8 @@ class LaunchRequest(ApiModel):
             raise ValueError("'jobs' and 'recipes' select part of a mission file; an edit is one experiment")
         if self.mission_file is not None and self.analysed is not None:
             raise ValueError("'analysed' is an edit's; a mission file says what it analyses (from_mission)")
+        if self.mission_file is not None and (self.overrides or self.vary):
+            raise ValueError("'overrides' and 'vary' are an edit's; a mission file's recipes say their own")
         if self.mission_file is not None and any(
                 value is not None for value in (self.note, self.gpus, self.walltime)):
             raise ValueError("'note', 'gpus' and 'walltime' are an edit's; a mission file sets its own")
@@ -741,7 +749,8 @@ def prepare_launch(request: LaunchRequest, root: Path, report, *, fetch_here: bo
     edit = checked_edit(request.edit, root)
     return prepare_session_launch(
         Path(edit.base_file), HostSelection(host=request.host, code_from=request.code_from), facts_for=WorkstationFacts,
-        report=report, override_entries=edit.overrides, note=request.note, gpus=request.gpus,
+        report=report, override_entries=[*edit.overrides, *request.overrides], vary=request.vary,
+        note=request.note, gpus=request.gpus,
         walltime=request.walltime, fresh_env=request.fresh_env, fetch_here=fetch_here,
         engine_options=request.engine_options,
         analysed=request.analysed.domain() if request.analysed else None)
