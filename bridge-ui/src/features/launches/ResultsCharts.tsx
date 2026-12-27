@@ -278,7 +278,7 @@ function Chart({ spec, asking, fields, names, onChange, size, widens, inList, ov
           : !checked.complete ? <Text size="sm" c="dimmed">Not a chart yet: {checked.reason}. Edit chart… to fix it.</Text>
           : !chartAsking ? <Text size="sm" c="dimmed">None of the checkpoints this chart is frozen to is analysed any more: follow selection.</Text>
           : <EncodedChart asking={chartAsking} check={checked} encoding={spec.encoding} choices={spec.choices} view={view} colourBy={colourBy} names={names}
-              label={title} enabled={seen} onChoices={(next) => onChange({ choices: { ...spec.choices, ...next } })} />}
+              label={title} enabled={seen} axes={quantity?.axes} onChoices={(next) => onChange({ choices: { ...spec.choices, ...next } })} />}
         </FigureHeight>}
       </Stack>
       {(!overview || overview.open) && <ResizeHandle label={`Resize ${overview ? "the overview" : title}`} {...resize} />}
