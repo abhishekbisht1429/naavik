@@ -203,6 +203,17 @@ test("an experiment without checkpoints offers no analysis", async () => {
   expect(screen.queryByRole("link", { name: "Analyse" })).toBeNull();
 });
 
+/** A complete checkpoint of the experiment on its host. */
+const SAVED: Model<"ExperimentCheckpoint"> = { path: "/scratch/m/checkpoints/100", iteration: 100, total_iterations: 500 };
+
+test("a stopped experiment without a checkpoint is restarted from its page: it runs again from its config", async () => {
+  const { sent } = show({ ...DETAIL, experiment: state(NAME, { state: "cancelled", attempt: 3 }) });
+  fireEvent.click(await screen.findByRole("button", { name: "Restart" }));
+  await waitFor(() => expect(sent.find((item) => item.url.pathname === "/api/v1/operations/resume/prepare")?.body)
+    .toEqual({ mission: "m", experiments: [NAME], restart: true }));
+  expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
+});
+
 test("an active experiment is cancelled by itself from its page, and a cancelled one resumed; one that ended offers neither", async () => {
   const prepared = (sent: ReturnType<typeof show>["sent"], kind: string) =>
     sent.find((item) => item.url.pathname === `/api/v1/operations/${kind}/prepare`)?.body;
@@ -212,7 +223,7 @@ test("an active experiment is cancelled by itself from its page, and a cancelled
   expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
   cleanup();
 
-  ({ sent } = show({ ...DETAIL, experiment: state(NAME, { state: "cancelled", attempt: 2 }) }));
+  ({ sent } = show({ ...DETAIL, checkpoints: [SAVED], experiment: state(NAME, { state: "cancelled", attempt: 2 }) }));
   fireEvent.click(await screen.findByRole("button", { name: "Resume" }));
   await waitFor(() => expect(prepared(sent, "resume")).toEqual({ mission: "m", experiments: [NAME] }));
   expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();

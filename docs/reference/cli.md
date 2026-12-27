@@ -514,7 +514,8 @@ be written); see
 The UI's pages: the launches (filters in the address: `/launches?active=1&since=7d`), a
 launch (`/launches/LAUNCH`: of which mission, linked; its experiments, steps, its own events, live, and its operations;
 what it runs after and what runs after it; Resume, Resume or restart
-(those without a checkpoint run again from their config), Extend (the
+(those without a checkpoint run again from their config; both ask for every experiment the page shows
+stopped, one cancelled by itself included, which `naavik resume` takes only when named), Extend (the
 overrides, one PATH=VALUE a line, and which finished experiments), Fetch
 and Cancel), an experiment (its live progress and metrics,
 raw output from its last 256 KiB in its **Logs** tab, record, its [runs](../guide/13-run-registry.md#a-launchs-runs) (each its page; two compared; a notice when one says otherwise than the launch how it ended), its config file as written on

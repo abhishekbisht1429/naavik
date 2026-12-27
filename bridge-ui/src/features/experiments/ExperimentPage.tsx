@@ -85,10 +85,14 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
               <OperationAction kind="cancel" request={{ mission, experiments: [row.name] }}
                 label="Cancel" size="compact-xs" color="red" />
             )}
-            {RESUMABLE_STATES.has(row.state) && (
+            {RESUMABLE_STATES.has(row.state) && (data.checkpoints.length > 0 ? (
               <OperationAction kind="resume" request={{ mission, experiments: [row.name] }}
                 label="Resume" size="compact-xs" />
-            )}
+            ) : (
+              // No checkpoint to go on from: it runs again from its config (`resume --restart`).
+              <OperationAction kind="resume" request={{ mission, experiments: [row.name], restart: true }}
+                label="Restart" size="compact-xs" />
+            ))}
             <AnnotationBar target={{ mission, experiment }} compact />
           </>
         );

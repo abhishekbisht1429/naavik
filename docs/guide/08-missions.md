@@ -616,7 +616,8 @@ To stop only some experiments, as `naavik cancel <launch-id> --experiment
 <name>` does, tick them in **Cancel some…** beside it, or use **Cancel** on an
 active experiment's own page: each one's job is cancelled alone, and the
 launch's other experiments keep running. A cancelled experiment's page
-offers **Resume**, which goes ahead once its own job has ended, while the
+offers **Resume** (or **Restart**, when it has no checkpoint: it runs again
+from its config), which goes ahead once its own job has ended, while the
 others keep running.
 
 The tree is live: each run's row says how far it is, read from the runs'
@@ -2065,8 +2066,11 @@ keeps the earlier ones under `previous_attempts`; the receipt lists every
 attempt (`attempts`), with its jobs, experiments, checkpoints, and
 resources, under the same transactional rules as `launch`.
 
-In the control room, a launch's page has **Resume** (what `resume` picks by
-itself) and, when experiments failed, **Retry failed (N)**: it resumes
+In the control room, a launch's page has **Resume** and **Resume or
+restart** (every experiment the page shows interrupted, ended without a
+record or cancelled, named: also one cancelled by itself before it ran,
+which `resume` picks only when named) and, when experiments failed,
+**Retry failed (N)**: it resumes
 exactly those, each from its newest complete checkpoint or, with none, from
 its config (`--experiment ... --restart`); fix what made them fail first. A
 failed experiment's own page has **Retry** for it alone. Each shows what it

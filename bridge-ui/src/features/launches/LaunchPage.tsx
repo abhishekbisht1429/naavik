@@ -245,11 +245,15 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
     section?.focus({ preventScroll: true });
     section?.scrollIntoView?.({ block: "start" });
   };
+  // Those the page shows stopped, named: resume's own choice leaves out an experiment cancelled by itself (it was
+  // meant to stop), which here is asked for as any other that stopped; what it would do lists each before it is done.
+  const stopped = data.experiments.filter((row) => RESUMABLE_STATES.has(row.state) && !row.in_queue).map((row) => row.name);
+  const stoppedOnes = stopped.length ? { experiments: stopped } : {};
   const resumeReason = active ? "Waits until no job of this launch is active. One experiment that stopped can be resumed now, from its own page"
     : `No interrupted or cancelled experiments to resume${failed.length ? "; Retry failed runs the failed ones again" : ""}`;
   // The launch's actions, each once: where they are depends on the page's shape.
   const resume = (
-    <OperationAction kind="resume" request={{ mission }} label="Resume" size="xs" variant="filled"
+    <OperationAction kind="resume" request={{ mission, ...stoppedOnes }} label="Resume" size="xs" variant="filled"
       disabled={!canResume} disabledReason={resumeReason} />
   );
   const retry = failures.length > 0 && (
@@ -266,7 +270,7 @@ function MissionDetail({ mission, data, openSetup, analyseExperiment }: {
       onDeleted={() => void navigate({ to: "/launches" })} />
   );
   const restart = (
-    <OperationAction kind="resume" request={{ mission, restart: true }} label="Resume or restart" size="xs"
+    <OperationAction kind="resume" request={{ mission, ...stoppedOnes, restart: true }} label="Resume or restart" size="xs"
       disabled={!canResume} disabledReason={resumeReason} />
   );
   const extend = <ExtendForm mission={mission} experiments={data.experiments} />;

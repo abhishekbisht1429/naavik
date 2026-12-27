@@ -96,6 +96,19 @@ def test_an_experiment_cancelled_on_its_own_is_resumed_only_when_named(tmp_path)
     assert [c.task for c in resuming.select_tasks(batch, rows, index, ["g/e/003"])] == ["g/e/003"]
 
 
+def test_a_resume_that_chose_nothing_says_which_cancelled_experiments_it_left(tmp_path):
+    batch = _batch(tmp_path)
+    batch["cancelled_tasks"] = {"g/e/003": {"attempt": 1, "ok": True, "detail": "", "at": "now"}}
+    files, rows = rows_of(batch)
+    index = resuming.task_index(files.tables)
+    assert resuming.left_cancelled(batch, rows, index) == (
+        ". Cancelled by itself or after it started, so resumed only when named: g/e/003")
+    # Cancelled with its launch before it ran, it is resume's own choice: nothing is left to say.
+    with_its_launch = _batch(tmp_path / "launch", node_status="cancelled")
+    files, rows = rows_of(with_its_launch)
+    assert resuming.left_cancelled(with_its_launch, rows, resuming.task_index(files.tables)) == ""
+
+
 def test_finished_and_unknown_tasks_cannot_be_named(tmp_path):
     batch = _batch(tmp_path)
     files, rows = rows_of(batch)

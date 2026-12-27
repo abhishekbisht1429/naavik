@@ -176,6 +176,15 @@ def _never_ran(receipt: dict, row: Row) -> bool:
             and not cancelled_on_its_own(receipt, row.name, row.attempt or 1))
 
 
+def left_cancelled(receipt: dict, rows: list[Row], index: dict[str, tuple[str, int]]) -> str:
+    """What a resume that chose nothing says of the cancelled experiments it
+    left (`select_tasks` without names): one cancelled by itself, or after it
+    started, is resumed when named. Empty when there is none."""
+    left = [row.name for row in rows if is_task(row, receipt) and row.name in index
+            and row.state == "cancelled" and not _never_ran(receipt, row)]
+    return f". Cancelled by itself or after it started, so resumed only when named: {', '.join(left)}" if left else ""
+
+
 def select_finished(receipt: dict, rows: list[Row], index: dict[str, tuple[str, int]],
                     names: list[str] | None = None) -> list[Candidate]:
     """The tasks to extend: the named ones, each finished (done) and its own
