@@ -117,3 +117,33 @@ test("sides compared: the side each run is on is a level, first unless ordered, 
   }
   expect(sidesByLevel(overview, made, "side", String).map((side) => side.name).sort()).toEqual(["side new", "side old"]);
 });
+
+test("a tree of runs has one level per column all the way down: a run with no value of a level has its place in it, and each node says its own value", () => {
+  // Two missions that vary different settings: the first launch's runs say nothing of the first setting.
+  const whole = overviewAnswer();
+  const [first] = whole.launches.map((launch) => launch.launch);
+  const lacking = new Set(whole.experiments.filter((experiment) => experiment.launch === first).map((experiment) => experiment.configuration));
+  const overview = { ...whole, facts: whole.facts.map((fact, at) => (at === 0
+    ? { ...fact, values: fact.values.map((value, configuration) => (lacking.has(configuration) ? { ...value, present: false, value: null } : value)) } : fact)) };
+  expect(lacking.size).toBeGreaterThan(0);
+  const sideOf = new Map(overview.experiments.map((experiment) => [experiment.experiment, experiment.launch === first ? "old" : "new"]));
+  const made = configurationRuns(overview, "compared", ["side", "launch", "run"], { sideOf });
+  const root = configurationTree(made);
+  const layout = treeLayout(root, allExpanded(root));
+
+  // Every column below the root is one level: each has its heading.
+  expect(layout.levels.slice(1).every((level) => level !== null)).toBe(true);
+  expect(new Set(layout.levels.slice(1)).size).toBe(layout.levels.length - 1);
+  // Every leaf is as deep as the columns go: none skips a column.
+  expect(new Set(layout.rows.map((leaf) => leaf.depth))).toEqual(new Set([layout.depth]));
+
+  // A node says its own value of its level (not another run's, not nothing): the side's is the side's name; a
+  // setting a run does not say is not set.
+  const nodes = layout.nodes.map((placed) => placed.node).filter((node) => node.level !== null);
+  for (const node of nodes.filter((each) => each.level === "side")) expect(["old", "new"]).toContain(nodeValue(made, node));
+  for (const node of nodes.filter((each) => each.level === "run")) expect(typeof nodeValue(made, node)).toBe("string");
+  const setting = factLevel(0);
+  const underOld = nodes.filter((node) => node.level === setting && sideOf.get(overview.experiments[made.parts.get(node.runs[0]!)![0]!]!.experiment) === "old");
+  expect(underOld.length).toBeGreaterThan(0);
+  for (const node of underOld) expect([node.label, nodeValue(made, node)]).toEqual(["not set", undefined]);
+});

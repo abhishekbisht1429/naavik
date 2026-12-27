@@ -323,7 +323,8 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
       return mine !== null && better(theirs, mine) === mine && mine !== theirs ? run : found;
     }, null);
   /** A node's value, as said: the mission for the root; none for a leaf of its own. */
-  const said = (node: TreeNode) => (node.depth === 0 ? mission : node.level === null ? null : text(nodeValue(made, node)));
+  const valueSaid = (value: unknown) => (value === undefined ? "not set" : text(value));
+  const said = (node: TreeNode) => (node.depth === 0 ? mission : node.level === null ? null : valueSaid(nodeValue(made, node)));
   // A leaf's row, as its mark in the tree and its scores beside it say it.
   const rowOf = (node: TreeNode) => {
     const index = leafConfiguration(node);

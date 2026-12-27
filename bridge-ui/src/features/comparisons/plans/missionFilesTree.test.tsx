@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test } from "vitest";
 import { treeLayout } from "../../../ui/tree/layout";
 import { MISSIONS_LAYOUT } from "./plansLayout";
 import { NOT_SAID, type PlanSide, plansAnswer, renderPlans } from "./plansTesting";
-import { lineDiffers, planTree } from "./planTree";
+import { columnNames, lineDiffers, planTree } from "./planTree";
 
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
@@ -47,7 +47,10 @@ test("the lines as a tree: what differs is open, what every file says alike is f
   expect(tree.expanded.has(alike.id)).toBe(false);
   expect(labels(alike.children)).toEqual(["gpus", "cpus", "partition"]);
   // Drawn: a row per line that differs, one for what is alike, one for the job shut.
-  expect(labels(treeLayout(tree.root, tree.expanded).rows)).toEqual(["time", "config_file", "3 alike", "job steady"]);
+  const drawn = treeLayout(tree.root, tree.expanded);
+  expect(labels(drawn.rows)).toEqual(["time", "config_file", "3 alike", "job steady"]);
+  // Each column is named by what stands in it: the jobs; a job's recipes and its own keys; a recipe's keys.
+  expect(columnNames(tree, drawn.nodes.map((placed) => placed.node))).toEqual(["", "job", "recipe / key", "key"]);
 
   // Opened, its lines are rows; a branch clicked shut is one row.
   const opened = planTree(answer.lines, [0, 1], "mission files", new Map([[alike.id, true], [probes!.children[1]!.id, false]]));
@@ -61,7 +64,8 @@ test("the mission files are drawn as a tree: each side a column in its colour, e
   expect(askedPlans()[0]).toEqual({ side: ["old=file:missions/sweep.yaml", "new=file:missions/wide.yaml"] });
   expect(panel.getByLabelText("How much differs").textContent).toBe("2 of 7 lines said differently · the rest folded");
 
-  // Each side over its column, the baseline said.
+  // Each column of the tree has its name over it; each side is over its column of values, the baseline said.
+  for (const name of ["job", "recipe / key", "key"]) expect(tree.getByLabelText(`Column ${name}`).querySelector("text")!.lastChild!.textContent).toBe(name);
   expect(tree.getByLabelText("Side old (baseline)")).toBeTruthy();
   expect(tree.getByLabelText("Side new")).toBeTruthy();
   // A line that differs says every side's value; one only one file has says so for the other.

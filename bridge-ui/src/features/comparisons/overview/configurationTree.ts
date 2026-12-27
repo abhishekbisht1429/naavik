@@ -172,6 +172,13 @@ export function configurationRuns(overview: Overview, mission: string, added: re
   // recipe are the reader's to add here, and hidden by nothing else.
   const hiddenAs = new Map<string, string>([...ADDED_LEVELS, ...also.map((column) => column.level)].map((level) => [level, `mission:${level}`]));
   overview.facts.forEach((fact, index) => hiddenAs.set(factLevel(index), `${fact.component ? `${fact.component}:` : ""}${fact.path.join(".")}`));
+  // A tree of runs, or of several sides' runs (missions that vary different settings): every run has a place in
+  // every column, one it has no value of too ("not set"), so each column is one level all the way down and has
+  // its heading. (A mission's own configurations stay as they were: one with no value of a level skips it.)
+  if (byRun.length > 0 || told.sideOf) {
+    const every = new Set(runs.flatMap((run) => [...run.values.keys()]));
+    for (const run of runs) for (const level of every) if (!run.values.has(level)) run.values.set(level, undefined);
+  }
   // First, unless the reader orders them: the side, the launch, then the session file.
   const firstLevels = [...byRun.filter((level) => level === "side" || level === "launch"), ...(several ? [FILE_LEVEL] : [])];
   return { name: mission, runs, names, seeds: new Set(), keptAs: overviewKey(overview), firstLevels, hiddenAs, parts };
@@ -185,7 +192,15 @@ export function configurationTree(made: TreeRuns, order: readonly string[] = [])
 /** A node's value of its level, as its configurations have it (undefined: not set). */
 export function nodeValue(made: TreeRuns, node: TreeNode): unknown {
   if (node.level === null) return undefined;
-  return made.runs[Number(node.runs[0])]?.values.get(node.level);
+  return runsByKey(made).get(node.runs[0]!)?.values.get(node.level);
+}
+
+/** A tree's runs by their keys (a configuration's index, or `<index>|<place>` of one taken apart), found once. */
+const BY_KEY = new WeakMap<readonly TreeRuns["runs"][number][], Map<string, TreeRuns["runs"][number]>>();
+function runsByKey(made: TreeRuns): Map<string, TreeRuns["runs"][number]> {
+  let found = BY_KEY.get(made.runs);
+  if (!found) BY_KEY.set(made.runs, found = new Map(made.runs.map((run) => [run.run, run])));
+  return found;
 }
 
 /** The configuration a leaf stands for (null: not a leaf). */
@@ -205,7 +220,7 @@ export function sidesByLevel(overview: Pick<Overview, "configurations" | "experi
     const part = made.parts?.get(run.run);
     const experiments = part ? part.map((at) => overview.experiments[at]!.experiment) : overview.configurations[configurationOf(run.run)]?.experiments ?? [];
     if (experiments.length === 0) continue;
-    const value = run.values.has(level) ? said(run.values.get(level)) : "(none)";
+    const value = run.values.get(level) === undefined ? "(not set)" : said(run.values.get(level));
     sides.set(value, [...(sides.get(value) ?? []), ...experiments]);
   }
   return [...sides].map(([value, targets]) => ({ name: `${name} ${value}`, targets }));

@@ -8,7 +8,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useDomainPost } from "../../../api/hooks";
 import { useSettledWidth } from "../../../ui/settledWidth";
 import { useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
-import { evenColumns, fits, HEADER, MONO, ROW, SANS_CHAR } from "../../../ui/tree/frame";
+import { evenColumns, fits, HEADER, HEADING_BASELINE, HEADING_SIZE, MONO, ROW, SANS_CHAR } from "../../../ui/tree/frame";
 import { type TreeNode, treeLayout } from "../../../ui/tree/layout";
 import { TreeBody } from "../../../ui/tree/TreeBody";
 import "../../../ui/tree/tree.css";
@@ -19,7 +19,7 @@ import type { LayoutProps } from "../overview/sidesLayouts";
 import { sidesQuery } from "../sides";
 import type { PlanLine, PlansCompared } from "./plans";
 import { TextFold } from "./PlansLinedUp";
-import { lineDiffers, planTree, type PlanTree } from "./planTree";
+import { columnNames, lineDiffers, planTree, type PlanTree } from "./planTree";
 import "./plans.css";
 
 const DIM = "#7f8bb0";
@@ -27,8 +27,8 @@ const LEFT = 120;
 const COLUMN = [84, 150] as const;
 /** A side's column of values: never narrower. */
 const CELL_LEAST = 130;
-/** Between the last column's line and the sides' values. */
-const BEFORE_CELLS = 46;
+/** Between the last column's line and the sides' values: room for half that column's heading. */
+const BEFORE_CELLS = 76;
 /** Of the page's height, how much the files' tree takes at most: the runs' tree under it stays in sight. */
 const OF_SCREEN = 0.45;
 
@@ -94,6 +94,8 @@ function FilesDrawing({ plans, tree, order, labels, colours, baseline, onToggle 
   const { scroller } = zoomed;
   const boxed = useCallback((element: HTMLElement | null) => { boxWidth(element); scroller(element); }, [boxWidth, scroller]);
   const room = fits(cell - 14, 11, 0.62);
+  // What stands in each column, over it: a job, a recipe, a setting changed or varied, a key as written.
+  const headings = useMemo(() => columnNames(tree, layout.nodes.map((placed) => placed.node)), [tree, layout]);
   const lineOf = new Map<string, PlanLine>(plans.lines.map((line) => [JSON.stringify(line.path), line]));
 
   // What a row says after its branch: a line's value on every side; a folded branch's count.
@@ -156,6 +158,14 @@ function FilesDrawing({ plans, tree, order, labels, colours, baseline, onToggle 
             {/* Held at the top: each side over its column of values, in its colour. */}
             <g ref={zoomed.pinned} data-pinned>
               <rect x={0} y={0} width={width} height={HEADER - 4} fill="var(--tree-ground)" />
+              {headings.map((name, at) => (at === 0 || !name ? null : (
+                <g key={`column-${at}`} {...zoomed.pin(columns.x[at]!)} aria-label={`Column ${name}`}>
+                  <text x={columns.x[at]} y={HEADING_BASELINE} textAnchor="middle" fontSize={HEADING_SIZE} fontWeight={700} fill="var(--tree-heading)">
+                    <title>{`What stands in this column: ${name}`}</title>
+                    {shortText(name, fits(Math.min(columns.room[at]!, 2 * (BEFORE_CELLS - 14)), HEADING_SIZE, SANS_CHAR))}
+                  </text>
+                </g>
+              )))}
               {order.map((side, place) => (
                 <g key={side} {...zoomed.pin(cellsX + place * cell)} aria-label={`Side ${labels[side]}${side === baseline ? " (baseline)" : ""}`}>
                   <rect x={cellsX + place * cell} y={11} width={9} height={9} rx={2} fill={colours[side]} />

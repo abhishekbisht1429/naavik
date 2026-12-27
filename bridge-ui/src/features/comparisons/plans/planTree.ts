@@ -29,6 +29,23 @@ export interface PlanTree {
 
 const ROOT = "plans";
 
+/** What a plain key of a mission file is called over its column. */
+const KEY = "key";
+
+/** What stands in each column of the tree as drawn (`shown`: its nodes), by depth: the words of the rows there
+ * ("job", "recipe", "varies", "changes"), then "key" for the keys as written; a column of both says both. */
+export function columnNames(tree: Pick<PlanTree, "of">, shown: readonly TreeNode[]): string[] {
+  const found: string[][] = [];
+  for (const node of shown) {
+    const of = tree.of.get(node.id);
+    if (!of || !("row" in of)) continue;
+    const word = of.row.word ?? KEY;
+    const at = found[node.depth] ?? (found[node.depth] = []);
+    if (!at.includes(word)) at.push(word);
+  }
+  return Array.from(found, (words) => (words ? [...words.filter((word) => word !== KEY), ...words.filter((word) => word === KEY)].join(" / ") : ""));
+}
+
 /** The tree of `lines` for the sides `planned` (the first two: the rows are named as those two line up), named
  * `name`. `opened`: the nodes clicked, by id (true: open). */
 export function planTree(lines: readonly PlanLine[], planned: readonly number[], name: string, opened: ReadonlyMap<string, boolean> = new Map()): PlanTree {
