@@ -120,7 +120,8 @@ interface SelectionTab {
 }
 
 function ResultsOn({ measured, base, running, name, keptAs, allFirst = false, standing, listed, unread }: ResultsProps & { listed: Listed | null; unread?: string }) {
-  const quantities = measured.quantities;
+  // A recorded table has no value per run: it is no measure of a chart here.
+  const quantities = useMemo(() => measured.quantities.filter((each) => each.kind !== "table"), [measured.quantities]);
   const settings = measured.settings as AnalysisSetting[];
   const labels = useMemo(() => settingLabels(settings), [settings]);
   const analyses = useMemo(() => runAnalyses(measured.runs as AnalysedRun[], settings), [measured.runs, settings]);

@@ -15,7 +15,7 @@ import type { ChartField } from "../../api/presentation";
 import { type ChartSlotName, PLACE_ALONG_TRAINING } from "../../ui/figures";
 import { chartTitle, type ChartEncoding, coordinateText, measureText, placedIn, removedFrom, SLOT_LABELS, SLOT_NAMES, swapped,
   throughTraining } from "./chartEncoding";
-import { fieldText } from "./ResultsSections";
+import { CombineControl } from "./CombineControl";
 
 /** What each form the core names is, in words. */
 export const FORM_TEXT: Record<string, string> = {
@@ -218,11 +218,8 @@ function Slot({ slot, pick, fields, quantities, names, onDrop, onPick, onClear }
           <Stack gap={4}>
             <Text size="sm" ff="monospace">{measureText(measure)}</Text>
             <Group gap={4}>
-              {field && field.fields.length > 1 && (
-                <Select size="xs" w={150} aria-label={`${label}: reduce over samples`} allowDeselect={false} value={measure.field ?? field.fields[0]!}
-                  data={field.fields.map((each) => ({ value: each, label: quantity ? fieldText(each, quantity) : each }))}
-                  onChange={(next) => next !== null && changed({ field: next })} />
-              )}
+              {quantity && <CombineControl quantity={quantity} labelled={false}
+                weights={quantities.filter((each) => each.kind === "scalar").map((each) => each.name)} />}
               {field?.of === "entries" && (
                 <Select size="xs" w={150} aria-label={`${label}: entries`} allowDeselect={false} value={measure.entry ?? ""}
                   data={[{ value: "", label: `all ${axes}` }, ...(field.values as unknown[]).map((each) => ({ value: String(each), label: String(each) }))]}

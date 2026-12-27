@@ -45,8 +45,11 @@ const RECORDED = [
   event("session.data_saved", 2, { name: "masks", iteration: 41502, path: "data/masks.npz", kind: "tensor", shape: [2, 2] }),
 ];
 
-function show(detail: Model<"ExperimentDetail">, events: ReturnType<typeof event>[] | null = RECORDED) {
-  const bridge = fakeBridge((url) => {
+function show(detail: Model<"ExperimentDetail">, events: ReturnType<typeof event>[] | null = RECORDED,
+  more?: (url: URL, sent: { method: string; body: unknown }) => Response | undefined) {
+  const bridge = fakeBridge((url, sent) => {
+    const answered = more?.(url, sent);
+    if (answered) return answered;
     if (url.pathname === "/api/v1/meta") return json({ naavik_version: "1", api_version: 1, repository: "/r" });
     if (url.pathname === "/api/v1/annotations") return json({ warnings: [], items: [] });
     if (url.pathname === BASE) return json(detail);
@@ -100,6 +103,61 @@ test("what it recorded is in sight without choosing a tab: its numbers, its data
   // Its log is read at once.
   expect(screen.getByRole("heading", { name: "Log" })).toBeTruthy();
   await waitFor(() => expect(outputs().map((url) => url.pathname)).toEqual([`${BASE}/output`]));
+});
+
+/** A quantity the analysis recorded at 157 batches, with no combine unless `more` says one. */
+function quantity(name: string, more: Partial<Model<"AnalysisQuantityView">> = {}): Model<"AnalysisQuantityView"> {
+  return {
+    name, kind: "scalar", axis: null, entries: [], role: "sample", fields: ["mean", "sum", "min", "max", "last"], weight: null, weighs: [],
+    analyses: 1, axes: [], combine: null, combine_source: null, combines: ["mean", "sum", "min", "max", "last", "concat"], sample_axis: null,
+    batches: 157, session_file: "configs/probe.yaml", ...more,
+  };
+}
+
+test("what it recorded is combined over its batches where a strategy says how: a row per quantity, its control, its result", async () => {
+  const chosen: unknown[] = [];
+  show(ANALYSIS, RECORDED, (url, sent) => {
+    if (!url.pathname.startsWith("/api/v1/presentation/analysis/")) return undefined;
+    const route = url.pathname.slice("/api/v1/presentation/analysis/".length);
+    if (route === "combine") { chosen.push(sent.body); return json({ items: [] }); }
+    // Everything read of it is of this one analysis: its launch, narrowed to its experiment.
+    if ([url.searchParams.getAll("mission"), url.searchParams.getAll("include")].join() !== ["m", NAME].join()) return undefined;
+    if (route === "quantities") {
+      return json({ analysis: null, launches: ["m"], notes: [], runs: [], settings: [], quantities: [
+        quantity("iou"), quantity("acc", { combine: "mean", combine_source: "config", weight: "n" }), quantity("n"),
+        quantity("confusion", { kind: "tensor", combine: "sum", combine_source: "override", axes: [{ name: "truth", labels: ["a", "b"] }, { name: "said", labels: ["a", "b"] }] }),
+      ] });
+    }
+    if (route === "values") {
+      return json({ quantity: "acc", field: "mean", role: "sample", repeats: "newest", axis: null, along: "iteration", notes: [],
+        cells: [{ value: 0.712, samples: 157, low: 0.21, high: 0.97, nonfinite: 0, missing_weight: 0, entry: null }] });
+    }
+    if (route === "combined") {
+      return json({ quantity: "confusion", kind: "tensor", iteration: 157, iterations: [157], shape: [2, 2], dtype: "float64", columns: null,
+        view: "table", views: ["heatmap", "table"], at: [], lines: [], cells: null, histogram: null, image: null,
+        table: { columns: ["0", "1"], rows: [[5, 1], [2, 5]], total_rows: 2 }, scatter: null, picture: null, notes: [], combine: "sum", batches: 157 });
+    }
+    return undefined;
+  });
+  const combined = within(await screen.findByRole("group", { name: "Combined over batches" }));
+  const row = (name: string) => within(combined.getByRole("group", { name: `${name} over batches` }));
+  const strategy = (name: string) => (row(name).getByRole("combobox", { name: `${name}: combine over batches` }) as HTMLInputElement).value;
+  expect(["iou", "acc", "n", "confusion"].map(strategy)).toEqual(["none", "mean", "none", "sum"]);
+  expect(row("iou").getByText("157 values")).toBeTruthy();
+  expect(row("iou").queryByLabelText(/^iou: (mean|sum|min|max|last|concat)$/)).toBeNull();   // no strategy: no result, and nothing says it is owed one
+  // A number: its value, and what it is of; from the session file, with what weighs it.
+  expect((await row("acc").findByLabelText("acc: mean")).textContent).toContain("0.712");
+  expect(row("acc").getByLabelText("acc: mean").textContent).toContain("n 157 · min 0.21 · max 0.97");
+  expect([(row("acc").getByRole("combobox", { name: "acc: weight" }) as HTMLInputElement).value, row("acc").getByText("config").textContent]).toEqual(["n", "config"]);
+  // An array: drawn as any recorded value; chosen here, and undone here.
+  expect(row("confusion").getByText("157 arrays")).toBeTruthy();
+  expect((await row("confusion").findByLabelText("confusion: sum")).textContent).toContain("[2, 2] · 157 batches");
+  expect(row("confusion").getByText("override")).toBeTruthy();
+  fireEvent.click(row("confusion").getByRole("button", { name: "confusion: remove override" }));
+  await waitFor(() => expect(chosen).toEqual([{ session_file: "configs/probe.yaml", quantity: "confusion", combine: "none", weight: null, sample_axis: null, present: false }]));
+  // Its values batch by batch stay below.
+  expect(section("Recorded").getByRole("heading", { name: "Per batch" })).toBeTruthy();
+  expect(section("Recorded").getByRole("table", { name: "Metrics" })).toBeTruthy();
 });
 
 test("how its run went is under Run details, closed at first and remembered open: attempts, files, record, config", async () => {

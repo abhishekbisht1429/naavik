@@ -217,7 +217,7 @@ function OutcomePicker({ overview, asked, onAsk, launchNumbers }: Pick<HeaderPro
                               <span className="mo-dim">
                                 {" · "}{plural(entry.configurations, "configuration")}
                                 {entry.entries.length ? ` · ${entry.entries.length} ${entry.kind === "family" ? "keys" : "entries"}` : ""}
-                                {entry.role === "progress" ? " (last: progress)" : ""}
+                                {entry.combine ? ` · combine: ${entry.combine}` : " · no combine"}
                               </span>
                             </button>
                           );
@@ -240,7 +240,8 @@ function OutcomePicker({ overview, asked, onAsk, launchNumbers }: Pick<HeaderPro
               <>
                 <div>
                   <Text size="xs" c="dimmed">Reading</Text>
-                  <SegmentedControl size="xs" value={analysis.field ?? entryAsked.fields[0] ?? "mean"} aria-label="Each analysis read as"
+                  {/* None picked: by the quantity's combine strategy (none of them marked when it has none). */}
+                  <SegmentedControl size="xs" value={analysis.field ?? entryAsked.combine ?? ""} aria-label="Each analysis read as"
                     data={entryAsked.fields.map((field) => ({ value: field, label: field }))} onChange={(field) => analysisAsk({ field })} />
                 </div>
                 {entryAsked.entries.length > 0 && (
@@ -308,7 +309,7 @@ function RecordedPicker({ overview, asked, onAsk }: Pick<HeaderProps, "overview"
   }
   const quantity = overview.quantities.find((each) => each.name === outcome.tag);
   const checkpoint = outcome.reading === "best" ? "best" : "latest";
-  const field = overview.outcome_field ?? quantity?.fields[0] ?? "mean";
+  const field = overview.outcome_field ?? quantity?.combine ?? "no combine";
   const now = { quantity: outcome.tag, field: overview.outcome_field, part: overview.outcome_part, checkpoint, higherIsBetter: outcome.higher_is_better } as const;
   const ask = (change: Partial<NonNullable<OverviewAsked["recorded"]>>) => onAsk({ ...asked, recorded: { ...now, ...change } });
   const shown = [`${outcome.tag}${overview.outcome_part ? ` [${overview.outcome_part}]` : ""}`, field,
@@ -331,7 +332,7 @@ function RecordedPicker({ overview, asked, onAsk }: Pick<HeaderProps, "overview"
                   onClick={() => ask({ quantity: each.name, field: null, part: null, higherIsBetter: !overview.lower_is_better.includes(each.name) })}>
                   <span className="mo-mono">{each.name === outcome.tag ? "✓ " : "\u2002 "}{each.name}</span>
                   <span className="mo-dim">{each.kind}{each.entries.length ? ` · ${each.entries.length} ${each.kind === "family" ? "keys" : "entries"}` : ""}</span>
-                  <span className="mo-dim">{each.role === "progress" ? "progress (last)" : "over its samples"}</span>
+                  <span className="mo-dim">{each.combine ? `combine: ${each.combine}` : "no combine"}</span>
                 </button>
               ))}
             </div>
@@ -340,7 +341,7 @@ function RecordedPicker({ overview, asked, onAsk }: Pick<HeaderProps, "overview"
             {quantity && quantity.fields.length > 1 && (
               <div>
                 <Text size="xs" c="dimmed">Reading</Text>
-                <SegmentedControl size="xs" value={field} aria-label="Each analysis read as"
+                <SegmentedControl size="xs" value={overview.outcome_field ?? quantity.combine ?? ""} aria-label="Each analysis read as"
                   data={quantity.fields.map((each) => ({ value: each, label: each }))} onChange={(each) => ask({ field: each })} />
               </div>
             )}

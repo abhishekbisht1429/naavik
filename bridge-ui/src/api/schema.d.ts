@@ -2869,19 +2869,15 @@ export interface paths {
          * @description The combine strategies chosen for this repository's analyses.
          */
         get: operations["chosen_combines_api_v1_presentation_analysis_combine_get"];
+        put?: never;
         /**
          * Choose Combine
          * @description Choose how a quantity of an analysis session file's analyses is
-         *     combined over their batches; the choices for that file now.
+         *     combined over their batches, or remove the choice; the choices for that
+         *     file now.
          */
-        put: operations["choose_combine_api_v1_presentation_analysis_combine_put"];
-        post?: never;
-        /**
-         * Unchoose Combine
-         * @description Remove the choice for a quantity: what the session file says stands
-         *     again. The choices for that file now.
-         */
-        delete: operations["unchoose_combine_api_v1_presentation_analysis_combine_delete"];
+        post: operations["choose_combine_api_v1_presentation_analysis_combine_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4383,31 +4379,35 @@ export interface components {
             /** Seed */
             seed: boolean;
         };
-        /** CombineChoiceList */
-        CombineChoiceList: {
-            /** Items */
-            items: components["schemas"]["CombineChoiceView-Output"][];
-        };
         /**
-         * CombineChoiceView
-         * @description How a quantity of the analyses of an analysis session file is combined
-         *     over their batches, as chosen where results are shown: it stands in
-         *     place of what the session file's `data_recorder` says.
+         * CombineChoiceChange
+         * @description A choice set (`present`), or removed: what the session file says stands again (`combine` is then not read).
          */
-        "CombineChoiceView-Input": {
+        CombineChoiceChange: {
             /** Session File */
             session_file: string;
             /** Quantity */
             quantity: string;
             /**
              * Combine
+             * @default none
              * @enum {string}
              */
-            combine: "none" | "mean" | "sum" | "min" | "max" | "last" | "concat";
+            combine?: "none" | "mean" | "sum" | "min" | "max" | "last" | "concat";
             /** Weight */
             weight?: string | null;
             /** Sample Axis */
             sample_axis?: string | null;
+            /**
+             * Present
+             * @default true
+             */
+            present?: boolean;
+        };
+        /** CombineChoiceList */
+        CombineChoiceList: {
+            /** Items */
+            items: components["schemas"]["CombineChoiceView"][];
         };
         /**
          * CombineChoiceView
@@ -4415,7 +4415,7 @@ export interface components {
          *     over their batches, as chosen where results are shown: it stands in
          *     place of what the session file's `data_recorder` says.
          */
-        "CombineChoiceView-Output": {
+        CombineChoiceView: {
             /** Session File */
             session_file: string;
             /** Quantity */
@@ -14883,7 +14883,7 @@ export interface operations {
             };
         };
     };
-    choose_combine_api_v1_presentation_analysis_combine_put: {
+    choose_combine_api_v1_presentation_analysis_combine_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -14892,43 +14892,9 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CombineChoiceView-Input"];
+                "application/json": components["schemas"]["CombineChoiceChange"];
             };
         };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CombineChoiceList"];
-                };
-            };
-            /** @description an error, in the one shape */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    unchoose_combine_api_v1_presentation_analysis_combine_delete: {
-        parameters: {
-            query: {
-                /** @description The analysis session file. */
-                session_file: string;
-                /** @description The quantity whose choice is removed. */
-                quantity: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

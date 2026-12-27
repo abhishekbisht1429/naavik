@@ -54,6 +54,13 @@ export function figureSlots(encoding: ChartEncoding): ChartSlots {
   return slots;
 }
 
+/** `encoding` with no measure naming its own value of each analysis: each is read by its quantity's combine
+ * strategy (a chart kept from before a quantity had one may still name a value). */
+export function byCombine(encoding: ChartEncoding): ChartEncoding {
+  return Object.fromEntries(Object.entries(encoding).map(([slot, pick]) =>
+    [slot, pick?.measure ? { ...pick, measure: { ...pick.measure, field: null } } : pick])) as ChartEncoding;
+}
+
 /** A quantity through training: its value up; with entry axes, each run's entries as a grid (the first axis up,
  * the quantity in colour). */
 export function throughTraining(quantity: { name: string; axes: readonly string[] }, field: string | null = null): ChartEncoding {

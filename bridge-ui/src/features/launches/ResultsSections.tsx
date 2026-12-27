@@ -8,7 +8,7 @@ import { Badge, Box, Button, Drawer, Group, Select, SegmentedControl, Stack, Tab
 import { IconArrowsLeftRight } from "@tabler/icons-react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 
-import { type AnalysedCheckpoint, type AnalysisQuantity, type AnalysisSetting, type AnalysisValues, useAnalysis } from "../../api/analysis";
+import { type AnalysedCheckpoint, type AnalysisSetting, type AnalysisValues, useAnalysis } from "../../api/analysis";
 import type { ApiError } from "../../api/client";
 import type { ChartCheck } from "../../api/presentation";
 import { ChartFigure } from "../../ui/figures";
@@ -57,11 +57,6 @@ function Answered<Data>({ query, what, children }: {
   );
 }
 
-/** What the value of each analysis `field` is called, of `quantity`. */
-export function fieldText(field: string, quantity: AnalysisQuantity): string {
-  return field === "mean" ? (quantity.role === "progress" ? "the last" : "mean over the data")
-    : field === "min" ? "lowest" : field === "max" ? "highest" : field;
-}
 
 /** How a quantity through training is drawn: lines, a grid (lines down, checkpoints across), or its numbers. */
 export type ThroughView = "lines" | "grid" | "numbers";

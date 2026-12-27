@@ -402,7 +402,7 @@ settings = [] as Model<"AnalysisSettingView">[] | ((missions: string[]) => Model
         .map((cell) => [JSON.stringify(cell.settings), { settings: cell.settings, checkpoints: [cell.checkpoint] }])).values()];
       return json({
         analysis: PROBE, launches: ["eval-1", "eval-2"].filter((each) => missions.includes(each)), notes: [],
-        quantities: [{ name: "acc", kind: "scalar", axis: null, entries: [], role: "sample", fields: ["mean"], weight: null, weighs: [], analyses: 3, axes: [] }],
+        quantities: [{ name: "acc", kind: "scalar", axis: null, entries: [], role: "sample", fields: ["mean"], weight: null, weighs: [], analyses: 3, axes: [], combine: "mean", combine_source: "config", combines: ["mean", "sum", "min", "max", "last", "concat"], sample_axis: null, batches: 3, session_file: PROBE }],
         runs: [{ launch: SOURCE, experiment: "lr1/s1", settings: { lr: 1 }, checkpoints: [4], analysed_with: analysedWith("lr1/s1"), total_iterations: 4 },
           { launch: SOURCE, experiment: "lr2/s1", settings: { lr: 2 }, checkpoints: [4], analysed_with: analysedWith("lr2/s1"), total_iterations: 4 }],
         settings: [{ name: "lr", of: "training", values: [1, 2], seed: false }, ...(typeof settings === "function" ? settings(missions) : settings)],
@@ -413,7 +413,7 @@ settings = [] as Model<"AnalysisSettingView">[] | ((missions: string[]) => Model
     }
     if (url.pathname.endsWith("/chart-fields")) {
       return json({ fields: [{ name: "place along training", kind: "coordinate", of: "place", ordered: true, values: [], axes: [], fields: [] },
-        { name: "acc", kind: "measure", of: "value", ordered: false, values: [], axes: [], fields: ["mean"] }] });
+        { name: "acc", kind: "measure", of: "value", ordered: false, values: [], axes: [], fields: ["mean"], combine: "mean" }] });
     }
     return json({ measures: [], keep: [], coordinates: [], series: [], ranges: [], bins: null, along: "iteration", repeats: "newest", notes: [] });
   };

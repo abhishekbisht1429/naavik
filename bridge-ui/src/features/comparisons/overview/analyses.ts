@@ -12,7 +12,7 @@ export type { AnalysisAsked };
 export type AnalysisEntry = Overview["analysis_entries"][number];
 export type AnalysedAlong = Overview["analysed"][number];
 
-/** `entry` asked: its first field, at the latest checkpoint, the way the core says is better. */
+/** `entry` asked: read by its quantity's combine strategy, at the latest checkpoint, the way the core says is better. */
 export function askingEntry(entry: AnalysisEntry, before?: AnalysisAsked): AnalysisAsked {
   const same = before && before.quantity === entry.quantity && before.file === entry.file;
   return {
@@ -43,7 +43,7 @@ export function analysisOutcomeText(overview: Overview): string | null {
   const asked = overview.analysis;
   if (!asked) return null;
   const entry = overview.analysis_entries[asked.entry];
-  const field = asked.field ?? entry?.fields[0] ?? "mean";
+  const field = asked.field ?? entry?.combine ?? "no combine";
   return [
     `${asked.quantity}${asked.part ? ` [${asked.part}]` : ""}`, entry ? entryShort(overview, entry) : entryText(asked), field,
     asked.checkpoint === "best" ? "best checkpoint" : "latest checkpoint",

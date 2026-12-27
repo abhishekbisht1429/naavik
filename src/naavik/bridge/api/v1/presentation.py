@@ -436,31 +436,30 @@ def chosen_combines(request: Request,
     return _choices(_combines(request.app.state.settings.repository), session_file)
 
 
-@router.put("/presentation/analysis/combine", response_model=CombineChoiceList)
-def choose_combine(body: CombineChoiceView, request: Request):
+class CombineChoiceChange(CombineChoiceView):
+    """A choice set (`present`), or removed: what the session file says stands again (`combine` is then not read)."""
+
+    combine: Literal["none", "mean", "sum", "min", "max", "last", "concat"] = "none"
+    present: bool = True
+
+
+@router.post("/presentation/analysis/combine", response_model=CombineChoiceList)
+def choose_combine(body: CombineChoiceChange, request: Request):
     """Choose how a quantity of an analysis session file's analyses is
-    combined over their batches; the choices for that file now."""
+    combined over their batches, or remove the choice; the choices for that
+    file now."""
     from naavik.launcher.actions.combine_choices import choose_combine as choose
     from naavik.presentation import PresentationError
     from naavik.quantities import CombineChoice
 
-    try:
-        choice = CombineChoice(body.combine, body.weight, body.sample_axis)
-    except ValueError as problem:
-        raise PresentationError(str(problem)) from None
+    choice = None
+    if body.present:
+        try:
+            choice = CombineChoice(body.combine, body.weight, body.sample_axis)
+        except ValueError as problem:
+            raise PresentationError(str(problem)) from None
     return _choices(choose(request.app.state.settings.repository, body.session_file, body.quantity, choice),
                     body.session_file)
-
-
-@router.delete("/presentation/analysis/combine", response_model=CombineChoiceList)
-def unchoose_combine(request: Request,
-                     session_file: str = Query(..., description="The analysis session file."),
-                     quantity: str = Query(..., description="The quantity whose choice is removed.")):
-    """Remove the choice for a quantity: what the session file says stands
-    again. The choices for that file now."""
-    from naavik.launcher.actions.combine_choices import choose_combine as choose
-
-    return _choices(choose(request.app.state.settings.repository, session_file, quantity, None), session_file)
 
 
 @domain_route(router, "/presentation/analysis/values", AnalysisValuesView)

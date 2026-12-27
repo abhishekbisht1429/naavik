@@ -20,6 +20,7 @@ import { hasExperimentError } from "../launches/phases";
 import { isActive, RESUMABLE_STATES } from "../launches/status";
 import { OperationAction } from "../operations/OperationAction";
 import { REFRESH_MS } from "../launches/LaunchesPage";
+import { CombinedPanel } from "./CombinedPanel";
 import { foldLive, LIVE_TYPES, metricsByIteration, NOT_LIVE } from "./live";
 import { LivePanel, LiveStages, LiveStanding } from "./LivePanel";
 import { AttemptsPanel, DataPanel, LogPanel, MetricsPanel, type MetricsShown, RecordPanel } from "./panels";
@@ -183,6 +184,9 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
                 {/* Where it stands among its stages: in sight while it runs, with its run's details once it ended. */}
                 {active && <LiveStages {...session} />}
                 <TitledSection title="Recorded">
+                  <Title order={5}>Combined over batches</Title>
+                  <CombinedPanel mission={mission} experiment={experiment} active={active} />
+                  <Title order={5}>Per batch</Title>
                   {metrics}
                   <Title order={5}>Data</Title>
                   {recordedData}

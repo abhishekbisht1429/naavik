@@ -54,7 +54,7 @@ function value(more: Partial<Model<"RecordedValueView">>): Model<"RecordedValueV
   return {
     quantity: "attention", kind: "tensor", iteration: 2, iterations: [1, 2], shape: [2, 3], dtype: "float32", columns: null,
     view: "heatmap", views: ["line", "heatmap", "image", "histogram", "table"], at: [], lines: [], cells: null, histogram: null,
-    image: null, table: null, scatter: null, picture: null, notes: [], ...more,
+    image: null, table: null, scatter: null, picture: null, notes: [], combine: null, batches: null, ...more,
   };
 }
 

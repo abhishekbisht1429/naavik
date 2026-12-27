@@ -17,8 +17,9 @@ import { ResizeHandle } from "../../ui/ResizeHandle";
 import { useKept } from "../../ui/kept";
 import { plural } from "../missions/describe";
 import { ChartEditor } from "./ChartEditor";
-import { type ChartEncoding, chartTitle, coordinateNames, placedIn, SLOT_NAMES, throughTraining, valuesOf } from "./chartEncoding";
-import { type Asking, type ChartChoices, fieldText, EncodedChart, type ThroughView } from "./ResultsSections";
+import { byCombine, type ChartEncoding, chartTitle, coordinateNames, SLOT_NAMES, throughTraining, valuesOf } from "./chartEncoding";
+import { CombineControl, hasValuePerAnalysis, noValueReason } from "./CombineControl";
+import { type Asking, type ChartChoices, EncodedChart, type ThroughView } from "./ResultsSections";
 import { type AnalysedTree, checkpointsOf, keptSelection, shownOf } from "./analysedTree";
 import { type ChartSize, type ChartsLayout, GRID_COLUMNS, heightNear, heightStep, LAYOUTS, type OwnSize, sizeOf, spanNear, spanStep } from "./chartGrid";
 
@@ -69,16 +70,18 @@ interface Overview {
   choices?: ChartChoices;
 }
 
-/** The overview a page opens with: its first quantity that is not only a weight of others. */
+/** The overview a page opens with: its first quantity that is not only a weight of others, one with a value per
+ * run before one without. */
 function firstOverview(quantities: AnalysisQuantity[]): Overview {
-  const quantity = quantities.find((each) => each.weighs.length === 0) ?? quantities[0];
+  const own = quantities.filter((each) => each.weighs.length === 0);
+  const quantity = own.find(hasValuePerAnalysis) ?? own[0] ?? quantities[0];
   return { quantity: quantity?.name ?? "", field: null, view: null, open: true, height: null, colourBy: null };
 }
 
 /** The overview as a chart. */
 function overviewChart(overview: Overview, quantities: AnalysisQuantity[]): ChartSpec {
   const axes = quantities.find((each) => each.name === overview.quantity)?.axes.map((axis) => axis.name) ?? [];
-  return { id: "overview", encoding: throughTraining({ name: overview.quantity, axes }, overview.field), choices: overview.choices ?? NO_CHOICES,
+  return { id: "overview", encoding: throughTraining({ name: overview.quantity, axes }), choices: overview.choices ?? NO_CHOICES,
     view: overview.view, kept: null, span: GRID_COLUMNS, height: overview.height, colourBy: overview.colourBy };
 }
 
@@ -186,12 +189,14 @@ function Chart({ spec, asking, fields, names, onChange, size, widens, inList, ov
   const resize = useResize(box, size, widens, (next) => onChange(next));
   const seen = useSeen(box);
   const [editing, setEditing] = useState(false);
-  const check = useDomainPost("/api/v1/presentation/chart-check", fields ? { fields: { fields }, placed: spec.encoding } : null);
+  // Every measure is read by its quantity's combine strategy: none names a value of its own.
+  const encoding = useMemo(() => byCombine(spec.encoding), [spec.encoding]);
+  const check = useDomainPost("/api/v1/presentation/chart-check", fields ? { fields: { fields }, placed: encoding } : null);
   const checked = check.data;
   const selection = useMemo(() => (spec.kept ? keptSelection(spec.kept, asking.tree) : asking.selected), [spec.kept, asking.tree, asking.selected]);
   const shown = useMemo(() => shownOf(selection, asking.tree), [selection, asking.tree]);
   const checkpoints = useMemo(() => checkpointsOf(selection, asking.tree), [selection, asking.tree]);
-  const title = chartTitle(spec.encoding, names);
+  const title = chartTitle(encoding, names);
   const count = asking.analyses.filter((each) => shown.has(each.key)).length;
   const through = checked?.complete ? valuesOf(checked) : null;
   const view: ThroughView = through ? spec.view ?? (opensAsGrid(count) ? "grid" : "lines") : "lines";
@@ -199,16 +204,21 @@ function Chart({ spec, asking, fields, names, onChange, size, widens, inList, ov
   const { options: colours, first: firstColour } = asking.colouring;
   const colourBy = spec.colourBy && colours.some((each) => each.value === spec.colourBy) ? spec.colourBy : firstColour;
   // Lines are coloured by a setting where their colour is not selected.
-  const coloured = colours.length > 1 && lines && view === "lines" && !spec.encoding.colour;
+  const coloured = colours.length > 1 && lines && view === "lines" && !encoding.colour;
   // One measure: its value of each analysis chosen on the chart.
-  const measured = SLOT_NAMES.filter((slot) => spec.encoding[slot]?.measure);
+  const measured = SLOT_NAMES.filter((slot) => encoding[slot]?.measure);
   const only = measured.length === 1 ? measured[0]! : null;
-  const measure = only ? spec.encoding[only]!.measure! : null;
+  const measure = only ? encoding[only]!.measure! : null;
   const quantity = measure ? asking.quantities.find((each) => each.name === measure.quantity) : undefined;
-  const field = quantity && (measure?.field && quantity.fields.includes(measure.field) ? measure.field : quantity.fields[0]);
+  const weights = useMemo(() => asking.quantities.filter((each) => each.kind === "scalar").map((each) => each.name), [asking.quantities]);
+  // The measures with no value per run (no combine, or concat): the chart waits on their strategy.
+  const unvalued = measured.flatMap((slot) => {
+    const found = asking.quantities.find((each) => each.name === encoding[slot]!.measure!.quantity);
+    return found && noValueReason(found) ? [found] : [];
+  }).filter((each, index, all) => all.indexOf(each) === index);
   const chartAsking: Asking | null = checkpoints.length > 0
     ? { base: asking.base, analyses: asking.analyses, shown, checkpoints, settings: asking.settings, order: asking.order, running: asking.running } : null;
-  const overviewQuantity = overview && SLOT_NAMES.map((slot) => spec.encoding[slot]?.measure?.quantity).find(Boolean);
+  const overviewQuantity = overview && SLOT_NAMES.map((slot) => encoding[slot]?.measure?.quantity).find(Boolean);
   return (
     <Box ref={box} role="region" aria-label={overview ? `Overview: ${title}` : title} p="sm" data-span={size.span}
       style={{ border: "1px solid var(--mantine-color-default-border)", borderRadius: 8, gridColumn: `span ${size.span}`, minWidth: 0, position: "relative" }}>
@@ -259,11 +269,7 @@ function Chart({ spec, asking, fields, names, onChange, size, widens, inList, ov
                 leftSection={<Text size="xs" c="dimmed" pl={6}>color</Text>} leftSectionWidth={52}
                 onChange={(value) => value !== null && onChange({ colourBy: value })} />
             )}
-            {only && measure && quantity && field && quantity.fields.length > 1 && (
-              <Select size="xs" aria-label={`${title}: reduce over samples`} w={190} allowDeselect={false} value={field}
-                data={quantity.fields.map((each) => ({ value: each, label: fieldText(each, quantity) }))}
-                onChange={(value) => value !== null && onChange({ encoding: placedIn(spec.encoding, only, { measure: { ...measure, field: value } }) })} />
-            )}
+            {only && quantity && unvalued.length === 0 && <CombineControl quantity={quantity} weights={weights} />}
           </Group>
         )}
         {spec.kept && (
@@ -272,18 +278,27 @@ function Chart({ spec, asking, fields, names, onChange, size, widens, inList, ov
             <Button size="compact-xs" variant="subtle" onClick={() => onChange({ kept: null })}>Follow selection</Button>
           </Group>
         )}
-        {quantity?.weight && <Text size="xs" c="dimmed">{quantity.name} weighted by {quantity.weight}</Text>}
         {check.error ? <Text size="sm" c="red">This chart cannot be drawn: {check.error.message}</Text>
           : !checked ? <Text size="sm" c="dimmed">{fields ? " " : "Reading what the analyses measured…"}</Text>
           : !checked.complete ? <Text size="sm" c="dimmed">Not a chart yet: {checked.reason}. Edit chart… to fix it.</Text>
+          : unvalued.length > 0 ? (
+            <Stack gap={6}>
+              {unvalued.map((each) => (
+                <Group key={each.name} gap="sm">
+                  <Text size="sm" c="dimmed">{noValueReason(each)}</Text>
+                  <CombineControl quantity={each} weights={weights} />
+                </Group>
+              ))}
+            </Stack>
+          )
           : !chartAsking ? <Text size="sm" c="dimmed">None of the checkpoints this chart is frozen to is analysed any more: follow selection.</Text>
-          : <EncodedChart asking={chartAsking} check={checked} encoding={spec.encoding} choices={spec.choices} view={view} colourBy={colourBy} names={names}
+          : <EncodedChart asking={chartAsking} check={checked} encoding={encoding} choices={spec.choices} view={view} colourBy={colourBy} names={names}
               label={title} enabled={seen} axes={quantity?.axes} onChoices={(next) => onChange({ choices: { ...spec.choices, ...next } })} />}
         </FigureHeight>}
       </Stack>
       {(!overview || overview.open) && <ResizeHandle label={`Resize ${overview ? "the overview" : title}`} {...resize} />}
       {editing && fields && (
-        <ChartEditor opened title="Edit chart" done="Apply" fields={fields} quantities={asking.quantities} names={names} initial={spec.encoding}
+        <ChartEditor opened title="Edit chart" done="Apply" fields={fields} quantities={asking.quantities} names={names} initial={encoding}
           onClose={() => setEditing(false)} onDone={(next) => { onChange({ encoding: next, choices: NO_CHOICES, view: null }); setEditing(false); }} />
       )}
     </Box>

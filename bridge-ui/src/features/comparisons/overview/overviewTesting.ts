@@ -130,7 +130,7 @@ export function analysedAnswer(change: Partial<Overview> = {}): Overview {
   });
   const entry = (settings: Record<string, unknown>, configurations: number) => ({
     file: "campaigns/vit/missions/probes.yaml", quantity: "probe/acc", kind: "scalar", entries: [], role: "sample",
-    fields: ["mean", "min", "max"], settings, configurations, higher_is_better: true, named: settings, version: null,
+    fields: ["mean", "sum", "min", "max", "last"], combine: "mean", settings, configurations, higher_is_better: true, named: settings, version: null,
   });
   return overviewAnswer({
     analyses: [{ file: "campaigns/vit/missions/probes.yaml", launches: [PROBE_1, PROBE_2], here: [PROBE_1, PROBE_2],
@@ -210,8 +210,8 @@ export function analysisMissionAnswer(change: Partial<Overview> = {}): Overview 
     tags: ["probe/acc", "probe/loss"],
     lower_is_better: ["probe/loss"],
     quantities: [
-      { name: "probe/acc", kind: "scalar", entries: [], role: "sample", fields: ["mean", "min", "max"] },
-      { name: "probe/loss", kind: "scalar", entries: [], role: "progress", fields: ["last", "mean", "min", "max"] },
+      { name: "probe/acc", kind: "scalar", entries: [], role: "sample", fields: ["mean", "sum", "min", "max", "last"], combine: "mean" },
+      { name: "probe/loss", kind: "scalar", entries: [], role: "progress", fields: ["mean", "sum", "min", "max", "last"], combine: "last" },
     ],
     outcome: { tag: "probe/acc", reading: "last", higher_is_better: true, last_n: 5 },
     outcome_field: "mean", outcome_part: null,

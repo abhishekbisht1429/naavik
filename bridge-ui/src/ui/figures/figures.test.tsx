@@ -225,6 +225,7 @@ const VALUE: RecordedValue = {
   quantity: "weights", kind: "tensor", iteration: 3, iterations: [3], shape: [2, 2], dtype: "float32", columns: null,
   view: "heatmap", views: ["line", "heatmap", "histogram", "table"], at: [], lines: [],
   cells: { rows: 2, columns: 2, values: [1, 2, 3, 4], low: 1, high: 4, row_axis: "row", column_axis: "column", row_labels: null, column_labels: null }, histogram: null, image: null, table: null, scatter: null, picture: null, notes: ["pooled"],
+  combine: null, batches: null,
 };
 
 test("a recorded value is drawn as its view: a grid with its colours, an image with its own controls", async () => {

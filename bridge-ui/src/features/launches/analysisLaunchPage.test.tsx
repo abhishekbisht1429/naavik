@@ -314,7 +314,8 @@ test("its results say so in a line while it has recorded nothing", async () => {
 
 const MEASURED: Model<"AnalysisQuantitiesView"> = {
   analysis: FILE, launches: [EVAL], notes: [],
-  quantities: [{ name: "acc", kind: "scalar", axis: null, entries: [], role: "sample", fields: ["mean", "min", "max"], weight: null, weighs: [], analyses: 3, axes: [] }],
+  quantities: [{ name: "acc", kind: "scalar", axis: null, entries: [], role: "sample", fields: ["mean", "sum", "min", "max", "last"], weight: null, weighs: [], analyses: 3, axes: [],
+    combine: "mean", combine_source: "config", combines: ["mean", "sum", "min", "max", "last", "concat"], sample_axis: null, batches: 3, session_file: FILE }],
   runs: [{ launch: SOURCE, experiment: "lr1/s1", settings: { lr: 1 }, checkpoints: [2, 4], analysed_with: [{ settings: {}, checkpoints: [2, 4] }], total_iterations: null },
     { launch: SOURCE, experiment: "lr2/s1", settings: { lr: 2 }, checkpoints: [4], analysed_with: [{ settings: {}, checkpoints: [4] }], total_iterations: null }],
   settings: [{ name: "lr", of: "training", values: [1, 2], seed: false }],

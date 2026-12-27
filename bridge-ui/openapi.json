@@ -8876,77 +8876,23 @@
           }
         }
       },
-      "put": {
+      "post": {
         "tags": [
           "presentation"
         ],
         "summary": "Choose Combine",
-        "description": "Choose how a quantity of an analysis session file's analyses is\ncombined over their batches; the choices for that file now.",
-        "operationId": "choose_combine_api_v1_presentation_analysis_combine_put",
+        "description": "Choose how a quantity of an analysis session file's analyses is\ncombined over their batches, or remove the choice; the choices for that\nfile now.",
+        "operationId": "choose_combine_api_v1_presentation_analysis_combine_post",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CombineChoiceView-Input"
+                "$ref": "#/components/schemas/CombineChoiceChange"
               }
             }
           }
         },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CombineChoiceList"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "an error, in the one shape",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "presentation"
-        ],
-        "summary": "Unchoose Combine",
-        "description": "Remove the choice for a quantity: what the session file says stands\nagain. The choices for that file now.",
-        "operationId": "unchoose_combine_api_v1_presentation_analysis_combine_delete",
-        "parameters": [
-          {
-            "name": "session_file",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "The analysis session file.",
-              "title": "Session File"
-            },
-            "description": "The analysis session file."
-          },
-          {
-            "name": "quantity",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "The quantity whose choice is removed.",
-              "title": "Quantity"
-            },
-            "description": "The quantity whose choice is removed."
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -14844,23 +14790,7 @@
         "title": "ColumnView",
         "description": "A hyperparameter column (`reporting.Column`)."
       },
-      "CombineChoiceList": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/CombineChoiceView-Output"
-            },
-            "type": "array",
-            "title": "Items"
-          }
-        },
-        "type": "object",
-        "required": [
-          "items"
-        ],
-        "title": "CombineChoiceList"
-      },
-      "CombineChoiceView-Input": {
+      "CombineChoiceChange": {
         "properties": {
           "session_file": {
             "type": "string",
@@ -14881,7 +14811,8 @@
               "last",
               "concat"
             ],
-            "title": "Combine"
+            "title": "Combine",
+            "default": "none"
           },
           "weight": {
             "anyOf": [
@@ -14904,18 +14835,38 @@
               }
             ],
             "title": "Sample Axis"
+          },
+          "present": {
+            "type": "boolean",
+            "title": "Present",
+            "default": true
           }
         },
         "type": "object",
         "required": [
           "session_file",
-          "quantity",
-          "combine"
+          "quantity"
         ],
-        "title": "CombineChoiceView",
-        "description": "How a quantity of the analyses of an analysis session file is combined\nover their batches, as chosen where results are shown: it stands in\nplace of what the session file's `data_recorder` says."
+        "title": "CombineChoiceChange",
+        "description": "A choice set (`present`), or removed: what the session file says stands again (`combine` is then not read)."
       },
-      "CombineChoiceView-Output": {
+      "CombineChoiceList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CombineChoiceView"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "CombineChoiceList"
+      },
+      "CombineChoiceView": {
         "properties": {
           "session_file": {
             "type": "string",
