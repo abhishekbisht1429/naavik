@@ -447,7 +447,8 @@ class AnalysisQuantity:
     its members or files."""
 
     name: str
-    #: `scalar`, `family` (scalars by key, read as one), `tensor` or `summary` (a tensor reduced where recorded).
+    #: `scalar`, `family` (scalars by key, read as one), `tensor`, `summary` (a tensor reduced where recorded) or
+    #: `table` (no value per analysis: its batches' rows can only be appended, `concat`).
     kind: str
     #: The axis its entries are along, and their labels; None and () for a scalar.
     axis: str | None
@@ -472,6 +473,11 @@ class AnalysisQuantity:
     combines: tuple[str, ...] = ()
     #: The axis of a tensor that holds its samples (None: none, or not a tensor).
     sample_axis: str | None = None
+    #: The most records (one per batch) any one analysis shown has of it.
+    batches: int = 0
+    #: The analysis session file whose analyses recorded it: what a choice of its strategy is made for. None: the
+    #: analyses shown ran several files (narrow to one), or their records name none.
+    session_file: str | None = None
 
 
 @dataclass(frozen=True)
@@ -884,6 +890,10 @@ class RecordedValue:
     scatter: ValueScatter | None = None
     picture: ValuePicture | None = None
     notes: tuple[str, ...] = ()
+    #: Of an analysis's quantity combined over its batches (`combined_value`): the strategy, and how many batches
+    #: it combines (`iteration` is then the last of them). None each: one iteration's value, as recorded.
+    combine: str | None = None
+    batches: int | None = None
 
     def as_json(self) -> dict[str, Any]:
         return dataclasses.asdict(self)

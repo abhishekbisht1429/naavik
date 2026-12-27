@@ -57,7 +57,8 @@ from naavik.quantities import COMBINES, REDUCING_COMBINES, CombineChoice, Quanti
 #: file whose analyses it is chosen for and the quantity: a quantity is what its session file records under that name.
 Combines = Mapping[tuple[str | None, str], CombineChoice]
 #: The strategies a quantity of each kind can be combined by; those of `REDUCING_COMBINES` give a value per analysis.
-COMBINES_OF = {"scalar": COMBINES, "family": COMBINES, "tensor": COMBINES, "summary": REDUCING_COMBINES}
+COMBINES_OF = {"scalar": COMBINES, "family": COMBINES, "tensor": COMBINES, "summary": REDUCING_COMBINES,
+               "table": ("concat",)}
 #: What a place along training is: a checkpoint's training iteration, or its share of its run's training.
 ALONG = ("iteration", "share")
 #: Past so many distinct shares of training, analyses are placed in this many equal parts of it.
@@ -196,13 +197,15 @@ def analysis_quantities(selection: Selection, *, analysis: str | None = None,
     found: dict[str, dict] = {}
     unread: list[str] = []
 
-    def add(name: str, kind: str, chosen: _Chosen, axis, labels: tuple, axes: tuple = ()) -> None:
+    def add(name: str, kind: str, chosen: _Chosen, axis, labels: tuple, axes: tuple = (), batches: int = 0) -> None:
         declared = chosen.declared
         role = declared.role or "sample"
         made = found.setdefault(name, {"kind": kind, "axis": axis, "labels": {}, "role": role,
                                        "weight": declared.weight, "analyses": 0, "axes": {}, "combined": {},
-                                       "sample_axis": chosen.sample or declared.sample_axis})
+                                       "sample_axis": chosen.sample or declared.sample_axis, "batches": 0})
         made["combined"].setdefault((chosen.strategy, chosen.source))
+        made["batches"] = max(made["batches"], batches)
+        made.setdefault("files", set()).add(file)
         made["analyses"] += 1
         made["labels"].update(dict.fromkeys(labels))
         for named in axes:
@@ -219,14 +222,20 @@ def analysis_quantities(selection: Selection, *, analysis: str | None = None,
                 if family in families and "/" not in key:
                     members.setdefault(family, []).append(key)
                 else:
-                    add(tag, "scalar", _chosen(scalars.declared.get(tag, QuantityDeclaration()), choices.get((file, tag))), None, ())
+                    add(tag, "scalar", _chosen(scalars.declared.get(tag, QuantityDeclaration()), choices.get((file, tag))), None, (),
+                        batches=len(scalars.series[tag]))
             for family, keys in members.items():
                 keys = tuple(sorted(keys))
                 add(family, "family", _chosen(families[family], choices.get((file, family))), families[family].family, keys,
-                    (EntryAxis(families[family].family, keys),))
+                    (EntryAxis(families[family].family, keys),),
+                    batches=max(len(scalars.series[f"{family}/{key}"]) for key in keys))
             for name, saved in scalars.saved.items():
+                if saved.kind == "table":            # not reduced over samples: its batches' rows can be appended
+                    add(name, "table", _chosen(scalars.declared.get(name, QuantityDeclaration()), choices.get((file, name))),
+                        None, (), batches=len(saved.files))
+                    continue
                 if saved.kind not in ("tensor", "summary"):
-                    continue                         # a table: not reduced over samples
+                    continue                         # a picture: shown as recorded
                 chosen = _chosen(scalars.declared.get(name, QuantityDeclaration()), choices.get((file, name)))
                 shape = tuple(saved.shape)
                 if saved.kind == "tensor" and chosen.sample is not None:
@@ -239,7 +248,7 @@ def analysis_quantities(selection: Selection, *, analysis: str | None = None,
                         and len(declared.axes) == len(shape):
                     shape = tuple(size for axis, size in zip(declared.axes, shape) if axis != declared.sample_axis)
                 axis, labels, axes, _ = _labelled(declared, shape)
-                add(name, saved.kind, chosen, axis, () if axis is None else labels, axes)
+                add(name, saved.kind, chosen, axis, () if axis is None else labels, axes, batches=len(saved.files))
     weighs: dict[str, list[str]] = {}
     for name, made in found.items():
         if made["weight"] is not None:
@@ -255,7 +264,8 @@ def analysis_quantities(selection: Selection, *, analysis: str | None = None,
         weighs=tuple(sorted(weighs.get(name, ()))), analyses=made["analyses"],
         axes=tuple(EntryAxis(axis, tuple(str(label) for label in labels)) for axis, labels in made["axes"].items()),
         combine=combined(made)[0], combine_source=combined(made)[1], combines=COMBINES_OF[made["kind"]],
-        sample_axis=made["sample_axis"] if made["kind"] == "tensor" else None)
+        sample_axis=made["sample_axis"] if made["kind"] == "tensor" else None, batches=made["batches"],
+        session_file=next(iter(made["files"])) if len(made["files"]) == 1 else None)
         for name, made in sorted(found.items()))
 
     runs: dict[tuple, dict] = {}

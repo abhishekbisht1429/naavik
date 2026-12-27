@@ -244,7 +244,7 @@ def analyses_of(graph: ConfigurationGraph, launches: Sequence[str], views: Seque
                             combos.setdefault(_key(own), (own, set()))[1].add(graph.node_of(experiment))
                         if not run.analysed_with:
                             combos.setdefault(_key(()), ((), set()))[1].add(graph.node_of(experiment))
-                    quantities = sorted(found.quantities, key=quantity_order)
+                    quantities = sorted((each for each in found.quantities if each.kind != "table"), key=quantity_order)
                     # What names each combination: what varies within a version; and each one's version.
                     apart = settings_apart([dict(combos[key][0]) for key in combos])
                     told = {key: (apart.named_in(dict(combos[key][0])), apart.version_of[index])
@@ -542,7 +542,8 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
                     continue                                   # not one of those chosen
                 read[experiment] = experiment_node(*analysed.trained)
                 checkpoints[experiment] = analysed.checkpoint
-            quantities = sorted(analysis_quantities(selection, combines=combines).quantities, key=quantity_order)
+            quantities = sorted((each for each in analysis_quantities(selection, combines=combines).quantities
+                                 if each.kind != "table"), key=quantity_order)
         except PresentationError as error:
             problems.append(f"the analyses cannot be read: {error}")
 
@@ -701,7 +702,8 @@ def recorded(views: Sequence, experiments: Sequence[str], *, fetched: str,
         return ()
     selection = Selection(launches=tuple(receipts), fetched=fetched)
     try:
-        quantities = sorted(analysis_quantities(selection, combines=combines).quantities, key=quantity_order)
+        quantities = sorted((each for each in analysis_quantities(selection, combines=combines).quantities
+                             if each.kind != "table"), key=quantity_order)
     except PresentationError:
         return ()
     made = []

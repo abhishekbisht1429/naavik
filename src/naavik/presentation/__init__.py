@@ -23,6 +23,7 @@ under directories. What cannot be presented raises `PresentationError`.
 
 from naavik.presentation.analyses import ALONG, PLACE_ALONG_TRAINING, analysis_quantities, analysis_values
 from naavik.presentation.chart_rules import FORMS, SLOTS, chart_fields, check_chart
+from naavik.presentation.combined import combined_value
 from naavik.presentation.charts import CHANGES, DISTANCES, analysis_chart
 from naavik.presentation.expressions import across, curves, curves_update
 from naavik.presentation.presentations import (DEFAULT_POINTS, VIEWS, Across, AcrossLine, AcrossPoint, AnalysedCheckpoint, AnalysedRun,
@@ -45,6 +46,6 @@ __all__ = ["ALONG", "CHANGES", "DEFAULT_POINTS", "DISTANCES", "FORMS", "PLACE_AL
            "ChartStatistic", "ComparedTable", "Curves", "CurvesUpdate", "Difference", "EntryAxis", "IterationRange", "Line",
            "LineBucket", "MissingLaunch", "NotFetched", "PresentationError", "CombineNotChosen", "Provenance", "ProvenanceNode", "Quantity",
            "RecordedSession", "RecordedValue", "Selection", "SessionsProvenance", "ValueCells", "ValueHistogram", "ValueImage",
-           "ValueLine", "ValuePicture", "ValueScatter", "ValueTable", "ValuesCompared", "across", "analysis_chart", "analysis_quantities",
+           "ValueLine", "ValuePicture", "ValueScatter", "ValueTable", "ValuesCompared", "across", "analysis_chart", "analysis_quantities", "combined_value",
            "analysis_values", "apply_update", "chart_fields", "check_chart", "compared_values", "curves", "curves_update",
            "provenance", "quantities", "recorded_value"]

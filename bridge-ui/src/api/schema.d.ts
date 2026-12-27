@@ -2976,6 +2976,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/presentation/analysis/combined": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Analysis Combined
+         * @description `quantity` of the one analysis compared (narrow to it: its launch and
+         *     its experiment), combined over its batches by its strategy: one value of
+         *     its own shape (`mean`, `sum`, `min`, `max`, `last`), or every value kept
+         *     (`concat`). Refused with `combine_not_chosen` when nothing says a
+         *     strategy.
+         */
+        get: operations["presented_analysis_combined_api_v1_presentation_analysis_combined_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/presentation/experiment/values-compared": {
         parameters: {
             query?: never;
@@ -3640,6 +3664,10 @@ export interface components {
             combines: string[];
             /** Sample Axis */
             sample_axis: string | null;
+            /** Batches */
+            batches: number;
+            /** Session File */
+            session_file: string | null;
             /** Weight */
             weight: string | null;
             /** Weighs */
@@ -8207,6 +8235,10 @@ export interface components {
             picture: components["schemas"]["ValuePictureView"] | null;
             /** Notes */
             notes: string[];
+            /** Combine */
+            combine: string | null;
+            /** Batches */
+            batches: number | null;
         };
         /**
          * RecordedView
@@ -15158,6 +15190,77 @@ export interface operations {
                 column?: string[];
                 /** @description A scatter: the table's column, or another quantity recorded at the same iteration (one value per point), its points are coloured by. */
                 colour_by?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordedValueView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_analysis_combined_api_v1_presentation_analysis_combined_get: {
+        parameters: {
+            query: {
+                /** @description The quantity: a scalar's tag, a family's name, a tensor's or a table's. */
+                quantity: string;
+                /** @description Only the analyses that ran this analysis session file; left out: every one. */
+                analysis?: string | null;
+                /** @description What it is drawn as: line, heatmap, image, histogram, scatter or table (the suggested one when left out). */
+                view?: string | null;
+                /** @description The index of each leading axis the view does not draw. */
+                at?: number[];
+                /** @description A histogram's bins. */
+                bins?: number;
+                /** @description With `high`: the range colours, grey levels or bins span. */
+                low?: number | null;
+                high?: number | null;
+                /** @description A table drawn as lines: the column on x (the row number when left out). */
+                across?: string | null;
+                /** @description A table's columns drawn, or the one counted, or a scatter's coordinates. */
+                column?: string[];
+                /** @description A launch, by its ID (repeatable). */
+                mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
+                /** @description A recorded run, by its id or the start of it (repeatable). */
+                run?: string[];
+                /** @description Only sessions whose id matches one of these globs. */
+                include?: string[];
+                /** @description Not sessions whose id matches one of these globs. */
+                exclude?: string[];
+                /** @description A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag. */
+                metric?: string[];
+                /** @description Every tag matching this glob too (repeatable). */
+                tag?: string[];
+                /** @description Also the mean of each tag's last N points. */
+                last_n?: number | null;
+                /** @description Group sessions that differ only in their seed. */
+                seed_groups?: boolean;
+                /** @description The seed's config path (or `component:path`). */
+                seed_key?: string[];
+                /** @description Config keys left out of the comparison (each with what is under it). */
+                ignore_key?: string[];
+                /** @description Order by this metric (it needs a direction). */
+                sort?: string | null;
             };
             header?: never;
             path?: never;

@@ -314,6 +314,10 @@ class AnalysisQuantityView(FromDomain):
     combines: list[str]
     #: The axis of a tensor that holds its samples; None: none, or not a tensor.
     sample_axis: str | None
+    #: The most records (one per batch) any one analysis shown has of it.
+    batches: int
+    #: The analysis session file a choice of its strategy is made for; None: the analyses shown ran several.
+    session_file: str | None
     #: The quantity weighing its values (None: 1 each); the quantities it is the weight of.
     weight: str | None
     weighs: list[str]
@@ -622,6 +626,10 @@ class RecordedValueView(FromDomain):
     scatter: ValueScatterView | None
     picture: ValuePictureView | None
     notes: list[str]
+    #: Of a quantity combined over an analysis's batches (`/presentation/analysis/combined`): the strategy and how
+    #: many batches it combines; null each: one iteration's value.
+    combine: str | None
+    batches: int | None
 
 
 class DifferenceView(FromDomain):
@@ -687,6 +695,31 @@ def presented_experiment_value(
     return recorded_value(_experiment_session(mission, experiment, reading), quantity, iteration=iteration, view=view,
                           at=at, bins=bins, over=None if low is None or high is None else (low, high),
                           across=across, columns=column or None, colour_by=colour_by)
+
+
+@domain_route(router, "/presentation/analysis/combined", RecordedValueView)
+def presented_analysis_combined(
+        quantity: str = Query(..., description="The quantity: a scalar's tag, a family's name, a tensor's or a table's."),
+        analysis: str | None = _ANALYSIS,
+        view: str | None = Query(None, description="What it is drawn as: line, heatmap, image, histogram, scatter or "
+                                                   "table (the suggested one when left out)."),
+        at: list[int] = Query([], description="The index of each leading axis the view does not draw."),
+        bins: int = Query(30, description="A histogram's bins."),
+        low: float | None = Query(None, description="With `high`: the range colours, grey levels or bins span."),
+        high: float | None = Query(None),
+        across: str | None = Query(None, description="A table drawn as lines: the column on x (the row number when left out)."),
+        column: list[str] = Query([], description="A table's columns drawn, or the one counted, or a scatter's coordinates."),
+        compared: Compared = Depends()):
+    """`quantity` of the one analysis compared (narrow to it: its launch and
+    its experiment), combined over its batches by its strategy: one value of
+    its own shape (`mean`, `sum`, `min`, `max`, `last`), or every value kept
+    (`concat`). Refused with `combine_not_chosen` when nothing says a
+    strategy."""
+    from naavik.presentation import combined_value
+
+    return combined_value(compared.selection(), quantity, analysis=analysis, combines=_combines(compared.root), view=view,
+                          at=at, bins=bins, over=None if low is None or high is None else (low, high), across=across,
+                          columns=column or None)
 
 
 @domain_route(router, "/presentation/experiment/values-compared", ValuesComparedView)

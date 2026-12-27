@@ -93,3 +93,21 @@ def test_a_strategy_is_what_the_session_file_says_or_what_is_chosen_and_never_as
 def test_a_choice_that_does_not_read_is_refused_and_nothing_is_kept(api, probed, body, status):
     assert api.put(COMBINE, json=body).status_code == status
     assert api.get(COMBINE).json()["items"] == []
+
+
+def test_one_analysis_quantity_is_given_combined_over_its_batches(api, probed):
+    one = {**ASKED, "include": "eval/probe/000"}
+    combined = "/api/v1/presentation/analysis/combined"
+    refused = api.get(combined, params={**one, "quantity": "loss"})
+    assert (refused.status_code, refused.json()["code"]) == (422, "combine_not_chosen")
+    api.put(COMBINE, json={"session_file": FILE, "quantity": "loss", "combine": "concat"})
+    kept = api.get(combined, params={**one, "quantity": "loss"}).json()
+    assert (kept["combine"], kept["batches"], kept["shape"], kept["view"], kept["lines"][0]["y"]) == ("concat", 2, [2], "line", [1.0, 3.0])
+    counted = api.get(combined, params={**one, "quantity": "loss", "view": "histogram", "bins": 2}).json()
+    assert counted["histogram"]["counts"] == [1, 1]
+    weighed = api.get(combined, params={**one, "quantity": "acc", "view": "table"}).json()       # as its session file says
+    assert (weighed["combine"], weighed["table"]["rows"]) == ("mean", [[pytest.approx(0.3)]])
+    both = api.get(combined, params={**ASKED, "quantity": "loss"})
+    assert (both.status_code, both.json()["code"]) == (422, "invalid") and "2 are selected" in both.json()["message"]
+    by_name = {each["name"]: each for each in api.get("/api/v1/presentation/analysis/quantities", params=one).json()["quantities"]}
+    assert (by_name["loss"]["batches"], by_name["loss"]["session_file"], by_name["loss"]["combine"]) == (2, FILE, "concat")
