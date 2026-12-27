@@ -3,7 +3,8 @@
 A recorded quantity is numbers at iterations. What those numbers *are* is
 not in them: whether the session's iterations are the steps of one process
 or samples in no order; what a value's axes are called; which axis holds
-the samples; what a value weighs; which quantities are one family. Whoever
+the samples; what a value weighs; which quantities are one family; how the
+records of an analysis's batches are combined into its result. Whoever
 records says so where the quantity is recorded (`data_recorder`'s entries),
 the declarations travel with the session's records in one
 `session.quantities_declared` event, and whoever presents reads them there.
@@ -29,6 +30,17 @@ from naavik import events
 #: order does: a count, a mean, a spread, an extreme.
 ROLES = ("progress", "sample")
 
+#: How a quantity's records, one per batch of an analysis, are combined into
+#: the analysis's result. `mean` (weighed by its `weight` when it has one),
+#: `sum`, `min`, `max` and `last` give one value per entry of the quantity;
+#: `concat` keeps every value (numbers: all of them; a tensor: joined along
+#: its sample axis; a table: every row). A quantity with none is not
+#: combined: it is its records, as recorded. Nothing chooses one for it.
+COMBINES = ("mean", "sum", "min", "max", "last", "concat")
+#: The strategies that give one value per entry (what a chart across
+#: checkpoints places).
+REDUCING_COMBINES = ("mean", "sum", "min", "max", "last")
+
 
 def _names(what: str, names: Any) -> tuple[str, ...]:
     if isinstance(names, str) or not isinstance(names, (list, tuple)) or not names:
@@ -47,7 +59,7 @@ class QuantityDeclaration:
     """How one recorded quantity is to be read. What is left None is not
     declared: the quantity is read by the defaults (its session type's role,
     a weight of 1, axes called `axis 0`, `axis 1`, ..., no samples within a
-    value, no family)."""
+    value, no family, not combined)."""
 
     #: One of `ROLES`; None: `progress` in a training session, `sample` in an analysis.
     role: str | None = None
@@ -65,10 +77,18 @@ class QuantityDeclaration:
     #: The axis (one of `axes`) that holds the samples a value was computed
     #: for: its length may differ from record to record.
     sample_axis: str | None = None
+    #: One of `COMBINES`: how an analysis's records of it, one per batch, are
+    #: combined into its result. None: not said here (see `combined_by`).
+    combine: str | None = None
 
     def __post_init__(self) -> None:
         if self.role is not None and self.role not in ROLES:
             raise ValueError(f"role is one of {', '.join(ROLES)}; got {self.role!r}")
+        if self.combine is not None and self.combine not in COMBINES:
+            raise ValueError(f"combine is one of {', '.join(COMBINES)}; got {self.combine!r}")
+        if self.weight is not None and self.combine not in (None, "mean"):
+            raise ValueError(f"a weight is what a mean weighs each value by: with combine {self.combine!r} it has "
+                             "no use; leave it out, or combine by mean")
         for what, name in (("weight", self.weight), ("family", self.family), ("sample_axis", self.sample_axis)):
             if name is not None and (not isinstance(name, str) or not name):
                 raise ValueError(f"{what} is a non-empty name; got {name!r}")
@@ -102,10 +122,22 @@ class QuantityDeclaration:
         """Whether anything is declared."""
         return self != QuantityDeclaration()
 
+    @property
+    def combined_by(self) -> str | None:
+        """The strategy the declaration gives: its `combine`; without one,
+        what its other words already say -- a `weight` is a mean's, and a
+        quantity whose iterations are `progress` has its last value as its
+        result. None: it says none, and the quantity is not combined."""
+        if self.combine is not None:
+            return self.combine
+        if self.weight is not None:
+            return "mean"
+        return "last" if self.role == "progress" else None
+
     def as_json(self) -> dict[str, Any]:
         """What is declared, as plain data (what is not is left out)."""
         said: dict[str, Any] = {}
-        for name in ("role", "weight", "family", "sample_axis"):
+        for name in ("role", "weight", "family", "sample_axis", "combine"):
             if getattr(self, name) is not None:
                 said[name] = getattr(self, name)
         if self.axes is not None:
@@ -118,12 +150,12 @@ class QuantityDeclaration:
     def from_json(cls, raw: Any) -> QuantityDeclaration:
         if not isinstance(raw, Mapping):
             raise ValueError(f"a quantity's declaration is a mapping; got {raw!r}")
-        unknown = sorted(set(raw) - {"role", "weight", "family", "axes", "labels", "sample_axis"}, key=str)
+        unknown = sorted(set(raw) - {"role", "weight", "family", "axes", "labels", "sample_axis", "combine"}, key=str)
         if unknown:
-            raise ValueError(f"a quantity declares role, weight, family, axes, labels and sample_axis; got {unknown}")
+            raise ValueError(f"a quantity declares role, weight, family, axes, labels, sample_axis and combine; got {unknown}")
         return cls(role=raw.get("role"), weight=raw.get("weight"), family=raw.get("family"),
                    axes=None if raw.get("axes") is None else tuple(raw["axes"]),
-                   labels=raw.get("labels") or {}, sample_axis=raw.get("sample_axis"))
+                   labels=raw.get("labels") or {}, sample_axis=raw.get("sample_axis"), combine=raw.get("combine"))
 
 
 @events.event_type("session.quantities_declared")
@@ -140,4 +172,4 @@ class SessionQuantitiesDeclared:
         return {name: QuantityDeclaration.from_json(declared) for name, declared in self.quantities.items()}
 
 
-__all__ = ["QuantityDeclaration", "ROLES", "SessionQuantitiesDeclared"]
+__all__ = ["COMBINES", "QuantityDeclaration", "REDUCING_COMBINES", "ROLES", "SessionQuantitiesDeclared"]

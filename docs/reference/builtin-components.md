@@ -410,6 +410,7 @@ do not say what they are, so an entry may say it, beside its `key`:
 | `axes` | `tensors` | A name for each of the tensor's axes, in order (`[sample, layer, head]`) |
 | `labels` | `tensors` | The labels along an axis, by its name, one per index (`{layer: [fc1, fc2]}`) |
 | `sample_axis` | `tensors` | The axis that holds the samples the value was computed for (a batch): its length may differ from one iteration to the next, and every sample counts once |
+| `combine` | `scalars`, `tensors`, `tables`, `summaries` | How an analysis's records of the value, one per batch, are combined into its result: `mean` (weighed by its `weight` when it has one), `sum`, `min`, `max` or `last` give one value per entry; `concat` keeps every value (numbers: all of them; a tensor: joined along its `sample_axis`, which it then needs; a table: every row, the only strategy a table has). `summaries` take the first five. Left out, the value is not combined: it is shown as recorded, batch by batch, until a strategy is chosen where the results are shown. Nothing chooses one for it, except that a `weight` already says `mean` and `role: progress` already says `last` |
 
 ```yaml
 data_recorder:
