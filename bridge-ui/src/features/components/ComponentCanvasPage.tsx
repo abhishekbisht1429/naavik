@@ -107,7 +107,7 @@ function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessi
   const busy = save.isPending || reloading;
   const editable = !busy && !refreshFailed;
   // Saved once the component itself checks: a session using it may fail for a reason of its own, and is
-  // finished later (as a session's own edit is saved); which do not check is said when it is saved.
+  // finished later (as a session's own edit is saved); which have a problem is said when it is saved.
   const planned = overrides.length > 0 && edit === draft && !plan.isFetching && !plan.isPlaceholderData ? plan.data : undefined;
   const saveable = Boolean(planned?.writable) && editable;
   // Why the change stays unsaved: the component's own problems.
@@ -263,16 +263,16 @@ function ComponentFileCanvas({ view: latestView, focus, componentsPackage, sessi
         <Text size="xs" c="dimmed">Auto-save is paused until a save succeeds or the change is discarded.</Text>
       )}
       {refused.length > 0 && (
-        <Alert color="red" p="xs" title={`Not saved: ${editing ?? "the component"} does not check`} aria-label="Why it is not saved">
+        <Alert color="red" p="xs" title={`Not saved: ${editing ?? "the component"} has a problem`} aria-label="Why it is not saved">
           <Stack gap={2}>
             {refused.map((message, index) => <Text key={index} size="sm">{message}</Text>)}
-            <Text size="xs" c="dimmed">It is saved once it checks; Discard puts it back as it was.</Text>
+            <Text size="xs" c="dimmed">It is saved once this is fixed; Discard puts it back as it was.</Text>
           </Stack>
         </Alert>
       )}
       {saved && unchecked.length > 0 && overrides.length === 0 && (
         <Text size="sm" c="orange" aria-label="Saved with problems">
-          Saved. {unchecked.length === 1 ? "A session using it does" : `${unchecked.length} sessions using it do`} not check
+          Saved. {unchecked.length === 1 ? "A session using it has" : `${unchecked.length} sessions using it have`} a problem
           (fix {unchecked.length === 1 ? "it" : "them"} before launching): {unchecked.join(", ")}
         </Text>
       )}

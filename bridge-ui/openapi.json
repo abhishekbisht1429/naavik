@@ -27235,7 +27235,7 @@
           "instance"
         ],
         "title": "SharedComponentEditRequest",
-        "description": "An edit of the component `instance` in the shared file that defines\nit; saving it, `allow_invalid_sessions` writes it whatever the checks of\nthe sessions using it say (the component itself checking)."
+        "description": "An edit of the component `instance` in the shared file that defines\nit; saving it, `allow_invalid_sessions` writes it whatever the checks of\nthe sessions using it say (the component itself checking). The component\nis checked as the sessions using it make it (each one's session type and\ncomponents package); `session_type` and `components_package` are for one\nno session uses yet."
       },
       "SharedFactView": {
         "properties": {

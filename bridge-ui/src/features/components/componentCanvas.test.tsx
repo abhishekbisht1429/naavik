@@ -233,7 +233,7 @@ test("a shared YAML file opens as one canvas of its components, each chosen from
   expect(sent.some(({ url }) => url.pathname.endsWith("/execution-graph"))).toBe(false);
 });
 
-test("a shared component edit is saved though a session using it does not check for a reason of its own, and says which", async () => {
+test("a shared component edit is saved though a session using it has a problem of its own, and says which", async () => {
   localStorage.setItem(AUTO_SAVE_KEY, "true");
   let disk = config("original", 10);
   const { sent } = renderAt(`/components/checkpointer/${SHARED}`, (url) => {
@@ -257,11 +257,11 @@ test("a shared component edit is saved though a session using it does not check 
   const [save] = sent.filter(({ url, method }) => method === "POST" && url.pathname === "/api/v1/shared-component-edits");
   expect(save!.body).toMatchObject({ allow_invalid_sessions: true });
   expect((await screen.findByLabelText("Saved with problems")).textContent).toBe(
-    "Saved. A session using it does not check (fix it before launching): configs/b.yaml");
+    "Saved. A session using it has a problem (fix it before launching): configs/b.yaml");
   expect(screen.queryByLabelText("Why it is not saved")).toBeNull();
 });
 
-test("a shared component that does not check itself is not saved, and the page says why where the save is", async () => {
+test("a shared component with a problem of its own is not saved, and the page says why where the save is", async () => {
   localStorage.setItem(AUTO_SAVE_KEY, "true");
   const disk = config("original", 10);
   const { sent } = renderAt(`/components/checkpointer/${SHARED}`, (url) => {
@@ -277,7 +277,7 @@ test("a shared component that does not check itself is not saved, and the page s
   fireEvent.change(field, { target: { value: "0" } });
 
   const why = await screen.findByLabelText("Why it is not saved", {}, { timeout: 4000 });
-  expect(why.textContent).toContain("Not saved: checkpointer does not check");
+  expect(why.textContent).toContain("Not saved: checkpointer has a problem");
   expect(why.textContent).toContain("checkpoint_every must be a positive integer; got 0");
   expect(sent.filter(({ url, method }) => method === "POST" && url.pathname === "/api/v1/shared-component-edits")).toHaveLength(0);
   expect(screen.getByRole("button", { name: "Save component" }).hasAttribute("disabled")).toBe(true);

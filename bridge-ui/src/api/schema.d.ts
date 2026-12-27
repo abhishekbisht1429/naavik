@@ -9020,7 +9020,10 @@ export interface components {
          * SharedComponentEditRequest
          * @description An edit of the component `instance` in the shared file that defines
          *     it; saving it, `allow_invalid_sessions` writes it whatever the checks of
-         *     the sessions using it say (the component itself checking).
+         *     the sessions using it say (the component itself checking). The component
+         *     is checked as the sessions using it make it (each one's session type and
+         *     components package); `session_type` and `components_package` are for one
+         *     no session uses yet.
          */
         SharedComponentEditRequest: {
             /**

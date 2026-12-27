@@ -12,6 +12,7 @@ in the bridge. A session edit writes only files the editor may write
 
 from __future__ import annotations
 
+import functools
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Request
@@ -565,7 +566,10 @@ def new_shared_component(body: NewSharedComponent, request: Request) -> Any:
 class SharedComponentEditRequest(SavingHistory):
     """An edit of the component `instance` in the shared file that defines
     it; saving it, `allow_invalid_sessions` writes it whatever the checks of
-    the sessions using it say (the component itself checking)."""
+    the sessions using it say (the component itself checking). The component
+    is checked as the sessions using it make it (each one's session type and
+    components package); `session_type` and `components_package` are for one
+    no session uses yet."""
 
     edit: Edit
     instance: str
@@ -592,10 +596,8 @@ def _shared_edit_arguments(body: SharedComponentEditRequest, root: Path) -> dict
     from naavik.components.isolated_project import check_component
 
     return dict(root=root, reader=ConfinedFiles([root]), session_type=body.session_type,
-                check_sessions=_check_sessions(root),
-                check_component=lambda component, values: check_component(
-                    root, component, values, session_type=body.session_type,
-                    components_package=body.components_package))
+                components_package=body.components_package, check_sessions=_check_sessions(root),
+                check_component=functools.partial(check_component, root))
 
 
 def _plan_shared_edit(body: SharedComponentEditRequest, request: Request):
