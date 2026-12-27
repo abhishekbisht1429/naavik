@@ -188,6 +188,14 @@ test("once it ended, the stages it went through are with its run details, and wh
   await screen.findByRole("heading", { name: "Recorded" });
   const strip = within(await within(details()!).findByRole("group", { name: "Its progress by stage" }));
   expect(strip.getByLabelText("What it runs now").textContent).toBe("failed in setup: trained_model");
+  cleanup();
+
+  // One that failed having said only its plan: that it failed, nowhere named.
+  show({ ...ANALYSIS, experiment: state(NAME, { state: "failed (exit 1)" }), record: { exit_status: 1 } },
+    [...RECORDED, PLAN, event("run.finished", 5, { status: "failed", error: "boom" })]);
+  await screen.findByRole("heading", { name: "Recorded" });
+  expect(within(await within(details()!).findByRole("group", { name: "Its progress by stage" })).getByLabelText("What it runs now").textContent)
+    .toBe("failed");
 });
 
 test("an analysis whose checkpoint is not known is titled by its own name", async () => {

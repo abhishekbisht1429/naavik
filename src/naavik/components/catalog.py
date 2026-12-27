@@ -42,6 +42,7 @@ EVENT_TYPE_MODULES = (
     "naavik.quantities",
     "naavik.components.builtin.observability",
     "naavik.engine.session_events",
+    "naavik.session.stages",
     "naavik.launcher.actions.reporting",
     "naavik.launcher.actions.annotations",
     "naavik.bridge.operations",

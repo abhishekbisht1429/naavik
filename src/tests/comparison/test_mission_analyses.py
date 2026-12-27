@@ -258,16 +258,17 @@ def test_scored_by_an_analysis_each_run_says_the_checkpoint_its_value_is_of(anal
 
 # -- an analysis mission's own page ----------------------------------------------------------------
 
-ITERATIONS = {"path": "session_config.max_iterations"}
+DEPTH = {"component": "probe", "path": "depth"}
 OWN_SEED = {"path": "session_config.rng_seed"}
 
 
 def probes(tmp_path, receipts, sweep):
-    """An analysis mission over `sweep`'s checkpoints, its own setting `max_iterations` as written (10) and 20, its own
+    """An analysis mission over `sweep`'s checkpoints, its own setting `probe.depth` as written (10) and 20, its own
     seeds 1..4: each a training run (000, 001 alike) at a checkpoint (10 the first two, 20 the others)."""
     config = session()
     config["sessions"][0]["session_type"] = "analysis"
-    launch = launched(tmp_path, recipe("probe", overrides=[], vary=[{**ITERATIONS, "values": [10, 20]},
+    config["sessions"][0]["probe"] = {"depth": 10}
+    launch = launched(tmp_path, recipe("probe", overrides=[], vary=[{**DEPTH, "values": [10, 20]},
                                                                     {**OWN_SEED, "values": [1, 2, 3, 4]}]),
                       config=config, folder="probes", receipts=receipts)
     path = receipts / f"{launch.launch}.json"
@@ -282,8 +283,8 @@ def analysed_run(fetched, launch, task, trained, experiment, checkpoint, acc):
     index = int(task.rsplit("/", 1)[1])
     session_dir = fetched / launch.launch / "tasks" / task / "sessions" / "session_20261201_120000"
     session_dir.mkdir(parents=True)
-    own = {"rng_seed": 1 + index % 4, "max_iterations": [10, 20][index // 4]}
-    (session_dir / "config.yaml").write_text(yaml.safe_dump({"session_type": "analysis", "session_config": own}))
+    own = {"session_config": {"rng_seed": 1 + index % 4}, "probe": {"depth": [10, 20][index // 4]}}
+    (session_dir / "config.yaml").write_text(yaml.safe_dump({"session_type": "analysis", **own}))
     (session_dir.parent.parent / "variant.json").write_text("[]")
     source = {"mission": trained.launch, "experiment": experiment, "iteration": checkpoint, "into": INTO,
               "checkpoint": f"/m/{trained.launch}/tasks/{experiment}/checkpoints/{checkpoint}", "variant": []}
@@ -308,7 +309,7 @@ def test_analysis_configurations_stand_on_the_training_configurations_they_read(
     levels = {name: graph.nodes[node].level for name, node in by.items()}
     assert levels == {"as written 000": 1, "as written 001": 2, "20 000": 2, "20 001": 3}
     names = {fact.address: source for fact, source in zip(graph.facts, graph.sources)}
-    assert names == {"optimizer: optimizer.kwargs.lr": True, "session_config.max_iterations": False}
+    assert names == {"optimizer: optimizer.kwargs.lr": True, "probe: depth": False}
     (start,) = graph.starts
     assert (start.source, start.session_file, start.node) == ("configs/train.yaml", "configs/train.yaml", by["as written 000"])
     # Linked by one step on either side; the third training configuration, not analysed, is not placed.
@@ -417,7 +418,7 @@ def test_the_bridge_gives_an_analysis_missions_overview_on_the_training_it_read(
     assert [item["name"] for item in overview["quantities"]] == ["acc"]
     assert overview["trained"] == [{"launch": sweep.launch, "file": "batch.yaml", "number": 1}]
     assert {fact["address"]: fact["source"] for fact in overview["facts"]} == {
-        "optimizer: optimizer.kwargs.lr": True, "session_config.max_iterations": False}
+        "optimizer: optimizer.kwargs.lr": True, "probe: depth": False}
     (start,) = overview["starts"]
     assert (start["source_file"], start["session_file"]) == ("configs/train.yaml", "configs/train.yaml")
     by_name = {item["name"]: item for item in overview["experiments"]}

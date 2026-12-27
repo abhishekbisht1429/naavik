@@ -39,7 +39,8 @@ export function RunStrip({ plan, now, done, tone, perSecond = null, stoppedAs = 
   const place = stagePlace(plan, now, done);
   const position = useGlide(place.position, tone === "highlight" ? GLIDE_MS : 0) ?? place.position;
   const left = strip.pass && !done && !stoppedAs ? leftText(now?.iteration ?? null, strip.iterations, perSecond) : null;
-  const said = stoppedAs ? `${stoppedAs} in ${place.said}` : done && strip.pass ? `done · ${strip.iterations} ${strip.unit === "batch" ? "batches" : "iterations"}` : place.said;
+  // Stopped short: where, when it had said where it was.
+  const said = stoppedAs ? (now ? `${stoppedAs} in ${place.said}` : stoppedAs) : done && strip.pass ? `done · ${strip.iterations} ${strip.unit === "batch" ? "batches" : "iterations"}` : place.said;
   return (
     <Stack gap={4} className="run-strip" data-tone={tone} role="group" aria-label="Its progress by stage">
       <div className="run-strip-names" aria-hidden="true">
