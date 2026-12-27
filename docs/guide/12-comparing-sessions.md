@@ -145,8 +145,8 @@ per tag and, when a step goes backwards, drops later points without a word;
 
 To look at the same sessions in TensorBoard itself,
 `naavik.reporting.sources.tensorboard_command` gives the command to run,
-each session under its name (`tensorboard --logdir_spec name:dir,...`); the
-control room's comparison page shows it to copy. Nothing is served for you:
+each session under its name (`tensorboard --logdir_spec name:dir,...`).
+Nothing is served for you:
 TensorBoard has no sign-in, so whoever runs it decides where it listens.
 
 **Resumed sessions.** A resume is a new run of the same session: it adds a
@@ -320,62 +320,38 @@ write nothing.
 
 ## In the control room
 
-`naavik bridge` shows the same report in a browser, on its **Comparisons**
-page (or **Compare sessions** on a launch's page, or with runs picked on the
-runs page). Pick launches and runs, type metrics as on the command line
-(`loss:min`), and turn seed groups on or off; the address keeps all of it, so
-a comparison can be bookmarked or sent. The page shows the seed groups and
-the sessions as tables (click a metric's header to order by it, best first),
-the shared settings, and the problems, and below them each metric's curves:
-a line per session and, for each seed group, its mean with a ±std band and a
-lighter min-max band. A long curve is thinned for drawing (its highest and
-lowest points kept) and the page says so. It refreshes while sessions run.
-When the sessions are [analyses](#analysis-launches-compared-by-their-training)
-of checkpoints from more than one point of training (`source iteration`
-differs), an **Across checkpoints** section comes before the curves: for each metric, its
-value (last, best, mean of the last N, or mean of all its values, for an
-analysis that goes through many batches; picked there) against the
-iteration of the checkpoint analysed, a line per other setting that differs
-(a seed group's mean, with a ±std band), so how a trained model's analysis
-changes over its training is read at a glance.
+`naavik bridge` compares launches in a browser, on its **Comparisons** page
+(or **Compare sessions** on a launch's page). Pick launches, some of a launch's
+experiments, or a graph [tag](../concepts/tags.md) for the experiments it
+selects, whatever launches they are of; the address keeps what is picked, so
+a comparison can be bookmarked or sent.
 
-That is the page's **Outcomes**. Launches' experiments (not recorded runs)
-can be looked at through other lenses too, picked above the tables and kept
-in the address; a graph [tag](../concepts/tags.md) can be picked beside
-launches, for the experiments it selects, whatever launches they are of:
+The page shows the [mission overview](08-missions.md) of what is picked,
+whatever mission files its launches are of: their configurations as a tree
+(or on the ring), each scored by the outcome chosen, the best and the way to
+it, the selected one with its runs and curves, and what each setting does. A
+mission's own Overview tab is this view of every launch of its file. The
+tree has a column per setting the configurations differ in; **Add a column**
+offers more to split them by: the launch, the run, the seed, the commit, the
+mission file's version, the host, and what the runs recorded of their
+environment (python, torch, CUDA, the packages, the devices) where they
+differ. A column's heading offers the runs compared by that column alone.
+Two or more sides are read against a baseline; mission files compared come
+first, as a tree of their jobs, recipes and settings with each file's value.
 
-- **Overview**: the [mission overview](08-missions.md) of what is picked,
-  whatever mission files its launches are of: their configurations on the
-  ring or as a tree, each scored, the best and the way to it, the selected
-  one with its runs and curves, what each setting does. A mission's own
-  Overview tab is this view of every launch of its file.
-- **Config**: what their configs differ in, by what they mean
-  ([comparing](../concepts/comparing.md)): a column per group of the same
-  configuration (*G1*, its experiments under it), each setting that differs
-  under its component, each value with where it comes from (*vary*,
-  *override*, *session file*, *default* when filled in). The components not
-  every one has come first; what comes with such a component, and what all
-  share, are folded below.
-- **Code & environment**: what their runs recorded: the commit, the host,
-  python, torch, CUDA and the packages, the framework's version, the devices.
-- **Cost**: over every run of each (resumes and restarts): how many, their
-  hours and GPU-hours, how the latest ended.
+The tables of sessions and seed groups are the command line's
+(`naavik summarize`, above), and the TensorBoard command is Python's
+(`tensorboard_command`, above): the page does not show them.
 
-A column says the value its experiments agree on, else *varies (n)* (the
-values its tooltip); what adds up (runs, hours) is summed over them. The
-metrics and seed groups above belong to Outcomes and show with it.
-
-Like the command, it reads only what is on this machine. A launch that ran
-elsewhere and is not fetched yet is named with a "Fetch its metrics" button:
-it is the Fetch operation of the launch page with what a comparison needs
+Like the command, the page reads only what is on this machine. A launch that
+ran elsewhere and is not fetched yet is offered by the overview's **Fetch**
+buttons: the Fetch operation of the launch page with what a comparison needs
 only, every experiment's files but its checkpoints and logs (`naavik fetch
 LAUNCH --state all --checkpoints none --no-logs`). It deletes nothing, is
 small and can be repeated, so one click starts it, with nothing to confirm;
 its plan is shown first only when something is wrong with it (a warning,
-nothing to fetch, or it did not start). The mission overview's **Fetch**
-buttons are the same. Once it succeeds the page compares again. A launch read from a copy says so,
-with where it ran and when it was last fetched; the copy is not refreshed by
-itself, so "Fetch again" brings what the experiments wrote since.
+nothing to fetch, or it did not start). A copy is not refreshed by itself:
+fetching again brings what the experiments wrote since.
 
 ## Other formats and Python
 

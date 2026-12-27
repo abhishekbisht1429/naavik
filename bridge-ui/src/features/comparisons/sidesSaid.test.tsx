@@ -63,7 +63,7 @@ test("a side said in the address is taken out on its line: the address drops it,
   expect(await screen.findByRole("region", { name: "Launch history" })).toBeTruthy();
   expect(screen.queryByRole("region", { name: "The verdict of the sides" })).toBeNull();
   fireEvent.click(within(screen.getByRole("region", { name: "What is compared" })).getByRole("button", { name: "Remove slow" }));
-  expect(await screen.findByText("Pick missions to compare their sessions.")).toBeTruthy();
+  expect(await screen.findByText("Pick launches or tags to compare.")).toBeTruthy();
 });
 
 test("launches and tags picked form sides as ever, with no control to take one out of the address", async () => {

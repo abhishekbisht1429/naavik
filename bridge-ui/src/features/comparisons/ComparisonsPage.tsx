@@ -1,97 +1,17 @@
-/** Experiments compared: the launches, experiments, graph tags and runs
- * picked (kept in the address), looked at through one lens at a time (kept
- * there too). Outcomes: their sessions as `summarize` compares them, a
- * table of seed groups and one of the sessions (the hyperparameters that
- * differ, then each metric), their curves, the config they share, and the
- * problems the bridge found. The other lenses are of launches' experiments
- * (`targetsOf`): what their configs differ in, what their runs recorded of
- * the code and the machine, and what they cost. A mission that ran
- * elsewhere is read from its fetched copy: the page offers to fetch its
- * metrics (the Fetch operation, without checkpoints or logs), and to fetch
- * them again. */
+/** Experiments compared: the launches, experiments and graph tags picked (kept in the address), overviewed as a
+ * mission's launches are (`ExperimentsOverview`): their configurations as a tree or on the ring, each scored; two or
+ * more sides compared on it. (The page once had more to look at them through, a lens each: their sessions'
+ * outcomes, their configs, what their runs recorded and what they cost. The address may still name one: it is the
+ * overview whatever it names.) */
 
-import { Accordion, Alert, Button, Code, CopyButton, Group, List, MultiSelect, SegmentedControl, Stack, Switch, TagsInput, Text, Title } from "@mantine/core";
+import { Group, MultiSelect, Stack, Text, Title } from "@mantine/core";
 import { type RefObject, useMemo, useRef } from "react";
 
 import { useDomain, usePaged } from "../../api/hooks";
-import { DataTable, columnsOf } from "../../ui/DataTable";
-import { at, valueText } from "../../ui/format";
-import { Loading } from "../../ui/Loading";
-import { REFRESH_MS } from "../launches/LaunchesPage";
 import { InMission } from "./overview/InMission";
-import { AcrossCheckpointsSection } from "./AcrossCheckpointsSection";
-import { ConfigLens } from "./ConfigLens";
-import { CurvesSection } from "./CurvesSection";
-import { FetchMetrics, NotFetched } from "./FetchMetrics";
 import { ExperimentsOverview } from "./overview/MissionOverview";
-import { RecordsLens } from "./RecordsLens";
-import { type ComparisonSearch, comparisonQuery, comparisonSearch, hasSources, type Lens, LENSES, missionsToFetch, targetsOf } from "./search";
+import { type ComparisonSearch, comparisonSearch, hasSources, targetsOf } from "./search";
 import { pickedSides, wholeSides, withWhole } from "./sides";
-import {
-  type GroupRow,
-  type SessionRow,
-  type Summary,
-  fieldHeader,
-  groupCell,
-  groupStats,
-  hyperparameterColumns,
-  sessionValue,
-  statsText,
-} from "./tables";
-import { AnchorLink } from "../../ui/links";
-import { launchPage } from "../home/pages";
-
-/** Each metric's fields reported, in order: its tag, the field, and
- * whether higher is better (a `max` metric sorts highest first). */
-function metricFields(summary: Summary): { tag: string; field: string; highFirst: boolean }[] {
-  return summary.metrics.flatMap((metric) =>
-    summary.fields
-      .filter((field) => field !== "best" || metric.direction !== null)
-      .map((field) => ({ tag: metric.tag, field, highFirst: metric.direction === "max" })),
-  );
-}
-
-function sessionColumns(summary: Summary) {
-  const column = columnsOf<SessionRow>();
-  return [
-    column.accessor("session_id", { header: "Session", cell: (cell) => <Code>{cell.getValue()}</Code> }),
-    ...(summary.groups ? [column.accessor((row) => row.group ?? "", { id: "group", header: "Group" })] : []),
-    ...hyperparameterColumns(summary, false).map((hyper) =>
-      column.accessor((row) => valueText(row.hyperparameters[hyper.name]), { id: `h:${hyper.name}`, header: hyper.name }),
-    ),
-    ...metricFields(summary).map(({ tag, field, highFirst }) =>
-      column.accessor((row) => sessionValue(row, tag, field) ?? undefined, {
-        id: `m:${tag}:${field}`,
-        header: fieldHeader(tag, field, summary.last_n),
-        sortFn: "basic",
-        sortDescFirst: highFirst,
-        sortUndefined: "last",
-        cell: (cell) => valueText(cell.getValue()),
-      }),
-    ),
-  ];
-}
-
-function groupColumns(summary: Summary) {
-  const column = columnsOf<GroupRow>();
-  return [
-    column.accessor("name", { header: "Group" }),
-    column.accessor((row) => row.members.length, { id: "members", header: "Sessions", sortFn: "basic" }),
-    ...hyperparameterColumns(summary, true).map((hyper) =>
-      column.accessor((row) => groupCell(row, hyper.name), { id: `h:${hyper.name}`, header: hyper.name }),
-    ),
-    ...metricFields(summary).map(({ tag, field, highFirst }) =>
-      column.accessor((row) => groupStats(row, tag, field)?.mean ?? undefined, {
-        id: `m:${tag}:${field}`,
-        header: fieldHeader(tag, field, summary.last_n),
-        sortFn: "basic",
-        sortDescFirst: highFirst,
-        sortUndefined: "last",
-        cell: (cell) => statsText(groupStats(cell.row.original, tag, field)),
-      }),
-    ),
-  ];
-}
 
 /** Which of a mission's experiments to compare; none picked: all. */
 function Experiments({ mission, search, onSearch }: { mission: string } & Searched) {
@@ -182,25 +102,6 @@ function Sources({ search, onSearch, launchesRef }: Searched & {
       ) : (
         search.mission.map((mission) => <Experiments key={mission} mission={mission} search={search} onSearch={onSearch} />)
       )}
-      {/* How the outcomes are read: of that lens alone. */}
-      {lensOf(search) === "outcomes" && (
-        <>
-          <TagsInput
-            label="Metrics"
-            description="tag, or tag:min / tag:max for its best"
-            placeholder={search.metric.length ? undefined : "every tag"}
-            value={search.metric}
-            onChange={(metric) => onSearch({ ...search, metric })}
-            miw={240}
-          />
-          <Switch
-            label="Seed groups"
-            checked={search.seed_groups}
-            onChange={(event) => onSearch({ ...search, seed_groups: event.currentTarget.checked })}
-            mb={8}
-          />
-        </>
-      )}
     </Group>
   );
 }
@@ -208,127 +109,6 @@ function Sources({ search, onSearch, launchesRef }: Searched & {
 type Searched = { search: ComparisonSearch; onSearch: (search: ComparisonSearch) => void };
 /** Brings the reader to the page's pickers, to pick more to compare. */
 type PickingMore = { onPickMore: () => void };
-
-/** Where each mission is read: a fetched copy says from where and when, and
- * can be fetched again (it is not refreshed by itself). */
-function ReadFrom({ summary }: { summary: Summary }) {
-  const copies = summary.sources.filter((source) => source.fetched);
-  if (copies.length === 0) return null;
-  return (
-    <Stack gap={4} aria-label="Fetched copies">
-      {copies.map((source) => (
-        <Group key={source.mission} gap="xs">
-          <Text size="sm">
-            <AnchorLink {...launchPage(source.mission)} ff="monospace" size="sm">{source.mission}</AnchorLink> is read from a copy fetched
-            {source.host ? ` from ${source.host}` : ""}
-            {source.fetched_at ? ` at ${at(source.fetched_at)}` : " by hand"}
-          </Text>
-          <FetchMetrics mission={source.mission} label={`Fetch ${source.mission} again`} />
-        </Group>
-      ))}
-    </Stack>
-  );
-}
-
-/** The command that shows the sessions compared in TensorBoard, each under
- * its session id, to copy and run (the bridge serves no TensorBoard: it has
- * no sign-in, so whoever runs it chooses where it listens). */
-function TensorBoardCommand({ command }: { command: string | null }) {
-  if (!command) return null;
-  return (
-    <Stack gap={4}>
-      <Group gap="xs">
-        <Text size="sm" fw={600}>
-          In TensorBoard
-        </Text>
-        <CopyButton value={command}>
-          {({ copied, copy }) => (
-            <Button size="compact-xs" variant="light" onClick={copy}>
-              {copied ? "Copied" : "Copy the command"}
-            </Button>
-          )}
-        </CopyButton>
-      </Group>
-      <Code block aria-label="The TensorBoard command">
-        {command}
-      </Code>
-    </Stack>
-  );
-}
-
-function Comparison({ summary, search, onSearch }: { summary: Summary } & Searched) {
-  const shared = Object.entries(summary.shared);
-  return (
-    <Stack>
-      <ReadFrom summary={summary} />
-      {summary.problems.length > 0 && (
-        <Alert color="yellow" title="Problems">
-          <List size="sm" aria-label="Problems">
-            {summary.problems.map((problem) => (
-              <List.Item key={problem}>{problem}</List.Item>
-            ))}
-          </List>
-        </Alert>
-      )}
-      {summary.groups && (
-        <>
-          <Title order={5}>Seed groups</Title>
-          <DataTable rows={summary.groups} columns={groupColumns(summary)} rowKey={(row) => row.name} label="Seed groups" />
-        </>
-      )}
-      <Title order={5}>Sessions</Title>
-      <DataTable rows={summary.sessions} columns={sessionColumns(summary)} rowKey={(row) => row.session_id} label="Sessions" />
-      <AcrossCheckpointsSection summary={summary} search={search} />
-      <CurvesSection summary={summary} search={search} onSearch={onSearch} />
-      <TensorBoardCommand command={summary.tensorboard_command} />
-      <Accordion variant="contained">
-        <Accordion.Item value="shared">
-          <Accordion.Control>Shared by every session ({shared.length} keys)</Accordion.Control>
-          <Accordion.Panel>
-            <List size="xs" aria-label="Shared config" ff="monospace">
-              {shared.map(([key, value]) => (
-                <List.Item key={key}>
-                  {key} = {valueText(value)}
-                </List.Item>
-              ))}
-            </List>
-            {summary.unknown_config_sessions.length > 0 && (
-              <Text size="xs" c="dimmed" mt="xs">
-                not known for {summary.unknown_config_sessions.join(", ")} (no config read)
-              </Text>
-            )}
-          </Accordion.Panel>
-        </Accordion.Item>
-      </Accordion>
-    </Stack>
-  );
-}
-
-function Summarized({ search, onSearch }: Searched) {
-  const summary = useDomain("/api/v1/comparisons/summary", { params: { query: comparisonQuery(search) } }, { refetchInterval: REFRESH_MS });
-  const toFetch = missionsToFetch(summary.error, search.mission);
-  if (toFetch.length > 0) return <NotFetched missions={toFetch} />;
-  return (
-    <Loading query={summary}>
-      {(data) => (
-        <Stack>
-          {/* Launches a tag reaches whose runs are not here: what is here is compared, the rest offered. */}
-          {(data.not_here ?? []).length > 0 && <NotFetched missions={data.not_here ?? []} />}
-          <Comparison summary={data} search={search} onSearch={onSearch} />
-        </Stack>
-      )}
-    </Loading>
-  );
-}
-
-const LENS_NAMES: Record<Lens, string> = {
-  outcomes: "Outcomes", overview: "Overview", config: "Config", code: "Code & environment", cost: "Cost",
-};
-
-/** The lenses offered: every one of launches' experiments; of recorded runs alone, their outcomes. */
-function lensesOf(search: ComparisonSearch): Lens[] {
-  return targetsOf(search).length && !search.run.length ? [...LENSES] : [LENSES[0]];
-}
 
 /** The experiments picked as a mission's launches are overviewed: their configurations on the ring or as a tree,
  * each scored, the best and the way to it, what each setting does. Two or more sides (those the address says
@@ -348,34 +128,6 @@ function OverviewLens({ search, onSearch, onPickMore }: Searched & PickingMore) 
   return <ExperimentsOverview of={of} name="compared" sidesAsked={sides} />;
 }
 
-/** The lens looked at: the one the address names when it is offered, else the outcomes. */
-function lensOf(search: ComparisonSearch): Lens {
-  return search.lens && lensesOf(search).includes(search.lens) ? search.lens : LENSES[0];
-}
-
-function Lenses({ search, onSearch, onPickMore }: Searched & PickingMore) {
-  const offered = lensesOf(search);
-  const lens = lensOf(search);
-  const targets = targetsOf(search);
-  return (
-    <Stack>
-      {offered.length > 1 && (
-        <SegmentedControl
-          aria-label="What is looked at"
-          data={offered.map((value) => ({ value, label: LENS_NAMES[value] }))}
-          value={lens}
-          onChange={(value) => onSearch(comparisonSearch({ ...search, lens: value }))}
-          style={{ alignSelf: "flex-start" }}
-        />
-      )}
-      {lens === "overview" ? <OverviewLens search={search} onSearch={onSearch} onPickMore={onPickMore} />
-        : lens === "config" ? <ConfigLens targets={targets} />
-        : lens === "code" || lens === "cost" ? <RecordsLens targets={targets} lens={lens} />
-          : <Summarized search={search} onSearch={onSearch} />}
-    </Stack>
-  );
-}
-
 export function ComparisonsPage({ search, onSearch }: { search: ComparisonSearch; onSearch: (search: ComparisonSearch) => void }) {
   const launchesRef = useRef<HTMLInputElement>(null);
   // To the launches' picker, opened: where one more is picked to compare.
@@ -387,11 +139,11 @@ export function ComparisonsPage({ search, onSearch }: { search: ComparisonSearch
     <Stack>
       <Title order={3}>Comparisons</Title>
       <Sources search={search} onSearch={onSearch} launchesRef={launchesRef} />
-      {hasSources(search) ? (
-        <Lenses search={search} onSearch={onSearch} onPickMore={pickMore} />
+      {targetsOf(search).length > 0 ? (
+        <OverviewLens search={search} onSearch={onSearch} onPickMore={pickMore} />
       ) : (
         <Text size="sm" c="dimmed">
-          Pick missions to compare their sessions.
+          {hasSources(search) ? "Recorded runs alone have no overview: pick launches or tags to compare." : "Pick launches or tags to compare."}
         </Text>
       )}
     </Stack>
