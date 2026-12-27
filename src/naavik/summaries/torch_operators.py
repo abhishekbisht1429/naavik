@@ -216,6 +216,12 @@ class TorchOperators(SummaryOperators):
                            torch.full_like(weight, torch.nan))
         return mean.cpu().numpy()
 
+    def total(self, summaries) -> np.ndarray:
+        weight = summaries["weight"]
+        total = torch.where(weight > 0, summaries["reference"] * weight + summaries["total"],
+                            torch.full_like(weight, torch.nan))
+        return total.cpu().numpy()
+
     def sample_deviation(self, summaries) -> np.ndarray:
         count, weight = summaries["count"].to(torch.float64), summaries["weight"]
         freedom = torch.where(weight == count, count - 1, weight * (count - 1) / count)

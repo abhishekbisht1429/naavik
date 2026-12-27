@@ -66,7 +66,8 @@ def chart_fields(quantities: AnalysisQuantities) -> ChartFields:
     made += [ChartField(name, "coordinate", "entries", values=tuple(labels), axes=(name,))
              for name, labels in axes.items() if name not in settings]
     made += [ChartField(quantity.name, "measure", "entries" if quantity.axes else "value", values=quantity.entries,
-                        axes=tuple(axis.name for axis in quantity.axes), fields=quantity.fields)
+                        axes=tuple(axis.name for axis in quantity.axes), fields=quantity.fields,
+                        combine=quantity.combine)
              for quantity in quantities.quantities]
     return ChartFields(tuple(made))
 

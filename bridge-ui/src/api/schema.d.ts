@@ -2857,6 +2857,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/presentation/analysis/combine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Chosen Combines
+         * @description The combine strategies chosen for this repository's analyses.
+         */
+        get: operations["chosen_combines_api_v1_presentation_analysis_combine_get"];
+        /**
+         * Choose Combine
+         * @description Choose how a quantity of an analysis session file's analyses is
+         *     combined over their batches; the choices for that file now.
+         */
+        put: operations["choose_combine_api_v1_presentation_analysis_combine_put"];
+        post?: never;
+        /**
+         * Unchoose Combine
+         * @description Remove the choice for a quantity: what the session file says stands
+         *     again. The choices for that file now.
+         */
+        delete: operations["unchoose_combine_api_v1_presentation_analysis_combine_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/presentation/analysis/values": {
         parameters: {
             query?: never;
@@ -3602,6 +3632,14 @@ export interface components {
             role: string;
             /** Fields */
             fields: string[];
+            /** Combine */
+            combine: string | null;
+            /** Combine Source */
+            combine_source: string | null;
+            /** Combines */
+            combines: string[];
+            /** Sample Axis */
+            sample_axis: string | null;
             /** Weight */
             weight: string | null;
             /** Weighs */
@@ -4113,6 +4151,8 @@ export interface components {
              * @default []
              */
             fields?: string[];
+            /** Combine */
+            combine?: string | null;
         };
         /**
          * ChartFieldView
@@ -4133,6 +4173,8 @@ export interface components {
             axes: string[];
             /** Fields */
             fields: string[];
+            /** Combine */
+            combine: string | null;
         };
         /**
          * ChartFields
@@ -4312,6 +4354,53 @@ export interface components {
             source: string;
             /** Seed */
             seed: boolean;
+        };
+        /** CombineChoiceList */
+        CombineChoiceList: {
+            /** Items */
+            items: components["schemas"]["CombineChoiceView-Output"][];
+        };
+        /**
+         * CombineChoiceView
+         * @description How a quantity of the analyses of an analysis session file is combined
+         *     over their batches, as chosen where results are shown: it stands in
+         *     place of what the session file's `data_recorder` says.
+         */
+        "CombineChoiceView-Input": {
+            /** Session File */
+            session_file: string;
+            /** Quantity */
+            quantity: string;
+            /**
+             * Combine
+             * @enum {string}
+             */
+            combine: "none" | "mean" | "sum" | "min" | "max" | "last" | "concat";
+            /** Weight */
+            weight?: string | null;
+            /** Sample Axis */
+            sample_axis?: string | null;
+        };
+        /**
+         * CombineChoiceView
+         * @description How a quantity of the analyses of an analysis session file is combined
+         *     over their batches, as chosen where results are shown: it stands in
+         *     place of what the session file's `data_recorder` says.
+         */
+        "CombineChoiceView-Output": {
+            /** Session File */
+            session_file: string;
+            /** Quantity */
+            quantity: string;
+            /**
+             * Combine
+             * @enum {string}
+             */
+            combine: "none" | "mean" | "sum" | "min" | "max" | "last" | "concat";
+            /** Weight */
+            weight: string | null;
+            /** Sample Axis */
+            sample_axis: string | null;
         };
         /** ComparedComponentView */
         ComparedComponentView: {
@@ -7235,6 +7324,8 @@ export interface components {
             role: string;
             /** Fields */
             fields: string[];
+            /** Combine */
+            combine: string | null;
             /** Settings */
             settings: {
                 [key: string]: unknown;
@@ -7295,7 +7386,7 @@ export interface components {
         /**
          * OverviewAnalysisOutcomeView
          * @description The outcome from analyses the configurations are scored by: an entry (`analysis_entries`), read as
-         *     `field` (null: its role's first) of its `part` (a family's key, a tensor's label; null: their mean), at each
+         *     `field` (null: by its combine strategy) of its `part` (a family's key, a tensor's label; null: their mean), at each
          *     configuration's latest checkpoint analysed or its best.
          */
         OverviewAnalysisOutcomeView: {
@@ -7541,7 +7632,8 @@ export interface components {
         /**
          * OverviewQuantityView
          * @description What an analysis mission's analyses recorded: a quantity, its kind (`scalar`, `family`, `tensor`,
-         *     `summary`) and entries, its role and the fields it may be read as (the first by default).
+         *     `summary`) and entries, its role, the fields it may be read as by name, and how it is combined over an
+         *     analysis's batches (`combine`, what it is read as when no field is asked; null: nothing says one).
          */
         OverviewQuantityView: {
             /** Name */
@@ -7554,6 +7646,8 @@ export interface components {
             role: string;
             /** Fields */
             fields: string[];
+            /** Combine */
+            combine: string | null;
         };
         /**
          * OverviewSourceView
@@ -9999,7 +10093,7 @@ export interface operations {
                 own?: string | null;
                 /** @description Of a family or tensor quantity, this entry (a key, a label); none: their mean. */
                 part?: string | null;
-                /** @description How each analysis is read (`mean`, `min`, `max`, `last`); none: its quantity's first. */
+                /** @description How each analysis is read (`mean`, `sum`, `min`, `max`, `last`); none: by its quantity's combine strategy. */
                 field?: string | null;
                 /** @description At each configuration's `latest` checkpoint analysed, or its `best`. */
                 checkpoint?: string;
@@ -10055,7 +10149,7 @@ export interface operations {
                 own?: string | null;
                 /** @description Of a family or tensor quantity, this entry (a key, a label); none: their mean. */
                 part?: string | null;
-                /** @description How each analysis is read (`mean`, `min`, `max`, `last`); none: its quantity's first. */
+                /** @description How each analysis is read (`mean`, `sum`, `min`, `max`, `last`); none: by its quantity's combine strategy. */
                 field?: string | null;
                 /** @description At each configuration's `latest` checkpoint analysed, or its `best`. */
                 checkpoint?: string;
@@ -14725,12 +14819,111 @@ export interface operations {
             };
         };
     };
+    chosen_combines_api_v1_presentation_analysis_combine_get: {
+        parameters: {
+            query?: {
+                /** @description Only the choices for this analysis session file; left out: every one. */
+                session_file?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CombineChoiceList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    choose_combine_api_v1_presentation_analysis_combine_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CombineChoiceView-Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CombineChoiceList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    unchoose_combine_api_v1_presentation_analysis_combine_delete: {
+        parameters: {
+            query: {
+                /** @description The analysis session file. */
+                session_file: string;
+                /** @description The quantity whose choice is removed. */
+                quantity: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CombineChoiceList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     presented_analysis_values_api_v1_presentation_analysis_values_get: {
         parameters: {
             query: {
                 /** @description The quantity: a scalar's tag, a family's name, or a tensor's. */
                 quantity: string;
-                /** @description The value of each analysis over its samples: `mean`, `min` or `max` (and `last` for a quantity declared `progress`); left out: the first its role has. */
+                /** @description The value of each analysis over its batches: `mean`, `sum`, `min`, `max` or `last`; left out: by the quantity's combine strategy (refused with `combine_not_chosen` when it has none). */
                 field?: string | null;
                 /** @description An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's). */
                 repeats?: string;
@@ -14796,7 +14989,7 @@ export interface operations {
             query: {
                 /** @description The quantity: a scalar's tag, a family's name, or a tensor's. */
                 quantity: string;
-                /** @description The value of each analysis over its samples: `mean`, `min` or `max` (and `last` for a quantity declared `progress`); left out: the first its role has. */
+                /** @description The value of each analysis over its batches: `mean`, `sum`, `min`, `max` or `last`; left out: by the quantity's combine strategy (refused with `combine_not_chosen` when it has none). */
                 field?: string | null;
                 /** @description An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's). */
                 repeats?: string;

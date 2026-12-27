@@ -4,10 +4,11 @@ what changed since a cursor; what they recorded; and where they come from."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import APIRouter, Body, Depends, Query
+from fastapi import APIRouter, Body, Depends, Query, Request
 
+from naavik.bridge.api.model import ApiModel
 from naavik.bridge.api.v1.comparisons import Compared
 from naavik.bridge.api.v1.routing import FromDomain, Reading, domain_route
 from naavik.presentation import DEFAULT_POINTS, AnalysedCheckpoint, ChartFields, ChartMeasure, ChartPick
@@ -301,9 +302,18 @@ class AnalysisQuantityView(FromDomain):
     #: The axis its entries are along, and their labels; None and [] for a scalar.
     axis: str | None
     entries: list[str]
-    #: `sample` or `progress`, and the values it may be asked for (the first is given unasked).
+    #: `sample` or `progress`, and the values it may be asked for by name.
     role: str
     fields: list[str]
+    #: How its records, one per batch, are combined into an analysis's result; None: not combined. Where that
+    #: comes from: `config` (the session file's `data_recorder`), `override` (chosen with
+    #: `/presentation/analysis/combine`), `mixed` (the analyses shown do not agree: `combine` is None), None.
+    combine: str | None
+    combine_source: str | None
+    #: The strategies it can be combined by.
+    combines: list[str]
+    #: The axis of a tensor that holds its samples; None: none, or not a tensor.
+    sample_axis: str | None
     #: The quantity weighing its values (None: 1 each); the quantities it is the weight of.
     weight: str | None
     weighs: list[str]
@@ -357,9 +367,9 @@ class AnalysisQuantitiesView(FromDomain):
     launches: list[str]
 
 
-_ANALYSIS_FIELD = Query(None, description="The value of each analysis over its samples: `mean`, `min` or `max` "
-                                          "(and `last` for a quantity declared `progress`); left out: the first its "
-                                          "role has.")
+_ANALYSIS_FIELD = Query(None, description="The value of each analysis over its batches: `mean`, `sum`, `min`, `max` "
+                                          "or `last`; left out: by the quantity's combine strategy (refused with "
+                                          "`combine_not_chosen` when it has none).")
 _REPEATS = Query("newest", description="An analysis run again on a checkpoint: `newest` (its newest repeat stands "
                                        "for it) or `pooled` (every repeat's samples as one analysis's).")
 _ANALYSIS = Query(None, description="Only the analyses that ran this analysis session file; left out: every one.")
@@ -378,7 +388,75 @@ def presented_analysis_quantities(analysis: str | None = _ANALYSIS, compared: Co
     runs they analysed and the settings they differ in."""
     from naavik.presentation import analysis_quantities
 
-    return analysis_quantities(compared.selection(), analysis=analysis)
+    return analysis_quantities(compared.selection(), analysis=analysis, combines=_combines(compared.root))
+
+
+def _combines(repository) -> dict:
+    """The combine strategies chosen for the repository's analyses (`actions.combine_choices`)."""
+    from naavik.launcher.actions.combine_choices import combine_choices
+
+    return combine_choices(repository)
+
+
+class CombineChoiceView(ApiModel):
+    """How a quantity of the analyses of an analysis session file is combined
+    over their batches, as chosen where results are shown: it stands in
+    place of what the session file's `data_recorder` says."""
+
+    #: The analysis session file, as its launches record it (`configs/probe.yaml`).
+    session_file: str
+    quantity: str
+    #: `none`: not combined, whatever the session file says.
+    combine: Literal["none", "mean", "sum", "min", "max", "last", "concat"]
+    #: The scalar a `mean` weighs each value by; None: every value alike.
+    weight: str | None = None
+    #: The axis of a tensor that holds its samples; None: the one the session file says, if any.
+    sample_axis: str | None = None
+
+
+class CombineChoiceList(ApiModel):
+    items: list[CombineChoiceView]
+
+
+def _choices(chosen: dict, session_file: str | None = None) -> CombineChoiceList:
+    return CombineChoiceList(items=[
+        CombineChoiceView(session_file=file, quantity=quantity, **choice.as_json())
+        for (file, quantity), choice in chosen.items() if session_file is None or file == session_file])
+
+
+@router.get("/presentation/analysis/combine", response_model=CombineChoiceList)
+def chosen_combines(request: Request,
+                    session_file: str | None = Query(None, description="Only the choices for this analysis "
+                                                                       "session file; left out: every one.")):
+    """The combine strategies chosen for this repository's analyses."""
+    return _choices(_combines(request.app.state.settings.repository), session_file)
+
+
+@router.put("/presentation/analysis/combine", response_model=CombineChoiceList)
+def choose_combine(body: CombineChoiceView, request: Request):
+    """Choose how a quantity of an analysis session file's analyses is
+    combined over their batches; the choices for that file now."""
+    from naavik.launcher.actions.combine_choices import choose_combine as choose
+    from naavik.presentation import PresentationError
+    from naavik.quantities import CombineChoice
+
+    try:
+        choice = CombineChoice(body.combine, body.weight, body.sample_axis)
+    except ValueError as problem:
+        raise PresentationError(str(problem)) from None
+    return _choices(choose(request.app.state.settings.repository, body.session_file, body.quantity, choice),
+                    body.session_file)
+
+
+@router.delete("/presentation/analysis/combine", response_model=CombineChoiceList)
+def unchoose_combine(request: Request,
+                     session_file: str = Query(..., description="The analysis session file."),
+                     quantity: str = Query(..., description="The quantity whose choice is removed.")):
+    """Remove the choice for a quantity: what the session file says stands
+    again. The choices for that file now."""
+    from naavik.launcher.actions.combine_choices import choose_combine as choose
+
+    return _choices(choose(request.app.state.settings.repository, session_file, quantity, None), session_file)
 
 
 @domain_route(router, "/presentation/analysis/values", AnalysisValuesView)
@@ -394,7 +472,7 @@ def presented_analysis_values(
     from naavik.presentation import analysis_values
 
     return analysis_values(compared.selection(), quantity, field=field, repeats=repeats, analysis=analysis, entry=entry,
-                           along=along, checkpoints=checkpoints)
+                           along=along, checkpoints=checkpoints, combines=_combines(compared.root))
 
 
 def _experiment_session(mission: str, experiment: str, reading: Reading):
@@ -720,6 +798,8 @@ class ChartFieldView(FromDomain):
     values: list[Any]
     axes: list[str]
     fields: list[str]
+    #: A measure's combine strategy (the value it has when none is asked for by name); None: nothing says one.
+    combine: str | None
 
 
 class ChartFieldsView(FromDomain):
@@ -773,7 +853,8 @@ def presented_analysis_chart(
     from naavik.presentation import analysis_chart
 
     return analysis_chart(compared.selection(), measures or (), keep or (), held=held, averaged=averaged or (),
-                          bins=bins, along=along, repeats=repeats, analysis=analysis, checkpoints=checkpoints)
+                          bins=bins, along=along, repeats=repeats, analysis=analysis, checkpoints=checkpoints,
+                          combines=_combines(compared.root))
 
 
 @domain_route(router, "/presentation/analysis/chart-fields", ChartFieldsView)
@@ -781,7 +862,7 @@ def presented_chart_fields(analysis: str | None = _ANALYSIS, compared: Compared 
     """Every coordinate and measure on offer for charts of the analyses compared."""
     from naavik.presentation import analysis_quantities, chart_fields
 
-    return chart_fields(analysis_quantities(compared.selection(), analysis=analysis))
+    return chart_fields(analysis_quantities(compared.selection(), analysis=analysis, combines=_combines(compared.root)))
 
 
 @domain_route(router, "/presentation/chart-check", ChartCheckView)

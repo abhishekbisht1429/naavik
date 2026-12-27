@@ -194,6 +194,10 @@ class NumpyOperators(SummaryOperators):
         with np.errstate(invalid="ignore", divide="ignore"):
             return np.where(weight > 0, summaries["reference"] + summaries["total"] / weight, np.nan)
 
+    def total(self, summaries: np.ndarray) -> np.ndarray:
+        weight = summaries["weight"]
+        return np.where(weight > 0, summaries["reference"] * weight + summaries["total"], np.nan)
+
     def sample_deviation(self, summaries: np.ndarray) -> np.ndarray:
         count, weight = summaries["count"].astype(np.float64), summaries["weight"]
         with np.errstate(invalid="ignore", divide="ignore"):

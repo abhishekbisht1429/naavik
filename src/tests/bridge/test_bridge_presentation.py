@@ -263,7 +263,7 @@ def test_the_analyses_of_a_trainings_checkpoints_are_presented_by_checkpoint(api
 def test_what_the_analyses_cannot_be_asked_is_refused_saying_why(api, probed, seeds):
     api.headers["Origin"] = str(api.base_url).rstrip("/")
     for path, params, why in (
-            ("values", {"quantity": "acc", "field": "last"}, "acc of an analysis is one of mean, min, max; got 'last'"),
+            ("values", {"quantity": "acc", "field": "median"}, "acc of an analysis is one of mean, sum, min, max, last; got 'median'"),
             ("values", {"quantity": "acc", "repeats": "oldest"}, "repeats are taken as one of newest, pooled"),
             ("values", {"quantity": "loss"}, "no analysis writes 'loss'"),
             ("chart", {"measures": [{"quantity": "acc"}], "keep": [PLACE, "head"]}, "the analyses have no coordinate 'head'"),

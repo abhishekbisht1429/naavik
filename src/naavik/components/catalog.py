@@ -45,6 +45,7 @@ EVENT_TYPE_MODULES = (
     "naavik.session.stages",
     "naavik.launcher.actions.reporting",
     "naavik.launcher.actions.annotations",
+    "naavik.launcher.actions.combine_choices",
     "naavik.bridge.operations",
     "naavik.launcher.services.mission_events",
     "naavik.launcher.services.launch_states",

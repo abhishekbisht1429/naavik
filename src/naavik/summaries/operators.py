@@ -98,6 +98,11 @@ class SummaryOperators(ABC):
         """The (weighted) mean of each summary's counted values; NaN without one."""
 
     @abstractmethod
+    def total(self, summaries: Any) -> np.ndarray:
+        """The sum of each summary's counted values, each times its weight
+        (every weight 1: their plain sum); NaN without one."""
+
+    @abstractmethod
     def sample_deviation(self, summaries: Any) -> np.ndarray:
         """The sample standard deviation of each summary's counted values
         (n − 1; with weights, their weighted spread scaled the same way);

@@ -40,6 +40,8 @@ COMBINES = ("mean", "sum", "min", "max", "last", "concat")
 #: The strategies that give one value per entry (what a chart across
 #: checkpoints places).
 REDUCING_COMBINES = ("mean", "sum", "min", "max", "last")
+#: What a choice says in place of a strategy: the quantity is not combined, whatever its session declared.
+NOT_COMBINED = "none"
 
 
 def _names(what: str, names: Any) -> tuple[str, ...]:
@@ -158,6 +160,41 @@ class QuantityDeclaration:
                    labels=raw.get("labels") or {}, sample_axis=raw.get("sample_axis"), combine=raw.get("combine"))
 
 
+@dataclass(frozen=True)
+class CombineChoice:
+    """How a quantity is combined over an analysis's batches, as chosen
+    where its results are shown: it stands in place of what the session
+    declared. `combine`: one of `COMBINES`, or `NOT_COMBINED`. `weight`: the
+    scalar a `mean` weighs each value by (None: every value alike, whatever
+    was declared). `sample_axis`: the axis of a tensor that holds its
+    samples (None: the one declared, if any)."""
+
+    combine: str
+    weight: str | None = None
+    sample_axis: str | None = None
+
+    def __post_init__(self) -> None:
+        allowed = (*COMBINES, NOT_COMBINED)
+        if self.combine not in allowed:
+            raise ValueError(f"combine is one of {', '.join(allowed)}; got {self.combine!r}")
+        for what, name in (("weight", self.weight), ("sample_axis", self.sample_axis)):
+            if name is not None and (not isinstance(name, str) or not name):
+                raise ValueError(f"{what} is a non-empty name; got {name!r}")
+        if self.weight is not None and self.combine != "mean":
+            raise ValueError(f"a weight is what a mean weighs each value by: with combine {self.combine!r} it has no use")
+        if self.weight is not None and self.sample_axis is not None:
+            raise ValueError("a quantity has a sample axis or a weight, not both: with its samples in the value, "
+                             "each counts once")
+
+    @property
+    def strategy(self) -> str | None:
+        """The strategy chosen; None: not combined."""
+        return None if self.combine == NOT_COMBINED else self.combine
+
+    def as_json(self) -> dict[str, Any]:
+        return {"combine": self.combine, "weight": self.weight, "sample_axis": self.sample_axis}
+
+
 @events.event_type("session.quantities_declared")
 @dataclass(frozen=True)
 class SessionQuantitiesDeclared:
@@ -172,4 +209,5 @@ class SessionQuantitiesDeclared:
         return {name: QuantityDeclaration.from_json(declared) for name, declared in self.quantities.items()}
 
 
-__all__ = ["COMBINES", "QuantityDeclaration", "REDUCING_COMBINES", "ROLES", "SessionQuantitiesDeclared"]
+__all__ = ["COMBINES", "CombineChoice", "NOT_COMBINED", "QuantityDeclaration", "REDUCING_COMBINES", "ROLES",
+           "SessionQuantitiesDeclared"]

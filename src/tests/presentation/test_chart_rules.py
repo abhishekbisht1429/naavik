@@ -20,10 +20,10 @@ FIELDS = ChartFields((
     ChartField("optimizer", "coordinate", "setting", values=("sgd", "adam")),
     ChartField("layer", "coordinate", "entries", values=("fc1", "fc2"), axes=("layer",)),
     ChartField("head", "coordinate", "entries", values=("cls", "sep"), axes=("head",)),
-    ChartField("acc", "measure", "value", fields=("mean", "min", "max")),
-    ChartField("loss", "measure", "value", fields=("mean", "min", "max")),
-    ChartField("norm", "measure", "entries", values=("fc1", "fc2"), axes=("layer",), fields=("mean", "min", "max")),
-    ChartField("attention", "measure", "entries", values=("cls", "sep"), axes=("head",), fields=("mean", "min", "max")),
+    ChartField("acc", "measure", "value", fields=("mean", "sum", "min", "max", "last")),
+    ChartField("loss", "measure", "value", fields=("mean", "sum", "min", "max", "last")),
+    ChartField("norm", "measure", "entries", values=("fc1", "fc2"), axes=("layer",), fields=("mean", "sum", "min", "max", "last")),
+    ChartField("attention", "measure", "entries", values=("cls", "sep"), axes=("head",), fields=("mean", "sum", "min", "max", "last")),
 ))
 
 
@@ -124,7 +124,7 @@ def test_the_fields_on_offer_are_what_the_analyses_measured_and_their_entries_ax
     assert by_name[("coordinate", PLACE)].of == "place"
     assert (by_name[("coordinate", "layer")].of, by_name[("coordinate", "layer")].values) == ("entries", ("fc1", "fc2"))
     assert (by_name[("measure", "norm")].of, by_name[("measure", "norm")].axes) == ("entries", ("layer",))
-    assert by_name[("measure", "norm")].fields == ("mean", "min", "max")
+    assert by_name[("measure", "norm")].fields == ("mean", "sum", "min", "max", "last")
     assert ChartFields.from_json(json.loads(json.dumps(found.as_json()))) == found
 
 

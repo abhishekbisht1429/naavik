@@ -19,17 +19,21 @@ training iteration, or at that iteration's share of its run's training (0
 to 1; the run's length as its checkpoints' manifests said when the analysis
 was planned), so runs of different lengths line up.
 
-What an analysis's iterations are to a quantity is its *role*
-(`naavik.quantities`): `sample` unless the quantity declares `progress`.
-Over samples only what does not depend on their order is a value: a mean, a
-lowest, a highest. A last value is one of a quantity whose iterations are
-the steps of one process.
+Which value of a quantity an analysis has is its *combine strategy*
+(`naavik.quantities.COMBINES`): how its records, one per batch, become one
+value. It is said where the quantity is recorded (`data_recorder`'s
+`combine`), or chosen where results are shown (`combines`, a
+`CombineChoice` by analysis session file and quantity, which stands in
+place of what was recorded);
+nothing chooses one otherwise, and a quantity without one has no value per
+analysis: asking for it raises `CombineNotChosen`. A request may name the
+value it wants itself (`field`).
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import ExitStack
 import dataclasses
 from dataclasses import dataclass
@@ -43,14 +47,17 @@ from naavik.presentation import field as fields
 from naavik.presentation.computing import operators
 from naavik.presentation.expressions import SOURCE_ITERATION
 from naavik.presentation.presentations import (AnalysedCheckpoint, AnalysedRun, AnalysedWith, AnalysisCell, AnalysisQuantities,
-                                               AnalysisQuantity, AnalysisSetting, AnalysisValues, EntryAxis, PresentationError,
-                                               RecordedSession, Selection)
+                                               AnalysisQuantity, AnalysisSetting, AnalysisValues, CombineNotChosen, EntryAxis,
+                                               PresentationError, RecordedSession, Selection)
 from naavik.presentation.reading import RecordedScalars, SavedData, read_data_file, recorded_scalars
 from naavik.presentation.series import Series, gathered
-from naavik.quantities import QuantityDeclaration
+from naavik.quantities import COMBINES, REDUCING_COMBINES, CombineChoice, QuantityDeclaration
 
-#: The values an analysis has of a quantity, by the quantity's role; the first is the one given unasked.
-ANALYSIS_FIELDS = {"sample": ("mean", "min", "max"), "progress": ("last", "mean", "min", "max")}
+#: The strategies chosen where results are shown (`naavik.quantities.CombineChoice`), each by the analysis session
+#: file whose analyses it is chosen for and the quantity: a quantity is what its session file records under that name.
+Combines = Mapping[tuple[str | None, str], CombineChoice]
+#: The strategies a quantity of each kind can be combined by; those of `REDUCING_COMBINES` give a value per analysis.
+COMBINES_OF = {"scalar": COMBINES, "family": COMBINES, "tensor": COMBINES, "summary": REDUCING_COMBINES}
 #: What a place along training is: a checkpoint's training iteration, or its share of its run's training.
 ALONG = ("iteration", "share")
 #: Past so many distinct shares of training, analyses are placed in this many equal parts of it.
@@ -80,6 +87,8 @@ class _Analysed:
     #: The entries' axes each apart, and each entry's label along each of them (in `labels`' order).
     entry_axes: tuple[EntryAxis, ...] = ()
     parts: tuple[tuple[str, ...], ...] = ()
+    #: The strategy each session has for the quantity (None: none), with a session that has it: one, when they agree.
+    strategies: Mapping[str | None, str] = dataclasses.field(default_factory=dict)
 
     @cached_property
     def groups(self) -> tuple[tuple, ...]:
@@ -104,8 +113,8 @@ class _Analysed:
     def values(self, field: str) -> list[float | None]:
         """The `field` of each entry of `reduced`; None where it is not defined."""
         summaries = self.reduced.summaries
-        read = {"mean": lambda: fields.mean(summaries), "min": lambda: fields.parts(summaries)["low"],
-                "max": lambda: fields.parts(summaries)["high"],
+        read = {"mean": lambda: fields.mean(summaries), "sum": lambda: fields.total(summaries),
+                "min": lambda: fields.parts(summaries)["low"], "max": lambda: fields.parts(summaries)["high"],
                 "last": lambda: fields.parts(summaries)["last_value"]}[field]()
         return list(decoding.numbers(read))
 
@@ -115,11 +124,13 @@ class _Analysed:
 
 def analysis_values(selection: Selection, quantity: str, *, field: str | None = None,
                     repeats: str = "newest", analysis: str | None = None, entry: str | None = None,
-                    along: str = "iteration", checkpoints: Sequence[AnalysedCheckpoint] | None = None) -> AnalysisValues:
+                    along: str = "iteration", checkpoints: Sequence[AnalysedCheckpoint] | None = None,
+                    combines: Combines | None = None) -> AnalysisValues:
     """`quantity` of the selected analyses: a cell per analysis, checkpoint
-    and entry, each with the value asked for (`field`: `mean`, `min` or
-    `max`, and `last` for a quantity whose iterations are progress; None:
-    the first its role has) and what it says over its samples: how many it
+    and entry, each with the value asked for (`field`: `mean`, `sum`, `min`,
+    `max` or `last`; None: by the quantity's combine strategy, as chosen in
+    `combines` or said where it is recorded -- `CombineNotChosen` when
+    neither says one) and what it says over its samples: how many it
     counts and left out, their mean, spread and extremes. An analysis run
     again on a checkpoint is shown by its newest repeat (`repeats="pooled"`:
     every repeat's samples as one analysis's). `analysis`: only the analyses
@@ -128,7 +139,7 @@ def analysis_values(selection: Selection, quantity: str, *, field: str | None = 
     cell's place along training (`at`), its iteration or its share of
     training (see `ALONG`); `checkpoints`: only the analyses they name (see
     `AnalysedCheckpoint`; None: every one)."""
-    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along, checkpoints)
+    analysed, field, notes = _analysed(selection, quantity, field, repeats, analysis, along, checkpoints, combines)
     if entry is not None:
         analysed = analysed.only(entry, quantity)
     summaries = analysed.reduced.summaries
@@ -169,29 +180,36 @@ def _same(value: Any) -> Any:
     return repr(value)
 
 
-def analysis_quantities(selection: Selection, *, analysis: str | None = None) -> AnalysisQuantities:
+def analysis_quantities(selection: Selection, *, analysis: str | None = None,
+                        combines: Combines | None = None) -> AnalysisQuantities:
     """What the selected analyses (`analysis`: only those that ran that
     analysis session file) measured, each quantity once: a family as one
     quantity with its keys, a tensor with the labels of its entries, a
-    weight marked as the weight it is; the training runs they analysed with
-    their settings; the settings the analyses differ in, with their values."""
+    weight marked as the weight it is, and how it is combined over an
+    analysis's batches (as `combines` chooses, else as it was recorded, else
+    not at all); the training runs they analysed with their settings; the
+    settings the analyses differ in, with their values."""
     from naavik.reporting.summary import SOURCE_PREFIX
 
     analysed = _of_analysis(selecting.settings_of(selection)[2], analysis)
+    choices = combines or {}
     found: dict[str, dict] = {}
     unread: list[str] = []
 
-    def add(name: str, kind: str, declared: QuantityDeclaration, axis, labels: tuple, axes: tuple = ()) -> None:
+    def add(name: str, kind: str, chosen: _Chosen, axis, labels: tuple, axes: tuple = ()) -> None:
+        declared = chosen.declared
         role = declared.role or "sample"
         made = found.setdefault(name, {"kind": kind, "axis": axis, "labels": {}, "role": role,
-                                       "weight": declared.weight, "analyses": 0, "axes": {}})
+                                       "weight": declared.weight, "analyses": 0, "axes": {}, "combined": {},
+                                       "sample_axis": chosen.sample or declared.sample_axis})
+        made["combined"].setdefault((chosen.strategy, chosen.source))
         made["analyses"] += 1
         made["labels"].update(dict.fromkeys(labels))
         for named in axes:
             made["axes"].setdefault(named.name, {}).update(dict.fromkeys(named.labels))
 
     with ExitStack() as held:
-        for session in {each.session.session_id: each.session for each in analysed}.values():
+        for session, file in {each.session.session_id: (each.session, each.analysis[0]) for each in analysed}.values():
             scalars = held.enter_context(recorded_scalars(session.session_dir, store=session.store, host=session.host))
             unread.extend(f"{session.session_id}: {problem}" for problem in scalars.problems)
             families = {name: declared for name, declared in scalars.declared.items() if declared.family is not None}
@@ -201,30 +219,43 @@ def analysis_quantities(selection: Selection, *, analysis: str | None = None) ->
                 if family in families and "/" not in key:
                     members.setdefault(family, []).append(key)
                 else:
-                    add(tag, "scalar", scalars.declared.get(tag, QuantityDeclaration()), None, ())
+                    add(tag, "scalar", _chosen(scalars.declared.get(tag, QuantityDeclaration()), choices.get((file, tag))), None, ())
             for family, keys in members.items():
                 keys = tuple(sorted(keys))
-                add(family, "family", families[family], families[family].family, keys,
+                add(family, "family", _chosen(families[family], choices.get((file, family))), families[family].family, keys,
                     (EntryAxis(families[family].family, keys),))
             for name, saved in scalars.saved.items():
                 if saved.kind not in ("tensor", "summary"):
                     continue                         # a table: not reduced over samples
-                declared = scalars.declared.get(name, QuantityDeclaration())
+                chosen = _chosen(scalars.declared.get(name, QuantityDeclaration()), choices.get((file, name)))
                 shape = tuple(saved.shape)
+                if saved.kind == "tensor" and chosen.sample is not None:
+                    try:
+                        chosen = dataclasses.replace(chosen, declared=_sampled_along(name, chosen.declared, chosen.sample, len(shape)))
+                    except PresentationError as problem:
+                        unread.append(str(problem))
+                declared = chosen.declared
                 if saved.kind == "tensor" and declared.axes is not None and declared.sample_axis is not None \
                         and len(declared.axes) == len(shape):
                     shape = tuple(size for axis, size in zip(declared.axes, shape) if axis != declared.sample_axis)
                 axis, labels, axes, _ = _labelled(declared, shape)
-                add(name, saved.kind, declared, axis, () if axis is None else labels, axes)
+                add(name, saved.kind, chosen, axis, () if axis is None else labels, axes)
     weighs: dict[str, list[str]] = {}
     for name, made in found.items():
         if made["weight"] is not None:
             weighs.setdefault(made["weight"], []).append(name)
+    def combined(made: dict) -> tuple[str | None, str | None]:
+        """(its strategy, where it comes from): `mixed` where the analyses shown do not agree."""
+        (first, *others) = made["combined"]
+        return (None, "mixed") if others else first
+
     quantities = tuple(AnalysisQuantity(
         name=name, kind=made["kind"], axis=made["axis"], entries=tuple(str(label) for label in made["labels"]),
-        role=made["role"], fields=ANALYSIS_FIELDS[made["role"]], weight=made["weight"],
+        role=made["role"], fields=REDUCING_COMBINES, weight=made["weight"],
         weighs=tuple(sorted(weighs.get(name, ()))), analyses=made["analyses"],
-        axes=tuple(EntryAxis(axis, tuple(str(label) for label in labels)) for axis, labels in made["axes"].items()))
+        axes=tuple(EntryAxis(axis, tuple(str(label) for label in labels)) for axis, labels in made["axes"].items()),
+        combine=combined(made)[0], combine_source=combined(made)[1], combines=COMBINES_OF[made["kind"]],
+        sample_axis=made["sample_axis"] if made["kind"] == "tensor" else None)
         for name, made in sorted(found.items()))
 
     runs: dict[tuple, dict] = {}
@@ -275,8 +306,10 @@ def _ordered(values) -> list:
 
 
 def _analysed(selection: Selection, quantity: str, field: str | None, repeats: str, analysis: str | None, along: str,
-              checkpoints: Sequence[AnalysedCheckpoint] | None) -> tuple[_Analysed, str, list[str]]:
-    """(every placement's `quantity` reduced, at its place `along` training, the field given, the notes so far)."""
+              checkpoints: Sequence[AnalysedCheckpoint] | None,
+              combines: Combines | None = None) -> tuple[_Analysed, str, list[str]]:
+    """(every placement's `quantity` reduced, at its place `along` training, the field given, the notes so far).
+    `field` None: the quantity's strategy, as `combines` chooses or as it was recorded."""
     if not isinstance(quantity, str) or not quantity:
         raise PresentationError("name the quantity of the analyses to give")
     if along not in ALONG:
@@ -284,15 +317,21 @@ def _analysed(selection: Selection, quantity: str, field: str | None, repeats: s
     analysed = _of_checkpoints(_of_analysis(selecting.settings_of(selection)[2], analysis), checkpoints)
     found = linking.placed(analysed, repeats)
     found, at, placing = _placed_along(found, along, _lengths(analysed))
-    reduced, notes = _reduced(found, quantity, at)
+    if field is not None and field not in REDUCING_COMBINES:
+        raise PresentationError(f"{quantity} of an analysis is one of {', '.join(REDUCING_COMBINES)}; got {field!r}")
+    reduced, notes = _reduced(found, quantity, at, combines or {}, field)
     notes = placing + notes
-    allowed = ANALYSIS_FIELDS[reduced.role]
-    field = allowed[0] if field is None else field
-    if field not in allowed:
-        raise PresentationError(
-            f"{quantity} of an analysis is one of {', '.join(allowed)}; got {field!r}"
-            + (" (its iterations are samples in no order; a quantity whose iterations are the steps of one process "
-               "declares role: progress where it is recorded)" if reduced.role == "sample" and field in ANALYSIS_FIELDS["progress"] else ""))
+    if field is None:
+        if len(reduced.strategies) > 1:
+            said = "; ".join(f"{strategy or 'none'} in {session_id}" for strategy, session_id in reduced.strategies.items())
+            raise PresentationError(f"the analyses do not agree on how {quantity} is combined over their batches: {said}; "
+                                    "choose one where its results are shown")
+        (field,) = reduced.strategies
+        if field is None:
+            raise CombineNotChosen(quantity, REDUCING_COMBINES)
+        if field not in REDUCING_COMBINES:
+            raise PresentationError(f"{quantity} is combined by {field}: every value of it is kept, so an analysis has "
+                                    f"no one value of it; ask for one of {', '.join(REDUCING_COMBINES)}")
     return reduced, field, linking.repeat_notes(found, repeats) + notes
 
 
@@ -432,11 +471,47 @@ def _listed(names: list[str], most: int = 5) -> str:
     return ", ".join(names[:most]) + (f" and {len(names) - most} more" if len(names) > most else "")
 
 
-def _reduced(found: Sequence[linking.Placed], quantity: str, at: Sequence[float]) -> tuple[_Analysed, list[str]]:
+@dataclass(frozen=True)
+class _Chosen:
+    """A quantity's declaration as a choice makes it, the strategy that gives, and where it comes from (`override`:
+    the choice; `config`: where it is recorded; None: neither says one). `sample`: the sample axis the choice names,
+    still to be set on the declaration (a tensor's axes are known once one is read: `_sampled_along`)."""
+
+    declared: QuantityDeclaration
+    strategy: str | None
+    source: str | None
+    sample: str | None = None
+
+
+def _chosen(declared: QuantityDeclaration, choice: CombineChoice | None) -> _Chosen:
+    if choice is None:
+        strategy = declared.combined_by
+        return _Chosen(declared, strategy, None if strategy is None else "config")
+    try:
+        made = dataclasses.replace(declared, combine=choice.strategy, weight=choice.weight)
+    except ValueError as problem:
+        raise PresentationError(f"the strategy chosen does not fit what is recorded: {problem}") from None
+    return _Chosen(made, choice.strategy, "override", choice.sample_axis)
+
+
+def _sampled_along(quantity: str, declared: QuantityDeclaration, sample: str, dimensions: int) -> QuantityDeclaration:
+    """`declared` with its samples along the axis `sample` (its axes called `axis 0`, ... when it names none)."""
+    axes = declared.axes if declared.axes is not None else tuple(f"axis {number}" for number in range(dimensions))
+    if sample not in axes:
+        raise PresentationError(f"{quantity} has the axes {', '.join(axes)}; its samples cannot be along {sample!r}")
+    labels = {axis: of_axis for axis, of_axis in declared.labels.items() if axis != sample}
+    return dataclasses.replace(declared, axes=axes, labels=labels, sample_axis=sample, weight=None)
+
+
+def _reduced(found: Sequence[linking.Placed], quantity: str, at: Sequence[float], combines: Combines,
+             field: str | None = None) -> tuple[_Analysed, list[str]]:
+    """`combines`: the strategies chosen where results are shown; `field`: the value that will be read (None: by
+    the quantity's strategy)."""
     gatherer, labels, parts_of = _Gathered(), {}, {}
     without, written, unread = [], set(), []
     axes: dict[str | None, str] = {}
     roles: dict[str, str] = {}
+    strategies: dict[str | None, str] = {}
     named: dict[str, dict] = {}
 
     def entry_of(label, parts) -> int:
@@ -452,11 +527,13 @@ def _reduced(found: Sequence[linking.Placed], quantity: str, at: Sequence[float]
                 written.update(scalars.series, scalars.saved)
                 unread.extend(f"{session.session_id}: {problem}" for problem in scalars.problems)
                 got = _entries(session, quantity, scalars, lambda labels_of, parts: np.array(
-                    [entry_of(label, of) for label, of in zip(labels_of, parts)], np.int64), placement, gatherer)
+                    [entry_of(label, of) for label, of in zip(labels_of, parts)], np.int64), placement, gatherer,
+                    combines.get((analysed.analysis[0], quantity)), field)
                 if got is not None:
                     wrote = True
                     axes.setdefault(got[0], session.session_id)
                     roles.setdefault(got[1], session.session_id)
+                    strategies.setdefault(got[3], session.session_id)
                     for axis in got[2]:
                         named.setdefault(axis.name, {}).update(dict.fromkeys(axis.labels))
             if not wrote:
@@ -471,20 +548,26 @@ def _reduced(found: Sequence[linking.Placed], quantity: str, at: Sequence[float]
     notes = [f"{quantity} is not written by: {', '.join(without)}"] if without else []
     entry_axes = tuple(EntryAxis(name, tuple(str(label) for label in of)) for name, of in named.items())
     return (_Analysed(tuple(found), tuple(labels), reduced, next(iter(axes)), next(iter(roles)), tuple(at),
-                      entry_axes, tuple(parts_of[label] for label in labels)),
+                      entry_axes, tuple(parts_of[label] for label in labels), strategies),
             notes + list(dict.fromkeys(unread)))
 
 
 def _entries(session: RecordedSession, quantity: str, scalars: RecordedScalars, entries_of, placement: int,
-             gatherer: _Gathered):
+             gatherer: _Gathered, choice: CombineChoice | None = None, field: str | None = None):
     """Gathers what the session recorded of the quantity, at `placement`:
-    (the axis of its entries, its role), or None when it recorded none of it.
+    (the axis of its entries, its role, its entries' axes, its strategy), or None when it recorded none of it.
     `entries_of(labels, parts)`: the entry of each label (`parts`: each one's label along each of the
-    entries' axes, `axes`)."""
-    declared = scalars.declared.get(quantity, QuantityDeclaration())
+    entries' axes, `axes`). `choice`: the strategy chosen for it where results are shown; `field`: the value
+    that will be read of it (None: its strategy's)."""
+    chosen = _chosen(scalars.declared.get(quantity, QuantityDeclaration()), choice)
+    declared, strategy = chosen.declared, chosen.strategy
     role = declared.role or "sample"
-    # A weight declared and not recorded: every value's weight is missing, and said.
-    weights = None if declared.weight is None else scalars.series.get(declared.weight, Series())
+    # A sum of the values is their plain sum, whatever weighs their mean. A weight declared and not recorded: every
+    # value's weight is missing, and said.
+    weighed = declared.weight is not None and (field or strategy) != "sum"
+    weights = scalars.series.get(declared.weight, Series()) if weighed else None
+    if chosen.sample is not None and quantity not in scalars.saved:
+        raise PresentationError(f"{quantity} is a number at each batch: it has no axis to hold samples")
     if declared.family is not None:
         prefix = quantity + "/"
         if any(name.startswith(prefix) for name in scalars.saved):
@@ -496,25 +579,31 @@ def _entries(session: RecordedSession, quantity: str, scalars: RecordedScalars, 
         keys = [label for label, _ in made]
         for entry, (_, series) in zip(entries_of(keys, [(key,) for key in keys]), made):
             gatherer.run(placement, int(entry), series, weights)
-        return declared.family, role, (EntryAxis(declared.family, tuple(keys)),)
+        return declared.family, role, (EntryAxis(declared.family, tuple(keys)),), strategy
     if quantity in scalars.series:
         series = scalars.series[quantity]
         if not len(series):
             return None
         gatherer.run(placement, int(entries_of([None], [()])[0]), series, weights)
-        return None, role, ()
+        return None, role, (), strategy
     if quantity in scalars.saved:
-        return _tensor_entries(session, quantity, scalars.saved[quantity], declared, weights, role, entries_of,
-                               placement, gatherer)
+        got = _tensor_entries(session, quantity, scalars.saved[quantity], declared, weights, role, entries_of,
+                              placement, gatherer, chosen.sample)
+        return None if got is None else (*got, strategy)
     return None
 
 
 def _tensor_entries(session: RecordedSession, quantity: str, saved: SavedData, declared: QuantityDeclaration,
-                    weights: Series | None, role: str, entries_of, placement: int, gatherer: _Gathered):
+                    weights: Series | None, role: str, entries_of, placement: int, gatherer: _Gathered,
+                    sample_chosen: str | None = None):
     """A recorded tensor's entries over the session's samples: its declared
     sample axis and its iterations together are the samples, every other
-    index an entry."""
+    index an entry. `sample_chosen`: the sample axis chosen where results
+    are shown, in place of the one declared."""
     if saved.kind == "summary":
+        if sample_chosen is not None:
+            raise PresentationError(f"{quantity} is recorded as a summary, already reduced over its samples: it has "
+                                    "no sample axis to choose")
         return _summary_entries(session, quantity, saved, declared, role, entries_of, placement, gatherer)
     if saved.kind != "tensor":
         raise PresentationError(f"{quantity} is a {saved.kind}: a scalar, a family of scalars or a tensor is placed at "
@@ -524,6 +613,9 @@ def _tensor_entries(session: RecordedSession, quantity: str, saved: SavedData, d
     for iteration in sorted(saved.files):
         values = np.asarray(read_data_file(session, saved, saved.files[iteration]), np.float64)
         where = f"{session.session_id}: {quantity} at iteration {iteration}"
+        if sample_chosen is not None and sample != sample_chosen:
+            declared = _sampled_along(quantity, declared, sample_chosen, values.ndim)
+            axes, sample = declared.axes, declared.sample_axis
         if axes is not None and values.ndim != len(axes):
             raise PresentationError(f"{where} has {values.ndim} axes; its declaration names {len(axes)} ({', '.join(axes)})")
         values = np.moveaxis(values, axes.index(sample), 0) if sample is not None else values.reshape((1, *values.shape))
@@ -595,4 +687,5 @@ def _weight_at(weights: Series, iteration: int) -> float:
     return float(weights.values[at]) if at < len(weights) and int(weights.iterations[at]) == iteration else math.nan
 
 
-__all__ = ["ALONG", "ANALYSIS_FIELDS", "PLACE_ALONG_TRAINING", "SOURCE_ITERATION", "analysis_quantities", "analysis_values"]
+__all__ = ["ALONG", "COMBINES_OF", "Combines", "PLACE_ALONG_TRAINING", "SOURCE_ITERATION", "analysis_quantities",
+           "analysis_values"]

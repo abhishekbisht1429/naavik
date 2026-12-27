@@ -52,7 +52,8 @@ MOST_MEASURES, MOST_KEPT = 3, 2
 def analysis_chart(selection: Selection, measures: Sequence[ChartMeasure], keep: Sequence[str] = (), *,
                    held: Mapping[str, Any] | None = None, averaged: Sequence[str] = (), bins: int | None = None,
                    along: str = "iteration", repeats: str = "newest", analysis: str | None = None,
-                   checkpoints: Sequence[AnalysedCheckpoint] | None = None) -> AnalysisChart:
+                   checkpoints: Sequence[AnalysedCheckpoint] | None = None,
+                   combines: Mapping[str, Any] | None = None) -> AnalysisChart:
     """A chart of the selected analyses: `measures` (1 to 3, `ChartMeasure`)
     at each value of the coordinates in `keep` (at most two: the place along
     training, `PLACE_ALONG_TRAINING`; a setting the analyses differ in, by
@@ -65,7 +66,7 @@ def analysis_chart(selection: Selection, measures: Sequence[ChartMeasure], keep:
     counted in that many equal bins per series, wherever along training.
     `along`, `repeats`, `analysis`, `checkpoints`: as `analysis_values`."""
     measures, keep, held, averaged = _asked(measures, keep, held, averaged, bins)
-    read = [_measured(selection, measure, repeats, analysis, along, checkpoints) for measure in measures]
+    read = [_measured(selection, measure, repeats, analysis, along, checkpoints, combines) for measure in measures]
     measures = tuple(measure for measure, _ in read)
     notes = list(dict.fromkeys(note for _, said in read for note in said.notes))
     joined, axes, left_out = _joined([said for _, said in read], measures)
@@ -161,9 +162,11 @@ class _Read:
         self.values: dict[tuple, float] = {}
 
 
-def _measured(selection, measure: ChartMeasure, repeats, analysis, along, checkpoints) -> tuple[ChartMeasure, _Read]:
+def _measured(selection, measure: ChartMeasure, repeats, analysis, along, checkpoints,
+              combines=None) -> tuple[ChartMeasure, _Read]:
     """(the measure with its field given, its values)."""
-    analysed, field, notes = _analysed(selection, measure.quantity, measure.field, repeats, analysis, along, checkpoints)
+    analysed, field, notes = _analysed(selection, measure.quantity, measure.field, repeats, analysis, along, checkpoints,
+                                       combines)
     measure = ChartMeasure(measure.quantity, field, measure.entry, measure.change, measure.distance)
     if measure.entry is not None:
         analysed = analysed.only(measure.entry, measure.quantity)

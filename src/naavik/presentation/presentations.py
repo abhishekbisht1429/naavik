@@ -26,6 +26,18 @@ class PresentationError(Exception):
     """What was asked cannot be presented; the message says why."""
 
 
+class CombineNotChosen(PresentationError):
+    """`quantity` of an analysis was asked for as one value, and nothing
+    says how its records, one per batch, are combined into one: neither
+    where it is recorded (`data_recorder`'s `combine`) nor a choice made
+    where results are shown. Choosing one is what is left to do."""
+
+    def __init__(self, quantity: str, strategies: Sequence[str]):
+        self.quantity, self.strategies = quantity, tuple(strategies)
+        super().__init__(f"{quantity} has no combine: a value per analysis needs its records, one per batch, combined "
+                         f"into one; choose one of {', '.join(self.strategies)}")
+
+
 @dataclass(frozen=True)
 class MissingLaunch:
     """A launch selected that ran on another host and has no fetched copy
@@ -450,6 +462,16 @@ class AnalysisQuantity:
     analyses: int
     #: Its entries' axes, each apart (`axis` and `entries` flatten them: `head × layer`, `cls, 0`); () for a scalar.
     axes: tuple[EntryAxis, ...] = ()
+    #: How its records, one per batch, are combined into an analysis's result (one of `naavik.quantities.COMBINES`);
+    #: None: not combined. And where that comes from: `config` (where it is recorded), `override` (a choice made
+    #: where results are shown), None with no strategy. `mixed`: the analyses shown do not agree, and no one
+    #: strategy stands for them all.
+    combine: str | None = None
+    combine_source: str | None = None
+    #: The strategies it can be combined by.
+    combines: tuple[str, ...] = ()
+    #: The axis of a tensor that holds its samples (None: none, or not a tensor).
+    sample_axis: str | None = None
 
 
 @dataclass(frozen=True)
@@ -668,8 +690,10 @@ class ChartField:
     values: tuple = ()
     #: The entry axes: of a measure that keeps its entries, or (one) of an entry coordinate.
     axes: tuple[str, ...] = ()
-    #: The values an analysis's measure may be (`mean`, `min`, `max`, `last`), the first given unasked.
+    #: The values a measure may be asked for by name (`mean`, `sum`, `min`, `max`, `last`).
     fields: tuple[str, ...] = ()
+    #: A measure's combine strategy: the value it has when none is asked for by name; None: nothing says one.
+    combine: str | None = None
 
 
 @dataclass(frozen=True)
