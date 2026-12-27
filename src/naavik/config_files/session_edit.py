@@ -435,7 +435,18 @@ class SharedComponentEditPlan:
 
     @property
     def saveable(self) -> bool:
-        return not self.problems and not any(self.checks.values())
+        """Whether saving would write it: the component checks, and so does
+        every session using it."""
+        return self.writable and not any(self.checks.values())
+
+    @property
+    def writable(self) -> bool:
+        """Whether its file can be written, whatever the sessions' checks
+        say: the component itself checks (what
+        `save_shared_component_edit(allow_invalid_sessions=True)` writes; a
+        session using it may fail for a reason of its own, to be finished
+        later, as `SessionEditPlan.writable` has it)."""
+        return not self.problems
 
 
 def plan_shared_component_edit(
@@ -443,8 +454,12 @@ def plan_shared_component_edit(
         check_component: Callable[[str, Mapping], Sequence[str]],
         session_type: str, reader=None, check_sessions: SessionsCheck = check_in_this_process,
 ) -> SharedComponentEditPlan:
-    """Plan an edit to a component defined by a fragment, checking its users."""
+    """Plan an edit to a component defined by a fragment, checking its users.
+    A component holding a value asked at launch (`ask_at_launch`) is left to
+    the launch's check, as a session's check leaves it: its own code is not
+    asked about a value it does not have yet."""
     from naavik.components.config import parse_session_config
+    from naavik.session.ask_at_launch import asked_in
     from naavik.config_files.edits import resolve_or_refuse
     from naavik.launcher.config.config_file_kinds import REPOSITORY_KINDS
 
@@ -472,7 +487,8 @@ def plan_shared_component_edit(
             framework.with_entry({}, instance, framework.component_entry_of(resolved.session, instance)),
             session_type=session_type,
         ).components[instance]
-        messages = check_component(framework.registered_name_of(instance), selected.config)
+        asked = next(asked_in(selected.config), None) is not None
+        messages = () if asked else check_component(framework.registered_name_of(instance), selected.config)
     except (TypeError, ValueError) as error:
         messages = (str(error),)
     problems = tuple(Problem(message, ProblemKind.INVALID_VALUE, Location(file=path, path=entry))
@@ -485,17 +501,19 @@ def save_shared_component_edit(
         edit: ConfigEdit, instance: str, *, root: str | os.PathLike,
         check_component: Callable[[str, Mapping], Sequence[str]],
         session_type: str, reader=None, check_sessions: SessionsCheck = check_in_this_process,
-        history: versions.History | None = None,
+        history: versions.History | None = None, allow_invalid_sessions: bool = False,
 ) -> ConfigSource:
     """Write the edit `plan_shared_component_edit` plans, if its file has
     not changed since and every session using the component checks; refused
-    (`PlanError`, every problem) otherwise. `history` as `save_session_edit`
-    says. Returns the file written."""
+    (`PlanError`, every problem) otherwise. `allow_invalid_sessions` writes
+    it whatever the sessions' checks say, the component itself checking
+    (a session using it is finished later, as `save_session_edit` has it).
+    `history` as `save_session_edit` says. Returns the file written."""
     from naavik.config_files import writing
 
     plan = plan_shared_component_edit(edit, instance, root=root, check_component=check_component,
                                       session_type=session_type, reader=reader, check_sessions=check_sessions)
-    if not plan.saveable:
+    if not (plan.writable if allow_invalid_sessions else plan.saveable):
         raise PlanError([*plan.problems, *(Problem(f"{file}: {message}", ProblemKind.INVALID_VALUE,
                                                    Location(file=file))
                                            for file, messages in plan.checks.items() for message in messages)])

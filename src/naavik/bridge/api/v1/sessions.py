@@ -556,17 +556,28 @@ def new_shared_component(body: NewSharedComponent, request: Request) -> Any:
 
 
 class SharedComponentEditRequest(SavingHistory):
+    """An edit of the component `instance` in the shared file that defines
+    it; saving it, `allow_invalid_sessions` writes it whatever the checks of
+    the sessions using it say (the component itself checking)."""
+
     edit: Edit
     instance: str
     session_type: Literal["training", "analysis"] = "training"
     components_package: str | None = None
+    allow_invalid_sessions: bool = False
 
 
 class SharedComponentEditPlanView(ApiModel):
+    """What saving the edit would write, the component's own problems, and
+    the check of every session using it; `saveable` (the component and every
+    session check) and `writable` (the component checks, the sessions as
+    they may be: saved with `allow_invalid_sessions`)."""
+
     would_write: FileText
     problems: list[ErrorProblem]
     checks: list[SessionCheckView]
     saveable: bool
+    writable: bool
 
 
 def _shared_edit_arguments(body: SharedComponentEditRequest, root: Path) -> dict:
@@ -597,19 +608,21 @@ def plan_shared_component_edit(body: SharedComponentEditRequest, request: Reques
         problems=_problems(plan.problems, root),
         checks=[SessionCheckView(session=_shown(file, root), problems=list(problems))
                 for file, problems in plan.checks.items()],
-        saveable=plan.saveable,
+        saveable=plan.saveable, writable=plan.writable,
     )
 
 
 @router.post("/shared-component-edits", response_model=Saved)
 def save_shared_component_edit(body: SharedComponentEditRequest, request: Request) -> Any:
-    """Write one shared component edit if the file and its checks still agree."""
+    """Write one shared component edit if the file and its checks still agree
+    (`allow_invalid_sessions`: whatever the sessions using it say)."""
     root = _root(request)
     edit = body.edit.domain(root)
     writable_path(edit.base_file, root)
     history = history_for("shared canvas", body)
     written = session_edit.save_shared_component_edit(edit, body.instance, **_shared_edit_arguments(body, root),
-                                                      history=history)
+                                                      history=history,
+                                                      allow_invalid_sessions=body.allow_invalid_sessions)
     return saved(written.path, written.sha256, history, root)
 
 

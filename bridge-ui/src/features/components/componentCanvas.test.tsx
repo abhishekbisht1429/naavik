@@ -69,7 +69,7 @@ test("a shared edit retains its original file version through refreshes and uses
     if (url.pathname === "/api/v1/shared-component-edits/plan") {
       const body = request.body as { edit: { sources: { sha256: string }[] } };
       return body.edit.sources[0]?.sha256 === disk.sha256
-        ? json({ saveable: true, problems: [], checks: [], would_write: { path: SHARED, text: "" } })
+        ? json({ saveable: true, writable: true, problems: [], checks: [], would_write: { path: SHARED, text: "" } })
         : json({ code: "conflict", message: "The shared file changed", problems: [] }, 409);
     }
     if (url.pathname === "/api/v1/shared-component-edits") {
@@ -112,7 +112,7 @@ test("with auto-save on, a shared component edit is saved by itself once its pla
     if (url.pathname === `/api/v1/configs/${SHARED}`) return json(disk);
     if (url.pathname === "/api/v1/configs/resolve") return json(disk);
     if (url.pathname === "/api/v1/shared-component-edits/plan")
-      return json({ saveable: true, problems: [], checks: [], would_write: { path: SHARED, text: "" } });
+      return json({ saveable: true, writable: true, problems: [], checks: [], would_write: { path: SHARED, text: "" } });
     if (url.pathname === "/api/v1/shared-component-edits") {
       disk = config("saved", 12, true);
       return json({ path: SHARED, sha256: disk.sha256, version: "v1", history_problem: null });
@@ -231,4 +231,54 @@ test("a shared YAML file opens as one canvas of its components, each chosen from
   fireEvent.click(screen.getByRole("button", { name: "Show the form" }));
   expect(screen.getByLabelText("Form of checkpointer#extra")).toBeTruthy();
   expect(sent.some(({ url }) => url.pathname.endsWith("/execution-graph"))).toBe(false);
+});
+
+test("a shared component edit is saved though a session using it does not check for a reason of its own, and says which", async () => {
+  localStorage.setItem(AUTO_SAVE_KEY, "true");
+  let disk = config("original", 10);
+  const { sent } = renderAt(`/components/checkpointer/${SHARED}`, (url) => {
+    if (url.pathname === `/api/v1/configs/${SHARED}`) return json(disk);
+    if (url.pathname === "/api/v1/configs/resolve") return json(disk);
+    // The component checks; a session taking it has a problem that is its own.
+    if (url.pathname === "/api/v1/shared-component-edits/plan") {
+      return json({ saveable: false, writable: true, problems: [], would_write: { path: SHARED, text: "" },
+        checks: [{ session: "configs/a.yaml", problems: [] }, { session: "configs/b.yaml", problems: ["timer: call_every must be a positive integer"] }] });
+    }
+    if (url.pathname === "/api/v1/shared-component-edits") {
+      disk = config("saved", 12, true);
+      return json({ path: SHARED, sha256: disk.sha256, version: "v1", history_problem: null });
+    }
+    return undefined;
+  });
+  const field = await screen.findByLabelText("checkpointer.checkpoint_every", { exact: true });
+  fireEvent.change(field, { target: { value: "12" } });
+
+  await screen.findByText(/^Saved/, { selector: '[role="status"]' }, { timeout: 4000 });
+  const [save] = sent.filter(({ url, method }) => method === "POST" && url.pathname === "/api/v1/shared-component-edits");
+  expect(save!.body).toMatchObject({ allow_invalid_sessions: true });
+  expect((await screen.findByLabelText("Saved with problems")).textContent).toBe(
+    "Saved. A session using it does not check (fix it before launching): configs/b.yaml");
+  expect(screen.queryByLabelText("Why it is not saved")).toBeNull();
+});
+
+test("a shared component that does not check itself is not saved, and the page says why where the save is", async () => {
+  localStorage.setItem(AUTO_SAVE_KEY, "true");
+  const disk = config("original", 10);
+  const { sent } = renderAt(`/components/checkpointer/${SHARED}`, (url) => {
+    if (url.pathname === `/api/v1/configs/${SHARED}`) return json(disk);
+    if (url.pathname === "/api/v1/configs/resolve") return json(disk);
+    if (url.pathname === "/api/v1/shared-component-edits/plan") {
+      return json({ saveable: false, writable: false, checks: [], would_write: { path: SHARED, text: "" },
+        problems: [{ message: "Invalid checkpointer config: checkpoint_every must be a positive integer; got 0", kind: "invalid_value", location: null }] });
+    }
+    return undefined;
+  });
+  const field = await screen.findByLabelText("checkpointer.checkpoint_every", { exact: true });
+  fireEvent.change(field, { target: { value: "0" } });
+
+  const why = await screen.findByLabelText("Why it is not saved", {}, { timeout: 4000 });
+  expect(why.textContent).toContain("Not saved: checkpointer does not check");
+  expect(why.textContent).toContain("checkpoint_every must be a positive integer; got 0");
+  expect(sent.filter(({ url, method }) => method === "POST" && url.pathname === "/api/v1/shared-component-edits")).toHaveLength(0);
+  expect(screen.getByRole("button", { name: "Save component" }).hasAttribute("disabled")).toBe(true);
 });

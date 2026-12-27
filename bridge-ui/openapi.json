@@ -4654,7 +4654,7 @@
           "sessions"
         ],
         "summary": "Save Shared Component Edit",
-        "description": "Write one shared component edit if the file and its checks still agree.",
+        "description": "Write one shared component edit if the file and its checks still agree\n(`allow_invalid_sessions`: whatever the sessions using it say).",
         "operationId": "save_shared_component_edit_api_v1_shared_component_edits_post",
         "requestBody": {
           "content": {
@@ -27154,6 +27154,10 @@
           "saveable": {
             "type": "boolean",
             "title": "Saveable"
+          },
+          "writable": {
+            "type": "boolean",
+            "title": "Writable"
           }
         },
         "type": "object",
@@ -27161,9 +27165,11 @@
           "would_write",
           "problems",
           "checks",
-          "saveable"
+          "saveable",
+          "writable"
         ],
-        "title": "SharedComponentEditPlanView"
+        "title": "SharedComponentEditPlanView",
+        "description": "What saving the edit would write, the component's own problems, and\nthe check of every session using it; `saveable` (the component and every\nsession check) and `writable` (the component checks, the sessions as\nthey may be: saved with `allow_invalid_sessions`)."
       },
       "SharedComponentEditRequest": {
         "properties": {
@@ -27198,6 +27204,11 @@
               }
             ],
             "title": "Components Package"
+          },
+          "allow_invalid_sessions": {
+            "type": "boolean",
+            "title": "Allow Invalid Sessions",
+            "default": false
           }
         },
         "type": "object",
@@ -27205,7 +27216,8 @@
           "edit",
           "instance"
         ],
-        "title": "SharedComponentEditRequest"
+        "title": "SharedComponentEditRequest",
+        "description": "An edit of the component `instance` in the shared file that defines\nit; saving it, `allow_invalid_sessions` writes it whatever the checks of\nthe sessions using it say (the component itself checking)."
       },
       "SharedFactView": {
         "properties": {
