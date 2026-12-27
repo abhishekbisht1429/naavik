@@ -810,7 +810,9 @@ the channels **x**, **y**, **z** and **color**: press a row's x, y, z or c, drag
 channel takes any field as long as the whole still makes a chart, whatever the order: a field that
 cannot go in a channel is greyed and says why, as the framework decides it
 (`naavik.presentation.check_chart`), and the editor names the chart and its form (`acc vs iteration —
-line`). A metric in a channel is set further there: **reduce over samples** (mean, min, max), all
+line`). A metric in a channel is set further there: its **Combine over batches** control (the
+quantity's own strategy, the same on every chart of it: see
+[Analysis sessions](07-analysis-sessions.md#combine-over-batches-on-the-pages)), all
 entries or one, and **transform**: none, **Δ vs previous checkpoint** or **Δ vs final checkpoint**
 (as **‖Δ‖₂ (L2)** or **‖Δ‖₂ / ‖x‖₂ (relative L2)**). With nothing placed, **Suggestions** offers a few
 metrics against iteration.

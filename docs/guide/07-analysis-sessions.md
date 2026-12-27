@@ -131,18 +131,42 @@ data_recorder:
 - **`axes`, `labels`, `sample_axis`** (tensors): what a tensor's axes are
   called, and which one holds the batch. Every sample then counts once, and
   the other axes are what the charts are laid out by.
-- **`role: progress`**: an analysis's iterations are samples by default, so
-  its value over them is a mean (or its lowest or highest), never "the last
-  one". An analysis that fits something step by step (a probe trained on
-  the checkpoint) declares `role: progress` for that quantity, whose last
-  value is then its result.
+- **`combine`**: how the quantity's records, one per batch, become the
+  analysis's result: `mean`, `sum`, `min`, `max`, `last`, or `concat` (keep
+  every value: a tensor's batches joined along its `sample_axis`, a table's
+  rows appended). naavik assumes none: a quantity recorded without one has
+  no single value per analysis until you choose one, here or on its page in
+  the bridge (below). A `weight` already says `mean`, and `role: progress`
+  already says `last`.
+- **`role: progress`**: an analysis that fits something step by step (a
+  probe trained on the checkpoint) declares `role: progress` for that
+  quantity, whose last value is then its result.
 - **`summaries`** in place of `tensors`: the value is reduced over its
   sample axis in the session, on its own device, and only a summary per
   entry is written. Its mean, spread and extremes are presented exactly as
   the samples' would be; the samples themselves are not kept.
 
-An analysis of a single iteration needs none of this: its one value is its
-result.
+### Combine over batches, on the pages
+
+Every place the bridge shows an analysis's quantity has the same control,
+**Combine over batches**, with the quantity's strategy:
+
+- `config` beside it: the strategy comes from the session file
+  (`data_recorder`'s `combine`, `weight` or `role`).
+- Choosing another value makes an `override`: kept by the bridge on its own
+  machine for that session file and quantity, used by every chart, table
+  and overview of it, and removed by the arrow beside it (the session file
+  then stands again). A mean can be given a `weight` (another recorded
+  scalar), a tensor a `sample_axis`.
+- `none`: the quantity is not combined. Its values batch by batch are still
+  shown; a chart across checkpoints of it says `<name> has no combine; a
+  chart across checkpoints needs one value per run` and offers the control.
+
+An analysis experiment's page leads its **Recorded** section with a row per
+quantity: how many batches recorded it, the control, and the combined
+result (a number with `n`, `min` and `max`; an array, a table or a
+distribution as its figure). Under **Per batch** are the values as they
+were recorded.
 
 ## Configuring the source checkpoint
 

@@ -192,19 +192,51 @@ moved = presentation.analysis_chart(selection, [ChartMeasure("norm", change="pre
   placement of fields in the slots `x`, `y`, `z` and `colour` makes, in
   any order, or which rule it breaks.
 
-**What a value is.** `field` is `mean`, `min` or `max`; over samples, whose
-order means nothing, only those are values, so `last` is refused. A
-quantity whose iterations are the steps of one process (a probe being
-fitted) declares `role: progress` where it is recorded, and then has a
-`last` value, the one given unasked. A mean is weighed by the weight the
-quantity declares (a batch's size for a batch's mean), so a smaller last
-batch counts for what it is; a value whose weight was not recorded is left
-out of the mean and counted, never given a weight of 1. What a quantity
-declares -- its role, its weight, that its dict is a family, a tensor's
-axis names, labels and sample axis -- is read from the session's
-`session.quantities_declared` event ([`data_recorder`](../reference/builtin-components.md));
-nothing is inferred from a name or a shape, and analyses that do not agree
-on a quantity's axis or role are refused.
+**What a value is: the combine strategy.** An analysis records a quantity
+once per batch; its *combine strategy* says how those records become its
+one value: `mean`, `sum`, `min`, `max` or `last` (or `concat`: every value
+kept, below). The strategy is said where the quantity is recorded
+(`data_recorder`'s `combine`; a `weight` alone says `mean`, and
+`role: progress` alone says `last`), or chosen where results are shown: a
+`CombineChoice` per analysis session file and quantity, passed as
+`combines`, stands in place of what was recorded (`CombineChoice("none")`:
+not combined, whatever was recorded). Nothing else picks one: asking for a
+quantity's value with no `field` and no strategy raises `CombineNotChosen`,
+and analyses that disagree on a quantity's strategy are refused until a
+choice settles it. A request may still name the value it wants itself
+(`field`). A mean is weighed by the weight the quantity declares (a batch's
+size for a batch's mean), so a smaller last batch counts for what it is; a
+value whose weight was not recorded is left out of the mean and counted,
+never given a weight of 1; a sum is the plain sum of the records. What a
+quantity declares -- its strategy, its role, its weight, that its dict is a
+family, a tensor's axis names, labels and sample axis -- is read from the
+session's `session.quantities_declared` event
+([`data_recorder`](../reference/builtin-components.md)); nothing is
+inferred from a name or a shape, and analyses that do not agree on a
+quantity's axis or role are refused.
+
+```python
+from naavik.quantities import CombineChoice
+
+chosen = {("configs/probe.yaml", "loss"): CombineChoice("mean", weight="batch_size")}
+cells = presentation.analysis_values(selection, "loss", combines=chosen)
+whole = presentation.combined_value(one_analysis, "scores", combines={
+    ("configs/probe.yaml", "scores"): CombineChoice("concat", sample_axis="image")})
+```
+
+`combined_value` gives one analysis's quantity combined over its batches as
+`recorded_value` gives a value recorded at one iteration, drawn by the same
+views. A reducing strategy gives one value of the quantity's own shape (a
+tensor's samples and its batches together are what is combined, so its
+sample axis is left out). `concat` keeps every value: a number per batch as
+the numbers in order, a family as a row per batch, a tensor's batches
+joined along its sample axis, a table's rows appended (a table has no other
+strategy). A `concat` of more values than are read when presenting is
+refused, saying what to do (a reducing strategy, or a `summaries` section);
+it is never sampled. The bridge keeps the choices made on its pages on its
+own machine (`naavik.launcher.actions.combine_choices`: an event store
+under the state directory, by repository, session file and quantity); the
+sessions and the session file are not written to.
 
 **Which session stands for an analysis.** Where an analysis stands is its
 *placement*: which analysis it is (its session file and its own settings),
