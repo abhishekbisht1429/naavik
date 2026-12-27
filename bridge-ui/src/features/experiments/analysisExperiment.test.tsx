@@ -165,13 +165,14 @@ test("what it recorded is a tree of the values' names, each leaf with the batche
   expect(batches("masks").getByText("masks at batch 80")).toBeTruthy();
   expect(batches("masks").getByText("masks at batch 157")).toBeTruthy();
   expect(batches("masks").queryByText("masks at batch 81")).toBeNull();
-  expect([batches("masks").getByText("tensor"), batches("masks").getByText("2")]).toHaveLength(2);
+  expect(batches("masks").getByText("tensor 2")).toBeTruthy();
   expect(batches("acc").getByText("157")).toBeTruthy();
   expect(screen.getByLabelText("How the run stands").textContent).toBe("done");
   // A branch closed stands for its values; opened again, they are back.
   fireEvent.click(leaf("geometry"));
   expect(screen.queryByRole("treeitem", { name: "geometry/dice" })).toBeNull();
-  expect(batches("geometry").getByText("2 values")).toBeTruthy();
+  expect(leaf("geometry").textContent).toContain("geometry +2");
+  expect(batches("geometry").getByText("157")).toBeTruthy();
   fireEvent.keyDown(leaf("geometry"), { key: "Enter" });
   expect(leaf("geometry/dice")).toBeTruthy();
 });

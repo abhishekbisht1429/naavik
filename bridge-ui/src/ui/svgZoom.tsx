@@ -77,8 +77,10 @@ export interface SvgZoom {
 }
 
 /** `shown`: how wide and high what shows the drawing is, where smaller than the drawing (`width`, `height`): the
- * drawing then moves across or down in it. */
-export function useSvgZoom(width: number, height: number, most = 6, shown: { width?: number; height?: number } = {}): SvgZoom {
+ * drawing then moves across or down in it. `free`: a drag moves it whether zoomed or not, past its edges too, as long
+ * as a part of it stays in sight. */
+export function useSvgZoom(width: number, height: number, most = 6, shown: { width?: number; height?: number; free?: boolean } = {}): SvgZoom {
+  const free = shown.free ?? false;
   const shownWidth = shown.width ?? width;
   const shownHeight = shown.height ?? height;
   const [svg, setSvg] = useState<SVGSVGElement | null>(null);
@@ -149,8 +151,12 @@ export function useSvgZoom(width: number, height: number, most = 6, shown: { wid
   /** `view` kept to the whole drawing: never smaller, never past an edge. */
   const kept = useCallback((next: View): View => {
     const k = Math.max(1, Math.min(most, next.k));
+    if (free) {
+      const within = (at: number, size: number, room: number) => Math.min(room * 0.75, Math.max(room * 0.25 - size * k, at));
+      return { k, x: within(next.x, width, shownWidth), y: within(next.y, height, shownHeight) };
+    }
     return { k, x: Math.min(0, Math.max(shownWidth - width * k, next.x)), y: Math.min(0, Math.max(shownHeight - height * k, next.y)) };
-  }, [width, height, shownWidth, shownHeight, most]);
+  }, [width, height, shownWidth, shownHeight, most, free]);
   /** Zoomed by `factor` at `at` (the drawing's box: px from its corner), what is there staying there. */
   const zoomAt = useCallback((factor: number, at: { x: number; y: number }) => {
     const from = now.current;
@@ -280,7 +286,7 @@ export function useSvgZoom(width: number, height: number, most = 6, shown: { wid
     [view]);
 
   return {
-    ref: setSvg, transform: `translate(${view.x},${view.y}) scale(${view.k})`, group: setGroup, zoomed: view.k > 1.001, scale: view.k,
+    ref: setSvg, transform: `translate(${view.x},${view.y}) scale(${view.k})`, group: setGroup, zoomed: view.k > 1.001 || (free && (view.x !== 0 || view.y !== 0)), scale: view.k,
     fit, zoomBy, local, hinted, pinned: setPinned, pin, scroller: setBox,
   };
 }
