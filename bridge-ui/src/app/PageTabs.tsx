@@ -1,5 +1,7 @@
 /** The main area's page tabs. A link to a page already open in a tab shows
- * that tab, wherever the link is, so a page is never open twice. Else a link
+ * that tab, wherever the link is and whatever search the link or the tab has
+ * (a page is its path: what its tab is named by), so a page is never open
+ * twice; the tab goes to the link's search where the link says one. Else a link
  * in the page showing opens in its tab, as a browser follows one; a link
  * from the top bar or a tool window to another kind of page opens it in a
  * tab of its own (one to a page of the same kind opens in the tab showing). A tab
@@ -56,7 +58,10 @@ import {
   type PageTabState,
   readTabs,
   reopened,
+  samePlace,
   saveTabs,
+  saysWhere,
+  shown,
   trailOf,
 } from "../ui/pageTabs";
 import { OpenInTabContext } from "../ui/openInTab";
@@ -96,16 +101,8 @@ const without = (set: ReadonlySet<string>, id: string) => {
   return next;
 };
 
-/** Whether two addresses are one place, written differently (`a/b` and `a%2Fb`, parameters in another
- * order): the address bar's change to it is a replace, not a step back would undo. */
-export function samePlace(a: string, b: string): boolean {
-  const read = (href: string) => {
-    const url = new URL(href, "http://control.room");
-    const parameters = [...url.searchParams.entries()].sort(([x], [y]) => x.localeCompare(y));
-    return JSON.stringify([decodeURIComponent(url.pathname), parameters, decodeURIComponent(url.hash)]);
-  };
-  return read(a) === read(b);
-}
+// One place written differently (`samePlace`): the address bar's change to it is a replace, not a step back would undo.
+export { samePlace };
 
 export function PageTabs() {
   const outer = useRouter();
@@ -125,6 +122,7 @@ export function PageTabs() {
         kindOf: (page) => kindOf(outer, page),
         unsaved: unsavedNow.current.has(activeTab(now).id),
         inPage,
+        unsavedTabs: unsavedNow.current,
       });
     },
     [outer],
@@ -173,6 +171,18 @@ export function PageTabs() {
       return made;
     },
     [outer],
+  );
+
+  // The tabs become `next`, a link to `href` followed. The tab then showing, where it was already at that page at
+  // another search and the link says one, goes to the link's.
+  const show = useCallback(
+    (next: PageTabState, href: string) => {
+      const tab = activeTab(next);
+      const arrives = tab.id !== current.current.active && saysWhere(href) && !samePlace(tab.href, href);
+      setState(next);
+      if (arrives) void tabOf(tab).router.navigate({ href });
+    },
+    [tabOf],
   );
 
   // Closed tabs' routers stop; the tabs are kept in this browser.
@@ -236,7 +246,7 @@ export function PageTabs() {
               ? opened(current.current, href)
               : current.current;
         if (next.active !== now.id) {
-          setState(next);
+          show(next, href);
           return;
         }
         const { router } = tabOf(now);
@@ -250,7 +260,7 @@ export function PageTabs() {
           }
         });
       }),
-    [outer, tabOf, follow],
+    [outer, tabOf, follow, show],
   );
 
   // A click on a link of the control room: where its page shows. One that
@@ -276,7 +286,7 @@ export function PageTabs() {
       if (!inOwnTab && next.active === now.active) return;
       event.preventDefault();
       event.stopPropagation();
-      setState(next);
+      show(next, to);
     };
     window.addEventListener("click", onClick, true);
     window.addEventListener("auxclick", onClick, true);
@@ -284,7 +294,7 @@ export function PageTabs() {
       window.removeEventListener("click", onClick, true);
       window.removeEventListener("auxclick", onClick, true);
     };
-  }, [outer, follow]);
+  }, [outer, follow, show]);
 
   // Closing or reloading the control room with unsaved changes asks first.
   useAskBeforeUnload(unsaved.size > 0);
@@ -304,10 +314,11 @@ export function PageTabs() {
   const openFromMap = (page: NodePage, apart: boolean) => {
     const { href } = outer.buildLocation(page as never);
     const next = apart ? opened(state, href) : follow(href, true);
-    if (next.active !== state.active) setState(next);
+    if (next.active !== state.active) show(next, href);
     else void tabOf(active).router.navigate({ href });
   };
-  const openInTab = useCallback((href: string) => setState((state) => opened(state, href)), []);
+  // A page opened from Home's graph: the tab already showing it, else one of its own.
+  const openInTab = useCallback((href: string) => show(shown(current.current, href, unsavedNow.current), href), [show]);
   const last = state.closed?.at(-1);
   const reopens = last && `Reopen ${titleOf(outer, last.tab.href)}`;
   const select = (id: string) => setState((state) => activated(state, id));

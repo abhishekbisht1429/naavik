@@ -75,10 +75,11 @@ export function activeTab(state: PageTabState): PageTab {
   return state.tabs.find((tab) => tab.id === state.active) ?? state.tabs[0]!;
 }
 
-/** Shows `href` in a tab of its own: the one already showing it, or a new
- * one right of the active tab (beside a pinned one: first of the other row). */
+/** Shows `href` in a tab of its own, as asked for outright (Cmd or Ctrl held, the middle button): the one
+ * already at that place (`samePlace`), or a new one right of the active tab (beside a pinned one: first of the
+ * other row). So a page may be open twice, at two searches, when its second tab is asked for. */
 export function opened(state: PageTabState, href: string): PageTabState {
-  const open = state.tabs.find((tab) => tab.href === href);
+  const open = state.tabs.find((tab) => tab.href === href) ?? state.tabs.find((tab) => samePlace(tab.href, href));
   if (open) return { ...state, active: open.id };
   const tab = { id: nextId(state.tabs), href };
   const at = state.tabs.findIndex((item) => item.id === state.active) + 1;
@@ -92,22 +93,57 @@ function pathOf(href: string): string {
   return href.split(/[?#]/, 1)[0]!;
 }
 
-/** The tab already showing `href`: at that address, else (an address without
- * search or hash) at that page, whatever its search has become. */
-function tabAt(state: PageTabState, href: string): PageTab | undefined {
+/** Whether two addresses are one place, written differently (`a/b` and `a%2Fb`, parameters in another
+ * order). */
+export function samePlace(a: string, b: string): boolean {
+  const read = (href: string) => {
+    const url = new URL(href, "http://control.room");
+    const parameters = [...url.searchParams.entries()].sort(([x], [y]) => x.localeCompare(y));
+    return JSON.stringify([decodeURIComponent(url.pathname), parameters, decodeURIComponent(url.hash)]);
+  };
+  return read(a) === read(b);
+}
+
+/** The page an address is of: its path however it is written (`a/b` and `a%2Fb`), whatever its search and
+ * hash. What a tab is named by: two addresses of one page have the same title. */
+export function pageOf(href: string): string {
+  const path = pathOf(href);
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
+/** Whether an address says more than its page: a search or a hash, which a tab shown for it goes to. */
+export function saysWhere(href: string): boolean {
+  return pathOf(href) !== href;
+}
+
+/** The tab already showing the page of `href` (`pageOf`): the one at that very place first, else one at that
+ * page, whatever its search has become. A tab with unsaved changes (`unsaved`: their ids) is only at its own
+ * place: what it holds is of that search, and is not taken to another. */
+export function tabAt(state: PageTabState, href: string, unsaved: ReadonlySet<string> = new Set()): PageTab | undefined {
   return (
     state.tabs.find((tab) => tab.href === href) ??
-    (pathOf(href) === href
-      ? state.tabs.find((tab) => pathOf(tab.href) === href)
-      : undefined)
+    state.tabs.find((tab) => samePlace(tab.href, href)) ??
+    state.tabs.find((tab) => pageOf(tab.href) === pageOf(href) && !unsaved.has(tab.id))
   );
+}
+
+/** Shows the page at `href` where no tab is followed from (a dot of Home's graph): the tab already showing that
+ * page (`tabAt`), else a tab of its own (`opened`). */
+export function shown(state: PageTabState, href: string, unsaved: ReadonlySet<string> = new Set()): PageTabState {
+  const open = tabAt(state, href, unsaved);
+  return open ? activated(state, open.id) : opened(state, href);
 }
 
 /** A link to `href` followed from the active tab: whether its page shows in
  * that tab, or in one of its own (so that what the tab holds stays). In
  * that tab when only the search or hash differs. A page already open in
- * another tab shows that tab, wherever the link is (in the page too), so a
- * page is never open twice. Else in that tab when, the tab having no unsaved
+ * another tab shows that tab, wherever the link is (in the page too) and
+ * whatever search either has (`tabAt`; `unsavedTabs`: the tabs with unsaved
+ * changes), so a page is never open twice. Else in that tab when, the tab having no unsaved
  * changes and not pinned (a pinned tab holds its page), the link is in its page (`inPage`, as a browser follows
  * one) or its page is of the same kind. `kindOf` says a page's kind of view. */
 export function followed(
@@ -117,11 +153,12 @@ export function followed(
     kindOf,
     unsaved,
     inPage = false,
-  }: { kindOf: (href: string) => string | undefined; unsaved: boolean; inPage?: boolean },
+    unsavedTabs,
+  }: { kindOf: (href: string) => string | undefined; unsaved: boolean; inPage?: boolean; unsavedTabs?: ReadonlySet<string> },
 ): PageTabState {
   const from = activeTab(state);
-  if (pathOf(from.href) === pathOf(href)) return navigated(state, from.id, href);
-  const open = tabAt(state, href);
+  if (pageOf(from.href) === pageOf(href)) return navigated(state, from.id, href);
+  const open = tabAt(state, href, unsavedTabs);
   if (open) return activated(state, open.id);
   const holds = unsaved || (from.pinned ?? false);
   if (inPage && !holds) return navigated(state, from.id, href);
