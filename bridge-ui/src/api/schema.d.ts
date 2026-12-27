@@ -3063,6 +3063,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/presentation/experiment/chart-fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Experiment Chart Fields
+         * @description Every coordinate and measure on offer for charts of one experiment's
+         *     latest session batch by batch: `batch`, each family's axis, and each
+         *     number it recorded.
+         */
+        get: operations["presented_experiment_chart_fields_api_v1_presentation_experiment_chart_fields_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/experiment/chart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Experiment Chart
+         * @description A chart of the numbers one experiment's latest session recorded, batch
+         *     by batch, read on its host: each value as recorded, nothing combined.
+         */
+        get: operations["presented_experiment_chart_api_v1_presentation_experiment_chart_get"];
+        put?: never;
+        /**
+         * Presented Experiment Chart
+         * @description A chart of the numbers one experiment's latest session recorded, batch
+         *     by batch, read on its host: each value as recorded, nothing combined.
+         */
+        post: operations["presented_experiment_chart_api_v1_presentation_experiment_chart_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/presentation/chart-check": {
         parameters: {
             query?: never;
@@ -3960,6 +4008,31 @@ export interface components {
             placed?: {
                 [key: string]: components["schemas"]["ChartPick"];
             } | null;
+        };
+        /** Body_presented_experiment_chart_api_v1_presentation_experiment_chart_post */
+        Body_presented_experiment_chart_api_v1_presentation_experiment_chart_post: {
+            /**
+             * Measures
+             * @description What the chart measures: 1 to 3, each a quantity with its value, one entry or every entry, or its change along training.
+             */
+            measures?: components["schemas"]["ChartMeasure"][] | null;
+            /**
+             * Keep
+             * @description The coordinates on the chart's axes (at most two): `batch`, an axis of a measure's entries.
+             */
+            keep?: string[] | null;
+            /**
+             * Held
+             * @description Coordinates held at one value each.
+             */
+            held?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Bins
+             * @description One measure counted over the batches in this many equal bins per series; null: points.
+             */
+            bins?: number | null;
         };
         /**
          * BringBack
@@ -8149,6 +8222,12 @@ export interface components {
             view: string | null;
             /** Views */
             views: string[];
+            /** Recorded At */
+            recorded_at: [
+                number,
+                number,
+                number
+            ][];
         };
         /**
          * RecordFactView
@@ -15469,6 +15548,112 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChartFieldsView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_experiment_chart_fields_api_v1_presentation_experiment_chart_fields_get: {
+        parameters: {
+            query: {
+                /** @description The launch, by its ID. */
+                mission: string;
+                /** @description The experiment, by its name. */
+                experiment: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChartFieldsView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_experiment_chart_api_v1_presentation_experiment_chart_get: {
+        parameters: {
+            query: {
+                /** @description The launch, by its ID. */
+                mission: string;
+                /** @description The experiment, by its name. */
+                experiment: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisChartView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_experiment_chart_api_v1_presentation_experiment_chart_post: {
+        parameters: {
+            query: {
+                /** @description The launch, by its ID. */
+                mission: string;
+                /** @description The experiment, by its name. */
+                experiment: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["Body_presented_experiment_chart_api_v1_presentation_experiment_chart_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisChartView"];
                 };
             };
             /** @description an error, in the one shape */

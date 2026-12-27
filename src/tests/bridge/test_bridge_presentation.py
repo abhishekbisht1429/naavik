@@ -97,7 +97,7 @@ def test_what_the_sessions_recorded_and_where_they_come_from(api, seeds):
     assert quantities.status_code == 200, quantities.text
     assert quantities.json() == [{"name": "acc", "kind": "scalar", "sessions": 2, "recordings": 50, "first_iteration": 1,
                                   "last_iteration": 40, "shape": None, "dtype": None, "columns": None, "view": None,
-                                  "views": ["line"]}]
+                                  "views": ["line"], "recorded_at": [[1, 40, 1]]}]
     provenance = api.get("/api/v1/presentation/provenance", params={"mission": "sweep-1"}).json()
     assert [(session["launch"], session["experiment"], session["job"], session["recipe"], session["campaign"])
             for session in provenance["sessions"]] == [("sweep-1", "g/e/000", "g", "e", None),
@@ -166,6 +166,49 @@ def test_an_experiments_curves_are_read_on_its_host(on_a_cluster, api):  # noqa:
     assert acc_anew["reset"] and len(acc_anew["curves"]["lines"][0]["buckets"]) == 4       # no cursor given for it
     missing = api.get(url, params={"mission": mission, "experiment": "no/such/000", "quantity": "acc"})
     assert (missing.status_code, missing.json()["code"]) == (404, "not_found")
+
+
+def test_an_experiments_numbers_are_charted_batch_by_batch_on_its_host(on_a_cluster, api):  # noqa: F811
+    from naavik.quantities import SessionQuantitiesDeclared
+
+    api.headers["Origin"] = str(api.base_url).rstrip("/")                                     # a chart is asked by POST
+    mission = on_a_cluster.name
+    task = sorted(path.parent for path in on_a_cluster.glob("tasks/*/*/*/config.yaml"))[0]
+    experiment = task.relative_to(on_a_cluster / "tasks").as_posix()
+    session_dir = sorted((task / "sessions").glob("session_*"))[-1]
+    with events.EventWriter(events.FileStore(session_dir / SESSION_EVENTS_FILE)) as writer:
+        writer.emit(SessionQuantitiesDeclared(quantities={"geometry": {"family": "metric"}}))
+        for batch in (1, 2, 3):
+            writer.emit(SessionMetrics(iteration=batch, values={"acc": batch / 10, "geometry/dice": batch / 4,
+                                                                "geometry/iou": batch / 8}))
+    asked = {"mission": mission, "experiment": experiment}
+    recorded = {each["name"]: each["recorded_at"] for each in
+                api.get("/api/v1/presentation/experiment/quantities", params=asked).json()}
+    assert recorded["acc"] == [[1, 3, 1]] and recorded["geometry/dice"] == [[1, 3, 1]]
+
+    fields = api.get("/api/v1/presentation/experiment/chart-fields", params=asked)
+    assert fields.status_code == 200, fields.text
+    assert [(each["name"], each["kind"], each["of"]) for each in fields.json()["fields"]] == [
+        ("batch", "coordinate", "place"), ("metric", "coordinate", "entries"),
+        ("acc", "measure", "value"), ("geometry", "measure", "entries")]
+    # The one check route says what a placement of them makes.
+    checked = api.post("/api/v1/presentation/chart-check", json={"fields": fields.json(), "placed": {
+        "x": {"coordinate": "batch"}, "y": {"measure": {"quantity": "geometry"}}}})
+    assert checked.status_code == 200, checked.text
+    checked = checked.json()
+    assert (checked["form"], checked["keep"]) == ("lines", ["batch"])
+
+    url = "/api/v1/presentation/experiment/chart"
+    chart = api.post(url, params=asked, json={"measures": checked["measures"], "keep": checked["keep"]})
+    assert chart.status_code == 200, chart.text
+    assert chart.json()["along"] == "batch"
+    assert [(each["name"], [point["measures"][0]["mean"] for point in each["points"]]) for each in chart.json()["series"]] == [
+        ("metric=dice", [0.25, 0.5, 0.75]), ("metric=iou", [0.125, 0.25, 0.375])]
+    counted = api.post(url, params=asked, json={"measures": [{"quantity": "acc"}], "bins": 2}).json()
+    assert sum(counted["series"][0]["histogram"]["counts"]) == 3
+    refused = api.post(url, params=asked, json={"measures": [{"quantity": "nothing"}], "keep": ["batch"]})
+    assert (refused.status_code, refused.json()["code"]) == (422, "invalid")
+    assert "recorded no number called 'nothing'" in refused.json()["message"]
 
 
 def test_an_experiments_recorded_tensor_is_read_on_its_host_and_compared(on_a_cluster, api):  # noqa: F811

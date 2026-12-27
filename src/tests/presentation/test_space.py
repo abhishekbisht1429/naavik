@@ -38,15 +38,30 @@ def test_quantities_are_what_the_sessions_recorded_by_name(tmp_path):
     b = record(tmp_path / "b", SessionMetrics(iteration=9, values={"acc": 0.7}), tensor(9))
     found = presentation.quantities([a, b])
     assert found == [
-        Quantity("acc", "scalar", sessions=2, recordings=3, first_iteration=1, last_iteration=9),
+        Quantity("acc", "scalar", sessions=2, recordings=3, first_iteration=1, last_iteration=9,
+                 recorded_at=((1, 9, 4),)),
         Quantity("confusion", "tensor", sessions=2, recordings=3, first_iteration=1, last_iteration=9,
                  shape=(4, 4), dtype="float32", view="heatmap",          # as its latest file in the first session
-                 views=("line", "heatmap", "image", "histogram", "table")),
-        Quantity("optimizer/last_loss", "scalar", sessions=1, recordings=2, first_iteration=1, last_iteration=5),
+                 views=("line", "heatmap", "image", "histogram", "table"), recorded_at=((1, 9, 4),)),
+        Quantity("optimizer/last_loss", "scalar", sessions=1, recordings=2, first_iteration=1, last_iteration=5,
+                 recorded_at=((1, 5, 4),)),
         Quantity("stats", "table", sessions=1, recordings=1, first_iteration=5, last_iteration=5,
-                 shape=(3, 2), columns=("class", "support"), views=("line", "histogram", "scatter", "table")),
+                 shape=(3, 2), columns=("class", "support"), views=("line", "histogram", "scatter", "table"),
+                 recorded_at=((5, 5, 1),)),
     ]
     assert presentation.quantities([]) == [] and presentation.quantities([RecordedSession("none", str(tmp_path))]) == []
+
+
+def test_the_iterations_a_quantity_was_recorded_at_are_runs_of_evenly_spaced_ones(tmp_path):
+    every = [SessionMetrics(iteration=batch, values={"acc": 0.5}) for batch in range(1, 158)]
+    some = [SessionMetrics(iteration=batch, values={"probe": 1.0}) for batch in (10, 20, 30, 31, 32, 70)]
+    session = record(tmp_path / "a", *every, *some, tensor(40), tensor(80), tensor(120), tensor(157))
+    at = {each.name: each.recorded_at for each in presentation.quantities([session])}
+    assert at["acc"] == ((1, 157, 1),)                              # every batch: one run
+    assert at["probe"] == ((10, 30, 10), (31, 32, 1), (70, 70, 1))  # each run evenly spaced; one alone is a run of one
+    assert at["confusion"] == ((40, 120, 40), (157, 157, 1))        # a file per recording, placed alike
+    covered = [batch for first, last, step in at["probe"] for batch in range(first, last + 1, step)]
+    assert covered == [10, 20, 30, 31, 32, 70]
 
 
 def test_a_file_recorded_again_or_described_badly_is_handled_and_said(tmp_path):

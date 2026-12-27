@@ -28,7 +28,8 @@ however it is turned.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -47,6 +48,24 @@ CHANGES = ("previous", "final")
 DISTANCES = ("l2", "relative")
 #: The most measures and the most coordinates kept a chart has (spec rule 14).
 MOST_MEASURES, MOST_KEPT = 3, 2
+
+
+@dataclass(frozen=True)
+class _Space:
+    """What a chart's points are placed in: the name of its ordered place coordinate, and the words for what
+    has the points (the analyses along training; one session's batches, `presentation.batches`)."""
+
+    place: str
+    #: "<these> have no coordinate ..."
+    these: str
+    #: "no <one> is at ..."
+    one: str
+    #: What is said when the place is held at its last value (`{last}`: that value).
+    at_last: str
+
+
+_ANALYSES = _Space(PLACE_ALONG_TRAINING, "the analyses", "analysis",
+                   "at {last:g} along training: the last place any analysis is at")
 
 
 def analysis_chart(selection: Selection, measures: Sequence[ChartMeasure], keep: Sequence[str] = (), *,
@@ -73,19 +92,26 @@ def analysis_chart(selection: Selection, measures: Sequence[ChartMeasure], keep:
     if left_out:
         notes.append(f"{left_out} analysed checkpoints have a value of only some of "
                      f"{', '.join(measure.name for measure in measures)}: left out")
+    return _chart(joined, axes, measures, keep, held, averaged, bins, notes, _ANALYSES, along, repeats)
+
+
+def _chart(joined: list[_Point], axes: tuple[str, ...], measures, keep, held, averaged, bins, notes: list[str],
+           space: _Space, along: str, repeats: str) -> AnalysisChart:
+    """The chart of the points `joined` (each with a value of every measure, placed in `space`): its
+    coordinates treated as asked, the points pushed forward onto their series and read out."""
     if not joined:
-        raise PresentationError(f"no analysis has a value of each of {', '.join(measure.name for measure in measures)}")
-    coordinates = _coordinates(joined, axes)
-    treatment, held, said = _treated(coordinates, keep, held, averaged, bins, joined)
-    notes += said
+        raise PresentationError(f"no {space.one} has a value of each of {', '.join(measure.name for measure in measures)}")
+    coordinates = _coordinates(joined, axes, space.place)
+    treatment, held, said = _treated(coordinates, keep, held, averaged, bins, space)
+    notes = notes + said
     kept = [point for point in joined if all(_same(point.coordinates.get(name)) == _same(value)
                                              for name, value in held.items())]
     if not kept:
-        raise PresentationError("no analysis is at " + ", ".join(f"{name}={_said(value)}" for name, value in held.items()))
+        raise PresentationError(f"no {space.one} is at " + ", ".join(f"{name}={_said(value)}" for name, value in held.items()))
     series_of = [name for name in coordinates if treatment[name] == "series"]
     files = {point.file for point in kept}
-    made = _series(kept, measures, keep, series_of, treatment.get(PLACE_ALONG_TRAINING) == "point", len(files) > 1,
-                   coordinates, bins)
+    made = _series(kept, measures, keep, series_of, treatment.get(space.place) == "point", len(files) > 1,
+                   coordinates, bins, space.place)
     merged = any(statistic.analyses > 1 for each in made for point in each.points for statistic in point.measures)
     averaging = [name for name in coordinates if treatment[name] == "averaged"]
     if averaging:
@@ -154,7 +180,8 @@ class _Point:
 class _Read:
     """One measure's values: {(placement, entry parts): value} with each placement's coordinates."""
 
-    def __init__(self, analysed: _Analysed, notes: list[str], entries: tuple[str, ...]) -> None:
+    def __init__(self, analysed: _Analysed | None, notes: list[str], entries: tuple[str, ...]) -> None:
+        #: The analyses it is read from (None: values that are not analyses', `presentation.batches`).
         self.analysed = analysed
         self.notes = notes
         #: The names of the entry axes it keeps (() when it is one value per analysis).
@@ -232,6 +259,23 @@ def _joined(read: list[_Read], measures: tuple[ChartMeasure, ...]) -> tuple[list
     """(the points where every measure has a value, the entry axes they are along, how many analysed
     checkpoints have only some of the measures): the measures joined on the placement and, where a
     measure keeps entries, on its entries (spec rule 15)."""
+    first = read[0].analysed
+    by_placement = {each.placement: (each, first.at[index]) for index, each in enumerate(first.found)}
+    for each in read[1:]:
+        for index, placed in enumerate(each.analysed.found):
+            by_placement.setdefault(placed.placement, (placed, each.analysed.at[index]))
+
+    def placed_at(placement) -> tuple[dict, Any]:
+        placed, at = by_placement[placement]
+        return {PLACE_ALONG_TRAINING: at, **placed.shown.group_settings}, placed.shown.analysis_group[0]
+
+    return _join(read, measures, placed_at)
+
+
+def _join(read: list[_Read], measures: tuple[ChartMeasure, ...],
+          placed_at: Callable[[Any], tuple[dict, Any]]) -> tuple[list[_Point], tuple[str, ...], int]:
+    """`_joined`, of values placed anywhere: `placed_at(placement)` gives a placement's coordinates and the
+    file its series are told apart by."""
     keeping = [(measure, each) for measure, each in zip(measures, read) if each.entries]
     axes = keeping[0][1].entries if keeping else ()
     for measure, each in keeping[1:]:
@@ -240,11 +284,6 @@ def _joined(read: list[_Read], measures: tuple[ChartMeasure, ...]) -> tuple[list
                 f"{keeping[0][0].name} has entries along {', '.join(axes)} and {measure.name} along "
                 f"{', '.join(each.entries)}: measures that keep their entries join only along the same axes; "
                 "name one entry of one of them")
-    first = read[0].analysed
-    by_placement = {each.placement: (each, first.at[index]) for index, each in enumerate(first.found)}
-    for each in read[1:]:
-        for index, placed in enumerate(each.analysed.found):
-            by_placement.setdefault(placed.placement, (placed, each.analysed.at[index]))
     keys = list(keeping[0][1].values) if keeping else list(dict.fromkeys(key for each in read for key in each.values))
     points, every, whole = [], set(), set()
     for placement, parts in keys:
@@ -253,10 +292,8 @@ def _joined(read: list[_Read], measures: tuple[ChartMeasure, ...]) -> tuple[list
         if any(value is None for value in values):
             continue
         every.add(placement)
-        placed, at = by_placement[placement]
-        shown = placed.shown
-        coordinates = {PLACE_ALONG_TRAINING: at, **shown.group_settings, **dict(zip(axes, parts))}
-        points.append(_Point(coordinates, shown.analysis_group[0], values))
+        coordinates, file = placed_at(placement)
+        points.append(_Point({**coordinates, **dict(zip(axes, parts))}, file, values))
     for each in read:
         whole.update(placement for placement, _ in each.values)
     return points, axes, len(whole - every)
@@ -265,19 +302,19 @@ def _joined(read: list[_Read], measures: tuple[ChartMeasure, ...]) -> tuple[list
 # -- coordinates and what is done with each -----------------------------------------------------------
 
 
-def _coordinates(points: list[_Point], axes: tuple[str, ...]) -> dict[str, tuple[str, bool, list]]:
+def _coordinates(points: list[_Point], axes: tuple[str, ...], place: str) -> dict[str, tuple[str, bool, list]]:
     """Each coordinate of the points: (`place`, `setting` or `entries`, whether ordered, its values in order)."""
     settings: dict[str, dict] = {}
     for point in points:
         for name, value in point.coordinates.items():
-            if name != PLACE_ALONG_TRAINING and name not in axes:
+            if name != place and name not in axes:
                 settings.setdefault(name, {}).setdefault(_same(value), value)
     clash = [name for name in axes if name in settings]
     if clash:
         raise PresentationError(f"{', '.join(clash)} is both a setting of the analyses and an axis of a measure's "
                                 "entries: name one entry of that measure")
     made: dict[str, tuple[str, bool, list]] = {
-        PLACE_ALONG_TRAINING: ("place", True, sorted({point.coordinates[PLACE_ALONG_TRAINING] for point in points}))}
+        place: ("place", True, sorted({point.coordinates[place] for point in points}))}
     for name, values in settings.items():
         ordered = _ordered(values.values())
         made[name] = ("setting", all(_number(value) for value in ordered), ordered)
@@ -291,11 +328,12 @@ def _number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def _treated(coordinates, keep, held, averaged, bins, points) -> tuple[dict[str, str], dict[str, Any], list[str]]:
+def _treated(coordinates, keep, held, averaged, bins, space: _Space) -> tuple[dict[str, str], dict[str, Any], list[str]]:
     """(each coordinate's treatment, every coordinate held and its value, what is said of them)."""
+    place = space.place
     for name in (*keep, *held, *averaged):
         if name not in coordinates:
-            raise PresentationError(f"the analyses have no coordinate {name!r}; they have: {', '.join(coordinates)}")
+            raise PresentationError(f"{space.these} have no coordinate {name!r}; they have: {', '.join(coordinates)}")
     notes: list[str] = []
     treatment: dict[str, str] = {}
     held = dict(held)
@@ -309,16 +347,16 @@ def _treated(coordinates, keep, held, averaged, bins, points) -> tuple[dict[str,
                                     + ", ".join(_said(value) for value in values))
         treatment[name] = ("kept" if name in keep else "held" if name in held else
                            "averaged" if name in averaged else "series")
-    if treatment[PLACE_ALONG_TRAINING] == "series":
+    if treatment[place] == "series":
         if bins is not None:
-            treatment[PLACE_ALONG_TRAINING] = "pooled"
+            treatment[place] = "pooled"
         elif not keep:
-            treatment[PLACE_ALONG_TRAINING] = "point"
+            treatment[place] = "point"
         else:
-            last = coordinates[PLACE_ALONG_TRAINING][2][-1]
-            held[PLACE_ALONG_TRAINING] = last
-            treatment[PLACE_ALONG_TRAINING] = "held"
-            notes.append(f"at {last:g} along training: the last place any analysis is at")
+            last = coordinates[place][2][-1]
+            held[place] = last
+            treatment[place] = "held"
+            notes.append(space.at_last.format(last=last))
     if bins is not None:
         for name, kind in treatment.items():
             if kind == "averaged":
@@ -334,7 +372,7 @@ def _said(value) -> str:
 
 
 def _series(points: list[_Point], measures, keep, series_of, place_is_point: bool, files: bool, coordinates,
-            bins) -> list[ChartSeries]:
+            bins, place: str) -> list[ChartSeries]:
     """The points pushed forward onto (series, kept coordinates[, place]), each measure merged there."""
     order = {name: {_same(value): index for index, value in enumerate(coordinates[name][2])} for name in coordinates}
     series_keys: dict[tuple, int] = {}
@@ -352,8 +390,7 @@ def _series(points: list[_Point], measures, keep, series_of, place_is_point: boo
             named.append((said or ", ".join(measure.name for measure in measures), settings))
         series.append(number)
         point_keys.append(tuple(order[name][_same(point.coordinates[name])] for name in keep)
-                          + ((order[PLACE_ALONG_TRAINING][_same(point.coordinates[PLACE_ALONG_TRAINING])],)
-                             if place_is_point else ()))
+                          + ((order[place][_same(point.coordinates[place])],) if place_is_point else ()))
     if bins is not None:
         values = np.array([point.values[0] for point in points], np.float64)
         span = operators().finite_range(values)
@@ -381,7 +418,7 @@ def _series(points: list[_Point], measures, keep, series_of, place_is_point: boo
                        key=lambda of_point: keys[of_point])
         made.append(ChartSeries(name, settings, tuple(
             ChartPoint(tuple(coordinates[keep_name][2][keys[of_point][position]] for position, keep_name in enumerate(keep)),
-                       coordinates[PLACE_ALONG_TRAINING][2][keys[of_point][-1]] if place_is_point else None,
+                       coordinates[place][2][keys[of_point][-1]] if place_is_point else None,
                        tuple(statistic[(number, of_point)] for statistic in statistics))
             for of_point in found)))
     return made

@@ -11266,6 +11266,181 @@
         }
       }
     },
+    "/api/v1/presentation/experiment/chart-fields": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Experiment Chart Fields",
+        "description": "Every coordinate and measure on offer for charts of one experiment's\nlatest session batch by batch: `batch`, each family's axis, and each\nnumber it recorded.",
+        "operationId": "presented_experiment_chart_fields_api_v1_presentation_experiment_chart_fields_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The launch, by its ID.",
+              "title": "Mission"
+            },
+            "description": "The launch, by its ID."
+          },
+          {
+            "name": "experiment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The experiment, by its name.",
+              "title": "Experiment"
+            },
+            "description": "The experiment, by its name."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChartFieldsView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/experiment/chart": {
+      "post": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Experiment Chart",
+        "description": "A chart of the numbers one experiment's latest session recorded, batch\nby batch, read on its host: each value as recorded, nothing combined.",
+        "operationId": "presented_experiment_chart_api_v1_presentation_experiment_chart_post",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The launch, by its ID.",
+              "title": "Mission"
+            },
+            "description": "The launch, by its ID."
+          },
+          {
+            "name": "experiment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The experiment, by its name.",
+              "title": "Experiment"
+            },
+            "description": "The experiment, by its name."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_presented_experiment_chart_api_v1_presentation_experiment_chart_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisChartView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Experiment Chart",
+        "description": "A chart of the numbers one experiment's latest session recorded, batch\nby batch, read on its host: each value as recorded, nothing combined.",
+        "operationId": "presented_experiment_chart_api_v1_presentation_experiment_chart_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The launch, by its ID.",
+              "title": "Mission"
+            },
+            "description": "The launch, by its ID."
+          },
+          {
+            "name": "experiment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The experiment, by its name.",
+              "title": "Experiment"
+            },
+            "description": "The experiment, by its name."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisChartView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/presentation/chart-check": {
       "get": {
         "tags": [
@@ -13730,6 +13905,67 @@
         },
         "type": "object",
         "title": "Body_presented_chart_check_api_v1_presentation_chart_check_post"
+      },
+      "Body_presented_experiment_chart_api_v1_presentation_experiment_chart_post": {
+        "properties": {
+          "measures": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ChartMeasure"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measures",
+            "description": "What the chart measures: 1 to 3, each a quantity with its value, one entry or every entry, or its change along training."
+          },
+          "keep": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep",
+            "description": "The coordinates on the chart's axes (at most two): `batch`, an axis of a measure's entries."
+          },
+          "held": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held",
+            "description": "Coordinates held at one value each."
+          },
+          "bins": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bins",
+            "description": "One measure counted over the batches in this many equal bins per series; null: points."
+          }
+        },
+        "type": "object",
+        "title": "Body_presented_experiment_chart_api_v1_presentation_experiment_chart_post"
       },
       "BringBack": {
         "properties": {
@@ -25370,6 +25606,26 @@
             },
             "type": "array",
             "title": "Views"
+          },
+          "recorded_at": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "type": "array",
+              "maxItems": 3,
+              "minItems": 3
+            },
+            "type": "array",
+            "title": "Recorded At"
           }
         },
         "type": "object",
@@ -25384,7 +25640,8 @@
           "dtype",
           "columns",
           "view",
-          "views"
+          "views",
+          "recorded_at"
         ],
         "title": "QuantityView",
         "description": "Something the sessions recorded (`presentation.Quantity`)."

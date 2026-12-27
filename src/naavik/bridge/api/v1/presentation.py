@@ -140,6 +140,8 @@ class QuantityView(FromDomain):
     view: str | None
     #: What it can be drawn as.
     views: list[str]
+    #: The iterations it was recorded at, as runs (first, last, step) of evenly spaced ones.
+    recorded_at: list[tuple[int, int, int]]
 
 
 @domain_route(router, "/presentation/quantities", list[QuantityView])
@@ -895,6 +897,36 @@ def presented_chart_fields(analysis: str | None = _ANALYSIS, compared: Compared 
     from naavik.presentation import analysis_quantities, chart_fields
 
     return chart_fields(analysis_quantities(compared.selection(), analysis=analysis, combines=_combines(compared.root)))
+
+
+@domain_route(router, "/presentation/experiment/chart-fields", ChartFieldsView)
+def presented_experiment_chart_fields(mission: str = Query(..., description="The launch, by its ID."),
+                                      experiment: str = Query(..., description="The experiment, by its name."),
+                                      reading: Reading = Depends()):
+    """Every coordinate and measure on offer for charts of one experiment's
+    latest session batch by batch: `batch`, each family's axis, and each
+    number it recorded."""
+    from naavik.presentation import batch_fields
+
+    return batch_fields(_experiment_session(mission, experiment, reading))
+
+
+@domain_route(router, "/presentation/experiment/chart", AnalysisChartView)
+def presented_experiment_chart(
+        mission: str = Query(..., description="The launch, by its ID."),
+        experiment: str = Query(..., description="The experiment, by its name."),
+        measures: list[ChartMeasure] | None = _MEASURES,
+        keep: list[str] | None = Body(None, embed=True, description="The coordinates on the chart's axes (at most "
+                                                                    "two): `batch`, an axis of a measure's entries."),
+        held: dict[str, Any] | None = Body(None, embed=True, description="Coordinates held at one value each."),
+        bins: int | None = Body(None, embed=True, description="One measure counted over the batches in this many "
+                                                              "equal bins per series; null: points."),
+        reading: Reading = Depends()):
+    """A chart of the numbers one experiment's latest session recorded, batch
+    by batch, read on its host: each value as recorded, nothing combined."""
+    from naavik.presentation import batch_chart
+
+    return batch_chart(_experiment_session(mission, experiment, reading), measures or (), keep or (), held=held, bins=bins)
 
 
 @domain_route(router, "/presentation/chart-check", ChartCheckView)
