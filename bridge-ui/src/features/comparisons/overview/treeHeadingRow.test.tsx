@@ -178,3 +178,38 @@ test("the scores held at the right say a row's score and its short name alone; m
   fireEvent.click(held[0]!);
   expect(within(screen.getByRole("region", { name: "The selected configuration" })).getByText(`${held[0]!.getAttribute("aria-label")!.slice(0, 2)} · selected`)).toBeTruthy();
 });
+
+test("a leaf held with the scores is still on its branch: the branch is drawn on to it from where the columns pass under", async () => {
+  renderOverviewAt(`/missions/${MISSION_PATH}`);
+  fireEvent.click(await screen.findByRole("radio", { name: "Tree" }));
+  const drawing = await screen.findByRole("img", { name: "Configurations as a tree" });
+  const scroller = drawing.closest(".tree-scroller")!;
+  const branches = () => [...drawing.querySelectorAll("path")].map((path) => path.getAttribute("d") ?? "").filter((d) => /^M[\d.-]+,[\d.-]+ C/.test(d));
+  // The columns fit: a leaf is at its column, its branch bending all the way to it; nothing is drawn on to it.
+  expect(drawing.querySelector("[data-held-branch]")).toBeNull();
+  expect(branches().some((d) => / H/.test(d))).toBe(false);
+
+  for (;;) {
+    fireEvent.click(screen.getByRole("button", { name: "Add a column" }));
+    const offered = (await screen.findAllByRole("menuitem")).find((item) => /^Split by .* too$/.test(item.getAttribute("aria-label") ?? item.textContent ?? ""));
+    if (!offered || scroller.hasAttribute("data-wide")) { fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }); break; }
+    fireEvent.click(offered);
+    await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
+  }
+  expect(scroller.hasAttribute("data-wide")).toBe(true);
+  // Each held leaf has its branch drawn to its mark's middle, along its row, from the start of the scores' ground.
+  const held = [...drawing.querySelectorAll("[data-held-leaf]")];
+  expect(held.length).toBeGreaterThan(0);
+  const starts = new Set<string>();
+  for (const leaf of held) {
+    const line = leaf.querySelector("[data-held-branch] line:last-of-type")!;
+    const mark = [...leaf.querySelectorAll(":scope > circle")].at(0)!;
+    expect([line.getAttribute("y1"), line.getAttribute("y2")]).toEqual(["0", "0"]);
+    expect(line.getAttribute("x2")).toBe(mark.getAttribute("cx"));
+    expect(Number(line.getAttribute("x1"))).toBeLessThan(Number(line.getAttribute("x2")));
+    starts.add(line.getAttribute("x1")!);
+  }
+  expect(starts.size).toBe(1);
+  // In the tree, a branch to a leaf of the last column is at its row soon after its parent, and straight from there.
+  expect(branches().some((d) => / H/.test(d))).toBe(true);
+});

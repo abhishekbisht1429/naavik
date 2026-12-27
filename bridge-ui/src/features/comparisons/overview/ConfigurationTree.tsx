@@ -14,7 +14,7 @@ import { useDomain } from "../../../api/hooks";
 
 import type { TreeRuns } from "../../launches/experimentTree";
 import { AddColumn } from "../../../ui/AddColumn";
-import { Halo } from "../../../ui/glow";
+import { glowStrokes, Halo } from "../../../ui/glow";
 import { useRemembered } from "../../../ui/kept";
 import { useSettledWidth } from "../../../ui/settledWidth";
 import { heldAt, heldFixed, useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
@@ -54,6 +54,9 @@ const AFTER_BAR = 176;
  * there at most, and what a leaf's mark keeps free round its middle. */
 const LEAF_LABEL_MOST = 84;
 const MARK_ROOM = 18;
+/** How far past its parent a held leaf's branch has reached the leaf's row: from there it runs straight along the
+ * row, so it meets the stretch drawn on to the held leaf wherever the columns are scrolled to. */
+const HELD_BEND = 44;
 const COLUMN_MAX = 150;
 /** A column is never narrower: its name and values stay readable; more columns than fit scroll sideways. */
 const COLUMN_LEAST = 96;
@@ -433,6 +436,27 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
   // Drawn from its track's start at its row's middle. While the columns scroll sideways, the leaf is held here too,
   // before its track: its value over its mark, the whole row the button.
   const across = width - heldX - 6;
+  // A branch in the colour of the best score under it; the path to the best gold, thicker.
+  const branchLook = (node: TreeNode) => ({
+    colour: pathNodes.has(node.id) ? BEST_COLOUR : range ? scoreColour(branchScore(node.runs), range.worst, range.best) : undefined,
+    strong: pathNodes.has(node.id), opacity: faded(node.runs) ? fadeTo(node.runs, 0.12) : undefined,
+  });
+  // A held leaf's branch, drawn on to it over the scores' ground from where the columns pass under it: the leaf is
+  // still on its branch, as it is in the tree (the row fades it with the leaf, so it is drawn whole here).
+  const heldBranch = (node: TreeNode) => {
+    const { colour, strong } = branchLook(node);
+    // As the tree draws it: a branch to a leaf of the last column, a thinner line on from one that ends before it.
+    const [thick, opacity] = node.depth < depth ? [strong ? 2.4 : 1.2, 0.55] : strong ? [2.8, 0.95] : [1.4, 0.6];
+    const line = (glow: { strokeWidth: number; strokeOpacity: number }) => (
+      <line key={glow.strokeWidth} x1={-lead} x2={-track} y1={0} y2={0} stroke={colour ?? "var(--tree-branch)"} {...glow} />
+    );
+    return (
+      <g data-held-branch aria-hidden="true">
+        {strong && node.depth === depth && glowStrokes(thick, opacity).map(line)}
+        {line({ strokeWidth: thick, strokeOpacity: opacity })}
+      </g>
+    );
+  };
   const scores = (node: TreeNode, cy: number, place: number) => {
     const at = rowOf(node);
     if (at === null) return null;
@@ -452,6 +476,7 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
         )}
         {wide && (
           <g data-held-leaf>
+            {heldBranch(node)}
             {value !== null && (
               <text x={-track} y={-14} fontSize={LABEL_SIZE} fill="var(--tree-ink)" textAnchor="middle" fontFamily={MONO}>{shortText(value, fits(leafRoom, LABEL_SIZE))}</text>
             )}
@@ -482,11 +507,10 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
     <TreeBody layout={layout} columns={columns} top={HEADER} lines={[HEADER - 4, height - 6]} colour={colour} fit={shortText}
       // A leaf of the last column held with the scores (the columns scrolling sideways) is said there.
       label={(node) => (wide && node.run !== null && node.depth === depth ? null : said(node))}
-      // A branch in the colour of the best score under it; the path to the best gold, thicker.
-      branch={(node) => ({
-        colour: pathNodes.has(node.id) ? BEST_COLOUR : range ? scoreColour(branchScore(node.runs), range.worst, range.best) : undefined,
-        strong: pathNodes.has(node.id), opacity: faded(node.runs) ? fadeTo(node.runs, 0.12) : undefined,
-      })}
+      branch={branchLook}
+      // A leaf held with the scores is not at its column: its branch is at its row soon after its parent, so it runs
+      // under the scores' ground at the height it is drawn on from there.
+      bend={(node) => (wide && node.run !== null && node.depth === depth ? HELD_BEND : null)}
       // A dot and its value above it; a leaf's mark is its row's (its score), a dot too where it is before the last column.
       // The root is the mission: clicked, what every configuration shares is selected.
       node={(node) => (node.depth === 0 ? (onRoot ? {
