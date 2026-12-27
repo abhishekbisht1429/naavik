@@ -468,47 +468,6 @@ class Edit(ApiModel):
                                     override.domain() for override in self.overrides), includes)
 
 
-class LaunchCheckRequest(ApiModel):
-    """An edit to launch, on `host` (None: the project's, else the default
-    one) with `gpus` (None: as the project or the host says)."""
-
-    edit: Edit
-    host: str | None = None
-    gpus: Annotated[int | None, Field(ge=0)] = None
-
-
-class LaunchCheck(Reported):
-    """What the session an edit makes asks of the GPUs launching it gives
-    (`actions.missions.SessionLaunchCheck`): the fewest it runs with, and
-    why those it would get do not fit it (none: they do, or the host
-    counts its pool itself)."""
-
-    gpus_needed: int
-    problems: list[str]
-
-
-@router.post("/session-edits/launch-check", response_model=LaunchCheck)
-def launch_check(asked: LaunchCheckRequest, request: Request, reading: Reading = Depends()) -> Any:
-    """Check the session an edit makes (as `/session-edits/execution-graph`
-    resolves it) against the GPUs launching it would give, as compiling the
-    launch does; nothing is compiled. Refused (PlanError) when a file it
-    started from changed since."""
-    from dataclasses import replace
-
-    from naavik.launcher.actions.missions import session_launch_check
-    from naavik.launcher.errors import PlanError
-
-    root = _root(request)
-    edit = asked.edit.domain(root)
-    resolved = edits.resolve(edit, reader=ConfinedFiles([root]), owned=())
-    if resolved.conflict:
-        raise PlanError(list(resolved.problems))
-    checked = session_launch_check(Path(edit.base_file), resolved.session,
-                                   replace(reading.arguments["selection"], host=asked.host),
-                                   reading.arguments["report"], gpus=asked.gpus)
-    return LaunchCheck(gpus_needed=checked.gpus_needed, problems=list(checked.problems), warnings=reading.warnings)
-
-
 class ResolvedView(ApiModel):
     """What an edit makes of its base now: the session as a tree (each
     value's origin), and its problems (a conflict when a file it started
@@ -749,11 +708,63 @@ def prepare_launch(request: LaunchRequest, root: Path, report, *, fetch_here: bo
     edit = checked_edit(request.edit, root)
     return prepare_session_launch(
         Path(edit.base_file), HostSelection(host=request.host, code_from=request.code_from), facts_for=WorkstationFacts,
-        report=report, override_entries=[*edit.overrides, *request.overrides], vary=request.vary,
-        note=request.note, gpus=request.gpus,
-        walltime=request.walltime, fresh_env=request.fresh_env, fetch_here=fetch_here,
-        engine_options=request.engine_options,
-        analysed=request.analysed.domain() if request.analysed else None)
+        report=report, fresh_env=request.fresh_env, fetch_here=fetch_here, **_session_launched(request, edit))
+
+
+def _session_launched(request: LaunchRequest, edit: edits.ConfigEdit) -> dict:
+    """What a launch of an edit runs, as `actions.missions` takes it (its
+    `_session_mission`): the one reading of the request, for launching it
+    and for checking it before (`launch_check`)."""
+    return dict(override_entries=[*edit.overrides, *request.overrides], vary=request.vary,
+                note=request.note, gpus=request.gpus, walltime=request.walltime,
+                engine_options=request.engine_options,
+                analysed=request.analysed.domain() if request.analysed else None)
+
+
+class LaunchCheckRequest(LaunchRequest):
+    """A launch of an edit (`LaunchRequest`, whatever it holds: its
+    overrides, the values it varies, what it analyses), to check against the
+    GPUs it would give its experiments on `host` with `gpus` (None: as the
+    project or the host says)."""
+
+    gpus: Annotated[int | None, Field(ge=0)] = None
+
+    @model_validator(mode="after")
+    def _an_edit(self) -> "LaunchCheckRequest":
+        if self.edit is None:
+            raise ValueError("an edit's launch is checked; a mission file's is compiled (`/configs/check`)")
+        return self
+
+
+class LaunchCheck(Reported):
+    """What a launch's experiments ask of the GPUs it gives them
+    (`actions.missions.SessionLaunchCheck`): the fewest they run with (the
+    most any needs), and why those they would get do not fit (none: they
+    do, or the host counts its pool itself)."""
+
+    gpus_needed: int
+    problems: list[str]
+
+
+@router.post("/session-edits/launch-check", response_model=LaunchCheck)
+def launch_check(asked: LaunchCheckRequest, request: Request, reading: Reading = Depends()) -> Any:
+    """Check the launch `asked` describes against the GPUs it would give:
+    the same request `launch` takes, read the same way
+    (`_session_launched`), its experiments' sessions made as compiling makes
+    them; nothing is compiled and no host is asked. Refused (PlanError) when
+    a file the edit started from changed since."""
+    from dataclasses import replace
+
+    from naavik.launcher.actions.missions import session_launch_check
+
+    root = _root(request)
+    edit = checked_edit(asked.edit, root)
+    # The launch runs the saved file with the edit's overrides as its recipe's: so does the check.
+    saved = edits.resolve_or_refuse(edits.ConfigEdit(edit.base_file, edit.sources), reader=ConfinedFiles([root]))
+    checked = session_launch_check(Path(edit.base_file), saved.session,
+                                   replace(reading.arguments["selection"], host=asked.host),
+                                   reading.arguments["report"], **_session_launched(asked, edit))
+    return LaunchCheck(gpus_needed=checked.gpus_needed, problems=list(checked.problems), warnings=reading.warnings)
 
 
 class Checked(ApiModel):

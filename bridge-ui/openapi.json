@@ -4059,48 +4059,6 @@
         }
       }
     },
-    "/api/v1/session-edits/launch-check": {
-      "post": {
-        "tags": [
-          "configs"
-        ],
-        "summary": "Launch Check",
-        "description": "Check the session an edit makes (as `/session-edits/execution-graph`\nresolves it) against the GPUs launching it would give, as compiling the\nlaunch does; nothing is compiled. Refused (PlanError) when a file it\nstarted from changed since.",
-        "operationId": "launch_check_api_v1_session_edits_launch_check_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LaunchCheckRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LaunchCheck"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "an error, in the one shape",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/configs/resolve": {
       "post": {
         "tags": [
@@ -4168,6 +4126,48 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OverridesView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/session-edits/launch-check": {
+      "post": {
+        "tags": [
+          "configs"
+        ],
+        "summary": "Launch Check",
+        "description": "Check the launch `asked` describes against the GPUs it would give:\nthe same request `launch` takes, read the same way\n(`_session_launched`), its experiments' sessions made as compiling makes\nthem; nothing is compiled and no host is asked. Refused (PlanError) when\na file the edit started from changed since.",
+        "operationId": "launch_check_api_v1_session_edits_launch_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LaunchCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaunchCheck"
                 }
               }
             }
@@ -19529,12 +19529,74 @@
           "problems"
         ],
         "title": "LaunchCheck",
-        "description": "What the session an edit makes asks of the GPUs launching it gives\n(`actions.missions.SessionLaunchCheck`): the fewest it runs with, and\nwhy those it would get do not fit it (none: they do, or the host\ncounts its pool itself)."
+        "description": "What a launch's experiments ask of the GPUs it gives them\n(`actions.missions.SessionLaunchCheck`): the fewest they run with (the\nmost any needs), and why those they would get do not fit (none: they\ndo, or the host counts its pool itself)."
       },
       "LaunchCheckRequest": {
         "properties": {
           "edit": {
-            "$ref": "#/components/schemas/Edit"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Edit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "analysed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysedCheckpoints"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "overrides": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Overrides",
+            "default": []
+          },
+          "vary": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Vary",
+            "default": []
+          },
+          "mission_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mission File"
+          },
+          "jobs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Jobs",
+            "default": []
+          },
+          "recipes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Recipes",
+            "default": []
           },
           "host": {
             "anyOf": [
@@ -19547,6 +19609,17 @@
             ],
             "title": "Host"
           },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
           "gpus": {
             "anyOf": [
               {
@@ -19558,14 +19631,50 @@
               }
             ],
             "title": "Gpus"
+          },
+          "walltime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Walltime"
+          },
+          "fresh_env": {
+            "type": "boolean",
+            "title": "Fresh Env",
+            "default": false
+          },
+          "code_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "commit",
+                  "working_tree"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code From"
+          },
+          "engine_options": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Engine Options",
+            "default": []
           }
         },
         "type": "object",
-        "required": [
-          "edit"
-        ],
         "title": "LaunchCheckRequest",
-        "description": "An edit to launch, on `host` (None: the project's, else the default\none) with `gpus` (None: as the project or the host says)."
+        "description": "A launch of an edit (`LaunchRequest`, whatever it holds: its\noverrides, the values it varies, what it analyses), to check against the\nGPUs it would give its experiments on `host` with `gpus` (None: as the\nproject or the host says)."
       },
       "LaunchCopiedFrom": {
         "properties": {

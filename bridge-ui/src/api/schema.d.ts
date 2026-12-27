@@ -1160,29 +1160,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/session-edits/launch-check": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Launch Check
-         * @description Check the session an edit makes (as `/session-edits/execution-graph`
-         *     resolves it) against the GPUs launching it would give, as compiling the
-         *     launch does; nothing is compiled. Refused (PlanError) when a file it
-         *     started from changed since.
-         */
-        post: operations["launch_check_api_v1_session_edits_launch_check_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/configs/resolve": {
         parameters: {
             query?: never;
@@ -1218,6 +1195,30 @@ export interface paths {
          *     base (as it is now; a conflict when a file it started from changed).
          */
         post: operations["overrides_of_api_v1_configs_overrides_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session-edits/launch-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Launch Check
+         * @description Check the launch `asked` describes against the GPUs it would give:
+         *     the same request `launch` takes, read the same way
+         *     (`_session_launched`), its experiments' sessions made as compiling makes
+         *     them; nothing is compiled and no host is asked. Refused (PlanError) when
+         *     a file the edit started from changed since.
+         */
+        post: operations["launch_check_api_v1_session_edits_launch_check_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6103,10 +6104,10 @@ export interface components {
         };
         /**
          * LaunchCheck
-         * @description What the session an edit makes asks of the GPUs launching it gives
-         *     (`actions.missions.SessionLaunchCheck`): the fewest it runs with, and
-         *     why those it would get do not fit it (none: they do, or the host
-         *     counts its pool itself).
+         * @description What a launch's experiments ask of the GPUs it gives them
+         *     (`actions.missions.SessionLaunchCheck`): the fewest they run with (the
+         *     most any needs), and why those they would get do not fit (none: they
+         *     do, or the host counts its pool itself).
          */
         LaunchCheck: {
             /**
@@ -6121,15 +6122,60 @@ export interface components {
         };
         /**
          * LaunchCheckRequest
-         * @description An edit to launch, on `host` (None: the project's, else the default
-         *     one) with `gpus` (None: as the project or the host says).
+         * @description A launch of an edit (`LaunchRequest`, whatever it holds: its
+         *     overrides, the values it varies, what it analyses), to check against the
+         *     GPUs it would give its experiments on `host` with `gpus` (None: as the
+         *     project or the host says).
          */
         LaunchCheckRequest: {
-            edit: components["schemas"]["Edit"];
+            edit?: components["schemas"]["Edit"] | null;
+            analysed?: components["schemas"]["AnalysedCheckpoints"] | null;
+            /**
+             * Overrides
+             * @default []
+             */
+            overrides?: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Vary
+             * @default []
+             */
+            vary?: {
+                [key: string]: unknown;
+            }[];
+            /** Mission File */
+            mission_file?: string | null;
+            /**
+             * Jobs
+             * @default []
+             */
+            jobs?: string[];
+            /**
+             * Recipes
+             * @default []
+             */
+            recipes?: string[];
             /** Host */
             host?: string | null;
+            /** Note */
+            note?: string | null;
             /** Gpus */
             gpus?: number | null;
+            /** Walltime */
+            walltime?: string | null;
+            /**
+             * Fresh Env
+             * @default false
+             */
+            fresh_env?: boolean;
+            /** Code From */
+            code_from?: ("commit" | "working_tree") | null;
+            /**
+             * Engine Options
+             * @default []
+             */
+            engine_options?: string[];
         };
         /**
          * LaunchCopiedFrom
@@ -12113,39 +12159,6 @@ export interface operations {
             };
         };
     };
-    launch_check_api_v1_session_edits_launch_check_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LaunchCheckRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LaunchCheck"];
-                };
-            };
-            /** @description an error, in the one shape */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
     resolve_edit_api_v1_configs_resolve_post: {
         parameters: {
             query?: never;
@@ -12199,6 +12212,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OverridesView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    launch_check_api_v1_session_edits_launch_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LaunchCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaunchCheck"];
                 };
             };
             /** @description an error, in the one shape */

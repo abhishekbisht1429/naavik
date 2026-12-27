@@ -28,15 +28,22 @@ const SUMMARY = { kind: "launch", mission: null, session_file: FILE, mission_fil
   experiments: ["run/at-4/000"], would_do: ["start run/at-4/000 on box"], copies: [] };
 const ANALYSED = { mission: "train-1", picks: { "lr1/s1": [4] } };
 
-/** The box of an analysis of `ANALYSED` with the session file, opened; and what it asked to be prepared. */
-async function open() {
+type Checked = OperationRequest<"launch"> & { gpus?: number | null };
+
+/** The box of an analysis of `ANALYSED` with the session file, opened; what it asked to be prepared, and what it
+ * asked to be checked against its GPUs before (`check`: what that check answers). */
+async function open(check: (asked: Checked) => string[] = () => []) {
   const prepared: OperationRequest<"launch">[] = [];
+  const checked: Checked[] = [];
   const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.origin);
     const path = decodeURIComponent(url.pathname);
     if ((input instanceof Request ? input.method : init?.method ?? "GET") === "POST") {
       const text = input instanceof Request ? await input.clone().text() : String(init?.body ?? "");
-      if (path === "/api/v1/session-edits/launch-check") return json({ problems: [], gpus_needed: 0 });
+      if (path === "/api/v1/session-edits/launch-check") {
+        checked.push(JSON.parse(text));
+        return json({ problems: check(checked.at(-1)!), gpus_needed: 0, warnings: [] });
+      }
       if (path !== "/api/v1/operations/launch/prepare") return json({ code: "failed", message: "not served", problems: [] }, 400);
       prepared.push(JSON.parse(text));
       return json({ prepared: "p1", kind: "launch", mission: null, expires: "2026-12-06T12:10:00Z", warnings: [], summary: SUMMARY });
@@ -57,7 +64,7 @@ async function open() {
       </QueryClientProvider>
     </MantineProvider>,
   );
-  return { dialog: within(await screen.findByRole("dialog", { name: "Analyse 1 selected checkpoint of train-1" })), prepared };
+  return { dialog: within(await screen.findByRole("dialog", { name: "Analyse 1 selected checkpoint of train-1" })), prepared, checked };
 }
 
 /** A row of `kind` added in the box, for the place `address`, with `text` typed as its value(s). */
@@ -105,4 +112,27 @@ test("a place the session asks at launch is given by a row that varies it, and n
   await dialog.findByText("start run/at-4/000 on box");
   expect(prepared.at(-1)!.vary).toEqual([{ path: ["data", "batch_size"], values: [8, 16] }]);
   expect("overrides" in prepared.at(-1)!).toBe(false);
+});
+
+test("what is checked against the GPUs before a launch is what is launched: its rows and what it analyses too", async () => {
+  // The session as its file has it does not fit; with the override of the box's row it does.
+  const unfit = "session_config.device is 'cuda' but the group requests no GPUs";
+  const { dialog, prepared, checked } = await open((asked) => (asked.overrides?.length ? [] : [unfit]));
+  const rows = within(await dialog.findByLabelText("Overrides and values to vary"));
+  fireEvent.change(within(await dialog.findByLabelText("Asked at launch")).getByLabelText(/data\.batch_size/), { target: { value: "8" } });
+  const preview = dialog.getByRole<HTMLButtonElement>("button", { name: "Preview" });
+  expect(await dialog.findByText(unfit)).toBeTruthy();
+  expect(preview.disabled).toBe(true);
+
+  await addRow(rows, "Override", "session_config.max_iterations", "3");
+  await addRow(rows, "Vary", "session_config.rng_seed", "1, 2");
+  await waitFor(() => expect(dialog.queryByText(unfit)).toBeNull());
+  await waitFor(() => expect(preview.disabled).toBe(false));
+  fireEvent.click(preview);
+  await dialog.findByText("start run/at-4/000 on box");
+  // One description of the launch, sent to both: the check's is the launch's, less how it is run.
+  const { edit, analysed, overrides, vary } = prepared.at(-1)!;
+  expect(checked.at(-1)).toEqual({ edit, analysed, overrides, vary, host: checked.at(-1)!.host, gpus: checked.at(-1)!.gpus });
+  expect(overrides).toHaveLength(1);
+  expect(vary).toHaveLength(1);
 });
