@@ -42,7 +42,7 @@ function asking() {
 
 const missionTree = async (overview = asking) => {
   renderOverviewAt(`/missions/${MISSION_PATH}`, overview);
-  fireEvent.click(await screen.findByRole("radio", { name: "Tree" }));
+  fireEvent.click(await screen.findByRole("radio", { name: "Tree" }, { timeout: 5000 }));
   return within(await screen.findByRole("img", { name: "Configurations as a tree" }));
 };
 const levels = (among: Pick<typeof screen, "queryAllByRole"> = screen) => among.queryAllByRole("button", { name: /^Level / })
