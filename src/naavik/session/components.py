@@ -195,6 +195,14 @@ class PlannedComponent:
     component_class: type[Component]
     config: Mapping | None
 
+    @property
+    def asks(self) -> bool:
+        """Whether its config leaves a value its schema reads to the launch
+        (`ask_at_launch`): it is parsed once a launch gives it."""
+        from naavik.session.ask_at_launch import asked_in
+
+        return self.component_class.config_schema is not None and next(asked_in(self.config), None) is not None
+
     def unconstructed_instance(self) -> Component:
         """An instance of the component as planned with its constructor not
         run: its name stamped and its config parsed (`config_schema`), as
@@ -209,8 +217,8 @@ class PlannedComponent:
 
     def unparsed_instance(self) -> Component:
         """As `unconstructed_instance`, its config not parsed: the instance
-        of a component whose config its schema refuses, so where it goes
-        can still be asked. What it works out from its config is unknown."""
+        of a component whose config its schema refuses, or that `asks`, so
+        where it goes can still be asked. What it works out from its config is unknown."""
         instance = self.component_class.__new__(self.component_class)
         instance._stamp_identity(self.name)
         return instance

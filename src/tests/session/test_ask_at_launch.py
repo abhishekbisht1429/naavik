@@ -9,7 +9,7 @@ import sys
 import pytest
 
 from tests.session import check_components
-from naavik.session import TrainingSession, check_session_config
+from naavik.session import TrainingSession, check_session_config, plan_execution_graph
 from naavik.session.ask_at_launch import ASK_AT_LAUNCH, asked_in, place_text
 
 PACKAGE = "tests.session.check_components"
@@ -63,3 +63,48 @@ def test_a_session_is_not_built_from_a_value_nobody_gave(tmp_path):
         TrainingSession(config(tmp_path, needs_counted={}, counted={"size": ASK_AT_LAUNCH}))
     assert check_components.CONSTRUCTED == []
     TrainingSession(config(tmp_path, needs_counted={}, counted={"size": 2}))        # given: built as ever
+
+
+def canvas_problems(session):
+    """What the execution graph planned for the session canvas says is wrong: of the session, and of each component."""
+    graph = plan_execution_graph(session, keep_invalid_components=True)
+    return [*graph.problems, *(f"{node.name}: {node.config_problem}" for node in graph.nodes if node.config_problem)]
+
+
+@pytest.mark.parametrize("settings, written", [
+    ({}, {"counted": {"size": ASK_AT_LAUNCH}}),
+    ({}, {"timer": {"call_every": ASK_AT_LAUNCH}}),
+    *(({name: ASK_AT_LAUNCH}, {"counted": {"size": 2}})
+      for name in ("rng_seed", "sessions_dir", "device", "max_iterations", "show_execution_graph")),
+])
+def test_what_a_session_asks_is_no_problem_on_its_canvas_as_in_its_check(tmp_path, settings, written):
+    session = config(tmp_path, settings, **written)
+    assert check_session_config(session).problems == []
+    assert canvas_problems(session) == []
+    # Nor for a plan that keeps nothing invalid.
+    assert plan_execution_graph(session).node(next(iter(written))) is not None
+    assert check_components.CONSTRUCTED == []
+
+
+def test_what_is_wrong_beside_a_value_asked_is_said_by_the_check_and_the_canvas_alike(tmp_path):
+    mistyped = config(tmp_path, counted={"size": ASK_AT_LAUNCH, "sise": 1})
+    wrong = config(tmp_path, timer={"call_every": ASK_AT_LAUNCH, "warmup_iterations": "many"})
+    package = config(tmp_path, {"components_package": ASK_AT_LAUNCH})
+    for session, said in ((mistyped, "unknown keys ['sise']"), (wrong, "warmup_iterations")):
+        (problem,) = check_session_config(session).problems
+        assert said in problem and ASK_AT_LAUNCH not in problem
+        assert canvas_problems(session) == [problem]
+    assert any("components_package cannot be asked at launch" in problem for problem in canvas_problems(package))
+
+
+def test_a_run_length_asked_is_not_known_yet_on_the_planned_graph(tmp_path):
+    graph = plan_execution_graph(config(tmp_path, {"max_iterations": ASK_AT_LAUNCH}, counted={}))
+    assert graph.max_iterations is None and graph.epochs is None
+
+
+def test_a_component_that_asks_is_planned_where_it_goes(tmp_path):
+    def planned(size):
+        graph = plan_execution_graph(config(tmp_path, needs_counted={}, counted={"size": size}), keep_invalid_components=True)
+        return [node.name for node in graph.nodes], [(edge.source, edge.target) for edge in graph.edges]
+
+    assert planned(ASK_AT_LAUNCH) == planned(2)

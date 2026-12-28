@@ -47,3 +47,10 @@ def test_a_launch_with_a_place_still_asked_is_refused_naming_it(asking):
 def test_an_override_of_the_launch_answers_it(asking):
     checked = asking.post("/api/v1/configs/check", json=launch_request(asking, ITERATIONS)).json()
     assert checked["problems"] == [] and checked["would_do"]
+
+
+def test_the_canvas_of_a_file_that_asks_has_no_problem(asking):
+    graph = asking.get(f"/api/v1/sessions/{BASE}/execution-graph")
+    assert graph.status_code == 200, graph.text
+    assert graph.json()["problems"] == [] and graph.json()["max_iterations"] is None
+    assert [node["config_problem"] for node in graph.json()["nodes"] if node["config_problem"]] == []

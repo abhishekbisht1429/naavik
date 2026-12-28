@@ -313,10 +313,12 @@ nothing.
 
 A session file launched by itself is given the value with `--override
 PATH=VALUE` (`naavik launch --session`, `naavik run`); the control room's
-launch box asks for each such place. A check of the file as written (the
-session editor's, `check_session_config`) reports no problem for an asked
-place: a note lists what is asked, and a component holding one is checked
-when a launch gives the value. A session built directly from a config that
+launch box asks for each such place. The file as written has no problem for
+an asked place, in its check (the session editor's, `check_session_config`)
+and on its canvas (`plan_execution_graph`) alike: a note lists what is asked.
+The rest of a component holding one is still checked (its keys, the type of
+each value given); what depends on the asked value is checked when a launch
+gives it. A session built directly from a config that
 still asks is refused before anything is built. It stands
 for a value of any kind, not for a key or a component's name;
 `session_config.components_package` cannot be asked.
