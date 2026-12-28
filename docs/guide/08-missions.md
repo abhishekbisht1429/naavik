@@ -441,7 +441,9 @@ score), or **a side has one run** (its noise is borrowed from the others).
 The ★ best is the best mean; when it is not clearly better than some others,
 its panel names them. A step of the path counts as better by the same rule. **Outcome** picks what scores the dots (a tag of
 its sessions, the last value or the best, which way is better), and **Graph
-| Tree** draws the same configurations as a tree. Clicking a dot shows that
+| Tree** draws the same configurations as a tree: its thick branch leads to the
+selected configuration (white; gold when that is the best), wherever on the page
+it was selected, and the tree scrolls to it. Clicking a dot shows that
 configuration: its score, what differs from its session file, its runs and
 curves, **Compare with…** and **Launch again with…**. Below: **What each
 setting does** (the pairs that differ in one setting only: the value ahead in

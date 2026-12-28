@@ -72,6 +72,10 @@ export interface SvgZoom {
    * as tall as the drawing is at this zoom, and holds the `<svg>` (sticky at its top). How far it is scrolled is
    * how far down the drawing is shown. */
   scroller: (box: HTMLElement | null) => void;
+  /** Shows a part of the drawing down it: of `parts` ([top, bottom] in the drawing), one in sight already moves
+   * nothing; else the first is brought to the middle, at this zoom. `under`: how much at the top is covered (a pinned
+   * row of headings). */
+  reveal: (parts: readonly (readonly [number, number])[], under?: number) => void;
   /** A plain wheel just went over it: say how to zoom. */
   hinted: boolean;
 }
@@ -285,6 +289,12 @@ export function useSvgZoom(width: number, height: number, most = 6, shown: { wid
     zoomAt(factor, { x: shownWidth / 2, y: shownHeight / 2 });
     settle(now.current);
   }, [zoomAt, settle, shownWidth, shownHeight]);
+  const reveal = useCallback((parts: readonly (readonly [number, number])[], under = 0) => {
+    const { k, x, y } = now.current;
+    if (parts.length === 0 || parts.some(([top, bottom]) => top * k + y >= under - 0.5 && bottom * k + y <= shownHeight + 0.5)) return;
+    const [top, bottom] = parts[0]!;
+    settle(kept({ k, x, y: (under + shownHeight) / 2 - ((top + bottom) / 2) * k }));
+  }, [kept, settle, shownHeight]);
   const local = useCallback((clientX: number, clientY: number) => {
     const box = svg?.getBoundingClientRect();
     const { k, x, y } = now.current;
@@ -297,7 +307,7 @@ export function useSvgZoom(width: number, height: number, most = 6, shown: { wid
 
   return {
     ref: setSvg, transform: `translate(${view.x},${view.y}) scale(${view.k})`, group: setGroup, zoomed: view.k > 1.001 || (free && (view.x !== 0 || view.y !== 0)), scale: view.k,
-    fit, zoomBy, local, hinted, pinned: setPinned, pin, scroller: setBox,
+    fit, zoomBy, local, reveal, hinted, pinned: setPinned, pin, scroller: setBox,
   };
 }
 

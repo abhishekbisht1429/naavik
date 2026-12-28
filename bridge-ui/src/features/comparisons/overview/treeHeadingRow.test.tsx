@@ -3,11 +3,12 @@
  * zoom's buttons, not marks in the row. */
 
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { json } from "../../../api/testing";
+import { BEST_COLOUR } from "./overview";
 import { MISSION_PATH, renderOverviewAt } from "./overviewPageTesting";
-import { overviewAnswer } from "./overviewTesting";
+import { FIRST, overviewAnswer } from "./overviewTesting";
 
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
@@ -210,4 +211,111 @@ test("a leaf's mark is part of the tree, its branch ending in it, however many c
   const leaf = leaves()[0]!;
   fireEvent.click(leaf);
   expect(within(screen.getByRole("region", { name: "The selected configuration" })).getByText(`${leaf.getAttribute("aria-label")!.slice(0, 2)} · selected`)).toBeTruthy();
+});
+
+/** The thick line of each branch drawn thick (its glow left out), by its colour. */
+const thick = (drawing: Element) => [...drawing.querySelectorAll('path[stroke-width="2.8"]')].map((path) => path.getAttribute("stroke"));
+/** The points across and down where the thick branches end. */
+const thickEnds = (drawing: Element) => [...drawing.querySelectorAll('path[stroke-width="2.8"]')].map((path) => / (\S+)$/.exec(path.getAttribute("d")!)![1]);
+
+test("a line selected among every experiment moves the tree's thick branch to its leaf", async () => {
+  renderOverviewAt(`/missions/${MISSION_PATH}`);
+  fireEvent.click(await screen.findByRole("radio", { name: "Tree" }));
+  const drawing = await screen.findByRole("img", { name: "Configurations as a tree" });
+  const leaf = (name: string) => within(drawing).getByRole("button", { name: new RegExp(`^${name} `) });
+  const centre = (name: string) => ["cx", "cy"].map((at) => leaf(name).querySelector("circle")!.getAttribute(at)).join(",");
+  // The best is selected as the page opens: its branch, gold.
+  expect(new Set(thick(drawing))).toEqual(new Set([BEST_COLOUR]));
+  expect(thickEnds(drawing)).toContain(centre("B1"));
+
+  fireEvent.click(screen.getByRole("radio", { name: "Every experiment" }));
+  const lines = within(await screen.findByRole("img", { name: "Every experiment across the settings" }));
+  for (const name of ["A0", "B0"]) {
+    fireEvent.click(lines.getAllByLabelText(new RegExp(` of ${name}$`))[0]!);
+    await screen.findByText(`${name} · selected`);
+    expect(leaf(name).getAttribute("aria-pressed")).toBe("true");
+    expect(new Set(thick(drawing))).toEqual(new Set(["#ffffff"]));
+    expect(thickEnds(drawing)).toContain(centre(name));
+    expect(thickEnds(drawing)).not.toContain(centre("B1"));
+    // The best keeps its gold.
+    expect(drawing.querySelectorAll(`path[stroke="${BEST_COLOUR}"]`).length).toBeGreaterThan(0);
+  }
+});
+
+test("the headings pass under the buttons at the left of their row, never written over them", async () => {
+  renderOverviewAt(`/missions/${MISSION_PATH}`);
+  fireEvent.click(await screen.findByRole("radio", { name: "Tree" }));
+  const drawing = await screen.findByRole("img", { name: "Configurations as a tree" });
+  const add = screen.getByRole("button", { name: "Add a column" });
+  const ground = [...drawing.querySelectorAll("[data-held-ground]")].find((each) => each.getAttribute("x") === "0")!;
+  // To past the last of them (22 wide), over every heading.
+  const left = Number.parseFloat((add.closest("div[style*='position: absolute']") as HTMLElement).style.left);
+  expect(Number(ground.getAttribute("width"))).toBeGreaterThanOrEqual(left + 22);
+  for (const heading of drawing.querySelectorAll("[data-level]")) {
+    expect(heading.compareDocumentPosition(ground) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // At rest, no heading is under them.
+    expect(Number(heading.querySelector(".heading-box")!.getAttribute("x"))).toBeGreaterThanOrEqual(Number(ground.getAttribute("width")));
+  }
+});
+
+/** The overview with `count` more configurations, each at an lr of its own: a tree longer than the page. */
+function longAnswer(count: number) {
+  const base = overviewAnswer();
+  const like = base.configurations[1]!;
+  const run = base.experiments.find((experiment) => experiment.configuration === 1)!;
+  const more = Array.from({ length: count }, (_, at) => ({ index: base.configurations.length + at, experiment: `experiment:${FIRST}/probes/more/${String(at).padStart(3, "0")}` }));
+  return overviewAnswer({
+    configurations: [...base.configurations, ...more.map(({ index, experiment }) => ({ ...like, key: `train-${index}`, experiments: [experiment], rank: null }))],
+    experiments: [...base.experiments, ...more.map(({ index, experiment }) => ({ ...run, experiment, name: experiment.split("/").slice(1).join("/"), configuration: index }))],
+    facts: base.facts.map((fact, which) => ({ ...fact,
+      values: [...fact.values, ...more.map((_, at) => ({ ...fact.values[1]!, value: which === 0 ? (at + 2) / 100 : fact.values[1]!.value }))] })),
+  });
+}
+
+test("a configuration selected elsewhere on the page is scrolled to in a tree longer than the page; one in sight moves nothing", async () => {
+  const high = vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(600);
+  try {
+    renderOverviewAt(`/missions/${MISSION_PATH}`, () => longAnswer(30));
+    fireEvent.click(await screen.findByRole("radio", { name: "Tree" }));
+    let drawing = await screen.findByRole("img", { name: "Configurations as a tree" });
+    const down = () => Number(/,(-?[\d.]+)\)/.exec(drawing.querySelector(":scope > g")!.getAttribute("transform")!)![1]);
+    const room = Number(drawing.getAttribute("height"));
+    const pressed = () => within(drawing).getAllByRole("button", { pressed: true }).find((each) => /^[AB]\d+ /.test(each.getAttribute("aria-label")!))!;
+    /** Where the selected leaf is down what is shown. */
+    const at = () => Number(pressed().querySelector("circle")!.getAttribute("cy")) + down();
+    // As it opens: from its top, whichever is the best.
+    expect(room).toBeLessThan(34 * 30);
+    expect(down()).toBe(0);
+
+    fireEvent.click(screen.getByRole("radio", { name: "Every experiment" }));
+    const lines = within(await screen.findByRole("img", { name: "Every experiment across the settings" }));
+    const select = async (name: string) => {
+      fireEvent.click(lines.getAllByLabelText(new RegExp(` of ${name}$`))[0]!);
+      await screen.findByText(`${name} · selected`);
+      expect(pressed().getAttribute("aria-label")).toMatch(new RegExp(`^${name} `));
+      expect(at()).toBeGreaterThan(34);
+      expect(at()).toBeLessThan(room);
+    };
+    const leaves = within(drawing).getAllByRole("button", { name: /^[AB]\d+ / }).map((each) => each.getAttribute("aria-label")!.split(" ")[0]!);
+    const [first, last, beforeLast] = [leaves[0]!, leaves[leaves.length - 1]!, leaves[leaves.length - 2]!];
+    await select(last);
+    const there = down();
+    expect(there).toBeLessThan(0);
+    await select(beforeLast);
+    expect(down()).toBe(there);
+    await select(first);
+    expect(down()).toBeGreaterThan(there);
+
+    // Selected while the ring is shown: in sight once the tree is.
+    fireEvent.click(screen.getByRole("radio", { name: "Graph" }));
+    await screen.findByRole("img", { name: "Configurations on the mission ring" });
+    fireEvent.click(lines.getAllByLabelText(new RegExp(` of ${last}$`))[0]!);
+    await screen.findByText(`${last} · selected`);
+    fireEvent.click(screen.getByRole("radio", { name: "Tree" }));
+    drawing = await screen.findByRole("img", { name: "Configurations as a tree" });
+    await waitFor(() => expect(at()).toBeLessThan(room));
+    expect(down()).toBeLessThan(0);
+  } finally {
+    high.mockRestore();
+  }
 });

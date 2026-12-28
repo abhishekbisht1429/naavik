@@ -1,8 +1,9 @@
 /** The Tree view of the mission's configurations: the app's tree (`ui/tree`: a column per setting they differ in, a
  * heading dragged moves its level, the branches from the mission on the left) with, of its own, a list of what
  * else it may be split by (a job, a recipe, each column hidden) beside the zoom's buttons, a leaf per configuration
- * with its score as a bar, its name and the launches it ran in, and the branch to the best in the best's gold.
- * Hovering a leaf lights its row; clicking selects it. Taller than the page shows at once, or with more columns
+ * with its score as a bar, its name and the launches it ran in, the branch to the best in the best's gold and the
+ * branch to the selected one thick (white, unless it is the best). Hovering a leaf lights its row; clicking selects
+ * it; one selected elsewhere on the page is scrolled to. Taller than the page shows at once, or with more columns
  * than its panel has room for, it scrolls in its own box: under its headings, which stay at its top, and under the
  * scores (each row's bar, score and name), which stay at its right. Everything of the tree, its leaves' marks too, is
  * one drawing on one ground: a branch runs into its mark wherever it is scrolled to. Wider than its panel, it is shown
@@ -10,7 +11,7 @@
 
 import { Menu } from "@mantine/core";
 import { Link } from "@tanstack/react-router";
-import { type KeyboardEvent as ReactKeyboardEvent, memo, type PointerEvent as ReactPointerEvent, useCallback, useMemo, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, memo, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useDomain } from "../../../api/hooks";
 
@@ -22,7 +23,7 @@ import { useSettledWidth } from "../../../ui/settledWidth";
 import { heldAt, heldFixed, useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
 import { evenColumns, fits, HEADER, HEADING_SIZE, LABEL_SIZE, MONO, ROW, rowMiddle, SANS_CHAR, textWidth, type TreeColumns } from "../../../ui/tree/frame";
 import { allExpanded, movedLevel, treeLayout, type TreeLayout, type TreeNode } from "../../../ui/tree/layout";
-import { type Heading, LevelHeadings, useLevelDrag } from "../../../ui/tree/LevelHeadings";
+import { type Heading, HeldGround, LevelHeadings, useLevelDrag } from "../../../ui/tree/LevelHeadings";
 import { HeadingMenu, under } from "../../../ui/tree/HeadingMenu";
 import { TreeBody } from "../../../ui/tree/TreeBody";
 import "../../../ui/tree/tree.css";
@@ -67,6 +68,10 @@ const TREE_LEAST = 260;
 const SCROLL_BAR = 10;
 /** Where the list of what to split by too is, after the zoom's buttons, before the first heading. */
 const ADD_AT = 100;
+/** Where the buttons over the headings' row end: the headings pass under them up to here. */
+const BUTTONS_END = ADD_AT + 28;
+/** The branch to the selected configuration: white, as the selected is page-wide (gold is the best's). */
+const SELECTED = "#ffffff";
 /** How far out of a leaf's mark the band of its sides' colours is: past its runs' states, inside the selected's ring. */
 const SIDE_BAND = 12.8;
 
@@ -161,7 +166,20 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
   const tree = leafX + track - HELD_PAD;
   const wide = tree > heldX - HELD_PAD;
   const zoomed = useSvgZoom(tree, height, undefined, { width: heldX - HELD_PAD, height: shown, from: "right" });
-  const { scroller } = zoomed;
+  const { scroller, reveal } = zoomed;
+  // The selected configuration, chosen here or anywhere on the page, is in sight: brought into it when another is
+  // selected, or its leaf is laid out elsewhere; never as the page only reads its runs again. Not the best one the
+  // page opens with, before anything is selected: the tree is then seen from its top.
+  const selectedRows = layout.rows.flatMap((node, at) => (selected !== null && leafConfiguration(node) === selected ? [at] : []));
+  const laidOut = [selected, selectedRows.join(","), height, tree, shown].join("|");
+  const revealed = useRef<{ first: number | null; chosen: boolean; laidOut: string | null }>({ first: selected, chosen: selected !== (overview.best ?? null), laidOut: null });
+  useEffect(() => {
+    const last = revealed.current;
+    if (last.laidOut === laidOut) return;
+    last.laidOut = laidOut;
+    last.chosen ||= selected !== last.first;
+    if (last.chosen) reveal(selectedRows.map((at) => [rowMiddle(at, HEADER) - ROW / 2, rowMiddle(at, HEADER) + ROW / 2] as const), HEADER - 4);
+  }, [laidOut, reveal]); // eslint-disable-line react-hooks/exhaustive-deps
   const boxed = useCallback((element: HTMLElement | null) => { boxWidth(element); scroller(element); }, [boxWidth, scroller]);
 
   const range = scoreRange(overview);
@@ -230,7 +248,9 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
         <LevelHeadings headings={headings} drag={drag} pointerX={pointerX} onMove={move} onRemove={remove} onOpen={openMenu} fit={shortText} pinned={zoomed} />
         {/* Over the scores' tracks, held at the right as they are (the columns' headings pass under it): what they
             are, which way is better, and their ends. */}
-        <rect x={heldX - HELD_PAD} y={0} width={width - heldX + HELD_PAD} height={HEADER - 4} fill="var(--tree-ground)" data-held-ground />
+        <HeldGround x={heldX - HELD_PAD} width={width - heldX + HELD_PAD} />
+        {/* And under the buttons at the left, which stay where they are too. */}
+        <HeldGround x={0} width={BUTTONS_END} />
         {by && range && (
           <g aria-label={`Scores: ${by.tag}, ${format(least)} to ${format(most)}, ${by.higher_is_better ? "higher" : "lower"} is better`} pointerEvents="none">
             <text x={heldX} y={13} fontSize={10} fill={DIM} fontFamily={MONO}>
@@ -324,7 +344,8 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
   const fades = fadedBy(lit, selected, best);
   const faded = (runs: readonly string[]) => away(runs) || (lit !== null && runs.every((run) => fades(configurationOf(run))));
   const fadeTo = (runs: readonly string[], opacity: number) => (away(runs) ? opacity * 0.4 : opacity);
-  const pathNodes = new Set(best === null ? [] : layout.nodes.filter(({ node }) => node.runs.some((run) => configurationOf(run) === best)).map(({ node }) => node.id));
+  const pathTo = (index: number | null) => new Set(index === null ? [] : layout.nodes.filter(({ node }) => node.runs.some((run) => configurationOf(run) === index)).map(({ node }) => node.id));
+  const [bestPath, selectedPath] = [pathTo(best), pathTo(selected)];
   // Of the best configuration taken apart: the part that scores best is the one said to be.
   const bestPart = best === null ? null : layout.rows.flatMap((node) => (node.run !== null && parts.has(node.run) && configurationOf(node.run) === best ? [node.run] : []))
     .reduce<string | null>((found, run) => {
@@ -421,11 +442,15 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
   // least score: a stub, still seen; one still running: its score so far, fainter), its score and its short name.
   // Drawn from its track's start at its row's middle.
   const across = width - heldX - 6;
-  // A branch in the colour of the best score under it; the path to the best gold, thicker.
-  const branchLook = (node: TreeNode) => ({
-    colour: pathNodes.has(node.id) ? BEST_COLOUR : range ? scoreColour(branchScore(node.runs), range.worst, range.best) : undefined,
-    strong: pathNodes.has(node.id), opacity: faded(node.runs) ? fadeTo(node.runs, 0.12) : undefined,
-  });
+  // A branch in the colour of the best score under it; the path to the selected one thicker, white (gold: it is the
+  // best); the path to the best gold.
+  const branchLook = (node: TreeNode) => {
+    const [toBest, toSelected] = [bestPath.has(node.id), selectedPath.has(node.id)];
+    return {
+      colour: toSelected && selected !== best ? SELECTED : toBest ? BEST_COLOUR : range ? scoreColour(branchScore(node.runs), range.worst, range.best) : undefined,
+      strong: toSelected, opacity: faded(node.runs) ? fadeTo(node.runs, 0.12) : toBest && !toSelected ? 0.9 : undefined,
+    };
+  };
   const scores = (node: TreeNode, cy: number) => {
     const at = rowOf(node);
     if (at === null) return null;

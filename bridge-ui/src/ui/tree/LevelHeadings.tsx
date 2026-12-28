@@ -9,7 +9,7 @@ import { type PointerEvent as ReactPointerEvent, type ReactNode, useState } from
 
 import type { SvgZoom } from "../svgZoom";
 
-import { clip, fits, HEADING_BASELINE, HEADING_SIZE, SANS_CHAR, textWidth } from "./frame";
+import { clip, fits, HEADER, HEADING_BASELINE, HEADING_SIZE, SANS_CHAR, textWidth } from "./frame";
 
 /** The room a heading's × takes after its name (px): a column that shows its name whole is that much wider. */
 export const REMOVE_ROOM = 14;
@@ -130,6 +130,12 @@ export function LevelHeadings({ headings, drag, pointerX, onMove, onRemove, onOp
       {dragged && <DropLine headings={headings} level={dragged.level} x={dragged.x} over={over} />}
     </>
   );
+}
+
+/** Ground over a part of the headings' row, from `x` for `width`: what is held there (the buttons at its left, the
+ * scores' heading at its right) is not written over by the headings, which pass under it. */
+export function HeldGround({ x, width }: { x: number; width: number }) {
+  return <rect x={x} y={0} width={width} height={HEADER - 4} fill="var(--tree-ground)" data-held-ground />;
 }
 
 /** Where a level dragged to `x` would go: a line before the column it would take (after the last, past them all). */
