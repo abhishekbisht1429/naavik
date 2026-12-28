@@ -32,11 +32,11 @@ import { useScreenHeight } from "../../../ui/useFillHeight";
 import { type ConfigurationPicking, pickSays } from "../picking/configurations";
 import { PickMark } from "../picking/PickMark";
 import { type RingSides, SHARED_CLICK, SHARED_SAYS, SideBand } from "./RingGraph";
-import { useHiddenLevels } from "../../launches/hiddenLevels";
+import { useTreeColumns } from "../../launches/treeColumns";
 import { hiddenRunsText, type ShownRuns, shownRuns } from "./runStates";
 import { StateArcs, Wave } from "./StateMarks";
 import {
-  ADDED_LEVELS, configurationOf, type ConfigurationRuns, configurationRuns, configurationTree, leafConfiguration, nodeValue, offeredLevels,
+  ADDED_LEVELS, configurationOf, type ConfigurationRuns, configurationRuns, configurationTree, leafConfiguration, nodeValue, offeredLevels, otherLevels,
   offeredRunLevels, RECORD_LEVEL, recordColumns, type RunsTold, sidesByLevel,
 } from "./configurationTree";
 import { comparisonOf } from "../search";
@@ -140,9 +140,10 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
   const every = useMemo(() => configurationRuns(overview, mission, added.filter((level) => offered.includes(level)), told),
     [overview, mission, added, offered, told]);
   // The columns the reader hid (a setting, in every tree) are split by no more: each is offered again beside the
-  // headings, as a job and a recipe are.
-  const hiding = useHiddenLevels(every);
-  const made = hiding.runs;
+  // headings, as a job and a recipe are, and as any other setting of the configurations is.
+  const others = useMemo(() => otherLevels(overview), [overview]);
+  const chosen = useTreeColumns(every, others);
+  const made = chosen.runs;
   const root = useMemo(() => configurationTree(made, order), [made, order]);
   const layout = useMemo(() => treeLayout(root, allExpanded(root)), [root]);
   const depth = Math.max(1, layout.depth);
@@ -207,20 +208,20 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
   const move = (level: string, to: number) => setOrder(movedLevel(shownLevels, level, to));
   const add = (level: string, to: number = shownLevels.length) => {
     if (addable(level)) setAdded((now) => [...now.filter((each) => each !== level), level]);
-    else hiding.show(level);
+    else chosen.show(level);
     setOrder(movedLevel(shownLevels, level, to));
   };
   const remove = (level: string) => {
     if (addable(level)) setAdded((now) => now.filter((each) => each !== level));
-    else hiding.hide(level);
+    else chosen.hide(level);
     setOrder((now) => now.filter((each) => each !== level));
   };
-  // What may be split by too: a job or a recipe not added, and each column hidden.
-  const offers = [...offered.filter((level) => !shownLevels.includes(level)), ...hiding.hidden]
-    .map((level) => {
-      const name = every.names.get(level) ?? level;
-      return { key: level, name, label: `Split by ${name} too`, note: addable(level) ? undefined : "hidden in every tree" };
-    });
+  // What may be split by too: the settings varied or overridden that are no column (hidden, or the same in every run),
+  // what is told of the runs not added, then (`chosen.others`) every other setting.
+  const offers = [...chosen.first, ...offered.filter((level) => !shownLevels.includes(level)).map((level) => {
+    const name = every.names.get(level) ?? level;
+    return { key: level, name, label: `Split by ${name} too` };
+  })];
   // A heading clicked (or Enter on it) offers what may be done with its column, under it.
   const [menu, setMenu] = useState<{ level: string; left: number; top: number } | null>(null);
   const openMenu = (level: string) => {
@@ -296,7 +297,7 @@ export function ConfigurationTree({ overview, mission, colour, names, launchNumb
           );
         })()}
       </HeadingMenu>
-      <AddColumn offers={offers} onAdd={(level) => add(level)} label="Add a column" heading="Split by too"
+      <AddColumn offers={offers} onAdd={(level) => add(level)} label="Add a column" title="Add split" heading="Add split" others={chosen.others}
         none="Every column is shown" style={{ top: 4, left: ADD_AT }} onOpen={() => setListOpened(true)}
         more={!listOpened ? "" : records.isLoading ? "reading the runs' code and environment…" : records.error ? "the runs' code and environment cannot be read"
           : offers.length ? undefined : "nothing else tells the runs apart"} />
@@ -375,7 +376,6 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
     const part = node.run === null ? null : partOf(node.run);
     const score: { mean: number; n: number } | null = part ? scored(part) : configuration.score ?? null;
     const name = part?.length === 1 ? `${names[index]} · ${part[0]!.name}` : names[index]!;
-    const ran = part ? part.length > 0 : configuration.experiments.length > 0;
     // Of its runs, those shown: how they stand round its mark, the launches that ran them.
     const mine = <T,>(all: readonly T[]) => (part ? all.filter((run) => (part as readonly unknown[]).includes(run)) : all);
     const runs = mine(shownOf.of(index));
@@ -384,7 +384,7 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
       .filter((launch) => !hiddenRuns.length || runs.some((run) => run.launch === launch))
       .map((launch) => `#${launchNumbers.get(launch) ?? "?"}`).join(" ");
     const running = !score && !part && configuration.so_far;
-    const label = score ? format(score.mean) : running ? `${format(configuration.so_far!.mean)} so far` : ran ? "no score" : "not run";
+    const label = score ? format(score.mean) : running ? `${format(configuration.so_far!.mean)} so far` : "no score";
     // The sides compared with runs of it: their colours round its mark, what each scores it by the pointer.
     const of = (sides?.of[index] ?? []).map((side) => sides!.sides[side]!);
     const sidesSay = of.length ? (sides!.says[index] ?? []).map((each) => ` · ${each}`).join("") : "";
@@ -394,7 +394,7 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
     const pickSaid = pickSays(picking, index);
     const chosen = selected === index;
     return {
-      index, configuration, score, runs, hiddenRuns, launches, running, label, of, picked, refused, chosen, name, ran,
+      index, configuration, score, runs, hiddenRuns, launches, running, label, of, picked, refused, chosen, name,
       isBest: best === index && (!part || node.run === bestPart),
       tint: range ? scoreColour(score?.mean, range.worst, range.best) : DIM,
       // One with no finished run: "running" while a run of it is; else (stopped part way) its score so far.
@@ -422,8 +422,7 @@ const ConfigurationBody = memo(function ConfigurationBody({ overview, mission, c
             <circle cx={x} cy={cy} r={7} fill={tint} stroke={BACKGROUND} strokeWidth={1.5} />
           </>
         )
-          : at.ran ? <circle cx={x} cy={cy} r={7} fill="#161c2e" />
-          : <circle cx={x} cy={cy} r={7} fill={BACKGROUND} stroke="#5f6a8c" strokeWidth={1.4} strokeDasharray="2.5 2" />}
+          : <circle cx={x} cy={cy} r={7} fill="#161c2e" />}
         <StateArcs cx={x} cy={cy} r={10} runs={runs} hidden={hiddenRuns.length} />
         {of.length > 0 && <SideBand cx={x} cy={cy} r={SIDE_BAND} sides={of} width={2.5} />}
         {chosen && <circle cx={x} cy={cy} r={of.length ? 15.5 : 14} fill="none" stroke="#ffffff" strokeWidth={1.4} />}

@@ -62,7 +62,12 @@ const analysedCheckpoints = (analysis: RunAnalysis): TreeCheckpoint[] =>
 
 function made(runs: TreeRuns, rows: TreeRun[], analyses: Map<string, RunAnalysis>, unlisted: RunAnalysis[]): AnalysedTree {
   const selectable = new Set([...analyses].flatMap(([row, analysis]) => analysis.checkpoints.map((iteration) => checkpointKey(row, iteration))));
-  return { runs: { ...runs, runs: rows }, selectable, analysisOf: analyses, unlisted };
+  // A row is an analysis of a run (of any launch), or a run of the listing.
+  const experimentOf = (row: string) => {
+    const analysis = analyses.get(row);
+    return analysis ? `experiment:${analysis.run.launch}/${analysis.run.experiment}` : runs.experimentOf?.(row) ?? null;
+  };
+  return { runs: { ...runs, runs: rows, experimentOf }, selectable, analysisOf: analyses, unlisted };
 }
 
 /** The launch's tree (`listed`: its runs as its listing has them) with its analyses: a run analysed with

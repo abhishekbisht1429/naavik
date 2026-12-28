@@ -5,7 +5,7 @@
 
 import { niceTicks } from "../../../ui/axis";
 import type { TreeRuns } from "../../launches/experimentTree";
-import { configurationRuns, FILE_LEVEL } from "./configurationTree";
+import { configurationOf, configurationRuns, FILE_LEVEL } from "./configurationTree";
 import { type Overview, scoring, settingNames, startNames, valueText } from "./overview";
 
 /** Values in order: numbers by size, then the rest as written, naturally. */
@@ -133,6 +133,7 @@ export function experimentLines(overview: Overview, mission: string,
   };
   const share = (value: number | null | undefined, [least, most]: [number, number]) => (value === null || value === undefined ? null
     : least === most ? 0.5 : (value - least) / (most - least));
+  const valuesOf = new Map(made.runs.map((run) => [configurationOf(run.run), run.values]));
   const lines = overview.experiments.map((experiment, index) => ({
     experiment: index,
     configuration: experiment.configuration,
@@ -140,7 +141,7 @@ export function experimentLines(overview: Overview, mission: string,
       if (axis.key === "launch") return spot(axis.values!, experiment.launch);
       if (axis.key === "outcome") return axis.range ? share(experiment.value, axis.range) : null;
       if (axis.key === STEP_AXIS) return share(stepOf(experiment), axis.range!);
-      return spot(axis.values!, made.runs[experiment.configuration]?.values.get(axis.key));
+      return spot(axis.values!, valuesOf.get(experiment.configuration)?.get(axis.key));
     }),
   }));
   return { axes, lines };

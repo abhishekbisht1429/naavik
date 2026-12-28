@@ -544,10 +544,12 @@ class Reading:
 def setting_effects(graph: "ConfigurationGraph", verdicts: Sequence[Verdict], outcome: Outcome
                     ) -> tuple[SettingEffect, ...]:
     """What each setting does (and the session file, where two configurations differ in it alone): `verdicts`,
-    each of `graph.links`' (`scored`'s). A setting no two configurations differ in alone has none."""
+    each of `graph.links`' (`scored`'s). A setting no two configurations differ in alone has none. Of what ran:
+    a session file as written that no experiment ran did nothing to compare, and may leave a value to be asked
+    at launch, which is no value that was tried."""
     pairs: dict[int | None, list[int]] = {}
     for index, link in enumerate(graph.links):
-        if link.steps == 1:
+        if link.steps == 1 and graph.nodes[link.a].experiments and graph.nodes[link.b].experiments:
             pairs.setdefault(None if link.file else link.settings[0], []).append(index)
 
     def value_of(fact: int | None, node: int) -> tuple[str, Any]:

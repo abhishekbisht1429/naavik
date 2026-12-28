@@ -10,10 +10,12 @@ export interface StateHideProps {
   /** The states hidden, by name. */
   hidden: readonly string[];
   onChange: (hidden: string[]) => void;
+  /** Whether a configuration no experiment ran is drawn (on the ring, where it starts from; on no tree). */
+  notRun: boolean;
 }
 
-export function StateHide({ configurations, experiments, hidden, onChange }: StateHideProps) {
-  const states = shownStateCounts(configurations, experiments);
+export function StateHide({ configurations, experiments, hidden, onChange, notRun }: StateHideProps) {
+  const states = shownStateCounts(configurations, experiments).filter((state) => notRun || state.name !== NOT_RUN);
   if (states.length < 2 && !hidden.length) return null;
   return (
     <Pills label="Show configurations by their runs' states" small

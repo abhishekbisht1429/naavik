@@ -80,6 +80,10 @@ export interface TreeRuns {
   /** The name a level is hidden under where it is not its own (`withoutHidden`): a setting hidden is hidden in
    * every tree, by the name the core gives it. */
   hiddenAs?: ReadonlyMap<string, string>;
+  /** Levels a reader asked to split by (`treeColumns`): split by after the rest, though every run has one value. */
+  always?: ReadonlySet<string>;
+  /** The experiment each run is, or is of (its graph id), for what else its configuration says (none: not known). */
+  experimentOf?: (run: string) => string | null;
 }
 
 /** The name `level` of `made` is hidden under. */
@@ -90,7 +94,7 @@ export const hiddenName = (made: TreeRuns, level: string) => made.hiddenAs?.get(
  * left out that its runs differ in (what hiding changed here: each may be shown again). */
 export function withoutHidden(made: TreeRuns, hidden: readonly string[]): { made: TreeRuns; left: string[] } {
   if (hidden.length === 0) return { made, left: [] };
-  const left = [...valueCounts(made.runs)].filter(([level, count]) => count > 1 && hidden.includes(hiddenName(made, level)))
+  const left = [...valueCounts(made.runs)].filter(([level, count]) => count > 1 && !made.always?.has(level) && hidden.includes(hiddenName(made, level)))
     .map(([level]) => level);
   if (left.length === 0) return { made, left };
   const runs = made.runs.map((run) => ({ ...run, values: new Map([...run.values].filter(([level]) => !left.includes(level))) }));
@@ -127,7 +131,8 @@ export function runsOfListing(listed: Listed): TreeRuns {
     for (const entry of item.settings) values.set(entry.label, entry.value);
     return { run: item.experiment, values, checkpoints: item.checkpoints };
   });
-  return { name: listed.mission, runs, names: levelNames(listed), seeds: new Set(SEED_SETTINGS), keptAs: listed.mission };
+  return { name: listed.mission, runs, names: levelNames(listed), seeds: new Set(SEED_SETTINGS), keptAs: listed.mission,
+    experimentOf: (run) => `experiment:${listed.mission}/${run}` };
 }
 
 /** What a node is called: "lr 0.01" (its level's short name and its value); the tree's name for the root; a
@@ -149,7 +154,7 @@ function ordered(values: unknown[]): unknown[] {
 }
 
 /** How many values each level has over every run of the tree. */
-function valueCounts(runs: readonly TreeRun[]): Map<string, number> {
+export function valueCounts(runs: readonly TreeRun[]): Map<string, number> {
   const levels = new Set(runs.flatMap((run) => [...run.values.keys()]));
   return new Map([...levels].map((level) => [level, new Set(runs.map((run) => said(run.values.get(level)))).size]));
 }
@@ -157,16 +162,16 @@ function valueCounts(runs: readonly TreeRun[]): Map<string, number> {
 /** The level `runs` are split by next: of the levels the tree's runs differ in (`counts`), one some of them have
  * a value of (a branch whose runs share one value is split into that one: every run has a place in every column
  * it has a value of); the first of `order`, else a job, a recipe, then the level with the fewest values over the
- * tree (seeds, then `last`, last): the same order in every branch. Null: none left. */
+ * tree (seeds, then `last`, then those `always` split by, last): the same order in every branch. Null: none left. */
 function nextLevel(runs: readonly TreeRun[], used: Set<string>, order: string[], seeds: ReadonlySet<string>,
-  last: ReadonlySet<string>, counts: ReadonlyMap<string, number>): string | null {
-  const candidates = [...counts].filter(([level, count]) => count > 1 && !used.has(level)
+  last: ReadonlySet<string>, always: ReadonlySet<string>, counts: ReadonlyMap<string, number>): string | null {
+  const candidates = [...counts].filter(([level, count]) => (count > 1 || always.has(level)) && !used.has(level)
     && runs.some((run) => run.values.has(level))).map(([level]) => level);
   if (candidates.length === 0) return null;
   const preferred = order.find((level) => candidates.includes(level));
   if (preferred) return preferred;
   for (const level of [JOB, RECIPE]) if (candidates.includes(level)) return level;
-  const rank = (level: string) => (last.has(level) ? 2 : seeds.has(level) ? 1 : 0);
+  const rank = (level: string) => (always.has(level) ? 3 : last.has(level) ? 2 : seeds.has(level) ? 1 : 0);
   return [...candidates].sort((a, b) => rank(a) - rank(b) || counts.get(a)! - counts.get(b)!)[0]!;
 }
 
@@ -175,8 +180,9 @@ function nextLevel(runs: readonly TreeRun[], used: Set<string>, order: string[],
 export function experimentTree(made: TreeRuns, asked: string[] = []): TreeNode {
   const order = asked.length ? asked : [...(made.firstLevels ?? [])];
   const counts = valueCounts(made.runs);
+  const always = made.always ?? new Set<string>();
   const build = (runs: readonly TreeRun[], used: Set<string>, id: string, level: string | null, label: string, depth: number): TreeNode => {
-    const next = runs.length > 1 || depth > 0 ? nextLevel(runs, used, order, made.seeds, made.lastLevels ?? new Set(), counts) : null;
+    const next = runs.length > 1 || depth > 0 || always.size > 0 ? nextLevel(runs, used, order, made.seeds, made.lastLevels ?? new Set(), always, counts) : null;
     let children: TreeNode[];
     if (runs.length === 1 && depth > 0 && next === null) {
       return { id, level, label, depth, children: [], runs: [runs[0]!.run], run: runs[0]!.run };
@@ -214,13 +220,21 @@ const valuesOf = (id: string, ignoring: readonly string[] = []) => id.split("\u0
 /** What is open in `next`, the tree again with its levels in another order: each node whose path has the
  * values of a node open in `before` (lr 0.1 under wd 0 is wd 0 under lr 0.1); the first-open rule when
  * branches were open but none is any more (all closed stays all closed). `ignoring`: levels one of the two trees
- * is split by and the other is not (hidden, or shown again): a node is the same whatever its value of them. */
+ * is split by and the other is not (hidden, shown again, or added): a node is the same whatever its value of them, and
+ * a run that was in view stays so where such a level now makes a branch of it. */
 export function reopened(before: TreeNode, expanded: ReadonlySet<string>, next: TreeNode, ignoring: readonly string[] = []): Set<string> {
   const wasOpen = new Set([...expanded].filter((id) => nodeOf(before, id) !== null).map((id) => valuesOf(id, ignoring)));
+  const inView = new Set<string>();
+  const look = (node: TreeNode) => {
+    if (node.children.length === 0) inView.add(valuesOf(node.id, ignoring));
+    else if (expanded.has(node.id)) node.children.forEach(look);
+  };
+  if (ignoring.length > 0) look(before);
   const open = new Set<string>();
   const walk = (node: TreeNode) => {
     if (node.children.length === 0) return;
-    if (node.depth === 0 || wasOpen.has(valuesOf(node.id, ignoring))) open.add(node.id);
+    const values = valuesOf(node.id, ignoring);
+    if (node.depth === 0 || wasOpen.has(values) || inView.has(values)) open.add(node.id);
     node.children.forEach(walk);
   };
   walk(next);

@@ -106,14 +106,10 @@ test("a pick clicked again or removed in the tray is taken out; Clear empties it
   expect(within(tree.getByRole("button", { name: /^B0 / })).queryByLabelText("Picked to compare")).toBeNull();
 });
 
-test("a configuration nobody ran cannot be picked, and says why by the pointer", async () => {
+test("a configuration nobody ran is no leaf of the tree: only what ran is there to pick", async () => {
   const { tree } = await openTree(withNeverRun);
   fireEvent.click(screen.getByRole("button", { name: "Compare" }));
-  const never = tree.getByRole("button", { name: /^A2 / });
-  expect(never.getAttribute("aria-disabled")).toBe("true");
-  expect(never.querySelector("title")!.textContent).toContain(NOT_RUN);
-  fireEvent.click(never);
-  expect(picked()).toEqual([]);
+  expect(tree.queryByRole("button", { name: /^A2 / })).toBeNull();
   // One that ran says what a click does.
   expect(tree.getByRole("button", { name: /^A1 / }).querySelector("title")!.textContent).toContain("click: pick it to compare");
 });
@@ -132,6 +128,7 @@ test("the ring picks as the tree does: a dot clicked is picked, marked, and what
 
   // One nobody ran: not picked, and its tip says why.
   const never = ring.getByRole("button", { name: /^A2 / });
+  expect(never.getAttribute("aria-disabled")).toBe("true");
   fireEvent.click(never);
   expect(picked()).toEqual(["Picked A1", "Picked B1"]);
   fireEvent.mouseEnter(never);

@@ -420,6 +420,19 @@ out to the best, scored or not; under the ring it is said a step a line
 configuration it leads to. A run is read as a report reads it: one whose last
 value is not a number has no score by it.
 
+**Tree** draws the same configurations as a tree: a column per setting they
+differ in, a leaf per configuration that ran, its ring at the left edge of the
+scores, which stay in view as the columns scroll. A session file as written
+that no experiment ran is where the ring starts from, not a leaf: a value it
+leaves to the launch (`ask_at_launch`) is shown as each run was given it.
+
+**Add split** (the button beside a tree's headings; over a launch's and an
+analysis's trees too) lists what else a tree may be split by: first the
+settings varied or overridden that are no column (hidden, or given the same
+value in every run), then **More…**, every other setting of the
+configurations, searched by name, with the value its runs share. One chosen
+is the last column of that tree until its × takes it out.
+
 A component one configuration has and another lacks is one change (*the
 `other_model` entry*), however many settings it brings; one that took
 another's place where a binding names it (`role_bindings.model`) is one too.
