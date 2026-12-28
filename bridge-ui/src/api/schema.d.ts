@@ -3064,6 +3064,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/presentation/experiment/combine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Experiment Combine
+         * @description How each value one analysis experiment's latest session recorded is
+         *     combined over its batches (as `/presentation/analysis/quantities` says
+         *     it), read on its host, while it runs too.
+         */
+        get: operations["presented_experiment_combine_api_v1_presentation_experiment_combine_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/experiment/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Experiment Values
+         * @description `quantity` of one analysis experiment's latest session combined over
+         *     the batches it has recorded so far, a cell per entry, as
+         *     `/presentation/analysis/values` gives it. Refused with
+         *     `combine_not_chosen` when nothing says a strategy.
+         */
+        get: operations["presented_experiment_values_api_v1_presentation_experiment_values_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/experiment/combined": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Experiment Combined
+         * @description `quantity` of one analysis experiment's latest session combined over
+         *     the batches it has recorded so far, as `/presentation/analysis/combined`
+         *     draws it.
+         */
+        get: operations["presented_experiment_combined_api_v1_presentation_experiment_combined_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/presentation/experiment/chart-fields": {
         parameters: {
             query?: never;
@@ -15594,6 +15661,116 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChartFieldsView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_experiment_combine_api_v1_presentation_experiment_combine_get: {
+        parameters: {
+            query: {
+                /** @description The launch, by its ID. */
+                mission: string;
+                /** @description The experiment, by its name. */
+                experiment: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisQuantityView"][];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_experiment_values_api_v1_presentation_experiment_values_get: {
+        parameters: {
+            query: {
+                /** @description The launch, by its ID. */
+                mission: string;
+                /** @description The experiment, by its name. */
+                experiment: string;
+                /** @description The quantity: a scalar's tag, a family's name, or a tensor's. */
+                quantity: string;
+                /** @description Only this entry of a quantity with an axis. */
+                entry?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisValuesView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_experiment_combined_api_v1_presentation_experiment_combined_get: {
+        parameters: {
+            query: {
+                /** @description The launch, by its ID. */
+                mission: string;
+                /** @description The experiment, by its name. */
+                experiment: string;
+                /** @description The quantity: a scalar's tag, a family's name, a tensor's or a table's. */
+                quantity: string;
+                /** @description What it is drawn as: line, heatmap, image, histogram, scatter or table (the suggested one when left out). */
+                view?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordedValueView"];
                 };
             };
             /** @description an error, in the one shape */

@@ -33,7 +33,7 @@ from naavik.presentation.presentations import (DEFAULT_POINTS, VIEWS, Across, Ac
                                                ChartField, ChartFields, ChartMeasure, ChartOffer, ChartPick, ChartPoint, ChartSeries,
                                                ChartStatistic, ComparedTable, Curves, CurvesUpdate, Difference, EntryAxis,
                                                IterationRange, Line, LineBucket, MissingLaunch, NotFetched, PresentationError, CombineNotChosen,
-                                               RecordedSession, RecordedValue, Selection, ValueCells, ValueHistogram, ValueImage,
+                                               RecordedAnalysis, RecordedSession, RecordedValue, Selection, ValueCells, ValueHistogram, ValueImage,
                                                ValueLine, ValuePicture, ValueScatter, ValuesCompared, ValueTable)
 from naavik.presentation.space import (Provenance, ProvenanceNode, Quantity, SessionsProvenance, provenance,
                                        quantities)
@@ -46,7 +46,7 @@ __all__ = ["ALONG", "BATCH", "CHANGES", "DEFAULT_POINTS", "DISTANCES", "FORMS", 
            "ChartCoordinate", "ChartField", "ChartFields", "ChartMeasure", "ChartOffer", "ChartPick", "ChartPoint", "ChartSeries",
            "ChartStatistic", "ComparedTable", "Curves", "CurvesUpdate", "Difference", "EntryAxis", "IterationRange", "Line",
            "LineBucket", "MissingLaunch", "NotFetched", "PresentationError", "CombineNotChosen", "Provenance", "ProvenanceNode", "Quantity",
-           "RecordedSession", "RecordedValue", "Selection", "SessionsProvenance", "ValueCells", "ValueHistogram", "ValueImage",
+           "RecordedAnalysis", "RecordedSession", "RecordedValue", "Selection", "SessionsProvenance", "ValueCells", "ValueHistogram", "ValueImage",
            "ValueLine", "ValuePicture", "ValueScatter", "ValueTable", "ValuesCompared", "across", "analysis_chart", "batch_chart", "batch_fields", "analysis_quantities", "combined_value",
            "analysis_values", "apply_update", "chart_fields", "check_chart", "compared_values", "curves", "curves_update",
            "provenance", "quantities", "recorded_value"]

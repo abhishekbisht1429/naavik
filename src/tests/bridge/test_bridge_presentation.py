@@ -211,6 +211,50 @@ def test_an_experiments_numbers_are_charted_batch_by_batch_on_its_host(on_a_clus
     assert "recorded no number called 'nothing'" in refused.json()["message"]
 
 
+def test_how_a_runs_values_are_combined_is_read_of_the_run_itself_wherever_it_is_and_while_it_goes_on(on_a_cluster, api):  # noqa: F811
+    """What the run's page needs of a run its launch's comparison cannot give yet: on another host with no copy
+    here, still running (no record), and started twice (two sessions: the latest is read)."""
+    from naavik.quantities import SessionQuantitiesDeclared
+
+    api.headers["Origin"] = str(api.base_url).rstrip("/")
+    mission = on_a_cluster.name
+    task = sorted(path.parent for path in on_a_cluster.glob("tasks/*/*/*/config.yaml"))[0]
+    asked = {"mission": mission, "experiment": task.relative_to(on_a_cluster / "tasks").as_posix()}
+    (task / "record.json").unlink(missing_ok=True)
+    first = sorted((task / "sessions").glob("session_*"))[-1]
+    latest = first.with_name(first.name + "_later")
+    latest.mkdir()
+    for session_dir, scale in ((first, 100.0), (latest, 1.0)):
+        with events.EventWriter(events.FileStore(session_dir / SESSION_EVENTS_FILE)) as writer:
+            writer.emit(SessionQuantitiesDeclared(quantities={"geometry/paired": {"family": "metric"}, "acc": {"combine": "max"}}))
+            for batch in (1, 2, 3):
+                writer.emit(SessionMetrics(iteration=batch, values={
+                    "acc": scale * batch, "geometry/paired/delta_dice": scale * batch, "geometry/paired/delta_iou": -scale * batch}))
+    selected = api.get("/api/v1/presentation/analysis/quantities", params={"mission": mission})
+    assert selected.json()["code"] == "not_fetched"
+
+    of_run = "/api/v1/presentation/experiment"
+    found = api.get(f"{of_run}/combine", params=asked)
+    assert found.status_code == 200, found.text
+    by_name = {each["name"]: each for each in found.json()}
+    assert (by_name["acc"]["combine"], by_name["acc"]["combine_source"]) == ("max", "config")
+    geometry = by_name["geometry/paired"]
+    assert (geometry["kind"], geometry["entries"], geometry["combine"]) == ("family", ["delta_dice", "delta_iou"], None)
+    assert "mean" in geometry["combines"] and geometry["session_file"]                       # it can be chosen: its file is known
+
+    one = {**asked, "quantity": "geometry/paired", "entry": "delta_iou"}
+    assert api.get(f"{of_run}/values", params=one).json()["code"] == "combine_not_chosen"
+    chosen = api.post("/api/v1/presentation/analysis/combine", json={
+        "session_file": geometry["session_file"], "quantity": "geometry/paired", "combine": "mean"})
+    assert chosen.status_code == 200, chosen.text
+    (cell,) = api.get(f"{of_run}/values", params=one).json()["cells"]
+    assert (cell["entry"], cell["value"], cell["samples"], cell["low"], cell["high"]) == ("delta_iou", -2.0, 3, -3.0, -1.0)
+    api.post("/api/v1/presentation/analysis/combine", json={
+        "session_file": geometry["session_file"], "quantity": "geometry/paired", "combine": "concat"})
+    kept = api.get(f"{of_run}/combined", params={**asked, "quantity": "geometry/paired"}).json()
+    assert (kept["combine"], kept["batches"], kept["shape"]) == ("concat", 3, [3, 2])
+
+
 def test_an_experiments_recorded_tensor_is_read_on_its_host_and_compared(on_a_cluster, api):  # noqa: F811
     import numpy as np
 

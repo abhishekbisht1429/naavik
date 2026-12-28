@@ -180,6 +180,10 @@ weight=None, sample_axis=None)}`) or as it was recorded, and
 `batch_fields(session)` and `batch_chart(session, measures, keep=(), *, held=None,
 bins=None)` are the same for one `RecordedSession`'s numbers batch by batch, along
 the coordinate `BATCH`, nothing combined.
+`analysis_values`, `analysis_quantities` and `combined_value` also take a
+`RecordedAnalysis(session, session_file=None, trained=("", ""), checkpoint=0,
+launch=None, experiment=None)` in place of the selection: one analysis whose
+session is already known, one still running included.
 `compared_values(a, b, quantity, ...)` a `ValuesCompared` (`a`, `b`,
 `difference`, `summary`: a `Difference`; or `table`: a `ComparedTable`).
 A `RecordedSession(session_id, session_dir, group=None, scalars=None,

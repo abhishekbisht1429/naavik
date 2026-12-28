@@ -12,12 +12,14 @@ import type { AnalysisQuantity } from "../../api/analysis";
 import { useDomainChange } from "../../api/hooks";
 
 const CHOICES = "/api/v1/presentation/analysis/combine";
+/** What is read of how one run's values are combined. */
+const OF_ONE = ["combine", "values", "combined"].map((each) => `/api/v1/presentation/experiment/${each}`);
 /** The strategies that give one value per analysis: what a chart across checkpoints or a score needs. */
 export const REDUCING = ["mean", "sum", "min", "max", "last"];
 type Strategy = "none" | "mean" | "sum" | "min" | "max" | "last" | "concat";
 
 /** What the control needs of a quantity (`AnalysisQuantityView` has it all). */
-export type Combined = Pick<AnalysisQuantity, "name" | "kind" | "combine" | "combine_source" | "combines" | "weight" | "sample_axis" | "session_file" | "axes">;
+export type Combined = Pick<AnalysisQuantity, "name" | "kind" | "combine" | "combine_source" | "combines" | "weight" | "sample_axis" | "session_file" | "axes" | "analyses">;
 
 /** Whether the quantity has one value per analysis. */
 export function hasValuePerAnalysis(quantity: Pick<AnalysisQuantity, "combine">): boolean {
@@ -39,7 +41,7 @@ export function useChooseCombine() {
   const again = () => queries.refetchQueries({
     type: "active",
     predicate: (query) => typeof query.queryKey[0] === "string"
-      && (query.queryKey[0].startsWith("/api/v1/presentation/analysis/") || query.queryKey[0].startsWith("/api/v1/missions/overview")),
+      && (query.queryKey[0].startsWith("/api/v1/presentation/analysis/") || OF_ONE.includes(query.queryKey[0]) || query.queryKey[0].startsWith("/api/v1/missions/overview")),
   });
   return {
     error: change.error,
@@ -53,8 +55,8 @@ export function CombineControl({ quantity, weights = [], labelled = true }: {
   quantity: Combined;
   /** The scalars a mean may be weighed by (the quantity itself left out). */
   weights?: readonly string[];
-  /** Whether "Combine over batches" is written before it. */
-  labelled?: boolean;
+  /** Whether "Combine over batches" is written before it, after the quantity's name where several are (`named`). */
+  labelled?: boolean | "named";
 }) {
   const { choose, error, pending } = useChooseCombine();
   const { name, session_file: file } = quantity;
@@ -72,10 +74,11 @@ export function CombineControl({ quantity, weights = [], labelled = true }: {
   };
   const axes = [...new Set([...(quantity.sample_axis ? [quantity.sample_axis] : []), ...quantity.axes.map((axis) => axis.name)])];
   const disabled = file === null || pending;
-  const why = file === null ? "the analyses shown ran more than one analysis session file: narrow to one to choose" : undefined;
+  const why = file !== null ? undefined : quantity.analyses > 1 ? "the analyses shown ran more than one analysis session file: narrow to one to choose"
+    : "a choice is kept by analysis session file, and which one this analysis ran is not known";
   return (
     <Group gap={6} wrap="wrap" align="center" role="group" aria-label={`${name}: combine`}>
-      {labelled && <Text size="xs" c="dimmed">Combine over batches</Text>}
+      {labelled && <Text size="xs" c="dimmed">{labelled === "named" ? `${name}: combine over batches` : "Combine over batches"}</Text>}
       <Select size="xs" w={110} aria-label={`${name}: combine over batches`} allowDeselect={false} disabled={disabled} title={why}
         value={quantity.combine_source === "mixed" ? null : strategy} placeholder="mixed"
         data={["none", ...quantity.combines]} onChange={(next) => next !== null && set({ combine: next as Strategy })} />

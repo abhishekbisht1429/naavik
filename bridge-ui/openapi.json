@@ -11266,6 +11266,236 @@
         }
       }
     },
+    "/api/v1/presentation/experiment/combine": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Experiment Combine",
+        "description": "How each value one analysis experiment's latest session recorded is\ncombined over its batches (as `/presentation/analysis/quantities` says\nit), read on its host, while it runs too.",
+        "operationId": "presented_experiment_combine_api_v1_presentation_experiment_combine_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The launch, by its ID.",
+              "title": "Mission"
+            },
+            "description": "The launch, by its ID."
+          },
+          {
+            "name": "experiment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The experiment, by its name.",
+              "title": "Experiment"
+            },
+            "description": "The experiment, by its name."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AnalysisQuantityView"
+                  },
+                  "title": "Response Presented Experiment Combine Api V1 Presentation Experiment Combine Get"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/experiment/values": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Experiment Values",
+        "description": "`quantity` of one analysis experiment's latest session combined over\nthe batches it has recorded so far, a cell per entry, as\n`/presentation/analysis/values` gives it. Refused with\n`combine_not_chosen` when nothing says a strategy.",
+        "operationId": "presented_experiment_values_api_v1_presentation_experiment_values_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The launch, by its ID.",
+              "title": "Mission"
+            },
+            "description": "The launch, by its ID."
+          },
+          {
+            "name": "experiment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The experiment, by its name.",
+              "title": "Experiment"
+            },
+            "description": "The experiment, by its name."
+          },
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The quantity: a scalar's tag, a family's name, or a tensor's.",
+              "title": "Quantity"
+            },
+            "description": "The quantity: a scalar's tag, a family's name, or a tensor's."
+          },
+          {
+            "name": "entry",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this entry of a quantity with an axis.",
+              "title": "Entry"
+            },
+            "description": "Only this entry of a quantity with an axis."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisValuesView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/experiment/combined": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Experiment Combined",
+        "description": "`quantity` of one analysis experiment's latest session combined over\nthe batches it has recorded so far, as `/presentation/analysis/combined`\ndraws it.",
+        "operationId": "presented_experiment_combined_api_v1_presentation_experiment_combined_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The launch, by its ID.",
+              "title": "Mission"
+            },
+            "description": "The launch, by its ID."
+          },
+          {
+            "name": "experiment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The experiment, by its name.",
+              "title": "Experiment"
+            },
+            "description": "The experiment, by its name."
+          },
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The quantity: a scalar's tag, a family's name, a tensor's or a table's.",
+              "title": "Quantity"
+            },
+            "description": "The quantity: a scalar's tag, a family's name, a tensor's or a table's."
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What it is drawn as: line, heatmap, image, histogram, scatter or table (the suggested one when left out).",
+              "title": "View"
+            },
+            "description": "What it is drawn as: line, heatmap, image, histogram, scatter or table (the suggested one when left out)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordedValueView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/presentation/experiment/chart-fields": {
       "get": {
         "tags": [

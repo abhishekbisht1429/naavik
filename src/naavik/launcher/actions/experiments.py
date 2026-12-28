@@ -587,6 +587,38 @@ def experiment_events(mission: str, experiment: str, *, receipts_dir: Path | Non
     return ExperimentEvents(found.target, session_dir, events.FileStore(source))
 
 
+@dataclass(frozen=True)
+class AnalysisOf:
+    """Which analysis an experiment of a launch is, known from the launch
+    itself: from the moment it exists, not once the experiment has ended."""
+
+    #: The analysis session file it runs, as its mission file names it; None: not known.
+    session_file: str | None
+    #: The checkpoint it analyses (`services.receipt.analysed_checkpoints`): {mission, experiment, iteration}; None: not known.
+    source: dict | None
+
+
+def analysis_of(mission: str, experiment: str, *, receipts_dir: Path | None,
+                selection: HostSelection, report: Reporter) -> AnalysisOf:
+    """Which analysis `experiment` of `mission` is. Its session file is the
+    one its record names when it ends: its launch's plan's."""
+    import json
+
+    from naavik.launcher.services.mission_file_versions import one_session_file
+    from naavik.launcher.services.receipt import analysed_checkpoints
+
+    _, data = load_receipt(mission, receipts_dir)
+    file = one_session_file(data)
+    if file is None:                                    # its recipes name their own: each task of the plan has its own
+        found = mission_on_host(data, selection, report)
+        try:
+            plan = json.loads(found.ports.filesystem.read(f"{data['batch_dir']}/plan.json"))
+            file = next((task.get("config_file") for task in plan["tasks"] if task["name"] == experiment), None)
+        except (HpcError, OSError, ValueError, KeyError, TypeError, AttributeError):
+            file = None
+    return AnalysisOf(file, analysed_checkpoints(data).get(experiment))
+
+
 def _experiment_session(mission: str, experiment: str, receipts_dir: Path | None,
                         selection: HostSelection, report: Reporter) -> tuple[Any, str]:
     """(the mission on its host, the experiment's latest session directory there)."""

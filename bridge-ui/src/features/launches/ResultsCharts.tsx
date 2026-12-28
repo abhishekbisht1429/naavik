@@ -234,6 +234,8 @@ function Chart({ spec, asking, fields, names, onChange, size, widens, inList, ov
   const measure = only ? encoding[only]!.measure! : null;
   const quantity = measure ? asking.quantities.find((each) => each.name === measure.quantity) : undefined;
   const weights = useMemo(() => asking.quantities.filter((each) => each.kind === "scalar").map((each) => each.name), [asking.quantities]);
+  /** Its quantities, each once. */
+  const combinable = asking.quantities.filter((each) => measured.some((slot) => encoding[slot]!.measure!.quantity === each.name));
   // The measures with no value per run (no combine, or concat): the chart waits on their strategy.
   const unvalued = measured.flatMap((slot) => {
     const found = asking.quantities.find((each) => each.name === encoding[slot]!.measure!.quantity);
@@ -282,7 +284,9 @@ function Chart({ spec, asking, fields, names, onChange, size, widens, inList, ov
                 leftSection={<Text size="xs" c="dimmed" pl={6}>color</Text>} leftSectionWidth={52}
                 onChange={(value) => value !== null && onChange({ colourBy: value })} />
             )}
-            {only && quantity && unvalued.length === 0 && <CombineControl quantity={quantity} weights={weights} />}
+            {unvalued.length === 0 && combinable.map((each) => (
+              <CombineControl key={each.name} quantity={each} weights={weights} labelled={combinable.length > 1 ? "named" : true} />
+            ))}
           </Group>
         )}
         {spec.kept && (

@@ -480,6 +480,20 @@ def presented_analysis_values(
                            along=along, checkpoints=checkpoints, combines=_combines(compared.root))
 
 
+def _experiment_analysis(mission: str, experiment: str, reading: Reading):
+    """An experiment's latest session as the one analysis it is: whether it
+    still runs or has ended, read on its host."""
+    from naavik.launcher.actions.experiments import analysis_of
+    from naavik.presentation import RecordedAnalysis
+
+    session = _experiment_session(mission, experiment, reading)
+    known = analysis_of(mission, experiment, **reading.arguments)
+    source = known.source or {}
+    iteration = source.get("iteration")
+    return RecordedAnalysis(session, known.session_file, (str(source.get("mission", "")), str(source.get("experiment", ""))),
+                            iteration if isinstance(iteration, int) else 0, mission, experiment)
+
+
 def _experiment_session(mission: str, experiment: str, reading: Reading):
     """An experiment's latest session as `naavik.presentation` reads it: its
     events where they are, on its host."""
@@ -897,6 +911,53 @@ def presented_chart_fields(analysis: str | None = _ANALYSIS, compared: Compared 
     from naavik.presentation import analysis_quantities, chart_fields
 
     return chart_fields(analysis_quantities(compared.selection(), analysis=analysis, combines=_combines(compared.root)))
+
+
+@domain_route(router, "/presentation/experiment/combine", list[AnalysisQuantityView])
+def presented_experiment_combine(request: Request, mission: str = Query(..., description="The launch, by its ID."),
+                                 experiment: str = Query(..., description="The experiment, by its name."),
+                                 reading: Reading = Depends()):
+    """How each value one analysis experiment's latest session recorded is
+    combined over its batches (as `/presentation/analysis/quantities` says
+    it), read on its host, while it runs too."""
+    from naavik.presentation import analysis_quantities
+
+    return list(analysis_quantities(_experiment_analysis(mission, experiment, reading),
+                                    combines=_combines(request.app.state.settings.repository)).quantities)
+
+
+@domain_route(router, "/presentation/experiment/values", AnalysisValuesView)
+def presented_experiment_values(
+        request: Request, mission: str = Query(..., description="The launch, by its ID."),
+        experiment: str = Query(..., description="The experiment, by its name."),
+        quantity: str = Query(..., description="The quantity: a scalar's tag, a family's name, or a tensor's."),
+        entry: str | None = Query(None, description="Only this entry of a quantity with an axis."),
+        reading: Reading = Depends()):
+    """`quantity` of one analysis experiment's latest session combined over
+    the batches it has recorded so far, a cell per entry, as
+    `/presentation/analysis/values` gives it. Refused with
+    `combine_not_chosen` when nothing says a strategy."""
+    from naavik.presentation import analysis_values
+
+    return analysis_values(_experiment_analysis(mission, experiment, reading), quantity, entry=entry,
+                           combines=_combines(request.app.state.settings.repository))
+
+
+@domain_route(router, "/presentation/experiment/combined", RecordedValueView)
+def presented_experiment_combined(
+        request: Request, mission: str = Query(..., description="The launch, by its ID."),
+        experiment: str = Query(..., description="The experiment, by its name."),
+        quantity: str = Query(..., description="The quantity: a scalar's tag, a family's name, a tensor's or a table's."),
+        view: str | None = Query(None, description="What it is drawn as: line, heatmap, image, histogram, scatter or "
+                                                   "table (the suggested one when left out)."),
+        reading: Reading = Depends()):
+    """`quantity` of one analysis experiment's latest session combined over
+    the batches it has recorded so far, as `/presentation/analysis/combined`
+    draws it."""
+    from naavik.presentation import combined_value
+
+    return combined_value(_experiment_analysis(mission, experiment, reading), quantity, view=view,
+                          combines=_combines(request.app.state.settings.repository))
 
 
 @domain_route(router, "/presentation/experiment/chart-fields", ChartFieldsView)

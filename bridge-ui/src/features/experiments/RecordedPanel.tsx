@@ -1,6 +1,6 @@
 /** What an analysis recorded: the tree of its values along its batches (`RecordedTree`), and below it charts of them
  * batch by batch: a leaf clicked adds its own (clicked again, it goes), "Add chart" places any fields along the batch
- * (`ChartEditor`, the results page's). A chart of one value has how it is combined over the batches, and the result. */
+ * (`ChartEditor`, the results page's). Under a chart is how each value on it is combined over the batches, and the result. */
 
 import { ActionIcon, Box, Button, Group, Stack, Text, Title } from "@mantine/core";
 import { IconPencil, IconPlus, IconX } from "@tabler/icons-react";
@@ -56,8 +56,8 @@ export function RecordedPanel({ mission, experiment, name, saved, active, total,
   const again = { refetchInterval: active ? REFRESH_MS : (false as const), retry: false };
   const recorded = useDomain("/api/v1/presentation/experiment/quantities", of, again);
   const offered = useDomain("/api/v1/presentation/experiment/chart-fields", of, again);
-  const query: OneAnalysis = { mission: [mission], include: [experiment], seed_groups: false };
-  const combined = useAnalysis("/api/v1/presentation/analysis/quantities", { params: { query } }, { running: active });
+  const query: OneAnalysis = { mission, experiment };
+  const combined = useDomain("/api/v1/presentation/experiment/combine", of, again);
   const [charts, setCharts] = useKept<Shown[]>(`batch-charts:${mission}/${experiment}`, []);
   const [adding, setAdding] = useState(false);
   const chosen = useMemo(() => new Set(charts.flatMap((each) => (each.leaf === null ? [] : [each.leaf]))), [charts]);
@@ -68,7 +68,7 @@ export function RecordedPanel({ mission, experiment, name, saved, active, total,
   }
   if (recorded.data.length === 0) return <Text size="sm" c="dimmed">Nothing recorded yet.</Text>;
   const fields = offered.data?.fields;
-  const quantities = combined.data?.quantities ?? [];
+  const combining: Combining = { quantities: combined.data, error: combined.error?.message ?? null };
   const change = (id: string, next: Partial<Shown>) => setCharts((before) => before.map((each) => (each.id === id ? { ...each, ...next } : each)));
   const remove = (id: string) => setCharts((before) => before.filter((each) => each.id !== id));
   const toggle = (leaf: string) => setCharts((before) => (before.some((each) => each.leaf === leaf)
@@ -87,10 +87,10 @@ export function RecordedPanel({ mission, experiment, name, saved, active, total,
         const data = chart.leaf === null ? undefined : files.find((each) => each.name === chart.leaf);
         const measure = chart.leaf !== null && !data && fields ? measureOf(chart.leaf, fields) : null;
         const encoding = chart.encoding ?? (measure && { x: { coordinate: ALONG_BATCHES.place }, y: { measure } });
-        const common = { query, active, quantities, onRemove: () => remove(chart.id) };
+        const common = { query, active, combining, onRemove: () => remove(chart.id) };
         if (data) {
           return (
-            <Card key={chart.id} title={`${data.name} by batch`} {...common} quantity={quantities.find((each) => each.name === data.name)}>
+            <Card key={chart.id} title={`${data.name} by batch`} {...common} values={recorded.data!.some((each) => each.name === data.name && each.kind === "picture") ? [] : [{ quantity: data.name }]}>
               <ValueAlongIterations mission={mission} experiment={experiment} name={data.name} files={data.files} saved={saved} live={active} />
             </Card>
           );
@@ -117,9 +117,32 @@ export function RecordedPanel({ mission, experiment, name, saved, active, total,
   );
 }
 
-/** A chart's frame: its title, how its value is combined over the batches (`quantity`) and the result. */
-function Card({ title, quantity, entry, quantities, query, active, onEdit, onRemove, children }: {
-  title: string; quantity?: AnalysisQuantity; entry?: string | null; quantities: readonly AnalysisQuantity[]; query: OneAnalysis; active: boolean;
+/** How the run's values are combined over its batches (undefined: being read), or why that could not be read. */
+interface Combining { quantities: readonly AnalysisQuantity[] | undefined; error: string | null }
+/** A value on a chart: a quantity, or one entry of it. */
+interface OnChart { quantity: string; entry?: string | null }
+
+/** How `value` is combined over the batches, and the result; where that is not known, why. */
+function CombinedOverBatches({ value, named, combining: { quantities, error }, query, active }: {
+  value: OnChart; named: boolean; combining: Combining; query: OneAnalysis; active: boolean;
+}) {
+  const quantity = quantities?.find((each) => each.name === value.quantity);
+  if (!quantity) {
+    return error !== null ? <Text size="xs" c="red">How {value.quantity} is combined over batches could not be read: {error}</Text>
+      // A value first recorded since they were read is there at the next reading.
+      : <Text size="xs" c="dimmed">{quantities === undefined || active ? `Reading how ${value.quantity} is combined over batches…` : `${value.quantity} cannot be combined over batches.`}</Text>;
+  }
+  return (
+    <Stack gap={4}>
+      <CombineControl quantity={quantity} weights={quantities!.filter((each) => each.kind === "scalar").map((each) => each.name)} labelled={named ? "named" : true} />
+      <CombinedResult quantity={quantity} entry={value.entry} query={query} active={active} />
+    </Stack>
+  );
+}
+
+/** A chart's frame: its title, and under it how each of its `values` is combined over the batches. */
+function Card({ title, values = [], combining, query, active, onEdit, onRemove, children }: {
+  title: string; values?: readonly OnChart[]; combining: Combining; query: OneAnalysis; active: boolean;
   onEdit?: () => void; onRemove: () => void; children: React.ReactNode;
 }) {
   return (
@@ -133,22 +156,19 @@ function Card({ title, quantity, entry, quantities, query, active, onEdit, onRem
           </Group>
         </Group>
         {children}
-        {quantity && (
-          <>
-            <CombineControl quantity={quantity} weights={quantities.filter((each) => each.kind === "scalar").map((each) => each.name)} />
-            <CombinedResult quantity={quantity} entry={entry} query={query} active={active} />
-          </>
-        )}
+        {values.map((value) => (
+          <CombinedOverBatches key={`${value.quantity}/${value.entry ?? ""}`} value={value} named={values.length > 1} combining={combining} query={query} active={active} />
+        ))}
       </Stack>
     </Box>
   );
 }
 
 /** The chart `encoding` makes of the session's numbers, a value per batch, as recorded. */
-function BatchChart({ mission, experiment, fields, encoding, choices, onChoices, onEncoding, quantities, active, ...card }: {
+function BatchChart({ mission, experiment, fields, encoding, choices, onChoices, onEncoding, active, ...card }: {
   mission: string; experiment: string; fields: ChartField[]; encoding: ChartEncoding; choices: ChartChoices;
   onChoices: (next: ChartChoices) => void; onEncoding: (next: ChartEncoding) => void;
-  quantities: readonly AnalysisQuantity[]; query: OneAnalysis; active: boolean; onRemove: () => void;
+  combining: Combining; query: OneAnalysis; active: boolean; onRemove: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const check = useDomainPost("/api/v1/presentation/chart-check", { fields: { fields }, placed: encoding });
@@ -160,11 +180,11 @@ function BatchChart({ mission, experiment, fields, encoding, choices, onChoices,
   });
   const title = chartTitle(encoding, NAMES);
   const measures = SLOT_NAMES.flatMap((slot) => (encoding[slot]?.measure ? [encoding[slot]!.measure!] : []));
-  const only = measures.length === 1 ? measures[0]! : null;
+  const values = measures.filter(({ quantity, entry }, index) =>
+    measures.findIndex((each) => each.quantity === quantity && (each.entry ?? null) === (entry ?? null)) === index);
   const treated = treatedIn(chart.data?.coordinates ?? []);
   return (
-    <Card title={title} {...card} active={active} quantities={quantities} quantity={only ? quantities.find((each) => each.name === only.quantity) : undefined}
-      entry={only?.entry} onEdit={() => setEditing(true)}>
+    <Card title={title} {...card} active={active} values={values} onEdit={() => setEditing(true)}>
       {(treated.length > 0 || checked?.form === "spread") && (
         <Group gap="sm">
           {checked?.form === "spread" && <SpreadAs label={title} bins={choices.bins} onBins={(bins) => onChoices({ ...choices, bins })} />}

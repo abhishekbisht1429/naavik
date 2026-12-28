@@ -26,17 +26,17 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from naavik.presentation import field as fields, selecting
+from naavik.presentation import field as fields
 from naavik.presentation.analyses import (COMBINES_OF, MOST_VALUES_OF_A_FILE, Combines, _chosen, _entries, _Gathered,
-                                          _of_analysis, _sampled_along)
-from naavik.presentation.presentations import (Budget, CombineNotChosen, PresentationError, RecordedSession,
+                                          _of_analysis, _sampled_along, analyses_of)
+from naavik.presentation.presentations import (Budget, CombineNotChosen, PresentationError, RecordedAnalysis, RecordedSession,
                                                RecordedValue, Selection)
 from naavik.presentation.reading import read_data_file, recorded_scalars
 from naavik.presentation.values import DEFAULT_BINS, _bins, _table, _tensor, suggested_view, views_of
 from naavik.quantities import REDUCING_COMBINES, CombineChoice, QuantityDeclaration
 
 
-def combined_value(selection: Selection, quantity: str, *, analysis: str | None = None, combines: Combines | None = None,
+def combined_value(selection: Selection | RecordedAnalysis, quantity: str, *, analysis: str | None = None, combines: Combines | None = None,
                    view: str | None = None, at=(), bins: int = DEFAULT_BINS, over: tuple[float, float] | None = None,
                    across: str | None = None, columns: Sequence[str] | None = None,
                    budget: Budget = Budget()) -> RecordedValue:
@@ -45,7 +45,7 @@ def combined_value(selection: Selection, quantity: str, *, analysis: str | None 
     (as `combines` chooses for its session file, else as it was recorded),
     as `view` draws it (None: the suggested one). `at`, `bins`, `over`,
     `across` and `columns` are `recorded_value`'s."""
-    analysed = _of_analysis(selecting.settings_of(selection)[2], analysis)
+    analysed = _of_analysis(analyses_of(selection), analysis)
     sessions = {each.session.session_id: each for each in analysed}
     if len(sessions) != 1:
         raise PresentationError(f"a quantity is combined over the batches of one analysis; {len(sessions)} are selected: "

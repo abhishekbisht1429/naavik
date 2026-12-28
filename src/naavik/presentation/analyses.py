@@ -48,7 +48,7 @@ from naavik.presentation.computing import operators
 from naavik.presentation.expressions import SOURCE_ITERATION
 from naavik.presentation.presentations import (AnalysedCheckpoint, AnalysedRun, AnalysedWith, AnalysisCell, AnalysisQuantities,
                                                AnalysisQuantity, AnalysisSetting, AnalysisValues, CombineNotChosen, EntryAxis,
-                                               PresentationError, RecordedSession, Selection)
+                                               PresentationError, RecordedAnalysis, RecordedSession, Selection)
 from naavik.presentation.reading import RecordedScalars, SavedData, read_data_file, recorded_scalars
 from naavik.presentation.series import Series, gathered
 from naavik.quantities import COMBINES, REDUCING_COMBINES, CombineChoice, QuantityDeclaration
@@ -123,7 +123,7 @@ class _Analysed:
 # -- the presentations ---------------------------------------------------------------------------
 
 
-def analysis_values(selection: Selection, quantity: str, *, field: str | None = None,
+def analysis_values(selection: Selection | RecordedAnalysis, quantity: str, *, field: str | None = None,
                     repeats: str = "newest", analysis: str | None = None, entry: str | None = None,
                     along: str = "iteration", checkpoints: Sequence[AnalysedCheckpoint] | None = None,
                     combines: Combines | None = None) -> AnalysisValues:
@@ -181,7 +181,18 @@ def _same(value: Any) -> Any:
     return repr(value)
 
 
-def analysis_quantities(selection: Selection, *, analysis: str | None = None,
+def analyses_of(selection: Selection | RecordedAnalysis) -> list[linking.Analysed]:
+    """The analyses `selection` finds, or the one it is."""
+    if isinstance(selection, Selection):
+        return selecting.settings_of(selection)[2]
+    one = selection
+    return [linking.Analysed(session=one.session, analysis=(one.session_file, ()), analysis_group=(one.session_file, ()),
+                             trained=one.trained, checkpoint=one.checkpoint, training={}, training_seed=(),
+                             started=(one.session.session_dir, one.session.session_id), launch=one.launch,
+                             experiment=one.experiment)]
+
+
+def analysis_quantities(selection: Selection | RecordedAnalysis, *, analysis: str | None = None,
                         combines: Combines | None = None) -> AnalysisQuantities:
     """What the selected analyses (`analysis`: only those that ran that
     analysis session file) measured, each quantity once: a family as one
@@ -192,7 +203,7 @@ def analysis_quantities(selection: Selection, *, analysis: str | None = None,
     settings the analyses differ in, with their values."""
     from naavik.reporting.summary import SOURCE_PREFIX
 
-    analysed = _of_analysis(selecting.settings_of(selection)[2], analysis)
+    analysed = _of_analysis(analyses_of(selection), analysis)
     choices = combines or {}
     found: dict[str, dict] = {}
     unread: list[str] = []
@@ -315,7 +326,7 @@ def _ordered(values) -> list:
 # -- from the selection to every placement's quantity, reduced over its samples, as one field --------
 
 
-def _analysed(selection: Selection, quantity: str, field: str | None, repeats: str, analysis: str | None, along: str,
+def _analysed(selection: Selection | RecordedAnalysis, quantity: str, field: str | None, repeats: str, analysis: str | None, along: str,
               checkpoints: Sequence[AnalysedCheckpoint] | None,
               combines: Combines | None = None) -> tuple[_Analysed, str, list[str]]:
     """(every placement's `quantity` reduced, at its place `along` training, the field given, the notes so far).
@@ -324,7 +335,7 @@ def _analysed(selection: Selection, quantity: str, field: str | None, repeats: s
         raise PresentationError("name the quantity of the analyses to give")
     if along not in ALONG:
         raise PresentationError(f"analyses are placed along training by one of {', '.join(ALONG)}; got {along!r}")
-    analysed = _of_checkpoints(_of_analysis(selecting.settings_of(selection)[2], analysis), checkpoints)
+    analysed = _of_checkpoints(_of_analysis(analyses_of(selection), analysis), checkpoints)
     found = linking.placed(analysed, repeats)
     found, at, placing = _placed_along(found, along, _lengths(analysed))
     if field is not None and field not in REDUCING_COMBINES:

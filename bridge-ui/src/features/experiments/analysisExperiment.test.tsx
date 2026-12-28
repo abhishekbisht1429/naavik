@@ -116,7 +116,7 @@ const FIELDS = [
 ];
 
 /** The run's page with what it recorded: `LISTED`; `asked`: each chart asked for; `chosen`: each combine changed. */
-function showRecorded(detail = ANALYSIS, events = RECORDED) {
+function showRecorded(detail = ANALYSIS, events = RECORDED, combine?: () => Response) {
   const asked: { measures: { quantity: string; entry?: string | null }[]; keep: string[] }[] = [];
   const chosen: unknown[] = [];
   show(detail, events, (url, sent) => {
@@ -136,14 +136,13 @@ function showRecorded(detail = ANALYSIS, events = RECORDED) {
         series: [{ name: "dice", settings: {}, histogram: null, points: [1, 2].map((at) => ({ at: [at], place: null, measures: [{ analyses: 1, mean: at / 4, deviation: null, low: at / 4, high: at / 4 }] })) }] });
     }
     if (pathname === "/api/v1/presentation/analysis/combine") { chosen.push(body); return json({ items: [] }); }
-    // How it is combined is read of this one analysis: its launch, narrowed to its experiment.
-    if ([searchParams.getAll("mission"), searchParams.getAll("include")].join() !== ["m", NAME].join()) return undefined;
-    if (pathname === "/api/v1/presentation/analysis/quantities") {
-      return json({ analysis: null, launches: ["m"], notes: [], runs: [], settings: [], quantities: [
-        quantity("geometry", { kind: "family", axis: "metric", combine: "mean", combine_source: "override" }), quantity("acc"),
-      ] });
+    // How it is combined is read of the run itself, as its charts are.
+    if (searchParams.get("mission") !== "m" || searchParams.get("experiment") !== NAME) return undefined;
+    if (pathname === "/api/v1/presentation/experiment/combine") {
+      return combine?.() ?? json([quantity("geometry", { kind: "family", axis: "metric", combine: "mean", combine_source: "override" }), quantity("acc"),
+        quantity("masks", { kind: "tensor" })]);
     }
-    if (pathname === "/api/v1/presentation/analysis/values") {
+    if (pathname === "/api/v1/presentation/experiment/values") {
       const entry = searchParams.get("entry");
       return json({ quantity: "geometry", field: "mean", role: "sample", repeats: "newest", axis: "metric", along: "iteration", notes: [],
         cells: [{ value: 0.712, samples: 157, low: 0.21, high: 0.97, nonfinite: 0, missing_weight: 0, entry }] });
@@ -202,7 +201,8 @@ test("a leaf clicked is charted by batch with how it is combined; several stay o
   expect(screen.getByRole("region", { name: "acc vs batch" })).toBeTruthy();
   // A tensor: its viewer, by batch.
   fireEvent.click(leaf("masks"));
-  expect(await screen.findByRole("region", { name: "masks by batch" })).toBeTruthy();
+  const masks = within(await screen.findByRole("region", { name: "masks by batch" }));
+  expect(masks.getByRole("combobox", { name: "masks: combine over batches" })).toBeTruthy();
 });
 
 test("Add chart places fields along the batch, not along training", async () => {
@@ -247,6 +247,37 @@ test("how its run went is under Run details, closed at first and remembered open
   show(ANALYSIS);
   await screen.findByRole("heading", { name: "Recorded" });
   expect(fold().getAttribute("aria-expanded")).toBe("true");
+});
+
+test("how a chart's value is combined is there while the run goes on, and where it could not be read the chart says why", async () => {
+  showRecorded({ ...ANALYSIS, experiment: state(NAME, { state: "running", live: true }), record: null });
+  await screen.findByRole("tree", { name: "What it recorded" });
+  await waitFor(() => expect((screen.getByRole("button", { name: "Add chart" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(leaf("geometry/dice"));
+  const chart = within(await screen.findByRole("region", { name: "geometry[dice] vs batch" }));
+  expect(await chart.findByRole("combobox", { name: "geometry: combine over batches" })).toBeTruthy();
+  cleanup();
+
+  showRecorded(ANALYSIS, RECORDED, () => json({ code: "host_unreachable", message: "cluster does not answer", problems: [] }, 409));
+  await screen.findByRole("tree", { name: "What it recorded" });
+  await waitFor(() => expect((screen.getByRole("button", { name: "Add chart" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(leaf("geometry/dice"));
+  const refused = within(await screen.findByRole("region", { name: "geometry[dice] vs batch" }));
+  expect(await refused.findByText("How geometry is combined over batches could not be read: cluster does not answer")).toBeTruthy();
+});
+
+test("a chart of two values has how each is combined", async () => {
+  showRecorded();
+  await screen.findByRole("tree", { name: "What it recorded" });
+  await waitFor(() => expect((screen.getByRole("button", { name: "Add chart" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(leaf("acc"));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit acc vs batch" }));
+  const dialog = within(await screen.findByRole("dialog", { name: "Edit chart" }));
+  fireEvent.click(dialog.getAllByRole("button", { name: /^Put geometry.* in x$/ })[0]!);
+  await waitFor(() => expect((dialog.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(dialog.getByRole("button", { name: "Apply" }));
+  expect(await screen.findByRole("combobox", { name: "acc: combine over batches" })).toBeTruthy();
+  expect(screen.getByRole("combobox", { name: "geometry: combine over batches" })).toBeTruthy();
 });
 
 test("its log is folded: closed at first, remembered open, and open by itself when the run failed", async () => {

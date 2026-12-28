@@ -171,6 +171,23 @@ class RecordedSession:
 
 
 @dataclass(frozen=True)
+class RecordedAnalysis:
+    """One analysis's session, with what says which analysis it is: taken
+    wherever analyses are selected, for a caller that knows the session (one
+    still running, or on another host) and need not find it."""
+
+    session: RecordedSession
+    #: The analysis session file it ran, as its launch names it: what a combine strategy is chosen for. None: not known.
+    session_file: str | None = None
+    #: The checkpoint it analysed: the training's launch and experiment, and the iteration.
+    trained: tuple[str, str] = ("", "")
+    checkpoint: int = 0
+    #: Its own launch and experiment.
+    launch: str | None = None
+    experiment: str | None = None
+
+
+@dataclass(frozen=True)
 class LineBucket:
     """What one session recorded in one bucket of iterations."""
 
@@ -995,4 +1012,4 @@ def _bands(raw) -> tuple[Band, ...]:
 __all__ = ["Across", "AcrossLine", "AcrossPoint", "Band", "BandBucket", "Budget", "ComparedTable", "Difference",
            "RecordedValue", "VIEWS", "ValueCells", "ValueHistogram", "ValueImage", "ValueLine", "ValueTable",
            "ValuesCompared", "Curves", "CurvesUpdate", "DEFAULT_POINTS", "IterationRange", "Line",
-           "LineBucket", "MissingLaunch", "NotFetched", "PresentationError", "RecordedSession", "Selection"]
+           "LineBucket", "MissingLaunch", "NotFetched", "PresentationError", "RecordedAnalysis", "RecordedSession", "Selection"]

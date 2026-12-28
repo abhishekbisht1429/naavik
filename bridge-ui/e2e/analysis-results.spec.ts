@@ -122,4 +122,13 @@ test("a sweep's analyses: the runs analysed, a chart through training, a number'
   await against.scrollIntoViewIfNeeded();
   await expect(against.locator("canvas").first()).toBeVisible({ timeout: 30_000 });
   await expect(against.getByRole("button", { name: "Join each run's points" })).toHaveAttribute("aria-pressed", "true");
+
+  // One analysis's own page: a value it recorded charted by batch, with how it is combined over them and the result.
+  await page.getByLabel("Where its analyses stand").getByText("Each analysis").click();
+  await page.getByRole("list", { name: "Each analysis" }).getByRole("link").first().click();
+  const recorded = page.getByRole("tree", { name: "What it recorded" });
+  await recorded.getByRole("treeitem", { name: "norm/fc2" }).click({ timeout: 60_000 });
+  const byBatch = page.getByRole("region", { name: "norm[fc2] vs batch" });
+  await expect(byBatch.getByRole("combobox", { name: "norm: combine over batches" })).toHaveValue("mean", { timeout: 30_000 });
+  await expect(byBatch.getByLabel("norm/fc2: mean")).toContainText("n 3");
 });

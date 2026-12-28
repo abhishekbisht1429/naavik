@@ -5,14 +5,15 @@
 import { Group, SegmentedControl, Stack, Text } from "@mantine/core";
 import { useState } from "react";
 
-import { type AnalysisQuantity, RUNNING_REFRESH_MS, useAnalysis } from "../../api/analysis";
+import { type AnalysisQuantity, RUNNING_REFRESH_MS } from "../../api/analysis";
 import { useDomain } from "../../api/hooks";
 import { ValueFigure } from "../../ui/figures";
 import { valueText } from "../../ui/format";
 import { REDUCING } from "../launches/CombineControl";
 
-/** One analysis, as the analysis routes select it. */
-export type OneAnalysis = { mission: string[]; include: string[]; seed_groups: boolean };
+/** One analysis: its run, by its launch and its name. */
+export type OneAnalysis = { mission: string; experiment: string };
+const again = (active: boolean) => ({ refetchInterval: active ? RUNNING_REFRESH_MS : (false as const), refetchOnWindowFocus: false, retry: false });
 
 /** `entry`: one entry of a family (left out: every one). */
 export function CombinedResult({ quantity, entry = null, query, active }: {
@@ -26,8 +27,8 @@ export function CombinedResult({ quantity, entry = null, query, active }: {
 
 /** Numbers combined into one (per entry): the value, and what it is of. */
 function CombinedNumbers({ quantity, entry, query, active }: { quantity: AnalysisQuantity; entry: string | null; query: OneAnalysis; active: boolean }) {
-  const values = useAnalysis("/api/v1/presentation/analysis/values",
-    { params: { query: { ...query, quantity: quantity.name, ...(entry !== null && { entry }) } } }, { running: active });
+  const values = useDomain("/api/v1/presentation/experiment/values",
+    { params: { query: { ...query, quantity: quantity.name, ...(entry !== null && { entry }) } } }, again(active));
   if (values.error) return <Text size="xs" c="dimmed">{values.error.message}</Text>;
   const cells = values.data?.cells ?? [];
   if (cells.length === 0) return <Text size="xs" c="dimmed">{values.data ? "no value" : "reading…"}</Text>;
@@ -53,9 +54,9 @@ function CombinedNumbers({ quantity, entry, query, active }: { quantity: Analysi
 /** An array, a table or every value kept: drawn as its figure, as any recorded value is. */
 function CombinedFigure({ quantity, query, active }: { quantity: AnalysisQuantity; query: OneAnalysis; active: boolean }) {
   const [view, setView] = useState<string | null>(null);
-  const combined = useDomain("/api/v1/presentation/analysis/combined",
+  const combined = useDomain("/api/v1/presentation/experiment/combined",
     { params: { query: { ...query, quantity: quantity.name, ...(view !== null && { view }) } } },
-    { refetchInterval: active ? RUNNING_REFRESH_MS : false, refetchOnWindowFocus: false, retry: false });
+    again(active));
   if (combined.error) return <Text size="xs" c="dimmed">{combined.error.message}</Text>;
   const value = combined.data;
   if (!value) return <Text size="xs" c="dimmed">reading…</Text>;

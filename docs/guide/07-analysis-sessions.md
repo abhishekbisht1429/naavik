@@ -174,7 +174,8 @@ come apart into rings. It is as high as the screen leaves it. A branch clicked c
 
 - **A leaf clicked** adds its chart batch by batch below the tree (a tensor,
   table or picture: its viewer); clicked again, the chart goes. The chart has
-  the quantity's **Combine over batches** control and the combined result.
+  **Combine over batches** control and the combined result of each quantity on
+  it, over the batches recorded so far while the analysis runs.
 - **Add chart** opens the chart editor of the results page with `batch` in
   place of the iteration: a value against the batch, a dict's entries against
   the batch, values against each other (a point per batch), or a value's
