@@ -87,10 +87,11 @@ export function moveText(move: Move): string {
   return move.level === "campaign" ? "shared in its campaign" : "shared globally";
 }
 
-/** A component's entry: shared from this session's file, or kept here when it is shared. */
-function Sharing({ group, entry, move, onMove, onUndo }: {
+/** A component's entry: shared from this session's file, or kept here when it is shared. `instance`: its name, which a move says it by, wherever
+ * its entry is written (`optimizer`, listed under `resources` or not). */
+function Sharing({ group, instance, move, onMove, onUndo }: {
   group: CanvasNode["group"];
-  entry: string;
+  instance: string;
   move: Move | undefined;
   onMove: (move: Move) => void;
   onUndo: () => void;
@@ -99,7 +100,7 @@ function Sharing({ group, entry, move, onMove, onUndo }: {
     return (
       <Group gap="xs">
         <Text size="sm">
-          <Code>{entry}</Code> {moveText(move)} when saved
+          <Code>{instance}</Code> {moveText(move)} when saved
         </Text>
         <Button size="compact-xs" variant="subtle" onClick={onUndo}>
           undo
@@ -109,10 +110,10 @@ function Sharing({ group, entry, move, onMove, onUndo }: {
   if (group === "own")
     return (
       <Group gap="xs">
-        <Button size="compact-xs" variant="light" onClick={() => onMove({ kind: "share_component", entry, level: "campaign" })}>
+        <Button size="compact-xs" variant="light" onClick={() => onMove({ kind: "share_component", entry: instance, level: "campaign" })}>
           Share in campaign
         </Button>
-        <Button size="compact-xs" variant="light" onClick={() => onMove({ kind: "share_component", entry, level: "repository" })}>
+        <Button size="compact-xs" variant="light" onClick={() => onMove({ kind: "share_component", entry: instance, level: "repository" })}>
           Share globally
         </Button>
       </Group>
@@ -120,11 +121,11 @@ function Sharing({ group, entry, move, onMove, onUndo }: {
   if (group === "shared")
     return (
       <Group gap="xs">
-        <Button size="compact-xs" variant="light" onClick={() => onMove({ kind: "keep_in_this_session", entry })}>
+        <Button size="compact-xs" variant="light" onClick={() => onMove({ kind: "keep_in_this_session", entry: instance })}>
           Keep in this session
         </Button>
         <Tooltip label="Write it into this session's file and take the shared file's other components only; then it can be shared on its own" multiline w={280}>
-          <Button size="compact-xs" variant="light" onClick={() => onMove({ kind: "stop_taking_component", entry })}>
+          <Button size="compact-xs" variant="light" onClick={() => onMove({ kind: "stop_taking_component", entry: instance })}>
             Take out of the shared file
           </Button>
         </Tooltip>
@@ -187,7 +188,8 @@ function ComponentDialog({
   onReset: (address: string) => void;
   onScope: (entry: string, scope: Scope) => void;
   onMove: (move: Move) => void;
-  onUndoMove: (entry: string) => void;
+  /** By the component's name, as a move says it. */
+  onUndoMove: (instance: string) => void;
   /** Take the component's entry out of the session. */
   onRemove?: () => void;
   onClose: () => void;
@@ -250,8 +252,8 @@ function ComponentDialog({
           </>
         )}
         {entry && !unwritten && !checkpoint && (
-          <Sharing group={node.group} entry={entry} move={moves.find((move) => move.entry === entry)}
-            onMove={onMove} onUndo={() => onUndoMove(entry)} />
+          <Sharing group={node.group} instance={node.id} move={moves.find((move) => move.entry === node.id)}
+            onMove={onMove} onUndo={() => onUndoMove(node.id)} />
         )}
         {node.keysUnknown && (
           <Text size="xs" c="dimmed">
@@ -358,7 +360,7 @@ function Review({
   fixFirst?: string[];
   onDiscard: () => void;
   onReset: (address: string) => void;
-  onUndoMove: (entry: string) => void;
+  onUndoMove: (instance: string) => void;
 }) {
   const [source, setSource] = useState(false);
   return (
@@ -726,7 +728,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
       }
     },
   };
-  const onUndoMove = (entry: string) => { checkpoint(); setMoves((items) => items.filter((item) => item.entry !== entry)); };
+  const onUndoMove = (instance: string) => { checkpoint(); setMoves((items) => items.filter((item) => item.entry !== instance)); };
   const pending = overrides.length + moves.length + includes.length + (settingsFrom ? 1 : 0);
   const discard = () => {
     checkpoint();

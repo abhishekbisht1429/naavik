@@ -1366,6 +1366,39 @@ test("a component taken from a shared file is taken out of it into the session",
     .toEqual([{ kind: "stop_taking_component", entry: "optimizer" }]));
 }, 20_000);
 
+test("a component listed under its group (resources, steps) is moved by its name, wherever its entry is written", async () => {
+  const grouped = { ...VIEW,
+    session: mapping([
+      ["session_config", mapping([["components_package", scalar("project.components", "str")]])],
+      ["resources", mapping([["optimizer", mapping([["lr", scalar("3e-4", "float", SHARED)]])]])],
+      ["steps", mapping([["train", mapping([["clip", scalar("1.0", "float")]])], ["evaluate", mapping([])]])],
+    ]),
+    components: COMPONENTS.map((item) => ({ ...item, path: [item.instance === "optimizer" ? "resources" : "steps", item.instance] })) };
+  const answer = bridge();
+  const { sent } = renderAt(`/sessions/${FILE}`, (url, asked) => {
+    if (url.pathname === `/api/v1/configs/${FILE}`) return json(grouped);
+    if (url.pathname === "/api/v1/configs/resolve") return json({ ...grouped, conflict: false });
+    return answer(url, asked);
+  });
+  const planned = () => (posted(sent, "/api/v1/session-edits/plan").at(-1)?.body as { changes: unknown[] } | undefined)?.changes;
+  for (const [component, button, move] of [
+    ["optimizer", "Take out of the shared file", { kind: "stop_taking_component", entry: "optimizer" }],
+    ["optimizer", "Keep in this session", { kind: "keep_in_this_session", entry: "optimizer" }],
+    ["train", "Share in campaign", { kind: "share_component", entry: "train", level: "campaign" }],
+    ["train", "Share globally", { kind: "share_component", entry: "train", level: "repository" }],
+  ] as const) {
+    fireEvent.click(await canvasNode(component));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: button }));
+    await waitFor(() => expect(planned()).toEqual([move]));
+    // Undone where it was made: the dialog knows the move for its own.
+    fireEvent.click(within(dialog).getByRole("button", { name: "undo" }));
+    expect(within(dialog).getByRole("button", { name: button })).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  }
+}, 20_000);
+
 describe("what is wrong with an edit's components", () => {
   it("gathers what each one's node says and the edit's problems inside its entry", () => {
     const components = [{ instance: "adam", component: "adam", path: ["adam"] }, { instance: "timer", component: "timer", path: ["hooks", "timer"] }];
