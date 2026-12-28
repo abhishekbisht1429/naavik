@@ -67,10 +67,6 @@ export interface TreeBodyProps {
   /** A label made to fit so many characters (left out: cut at the end). */
   fit?: (text: string, characters: number) => string;
   branch?: (node: TreeNode) => BranchLook;
-  /** How far past its parent a node's branch has reached the node's row, running straight along the row from there
-   * (left out or null: it bends all the way to the node). For a node drawn elsewhere across the drawing than at its
-   * column (held beside the tree while it scrolls): its branch is at its row wherever what holds it cuts it. */
-  bend?: (node: TreeNode) => number | null;
   node?: (node: TreeNode, at: NodePlace) => NodeLook;
   /** What a row draws, from the last column's line on, at its middle. */
   row?: (node: TreeNode, at: { row: number; x: number; y: number }) => ReactNode;
@@ -92,7 +88,7 @@ export function nodeReach(look: Pick<NodeLook, "mark" | "after">, root = false):
 const PLAIN: BranchLook = {};
 const DOT: NodeLook = {};
 
-export function TreeBody({ layout, columns, top = 0, drawn, view, lines, colour, label, fit = clip, branch, bend, node: lookOf, row, nodes }: TreeBodyProps) {
+export function TreeBody({ layout, columns, top = 0, drawn, view, lines, colour, label, fit = clip, branch, node: lookOf, row, nodes }: TreeBodyProps) {
   const halo = useId();
   const last = columns.x.length - 1;
   const [first, final] = drawn ?? [0, layout.rows.length - 1];
@@ -112,12 +108,9 @@ export function TreeBody({ layout, columns, top = 0, drawn, view, lines, colour,
     if (parentId === undefined) return [];
     const parent = byId.get(parentId)!;
     const [x0, y0, x1, y1] = [x(parent.node.depth), y(parent), x(placed.node.depth), y(placed)];
-    // Where it has reached its node's row: at the node, or sooner (then straight on to it).
-    const reach = bend?.(placed.node) ?? null;
-    const turned = reach === null ? x1 : Math.min(x1, x0 + reach);
-    const middle = (x0 + turned) / 2;
+    const middle = (x0 + x1) / 2;
     return [{ id: placed.node.id, look: branch?.(placed.node) ?? PLAIN,
-      d: `M${x0},${y0} C${middle},${y0} ${middle},${y1} ${turned},${y1}${turned < x1 ? ` H${x1}` : ""}` }];
+      d: `M${x0},${y0} C${middle},${y0} ${middle},${y1} ${x1},${y1}` }];
   });
 
   return (

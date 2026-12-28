@@ -8,7 +8,7 @@
  * scroll bars and the zoom are one place in the drawing, not two. No graph library: plain pointer events. */
 
 import { ActionIcon, Group, Tooltip } from "@mantine/core";
-import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import "./svgZoom.css";
 
@@ -77,14 +77,18 @@ export interface SvgZoom {
 }
 
 /** `shown`: how wide and high what shows the drawing is, where smaller than the drawing (`width`, `height`): the
- * drawing then moves across or down in it. `free`: a drag moves it whether zoomed or not, past its edges too, as long
+ * drawing then moves across or down in it; `from: "right"`: one wider than what shows it is shown from its right end
+ * at first, and when fitted again (where its rows end, beside what is held there). `free`: a drag moves it whether zoomed or not, past its edges too, as long
  * as a part of it stays in sight. */
-export function useSvgZoom(width: number, height: number, most = 6, shown: { width?: number; height?: number; free?: boolean } = {}): SvgZoom {
+export function useSvgZoom(width: number, height: number, most = 6, shown: { width?: number; height?: number; from?: "left" | "right"; free?: boolean } = {}): SvgZoom {
   const free = shown.free ?? false;
   const shownWidth = shown.width ?? width;
   const shownHeight = shown.height ?? height;
   const [svg, setSvg] = useState<SVGSVGElement | null>(null);
-  const [view, setView] = useState<View>(WHOLE);
+  // Where it is shown at first, and fitted again.
+  const homeX = shown.from === "right" ? Math.min(0, shownWidth - width) : 0;
+  const home = useMemo<View>(() => ({ ...WHOLE, x: homeX }), [homeX]);
+  const [view, setView] = useState<View>(home);
   const [hinted, setHinted] = useState(false);
   // The view as it is now: while a zoom or a move goes on, ahead of `view` (what the page draws by), which catches up
   // once it settles; so each step moves the drawing alone, not the page drawn again (with many dots, slow).
@@ -166,13 +170,19 @@ export function useSvgZoom(width: number, height: number, most = 6, shown: { wid
 
   // Fitted again when what it draws changes size: not when its page is only shown again (a page tab come back to
   // runs its effects again), which leaves it zoomed as it was.
-  const fitted = useRef<{ width: number; height: number } | null>(null);
+  // What shows it changing size alone keeps it at its end, when it was there.
+  const fitted = useRef<{ width: number; height: number; home: View } | null>(null);
   useEffect(() => {
     const before = fitted.current;
-    fitted.current = { width, height };
-    if (before && before.width === width && before.height === height) return;
-    settle(WHOLE);
-  }, [width, height]); // eslint-disable-line react-hooks/exhaustive-deps
+    fitted.current = { width, height, home };
+    if (before && before.width === width && before.height === height) {
+      const { k, x } = now.current;
+      if (before.home.x === home.x || k !== 1 || Math.abs(x - before.home.x) > 0.5) return;
+      settle({ ...now.current, x: home.x });
+      return;
+    }
+    settle(home);
+  }, [width, height, home]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!svg) return;
@@ -239,7 +249,7 @@ export function useSvgZoom(width: number, height: number, most = 6, shown: { wid
     };
     const onDouble = (event: MouseEvent) => {
       if ((event.target as Element | null)?.closest?.("[data-no-pan], [role='button']")) return;
-      settle(WHOLE);
+      settle(home);
     };
     svg.addEventListener("wheel", onWheel, { passive: false });
     svg.addEventListener("pointerdown", onDown);
@@ -256,7 +266,7 @@ export function useSvgZoom(width: number, height: number, most = 6, shown: { wid
       svg.removeEventListener("pointercancel", onUp);
       svg.removeEventListener("dblclick", onDouble);
     };
-  }, [svg, box, kept, zoomAt, most, step, settle]);
+  }, [svg, box, kept, zoomAt, most, step, settle, home]);
 
   // Scrolled by its bar (or a wheel, or the keys): the drawing is shown as far down.
   useEffect(() => {
@@ -269,7 +279,7 @@ export function useSvgZoom(width: number, height: number, most = 6, shown: { wid
     return () => box.removeEventListener("scroll", onScroll);
   }, [box, kept, step]);
 
-  const fit = useCallback(() => settle(WHOLE), [settle]);
+  const fit = useCallback(() => settle(home), [settle, home]);
   // A button's zoom is one step: shown at once.
   const zoomBy = useCallback((factor: number) => {
     zoomAt(factor, { x: shownWidth / 2, y: shownHeight / 2 });

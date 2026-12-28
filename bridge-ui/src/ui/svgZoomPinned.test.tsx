@@ -99,8 +99,8 @@ test("what is held beside a row is shown at its place across, as large as it is,
 });
 
 /** A drawing 1200 wide of which 500 is shown, its rows' scores held 520 across. */
-function WideDrawing() {
-  const zoom = useSvgZoom(1200, 300, 6, { width: 500 });
+function WideDrawing({ width = 500, from }: { width?: number; from?: "right" }) {
+  const zoom = useSvgZoom(1200, 300, 6, { width, from });
   return (
     <div style={{ position: "relative" }}>
       <div ref={zoom.scroller} data-testid="scroller" style={{ overflowX: "auto" }}>
@@ -133,4 +133,20 @@ test("a drawing wider than what shows it scrolls sideways in its box, under what
   scroller.scrollLeft = 5000;
   fireEvent.scroll(scroller);
   await waitFor(() => expect(screen.getByTestId("zoomed").getAttribute("transform")).toBe("translate(-700,0) scale(1)"));
+});
+
+test("a wide drawing may be shown from its right end: at first, as its box changes size, not once it was scrolled elsewhere", async () => {
+  const shown = (width: number) => <MantineProvider><WideDrawing width={width} from="right" /></MantineProvider>;
+  const at = () => screen.getByTestId("zoomed").getAttribute("transform");
+  const { rerender } = render(shown(500));
+  expect(at()).toBe("translate(-700,0) scale(1)");
+  rerender(shown(600));
+  await waitFor(() => expect(at()).toBe("translate(-600,0) scale(1)"));
+
+  const scroller = screen.getByTestId("scroller");
+  scroller.scrollLeft = 100;
+  fireEvent.scroll(scroller);
+  await waitFor(() => expect(at()).toBe("translate(-100,0) scale(1)"));
+  rerender(shown(650));
+  expect(at()).toBe("translate(-100,0) scale(1)");
 });
