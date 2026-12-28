@@ -249,6 +249,27 @@ test("how its run went is under Run details, closed at first and remembered open
   expect(fold().getAttribute("aria-expanded")).toBe("true");
 });
 
+test("its log is folded: closed at first, remembered open, and open by itself when the run failed", async () => {
+  const log = () => screen.getByRole("button", { name: "Log" });
+  show(ANALYSIS);
+  await screen.findByRole("heading", { name: "Recorded" });
+  expect(log().getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("region", { name: "Log" })).toBeNull();
+  fireEvent.click(log());
+  expect(screen.getByRole("region", { name: "Log" })).toBeTruthy();
+  expect(fold().getAttribute("aria-expanded")).toBe("false");                                   // Run details are a fold of their own
+  cleanup();
+  show(ANALYSIS);
+  await screen.findByRole("heading", { name: "Recorded" });
+  expect(log().getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(log());
+  cleanup();
+
+  show({ ...ANALYSIS, experiment: state(NAME, { state: "failed (exit 1)" }) });
+  await screen.findByRole("heading", { name: "Recorded" });
+  expect(log().getAttribute("aria-expanded")).toBe("true");
+});
+
 test("Run details open by themselves when it failed before recording anything, or a setup prerequisite failed", async () => {
   show({ ...ANALYSIS, experiment: state(NAME, { state: "failed (exit 1)", detail: "ImportError" }), record: { exit_status: 1 } }, null);
   await screen.findByText("Ended before the session started");                                  // said in sight

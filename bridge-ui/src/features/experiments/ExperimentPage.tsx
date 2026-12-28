@@ -1,7 +1,7 @@
 /** One experiment of a mission: its state and stages, what its session says
  * now, its metrics, recorded data, session files, logs, checkpoints, attempts and records; its config,
  * fixed at launch, in a side panel. An analysis (the core's `kind`: it analyses a checkpoint) leads with what it
- * analysed and what it recorded, then its log, the rest folded under "Run details". */
+ * analysed and what it recorded; its log and the rest ("Run details") are each folded. */
 
 import { Button, Drawer, Group, Stack, Tabs, Text, Title } from "@mantine/core";
 import { useMemo, useState } from "react";
@@ -190,7 +190,9 @@ export function ExperimentPage({ mission, experiment }: { mission: string; exper
                     total={batches} now={active ? at : null}
                     status={`${stateLabel(row.state)}${active && at !== null ? ` · batch ${at}${batches !== null ? ` of ${batches}` : ""}` : ""}`} />
                 </TitledSection>
-                <TitledSection title="Log">{log}</TitledSection>
+                <Fold title="Log" keptBy="analysisExperiment:log" openFor={hasExperimentError(row) ? "it failed" : null} holds={["its run's output"]}>
+                  {log}
+                </Fold>
                 <Fold title="Run details" keptBy="analysisExperiment:runDetails" openFor={attention}
                   holds={["the stages it went through", "checkpoints and attempts", "files", "record", "config"]}>
                   {!active && <LiveStages {...session} />}

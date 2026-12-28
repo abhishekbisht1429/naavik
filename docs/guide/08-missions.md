@@ -573,8 +573,9 @@ unchanged.
 titled by what it analysed (*Analysis: RUN at iteration N*), with its own
 name under it and links to the launch it analysed and to its own launch.
 Its page has no tabs: **Recorded** shows its numbers (a table of the values
-it recorded, or their charts) and its recorded data, then **Log** shows its
-run's log. While it runs, a strip under its title shows where it stands
+it recorded, or their charts) and its recorded data, then **Log**, folded, holds its
+run's log: opened, the browser remembers it, and it opens by itself when the
+run failed. While it runs, a strip under its title shows where it stands
 among its stages: *setup*, each step and hook of its one iteration (or
 *pass over the data*, with the batch it is at, how fast, about how long is
 left, and the chain each batch runs with the step running now in bold),
