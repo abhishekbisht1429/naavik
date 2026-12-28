@@ -164,7 +164,7 @@ The bridge serves the same functions:
 | `GET /api/v1/config-versions?kind&file&limit&before` | List versions, newest first |
 | `GET /api/v1/config-versions/{id}/difference?kind&to&file` | Show differences between versions, or with the files now |
 | `GET /api/v1/config-versions/undo-state?kind&file` | Say what undo and redo would do now |
-| `POST /api/v1/config-versions/undo`, `…/redo` with `{kind, file}` | Undo or redo |
+| `POST /api/v1/config-versions/undo`, `…/redo` with `{kind, file}` | Undo or redo; the answer says the files it moved (`moves`) |
 | `POST /api/v1/config-versions/restore` with `{kind, version, files}` | Restore a version |
 
 Every save route takes `without_history` and answers `version` and

@@ -996,10 +996,10 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
       </Tooltip>
       <RenameFile path={view.path}
         disabled={saving || reloading !== null ? "Waiting for the save to finish" : pending > 0 ? "Save or discard the changes first" : null}
-        onRenamed={(path) => void navigate({ to: "/sessions/$", params: { _splat: path } })} />
+        onRenamed={(path) => void navigate({ to: "/sessions/$", params: { _splat: path }, replace: true })} />
       <DeleteButton targets={{ files: [view.path] }} label={fileName(view.path)}
         disabled={saving || reloading !== null ? "Waiting for the save to finish" : pending > 0 ? "Save or discard the changes first" : null}
-        onDeleted={() => void navigate({ to: "/configs" })} />
+        onDeleted={() => void navigate({ to: "/configs", replace: true })} />
       <LocalGraphButton around={fileNodeId(view.path)} name={fileName(view.path)} />
       {graph.data && (
         <Badge size="sm" variant="light" tt="none">

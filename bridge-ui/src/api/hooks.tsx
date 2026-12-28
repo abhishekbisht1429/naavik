@@ -20,6 +20,7 @@ import { createContext, type ReactNode, useContext, useEffect, useReducer, useRe
 
 import { answer, type ApiError, type BridgeClient } from "./client";
 import type { Model } from "./models";
+import { type Relocation, relocationIn } from "./relocations";
 import type { paths } from "./schema";
 import { openStream, type StreamBatch } from "./stream";
 
@@ -265,8 +266,9 @@ const THIS_PAGE = `${Date.now()}-${Math.random()}`;
  * and what the frame shows at once. An answer still on its way was asked
  * for before the change, so it is not taken as the newest: one for what is
  * shown is asked for again, one for what is not is dropped (asked for when
- * next shown). The control room's other pages are told (`useChangedElsewhere`). */
-export async function markChanged(queries: QueryClient): Promise<void> {
+ * next shown). The control room's other pages are told (`useChangedElsewhere`),
+ * with what the change moved or deleted (`useRelocations`). */
+export async function markChanged(queries: QueryClient, relocation: Relocation | null = null): Promise<void> {
   const underway = new Set(queries.getQueryCache().findAll({ fetchStatus: "fetching" }));
   // Dropped first: dropping one puts it back as it was before it was asked for, which must not undo the marking.
   await queries.cancelQueries({ fetchStatus: "fetching" });
@@ -275,7 +277,7 @@ export async function markChanged(queries: QueryClient): Promise<void> {
   void queries.refetchQueries({ type: "active", predicate: (query) => underway.has(query) && query.state.fetchStatus !== "fetching" });
   if (typeof BroadcastChannel !== "undefined") {
     const channel = new BroadcastChannel(CHANGED_CHANNEL);
-    channel.postMessage({ from: THIS_PAGE });
+    channel.postMessage({ from: THIS_PAGE, ...(relocation ? { relocation } : {}) });
     channel.close();
   }
 }
@@ -292,6 +294,29 @@ export function useChangedElsewhere(): void {
       if ((event.data as { from?: string } | null)?.from !== THIS_PAGE) void queries.invalidateQueries();
     };
     return () => channel.close();
+  }, [queries]);
+}
+
+/** For what holds addresses of files, launches and campaigns: told what each change moved or deleted, made here (once
+ * the page that made it is done with the answer) or in another of the control room's pages. */
+export function useRelocations(tell: (relocation: Relocation) => void): void {
+  const queries = useQueryClient();
+  const told = useRef(tell);
+  told.current = tell;
+  useEffect(() => {
+    const stop = queries.getMutationCache().subscribe((event) => {
+      if (event.type !== "updated" || event.action.type !== "success") return;
+      const { options, state } = event.mutation;
+      const relocation = relocationIn(String(options.mutationKey?.[0] ?? ""), state.variables, state.data);
+      if (relocation) told.current(relocation);
+    });
+    if (typeof BroadcastChannel === "undefined") return stop;
+    const channel = new BroadcastChannel(CHANGED_CHANNEL);
+    channel.onmessage = (event: MessageEvent) => {
+      const { from, relocation } = (event.data ?? {}) as { from?: string; relocation?: Relocation };
+      if (from !== THIS_PAGE && relocation) told.current(relocation);
+    };
+    return () => { stop(); channel.close(); };
   }, [queries]);
 }
 
@@ -329,8 +354,9 @@ export function useDomainChange<P extends PostPath>(path: P, params: Record<stri
   const { client } = useBridge();
   const queries = useQueryClient();
   return useMutation<PostData<P>, ApiError, PostBody<P>>({
+    mutationKey: [path],
     mutationFn: (body) => post(client, path, { body, params: { path: params } }),
-    onSettled: () => markChanged(queries),
+    onSettled: (answer, _error, body) => markChanged(queries, relocationIn(path, body, answer)),
   });
 }
 

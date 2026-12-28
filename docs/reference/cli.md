@@ -451,13 +451,16 @@ or all. A tab closed comes back with
 are remembered, without changes that were not saved. The open tabs are kept
 in this browser.
 
-Under the tabs is the **trail** of the tab showing: the pages it went through,
-the one showing in bold. Following a link adds its page on the right; a page on
-the trail clicked is gone back to as it was left, those after it staying,
-dimmed, until another page is opened from there. A tab opened at a page starts
-with what that page belongs to: a launch under its mission and campaign, an
-experiment under its launch, and an analysis under the launch whose checkpoints
-it analyses. Pages that do not fit fold into **…**. The trail is a bar of its
+Under the tabs is the **trail** of the tab showing: the way to its page, that
+page last, in bold. Following a link adds its page on the right; a page on
+the trail clicked is gone back to as it was left, and those after it come off
+(the browser's forward still goes to them), so a page is on the trail once.
+A file is one page: renamed, moved or its rename undone, it is at its new
+address in every tab, trail and closed tab, and one deleted comes off the
+trails. The browser's back returns to a page in the tab it was in. A tab opened
+at a page starts with what that page belongs to: a launch under its mission and
+campaign, an experiment under its launch, and an analysis under the launch whose
+checkpoints it analyses. Pages that do not fit fold into **…**. The trail is a bar of its
 own with a line under it; once the page under it is scrolled, a shadow along
 that line shows the page going under it.
 

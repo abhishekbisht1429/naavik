@@ -3,6 +3,7 @@
 
 import type { AnyRouter } from "@tanstack/react-router";
 
+import type { Relocation } from "../api/relocations";
 import type { Places } from "../features/home/places";
 
 /** A page's address, read: its route's params and its search. */
@@ -54,4 +55,21 @@ export function titleOf(router: AnyRouter, href: string): string {
 export function kindOf(router: AnyRouter, href: string): string | undefined {
   const [routes] = router.getMatchedRoutes(new URL(href, "http://control.room").pathname);
   return (routes.at(-1)?.options.staticData as Partial<RouteTitle> | undefined)?.kind;
+}
+
+/** Where the page at `href` is after files, launches or campaigns were moved or deleted: its address naming each
+ * moved file by its new path, wherever it names it (in its path, or its search: a mission made `from` a session); null when
+ * what it is a page of was deleted; else `href`. */
+export function relocated(router: AnyRouter, href: string, { moved, gone }: Relocation): string | null {
+  const url = new URL(href, "http://control.room");
+  const [routes, params] = router.getMatchedRoutes(url.pathname);
+  if (gone.files.includes(params._splat ?? "") || gone.launches.includes(params.launch ?? "") || gone.campaigns.includes(params.campaign ?? "")) return null;
+  let named = false;
+  const now = (value: unknown): unknown => {
+    if (typeof value === "string" && Object.hasOwn(moved, value)) { named = true; return moved[value]; }
+    if (Array.isArray(value)) return value.map(now);
+    return value && typeof value === "object" ? Object.fromEntries(Object.entries(value).map(([key, each]) => [key, now(each)])) : value;
+  };
+  const link = { params: now(params), search: now(router.options.parseSearch(url.search)) };
+  return named ? router.buildLocation({ to: routes.at(-1)!.fullPath, ...link, hash: url.hash.slice(1) } as never).href : href;
 }

@@ -204,7 +204,7 @@ export function CampaignPage({ name, tab, onTab }: { name: string; tab: Campaign
               {data.folder}
             </Text>
             <DeleteButton targets={{ campaigns: [data.name] }} label={`campaign ${data.name} and everything in it`}
-              onDeleted={() => void navigate({ to: "/campaigns" })} />
+              onDeleted={() => void navigate({ to: "/campaigns", replace: true })} />
           </Group>
           {data.problem ? (
             <Text c="red" size="sm">

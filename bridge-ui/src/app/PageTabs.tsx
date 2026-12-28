@@ -15,7 +15,8 @@
  * canvas; a hidden tab's polling pauses. The address bar is the tab
  * showing; the open tabs are kept per browser (`pageTabs`), with the trail
  * of pages each went through (`TabTrail`, the line under them) and the tabs
- * closed last, which open again. A tab pinned goes to the row of pinned tabs, above the others, and holds its
+ * closed last, which open again. A file renamed or moved is at its new address in all of them, and one deleted off
+ * the trails (`useRelocations`). A tab pinned goes to the row of pinned tabs, above the others, and holds its
  * page: a link from it to another opens in a tab of its own. Over the page, at its corner, is the map of
  * where it is (`PageMap`); not over Home, which is that map. */
 
@@ -39,7 +40,8 @@ import {
   useState,
 } from "react";
 
-import { useDomain } from "../api/hooks";
+import { useDomain, useRelocations } from "../api/hooks";
+import type { Relocation } from "../api/relocations";
 import { PageMap } from "../features/home/PageMap";
 import { NOT_READ, placesIn } from "../features/home/places";
 import type { NodePage } from "../features/home/pages";
@@ -56,19 +58,21 @@ import {
   type PageTab,
   pinnedAs,
   type PageTabState,
+  readdressed,
   readTabs,
   reopened,
   samePlace,
   saveTabs,
   saysWhere,
   shown,
+  tabAt,
   trailOf,
 } from "../ui/pageTabs";
 import { OpenInTabContext } from "../ui/openInTab";
 import { type StripTab, TabStrip } from "../ui/TabStrip";
 import { type TrailBack, TrailBackContext } from "../ui/trailBack";
 import { LeaveDialog, UnsavedContext, useAskBeforeUnload } from "../ui/unsaved";
-import { kindOf, pageData, titleOf } from "./pageData";
+import { kindOf, pageData, relocated, titleOf } from "./pageData";
 import { nameOf, TabTrail } from "./TabTrail";
 
 /** Whether the routes are drawn in a tab (the page alone) or not (the
@@ -128,20 +132,30 @@ export function PageTabs() {
     [outer],
   );
 
-  /** How the showing tab's own history last moved (PUSH, REPLACE, ...), until the address follows it. */
-  const tabMoved = useRef<string | null>(null);
+  /** The tabs whose own history moved since the address bar last followed it, and whether by a step (else its
+   * page's address was replaced where it was). */
+  const tabStepped = useRef(new Map<string, boolean>());
+  /** What files moved and what was deleted since the control room was opened, in order. */
+  const moves = useRef<Relocation[]>([]);
+  /** Each step of the browser's history, by its key: the tab it was in, which back returns to, and how many of
+   * `moves` were before it (the later ones changed its page's address). */
+  const steps = useRef(new Map<string, { tab: string; moves: number }>());
+  const stepAt = useCallback(() => steps.current.get(outer.history.location.state.__TSR_key ?? ""), [outer]);
+  const stepIn = useCallback((tab: string) =>
+    void steps.current.set(outer.history.location.state.__TSR_key ?? "", { tab, moves: moves.current.length }), [outer]);
 
-  // Each tab's router, made when it is first shown.
+  // Each tab's router, made when it is first shown; `key`: which one, as a tab's may be made anew.
+  const made = useRef(0);
   const routers = useRef(
     new Map<
       string,
-      { router: AnyRouter; stop: () => void; mark: (unsaved: boolean) => void }
+      { key: number; router: AnyRouter; stop: () => void; mark: (unsaved: boolean) => void }
     >(),
   );
   const tabOf = useCallback(
     (tab: PageTab) => {
-      let made = routers.current.get(tab.id);
-      if (!made) {
+      let own = routers.current.get(tab.id);
+      if (!own) {
         const history = createMemoryHistory({ initialEntries: [tab.href] });
         const router = createRouter({
           routeTree: outer.routeTree,
@@ -149,12 +163,14 @@ export function PageTabs() {
         }) as AnyRouter;
         let page = history.location.pathname;
         const stop = history.subscribe(({ action }) => {
-          tabMoved.current = action.type;
           // Another page: what the last one had unsaved is gone with it.
           if (history.location.pathname !== page)
             setUnsaved((set) => without(set, tab.id));
           page = history.location.pathname;
           const { href } = history.location;
+          if (outer.history.location.href === href) tabStepped.current.delete(tab.id);
+          else if (action.type !== "REPLACE") tabStepped.current.set(tab.id, true);
+          else if (!tabStepped.current.has(tab.id)) tabStepped.current.set(tab.id, false);
           setState((now) => navigated(now, tab.id, href, action.type === "REPLACE"));
         });
         const mark = (flag: boolean) =>
@@ -165,13 +181,22 @@ export function PageTabs() {
                 : new Set(set).add(tab.id)
               : without(set, tab.id),
           );
-        made = { router, stop, mark };
-        routers.current.set(tab.id, made);
+        own = { key: ++made.current, router, stop, mark };
+        routers.current.set(tab.id, own);
       }
-      return made;
+      return own;
     },
     [outer],
   );
+
+  /** Takes a tab's own router to `href`; one hidden until now loads it here (its page does not follow its router until
+   * it is shown). */
+  const take = useCallback((tab: PageTab, href: string): Promise<void> => {
+    const { router } = tabOf(tab);
+    const hidden = tab.id !== current.current.active;
+    const taken = router.navigate({ href, ignoreBlocker: hidden });
+    return hidden ? router.load() : taken;
+  }, [tabOf]);
 
   // The tabs become `next`, a link to `href` followed. The tab then showing, where it was already at that page at
   // another search and the link says one, goes to the link's.
@@ -179,10 +204,11 @@ export function PageTabs() {
     (next: PageTabState, href: string) => {
       const tab = activeTab(next);
       const arrives = tab.id !== current.current.active && saysWhere(href) && !samePlace(tab.href, href);
-      setState(next);
-      if (arrives) void tabOf(tab).router.navigate({ href });
+      // At once: shown where it was first, the browser's history would have the page twice.
+      setState(arrives ? navigated(next, tab.id, href) : next);
+      if (arrives) void take(tab, href);
     },
-    [tabOf],
+    [take],
   );
 
   // Closed tabs' routers stop; the tabs are kept in this browser.
@@ -221,46 +247,88 @@ export function PageTabs() {
   // made) replaces the address too, so back goes where the page was opened from; anything else is a step.
   const ownChange = useRef(false);
   useEffect(() => {
-    if (outer.history.location.href === active.href) return;
-    ownChange.current = true;
-    if (tabMoved.current === "REPLACE" || samePlace(outer.history.location.href, active.href)) outer.history.replace(active.href);
-    else outer.history.push(active.href);
-    tabMoved.current = null;
-    ownChange.current = false;
-  }, [outer, active.id, active.href]);
+    const { href } = outer.history.location;
+    if (href !== active.href) {
+      const replaced = tabStepped.current.get(active.id) === false && stepAt()?.tab === active.id;
+      ownChange.current = true;
+      if (replaced || samePlace(href, active.href)) outer.history.replace(active.href);
+      else outer.history.push(active.href);
+      ownChange.current = false;
+    }
+    tabStepped.current.delete(active.id);
+    stepIn(active.id);
+  }, [outer, stepAt, stepIn, active.id, active.href]);
+
+  // Files moved, renamed or deleted: every tab, trail and closed tab is at their new addresses, or without them.
+  useRelocations(useCallback((relocation: Relocation) => {
+    moves.current.push(relocation);
+    const to = (href: string) => relocated(outer, href, relocation);
+    setState((now) => readdressed(now, to, unsavedNow.current));
+    for (const [id, { router, stop }] of routers.current) {
+      const { href } = router.history.location;
+      const now = to(href) ?? href;
+      if (now === href || unsavedNow.current.has(id)) continue;
+      if (id === current.current.active) void router.navigate({ href: now, replace: true });
+      else {
+        // A hidden page is not drawn again until it is shown, and would be the old one first: it is made anew.
+        stop();
+        routers.current.delete(id);
+      }
+    }
+  }, [outer]));
 
   // An address from outside the tabs: the tab already at it shows. Else a
   // page followed (a tool window made it) is as a link to it; back and
-  // forward move the tab showing.
+  // forward go to the tab the step was in (closed since: the one at that page, else the one showing), at the page's
+  // address now.
   useEffect(
     () =>
       outer.history.subscribe(({ location, action }) => {
         if (ownChange.current) return;
-        const href = location.href;
-        const now = activeTab(current.current);
-        if (href === now.href) return;
-        const next =
-          action.type === "PUSH"
-            ? follow(href)
-            : current.current.tabs.some((tab) => tab.href === href)
-              ? opened(current.current, href)
-              : current.current;
-        if (next.active !== now.id) {
-          show(next, href);
+        const stepped = action.type !== "PUSH" && action.type !== "REPLACE";
+        const step = stepAt();
+        const href = stepped
+          ? moves.current.slice(step?.moves).reduce((at, relocation) => relocated(outer, at, relocation) ?? at, location.href)
+          : location.href;
+        const state = current.current;
+        const now = activeTab(state);
+        const go = (tab: PageTab) => {
+          const { router } = tabOf(tab);
+          void take(tab, href).then(() => {
+            // Not left (its unsaved changes kept): the address bar says so again.
+            const there = router.history.location.href;
+            if (there !== href && activeTab(current.current).id === tab.id) {
+              ownChange.current = true;
+              outer.history.replace(there);
+              ownChange.current = false;
+              stepIn(tab.id);
+            }
+          });
+        };
+        if (href !== location.href) {
+          ownChange.current = true;
+          outer.history.replace(href);
+          ownChange.current = false;
+        }
+        if (stepped) {
+          const tab = state.tabs.find((each) => each.id === step?.tab) ?? tabAt(state, href, unsavedNow.current) ?? now;
+          stepIn(tab.id);
+          if (tab.id !== now.id && unsavedNow.current.has(tab.id)) {
+            // Another tab with unsaved changes shows them, not left for the step's page: the address bar says its own.
+            tabStepped.current.set(tab.id, false);
+            setState(activated(state, tab.id));
+          } else if (tab.href !== href) {
+            if (tab.id !== now.id) setState(navigated(activated(state, tab.id), tab.id, href));
+            go(tab);
+          } else setState(activated(state, tab.id));
           return;
         }
-        const { router } = tabOf(now);
-        void router.navigate({ href }).then(() => {
-          // Not left (its unsaved changes kept): the address bar says so again.
-          const there = router.history.location.href;
-          if (there !== href && activeTab(current.current).id === now.id) {
-            ownChange.current = true;
-            outer.history.replace(there);
-            ownChange.current = false;
-          }
-        });
+        if (href === now.href) return;
+        const next = action.type === "PUSH" ? follow(href) : state;
+        if (next.active !== now.id) show(next, href);
+        else go(now);
       }),
-    [outer, tabOf, follow, show],
+    [outer, stepAt, stepIn, tabOf, take, follow, show],
   );
 
   // A click on a link of the control room: where its page shows. One that
@@ -386,7 +454,7 @@ export function PageTabs() {
         onBegin={(above) => setState((state) => begun(state, active.id, above))} />
       <Box style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, position: "relative" }}>
       {state.tabs.map((tab) => {
-        const { router, mark } = tabOf(tab);
+        const { key, router, mark } = tabOf(tab);
         return (
           <Activity
             key={tab.id}
@@ -399,7 +467,7 @@ export function PageTabs() {
               <InPageTab.Provider value>
                 <OpenInTabContext.Provider value={openInTab}>
                 <UnsavedContext.Provider value={mark}>
-                  <RouterProvider router={router} />
+                  <RouterProvider key={key} router={router} />
                 </UnsavedContext.Provider>
                 </OpenInTabContext.Provider>
               </InPageTab.Provider>

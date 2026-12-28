@@ -175,9 +175,9 @@ function MissionDetails({ file, tab, at, onAt }: {
             ? <GeneratedBadge />
             : (
               <>
-                <RenameMission path={file.path} name={name} onRenamed={(path) => void navigate({ to: "/missions/$", params: { _splat: path } })} />
+                <RenameMission path={file.path} name={name} onRenamed={(path) => void navigate({ to: "/missions/$", params: { _splat: path }, replace: true })} />
                 <DeleteButton targets={{ files: [file.path] }} label={fileName(file.path)}
-                  onDeleted={() => void navigate({ to: "/missions" })} />
+                  onDeleted={() => void navigate({ to: "/missions", replace: true })} />
                 <LocalGraphButton around={fileNodeId(file.path)} name={name} />
               </>
             )}
@@ -190,7 +190,7 @@ function MissionDetails({ file, tab, at, onAt }: {
       <Group gap={6} align="center" c="dimmed" fz="sm">
         <Code>{file.path}</Code>
         {!generatedFrom && (
-          <RenameFile path={file.path} label="Rename the file" onRenamed={(path) => void navigate({ to: "/missions/$", params: { _splat: path } })} />
+          <RenameFile path={file.path} label="Rename the file" onRenamed={(path) => void navigate({ to: "/missions/$", params: { _splat: path }, replace: true })} />
         )}
         {campaign && <> · campaign <AnchorLink to="/campaigns/$campaign" params={{ campaign: campaign.name }} size="sm">{campaign.name}</AnchorLink></>}
       </Group>
