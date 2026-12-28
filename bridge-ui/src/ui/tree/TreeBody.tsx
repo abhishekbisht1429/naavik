@@ -4,11 +4,13 @@
  * line on from a row that ends before the last column, a small dot at each column it crosses. What differs between
  * its users is passed in: a node's label, how its branch looks, its own attributes (what it is called, what a click
  * or a key does), its mark, and what its row draws after the last column (a run's checkpoints; a configuration's
- * score). Only the rows asked for are drawn (`drawn`: a long tree draws what is in view). */
+ * score). Its rows may go on past the last column, each a branch on to where they end (`end`: a mark beside the tree,
+ * held where it is as the tree scrolls, `folding`). Only the rows asked for are drawn (`drawn`: a long tree draws what is in view). */
 
 import { type ReactNode, type SVGProps, useId } from "react";
 
 import { glowStrokes, Halo } from "../glow";
+import { branchPath, foldsAlong, foldsAt } from "./folding";
 import { clip, fits, LABEL_SIZE, MONO, NODE_RADIUS, ROOT_RADIUS, ROOT_SIZE, rootNameEnd, rowMiddle, textWidth, type TreeColumns } from "./frame";
 import { labelRow, type Placed, type TreeLayout, type TreeNode } from "./layout";
 
@@ -54,6 +56,9 @@ export interface TreeBodyProps {
   columns: TreeColumns;
   /** The first row's top down the drawing (left out: 0). */
   top?: number;
+  /** Where every row ends past the last column, across the drawing: its branch runs on to there (left out: at the
+   * last column). What is drawn is then marked for its columns to fold before it (`foldTree`). */
+  end?: number;
   /** The rows drawn, [first, last] (left out: all). */
   drawn?: readonly [number, number];
   /** The rows in view, [top, bottom]: a parent's label stays among them while its children are (left out: where it is). */
@@ -88,11 +93,13 @@ export function nodeReach(look: Pick<NodeLook, "mark" | "after">, root = false):
 const PLAIN: BranchLook = {};
 const DOT: NodeLook = {};
 
-export function TreeBody({ layout, columns, top = 0, drawn, view, lines, colour, label, fit = clip, branch, node: lookOf, row, nodes }: TreeBodyProps) {
+export function TreeBody({ layout, columns, top = 0, end, drawn, view, lines, colour, label, fit = clip, branch, node: lookOf, row, nodes }: TreeBodyProps) {
   const halo = useId();
   const last = columns.x.length - 1;
   const [first, final] = drawn ?? [0, layout.rows.length - 1];
   const x = (depth: number) => columns.x[Math.min(depth, last)]!;
+  const folds = end !== undefined;
+  const at = (depth: number) => (folds ? foldsAt(Math.min(depth, last)) : {});
   const y = (placed: Placed) => rowMiddle(view ? labelRow(placed, view[0], view[1]) : placed.y, top);
   const shown = layout.nodes.map((placed, index) => ({ placed, index }))
     .filter(({ placed }) => placed.span[1] >= first && placed.span[0] <= final);
@@ -107,39 +114,46 @@ export function TreeBody({ layout, columns, top = 0, drawn, view, lines, colour,
     const parentId = parentOf.get(placed.node.id);
     if (parentId === undefined) return [];
     const parent = byId.get(parentId)!;
-    const [x0, y0, x1, y1] = [x(parent.node.depth), y(parent), x(placed.node.depth), y(placed)];
-    const middle = (x0 + x1) / 2;
-    return [{ id: placed.node.id, look: branch?.(placed.node) ?? PLAIN,
-      d: `M${x0},${y0} C${middle},${y0} ${middle},${y1} ${x1},${y1}` }];
+    const [from, to] = [Math.min(parent.node.depth, last), Math.min(placed.node.depth, last)];
+    const [y0, y1] = [y(parent), y(placed)];
+    const look = branch?.(placed.node) ?? PLAIN;
+    return [
+      { id: placed.node.id, look, d: branchPath(x(from), y0, x(to), y1), along: folds ? foldsAlong(from, to, y0, y1) : {} },
+      // And on from a row's node at the last column to where the rows end.
+      ...(folds && to === last && isRow(placed)
+        ? [{ id: `${placed.node.id}-end`, look, d: branchPath(x(last), y1, end, y1), along: foldsAlong(last, last + 1, y1, y1) }] : []),
+    ];
   });
 
   return (
     <>
       {/* Each level's column: a faint line down it. */}
       {layout.levels.map((level, depth) => level !== null && depth <= last && (
-        <line key={`column-${depth}`} x1={x(depth)} x2={x(depth)} y1={lines[0]} y2={lines[1]} stroke="var(--tree-column)" strokeWidth={1} />
+        <line key={`column-${depth}`} {...at(depth)} className="tree-column" x1={x(depth)} x2={x(depth)} y1={lines[0]} y2={lines[1]} stroke="var(--tree-column)" strokeWidth={1} />
       ))}
       <g fill="none" aria-hidden="true">
         {/* The branches: from each node to each of its children; those that matter over the others. */}
-        {branches.filter(({ look }) => !look.strong).map(({ id, look, d }) => (
-          <path key={id} d={d} stroke={look.colour ?? "var(--tree-branch)"} strokeWidth={1.4} strokeOpacity={look.opacity ?? 0.6} />
+        {branches.filter(({ look }) => !look.strong).map(({ id, look, d, along }) => (
+          <path key={id} d={d} {...along} stroke={look.colour ?? "var(--tree-branch)"} strokeWidth={1.4} strokeOpacity={look.opacity ?? 0.6} />
         ))}
-        {branches.filter(({ look }) => look.strong).map(({ id, look, d }) => (
+        {branches.filter(({ look }) => look.strong).map(({ id, look, d, along }) => (
           <g key={id} className={look.className}>
-            {glowStrokes(2.8, look.opacity ?? 0.95).map((glow) => <path key={glow.strokeWidth} d={d} stroke={look.colour ?? "var(--tree-branch)"} {...glow} />)}
-            <path d={d} stroke={look.colour ?? "var(--tree-branch)"} strokeWidth={2.8} strokeOpacity={look.opacity ?? 0.95} />
+            {glowStrokes(2.8, look.opacity ?? 0.95).map((glow) => <path key={glow.strokeWidth} d={d} {...along} stroke={look.colour ?? "var(--tree-branch)"} {...glow} />)}
+            <path d={d} {...along} stroke={look.colour ?? "var(--tree-branch)"} strokeWidth={2.8} strokeOpacity={look.opacity ?? 0.95} />
           </g>
         ))}
         {/* A row that ends before the last column: a straight line on to it, a small dot at each column crossed. */}
         {shown.filter(({ placed }) => isRow(placed) && placed.node.depth < last).map(({ placed }) => {
           const look = branch?.(placed.node) ?? PLAIN;
-          const at = y(placed);
+          const middle = y(placed);
+          const starts = afterEnd(placed);
           return (
             <g key={`on-${placed.node.id}`} opacity={look.opacity ?? 0.55}>
-              <line x1={afterEnd(placed)} x2={x(last)} y1={at} y2={at} stroke={look.colour ?? "var(--tree-branch)"} strokeWidth={look.strong ? 2.4 : 1.2} />
-              {Array.from({ length: last - placed.node.depth - 1 }, (_, step) => x(placed.node.depth + step + 1))
-                .filter((crossed) => crossed > afterEnd(placed))
-                .map((crossed) => <circle key={crossed} cx={crossed} cy={at} r={1.6} fill="var(--tree-crossing)" />)}
+              <line x1={starts} x2={end ?? x(last)} y1={middle} y2={middle}
+                {...(folds ? foldsAlong(placed.node.depth, last + 1, middle, middle, starts - x(placed.node.depth)) : {})} stroke={look.colour ?? "var(--tree-branch)"} strokeWidth={look.strong ? 2.4 : 1.2} />
+              {Array.from({ length: last - placed.node.depth - (folds ? 0 : 1) }, (_, step) => placed.node.depth + step + 1)
+                .filter((crossed) => x(crossed) > starts)
+                .map((crossed) => <circle key={crossed} {...at(crossed)} cx={x(crossed)} cy={middle} r={1.6} fill="var(--tree-crossing)" />)}
             </g>
           );
         })}
@@ -167,7 +181,7 @@ export function TreeBody({ layout, columns, top = 0, drawn, view, lines, colour,
             ? { x: rootNameEnd(columns) - wide - 4, y: cy - 13, width: afterEnd(placed) - rootNameEnd(columns) + wide + 8, height: 26 }
             : { x: cx - half - 4, y: cy - above, width: Math.max(cx + half, afterEnd(placed)) - (cx - half) + 8, height: above + reach + 3 };
           return (
-            <g key={node.id} {...look.props} className={["tree-node", look.props?.className].filter(Boolean).join(" ")} opacity={look.opacity}>
+            <g key={node.id} {...at(node.depth)} {...look.props} className={["tree-node", look.props?.className].filter(Boolean).join(" ")} opacity={look.opacity}>
               {look.title !== undefined && <title>{look.title}</title>}
               {look.props?.onClick && <rect className="node-box" data-chosen={look.chosen || undefined} {...box} rx={5} fill="transparent" />}
               {isRoot ? (

@@ -83,8 +83,10 @@ export interface SvgZoom {
 /** `shown`: how wide and high what shows the drawing is, where smaller than the drawing (`width`, `height`): the
  * drawing then moves across or down in it; `from: "right"`: one wider than what shows it is shown from its right end
  * at first, and when fitted again (where its rows end, beside what is held there). `free`: a drag moves it whether zoomed or not, past its edges too, as long
- * as a part of it stays in sight. */
-export function useSvgZoom(width: number, height: number, most = 6, shown: { width?: number; height?: number; from?: "left" | "right"; free?: boolean } = {}): SvgZoom {
+ * as a part of it stays in sight. `follow`: told of the zoomed group each time it is shown otherwise or drawn again,
+ * before it is seen: what in it depends on where it is shown is put there. */
+export function useSvgZoom(width: number, height: number, most = 6, shown: { width?: number; height?: number; from?: "left" | "right"; free?: boolean;
+  follow?: (group: SVGGElement, view: { k: number; x: number; y: number }) => void } = {}): SvgZoom {
   const free = shown.free ?? false;
   const shownWidth = shown.width ?? width;
   const shownHeight = shown.height ?? height;
@@ -112,12 +114,15 @@ export function useSvgZoom(width: number, height: number, most = 6, shown: { wid
     if (Math.abs(box.scrollTop + next.y) > 0.5) box.scrollTop = -next.y;
     if (Math.abs(box.scrollLeft + next.x) > 0.5) box.scrollLeft = -next.x;
   }, [box, width, height, shownWidth, shownHeight]);
+  const follow = useRef(shown.follow);
+  follow.current = shown.follow;
   // What is held in the zoomed group: where it is shown, as the drawing is shown now.
   const hold = useCallback((next: View) => {
     group.current?.querySelectorAll(`[${HOLD}]`).forEach((element) => {
       const [row, y] = [element.getAttribute(ROW_Y), element.getAttribute(HOLD_Y)];
       element.setAttribute("transform", heldTransform(next, Number(element.getAttribute(HOLD)), row === null ? null : Number(row), y === null ? null : Number(y)));
     });
+    if (group.current) follow.current?.(group.current, next);
   }, []);
   const frame = useRef(0);
   const settling = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);

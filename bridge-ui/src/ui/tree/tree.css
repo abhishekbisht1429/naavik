@@ -57,6 +57,11 @@
   filter: drop-shadow(0 0 4px var(--tree-lit));
 }
 
+/* A column folded up before where the rows end (`folding`): its branches stay; its line and its values, which would
+   be written over each other, go. */
+.tree-diagram .tree-node text, .tree-diagram .tree-column { transition: opacity 120ms; }
+.tree-diagram .tree-node[data-folded] text, .tree-diagram .tree-column[data-folded] { opacity: 0; }
+
 /* The keyboard's place, shown only while it is there (a stylesheet, not an inline <style>: the bridge's
    content security policy allows only its own). */
 .tree-diagram .tree-node:focus-visible > .node-box { stroke: var(--tree-lit); stroke-width: 1.5; }
