@@ -41,11 +41,16 @@ test("a tab's trail is the way it came, from where its first page belongs; it co
   await trail(page).getByRole("link", { name: "Launch 12-07 05:57" }).click();
   await expect(page).toHaveURL(new RegExp(`/launches/${training}$`));
   await expect(trail(page).locator("[aria-current]")).toHaveText("Launch 12-07 05:57");
-  await expect(trail(page).getByRole("link", { name: "Analysis 12-08 09:10" })).toHaveAttribute("data-later", "true");
+  // Gone back from, the analysis is off the trail; the browser's back and forward still go to it.
+  await expect(trail(page)).toHaveText("Campaign vitMission sweepLaunch 12-07 05:57");
   await shot(page, "back");
+  await page.goBack();
+  await expect(trail(page)).toHaveText("Campaign vitMission sweepLaunch 12-07 05:57Analysis 12-08 09:10");
+  await page.goForward();
+  await expect(trail(page)).toHaveText("Campaign vitMission sweepLaunch 12-07 05:57");
 
   await page.reload();
-  await expect(trail(page)).toHaveText("Campaign vitMission sweepLaunch 12-07 05:57Analysis 12-08 09:10");
+  await expect(trail(page)).toHaveText("Campaign vitMission sweepLaunch 12-07 05:57");
   await expect(page.getByRole("tab")).toHaveCount(1);
 
   await page.getByRole("tab", { selected: true }).locator("..").getByRole("button", { name: /^Close/ }).click();
@@ -55,7 +60,7 @@ test("a tab's trail is the way it came, from where its first page belongs; it co
   await expect(trail(page).getByRole("link", { name: "Mission sweep" })).toBeVisible();
 
   // Too narrow for every page: the middle folds into a menu.
-  await page.setViewportSize({ width: 420, height: 900 });
+  await page.setViewportSize({ width: 340, height: 900 });
   await trail(page).getByRole("button", { name: /more page/ }).first().click();
   await expect(page.getByRole("menuitem").first()).toBeVisible();
   await shot(page, "folded");
