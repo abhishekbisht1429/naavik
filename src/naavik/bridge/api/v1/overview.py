@@ -322,9 +322,12 @@ class OverviewAnalysisEntryView(ApiModel):
     #: `scalar`, `family`, `tensor` or `summary`; its entries (a family's keys, a tensor's labels).
     kind: str
     entries: list[str]
-    #: `sample` or `progress`, and the fields it may be read as (the first by default).
+    #: `sample` or `progress`, and the fields it may be read as by name.
     role: str
     fields: list[str]
+    #: How it is combined over an analysis's batches: what it is read as when no field is asked; None: nothing
+    #: says one, and no configuration is scored by it.
+    combine: str | None = None
     settings: dict[str, Any]
     configurations: int
     #: Whether a higher value is better, as its quantity's name suggests: what an outcome of it starts with.
@@ -354,7 +357,7 @@ class OverviewAnalysedView(ApiModel):
 
 class OverviewAnalysisOutcomeView(ApiModel):
     """The outcome from analyses the configurations are scored by: an entry (`analysis_entries`), read as
-    `field` (null: its role's first) of its `part` (a family's key, a tensor's label; null: their mean), at each
+    `field` (null: by its combine strategy) of its `part` (a family's key, a tensor's label; null: their mean), at each
     configuration's latest checkpoint analysed or its best."""
 
     entry: int
@@ -369,13 +372,15 @@ class OverviewAnalysisOutcomeView(ApiModel):
 
 class OverviewQuantityView(ApiModel):
     """What an analysis mission's analyses recorded: a quantity, its kind (`scalar`, `family`, `tensor`,
-    `summary`) and entries, its role and the fields it may be read as (the first by default)."""
+    `summary`) and entries, its role, the fields it may be read as by name, and how it is combined over an
+    analysis's batches (`combine`, what it is read as when no field is asked; null: nothing says one)."""
 
     name: str
     kind: str
     entries: list[str]
     role: str
     fields: list[str]
+    combine: str | None = None
 
 
 class OverviewTrainedView(ApiModel):
@@ -576,7 +581,8 @@ class MissionOverviewView(Reported):
             defaults_filled=graph.defaults_filled, problems=list(found.problems), warnings=warnings,
             kind=found.kind, outcome_field=found.field, outcome_part=found.part,
             quantities=[OverviewQuantityView(name=each.name, kind=each.kind, entries=list(each.entries), role=each.role,
-                                             fields=list(each.fields)) for each in found.quantities],
+                                             fields=list(each.fields), combine=each.combine)
+                        for each in found.quantities],
             trained=[OverviewTrainedView(launch=launch, file=file, number=number) for launch, file, number in found.trained],
             training_read=found.training_read,
             **_analyses(found, spread))
@@ -600,7 +606,8 @@ def _analyses(found, spread) -> dict:
             for mission in analyses.missions],
         analysis_entries=[OverviewAnalysisEntryView(
             file=entry.file, quantity=entry.quantity, kind=entry.kind, entries=list(entry.entries), role=entry.role,
-            fields=list(entry.fields), settings=dict(entry.settings), configurations=entry.configurations,
+            fields=list(entry.fields), combine=entry.combine, settings=dict(entry.settings),
+            configurations=entry.configurations,
             higher_is_better=higher_is_better(entry.quantity), named=dict(entry.named), version=entry.version)
             for entry in entries],
         analysed=[] if analyses is None else [OverviewAnalysedView(
@@ -649,8 +656,9 @@ class OverviewAsk:
                                                            "object by name (its own seed left out; none: none)."),
                  part: str | None = Query(None, description="Of a family or tensor quantity, this entry (a key, "
                                                             "a label); none: their mean."),
-                 field: str | None = Query(None, description="How each analysis is read (`mean`, `min`, `max`, "
-                                                             "`last`); none: its quantity's first."),
+                 field: str | None = Query(None, description="How each analysis is read (`mean`, `sum`, "
+                                                             "`min`, `max`, `last`); none: by its quantity's "
+                                                             "combine strategy."),
                  checkpoint: str = Query("latest", description="At each configuration's `latest` checkpoint "
                                                                "analysed, or its `best`.")) -> None:
         self.request, self.file, self.metric, self.reading, self.launch = request, file, metric, reading, launch
@@ -724,13 +732,21 @@ class OverviewAsk:
             try:
                 return analysis_overview(views, fetched=fetched, training_views=list_missions(**listing.arguments).views,
                                          quantity=name or None, field=self.field, part=self.part,
-                                         checkpoint=self.checkpoint, higher_is_better=higher, only=only)
+                                         checkpoint=self.checkpoint, higher_is_better=higher, only=only,
+                                         combines=self._combines())
             except ValueError as error:
                 raise ApiError(422, "invalid", str(error)) from None
         ours = {view.batch_id for view in views}
         analysing = [view for view in list_missions(**listing.arguments).views if ours & set(view.source_missions)]
         return overview(views, fetched=fetched, outcome=outcome, reading=self.reading, analysing=analysing,
-                        analysis=asked, only=only)
+                        analysis=asked, only=only, combines=self._combines())
+
+    def _combines(self) -> dict:
+        """The combine strategies chosen for this repository's analyses (`actions.combine_choices`)."""
+        from naavik.bridge.api.v1.configs import _root
+        from naavik.launcher.actions.combine_choices import combine_choices
+
+        return combine_choices(_root(self.request))
 
     def _analysis_asked(self):
         """The outcome from analyses asked (`analysed.AnalysisAsked`); None: none."""
@@ -841,7 +857,9 @@ def mission_recorded(request: Request,
     else:
         launches = {parts_of(each)[0] for each in experiment}
         views = [view for view in list_missions(**listing.arguments).views if view.batch_id in launches]
-    found = recorded(views, experiment, fetched=str(fetch_destination(root)))
+    from naavik.launcher.actions.combine_choices import combine_choices
+
+    found = recorded(views, experiment, fetched=str(fetch_destination(root)), combines=combine_choices(root))
     return RecordedView(quantities=[RecordedQuantityView(
         name=item.name, kind=item.kind, role=item.role, fields=list(item.fields), entries=item.entries, field=item.field,
         points=list(item.points), grid=[(entry, list(values)) for entry, values in item.grid],

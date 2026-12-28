@@ -78,6 +78,9 @@ class AnalysisEntry:
     #: version), and its version (an index into its mission's `versions`; None: its mission has one).
     named: tuple[tuple[str, Any], ...] = ()
     version: int | None = None
+    #: How the quantity is combined over an analysis's batches (`presentation.AnalysisQuantity.combine`): the value
+    #: it is read as when no field is asked. None: nothing says one, and a configuration is not scored by it.
+    combine: str | None = None
 
 
 @dataclass(frozen=True)
@@ -171,15 +174,26 @@ def _asked_key(settings: Mapping[str, Any], combos: Mapping[str, tuple]) -> str:
     return matching[0] if len(matching) == 1 else key
 
 
+def scoring(quantity) -> bool:
+    """Whether a quantity's combine strategy gives one value per analysis (what a configuration is scored by)."""
+    from naavik.quantities import REDUCING_COMBINES
+
+    return quantity.combine in REDUCING_COMBINES
+
+
 def analyses_of(graph: ConfigurationGraph, launches: Sequence[str], views: Sequence, *, fetched: str,
-                asked: AnalysisAsked | None = None) -> Analyses:
+                asked: AnalysisAsked | None = None, combines: Mapping | None = None) -> Analyses:
     """The analyses of `launches` (whose experiments `graph` placed) among
     `views` (`BatchView`s; those whose `source_missions` name one of them),
     by mission file, read where they ran or from their copies in `fetched`;
-    `asked`: the entry to give runs of (to score by)."""
+    `asked`: the entry to give runs of (to score by); `combines`: the
+    combine strategies chosen where results are shown
+    (`presentation.analyses.Combines`). Unasked, a mission's analyses are
+    shown by the first quantity whose strategy gives a value per analysis:
+    by none when no quantity has one."""
     from naavik.launcher.actions.file_and_launch_graph import experiment_node
     from naavik.launcher.services.batches import oldest_first
-    from naavik.presentation import PresentationError, Selection, analysis_quantities, analysis_values
+    from naavik.presentation import CombineNotChosen, PresentationError, Selection, analysis_quantities, analysis_values
     from naavik.reporting.events import Point
     from naavik.reporting.sessions import ReportError
     from naavik.reporting.sources import NotFetched, mission_sources
@@ -214,7 +228,7 @@ def analyses_of(graph: ConfigurationGraph, launches: Sequence[str], views: Seque
             try:
                 selection = Selection(launches=tuple(receipts), fetched=fetched)
                 try:
-                    found = analysis_quantities(selection)
+                    found = analysis_quantities(selection, combines=combines)
                 except PresentationError as error:
                     notes.append(f"its analyses cannot be read: {error}")
                     found = None
@@ -230,7 +244,7 @@ def analyses_of(graph: ConfigurationGraph, launches: Sequence[str], views: Seque
                             combos.setdefault(_key(own), (own, set()))[1].add(graph.node_of(experiment))
                         if not run.analysed_with:
                             combos.setdefault(_key(()), ((), set()))[1].add(graph.node_of(experiment))
-                    quantities = sorted(found.quantities, key=quantity_order)
+                    quantities = sorted((each for each in found.quantities if each.kind != "table"), key=quantity_order)
                     # What names each combination: what varies within a version; and each one's version.
                     apart = settings_apart([dict(combos[key][0]) for key in combos])
                     told = {key: (apart.named_in(dict(combos[key][0])), apart.version_of[index])
@@ -244,19 +258,23 @@ def analyses_of(graph: ConfigurationGraph, launches: Sequence[str], views: Seque
                             index_of[(quantity.name, key)] = len(entries)
                             entries.append(AnalysisEntry(file, quantity.name, quantity.kind, tuple(quantity.entries),
                                                          quantity.role, tuple(quantity.fields), own, len(nodes),
-                                                         named=told[key][0], version=told[key][1]))
+                                                         named=told[key][0], version=told[key][1],
+                                                         combine=quantity.combine))
                     mine = asked is not None and asked.file == file and any(
                         quantity.name == asked.quantity for quantity in quantities)
-                    shown = asked.quantity if mine else quantities[0].name
+                    shown = asked.quantity if mine else next((each.name for each in quantities if scoring(each)), None)
                     asked_key = _asked_key(asked.settings, combos) if mine else None
                     if mine and (asked.quantity, asked_key) in index_of:
                         asked_index = index_of[(asked.quantity, asked_key)]
+                    values = None
                     try:
-                        values = analysis_values(selection, shown, field=asked.field if mine else None,
-                                                 entry=asked.entry if mine else None)
+                        if shown is not None:
+                            values = analysis_values(selection, shown, field=asked.field if mine else None,
+                                                     entry=asked.entry if mine else None, combines=combines)
+                    except CombineNotChosen as error:
+                        notes.append(f"not scored by it: {error}")
                     except PresentationError as error:
                         notes.append(f"its {shown} cannot be read: {error}")
-                        values = None
                     if values is not None:
                         files = tuple(sorted({cell.file for cell in values.cells if cell.file}))
                         made, runs_of = _placed(graph, values.cells, seeds, placed, experiment_node,
@@ -457,10 +475,13 @@ def analysis_graph(training: ConfigurationGraph, own: ConfigurationGraph, read: 
 
 def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence = (), quantity: str | None = None,
                       field: str | None = None, part: str | None = None, checkpoint: str = "latest",
-                      higher_is_better: bool | None = None, defaults="catalog", only=None):
+                      higher_is_better: bool | None = None, defaults="catalog", only=None,
+                      combines: Mapping | None = None):
     """The overview of an analysis mission's launches `views` (`BatchView`s): their analysis configurations
     placed on the training configurations they read (`analysis_graph`; the training launches among
-    `training_views`), scored by `quantity` (None: the one most analyses recorded) read as `field` of `part`,
+    `training_views`), scored by `quantity` (None: of those whose combine strategy gives a value per analysis,
+    the one most analyses recorded; none of them: not scored) read as `field` (None: by its combine strategy,
+    as it is recorded or chosen in `combines`) of `part`,
     at each configuration's `checkpoint` (`latest` analysed, or `best`): a run per training run read, its
     values along the checkpoints analysed (over the analysis's own seeds and repeats). What each analysed is
     known from its run's record: an analysis whose run is not here (fetch it) is not placed. `only`: of the
@@ -476,7 +497,7 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
     from naavik.launcher.errors import HpcError
     from naavik.launcher.services.batches import oldest_first
     from naavik.launcher.services.receipt import recorded_experiments
-    from naavik.presentation import PresentationError, Selection, analysis_quantities, analysis_values
+    from naavik.presentation import CombineNotChosen, PresentationError, Selection, analysis_quantities, analysis_values
     from naavik.presentation.selecting import settings_of
     from naavik.reporting.events import Point
     from naavik.reporting.sessions import ReportError
@@ -521,7 +542,8 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
                     continue                                   # not one of those chosen
                 read[experiment] = experiment_node(*analysed.trained)
                 checkpoints[experiment] = analysed.checkpoint
-            quantities = sorted(analysis_quantities(selection).quantities, key=quantity_order)
+            quantities = sorted((each for each in analysis_quantities(selection, combines=combines).quantities
+                                 if each.kind != "table"), key=quantity_order)
         except PresentationError as error:
             problems.append(f"the analyses cannot be read: {error}")
 
@@ -549,7 +571,7 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
     training_read = (len({training.node_of(trained) for trained in read.values() if trained in known}), len(training.nodes))
 
     tags = tuple(each.name for each in quantities)
-    name = quantity if quantity in tags else (tags[0] if tags else None)
+    name = quantity if quantity in tags else next((each.name for each in quantities if scoring(each)), None)
     outcome = runs = None
     values: dict[str, tuple[float | None, int | None]] = {}
     if name is not None:
@@ -557,14 +579,17 @@ def analysis_overview(views: Sequence, *, fetched: str, training_views: Sequence
         outcome = Outcome(name, reading=reading_at(checkpoint),
                           higher_is_better=higher_is_better if higher_is_better is not None else as_named(name))
         try:
-            found = analysis_values(selection, name, field=field, entry=part)
+            found = analysis_values(selection, name, field=field, entry=part, combines=combines)
+        except CombineNotChosen as error:
+            problems.append(f"not scored by it: {error}")
+            found = None
         except PresentationError as error:
             problems.append(f"its {name} cannot be read: {error}")
             found = None
         cells = [] if found is None else found.cells
         runs = _analysis_runs(graph, cells, read, experiment_node, values, Point)
         values = {experiment: (value, checkpoints.get(experiment)) for experiment, (value, _) in values.items()}
-        field = field or (wanted.fields[0] if wanted.fields else None)
+        field = field if found is None else found.field
 
     statuses: dict[str, str | None] = {}
     launches = []
@@ -631,8 +656,9 @@ def _analysis_runs(graph, cells, read, experiment_node, values: dict, Point) -> 
 @dataclass(frozen=True)
 class RecordedQuantity:
     """What analyses recorded of one quantity, over some of their experiments: its kind, role and fields, its value
-    (`field`: its role's first; a family's or tensor's entries: their mean) at each checkpoint analysed, and for
-    one with entries each entry's (the first `ENTRIES_SHOWN`) at each checkpoint."""
+    (`field`: by its combine strategy; a family's or tensor's entries: their mean) at each checkpoint analysed,
+    and for one with entries each entry's (the first `ENTRIES_SHOWN`) at each checkpoint. A quantity nothing says
+    how to combine has no value per analysis: `field` is None and it has no points."""
 
     name: str
     kind: str
@@ -652,12 +678,13 @@ class RecordedQuantity:
 ENTRIES_SHOWN = 16
 
 
-def recorded(views: Sequence, experiments: Sequence[str], *, fetched: str) -> tuple[RecordedQuantity, ...]:
+def recorded(views: Sequence, experiments: Sequence[str], *, fetched: str,
+             combines: Mapping | None = None) -> tuple[RecordedQuantity, ...]:
     """Everything the analysis experiments `experiments` of the launches `views` recorded, a quantity each
     (`RecordedQuantity`), the quantities the most analyses recorded first. Read where they ran or from their copies
-    in `fetched`; nothing when none is here."""
+    in `fetched`; nothing when none is here. `combines`: the combine strategies chosen where results are shown."""
     from naavik.launcher.actions.file_and_launch_graph import experiment_node
-    from naavik.presentation import PresentationError, Selection, analysis_quantities, analysis_values
+    from naavik.presentation import CombineNotChosen, PresentationError, Selection, analysis_quantities, analysis_values
     from naavik.reporting.sessions import ReportError
     from naavik.reporting.sources import NotFetched, mission_sources
 
@@ -675,14 +702,19 @@ def recorded(views: Sequence, experiments: Sequence[str], *, fetched: str) -> tu
         return ()
     selection = Selection(launches=tuple(receipts), fetched=fetched)
     try:
-        quantities = sorted(analysis_quantities(selection).quantities, key=quantity_order)
+        quantities = sorted((each for each in analysis_quantities(selection, combines=combines).quantities
+                             if each.kind != "table"), key=quantity_order)
     except PresentationError:
         return ()
     made = []
     for quantity in quantities:
-        field = quantity.fields[0] if quantity.fields else None
+        field = quantity.combine if scoring(quantity) else None
         try:
-            cells = analysis_values(selection, quantity.name, field=field).cells
+            cells = analysis_values(selection, quantity.name, combines=combines).cells
+        except CombineNotChosen:
+            made.append(RecordedQuantity(quantity.name, quantity.kind, quantity.role, tuple(quantity.fields),
+                                         len(quantity.entries), None, ()))
+            continue
         except PresentationError as error:
             made.append(RecordedQuantity(quantity.name, quantity.kind, quantity.role, tuple(quantity.fields),
                                          len(quantity.entries), field, (), problem=str(error)))

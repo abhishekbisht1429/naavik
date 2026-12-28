@@ -172,12 +172,11 @@ export function SelectedConfiguration({ overview, asked, index, names, launchNum
           </div>
         )}
 
-        <Charts overview={overview} along={along} format={format} trained={tag && launches.length > 0 ? (
+        <Charts overview={overview} along={along} format={format} trained={tag && !byAnalysis && launches.length > 0 ? (
           <RunCurves tag={tag} runs={runs.filter((run) => launches.includes(run.launch))}
             named={(curves) => namedAs(curves, () => names[index]!, runLabels(overview, runs, names).label)} figureLabel={`${tag} of the selected configuration`}
-            // Beside an analysis's values it says whose it is; where an analysis scores the page, that it does not.
-            label={byAnalysis ? `${tag} along training (its own sessions: not what scores the page)`
-              : along.length ? `${tag} along training (its own sessions)` : undefined} />
+            // Beside an analysis's values it says whose it is.
+            label={along.length ? `${tag} along training (its own sessions)` : undefined} />
         ) : null} />
 
         {(along.length > 0 || overview.analyses.length > 0) && (
@@ -212,7 +211,7 @@ export function SelectedConfiguration({ overview, asked, index, names, launchNum
 
 /** Its charts, each as wide as the panel, side by side only where both have room: what scores the page first. An
  * analysis scores it: that quantity at its checkpoints (said in words where there is no line to draw: one
- * checkpoint, or none analysed), then its own sessions' metric, titled as not the outcome. Its runs score it: their
+ * checkpoint, or none analysed), and nothing of its own sessions' metric. Its runs score it: their
  * curves, then what the analyses of its checkpoints found. */
 function Charts({ overview, along, trained, format }: {
   overview: Overview; along: AnalysedAlong[]; trained: ReactNode; format: (value: number) => string;

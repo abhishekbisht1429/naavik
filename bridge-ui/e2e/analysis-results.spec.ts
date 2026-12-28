@@ -41,6 +41,20 @@ test("a sweep's analyses: the runs analysed, a chart through training, a number'
   await expect(page.getByRole("tree").first()).toBeVisible();
   await expect(page.getByLabel("Where its analyses stand")).toContainText("8 analyses · 8 done");
 
+  // What was recorded, a tree by name: a dict's entries are its leaves, each with its own numbers; one clicked is charted.
+  const values = page.getByRole("tree", { name: "Recorded values" });
+  await expect(values.getByRole("treeitem", { name: "norm", exact: true })).toHaveAttribute("aria-expanded", "true");
+  for (const entry of ["norm/fc1", "norm/fc2"]) {
+    const under = page.getByRole("group", { name: `${entry}: its values` });
+    await expect(under.locator("circle")).toHaveCount(8, { timeout: 30_000 });                    // 4 runs x 2 checkpoints
+    await expect(under).toContainText("lowest");                                                    // of several, both ends
+  }
+  await values.getByRole("treeitem", { name: "norm/fc2" }).click();
+  const entryChart = page.getByRole("region", { name: "Overview: norm[fc2] vs iteration" });
+  await expect(entryChart.locator("canvas").first()).toBeVisible({ timeout: 30_000 });
+  await values.getByRole("treeitem", { name: "norm/fc2" }).click();
+  await expect(entryChart).toBeHidden();
+
   await addChart(page, { x: PLACE, y: "acc" });
   const chart = page.getByRole("region", { name: "acc vs iteration" }).last();
   await chart.scrollIntoViewIfNeeded();                                     // a chart asks for its data once seen
@@ -108,4 +122,13 @@ test("a sweep's analyses: the runs analysed, a chart through training, a number'
   await against.scrollIntoViewIfNeeded();
   await expect(against.locator("canvas").first()).toBeVisible({ timeout: 30_000 });
   await expect(against.getByRole("button", { name: "Join each run's points" })).toHaveAttribute("aria-pressed", "true");
+
+  // One analysis's own page: a value it recorded charted by batch, with how it is combined over them and the result.
+  await page.getByLabel("Where its analyses stand").getByText("Each analysis").click();
+  await page.getByRole("list", { name: "Each analysis" }).getByRole("link").first().click();
+  const recorded = page.getByRole("tree", { name: "What it recorded" });
+  await recorded.getByRole("treeitem", { name: "norm/fc2" }).click({ timeout: 60_000 });
+  const byBatch = page.getByRole("region", { name: "norm[fc2] vs batch" });
+  await expect(byBatch.getByRole("combobox", { name: "norm: combine over batches" })).toHaveValue("mean", { timeout: 30_000 });
+  await expect(byBatch.getByLabel("norm/fc2: mean")).toContainText("n 3");
 });

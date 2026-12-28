@@ -86,7 +86,7 @@ def domain_error(error: BaseException) -> tuple[int, str, str, tuple[Problem, ..
     from naavik.config_files.edits import UnreadableEdit
     from naavik.launcher.ports.ssh import TransportError
     from naavik.launcher.services.mission_lock import MissionLocked
-    from naavik.presentation import NotFetched as LaunchesNotFetched, PresentationError
+    from naavik.presentation import CombineNotChosen, NotFetched as LaunchesNotFetched, PresentationError
     from naavik.reporting.sessions import ReportError
     from naavik.reporting.sources import NotFetched
     from naavik.runs.__main__ import RunsError
@@ -128,6 +128,7 @@ def domain_error(error: BaseException) -> tuple[int, str, str, tuple[Problem, ..
         (RunsError, 400, "failed"),
         (ConfigFileError, 422, "invalid_config"),
         (ReportError, 422, "invalid"),
+        (CombineNotChosen, 422, "combine_not_chosen"),
         (PresentationError, 422, "invalid"),
     ]
     located = tuple(error.located) if isinstance(error, HpcError) else ()

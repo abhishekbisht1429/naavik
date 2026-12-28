@@ -24,6 +24,7 @@ import { RunProgressLine, RunStatusIcon } from "./RunProgressLine";
 import { niceTicks } from "../../ui/axis";
 import { SvgResizeHandle } from "../../ui/SvgResizeHandle";
 import { BAND_PAD, bandColumns, clip, fits, HEADER, HEADING_BASELINE, HEADING_SIZE, LABEL_SIZE, ROOT_SIZE, ROW, rowMiddle, SANS_CHAR, textWidth } from "../../ui/tree/frame";
+import { Dot, DOT, DOT_SPACING, type DotKind, dotSize, RING_SPACING } from "../../ui/tree/Dot";
 import { type Heading, LevelHeadings, REMOVE_ROOM, useLevelDrag } from "../../ui/tree/LevelHeadings";
 import { type NodeLook, nodeReach, TreeBody } from "../../ui/tree/TreeBody";
 import {
@@ -46,43 +47,6 @@ const canSelect = (selecting: Selecting | undefined, key: string) => selecting !
  * those that alone can be selected (a launch's results, where only analysed ones can be). */
 const isAnalysed = (selecting: Selecting | undefined, analysed: ReadonlyMap<string, string[]> | undefined, key: string) =>
   analysed ? analysed.has(key) : selecting?.selectable?.has(key) ?? false;
-
-/** What a checkpoint's dot is: selected, analysed, or neither. */
-type DotKind = "checkpoint" | "analysed" | "selected";
-
-/** How a dot of `kind` is drawn (on the rows and in the legend alike). `lit`: every checkpoint in the tree's light
- * (a launch's page: a ring each, an analysed one with a centre); otherwise one not analysed is a plain grey dot.
- * `dense`: dots too close for rings, drawn as small filled dots. */
-function dotLook(kind: DotKind, lit: boolean, dense: boolean): {
-  className: string; fill: string; fillOpacity?: number; stroke: string; strokeWidth: number; centre: boolean;
-} {
-  if (kind === "selected") return { className: "dot tree-dot-selected", fill: "var(--ui-highlight)", stroke: "var(--tree-lit)", strokeWidth: 1.25, centre: false };
-  if (kind === "analysed") {
-    return dense && lit
-      ? { className: "dot tree-dot-analysed", fill: "var(--tree-lit)", stroke: "none", strokeWidth: 0, centre: false }
-      : { className: "dot tree-dot-analysed", fill: "var(--mantine-color-body)", stroke: "var(--tree-lit)", strokeWidth: 1.6, centre: lit };
-  }
-  if (lit) {
-    return dense
-      ? { className: "dot tree-dot-saved", fill: "var(--tree-lit)", fillOpacity: 0.45, stroke: "none", strokeWidth: 0, centre: false }
-      : { className: "dot tree-dot-saved", fill: "var(--mantine-color-body)", stroke: "var(--tree-lit)", strokeWidth: 1.25, centre: false };
-  }
-  return dense
-    ? { className: "dot", fill: "var(--mantine-color-gray-5)", stroke: "none", strokeWidth: 0, centre: false }
-    : { className: "dot", fill: "var(--mantine-color-body)", stroke: "var(--mantine-color-gray-6)", strokeWidth: 1.25, centre: false };
-}
-
-/** A dot drawn as `dotLook` says, centred at (`x`, `y`). */
-function Dot({ kind, lit, dense, x, y, radius }: { kind: DotKind; lit: boolean; dense: boolean; x: number; y: number; radius: number }) {
-  const look = dotLook(kind, lit, dense);
-  return (
-    <>
-      <circle className={look.className} cx={x} cy={y} r={radius} fill={look.fill} fillOpacity={look.fillOpacity}
-        stroke={look.stroke} strokeWidth={look.strokeWidth} />
-      {look.centre && <circle className="tree-dot-centre" cx={x} cy={y} r={Math.max(1.2, radius - 2.4)} />}
-    </>
-  );
-}
 
 /** The colour a mark is drawn in. */
 const MARK_COLOUR: Record<MarkState, string> = {
@@ -138,12 +102,7 @@ const SAID_SIZE = 11;
 /** The status column's width, between the checkpoints and "selected": where a run's status icon is (only while
  * the runs have progress: a launch's page). */
 const STATUS_COLUMN = 48;
-const DOT = 4;
 const BINS = 64;
-/** Dots further apart than this (px) are drawn as rings; closer, as smaller filled dots. */
-const RING_SPACING = 14;
-/** Two dots closer than this (px) on one row: one is drawn (the selected or lit one first). */
-const DOT_SPACING = 2;
 /** The light of what is selected: the branches to it, its row, its run's ring. */
 const LIT = "var(--tree-lit)";
 
@@ -907,8 +866,7 @@ function LeafDots({ run, index, y, dots, removed, xOf, selecting, lit, analysed,
   const last = placed.at(-1);
   // Dots as far apart as they are here: rings when there is room, smaller filled dots when crowded.
   const spacing = placed.length > 1 ? (last!.x - first!.x) / (placed.length - 1) : RING_SPACING;
-  const dense = spacing < RING_SPACING;
-  const radius = dense ? Math.max(1.6, Math.min(DOT, spacing / 2.6)) : DOT;
+  const { dense, radius } = dotSize(spacing);
   return (
     <g role="group" aria-label={`Checkpoints of ${run}`} data-row-of={index}>
       {first && last && (placed.some((item) => item.selected)

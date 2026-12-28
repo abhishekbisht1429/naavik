@@ -20,8 +20,8 @@ from naavik import events, presentation
 from naavik.components.builtin.observability import SessionMetrics
 from naavik.data_files import SessionDataSaved, SummaryFormat
 from naavik.presentation import PLACE_ALONG_TRAINING as PLACE
-from naavik.presentation import ChartMeasure, PresentationError, Selection
-from naavik.quantities import SessionQuantitiesDeclared
+from naavik.presentation import ChartMeasure, CombineNotChosen, PresentationError, Selection
+from naavik.quantities import CombineChoice, SessionQuantitiesDeclared
 from naavik.session.session_events import SESSION_EVENTS_FILE
 from naavik.summaries import summary_operators
 
@@ -30,6 +30,8 @@ LR = {"component": "optimizer", "path": ["optimizer", "kwargs", "lr"]}
 SEED = {"path": ["session_config", "rng_seed"]}
 INTO = {"component": "trained_model", "path": ["model_checkpoint_path"]}
 LR_SETTING = "optimizer:optimizer.kwargs.lr"
+#: The analysis session file `analysis` records its sessions as having run.
+FILE = "configs/probe.yaml"
 
 
 def through(selection, quantity, *keep, **asked):
@@ -46,11 +48,30 @@ def lines_of(chart, measure: int = 0) -> list:
             for each in chart.series]
 
 
+def combined(declared, names, combine):
+    """`declared` with every quantity of `names` that says no strategy of its own combined by `combine`."""
+    declared = {name: dict(of) for name, of in (declared or {}).items()}
+    families = {name for name, of in declared.items() if "family" in of}
+    for name in dict.fromkeys([*declared, *names]):
+        if name not in declared and name.split("/")[0] in families:
+            continue                                # a member of a family: its family says it
+        said = declared.setdefault(name, {})
+        if not {"combine", "weight"} & said.keys() and said.get("role") != "progress":
+            said["combine"] = combine
+    return declared
+
+
 def analysis(root, index, *, lr, seed, checkpoint, values=(), declared=None, tensors=None, depth=1, own_seed=0,
-             session="session_20261201_120000", file="configs/probe.yaml", trained_depth=None, summaries=None):
+             session="session_20261201_120000", file="configs/probe.yaml", trained_depth=None, summaries=None,
+             combine="mean"):
     """An analysis session of the checkpoint at `checkpoint` of the training run (lr, seed):
     `values` is what it records at each of its iterations ({name: number}), `tensors` the arrays it
-    saves ({name: [array per iteration]}), `declared` what it declares of its quantities."""
+    saves ({name: [array per iteration]}), `declared` what it declares of its quantities. Every
+    quantity it records is declared combined over its batches by `combine`, unless it says how
+    itself (None: only what `declared` says)."""
+    if combine is not None and not isinstance(declared, str):
+        declared = combined(declared, [name for recorded in values for name in recorded] + [*(tensors or {}), *(summaries or {})],
+                            combine)
     task_dir = root / "tasks" / "eval" / "probe" / f"{index:03d}"
     session_dir = task_dir / "sessions" / session
     session_dir.mkdir(parents=True)
@@ -141,19 +162,71 @@ def test_an_analysis_says_its_quantity_over_its_samples_weighed_as_it_declares(a
     assert presentation.AnalysisValues.from_json(json.loads(json.dumps(shown.as_json()))) == shown
 
 
-def test_over_samples_a_last_value_is_refused_and_a_quantity_of_progress_has_one(tmp_path):
+def test_a_value_asked_for_by_name_is_any_of_the_reducing_strategies_and_progress_says_its_last(tmp_path):
     for index, (lr, seed) in enumerate(SWEEP[:2]):
         analysis(tmp_path, index, lr=lr, seed=seed, checkpoint=10, declared={"fit": {"role": "progress"}},
                  values=[{"fit": 0.9, "acc": 0.1}, {"fit": 0.4, "acc": 0.3}])
     selection = Selection(directories=(str(tmp_path),))
-    with pytest.raises(PresentationError, match="acc of an analysis is one of mean, min, max; got 'last' "
-                                                r"\(its iterations are samples in no order.*declares role: progress"):
-        presentation.analysis_values(selection, "acc", field="last")
-    with pytest.raises(PresentationError, match="fit of an analysis is one of last, mean, min, max; got 'median'"):
+    asked = {field: [each.value for each in presentation.analysis_values(selection, "acc", field=field).cells]
+             for field in ("mean", "sum", "min", "max", "last")}
+    assert asked == {"mean": [pytest.approx(0.2)] * 2, "sum": [pytest.approx(0.4)] * 2, "min": [0.1, 0.1],
+                     "max": [0.3, 0.3], "last": [0.3, 0.3]}
+    with pytest.raises(PresentationError, match="fit of an analysis is one of mean, sum, min, max, last; got 'median'"):
         presentation.analysis_values(selection, "fit", field="median")
     fitted = presentation.analysis_values(selection, "fit")
     assert (fitted.role, fitted.field, [each.value for each in fitted.cells]) == ("progress", "last", [0.4, 0.4])
     assert through(selection, "fit").measures[0].field == "last"
+
+
+def test_a_quantity_nothing_says_how_to_combine_has_no_value_per_analysis_until_a_strategy_is_chosen(tmp_path):
+    for index, (lr, seed) in enumerate(SWEEP[:2]):
+        analysis(tmp_path, index, lr=lr, seed=seed, checkpoint=10, combine=None, declared={"acc": {"weight": "n"}},
+                 values=[{"acc": 0.2, "n": 3, "loss": 1.0}, {"acc": 0.6, "n": 1, "loss": 3.0}])
+    selection = Selection(directories=(str(tmp_path),))
+    by_name = {each.name: each for each in presentation.analysis_quantities(selection).quantities}
+    assert (by_name["loss"].combine, by_name["loss"].combine_source) == (None, None)         # nothing is assumed
+    assert (by_name["acc"].combine, by_name["acc"].combine_source) == ("mean", "config")     # a weight is a mean's
+    assert by_name["loss"].combines == ("mean", "sum", "min", "max", "last", "concat")
+    with pytest.raises(CombineNotChosen, match="loss has no combine.*choose one of mean, sum, min, max, last") as refused:
+        presentation.analysis_values(selection, "loss")
+    assert (refused.value.quantity, refused.value.strategies) == ("loss", ("mean", "sum", "min", "max", "last"))
+    with pytest.raises(CombineNotChosen):
+        through(selection, "loss")
+    assert [each.value for each in presentation.analysis_values(selection, "loss", field="max").cells] == [3.0, 3.0]
+
+    # Chosen where results are shown: it stands in place of what was recorded, for the values and the charts alike.
+    chosen = {(FILE, "loss"): CombineChoice("sum"), (FILE, "acc"): CombineChoice("mean")}
+    by_name = {each.name: each for each in presentation.analysis_quantities(selection, combines=chosen).quantities}
+    assert (by_name["loss"].combine, by_name["loss"].combine_source) == ("sum", "override")
+    assert (by_name["acc"].combine, by_name["acc"].combine_source, by_name["acc"].weight) == ("mean", "override", None)
+    summed = presentation.analysis_values(selection, "loss", combines=chosen)
+    assert (summed.field, [each.value for each in summed.cells]) == ("sum", [4.0, 4.0])
+    assert through(selection, "loss", combines=chosen).measures[0].field == "sum"
+    weighed = presentation.analysis_values(selection, "acc")                              # 3 x 0.2 and 1 x 0.6
+    plain = presentation.analysis_values(selection, "acc", combines=chosen)               # each batch alike
+    assert (weighed.cells[0].value, plain.cells[0].value) == (pytest.approx(0.3), pytest.approx(0.4))
+    weighed_by = presentation.analysis_values(selection, "loss", combines={(FILE, "loss"): CombineChoice("mean", weight="n")})
+    assert weighed_by.cells[0].value == pytest.approx((3 * 1.0 + 1 * 3.0) / 4)
+    # Chosen as not combined: what was recorded no longer says a strategy.
+    with pytest.raises(CombineNotChosen, match="acc has no combine"):
+        presentation.analysis_values(selection, "acc", combines={(FILE, "acc"): CombineChoice("none")})
+    with pytest.raises(PresentationError, match="loss is combined by concat: every value of it is kept"):
+        presentation.analysis_values(selection, "loss", combines={(FILE, "loss"): CombineChoice("concat")})
+
+
+def test_analyses_that_do_not_agree_on_a_strategy_are_refused_until_one_is_chosen_for_them_all(tmp_path):
+    analysis(tmp_path, 0, lr=0.1, seed=1, checkpoint=10, combine="mean", values=[{"loss": 1.0}, {"loss": 3.0}])
+    analysis(tmp_path, 1, lr=0.1, seed=2, checkpoint=10, combine="max", values=[{"loss": 1.0}, {"loss": 3.0}])
+    selection = Selection(directories=(str(tmp_path),))
+    (loss,) = presentation.analysis_quantities(selection).quantities
+    assert (loss.combine, loss.combine_source) == (None, "mixed")
+    with pytest.raises(PresentationError, match="the analyses do not agree on how loss is combined over their batches: "
+                                                "mean in eval/probe/000; max in eval/probe/001"):
+        presentation.analysis_values(selection, "loss")
+    chosen = {(FILE, "loss"): CombineChoice("min")}
+    assert [each.value for each in presentation.analysis_values(selection, "loss", combines=chosen).cells] == [1.0, 1.0]
+    (loss,) = presentation.analysis_quantities(selection, combines=chosen).quantities
+    assert (loss.combine, loss.combine_source) == ("min", "override")
 
 
 def test_through_training_each_analysis_counts_once_on_the_line_of_its_seed_group(analysed):
@@ -387,7 +460,7 @@ def test_a_training_setting_the_analysis_has_under_the_same_name_is_said_to_be_t
 
 def test_a_declaration_that_cannot_be_read_declares_nothing_and_is_said(tmp_path):
     analysis(tmp_path, 0, lr=0.1, seed=1, checkpoint=10, declared={"acc": {"role": "time"}}, values=[{"acc": 1.0}, {"acc": 3.0}])
-    shown = presentation.analysis_values(Selection(directories=(str(tmp_path),)), "acc")
+    shown = presentation.analysis_values(Selection(directories=(str(tmp_path),)), "acc", field="mean")
     assert (shown.role, shown.cells[0].value) == ("sample", 2.0)                         # read as declaring nothing
     (note,) = shown.notes
     assert note.startswith("eval/probe/000: events.jsonl: a session.quantities_declared event") and "role is one of" in note

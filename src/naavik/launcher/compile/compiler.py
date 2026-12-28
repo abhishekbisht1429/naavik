@@ -7,7 +7,7 @@ and raised together as one `PlanError`.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 
 import dataclasses
 import itertools
@@ -453,9 +453,7 @@ def compile_plan(
     manifest = parse_mission_file(raw_manifest, manifest_path)
     early_notes: list[str] = list(manifest.advice)
     if whole_gpu_pool:
-        manifest = dataclasses.replace(manifest, groups=tuple(
-            dataclasses.replace(group, resources=dataclasses.replace(group.resources, gpus=WHOLE_POOL))
-            for group in manifest.groups))
+        manifest = dataclasses.replace(manifest, groups=with_whole_pool(manifest.groups))
 
     # Before any `--code-from`: what is declared must be what the commit that
     # runs declares, so a change of it is never half used. (A preview's
@@ -1377,6 +1375,62 @@ def _parse_entries(entries, field, where, base, problems, at: Location | None = 
     return parsed
 
 
+def _overridden(session, overrides, refused: Callable[[ValueError], None]):
+    """`session` with a recipe's parsed `overrides` applied, in their order;
+    one that cannot be applied is `refused` and left out."""
+    for target, value in overrides:
+        try:
+            session = addresses.apply(session, target, value)
+        except ValueError as error:
+            refused(error)
+    return session
+
+
+def _combinations(matrix) -> Iterator[tuple]:
+    """Every combination of a recipe's parsed `vary` values, one at a time in
+    the order its experiments are numbered; the one of no value when it
+    varies nothing."""
+    return itertools.product(*(values for _, values in matrix))
+
+
+def _varied(session, matrix, combination, refused: Callable[[ValueError], None]):
+    """`session` with `combination` (one value per row of a recipe's parsed
+    `vary`) written; a value that cannot be written is `refused` and left out."""
+    for (target, _), value in zip(matrix, combination):
+        try:
+            session = addresses.write(session, target, value)
+        except ValueError as error:
+            refused(error)
+    return session
+
+
+def recipe_sessions(base_session: Mapping, overrides, vary) -> Iterator[Mapping]:
+    """The session each experiment of a recipe runs (its `overrides` and
+    `vary`, as the mission file holds them), made of the session its file
+    makes as compiling the recipe makes it: the same entries read, applied
+    and combined by the same code, so what is checked before a launch is
+    what the launch runs. Without what only compiling knows (the checkpoint
+    a `from_mission` recipe reads, the host's paths); an entry that cannot
+    be read or applied is left out (compiling says why). Made one at a time:
+    a caller takes as many as it needs."""
+    found = Problems()
+
+    def left_out(error) -> None:
+        return None
+
+    parsed = _parse_entries(overrides, "value", "overrides", base_session, found)
+    matrix = _parse_entries(vary, "values", "vary", base_session, found)
+    session = _overridden(base_session, parsed, left_out)
+    for combination in _combinations(matrix):
+        yield _varied(session, matrix, combination, left_out)
+
+
+def with_whole_pool(groups) -> tuple:
+    """A mission's jobs (`groups`) with each experiment given every GPU of the host's pool."""
+    return tuple(dataclasses.replace(group, resources=dataclasses.replace(group.resources, gpus=WHOLE_POOL))
+                 for group in groups)
+
+
 def _choose_checkpoints(manifest, checkpoint_facts, problems, notes, copied):
     """(job, recipe) -> [(source experiment, SourceCheckpoint, its variant)] for every
     recipe with `from_mission`, in the source's order of experiments, then
@@ -1735,6 +1789,13 @@ def _still_asked(session: dict) -> list[str]:
     return places
 
 
+def gpu_problems(session: Mapping, resources, pool: int | None) -> list[Problem]:
+    """Why an experiment's `session` does not fit the GPUs it gets
+    (`topology.check_topology`); nothing while it still asks a value at
+    launch: how it is launched is not checked against a value nobody gave."""
+    return [] if _still_asked(session) else check_topology(session, resources, pool)
+
+
 def _asked_problem(where: str, place: str, path: str) -> str:
     """What a recipe is told of a place its session file asks and it does not give."""
     from naavik.session.ask_at_launch import ASK_AT_LAUNCH
@@ -1802,12 +1863,7 @@ def _expand(manifest, session_of, dialect, problems, fill, chosen=None, files_of
                 matrix = _parse_entries(experiment.matrix, "values", f"{e_where}.vary", base_session,
                                         found, recipe_at / "vary")
                 _check_run_length(base_session, overrides, matrix, e_where, found)
-                session = base_session
-                for target, value in overrides:
-                    try:
-                        session = addresses.apply(session, target, value)
-                    except ValueError as error:
-                        found.add(f"{e_where}: {error}")
+                session = _overridden(base_session, overrides, lambda error, found=found: found.add(f"{e_where}: {error}"))
                 into = None
                 if origin is not None:
                     into = _check_into(experiment, origin, base_session, overrides, matrix,
@@ -1830,8 +1886,7 @@ def _expand(manifest, session_of, dialect, problems, fill, chosen=None, files_of
             asked: set[tuple[str, str]] = set()
             for source in sources:
                 for path, session, matrix, into in per_file:
-                    combinations = list(itertools.product(*(values for _, values in matrix))) if matrix else [()]
-                    for combination in combinations:
+                    for combination in _combinations(matrix):
                         number += 1
                         task_session = session
                         if source is not None:
@@ -1840,19 +1895,14 @@ def _expand(manifest, session_of, dialect, problems, fill, chosen=None, files_of
                                     task_session, into, source["checkpoint"] or _chosen_at_start_text(source))
                             except ValueError as error:
                                 problems.add(f"{e_where}.from_mission.into: {error}")
-                        variant = []
-                        for (target, _), value in zip(matrix, combination):
-                            try:
-                                task_session = addresses.write(task_session, target, value)
-                            except ValueError as error:
-                                problems.add(f"{e_where}: {error}")
-                            variant.append({"address": target.as_json(), "value": value})
+                        task_session = _varied(task_session, matrix, combination,
+                                               lambda error: problems.add(f"{e_where}: {error}"))
+                        variant = [{"address": target.as_json(), "value": value}
+                                   for (target, _), value in zip(matrix, combination)]
                         written = task_session
                         # What the session file leaves to its launch (`ask_at_launch`) and the recipe did
-                        # not give: said once a recipe and file, on the recipe; how it is launched is not
-                        # checked against a value nobody gave.
-                        unanswered = _still_asked(written)
-                        for place in unanswered:
+                        # not give: said once a recipe and file, on the recipe.
+                        for place in _still_asked(written):
                             if (path, place) not in asked:
                                 asked.add((path, place))
                                 problems.add(_asked_problem(e_where, place, path), kind=ProblemKind.MISSING_KEY,
@@ -1862,7 +1912,7 @@ def _expand(manifest, session_of, dialect, problems, fill, chosen=None, files_of
                         if resolve is not None:
                             task_session = _with_references_resolved(
                                 task_session, resolve, f"{group.name}/{experiment.name}/{number:03d}", taken)
-                        for problem in () if unanswered else check_topology(task_session, group.resources, pool):
+                        for problem in gpu_problems(task_session, group.resources, pool):
                             problems.add(f"{group.name}/{experiment.name}/{number:03d}: {problem.message}",
                                          kind=problem.kind)
                         tasks.append((group, experiment, number, array_index, task_session, variant,

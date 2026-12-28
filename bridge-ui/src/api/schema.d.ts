@@ -1160,29 +1160,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/session-edits/launch-check": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Launch Check
-         * @description Check the session an edit makes (as `/session-edits/execution-graph`
-         *     resolves it) against the GPUs launching it would give, as compiling the
-         *     launch does; nothing is compiled. Refused (PlanError) when a file it
-         *     started from changed since.
-         */
-        post: operations["launch_check_api_v1_session_edits_launch_check_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/configs/resolve": {
         parameters: {
             query?: never;
@@ -1218,6 +1195,30 @@ export interface paths {
          *     base (as it is now; a conflict when a file it started from changed).
          */
         post: operations["overrides_of_api_v1_configs_overrides_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/session-edits/launch-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Launch Check
+         * @description Check the launch `asked` describes against the GPUs it would give:
+         *     the same request `launch` takes, read the same way
+         *     (`_session_launched`), its experiments' sessions made as compiling makes
+         *     them; nothing is compiled and no host is asked. Refused (PlanError) when
+         *     a file the edit started from changed since.
+         */
+        post: operations["launch_check_api_v1_session_edits_launch_check_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2857,6 +2858,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/presentation/analysis/combine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Chosen Combines
+         * @description The combine strategies chosen for this repository's analyses.
+         */
+        get: operations["chosen_combines_api_v1_presentation_analysis_combine_get"];
+        put?: never;
+        /**
+         * Choose Combine
+         * @description Choose how a quantity of an analysis session file's analyses is
+         *     combined over their batches, or remove the choice; the choices for that
+         *     file now.
+         */
+        post: operations["choose_combine_api_v1_presentation_analysis_combine_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/presentation/analysis/values": {
         parameters: {
             query?: never;
@@ -2946,6 +2973,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/presentation/analysis/combined": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Analysis Combined
+         * @description `quantity` of the one analysis compared (narrow to it: its launch and
+         *     its experiment), combined over its batches by its strategy: one value of
+         *     its own shape (`mean`, `sum`, `min`, `max`, `last`), or every value kept
+         *     (`concat`). Refused with `combine_not_chosen` when nothing says a
+         *     strategy.
+         */
+        get: operations["presented_analysis_combined_api_v1_presentation_analysis_combined_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/presentation/experiment/values-compared": {
         parameters: {
             query?: never;
@@ -3007,6 +3058,121 @@ export interface paths {
         get: operations["presented_chart_fields_api_v1_presentation_analysis_chart_fields_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/experiment/combine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Experiment Combine
+         * @description How each value one analysis experiment's latest session recorded is
+         *     combined over its batches (as `/presentation/analysis/quantities` says
+         *     it), read on its host, while it runs too.
+         */
+        get: operations["presented_experiment_combine_api_v1_presentation_experiment_combine_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/experiment/values": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Experiment Values
+         * @description `quantity` of one analysis experiment's latest session combined over
+         *     the batches it has recorded so far, a cell per entry, as
+         *     `/presentation/analysis/values` gives it. Refused with
+         *     `combine_not_chosen` when nothing says a strategy.
+         */
+        get: operations["presented_experiment_values_api_v1_presentation_experiment_values_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/experiment/combined": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Experiment Combined
+         * @description `quantity` of one analysis experiment's latest session combined over
+         *     the batches it has recorded so far, as `/presentation/analysis/combined`
+         *     draws it.
+         */
+        get: operations["presented_experiment_combined_api_v1_presentation_experiment_combined_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/experiment/chart-fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Experiment Chart Fields
+         * @description Every coordinate and measure on offer for charts of one experiment's
+         *     latest session batch by batch: `batch`, each family's axis, and each
+         *     number it recorded.
+         */
+        get: operations["presented_experiment_chart_fields_api_v1_presentation_experiment_chart_fields_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/presentation/experiment/chart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Presented Experiment Chart
+         * @description A chart of the numbers one experiment's latest session recorded, batch
+         *     by batch, read on its host: each value as recorded, nothing combined.
+         */
+        get: operations["presented_experiment_chart_api_v1_presentation_experiment_chart_get"];
+        put?: never;
+        /**
+         * Presented Experiment Chart
+         * @description A chart of the numbers one experiment's latest session recorded, batch
+         *     by batch, read on its host: each value as recorded, nothing combined.
+         */
+        post: operations["presented_experiment_chart_api_v1_presentation_experiment_chart_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3602,6 +3768,18 @@ export interface components {
             role: string;
             /** Fields */
             fields: string[];
+            /** Combine */
+            combine: string | null;
+            /** Combine Source */
+            combine_source: string | null;
+            /** Combines */
+            combines: string[];
+            /** Sample Axis */
+            sample_axis: string | null;
+            /** Batches */
+            batches: number;
+            /** Session File */
+            session_file: string | null;
             /** Weight */
             weight: string | null;
             /** Weighs */
@@ -3899,6 +4077,31 @@ export interface components {
                 [key: string]: components["schemas"]["ChartPick"];
             } | null;
         };
+        /** Body_presented_experiment_chart_api_v1_presentation_experiment_chart_post */
+        Body_presented_experiment_chart_api_v1_presentation_experiment_chart_post: {
+            /**
+             * Measures
+             * @description What the chart measures: 1 to 3, each a quantity with its value, one entry or every entry, or its change along training.
+             */
+            measures?: components["schemas"]["ChartMeasure"][] | null;
+            /**
+             * Keep
+             * @description The coordinates on the chart's axes (at most two): `batch`, an axis of a measure's entries.
+             */
+            keep?: string[] | null;
+            /**
+             * Held
+             * @description Coordinates held at one value each.
+             */
+            held?: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Bins
+             * @description One measure counted over the batches in this many equal bins per series; null: points.
+             */
+            bins?: number | null;
+        };
         /**
          * BringBack
          * @description A launch whose file is gone: its file is written back as it ran it.
@@ -4113,6 +4316,8 @@ export interface components {
              * @default []
              */
             fields?: string[];
+            /** Combine */
+            combine?: string | null;
         };
         /**
          * ChartFieldView
@@ -4133,6 +4338,8 @@ export interface components {
             axes: string[];
             /** Fields */
             fields: string[];
+            /** Combine */
+            combine: string | null;
         };
         /**
          * ChartFields
@@ -4312,6 +4519,57 @@ export interface components {
             source: string;
             /** Seed */
             seed: boolean;
+        };
+        /**
+         * CombineChoiceChange
+         * @description A choice set (`present`), or removed: what the session file says stands again (`combine` is then not read).
+         */
+        CombineChoiceChange: {
+            /** Session File */
+            session_file: string;
+            /** Quantity */
+            quantity: string;
+            /**
+             * Combine
+             * @default none
+             * @enum {string}
+             */
+            combine?: "none" | "mean" | "sum" | "min" | "max" | "last" | "concat";
+            /** Weight */
+            weight?: string | null;
+            /** Sample Axis */
+            sample_axis?: string | null;
+            /**
+             * Present
+             * @default true
+             */
+            present?: boolean;
+        };
+        /** CombineChoiceList */
+        CombineChoiceList: {
+            /** Items */
+            items: components["schemas"]["CombineChoiceView"][];
+        };
+        /**
+         * CombineChoiceView
+         * @description How a quantity of the analyses of an analysis session file is combined
+         *     over their batches, as chosen where results are shown: it stands in
+         *     place of what the session file's `data_recorder` says.
+         */
+        CombineChoiceView: {
+            /** Session File */
+            session_file: string;
+            /** Quantity */
+            quantity: string;
+            /**
+             * Combine
+             * @enum {string}
+             */
+            combine: "none" | "mean" | "sum" | "min" | "max" | "last" | "concat";
+            /** Weight */
+            weight: string | null;
+            /** Sample Axis */
+            sample_axis: string | null;
         };
         /** ComparedComponentView */
         ComparedComponentView: {
@@ -5913,10 +6171,10 @@ export interface components {
         };
         /**
          * LaunchCheck
-         * @description What the session an edit makes asks of the GPUs launching it gives
-         *     (`actions.missions.SessionLaunchCheck`): the fewest it runs with, and
-         *     why those it would get do not fit it (none: they do, or the host
-         *     counts its pool itself).
+         * @description What a launch's experiments ask of the GPUs it gives them
+         *     (`actions.missions.SessionLaunchCheck`): the fewest they run with (the
+         *     most any needs), and why those they would get do not fit (none: they
+         *     do, or the host counts its pool itself).
          */
         LaunchCheck: {
             /**
@@ -5931,15 +6189,60 @@ export interface components {
         };
         /**
          * LaunchCheckRequest
-         * @description An edit to launch, on `host` (None: the project's, else the default
-         *     one) with `gpus` (None: as the project or the host says).
+         * @description A launch of an edit (`LaunchRequest`, whatever it holds: its
+         *     overrides, the values it varies, what it analyses), to check against the
+         *     GPUs it would give its experiments on `host` with `gpus` (None: as the
+         *     project or the host says).
          */
         LaunchCheckRequest: {
-            edit: components["schemas"]["Edit"];
+            edit?: components["schemas"]["Edit"] | null;
+            analysed?: components["schemas"]["AnalysedCheckpoints"] | null;
+            /**
+             * Overrides
+             * @default []
+             */
+            overrides?: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Vary
+             * @default []
+             */
+            vary?: {
+                [key: string]: unknown;
+            }[];
+            /** Mission File */
+            mission_file?: string | null;
+            /**
+             * Jobs
+             * @default []
+             */
+            jobs?: string[];
+            /**
+             * Recipes
+             * @default []
+             */
+            recipes?: string[];
             /** Host */
             host?: string | null;
+            /** Note */
+            note?: string | null;
             /** Gpus */
             gpus?: number | null;
+            /** Walltime */
+            walltime?: string | null;
+            /**
+             * Fresh Env
+             * @default false
+             */
+            fresh_env?: boolean;
+            /** Code From */
+            code_from?: ("commit" | "working_tree") | null;
+            /**
+             * Engine Options
+             * @default []
+             */
+            engine_options?: string[];
         };
         /**
          * LaunchCopiedFrom
@@ -7235,6 +7538,8 @@ export interface components {
             role: string;
             /** Fields */
             fields: string[];
+            /** Combine */
+            combine: string | null;
             /** Settings */
             settings: {
                 [key: string]: unknown;
@@ -7295,7 +7600,7 @@ export interface components {
         /**
          * OverviewAnalysisOutcomeView
          * @description The outcome from analyses the configurations are scored by: an entry (`analysis_entries`), read as
-         *     `field` (null: its role's first) of its `part` (a family's key, a tensor's label; null: their mean), at each
+         *     `field` (null: by its combine strategy) of its `part` (a family's key, a tensor's label; null: their mean), at each
          *     configuration's latest checkpoint analysed or its best.
          */
         OverviewAnalysisOutcomeView: {
@@ -7541,7 +7846,8 @@ export interface components {
         /**
          * OverviewQuantityView
          * @description What an analysis mission's analyses recorded: a quantity, its kind (`scalar`, `family`, `tensor`,
-         *     `summary`) and entries, its role and the fields it may be read as (the first by default).
+         *     `summary`) and entries, its role, the fields it may be read as by name, and how it is combined over an
+         *     analysis's batches (`combine`, what it is read as when no field is asked; null: nothing says one).
          */
         OverviewQuantityView: {
             /** Name */
@@ -7554,6 +7860,8 @@ export interface components {
             role: string;
             /** Fields */
             fields: string[];
+            /** Combine */
+            combine: string | null;
         };
         /**
          * OverviewSourceView
@@ -8027,6 +8335,12 @@ export interface components {
             view: string | null;
             /** Views */
             views: string[];
+            /** Recorded At */
+            recorded_at: [
+                number,
+                number,
+                number
+            ][];
         };
         /**
          * RecordFactView
@@ -8113,6 +8427,10 @@ export interface components {
             picture: components["schemas"]["ValuePictureView"] | null;
             /** Notes */
             notes: string[];
+            /** Combine */
+            combine: string | null;
+            /** Batches */
+            batches: number | null;
         };
         /**
          * RecordedView
@@ -9999,7 +10317,7 @@ export interface operations {
                 own?: string | null;
                 /** @description Of a family or tensor quantity, this entry (a key, a label); none: their mean. */
                 part?: string | null;
-                /** @description How each analysis is read (`mean`, `min`, `max`, `last`); none: its quantity's first. */
+                /** @description How each analysis is read (`mean`, `sum`, `min`, `max`, `last`); none: by its quantity's combine strategy. */
                 field?: string | null;
                 /** @description At each configuration's `latest` checkpoint analysed, or its `best`. */
                 checkpoint?: string;
@@ -10055,7 +10373,7 @@ export interface operations {
                 own?: string | null;
                 /** @description Of a family or tensor quantity, this entry (a key, a label); none: their mean. */
                 part?: string | null;
-                /** @description How each analysis is read (`mean`, `min`, `max`, `last`); none: its quantity's first. */
+                /** @description How each analysis is read (`mean`, `sum`, `min`, `max`, `last`); none: by its quantity's combine strategy. */
                 field?: string | null;
                 /** @description At each configuration's `latest` checkpoint analysed, or its `best`. */
                 checkpoint?: string;
@@ -11908,39 +12226,6 @@ export interface operations {
             };
         };
     };
-    launch_check_api_v1_session_edits_launch_check_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LaunchCheckRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LaunchCheck"];
-                };
-            };
-            /** @description an error, in the one shape */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
     resolve_edit_api_v1_configs_resolve_post: {
         parameters: {
             query?: never;
@@ -11994,6 +12279,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OverridesView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    launch_check_api_v1_session_edits_launch_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LaunchCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaunchCheck"];
                 };
             };
             /** @description an error, in the one shape */
@@ -14725,12 +15043,77 @@ export interface operations {
             };
         };
     };
+    chosen_combines_api_v1_presentation_analysis_combine_get: {
+        parameters: {
+            query?: {
+                /** @description Only the choices for this analysis session file; left out: every one. */
+                session_file?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CombineChoiceList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    choose_combine_api_v1_presentation_analysis_combine_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CombineChoiceChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CombineChoiceList"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     presented_analysis_values_api_v1_presentation_analysis_values_get: {
         parameters: {
             query: {
                 /** @description The quantity: a scalar's tag, a family's name, or a tensor's. */
                 quantity: string;
-                /** @description The value of each analysis over its samples: `mean`, `min` or `max` (and `last` for a quantity declared `progress`); left out: the first its role has. */
+                /** @description The value of each analysis over its batches: `mean`, `sum`, `min`, `max` or `last`; left out: by the quantity's combine strategy (refused with `combine_not_chosen` when it has none). */
                 field?: string | null;
                 /** @description An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's). */
                 repeats?: string;
@@ -14796,7 +15179,7 @@ export interface operations {
             query: {
                 /** @description The quantity: a scalar's tag, a family's name, or a tensor's. */
                 quantity: string;
-                /** @description The value of each analysis over its samples: `mean`, `min` or `max` (and `last` for a quantity declared `progress`); left out: the first its role has. */
+                /** @description The value of each analysis over its batches: `mean`, `sum`, `min`, `max` or `last`; left out: by the quantity's combine strategy (refused with `combine_not_chosen` when it has none). */
                 field?: string | null;
                 /** @description An analysis run again on a checkpoint: `newest` (its newest repeat stands for it) or `pooled` (every repeat's samples as one analysis's). */
                 repeats?: string;
@@ -14965,6 +15348,77 @@ export interface operations {
                 column?: string[];
                 /** @description A scatter: the table's column, or another quantity recorded at the same iteration (one value per point), its points are coloured by. */
                 colour_by?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordedValueView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_analysis_combined_api_v1_presentation_analysis_combined_get: {
+        parameters: {
+            query: {
+                /** @description The quantity: a scalar's tag, a family's name, a tensor's or a table's. */
+                quantity: string;
+                /** @description Only the analyses that ran this analysis session file; left out: every one. */
+                analysis?: string | null;
+                /** @description What it is drawn as: line, heatmap, image, histogram, scatter or table (the suggested one when left out). */
+                view?: string | null;
+                /** @description The index of each leading axis the view does not draw. */
+                at?: number[];
+                /** @description A histogram's bins. */
+                bins?: number;
+                /** @description With `high`: the range colours, grey levels or bins span. */
+                low?: number | null;
+                high?: number | null;
+                /** @description A table drawn as lines: the column on x (the row number when left out). */
+                across?: string | null;
+                /** @description A table's columns drawn, or the one counted, or a scatter's coordinates. */
+                column?: string[];
+                /** @description A launch, by its ID (repeatable). */
+                mission?: string[];
+                /** @description What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here. */
+                target?: string[];
+                /** @description A recorded run, by its id or the start of it (repeatable). */
+                run?: string[];
+                /** @description Only sessions whose id matches one of these globs. */
+                include?: string[];
+                /** @description Not sessions whose id matches one of these globs. */
+                exclude?: string[];
+                /** @description A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag. */
+                metric?: string[];
+                /** @description Every tag matching this glob too (repeatable). */
+                tag?: string[];
+                /** @description Also the mean of each tag's last N points. */
+                last_n?: number | null;
+                /** @description Group sessions that differ only in their seed. */
+                seed_groups?: boolean;
+                /** @description The seed's config path (or `component:path`). */
+                seed_key?: string[];
+                /** @description Config keys left out of the comparison (each with what is under it). */
+                ignore_key?: string[];
+                /** @description Order by this metric (it needs a direction). */
+                sort?: string | null;
             };
             header?: never;
             path?: never;
@@ -15207,6 +15661,222 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChartFieldsView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_experiment_combine_api_v1_presentation_experiment_combine_get: {
+        parameters: {
+            query: {
+                /** @description The launch, by its ID. */
+                mission: string;
+                /** @description The experiment, by its name. */
+                experiment: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisQuantityView"][];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_experiment_values_api_v1_presentation_experiment_values_get: {
+        parameters: {
+            query: {
+                /** @description The launch, by its ID. */
+                mission: string;
+                /** @description The experiment, by its name. */
+                experiment: string;
+                /** @description The quantity: a scalar's tag, a family's name, or a tensor's. */
+                quantity: string;
+                /** @description Only this entry of a quantity with an axis. */
+                entry?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisValuesView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_experiment_combined_api_v1_presentation_experiment_combined_get: {
+        parameters: {
+            query: {
+                /** @description The launch, by its ID. */
+                mission: string;
+                /** @description The experiment, by its name. */
+                experiment: string;
+                /** @description The quantity: a scalar's tag, a family's name, a tensor's or a table's. */
+                quantity: string;
+                /** @description What it is drawn as: line, heatmap, image, histogram, scatter or table (the suggested one when left out). */
+                view?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordedValueView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_experiment_chart_fields_api_v1_presentation_experiment_chart_fields_get: {
+        parameters: {
+            query: {
+                /** @description The launch, by its ID. */
+                mission: string;
+                /** @description The experiment, by its name. */
+                experiment: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChartFieldsView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_experiment_chart_api_v1_presentation_experiment_chart_get: {
+        parameters: {
+            query: {
+                /** @description The launch, by its ID. */
+                mission: string;
+                /** @description The experiment, by its name. */
+                experiment: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisChartView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    presented_experiment_chart_api_v1_presentation_experiment_chart_post: {
+        parameters: {
+            query: {
+                /** @description The launch, by its ID. */
+                mission: string;
+                /** @description The experiment, by its name. */
+                experiment: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["Body_presented_experiment_chart_api_v1_presentation_experiment_chart_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisChartView"];
                 };
             };
             /** @description an error, in the one shape */

@@ -99,8 +99,8 @@ test("what is held beside a row is shown at its place across, as large as it is,
 });
 
 /** A drawing 1200 wide of which 500 is shown, its rows' scores held 520 across. */
-function WideDrawing() {
-  const zoom = useSvgZoom(1200, 300, 6, { width: 500 });
+function WideDrawing({ width = 500, from }: { width?: number; from?: "right" }) {
+  const zoom = useSvgZoom(1200, 300, 6, { width, from });
   return (
     <div style={{ position: "relative" }}>
       <div ref={zoom.scroller} data-testid="scroller" style={{ overflowX: "auto" }}>
@@ -133,4 +133,54 @@ test("a drawing wider than what shows it scrolls sideways in its box, under what
   scroller.scrollLeft = 5000;
   fireEvent.scroll(scroller);
   await waitFor(() => expect(screen.getByTestId("zoomed").getAttribute("transform")).toBe("translate(-700,0) scale(1)"));
+});
+
+test("a wide drawing may be shown from its right end: at first, as its box changes size, not once it was scrolled elsewhere", async () => {
+  const shown = (width: number) => <MantineProvider><WideDrawing width={width} from="right" /></MantineProvider>;
+  const at = () => screen.getByTestId("zoomed").getAttribute("transform");
+  const { rerender } = render(shown(500));
+  expect(at()).toBe("translate(-700,0) scale(1)");
+  rerender(shown(600));
+  await waitFor(() => expect(at()).toBe("translate(-600,0) scale(1)"));
+
+  const scroller = screen.getByTestId("scroller");
+  scroller.scrollLeft = 100;
+  fireEvent.scroll(scroller);
+  await waitFor(() => expect(at()).toBe("translate(-100,0) scale(1)"));
+  rerender(shown(650));
+  expect(at()).toBe("translate(-100,0) scale(1)");
+});
+
+/** A drawing 1000 high of which 300 is shown, under a pinned row 30 high. */
+function LongDrawing() {
+  const zoom = useSvgZoom(500, 1000, 6, { height: 300 });
+  return (
+    <div ref={zoom.scroller} data-testid="scroller">
+      <div>
+        <svg ref={zoom.ref} width={500} height={300} role="img" aria-label="A tall drawing"><g transform={zoom.transform} ref={zoom.group} data-testid="zoomed" /></svg>
+      </div>
+      <button type="button" onClick={() => zoom.reveal([[600, 634]], 30)}>far</button>
+      <button type="button" onClick={() => zoom.reveal([[100, 134], [500, 534]], 30)}>either</button>
+      <button type="button" onClick={() => zoom.reveal([[966, 1000]], 30)}>last</button>
+      <button type="button" onClick={() => zoom.reveal([], 30)}>none</button>
+    </div>
+  );
+}
+
+test("a part of a tall drawing out of sight is brought into it, one in sight moves nothing", async () => {
+  render(<MantineProvider><LongDrawing /></MantineProvider>);
+  const at = () => screen.getByTestId("zoomed").getAttribute("transform");
+  const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+  press("either");
+  press("none");
+  expect(at()).toBe("translate(0,0) scale(1)");
+  press("far");
+  expect(at()).toBe("translate(0,-452) scale(1)");
+  expect(screen.getByTestId("scroller").scrollTop).toBe(452);
+  // The second of its parts is in sight already.
+  press("either");
+  expect(at()).toBe("translate(0,-452) scale(1)");
+  // Never past the drawing's end.
+  press("last");
+  expect(at()).toBe("translate(0,-700) scale(1)");
 });

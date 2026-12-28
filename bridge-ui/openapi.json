@@ -208,10 +208,10 @@
                   "type": "null"
                 }
               ],
-              "description": "How each analysis is read (`mean`, `min`, `max`, `last`); none: its quantity's first.",
+              "description": "How each analysis is read (`mean`, `sum`, `min`, `max`, `last`); none: by its quantity's combine strategy.",
               "title": "Field"
             },
-            "description": "How each analysis is read (`mean`, `min`, `max`, `last`); none: its quantity's first."
+            "description": "How each analysis is read (`mean`, `sum`, `min`, `max`, `last`); none: by its quantity's combine strategy."
           },
           {
             "name": "checkpoint",
@@ -444,10 +444,10 @@
                   "type": "null"
                 }
               ],
-              "description": "How each analysis is read (`mean`, `min`, `max`, `last`); none: its quantity's first.",
+              "description": "How each analysis is read (`mean`, `sum`, `min`, `max`, `last`); none: by its quantity's combine strategy.",
               "title": "Field"
             },
-            "description": "How each analysis is read (`mean`, `min`, `max`, `last`); none: its quantity's first."
+            "description": "How each analysis is read (`mean`, `sum`, `min`, `max`, `last`); none: by its quantity's combine strategy."
           },
           {
             "name": "checkpoint",
@@ -4059,48 +4059,6 @@
         }
       }
     },
-    "/api/v1/session-edits/launch-check": {
-      "post": {
-        "tags": [
-          "configs"
-        ],
-        "summary": "Launch Check",
-        "description": "Check the session an edit makes (as `/session-edits/execution-graph`\nresolves it) against the GPUs launching it would give, as compiling the\nlaunch does; nothing is compiled. Refused (PlanError) when a file it\nstarted from changed since.",
-        "operationId": "launch_check_api_v1_session_edits_launch_check_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LaunchCheckRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LaunchCheck"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "an error, in the one shape",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/configs/resolve": {
       "post": {
         "tags": [
@@ -4168,6 +4126,48 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OverridesView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/session-edits/launch-check": {
+      "post": {
+        "tags": [
+          "configs"
+        ],
+        "summary": "Launch Check",
+        "description": "Check the launch `asked` describes against the GPUs it would give:\nthe same request `launch` takes, read the same way\n(`_session_launched`), its experiments' sessions made as compiling makes\nthem; nothing is compiled and no host is asked. Refused (PlanError) when\na file the edit started from changed since.",
+        "operationId": "launch_check_api_v1_session_edits_launch_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LaunchCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaunchCheck"
                 }
               }
             }
@@ -8825,6 +8825,98 @@
         }
       }
     },
+    "/api/v1/presentation/analysis/combine": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Chosen Combines",
+        "description": "The combine strategies chosen for this repository's analyses.",
+        "operationId": "chosen_combines_api_v1_presentation_analysis_combine_get",
+        "parameters": [
+          {
+            "name": "session_file",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the choices for this analysis session file; left out: every one.",
+              "title": "Session File"
+            },
+            "description": "Only the choices for this analysis session file; left out: every one."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CombineChoiceList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Choose Combine",
+        "description": "Choose how a quantity of an analysis session file's analyses is\ncombined over their batches, or remove the choice; the choices for that\nfile now.",
+        "operationId": "choose_combine_api_v1_presentation_analysis_combine_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CombineChoiceChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CombineChoiceList"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/presentation/analysis/values": {
       "post": {
         "tags": [
@@ -8858,10 +8950,10 @@
                   "type": "null"
                 }
               ],
-              "description": "The value of each analysis over its samples: `mean`, `min` or `max` (and `last` for a quantity declared `progress`); left out: the first its role has.",
+              "description": "The value of each analysis over its batches: `mean`, `sum`, `min`, `max` or `last`; left out: by the quantity's combine strategy (refused with `combine_not_chosen` when it has none).",
               "title": "Field"
             },
-            "description": "The value of each analysis over its samples: `mean`, `min` or `max` (and `last` for a quantity declared `progress`); left out: the first its role has."
+            "description": "The value of each analysis over its batches: `mean`, `sum`, `min`, `max` or `last`; left out: by the quantity's combine strategy (refused with `combine_not_chosen` when it has none)."
           },
           {
             "name": "repeats",
@@ -9179,10 +9271,10 @@
                   "type": "null"
                 }
               ],
-              "description": "The value of each analysis over its samples: `mean`, `min` or `max` (and `last` for a quantity declared `progress`); left out: the first its role has.",
+              "description": "The value of each analysis over its batches: `mean`, `sum`, `min`, `max` or `last`; left out: by the quantity's combine strategy (refused with `combine_not_chosen` when it has none).",
               "title": "Field"
             },
-            "description": "The value of each analysis over its samples: `mean`, `min` or `max` (and `last` for a quantity declared `progress`); left out: the first its role has."
+            "description": "The value of each analysis over its batches: `mean`, `sum`, `min`, `max` or `last`; left out: by the quantity's combine strategy (refused with `combine_not_chosen` when it has none)."
           },
           {
             "name": "repeats",
@@ -9846,6 +9938,372 @@
               "title": "Colour By"
             },
             "description": "A scatter: the table's column, or another quantity recorded at the same iteration (one value per point), its points are coloured by."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordedValueView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/analysis/combined": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Analysis Combined",
+        "description": "`quantity` of the one analysis compared (narrow to it: its launch and\nits experiment), combined over its batches by its strategy: one value of\nits own shape (`mean`, `sum`, `min`, `max`, `last`), or every value kept\n(`concat`). Refused with `combine_not_chosen` when nothing says a\nstrategy.",
+        "operationId": "presented_analysis_combined_api_v1_presentation_analysis_combined_get",
+        "parameters": [
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The quantity: a scalar's tag, a family's name, a tensor's or a table's.",
+              "title": "Quantity"
+            },
+            "description": "The quantity: a scalar's tag, a family's name, a tensor's or a table's."
+          },
+          {
+            "name": "analysis",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only the analyses that ran this analysis session file; left out: every one.",
+              "title": "Analysis"
+            },
+            "description": "Only the analyses that ran this analysis session file; left out: every one."
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What it is drawn as: line, heatmap, image, histogram, scatter or table (the suggested one when left out).",
+              "title": "View"
+            },
+            "description": "What it is drawn as: line, heatmap, image, histogram, scatter or table (the suggested one when left out)."
+          },
+          {
+            "name": "at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "description": "The index of each leading axis the view does not draw.",
+              "default": [],
+              "title": "At"
+            },
+            "description": "The index of each leading axis the view does not draw."
+          },
+          {
+            "name": "bins",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "description": "A histogram's bins.",
+              "default": 30,
+              "title": "Bins"
+            },
+            "description": "A histogram's bins."
+          },
+          {
+            "name": "low",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With `high`: the range colours, grey levels or bins span.",
+              "title": "Low"
+            },
+            "description": "With `high`: the range colours, grey levels or bins span."
+          },
+          {
+            "name": "high",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "High"
+            }
+          },
+          {
+            "name": "across",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A table drawn as lines: the column on x (the row number when left out).",
+              "title": "Across"
+            },
+            "description": "A table drawn as lines: the column on x (the row number when left out)."
+          },
+          {
+            "name": "column",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A table's columns drawn, or the one counted, or a scatter's coordinates.",
+              "default": [],
+              "title": "Column"
+            },
+            "description": "A table's columns drawn, or the one counted, or a scatter's coordinates."
+          },
+          {
+            "name": "mission",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A launch, by its ID (repeatable).",
+              "default": [],
+              "title": "Mission"
+            },
+            "description": "A launch, by its ID (repeatable)."
+          },
+          {
+            "name": "target",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here.",
+              "default": [],
+              "title": "Target"
+            },
+            "description": "What to compare, as `/comparisons/config` takes it: an experiment (`experiment:<launch id>/<name>`), a launch (`launch:<id>`) or a tag (`tag:<name>`); repeatable. Their launches not here are left out (the summary's `not_here`), unless none is here."
+          },
+          {
+            "name": "run",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A recorded run, by its id or the start of it (repeatable).",
+              "default": [],
+              "title": "Run"
+            },
+            "description": "A recorded run, by its id or the start of it (repeatable)."
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Only sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Include"
+            },
+            "description": "Only sessions whose id matches one of these globs."
+          },
+          {
+            "name": "exclude",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Not sessions whose id matches one of these globs.",
+              "default": [],
+              "title": "Exclude"
+            },
+            "description": "Not sessions whose id matches one of these globs."
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag.",
+              "default": [],
+              "title": "Metric"
+            },
+            "description": "A tag to report, `tag[:min|:max]` (repeatable); with no metric and no tag, every tag."
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Every tag matching this glob too (repeatable).",
+              "default": [],
+              "title": "Tag"
+            },
+            "description": "Every tag matching this glob too (repeatable)."
+          },
+          {
+            "name": "last_n",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Also the mean of each tag's last N points.",
+              "title": "Last N"
+            },
+            "description": "Also the mean of each tag's last N points."
+          },
+          {
+            "name": "seed_groups",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Group sessions that differ only in their seed.",
+              "default": true,
+              "title": "Seed Groups"
+            },
+            "description": "Group sessions that differ only in their seed."
+          },
+          {
+            "name": "seed_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The seed's config path (or `component:path`).",
+              "default": [
+                "session_config.rng_seed"
+              ],
+              "title": "Seed Key"
+            },
+            "description": "The seed's config path (or `component:path`)."
+          },
+          {
+            "name": "ignore_key",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Config keys left out of the comparison (each with what is under it).",
+              "default": [
+                "session_config.sessions_dir",
+                "ddp.master_addr",
+                "ddp.master_port",
+                "resources.ddp.master_addr",
+                "resources.ddp.master_port"
+              ],
+              "title": "Ignore Key"
+            },
+            "description": "Config keys left out of the comparison (each with what is under it)."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Order by this metric (it needs a direction).",
+              "title": "Sort"
+            },
+            "description": "Order by this metric (it needs a direction)."
           }
         ],
         "responses": {
@@ -10791,6 +11249,411 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ChartFieldsView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/experiment/combine": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Experiment Combine",
+        "description": "How each value one analysis experiment's latest session recorded is\ncombined over its batches (as `/presentation/analysis/quantities` says\nit), read on its host, while it runs too.",
+        "operationId": "presented_experiment_combine_api_v1_presentation_experiment_combine_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The launch, by its ID.",
+              "title": "Mission"
+            },
+            "description": "The launch, by its ID."
+          },
+          {
+            "name": "experiment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The experiment, by its name.",
+              "title": "Experiment"
+            },
+            "description": "The experiment, by its name."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AnalysisQuantityView"
+                  },
+                  "title": "Response Presented Experiment Combine Api V1 Presentation Experiment Combine Get"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/experiment/values": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Experiment Values",
+        "description": "`quantity` of one analysis experiment's latest session combined over\nthe batches it has recorded so far, a cell per entry, as\n`/presentation/analysis/values` gives it. Refused with\n`combine_not_chosen` when nothing says a strategy.",
+        "operationId": "presented_experiment_values_api_v1_presentation_experiment_values_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The launch, by its ID.",
+              "title": "Mission"
+            },
+            "description": "The launch, by its ID."
+          },
+          {
+            "name": "experiment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The experiment, by its name.",
+              "title": "Experiment"
+            },
+            "description": "The experiment, by its name."
+          },
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The quantity: a scalar's tag, a family's name, or a tensor's.",
+              "title": "Quantity"
+            },
+            "description": "The quantity: a scalar's tag, a family's name, or a tensor's."
+          },
+          {
+            "name": "entry",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this entry of a quantity with an axis.",
+              "title": "Entry"
+            },
+            "description": "Only this entry of a quantity with an axis."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisValuesView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/experiment/combined": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Experiment Combined",
+        "description": "`quantity` of one analysis experiment's latest session combined over\nthe batches it has recorded so far, as `/presentation/analysis/combined`\ndraws it.",
+        "operationId": "presented_experiment_combined_api_v1_presentation_experiment_combined_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The launch, by its ID.",
+              "title": "Mission"
+            },
+            "description": "The launch, by its ID."
+          },
+          {
+            "name": "experiment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The experiment, by its name.",
+              "title": "Experiment"
+            },
+            "description": "The experiment, by its name."
+          },
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The quantity: a scalar's tag, a family's name, a tensor's or a table's.",
+              "title": "Quantity"
+            },
+            "description": "The quantity: a scalar's tag, a family's name, a tensor's or a table's."
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What it is drawn as: line, heatmap, image, histogram, scatter or table (the suggested one when left out).",
+              "title": "View"
+            },
+            "description": "What it is drawn as: line, heatmap, image, histogram, scatter or table (the suggested one when left out)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordedValueView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/experiment/chart-fields": {
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Experiment Chart Fields",
+        "description": "Every coordinate and measure on offer for charts of one experiment's\nlatest session batch by batch: `batch`, each family's axis, and each\nnumber it recorded.",
+        "operationId": "presented_experiment_chart_fields_api_v1_presentation_experiment_chart_fields_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The launch, by its ID.",
+              "title": "Mission"
+            },
+            "description": "The launch, by its ID."
+          },
+          {
+            "name": "experiment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The experiment, by its name.",
+              "title": "Experiment"
+            },
+            "description": "The experiment, by its name."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChartFieldsView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/presentation/experiment/chart": {
+      "post": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Experiment Chart",
+        "description": "A chart of the numbers one experiment's latest session recorded, batch\nby batch, read on its host: each value as recorded, nothing combined.",
+        "operationId": "presented_experiment_chart_api_v1_presentation_experiment_chart_post",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The launch, by its ID.",
+              "title": "Mission"
+            },
+            "description": "The launch, by its ID."
+          },
+          {
+            "name": "experiment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The experiment, by its name.",
+              "title": "Experiment"
+            },
+            "description": "The experiment, by its name."
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_presented_experiment_chart_api_v1_presentation_experiment_chart_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisChartView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "presentation"
+        ],
+        "summary": "Presented Experiment Chart",
+        "description": "A chart of the numbers one experiment's latest session recorded, batch\nby batch, read on its host: each value as recorded, nothing combined.",
+        "operationId": "presented_experiment_chart_api_v1_presentation_experiment_chart_get",
+        "parameters": [
+          {
+            "name": "mission",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The launch, by its ID.",
+              "title": "Mission"
+            },
+            "description": "The launch, by its ID."
+          },
+          {
+            "name": "experiment",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The experiment, by its name.",
+              "title": "Experiment"
+            },
+            "description": "The experiment, by its name."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisChartView"
                 }
               }
             }
@@ -12393,6 +13256,61 @@
             "type": "array",
             "title": "Fields"
           },
+          "combine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Combine"
+          },
+          "combine_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Combine Source"
+          },
+          "combines": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Combines"
+          },
+          "sample_axis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Axis"
+          },
+          "batches": {
+            "type": "integer",
+            "title": "Batches"
+          },
+          "session_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session File"
+          },
           "weight": {
             "anyOf": [
               {
@@ -12431,6 +13349,12 @@
           "entries",
           "role",
           "fields",
+          "combine",
+          "combine_source",
+          "combines",
+          "sample_axis",
+          "batches",
+          "session_file",
           "weight",
           "weighs",
           "analyses",
@@ -13212,6 +14136,67 @@
         "type": "object",
         "title": "Body_presented_chart_check_api_v1_presentation_chart_check_post"
       },
+      "Body_presented_experiment_chart_api_v1_presentation_experiment_chart_post": {
+        "properties": {
+          "measures": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ChartMeasure"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measures",
+            "description": "What the chart measures: 1 to 3, each a quantity with its value, one entry or every entry, or its change along training."
+          },
+          "keep": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep",
+            "description": "The coordinates on the chart's axes (at most two): `batch`, an axis of a measure's entries."
+          },
+          "held": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held",
+            "description": "Coordinates held at one value each."
+          },
+          "bins": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bins",
+            "description": "One measure counted over the batches in this many equal bins per series; null: points."
+          }
+        },
+        "type": "object",
+        "title": "Body_presented_experiment_chart_api_v1_presentation_experiment_chart_post"
+      },
       "BringBack": {
         "properties": {
           "launch": {
@@ -13700,6 +14685,17 @@
             "type": "array",
             "title": "Fields",
             "default": []
+          },
+          "combine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Combine"
           }
         },
         "type": "object",
@@ -13747,6 +14743,17 @@
             },
             "type": "array",
             "title": "Fields"
+          },
+          "combine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Combine"
           }
         },
         "type": "object",
@@ -13757,7 +14764,8 @@
           "ordered",
           "values",
           "axes",
-          "fields"
+          "fields",
+          "combine"
         ],
         "title": "ChartFieldView",
         "description": "A coordinate or a measure a chart can place in a slot (`presentation.ChartField`)."
@@ -14247,6 +15255,139 @@
         ],
         "title": "ColumnView",
         "description": "A hyperparameter column (`reporting.Column`)."
+      },
+      "CombineChoiceChange": {
+        "properties": {
+          "session_file": {
+            "type": "string",
+            "title": "Session File"
+          },
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "combine": {
+            "type": "string",
+            "enum": [
+              "none",
+              "mean",
+              "sum",
+              "min",
+              "max",
+              "last",
+              "concat"
+            ],
+            "title": "Combine",
+            "default": "none"
+          },
+          "weight": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight"
+          },
+          "sample_axis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Axis"
+          },
+          "present": {
+            "type": "boolean",
+            "title": "Present",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_file",
+          "quantity"
+        ],
+        "title": "CombineChoiceChange",
+        "description": "A choice set (`present`), or removed: what the session file says stands again (`combine` is then not read)."
+      },
+      "CombineChoiceList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CombineChoiceView"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "CombineChoiceList"
+      },
+      "CombineChoiceView": {
+        "properties": {
+          "session_file": {
+            "type": "string",
+            "title": "Session File"
+          },
+          "quantity": {
+            "type": "string",
+            "title": "Quantity"
+          },
+          "combine": {
+            "type": "string",
+            "enum": [
+              "none",
+              "mean",
+              "sum",
+              "min",
+              "max",
+              "last",
+              "concat"
+            ],
+            "title": "Combine"
+          },
+          "weight": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight"
+          },
+          "sample_axis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Axis"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_file",
+          "quantity",
+          "combine",
+          "weight",
+          "sample_axis"
+        ],
+        "title": "CombineChoiceView",
+        "description": "How a quantity of the analyses of an analysis session file is combined\nover their batches, as chosen where results are shown: it stands in\nplace of what the session file's `data_recorder` says."
       },
       "ComparedComponentView": {
         "properties": {
@@ -18618,12 +19759,74 @@
           "problems"
         ],
         "title": "LaunchCheck",
-        "description": "What the session an edit makes asks of the GPUs launching it gives\n(`actions.missions.SessionLaunchCheck`): the fewest it runs with, and\nwhy those it would get do not fit it (none: they do, or the host\ncounts its pool itself)."
+        "description": "What a launch's experiments ask of the GPUs it gives them\n(`actions.missions.SessionLaunchCheck`): the fewest they run with (the\nmost any needs), and why those they would get do not fit (none: they\ndo, or the host counts its pool itself)."
       },
       "LaunchCheckRequest": {
         "properties": {
           "edit": {
-            "$ref": "#/components/schemas/Edit"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Edit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "analysed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalysedCheckpoints"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "overrides": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Overrides",
+            "default": []
+          },
+          "vary": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Vary",
+            "default": []
+          },
+          "mission_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mission File"
+          },
+          "jobs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Jobs",
+            "default": []
+          },
+          "recipes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Recipes",
+            "default": []
           },
           "host": {
             "anyOf": [
@@ -18636,6 +19839,17 @@
             ],
             "title": "Host"
           },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
           "gpus": {
             "anyOf": [
               {
@@ -18647,14 +19861,50 @@
               }
             ],
             "title": "Gpus"
+          },
+          "walltime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Walltime"
+          },
+          "fresh_env": {
+            "type": "boolean",
+            "title": "Fresh Env",
+            "default": false
+          },
+          "code_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "commit",
+                  "working_tree"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code From"
+          },
+          "engine_options": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Engine Options",
+            "default": []
           }
         },
         "type": "object",
-        "required": [
-          "edit"
-        ],
         "title": "LaunchCheckRequest",
-        "description": "An edit to launch, on `host` (None: the project's, else the default\none) with `gpus` (None: as the project or the host says)."
+        "description": "A launch of an edit (`LaunchRequest`, whatever it holds: its\noverrides, the values it varies, what it analyses), to check against the\nGPUs it would give its experiments on `host` with `gpus` (None: as the\nproject or the host says)."
       },
       "LaunchCopiedFrom": {
         "properties": {
@@ -22465,6 +23715,17 @@
             "type": "array",
             "title": "Fields"
           },
+          "combine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Combine"
+          },
           "settings": {
             "additionalProperties": true,
             "type": "object",
@@ -22505,6 +23766,7 @@
           "entries",
           "role",
           "fields",
+          "combine",
           "settings",
           "configurations",
           "higher_is_better",
@@ -22685,7 +23947,7 @@
           "higher_is_better"
         ],
         "title": "OverviewAnalysisOutcomeView",
-        "description": "The outcome from analyses the configurations are scored by: an entry (`analysis_entries`), read as\n`field` (null: its role's first) of its `part` (a family's key, a tensor's label; null: their mean), at each\nconfiguration's latest checkpoint analysed or its best."
+        "description": "The outcome from analyses the configurations are scored by: an entry (`analysis_entries`), read as\n`field` (null: by its combine strategy) of its `part` (a family's key, a tensor's label; null: their mean), at each\nconfiguration's latest checkpoint analysed or its best."
       },
       "OverviewAnalysisVersionView": {
         "properties": {
@@ -23363,6 +24625,17 @@
             },
             "type": "array",
             "title": "Fields"
+          },
+          "combine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Combine"
           }
         },
         "type": "object",
@@ -23371,10 +24644,11 @@
           "kind",
           "entries",
           "role",
-          "fields"
+          "fields",
+          "combine"
         ],
         "title": "OverviewQuantityView",
-        "description": "What an analysis mission's analyses recorded: a quantity, its kind (`scalar`, `family`, `tensor`,\n`summary`) and entries, its role and the fields it may be read as (the first by default)."
+        "description": "What an analysis mission's analyses recorded: a quantity, its kind (`scalar`, `family`, `tensor`,\n`summary`) and entries, its role, the fields it may be read as by name, and how it is combined over an\nanalysis's batches (`combine`, what it is read as when no field is asked; null: nothing says one)."
       },
       "OverviewSourceView": {
         "properties": {
@@ -24671,6 +25945,26 @@
             },
             "type": "array",
             "title": "Views"
+          },
+          "recorded_at": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "integer"
+                }
+              ],
+              "type": "array",
+              "maxItems": 3,
+              "minItems": 3
+            },
+            "type": "array",
+            "title": "Recorded At"
           }
         },
         "type": "object",
@@ -24685,7 +25979,8 @@
           "dtype",
           "columns",
           "view",
-          "views"
+          "views",
+          "recorded_at"
         ],
         "title": "QuantityView",
         "description": "Something the sessions recorded (`presentation.Quantity`)."
@@ -24991,6 +26286,28 @@
             },
             "type": "array",
             "title": "Notes"
+          },
+          "combine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Combine"
+          },
+          "batches": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batches"
           }
         },
         "type": "object",
@@ -25012,7 +26329,9 @@
           "table",
           "scatter",
           "picture",
-          "notes"
+          "notes",
+          "combine",
+          "batches"
         ],
         "title": "RecordedValueView",
         "description": "A recorded tensor, table or picture as a view draws it (`presentation.RecordedValue`)."

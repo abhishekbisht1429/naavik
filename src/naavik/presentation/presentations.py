@@ -26,6 +26,18 @@ class PresentationError(Exception):
     """What was asked cannot be presented; the message says why."""
 
 
+class CombineNotChosen(PresentationError):
+    """`quantity` of an analysis was asked for as one value, and nothing
+    says how its records, one per batch, are combined into one: neither
+    where it is recorded (`data_recorder`'s `combine`) nor a choice made
+    where results are shown. Choosing one is what is left to do."""
+
+    def __init__(self, quantity: str, strategies: Sequence[str]):
+        self.quantity, self.strategies = quantity, tuple(strategies)
+        super().__init__(f"{quantity} has no combine: a value per analysis needs its records, one per batch, combined "
+                         f"into one; choose one of {', '.join(self.strategies)}")
+
+
 @dataclass(frozen=True)
 class MissingLaunch:
     """A launch selected that ran on another host and has no fetched copy
@@ -156,6 +168,23 @@ class RecordedSession:
     #: How a file of the session is read, by its path in the session
     #: directory, when the directory is not here: a function giving its bytes.
     read_file: Any = field(default=None, compare=False, repr=False)
+
+
+@dataclass(frozen=True)
+class RecordedAnalysis:
+    """One analysis's session, with what says which analysis it is: taken
+    wherever analyses are selected, for a caller that knows the session (one
+    still running, or on another host) and need not find it."""
+
+    session: RecordedSession
+    #: The analysis session file it ran, as its launch names it: what a combine strategy is chosen for. None: not known.
+    session_file: str | None = None
+    #: The checkpoint it analysed: the training's launch and experiment, and the iteration.
+    trained: tuple[str, str] = ("", "")
+    checkpoint: int = 0
+    #: Its own launch and experiment.
+    launch: str | None = None
+    experiment: str | None = None
 
 
 @dataclass(frozen=True)
@@ -435,7 +464,8 @@ class AnalysisQuantity:
     its members or files."""
 
     name: str
-    #: `scalar`, `family` (scalars by key, read as one), `tensor` or `summary` (a tensor reduced where recorded).
+    #: `scalar`, `family` (scalars by key, read as one), `tensor`, `summary` (a tensor reduced where recorded) or
+    #: `table` (no value per analysis: its batches' rows can only be appended, `concat`).
     kind: str
     #: The axis its entries are along, and their labels; None and () for a scalar.
     axis: str | None
@@ -450,6 +480,21 @@ class AnalysisQuantity:
     analyses: int
     #: Its entries' axes, each apart (`axis` and `entries` flatten them: `head × layer`, `cls, 0`); () for a scalar.
     axes: tuple[EntryAxis, ...] = ()
+    #: How its records, one per batch, are combined into an analysis's result (one of `naavik.quantities.COMBINES`);
+    #: None: not combined. And where that comes from: `config` (where it is recorded), `override` (a choice made
+    #: where results are shown), None with no strategy. `mixed`: the analyses shown do not agree, and no one
+    #: strategy stands for them all.
+    combine: str | None = None
+    combine_source: str | None = None
+    #: The strategies it can be combined by.
+    combines: tuple[str, ...] = ()
+    #: The axis of a tensor that holds its samples (None: none, or not a tensor).
+    sample_axis: str | None = None
+    #: The most records (one per batch) any one analysis shown has of it.
+    batches: int = 0
+    #: The analysis session file whose analyses recorded it: what a choice of its strategy is made for. None: the
+    #: analyses shown ran several files (narrow to one), or their records name none.
+    session_file: str | None = None
 
 
 @dataclass(frozen=True)
@@ -668,8 +713,10 @@ class ChartField:
     values: tuple = ()
     #: The entry axes: of a measure that keeps its entries, or (one) of an entry coordinate.
     axes: tuple[str, ...] = ()
-    #: The values an analysis's measure may be (`mean`, `min`, `max`, `last`), the first given unasked.
+    #: The values a measure may be asked for by name (`mean`, `sum`, `min`, `max`, `last`).
     fields: tuple[str, ...] = ()
+    #: A measure's combine strategy: the value it has when none is asked for by name; None: nothing says one.
+    combine: str | None = None
 
 
 @dataclass(frozen=True)
@@ -860,6 +907,10 @@ class RecordedValue:
     scatter: ValueScatter | None = None
     picture: ValuePicture | None = None
     notes: tuple[str, ...] = ()
+    #: Of an analysis's quantity combined over its batches (`combined_value`): the strategy, and how many batches
+    #: it combines (`iteration` is then the last of them). None each: one iteration's value, as recorded.
+    combine: str | None = None
+    batches: int | None = None
 
     def as_json(self) -> dict[str, Any]:
         return dataclasses.asdict(self)
@@ -961,4 +1012,4 @@ def _bands(raw) -> tuple[Band, ...]:
 __all__ = ["Across", "AcrossLine", "AcrossPoint", "Band", "BandBucket", "Budget", "ComparedTable", "Difference",
            "RecordedValue", "VIEWS", "ValueCells", "ValueHistogram", "ValueImage", "ValueLine", "ValueTable",
            "ValuesCompared", "Curves", "CurvesUpdate", "DEFAULT_POINTS", "IterationRange", "Line",
-           "LineBucket", "MissingLaunch", "NotFetched", "PresentationError", "RecordedSession", "Selection"]
+           "LineBucket", "MissingLaunch", "NotFetched", "PresentationError", "RecordedAnalysis", "RecordedSession", "Selection"]

@@ -13,6 +13,8 @@ from collections.abc import Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
 
+import numpy as np
+
 from naavik.presentation import selecting
 from naavik.presentation.expressions import sessions_of
 from naavik.presentation.presentations import RecordedSession, Selection
@@ -119,6 +121,10 @@ class Quantity:
     view: str | None = None
     #: What it can be drawn as (`recorded_value`'s `view`); a scalar, as curves.
     views: tuple[str, ...] = ("line",)
+    #: The iterations it was recorded at, in any of those sessions, as runs
+    #: (first, last, step): recorded at every iteration from 1 to 157 is
+    #: ((1, 157, 1),); every tenth, ((10, 150, 10),).
+    recorded_at: tuple[tuple[int, int, int], ...] = ()
 
 
 def quantities(sessions: Selection | Sequence[RecordedSession]) -> list[Quantity]:
@@ -132,6 +138,7 @@ def quantities(sessions: Selection | Sequence[RecordedSession]) -> list[Quantity
                                                 "last": max(iterations), **described})
         entry["sessions"] += 1
         entry["recordings"] += len(iterations)
+        entry.setdefault("at", []).append(np.asarray(list(iterations), np.int64))
         entry["first"], entry["last"] = min(entry["first"], min(iterations)), max(entry["last"], max(iterations))
 
     with ExitStack() as held:
@@ -149,8 +156,28 @@ def quantities(sessions: Selection | Sequence[RecordedSession]) -> list[Quantity
                      first_iteration=int(entry["first"]), last_iteration=int(entry["last"]),
                      shape=entry.get("shape"), dtype=entry.get("dtype"), columns=entry.get("columns"),
                      view=entry.get("view"),
-                     views=("line",) if kind == "scalar" else views_of(kind, entry["shape"]))
+                     views=("line",) if kind == "scalar" else views_of(kind, entry["shape"]),
+                     recorded_at=_runs(np.unique(np.concatenate(entry["at"]))))
             for (name, kind), entry in sorted(found.items())]
+
+
+def _runs(iterations: np.ndarray) -> tuple[tuple[int, int, int], ...]:
+    """Iterations in order, each once, as runs (first, last, step) of evenly spaced ones."""
+    if len(iterations) > 2:                                    # the usual case, without a walk: evenly spaced
+        first, last, step = int(iterations[0]), int(iterations[-1]), int(iterations[1]) - int(iterations[0])
+        if np.array_equal(iterations, np.arange(first, last + 1, step)):
+            return ((first, last, step),)
+    at = iterations.tolist()
+    runs, start = [], 0
+    while start < len(at):
+        end, step = start, 1
+        if start + 1 < len(at):
+            end, step = start + 1, at[start + 1] - at[start]
+            while end + 1 < len(at) and at[end + 1] - at[end] == step:
+                end += 1
+        runs.append((at[start], at[end], step))
+        start = end + 1
+    return tuple(runs)
 
 
 __all__ = ["LEVELS", "Provenance", "ProvenanceNode", "Quantity", "SessionsProvenance", "provenance", "quantities"]

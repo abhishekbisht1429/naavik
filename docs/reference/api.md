@@ -153,21 +153,37 @@ bins=30, over=None, across=None, columns=None, budget=Budget())` returns a
 `RecordedValue` (a tensor, table or picture as `view` draws it: `lines`, `cells`,
 `histogram`, `image`, `table`, `scatter` or `picture`; `views`, `iterations`, `at`, `notes`) and
 For analyses of a training's checkpoints:
-`analysis_values(selection, quantity, *, field=None, repeats="newest")` (an
-`AnalysisValues`: `field`, `role`, `axis`, `cells`: `AnalysisCell`s),
-`analysis_quantities(selection, *, analysis=None)` (an `AnalysisQuantities`:
-what they measured, the runs analysed, the settings they differ in) and
+`analysis_values(selection, quantity, *, field=None, repeats="newest",
+combines=None)` (an `AnalysisValues`: `field`, `role`, `axis`, `cells`:
+`AnalysisCell`s), `analysis_quantities(selection, *, analysis=None,
+combines=None)` (an `AnalysisQuantities`: what they measured, each with its
+`combine` strategy, where it comes from and the session file a choice is
+made for; the runs analysed, the settings they differ in),
+`combined_value(selection, quantity, *, analysis=None, combines=None,
+view=None, ...)` (one analysis's quantity combined over its batches, a
+`RecordedValue` with its `combine` and `batches`) and
 `analysis_chart(selection, measures, keep=(), *, held=None, averaged=(),
 bins=None, along="iteration", repeats="newest", analysis=None,
-checkpoints=None)`, every chart of them (an `AnalysisChart`: `measures`,
+checkpoints=None, combines=None)`, every chart of them (an `AnalysisChart`: `measures`,
 `keep`, `coordinates`: `ChartCoordinate`s saying each one's treatment,
 `series`: `ChartSeries` of `ChartPoint`s or a histogram each, `ranges`,
 `notes`); a measure is a `ChartMeasure(quantity, field=None, entry=None,
 change=None, distance="l2")`. `chart_fields(quantities)` gives what is on
 offer (`ChartFields`), and `check_chart(fields, placed)` what a placement in
 `SLOTS` makes (`ChartCheck`: its `form`, one of `FORMS`, or the rule it
-breaks). `field`: `mean`, `min`, `max`, and `last` for a quantity of role
-`progress`; `repeats`: `newest` or `pooled`.
+breaks). `field`: `mean`, `sum`, `min`, `max` or `last`; None: by the
+quantity's combine strategy (`naavik.quantities.COMBINES`), as `combines`
+chooses (`{(analysis session file, quantity): CombineChoice(combine,
+weight=None, sample_axis=None)}`) or as it was recorded, and
+`CombineNotChosen` (a `PresentationError`) when neither says one;
+`repeats`: `newest` or `pooled`.
+`batch_fields(session)` and `batch_chart(session, measures, keep=(), *, held=None,
+bins=None)` are the same for one `RecordedSession`'s numbers batch by batch, along
+the coordinate `BATCH`, nothing combined.
+`analysis_values`, `analysis_quantities` and `combined_value` also take a
+`RecordedAnalysis(session, session_file=None, trained=("", ""), checkpoint=0,
+launch=None, experiment=None)` in place of the selection: one analysis whose
+session is already known, one still running included.
 `compared_values(a, b, quantity, ...)` a `ValuesCompared` (`a`, `b`,
 `difference`, `summary`: a `Difference`; or `table`: a `ComparedTable`).
 A `RecordedSession(session_id, session_dir, group=None, scalars=None,

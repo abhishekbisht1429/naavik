@@ -85,7 +85,7 @@ test("two analyses from a launch's page are two launches of the analysis session
   await standing.getByRole("list", { name: "Each analysis" }).getByRole("link").first().click();
   await expect(page.getByRole("heading", { name: /^Analysis: cpu\/seeds\/00[01] at iteration [24]$/ })).toBeVisible({ timeout: 60_000 });
   await expect(page.getByRole("heading", { name: "Recorded" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Log", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Log", exact: true })).toBeVisible();
   await expect(page.getByRole("tab", { name: /^(Metrics|Logs|Record)/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Run details" })).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/analysis-experiment.png`, fullPage: true });

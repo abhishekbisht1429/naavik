@@ -161,6 +161,11 @@ def mean(summaries) -> np.ndarray:
     return operators().mean(summaries)
 
 
+def total(summaries) -> np.ndarray:
+    """The sum of each summary's counted values (each times its weight); NaN without one."""
+    return operators().total(summaries)
+
+
 def sample_deviation(summaries) -> np.ndarray:
     """The sample standard deviation (n − 1) of each summary's counted
     values; NaN with fewer than two."""
@@ -169,4 +174,4 @@ def sample_deviation(summaries) -> np.ndarray:
 
 __all__ = ["Field", "NO_ITERATION", "field_of_values", "gather", "joined", "lift", "mean", "merge", "parts",
            "push_forward",
-           "restrict", "sample_deviation", "summaries_of_values"]
+           "restrict", "sample_deviation", "summaries_of_values", "total"]

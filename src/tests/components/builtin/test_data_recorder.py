@@ -470,6 +470,41 @@ def test_a_declaration_reads_back_the_same_from_plain_data_and_from_the_session_
             QuantityDeclaration.from_json(wrong)
 
 
+def test_how_a_quantity_is_combined_over_batches_is_declared_where_it_is_recorded(tmp_path):
+    from naavik.quantities import COMBINES, QuantityDeclaration
+
+    assert COMBINES == ("mean", "sum", "min", "max", "last", "concat")
+    declare_results(accuracy=lambda i: 0.5, batch=lambda i: 4, correct=lambda i: 2, scores=lambda i: torch.zeros(3 + i, 2),
+                    rows=lambda i: {"image": [i, i + 1], "iou": [0.5, 0.6]}, activations=lambda i: torch.zeros(4, 3))
+    session = build_session(tmp_path, recorder(
+        scalars=scalars({"acc": {"key": "accuracy", "combine": "mean", "weight": "batch_size"}, "batch_size": "batch",
+                         "n_correct": {"key": "correct", "combine": "sum"}}),
+        tensors={"call_every": 1, "values": {"scores": {"key": "scores", "axes": ["image", "metric"], "sample_axis": "image",
+                                                        "combine": "concat"}}},
+        tables={"call_every": 1, "values": {"per_image": {"key": "rows", "combine": "concat"}}},
+        summaries={"call_every": 1, "values": {"activations": {"key": "activations", "axes": ["sample", "unit"],
+                                                               "sample_axis": "sample", "combine": "max"}}}))
+    _run(session, 2)
+
+    (said,) = _declared(session)
+    declared = said.declarations()
+    assert {name: each.combine for name, each in declared.items()} == {
+        "acc": "mean", "n_correct": "sum", "scores": "concat", "per_image": "concat", "activations": "max"}
+    assert "batch_size" not in declared                                       # nothing said of it: not combined
+    assert QuantityDeclaration.from_json(json_round_trip(declared["acc"].as_json())) == declared["acc"]
+
+
+def test_a_weight_and_a_progress_role_already_say_how_a_quantity_is_combined():
+    from naavik.quantities import QuantityDeclaration
+
+    assert QuantityDeclaration().combined_by is None                          # nothing chooses one for it
+    assert QuantityDeclaration(weight="n").combined_by == "mean"              # a weight is a mean's
+    assert QuantityDeclaration(role="progress").combined_by == "last"         # the last step's value is its result
+    assert QuantityDeclaration(role="sample").combined_by is None
+    assert QuantityDeclaration(role="progress", combine="max").combined_by == "max"    # what is said stands
+    assert QuantityDeclaration(axes=("sample",), sample_axis="sample").combined_by is None
+
+
 def json_round_trip(data):
     import json
 
@@ -483,7 +518,7 @@ def json_round_trip(data):
     ({"scalars": {"values": {"acc": {"key": "x", "weight": "acc"}}}}, r"a quantity is not its own weight"),
     ({"scalars": {"values": {"acc": {"key": "x", "weight": "n"}, "n": {"key": "y", "family": "layer"}}}},
      r"names 'n', a family: a weight is one scalar"),
-    ({"scalars": {"values": {"acc": {"key": "x", "view": "line"}}}}, r"scalars.values.acc is \{key, weight, role, family\}, key required"),
+    ({"scalars": {"values": {"acc": {"key": "x", "view": "line"}}}}, r"scalars.values.acc is \{key, weight, role, family, combine\}, key required"),
     ({"scalars": {"values": {"acc": {"weight": "n"}}}}, r"key required"),
     ({"scalars": {"values": {"acc": {"key": "x", "family": "a/b"}}}}, r"family names an axis, not a path"),
     ({"scalars": {"call_every": 4, "values": {"n": "y"}}, "tensors": {"call_every": 6, "values": {"t": {"key": "x", "weight": "n"}}}},
@@ -498,7 +533,16 @@ def json_round_trip(data):
     ({"tensors": {"values": {"t": {"key": "x", "axes": ["a"], "family": "a"}}}}, r"the family's axis 'a' is not one of the value's own axes"),
     ({"scalars": {"values": {"n": "y"}}, "tensors": {"values": {"t": {"key": "x", "axes": ["a"], "sample_axis": "a", "weight": "n"}}}},
      r"a sample axis or a weight, not both"),
-    ({"tables": {"values": {"r": {"key": "x", "role": "sample"}}}}, r"tables.values.r is \{key, view\}, key required"),
+    ({"tables": {"values": {"r": {"key": "x", "role": "sample"}}}}, r"tables.values.r is \{key, view, combine\}, key required"),
+    ({"scalars": {"values": {"acc": {"key": "x", "combine": "median"}}}},
+     r"scalars.values.acc: combine is one of mean, sum, min, max, last, concat; got 'median'"),
+    ({"scalars": {"values": {"acc": {"key": "x", "weight": "n", "combine": "sum"}, "n": "y"}}},
+     r"a weight is what a mean weighs each value by: with combine 'sum' it has no use"),
+    ({"tensors": {"values": {"t": {"key": "x", "combine": "concat"}}}},
+     r"tensors.values.t: combine concat joins a tensor's records along its sample axis; name it"),
+    ({"tables": {"values": {"r": {"key": "x", "combine": "mean"}}}}, r"tables.values.r.combine is one of concat for tables; got 'mean'"),
+    ({"summaries": {"values": {"s": {"key": "x", "combine": "concat"}}}},
+     r"summaries.values.s.combine is one of mean, sum, min, max, last for summaries; got 'concat'"),
 ])
 def test_a_declaration_that_cannot_be_read_is_refused_when_the_session_is_built(tmp_path, config, problem):
     with pytest.raises(ValueError, match=problem):
@@ -591,7 +635,7 @@ def test_a_summary_is_reduced_on_the_device_its_value_is_on(tmp_path):
 
 
 @pytest.mark.parametrize("config, problem", [
-    ({"summaries": {"values": {"s": {"key": "x", "weight": "n"}}}}, r"summaries.values.s is \{key, view, axes, labels, sample_axis, role\}, key required"),
+    ({"summaries": {"values": {"s": {"key": "x", "weight": "n"}}}}, r"summaries.values.s is \{key, view, axes, labels, sample_axis, role, combine\}, key required"),
     ({"summaries": {"values": {"s": {"key": "x", "sample_axis": "sample"}}}}, r"summaries.values.s: sample_axis is one of the value's axes"),
     ({"summaries": {"call_every": 0, "values": {"s": "x"}}}, r"summaries.call_every"),
     ({"summaries": {}}, r"data_recorder.summaries records nothing: give values"),

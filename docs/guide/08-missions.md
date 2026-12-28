@@ -441,7 +441,9 @@ score), or **a side has one run** (its noise is borrowed from the others).
 The ★ best is the best mean; when it is not clearly better than some others,
 its panel names them. A step of the path counts as better by the same rule. **Outcome** picks what scores the dots (a tag of
 its sessions, the last value or the best, which way is better), and **Graph
-| Tree** draws the same configurations as a tree. Clicking a dot shows that
+| Tree** draws the same configurations as a tree: its thick branch leads to the
+selected configuration (white; gold when that is the best), wherever on the page
+it was selected, and the tree scrolls to it. Clicking a dot shows that
 configuration: its score, what differs from its session file, its runs and
 curves, **Compare with…** and **Launch again with…**. Below: **What each
 setting does** (the pairs that differ in one setting only: the value ahead in
@@ -496,10 +498,10 @@ are told apart by the day they were made, *(Dec 21)*, with the time where
 the day is shared. The selected configuration's charts are the figures of
 the other pages (zoom, a read-out under the pointer, a legend that hides
 lines): what scores the page first, each as wide as the panel and side by
-side only where both have room. Scored by an analysis, the first is that
+side only where both have room. Scored by an analysis, the chart is of that
 quantity at the configuration's checkpoints analysed, and its own sessions'
-metric is a second chart that says so (*its own sessions: not what scores
-the page*). Values at a single checkpoint are no chart: they are said in its
+metric is not drawn. Scored by its own sessions' metric, that is drawn first,
+then what its analyses recorded. Values at a single checkpoint are no chart: they are said in its
 place (*one checkpoint is no curve*), as is a configuration not analysed, in
 the pair compared too; no other metric is drawn for them. A single run is
 one line, with no mean of one beside it. **Results** links each training
@@ -554,7 +556,7 @@ Everything a training launch's page shows -- the Launch, Setup and
 Experiment Run phases with its runs, Usage, Action history, its chain, and
 the actions an analysis rarely needs (Resume or restart, Compare sessions,
 Cancel some; an analysis runs one pass, so there is no Extend) -- is under
-**Run details**, below. Its **Runs** there are drawn by the stages a run
+**Run details**, above the results. Its **Runs** there are drawn by the stages a run
 goes through and not along training: the scale is a run's strip -- *setup*,
 then each step and hook of its one iteration, or *pass over the data* when
 it goes through a `data_manager`'s batches, then *wrap-up* -- named once
@@ -573,8 +575,9 @@ unchanged.
 titled by what it analysed (*Analysis: RUN at iteration N*), with its own
 name under it and links to the launch it analysed and to its own launch.
 Its page has no tabs: **Recorded** shows its numbers (a table of the values
-it recorded, or their charts) and its recorded data, then **Log** shows its
-run's log. While it runs, a strip under its title shows where it stands
+it recorded, or their charts) and its recorded data, then **Log**, folded, holds its
+run's log: opened, the browser remembers it, and it opens by itself when the
+run failed. While it runs, a strip under its title shows where it stands
 among its stages: *setup*, each step and hook of its one iteration (or
 *pass over the data*, with the batch it is at, how fast, about how long is
 left, and the chain each batch runs with the step running now in bold),
@@ -791,9 +794,21 @@ checkpoint was trained with (see [comparing analysis launches](12-comparing-sess
 analyses run before tasks kept that config: their varied values only).
 Runs that differ only in their seed can be shown each or averaged.
 
-First is the **overview**: the metric chosen in its title (**Overview metric**) against iteration (each
-run's entries as a heatmap, for a metric with entries such as a value per
-layer). It collapses but is never removed.
+First are the **Recorded values**: a tree round its root of the names of what the analyses recorded, split at
+`/`, a dict's entries its leaves. Out from each leaf goes a line along training, the first checkpoint selected
+inmost: a line per run on the leaf's own scale, a ring per checkpoint. At its end is its value, combined over each
+analysis's batches (of several, the lowest and the highest), and which strategy combined it (**no combine**: it has
+none, and nothing is assumed; a tensor says its axes). Drag to move the tree; Ctrl or ⌘ and the wheel, a pinch, or
+its buttons zoom. A branch clicked closes or opens. A leaf clicked adds its chart under the tree;
+clicked again, the chart goes. The page opens with the first value charted, unless that is a dict. A leaf's chart is:
+
+- a number, against iteration; with every selected checkpoint at one iteration, its **Table**, a row per run;
+- a tensor of one axis, as a heatmap of iteration and that axis; at one iteration, its values along the axis;
+- a tensor of more axes, as a heatmap of its first two at one checkpoint, chosen on the chart (the last at first).
+
+Any other chart of them, a dict's entries as a heatmap or surface too, is made with **Add chart**.
+Tables recorded are named under the tree; they are shown on each analysis's own page.
+The recorded values collapse but are never removed.
 Below it are the **Charts**, none at first.
 
 Charts are named as *y vs x*: `acc vs iteration`, `acc vs lr × wd`, `norm[fc1] vs iteration`,
@@ -810,7 +825,9 @@ the channels **x**, **y**, **z** and **color**: press a row's x, y, z or c, drag
 channel takes any field as long as the whole still makes a chart, whatever the order: a field that
 cannot go in a channel is greyed and says why, as the framework decides it
 (`naavik.presentation.check_chart`), and the editor names the chart and its form (`acc vs iteration —
-line`). A metric in a channel is set further there: **reduce over samples** (mean, min, max), all
+line`). A metric in a channel is set further there: its **Combine over batches** control (the
+quantity's own strategy, the same on every chart of it: see
+[Analysis sessions](07-analysis-sessions.md#combine-over-batches-on-the-pages)), all
 entries or one, and **transform**: none, **Δ vs previous checkpoint** or **Δ vs final checkpoint**
 (as **‖Δ‖₂ (L2)** or **‖Δ‖₂ / ‖x‖₂ (relative L2)**). With nothing placed, **Suggestions** offers a few
 metrics against iteration.

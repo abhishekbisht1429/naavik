@@ -35,7 +35,7 @@ export function WhatItRecorded({ file, experiments, name, outcome }: {
 function Recorded({ quantity, outcome }: { quantity: Quantity; outcome: boolean }) {
   const format = scoreFormat(quantity.points.map(([, value]) => value));
   const last = quantity.points.length ? quantity.points[quantity.points.length - 1]! : null;
-  const read = quantity.role === "progress" ? `role: progress → ${quantity.field ?? "last"}` : `over its samples → ${quantity.field ?? "mean"}`;
+  const read = quantity.field ? `combine: ${quantity.field}` : "no combine";
   const entries = quantity.entries ? ` · ${quantity.entries} ${quantity.kind === "family" ? "keys" : "entries"} → one, or their mean` : "";
   return (
     <div className="mo-recorded" aria-label={`${quantity.name} recorded`}>

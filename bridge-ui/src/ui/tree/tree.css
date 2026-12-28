@@ -64,3 +64,17 @@
 
 /* The box a tree taller than the page scrolls in: a thin bar, in the tree's own colours. */
 .tree-diagram .tree-scroller { scrollbar-width: thin; scrollbar-color: var(--tree-dim) transparent; overscroll-behavior: auto; }
+
+/* The dots along a line (`Dot`): a run's checkpoints, a value's batches. */
+.tree-diagram .tree-dot-analysed,
+.tree-diagram .tree-dot-saved {
+  stroke-opacity: calc(0.6 + 0.4 * var(--tree-glow));
+}
+.tree-diagram .tree-dot-centre {
+  fill: var(--tree-lit);
+}
+[data-neon][data-mantine-color-scheme="dark"] .tree-diagram .tree-dot-saved,
+[data-neon][data-mantine-color-scheme="dark"] .tree-diagram .tree-dot-analysed,
+[data-neon][data-mantine-color-scheme="dark"] .tree-diagram .tree-dot-selected {
+  filter: drop-shadow(0 0 2px var(--tree-lit));
+}

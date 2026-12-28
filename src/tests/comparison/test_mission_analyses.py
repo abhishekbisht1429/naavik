@@ -18,6 +18,7 @@ from naavik.comparison.overview import configuration_graph, mission_overview
 from naavik.components.builtin.observability import SessionMetrics
 from naavik.launcher.ports.targets import this_machine
 from naavik.launcher.services.batches import load_receipts
+from naavik.quantities import SessionQuantitiesDeclared
 from naavik.session.session_events import SESSION_EVENTS_FILE
 from tests.comparison.launches import launched, recipe, session
 from tests.comparison.test_mission_overview import LR, fetch
@@ -45,6 +46,7 @@ def analysis_launch(receipts, root, trained, analyses, *, name="probe-1", file="
         (task_dir / "record.json").write_text(json.dumps({"exit_status": 0, "source": source,
                                                           "config_file": "configs/probe.yaml"}))
         with events.EventWriter(events.FileStore(session_dir / SESSION_EVENTS_FILE)) as writer:
+            writer.emit(SessionQuantitiesDeclared(quantities={"acc": {"combine": "mean"}}))
             writer.emit(SessionMetrics(iteration=1, values={"acc": acc}))
     receipt = {"batch_id": name, "batch_dir": str(root), "status": "submitted", "nodes": {},
                **this_machine().receipt_fields(), "source_missions": [trained.launch], "manifest": file,
@@ -290,6 +292,7 @@ def analysed_run(fetched, launch, task, trained, experiment, checkpoint, acc):
               "checkpoint": f"/m/{trained.launch}/tasks/{experiment}/checkpoints/{checkpoint}", "variant": []}
     (session_dir.parent.parent / "record.json").write_text(json.dumps({"exit_status": 0, "source": source}))
     with events.EventWriter(events.FileStore(session_dir / SESSION_EVENTS_FILE)) as writer:
+        writer.emit(SessionQuantitiesDeclared(quantities={"acc": {"combine": "mean"}}))
         writer.emit(SessionMetrics(iteration=1, values={"acc": acc}))
 
 

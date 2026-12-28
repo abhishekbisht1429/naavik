@@ -581,32 +581,72 @@ class SessionLaunchCheck:
     problems: tuple[str, ...]
 
 
-def session_launch_check(session_file: Path, session: Mapping, selection: HostSelection, report: Reporter, *,
-                         gpus: int | None = None) -> SessionLaunchCheck:
-    """Check `session` (what the session file makes, its edits applied)
-    against the GPUs launching it on the selected host gives it: `gpus`
-    when chosen, else the project's or the host's whole pool, as
-    `compile_session_mission` resolves them; nothing is compiled and no
-    host is asked (a pool counted on the host is not known here)."""
-    from naavik.launcher.config.schema import PROJECT_FILE, WHOLE_POOL, parse_resources
-    from naavik.launcher.config.topology import check_topology, gpus_needed
+#: How many of a launch's experiments are checked before launching at most
+#: (`session_launch_check`): the launch checks every one.
+_CHECKED_AT_MOST = 1024
+
+
+def _session_mission(relative: str, project, *, overrides: Sequence[str] = (), note: str | None = None,
+                     gpus: int | None = None, walltime: str | None = None,
+                     override_entries: Sequence[Mapping] = (), after: Sequence[str] = (),
+                     engine_options: Sequence[str] = (), analysed: "Analysed | None" = None,
+                     vary: Sequence[Mapping] = ()) -> dict:
+    """The mission a launch of the session file `relative` is, as it is
+    written (`quick_run.run_manifest`; the arguments as
+    `compile_session_mission` has them): what is compiled to launch it, and
+    what is checked before."""
+    from naavik.launcher.config.schema import PROJECT_FILE
+    from naavik.launcher.services import quick_run
+
+    return quick_run.run_manifest(
+        config=relative, project=PROJECT_FILE, run_defaults=project.run_defaults,
+        overrides=list(overrides), note=note, gpus=gpus, walltime=walltime,
+        override_entries=override_entries, after=[*after, *(analysed.after if analysed else ())],
+        engine_options=engine_options, recipes=analysed.recipes() if analysed else None, vary=vary)
+
+
+def session_launch_check(session_file: Path, session: Mapping, selection: HostSelection, report: Reporter,
+                         **launched) -> SessionLaunchCheck:
+    """Check a launch of a session file against the GPUs it gives its
+    experiments on the selected host. `session`: what the file makes;
+    `launched`: the launch, as `compile_session_mission` takes it (`gpus`,
+    `override_entries`, `vary`, `analysed` ...). The mission is the one the
+    launch compiles (`_session_mission`), its jobs read as compiling reads
+    them (`schema.parse_jobs`: the rest of the mission is not needed), and
+    each experiment's session is made as compiling makes it
+    (`compiler.recipe_sessions`), so what is checked is what would run: the
+    most GPUs any experiment needs, and every one's problems, each once
+    (`compiler.gpu_problems`, as compiling reports them). Nothing is
+    compiled and no host is asked (a pool counted on the host is not known
+    here, nor the checkpoint an analysis reads); the first
+    `_CHECKED_AT_MOST` experiments are checked."""
+    import itertools
+
+    from naavik.launcher.compile.compiler import gpu_problems, recipe_sessions, with_whole_pool
+    from naavik.launcher.config.schema import parse_jobs
+    from naavik.launcher.config.topology import gpus_needed
     from naavik.launcher.errors import Problems
     from naavik.launcher.scheduler import get_scheduler
 
-    _, _, project = _session_project(session_file, "naavik launch --session")
+    config, repository, project = _session_project(session_file, "naavik launch --session")
     profile = _session_host(project, selection, report)
-    written = dict(project.run_defaults.resources)
-    if gpus is not None:
-        written["gpus"] = gpus
+    relative = config.relative_to(repository.root.resolve()).as_posix()
+    label = f"{SESSION_LAUNCH_LABEL}{relative}"
     problems = Problems()
-    resources = parse_resources(written, f"{PROJECT_FILE}.quick_run_defaults.per_experiment", problems)
+    jobs = parse_jobs(_session_mission(relative, project, **launched)["jobs"], label, label, problems)
     problems.raise_if_any()
-    if gpus is None and _whole_pool(profile, project):
-        resources = replace(resources, gpus=WHOLE_POOL)
+    if launched.get("gpus") is None and _whole_pool(profile, project):
+        jobs = with_whole_pool(jobs)
     # A scheduler without a pool of naavik's (any but the builtin one) says none.
     pool = getattr(get_scheduler(profile.scheduler).dialect(profile.scheduler_settings), "gpu_pool", None)
-    return SessionLaunchCheck(gpus_needed(session),
-                             tuple(problem.message for problem in check_topology(session, resources, pool)))
+    made = itertools.islice(((group, each) for group in jobs for experiment in group.experiments
+                             for each in recipe_sessions(session, experiment.overrides, experiment.matrix)),
+                            _CHECKED_AT_MOST)
+    needed, found = 0, {}
+    for group, each in made:
+        needed = max(needed, gpus_needed(each))
+        found.update(dict.fromkeys(problem.message for problem in gpu_problems(each, group.resources, pool)))
+    return SessionLaunchCheck(needed, tuple(found))
 
 
 def _whole_pool(profile, project) -> bool:
@@ -652,11 +692,9 @@ def compile_session_mission(session_file: Path, selection: HostSelection, *,
     relative = config.relative_to(root).as_posix()
     if refused := _needs_allocation(profile, project, relative):
         raise HpcError(refused)
-    manifest = quick_run.run_manifest(
-        config=relative, project=PROJECT_FILE, run_defaults=project.run_defaults,
-        overrides=list(overrides), note=note, gpus=gpus, walltime=walltime,
-        override_entries=override_entries, after=[*after, *(analysed.after if analysed else ())],
-        engine_options=engine_options, recipes=analysed.recipes() if analysed else None, vary=vary)
+    manifest = _session_mission(relative, project, overrides=overrides, note=note, gpus=gpus, walltime=walltime,
+                                override_entries=override_entries, after=after, engine_options=engine_options,
+                                analysed=analysed, vary=vary)
     label = f"{SESSION_LAUNCH_LABEL}{relative}"
     compiled = compile_plan(
         manifest_path=label, repository=repository, profile=profile,

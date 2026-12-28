@@ -54,11 +54,38 @@ export function figureSlots(encoding: ChartEncoding): ChartSlots {
   return slots;
 }
 
-/** A quantity through training: its value up; with entry axes, each run's entries as a grid (the first axis up,
+/** `encoding` with no measure naming its own value of each analysis: each is read by its quantity's combine
+ * strategy (a chart kept from before a quantity had one may still name a value). */
+export function byCombine(encoding: ChartEncoding): ChartEncoding {
+  return Object.fromEntries(Object.entries(encoding).map(([slot, pick]) =>
+    [slot, pick?.measure ? { ...pick, measure: { ...pick.measure, field: null } } : pick])) as ChartEncoding;
+}
+
+/** What a page's charts are placed along, and how its fields are said: checkpoints along training, or a session's batches. */
+export interface ChartSpace {
+  /** The place coordinate, as the core names it. */
+  place: string;
+  /** What the group it is listed in is called, and what it is. */
+  group: string;
+  placeHint: string;
+  /** What a measure has one value per. */
+  per: string;
+  /** Whether a measure's change from another checkpoint can be charted. */
+  changes: boolean;
+}
+
+export const ALONG_TRAINING: ChartSpace = {
+  place: PLACE_ALONG_TRAINING, group: "Training", placeHint: "where each checkpoint is along training", per: "analysis", changes: true,
+};
+/** `batch`: the core's `presentation.BATCH`. */
+export const ALONG_BATCHES: ChartSpace = { place: "batch", group: "Batches", placeHint: "the batch that recorded each value", per: "batch", changes: false };
+
+/** A quantity through training (or along another `place`): its value up; with entry axes, each run's entries as a grid (the first axis up,
  * the quantity in colour). */
-export function throughTraining(quantity: { name: string; axes: readonly string[] }, field: string | null = null): ChartEncoding {
+export function throughTraining(quantity: { name: string; axes: readonly string[] }, field: string | null = null,
+  along: string = PLACE_ALONG_TRAINING): ChartEncoding {
   const measure = { measure: { quantity: quantity.name, field } };
-  const place = { coordinate: PLACE_ALONG_TRAINING };
+  const place = { coordinate: along };
   return quantity.axes[0] ? { x: place, y: { coordinate: quantity.axes[0] }, colour: measure } : { x: place, y: measure };
 }
 

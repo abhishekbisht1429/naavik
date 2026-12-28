@@ -4,10 +4,11 @@ what changed since a cursor; what they recorded; and where they come from."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import APIRouter, Body, Depends, Query
+from fastapi import APIRouter, Body, Depends, Query, Request
 
+from naavik.bridge.api.model import ApiModel
 from naavik.bridge.api.v1.comparisons import Compared
 from naavik.bridge.api.v1.routing import FromDomain, Reading, domain_route
 from naavik.presentation import DEFAULT_POINTS, AnalysedCheckpoint, ChartFields, ChartMeasure, ChartPick
@@ -139,6 +140,8 @@ class QuantityView(FromDomain):
     view: str | None
     #: What it can be drawn as.
     views: list[str]
+    #: The iterations it was recorded at, as runs (first, last, step) of evenly spaced ones.
+    recorded_at: list[tuple[int, int, int]]
 
 
 @domain_route(router, "/presentation/quantities", list[QuantityView])
@@ -301,9 +304,22 @@ class AnalysisQuantityView(FromDomain):
     #: The axis its entries are along, and their labels; None and [] for a scalar.
     axis: str | None
     entries: list[str]
-    #: `sample` or `progress`, and the values it may be asked for (the first is given unasked).
+    #: `sample` or `progress`, and the values it may be asked for by name.
     role: str
     fields: list[str]
+    #: How its records, one per batch, are combined into an analysis's result; None: not combined. Where that
+    #: comes from: `config` (the session file's `data_recorder`), `override` (chosen with
+    #: `/presentation/analysis/combine`), `mixed` (the analyses shown do not agree: `combine` is None), None.
+    combine: str | None
+    combine_source: str | None
+    #: The strategies it can be combined by.
+    combines: list[str]
+    #: The axis of a tensor that holds its samples; None: none, or not a tensor.
+    sample_axis: str | None
+    #: The most records (one per batch) any one analysis shown has of it.
+    batches: int
+    #: The analysis session file a choice of its strategy is made for; None: the analyses shown ran several.
+    session_file: str | None
     #: The quantity weighing its values (None: 1 each); the quantities it is the weight of.
     weight: str | None
     weighs: list[str]
@@ -357,9 +373,9 @@ class AnalysisQuantitiesView(FromDomain):
     launches: list[str]
 
 
-_ANALYSIS_FIELD = Query(None, description="The value of each analysis over its samples: `mean`, `min` or `max` "
-                                          "(and `last` for a quantity declared `progress`); left out: the first its "
-                                          "role has.")
+_ANALYSIS_FIELD = Query(None, description="The value of each analysis over its batches: `mean`, `sum`, `min`, `max` "
+                                          "or `last`; left out: by the quantity's combine strategy (refused with "
+                                          "`combine_not_chosen` when it has none).")
 _REPEATS = Query("newest", description="An analysis run again on a checkpoint: `newest` (its newest repeat stands "
                                        "for it) or `pooled` (every repeat's samples as one analysis's).")
 _ANALYSIS = Query(None, description="Only the analyses that ran this analysis session file; left out: every one.")
@@ -378,7 +394,74 @@ def presented_analysis_quantities(analysis: str | None = _ANALYSIS, compared: Co
     runs they analysed and the settings they differ in."""
     from naavik.presentation import analysis_quantities
 
-    return analysis_quantities(compared.selection(), analysis=analysis)
+    return analysis_quantities(compared.selection(), analysis=analysis, combines=_combines(compared.root))
+
+
+def _combines(repository) -> dict:
+    """The combine strategies chosen for the repository's analyses (`actions.combine_choices`)."""
+    from naavik.launcher.actions.combine_choices import combine_choices
+
+    return combine_choices(repository)
+
+
+class CombineChoiceView(ApiModel):
+    """How a quantity of the analyses of an analysis session file is combined
+    over their batches, as chosen where results are shown: it stands in
+    place of what the session file's `data_recorder` says."""
+
+    #: The analysis session file, as its launches record it (`configs/probe.yaml`).
+    session_file: str
+    quantity: str
+    #: `none`: not combined, whatever the session file says.
+    combine: Literal["none", "mean", "sum", "min", "max", "last", "concat"]
+    #: The scalar a `mean` weighs each value by; None: every value alike.
+    weight: str | None = None
+    #: The axis of a tensor that holds its samples; None: the one the session file says, if any.
+    sample_axis: str | None = None
+
+
+class CombineChoiceList(ApiModel):
+    items: list[CombineChoiceView]
+
+
+def _choices(chosen: dict, session_file: str | None = None) -> CombineChoiceList:
+    return CombineChoiceList(items=[
+        CombineChoiceView(session_file=file, quantity=quantity, **choice.as_json())
+        for (file, quantity), choice in chosen.items() if session_file is None or file == session_file])
+
+
+@router.get("/presentation/analysis/combine", response_model=CombineChoiceList)
+def chosen_combines(request: Request,
+                    session_file: str | None = Query(None, description="Only the choices for this analysis "
+                                                                       "session file; left out: every one.")):
+    """The combine strategies chosen for this repository's analyses."""
+    return _choices(_combines(request.app.state.settings.repository), session_file)
+
+
+class CombineChoiceChange(CombineChoiceView):
+    """A choice set (`present`), or removed: what the session file says stands again (`combine` is then not read)."""
+
+    combine: Literal["none", "mean", "sum", "min", "max", "last", "concat"] = "none"
+    present: bool = True
+
+
+@router.post("/presentation/analysis/combine", response_model=CombineChoiceList)
+def choose_combine(body: CombineChoiceChange, request: Request):
+    """Choose how a quantity of an analysis session file's analyses is
+    combined over their batches, or remove the choice; the choices for that
+    file now."""
+    from naavik.launcher.actions.combine_choices import choose_combine as choose
+    from naavik.presentation import PresentationError
+    from naavik.quantities import CombineChoice
+
+    choice = None
+    if body.present:
+        try:
+            choice = CombineChoice(body.combine, body.weight, body.sample_axis)
+        except ValueError as problem:
+            raise PresentationError(str(problem)) from None
+    return _choices(choose(request.app.state.settings.repository, body.session_file, body.quantity, choice),
+                    body.session_file)
 
 
 @domain_route(router, "/presentation/analysis/values", AnalysisValuesView)
@@ -394,7 +477,21 @@ def presented_analysis_values(
     from naavik.presentation import analysis_values
 
     return analysis_values(compared.selection(), quantity, field=field, repeats=repeats, analysis=analysis, entry=entry,
-                           along=along, checkpoints=checkpoints)
+                           along=along, checkpoints=checkpoints, combines=_combines(compared.root))
+
+
+def _experiment_analysis(mission: str, experiment: str, reading: Reading):
+    """An experiment's latest session as the one analysis it is: whether it
+    still runs or has ended, read on its host."""
+    from naavik.launcher.actions.experiments import analysis_of
+    from naavik.presentation import RecordedAnalysis
+
+    session = _experiment_session(mission, experiment, reading)
+    known = analysis_of(mission, experiment, **reading.arguments)
+    source = known.source or {}
+    iteration = source.get("iteration")
+    return RecordedAnalysis(session, known.session_file, (str(source.get("mission", "")), str(source.get("experiment", ""))),
+                            iteration if isinstance(iteration, int) else 0, mission, experiment)
 
 
 def _experiment_session(mission: str, experiment: str, reading: Reading):
@@ -544,6 +641,10 @@ class RecordedValueView(FromDomain):
     scatter: ValueScatterView | None
     picture: ValuePictureView | None
     notes: list[str]
+    #: Of a quantity combined over an analysis's batches (`/presentation/analysis/combined`): the strategy and how
+    #: many batches it combines; null each: one iteration's value.
+    combine: str | None
+    batches: int | None
 
 
 class DifferenceView(FromDomain):
@@ -609,6 +710,31 @@ def presented_experiment_value(
     return recorded_value(_experiment_session(mission, experiment, reading), quantity, iteration=iteration, view=view,
                           at=at, bins=bins, over=None if low is None or high is None else (low, high),
                           across=across, columns=column or None, colour_by=colour_by)
+
+
+@domain_route(router, "/presentation/analysis/combined", RecordedValueView)
+def presented_analysis_combined(
+        quantity: str = Query(..., description="The quantity: a scalar's tag, a family's name, a tensor's or a table's."),
+        analysis: str | None = _ANALYSIS,
+        view: str | None = Query(None, description="What it is drawn as: line, heatmap, image, histogram, scatter or "
+                                                   "table (the suggested one when left out)."),
+        at: list[int] = Query([], description="The index of each leading axis the view does not draw."),
+        bins: int = Query(30, description="A histogram's bins."),
+        low: float | None = Query(None, description="With `high`: the range colours, grey levels or bins span."),
+        high: float | None = Query(None),
+        across: str | None = Query(None, description="A table drawn as lines: the column on x (the row number when left out)."),
+        column: list[str] = Query([], description="A table's columns drawn, or the one counted, or a scatter's coordinates."),
+        compared: Compared = Depends()):
+    """`quantity` of the one analysis compared (narrow to it: its launch and
+    its experiment), combined over its batches by its strategy: one value of
+    its own shape (`mean`, `sum`, `min`, `max`, `last`), or every value kept
+    (`concat`). Refused with `combine_not_chosen` when nothing says a
+    strategy."""
+    from naavik.presentation import combined_value
+
+    return combined_value(compared.selection(), quantity, analysis=analysis, combines=_combines(compared.root), view=view,
+                          at=at, bins=bins, over=None if low is None or high is None else (low, high), across=across,
+                          columns=column or None)
 
 
 @domain_route(router, "/presentation/experiment/values-compared", ValuesComparedView)
@@ -720,6 +846,8 @@ class ChartFieldView(FromDomain):
     values: list[Any]
     axes: list[str]
     fields: list[str]
+    #: A measure's combine strategy (the value it has when none is asked for by name); None: nothing says one.
+    combine: str | None
 
 
 class ChartFieldsView(FromDomain):
@@ -773,7 +901,8 @@ def presented_analysis_chart(
     from naavik.presentation import analysis_chart
 
     return analysis_chart(compared.selection(), measures or (), keep or (), held=held, averaged=averaged or (),
-                          bins=bins, along=along, repeats=repeats, analysis=analysis, checkpoints=checkpoints)
+                          bins=bins, along=along, repeats=repeats, analysis=analysis, checkpoints=checkpoints,
+                          combines=_combines(compared.root))
 
 
 @domain_route(router, "/presentation/analysis/chart-fields", ChartFieldsView)
@@ -781,7 +910,84 @@ def presented_chart_fields(analysis: str | None = _ANALYSIS, compared: Compared 
     """Every coordinate and measure on offer for charts of the analyses compared."""
     from naavik.presentation import analysis_quantities, chart_fields
 
-    return chart_fields(analysis_quantities(compared.selection(), analysis=analysis))
+    return chart_fields(analysis_quantities(compared.selection(), analysis=analysis, combines=_combines(compared.root)))
+
+
+@domain_route(router, "/presentation/experiment/combine", list[AnalysisQuantityView])
+def presented_experiment_combine(request: Request, mission: str = Query(..., description="The launch, by its ID."),
+                                 experiment: str = Query(..., description="The experiment, by its name."),
+                                 reading: Reading = Depends()):
+    """How each value one analysis experiment's latest session recorded is
+    combined over its batches (as `/presentation/analysis/quantities` says
+    it), read on its host, while it runs too."""
+    from naavik.presentation import analysis_quantities
+
+    return list(analysis_quantities(_experiment_analysis(mission, experiment, reading),
+                                    combines=_combines(request.app.state.settings.repository)).quantities)
+
+
+@domain_route(router, "/presentation/experiment/values", AnalysisValuesView)
+def presented_experiment_values(
+        request: Request, mission: str = Query(..., description="The launch, by its ID."),
+        experiment: str = Query(..., description="The experiment, by its name."),
+        quantity: str = Query(..., description="The quantity: a scalar's tag, a family's name, or a tensor's."),
+        entry: str | None = Query(None, description="Only this entry of a quantity with an axis."),
+        reading: Reading = Depends()):
+    """`quantity` of one analysis experiment's latest session combined over
+    the batches it has recorded so far, a cell per entry, as
+    `/presentation/analysis/values` gives it. Refused with
+    `combine_not_chosen` when nothing says a strategy."""
+    from naavik.presentation import analysis_values
+
+    return analysis_values(_experiment_analysis(mission, experiment, reading), quantity, entry=entry,
+                           combines=_combines(request.app.state.settings.repository))
+
+
+@domain_route(router, "/presentation/experiment/combined", RecordedValueView)
+def presented_experiment_combined(
+        request: Request, mission: str = Query(..., description="The launch, by its ID."),
+        experiment: str = Query(..., description="The experiment, by its name."),
+        quantity: str = Query(..., description="The quantity: a scalar's tag, a family's name, a tensor's or a table's."),
+        view: str | None = Query(None, description="What it is drawn as: line, heatmap, image, histogram, scatter or "
+                                                   "table (the suggested one when left out)."),
+        reading: Reading = Depends()):
+    """`quantity` of one analysis experiment's latest session combined over
+    the batches it has recorded so far, as `/presentation/analysis/combined`
+    draws it."""
+    from naavik.presentation import combined_value
+
+    return combined_value(_experiment_analysis(mission, experiment, reading), quantity, view=view,
+                          combines=_combines(request.app.state.settings.repository))
+
+
+@domain_route(router, "/presentation/experiment/chart-fields", ChartFieldsView)
+def presented_experiment_chart_fields(mission: str = Query(..., description="The launch, by its ID."),
+                                      experiment: str = Query(..., description="The experiment, by its name."),
+                                      reading: Reading = Depends()):
+    """Every coordinate and measure on offer for charts of one experiment's
+    latest session batch by batch: `batch`, each family's axis, and each
+    number it recorded."""
+    from naavik.presentation import batch_fields
+
+    return batch_fields(_experiment_session(mission, experiment, reading))
+
+
+@domain_route(router, "/presentation/experiment/chart", AnalysisChartView)
+def presented_experiment_chart(
+        mission: str = Query(..., description="The launch, by its ID."),
+        experiment: str = Query(..., description="The experiment, by its name."),
+        measures: list[ChartMeasure] | None = _MEASURES,
+        keep: list[str] | None = Body(None, embed=True, description="The coordinates on the chart's axes (at most "
+                                                                    "two): `batch`, an axis of a measure's entries."),
+        held: dict[str, Any] | None = Body(None, embed=True, description="Coordinates held at one value each."),
+        bins: int | None = Body(None, embed=True, description="One measure counted over the batches in this many "
+                                                              "equal bins per series; null: points."),
+        reading: Reading = Depends()):
+    """A chart of the numbers one experiment's latest session recorded, batch
+    by batch, read on its host: each value as recorded, nothing combined."""
+    from naavik.presentation import batch_chart
+
+    return batch_chart(_experiment_session(mission, experiment, reading), measures or (), keep or (), held=held, bins=bins)
 
 
 @domain_route(router, "/presentation/chart-check", ChartCheckView)

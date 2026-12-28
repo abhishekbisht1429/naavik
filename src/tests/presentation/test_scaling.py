@@ -99,7 +99,7 @@ def analysed(root, runs: int) -> None:
             (task_dir / "record.json").write_text(json.dumps({"exit_status": 0, "source": source,
                                                               "config_file": "configs/probe.yaml"}))
             with events.EventWriter(events.FileStore(session_dir / SESSION_EVENTS_FILE)) as writer:
-                writer.emit(SessionQuantitiesDeclared(quantities={"acc": {"weight": "n"}, "norm": {"family": "layer"}}))
+                writer.emit(SessionQuantitiesDeclared(quantities={"acc": {"weight": "n"}, "norm": {"family": "layer", "combine": "mean"}}))
                 for batch in range(1, 4):
                     level = lr + checkpoint / 100 + batch / 10
                     writer.emit(SessionMetrics(iteration=batch, values={

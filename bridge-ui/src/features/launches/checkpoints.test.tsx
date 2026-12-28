@@ -358,13 +358,17 @@ function answerAnalyses(asked: URL[], summary = ANALYSED) {
   };
 }
 
+/** How each quantity is combined over an analysis's batches: as its session file says. */
+const COMBINED = { combine: "mean", combine_source: "config", combines: ["mean", "sum", "min", "max", "last", "concat"], sample_axis: null,
+  batches: 3, session_file: ANALYSIS };
+
 const MEASURED: Model<"AnalysisQuantitiesView"> = {
   analysis: ANALYSIS, launches: ["eval-1"], notes: [],
   quantities: [
-    { name: "acc", kind: "scalar", axis: null, entries: [], role: "sample", fields: ["mean", "min", "max"], weight: "n", weighs: [], analyses: 3, axes: [] },
-    { name: "n", kind: "scalar", axis: null, entries: [], role: "sample", fields: ["mean", "min", "max"], weight: null, weighs: ["acc"], analyses: 3, axes: [] },
-    { name: "norm", kind: "family", axis: "layer", entries: ["fc1", "fc2"], role: "sample", fields: ["mean", "min", "max"], weight: null, weighs: [], analyses: 3,
-      axes: [{ name: "layer", labels: ["fc1", "fc2"] }] },
+    { name: "acc", kind: "scalar", axis: null, entries: [], role: "sample", fields: ["mean", "sum", "min", "max", "last"], weight: "n", weighs: [], analyses: 3, axes: [], ...COMBINED },
+    { name: "n", kind: "scalar", axis: null, entries: [], role: "sample", fields: ["mean", "sum", "min", "max", "last"], weight: null, weighs: ["acc"], analyses: 3, axes: [], ...COMBINED },
+    { name: "norm", kind: "family", axis: "layer", entries: ["fc1", "fc2"], role: "sample", fields: ["mean", "sum", "min", "max", "last"], weight: null, weighs: [], analyses: 3,
+      axes: [{ name: "layer", labels: ["fc1", "fc2"] }], ...COMBINED },
   ],
   runs: [{ launch: SOURCE, experiment: "lr1/s1", settings: { lr: 1, seed: 1 }, checkpoints: [2, 4], analysed_with: [{ settings: {}, checkpoints: [2, 4] }], total_iterations: null },
     { launch: SOURCE, experiment: "lr2/s1", settings: { lr: 2, seed: 1 }, checkpoints: [4], analysed_with: [{ settings: {}, checkpoints: [4] }], total_iterations: null }],
@@ -393,13 +397,13 @@ const PLACE = "place along training";
 function fieldsOf(measured: Quantities): Model<"ChartFieldsView"> {
   const axes = new Map(measured.quantities.flatMap((each) => each.axes.map((axis) => [axis.name, axis.labels] as const)));
   const field = (name: string, kind: string, of: string, more: Partial<Model<"ChartFieldView">> = {}) =>
-    ({ name, kind, of, ordered: false, values: [], axes: [], fields: [], ...more });
+    ({ name, kind, of, ordered: false, values: [], axes: [], fields: [], combine: null, ...more });
   return { fields: [
     field(PLACE, "coordinate", "place", { ordered: true }),
     ...measured.settings.filter((each) => !each.seed).map((each) => field(each.name, "coordinate", "setting", { ordered: true, values: each.values })),
     ...[...axes].map(([name, labels]) => field(name, "coordinate", "entries", { values: labels, axes: [name] })),
     ...measured.quantities.map((each) => field(each.name, "measure", each.axes.length ? "entries" : "value",
-      { values: each.entries, axes: each.axes.map((axis) => axis.name), fields: each.fields })),
+      { values: each.entries, axes: each.axes.map((axis) => axis.name), fields: each.fields, combine: each.combine })),
   ] };
 }
 
@@ -535,6 +539,52 @@ async function pickIn(dialog: HTMLElement, slots: Partial<Record<keyof typeof SL
   for (const [box, option] of choose) fireEvent.click(await optionOf(await within(dialog).findByRole("combobox", { name: box }), option));
 }
 
+test("a quantity's combine strategy is the quantity's: said on its chart, chosen there as an override, and removed", async () => {
+  const asked: URL[] = [];
+  const sent: Sent[] = [];
+  const chosen: unknown[] = [];
+  let now = MEASURED;
+  const overridden = { ...MEASURED, quantities: MEASURED.quantities.map((each) => (each.name === "acc" ? { ...each, combine: "max", combine_source: "override", weight: null } : each)) };
+  await resultsPage((url, how) => {
+    if (url.pathname === "/api/v1/presentation/analysis/combine") {
+      chosen.push(how!.body);
+      now = (how!.body as { present: boolean }).present ? overridden : MEASURED;
+      return json({ items: [] });
+    }
+    return answerResults(asked, now, sent)(url, how);
+  });
+  const overview = await screen.findByRole("region", { name: "Overview: acc vs iteration" });
+  await within(overview).findByRole("figure", { name: "acc vs iteration" });
+  const control = within(overview).getByRole("group", { name: "acc: combine" });
+  const strategy = () => within(control).getByRole("combobox", { name: "acc: combine over batches" }) as HTMLInputElement;
+  expect([strategy().value, within(control).getByText("config").textContent]).toEqual(["mean", "config"]);     // as its session file says
+  expect(lastBody(asked, sent, "chart").measures[0]!.field).toBeNull();                 // read by its strategy: the chart names no value
+  fireEvent.click(await optionOf(strategy(), "max"));
+  await waitFor(() => expect(chosen).toEqual([{ session_file: ANALYSIS, quantity: "acc", combine: "max", weight: null, sample_axis: null, present: true }]));
+  await within(control).findByText("override");                                         // read again: the choice stands for the quantity
+  expect(strategy().value).toBe("max");
+  expect(within(control).queryByRole("combobox", { name: "acc: weight" })).toBeNull();  // a weight is a mean's
+  fireEvent.click(within(control).getByRole("button", { name: "acc: remove override" }));
+  await waitFor(() => expect(chosen[1]).toEqual({ session_file: ANALYSIS, quantity: "acc", combine: "none", weight: null, sample_axis: null, present: false }));
+  await within(control).findByText("config");
+});
+
+test("a quantity with no combine has no chart across checkpoints: its place says so and offers the control", async () => {
+  const asked: URL[] = [];
+  const sent: Sent[] = [];
+  const none = { ...MEASURED, quantities: MEASURED.quantities.map((each) => (each.name === "acc" ? { ...each, combine: null, combine_source: null, weight: null } : each)) };
+  await resultsPage(answerResults(asked, none, sent));
+  const values = await screen.findByRole("tree", { name: "Recorded values" });
+  expect(screen.queryByRole("region", { name: /^Overview: / })).toBeNull();                // opens on none without a value per run
+  fireEvent.click(within(values).getByRole("treeitem", { name: "acc" }));
+  const overview = await screen.findByRole("region", { name: "Overview: acc vs iteration" });
+  expect(await within(overview).findByText("acc has no combine; a chart across checkpoints needs one value per run")).toBeTruthy();
+  expect((within(overview).getByRole("combobox", { name: "acc: combine over batches" }) as HTMLInputElement).value).toBe("none");
+  expect(within(overview).queryByRole("figure")).toBeNull();
+  const charts = asked.map((url, index) => (url.pathname.endsWith("/analysis/chart") ? sent[index]!.body as { measures: { quantity: string }[] } : null));
+  expect(charts.filter((body) => body?.measures.some((each) => each.quantity === "acc"))).toEqual([]);      // nothing assumed: not asked
+});
+
 /** A chart of acc's change from the checkpoint before, through training, as it is called. */
 const MOVED = "Δacc (vs previous) vs iteration";
 const rowsOf = (table: HTMLElement) => within(table).getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent));
@@ -549,12 +599,13 @@ test("an analysis's results: a quantity through training and its numbers, a row 
   expect(rowsOf(table)).toEqual([["lr=1", "0.5", "0.71"], ["lr=2", "—", "0.64(2)"]]);
   const measured = asked.find((url) => url.pathname.endsWith("/quantities"))!;
   expect([measured.searchParams.getAll("mission"), measured.searchParams.get("analysis"), measured.searchParams.get("seed_groups")]).toEqual([["eval-1"], ANALYSIS, "false"]);
-  const chart = lastBody(asked, sent, "chart");                                                // the overview: acc up, training across
+  const chart = sent.map((each) => each.body as ReturnType<typeof lastBody> | undefined)         // the overview: acc up, training across
+    .find((body) => body?.measures?.[0]?.quantity === "acc")!;
   expect([chart.measures.map((each) => each.quantity), chart.keep, chart.checkpoints.length]).toEqual([["acc"], [PLACE], 3]);
   expect(asked.find((url) => url.pathname.endsWith("/analysis/chart"))!.searchParams.get("analysis")).toBe(ANALYSIS);
   const offered = asked.find((url) => url.pathname.endsWith("/chart-fields"))!;                 // what can be charted: asked once
   expect([offered.searchParams.getAll("mission"), offered.searchParams.get("analysis")]).toEqual([["eval-1"], ANALYSIS]);
-  expect(screen.getByText("acc weighted by n")).toBeTruthy();
+  expect((screen.getByRole("combobox", { name: "acc: weight" }) as HTMLInputElement).value).toBe("n");      // what weighs its mean, on its control
   expect(screen.getByText("of the training", { exact: false }).textContent).toContain("2 runs analysed");
 
   fireEvent.click(screen.getByRole("radio", { name: "higher" }));
@@ -564,27 +615,27 @@ test("an analysis's results: a quantity through training and its numbers, a row 
   expect(rowsOf(table).map((row) => row[0])).toEqual(["lr=2", "lr=1"]);
 });
 
-test("the overview: the first chart, its quantity picked in its title, folded away but never removed, as it was left", async () => {
+test("the overview: the tree of what was recorded, its first value charted, another clicked on it; folded away but never removed, as it was left", async () => {
   const asked: URL[] = [];
   const shown = await resultsPage(answerResults(asked));
-  const overview = await screen.findByRole("region", { name: "Overview: acc vs iteration" });
-  expect(within(overview).queryByRole("button", { name: /^Remove / })).toBeNull();
-  expect(within(overview).queryByRole("button", { name: /^More for / })).toBeNull();
+  await screen.findByRole("region", { name: "Overview: acc vs iteration" });
+  const values = () => screen.queryByRole("tree", { name: "Recorded values" });
+  expect(within(values()!).getAllByRole("treeitem").map((each) => each.getAttribute("aria-label"))).toEqual(["eval-1", "acc", "n", "norm", "norm/fc1", "norm/fc2"]);
   expect(screen.getByText(/^No charts yet: Add chart/)).toBeTruthy();                             // the list starts empty
-  fireEvent.click(await optionOf(within(overview).getByRole("combobox", { name: "Overview metric" }), "norm"));
-  const norm = await screen.findByRole("region", { name: "Overview: norm vs iteration × layer" });  // with entries: each run's
-  expect(await within(norm).findByRole("figure", { name: "norm vs iteration × layer: lr=1, seed=1" })).toBeTruthy();
-  const fold = within(norm).getByRole("button", { name: "Collapse overview" });
+  fireEvent.click(within(values()!).getByRole("treeitem", { name: "norm/fc2" }));
+  const norm = await screen.findByRole("region", { name: "Overview: norm[fc2] vs iteration" });
+  expect(await within(norm).findByRole("figure", { name: "norm[fc2] vs iteration" })).toBeTruthy();
+  const fold = screen.getByRole("button", { name: "Collapse recorded values" });
   expect(fold.getAttribute("aria-expanded")).toBe("true");
   fireEvent.click(fold);
-  expect(within(norm).queryByRole("figure")).toBeNull();
-  expect(within(norm).getByRole("button", { name: "Expand overview" }).getAttribute("aria-expanded")).toBe("false");
+  expect([values(), screen.queryByRole("region", { name: /^Overview: / })]).toEqual([null, null]);
   // Left for the launch's Analyse page and come back to: as it was left.
   await shown.router.navigate({ to: "/launches/$launch/analysis", params: { launch: SOURCE } });
-  await waitFor(() => expect(screen.queryByRole("region", { name: /^Overview: / })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Charts" })).toBeNull());
   shown.router.history.back();
-  const again = await screen.findByRole("region", { name: "Overview: norm vs iteration × layer" });
-  expect(within(again).getByRole("button", { name: "Expand overview" })).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: "Expand recorded values" }));
+  expect(screen.getAllByRole("region", { name: /^Overview: / }).map((each) => each.getAttribute("aria-label")))
+    .toEqual(["Overview: acc vs iteration", "Overview: norm[fc2] vs iteration"]);
 });
 
 test("the launch's own tree, nothing picked at first; the runs with an analysed checkpoint picked are shown", async () => {
@@ -599,7 +650,7 @@ test("the launch's own tree, nothing picked at first; the runs with an analysed 
   expect(screen.queryByRole("img", { name: "lr1/s2 at 2" })).toBeNull();
   expect(screen.getByRole("img", { name: "lr1/s2: 1 checkpoint not analysed (iteration 2)" })).toBeTruthy();
   fireEvent.click(screen.getByRole("checkbox", { name: "Select lr2/s1 at 4" }));
-  const table = await numbers();
+  let table = await numbers();                                                                // at one checkpoint, opens as its table
   expect(rowsOf(table)).toEqual([["lr=2", "0.64(2)"]]);
   expect(count()).toBe("1 of 3 analysed checkpoints selected");
   // Only the analyses of the checkpoint picked are asked for: it is sent in the request's body.
@@ -607,6 +658,8 @@ test("the launch's own tree, nothing picked at first; the runs with an analysed 
   expect(sent[values]).toEqual({ method: "POST", body: { checkpoints: [{ launch: SOURCE, experiment: "lr2/s1", iteration: 4, settings: {} }] } });
   expect(sent[asked.findIndex((url) => url.pathname.endsWith("/analysis/quantities"))]!.method).toBe("GET");   // every analysis, for the tree
   fireEvent.click(screen.getByRole("button", { name: "Select all analysed" }));
+  expect(await screen.findByRole("figure", { name: "acc vs iteration" })).toBeTruthy();       // at several, as lines
+  table = await numbers();
   await waitFor(() => expect(rowsOf(table)).toEqual([["lr=1", "0.5", "0.71"], ["lr=2", "—", "0.64(2)"]]));
   fireEvent.click(screen.getByRole("treeitem", { name: /^lr 1, / }));                            // a branch: the buttons act on it
   fireEvent.click(screen.getByRole("button", { name: "Clear selection in lr 1" }));
@@ -702,8 +755,8 @@ test("charts in a grid: each resized by its corner, a span and a height at a tim
 
   const overview = screen.getByRole("region", { name: /^Overview: / });
   const overviewTall = tall(overview)!;
-  fireEvent.keyDown(within(overview).getByRole("button", { name: "Resize the overview" }), { key: "ArrowRight" });
-  fireEvent.keyDown(within(overview).getByRole("button", { name: "Resize the overview" }), { key: "ArrowUp" });
+  fireEvent.keyDown(within(overview).getByRole("button", { name: "Resize acc vs iteration" }), { key: "ArrowRight" });
+  fireEvent.keyDown(within(overview).getByRole("button", { name: "Resize acc vs iteration" }), { key: "ArrowUp" });
   expect([span(overview), tall(overview)]).toEqual(["span 12", Math.ceil(overviewTall / 40) * 40 - 40]);   // always the whole row; only taller or shorter
 });
 

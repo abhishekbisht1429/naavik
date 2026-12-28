@@ -46,8 +46,8 @@ def test_a_sweeps_analyses_are_shown_on_the_results_page_in_a_browser(tmp_path, 
                 **analysis_batches(3, register=False),
                 "probe": {},
                 "data_recorder": {"scalars": {"call_every": 1, "values": {
-                    "weight": "weight", "acc": {"key": "accuracy", "weight": "size"}, "size": "size",
-                    "norm": {"key": "norms", "family": "layer"}}}}}
+                    "weight": {"key": "weight", "combine": "mean"}, "acc": {"key": "accuracy", "weight": "size"},
+                    "size": "size", "norm": {"key": "norms", "family": "layer", "combine": "mean"}}}}}
     train_mission = {
         "format_version": 1, "name": "train",
         "code": {"framework_from": "installed", "python_paths": ["."]},

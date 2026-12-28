@@ -1396,15 +1396,7 @@ def parse_mission_file(raw: Any, source: str) -> MissionFile:
         sources = []
 
     jobs_raw = reader.get("jobs", required=True)
-    groups = []
-    if jobs_raw is not None:
-        if not isinstance(jobs_raw, Mapping) or not jobs_raw:
-            problems.add(f"{source}.jobs must be a non-empty mapping")
-        else:
-            for job_name, job_raw in jobs_raw.items():
-                group = _parse_group(job_name, job_raw, _child(at, "jobs", job_name), problems)
-                if group is not None:
-                    groups.append(group)
+    groups = list(parse_jobs(jobs_raw, source, at, problems)) if jobs_raw is not None else []
 
     after = _parse_after(reader.get("after"), _child(at, "after"), f"{source}.after", problems)
 
@@ -1455,6 +1447,18 @@ def _parse_after(raw, at, where: str, problems) -> tuple[str, ...]:
         else:
             found.append(item)
     return tuple(found)
+
+
+def parse_jobs(raw, source: str, at, problems: Problems) -> tuple[Group, ...]:
+    """A mission file's `jobs` (`raw`; `at`: the file, where its problems
+    are): each job's resources and recipes, as `parse_mission_file` reads
+    them. By itself for what needs a mission's experiments and not the rest
+    of it (a launch checked before it is compiled)."""
+    if not isinstance(raw, Mapping) or not raw:
+        problems.add(f"{source}.jobs must be a non-empty mapping")
+        return ()
+    groups = (_parse_group(name, job, _child(at, "jobs", name), problems) for name, job in raw.items())
+    return tuple(group for group in groups if group is not None)
 
 
 def _parse_group(name, raw, where, problems) -> Group | None:

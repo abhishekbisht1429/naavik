@@ -44,7 +44,8 @@ class Probe(_Step):
         return weight, weight * session.iteration, size, {"fc1": weight, "fc2": 2 * weight}, scores
 '''
 
-SCORES = {"key": "scores", "axes": ["sample", "head"], "sample_axis": "sample", "labels": {"head": ["cls", "sep"]}}
+SCORES = {"key": "scores", "axes": ["sample", "head"], "sample_axis": "sample", "labels": {"head": ["cls", "sep"]},
+          "combine": "mean"}
 
 
 def wait(predicate, what, seconds=300):
@@ -76,8 +77,9 @@ def test_real_analyses_are_presented_as_their_sessions_declare_and_the_second_la
                 "probe": {},
                 "data_recorder": {
                     "scalars": {"call_every": 1, "values": {
-                        "weight": "weight", "acc": {"key": "accuracy", "weight": "size"}, "plain": "accuracy",
-                        "size": "size", "norm": {"key": "norms", "family": "layer"}}},
+                        "weight": {"key": "weight", "combine": "mean"}, "acc": {"key": "accuracy", "weight": "size"},
+                        "plain": {"key": "accuracy", "combine": "mean"}, "size": "size",
+                        "norm": {"key": "norms", "family": "layer", "combine": "mean"}}},
                     "tensors": {"call_every": 1, "values": {"raw": SCORES}},
                     "summaries": {"call_every": 1, "values": {"reduced": SCORES}}}}
     train_mission = {

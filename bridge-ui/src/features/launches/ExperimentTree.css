@@ -50,19 +50,6 @@
 
 /* An analysed checkpoint: a hollow ring in the tree's light (on a launch's page, with a centre); a selected one is
    filled within its lit ring; on a launch's page every checkpoint saved is a ring in the light too. */
-.experiment-tree .tree-dot-analysed,
-.experiment-tree .tree-dot-saved {
-  stroke-opacity: calc(0.6 + 0.4 * var(--tree-glow));
-}
-.experiment-tree .tree-dot-centre {
-  fill: var(--tree-lit);
-}
-[data-neon][data-mantine-color-scheme="dark"] .experiment-tree .tree-dot-saved,
-[data-neon][data-mantine-color-scheme="dark"] .experiment-tree .tree-dot-analysed,
-[data-neon][data-mantine-color-scheme="dark"] .experiment-tree .tree-dot-selected {
-  filter: drop-shadow(0 0 2px var(--tree-lit));
-}
-
 /* A run's progress on its row: a green line grown to where it is, a dim tick at its last iteration, and how it
    ended (a flag where it completed, a red cross where it failed, a grey square where it was cancelled). While
    its total is not known, the line's head pulses (not where reduced motion is asked). */

@@ -3,11 +3,12 @@
  * zoom's buttons, not marks in the row. */
 
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { json } from "../../../api/testing";
+import { BEST_COLOUR } from "./overview";
 import { MISSION_PATH, renderOverviewAt } from "./overviewPageTesting";
-import { overviewAnswer } from "./overviewTesting";
+import { FIRST, overviewAnswer } from "./overviewTesting";
 
 beforeEach(() => localStorage.clear());
 afterEach(cleanup);
@@ -136,80 +137,185 @@ test("what the runs' records say is offered once the list of columns is opened: 
   await waitFor(() => expect(leaves()).toBeGreaterThan(configurations));
 });
 
-test("the scores held at the right say a row's score and its short name alone; more columns than fit, the leaves are held with them", async () => {
+/** Every column there is to add, added, until there are more than fit across. */
+async function widened(scroller: Element) {
+  for (;;) {
+    fireEvent.click(screen.getByRole("button", { name: "Add a column" }));
+    const offered = (await screen.findAllByRole("menuitem")).find((item) => /^Split by .* too$/.test(item.getAttribute("aria-label") ?? item.textContent ?? ""));
+    if (!offered || scroller.hasAttribute("data-wide")) { fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }); break; }
+    fireEvent.click(offered);
+    await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
+  }
+  expect(scroller.hasAttribute("data-wide")).toBe(true);
+}
+
+test("the scores held at the right say a row's score and its short name alone, however many columns there are", async () => {
+  renderOverviewAt(`/missions/${MISSION_PATH}`);
+  fireEvent.click(await screen.findByRole("radio", { name: "Tree" }));
+  const drawing = await screen.findByRole("img", { name: "Configurations as a tree" });
+  const scroller = drawing.closest(".tree-scroller")!;
+  const said = () => {
+    const rows = [...drawing.querySelectorAll("[data-scores-of]")];
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      const texts = [...row.querySelectorAll("text")].map((each) => each.textContent).filter((each) => each !== "★ best");
+      expect(texts).toEqual([expect.stringMatching(/^(\d|no score|not run|…)/), expect.stringMatching(/^[AB]\d$/)]);
+    }
+  };
+  expect(scroller.hasAttribute("data-wide")).toBe(false);
+  said();
+  await widened(scroller);
+  said();
+});
+
+test("a leaf's mark is part of the tree, its branch ending in it, however many columns there are and wherever they are scrolled to", async () => {
   renderOverviewAt(`/missions/${MISSION_PATH}`);
   fireEvent.click(await screen.findByRole("radio", { name: "Tree" }));
   const drawing = await screen.findByRole("img", { name: "Configurations as a tree" });
   const tree = within(drawing);
-  const leaves = () => tree.getAllByRole("button", { name: /^[AB]\d / });
   const scroller = drawing.closest(".tree-scroller")!;
+  const leaves = () => tree.getAllByRole("button", { name: /^[AB]\d / });
+  const joined = () => {
+    // Where each line of the tree ends: a branch at its node, a row that ended sooner at the last column.
+    const ends = new Set([
+      ...[...drawing.querySelectorAll("path")].flatMap((path) => /^M\S+ C\S+ \S+ (\S+)$/.exec(path.getAttribute("d") ?? "")?.[1] ?? []),
+      ...[...drawing.querySelectorAll("line")].map((line) => `${line.getAttribute("x2")},${line.getAttribute("y2")}`),
+    ]);
+    expect(leaves().length).toBeGreaterThan(0);
+    for (const leaf of leaves()) {
+      const mark = leaf.querySelector("circle")!;
+      expect(ends).toContain(`${mark.getAttribute("cx")},${mark.getAttribute("cy")}`);
+      // Moved with the branches, never held apart from them.
+      expect(leaf.closest("[data-hold-x]")).toBeNull();
+    }
+  };
+  joined();
+  await widened(scroller);
+  joined();
 
-  // The columns fit: each leaf is in the tree, at its column; its scores beside it say its score and short name.
-  expect(scroller.hasAttribute("data-wide")).toBe(false);
-  expect(leaves().every((leaf) => leaf.closest("[data-held-scores]") === null)).toBe(true);
-  expect(drawing.querySelector("[data-held-leaf]")).toBeNull();
-  for (const row of drawing.querySelectorAll("[data-scores-of]")) {
-    const said = [...row.querySelectorAll("text")].map((each) => each.textContent).filter((each) => each !== "★ best");
-    expect(said).toEqual([expect.stringMatching(/^(\d|no score|not run|…)/), expect.stringMatching(/^[AB]\d$/)]);
-  }
+  // More columns than fit: it is shown from its leaves' end, each mark just before its scores; no mark under them.
+  const zoomed = drawing.querySelector(":scope > g")!;
+  const across = () => Number(/^translate\((-?[\d.]+),/.exec(zoomed.getAttribute("transform")!)![1]);
+  const mark = Number(leaves()[0]!.querySelector("circle")!.getAttribute("cx"));
+  const track = Number(tree.getByLabelText(/^Scores: /).querySelector("text")!.getAttribute("x"));
+  expect(across()).toBeLessThan(0);
+  expect(mark + across()).toBeLessThan(track - 10);
 
-  // Every column there is to add, added: more than fit across, so they scroll sideways under the scores.
-  for (;;) {
-    fireEvent.click(screen.getByRole("button", { name: "Add a column" }));
-    const offered = (await screen.findAllByRole("menuitem")).find((item) => /^Split by .* too$/.test(item.getAttribute("aria-label") ?? item.textContent ?? ""));
-    if (!offered || scroller.hasAttribute("data-wide")) { fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }); break; }
-    fireEvent.click(offered);
-    await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
-  }
-  expect(scroller.hasAttribute("data-wide")).toBe(true);
-  // Each leaf is then held with its scores (its mark before its track: never half under them), and is the button.
-  const held = leaves();
-  expect(held.length).toBeGreaterThan(0);
-  for (const leaf of held) {
-    expect(leaf.closest("[data-held-scores]")).not.toBeNull();
-    expect(leaf.querySelector("[data-held-leaf] circle")).not.toBeNull();
-    expect(leaf.hasAttribute("data-hold-x")).toBe(true);
-  }
-  // The leaves' column keeps its one heading, held over them (not moving with the columns).
-  const last = tree.getAllByRole("button", { name: /^Level / }).at(-1)!;
-  expect(last.parentElement!.hasAttribute("data-pin-x")).toBe(false);
-  expect(last.parentElement!.getAttribute("transform")).toMatch(/^translate\(-/);
-  // A held leaf clicked selects its configuration.
-  fireEvent.click(held[0]!);
-  expect(within(screen.getByRole("region", { name: "The selected configuration" })).getByText(`${held[0]!.getAttribute("aria-label")!.slice(0, 2)} · selected`)).toBeTruthy();
+  // Scrolled back to the root, the marks move with their branches.
+  scroller.scrollLeft = 0;
+  fireEvent.scroll(scroller);
+  await waitFor(() => expect(across()).toBe(0));
+  joined();
+
+  // A leaf clicked selects its configuration.
+  const leaf = leaves()[0]!;
+  fireEvent.click(leaf);
+  expect(within(screen.getByRole("region", { name: "The selected configuration" })).getByText(`${leaf.getAttribute("aria-label")!.slice(0, 2)} · selected`)).toBeTruthy();
 });
 
-test("a leaf held with the scores is still on its branch: the branch is drawn on to it from where the columns pass under", async () => {
+/** The thick line of each branch drawn thick (its glow left out), by its colour. */
+const thick = (drawing: Element) => [...drawing.querySelectorAll('path[stroke-width="2.8"]')].map((path) => path.getAttribute("stroke"));
+/** The points across and down where the thick branches end. */
+const thickEnds = (drawing: Element) => [...drawing.querySelectorAll('path[stroke-width="2.8"]')].map((path) => / (\S+)$/.exec(path.getAttribute("d")!)![1]);
+
+test("a line selected among every experiment moves the tree's thick branch to its leaf", async () => {
   renderOverviewAt(`/missions/${MISSION_PATH}`);
   fireEvent.click(await screen.findByRole("radio", { name: "Tree" }));
   const drawing = await screen.findByRole("img", { name: "Configurations as a tree" });
-  const scroller = drawing.closest(".tree-scroller")!;
-  const branches = () => [...drawing.querySelectorAll("path")].map((path) => path.getAttribute("d") ?? "").filter((d) => /^M[\d.-]+,[\d.-]+ C/.test(d));
-  // The columns fit: a leaf is at its column, its branch bending all the way to it; nothing is drawn on to it.
-  expect(drawing.querySelector("[data-held-branch]")).toBeNull();
-  expect(branches().some((d) => / H/.test(d))).toBe(false);
+  const leaf = (name: string) => within(drawing).getByRole("button", { name: new RegExp(`^${name} `) });
+  const centre = (name: string) => ["cx", "cy"].map((at) => leaf(name).querySelector("circle")!.getAttribute(at)).join(",");
+  // The best is selected as the page opens: its branch, gold.
+  expect(new Set(thick(drawing))).toEqual(new Set([BEST_COLOUR]));
+  expect(thickEnds(drawing)).toContain(centre("B1"));
 
-  for (;;) {
-    fireEvent.click(screen.getByRole("button", { name: "Add a column" }));
-    const offered = (await screen.findAllByRole("menuitem")).find((item) => /^Split by .* too$/.test(item.getAttribute("aria-label") ?? item.textContent ?? ""));
-    if (!offered || scroller.hasAttribute("data-wide")) { fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }); break; }
-    fireEvent.click(offered);
-    await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
+  fireEvent.click(screen.getByRole("radio", { name: "Every experiment" }));
+  const lines = within(await screen.findByRole("img", { name: "Every experiment across the settings" }));
+  for (const name of ["A0", "B0"]) {
+    fireEvent.click(lines.getAllByLabelText(new RegExp(` of ${name}$`))[0]!);
+    await screen.findByText(`${name} · selected`);
+    expect(leaf(name).getAttribute("aria-pressed")).toBe("true");
+    expect(new Set(thick(drawing))).toEqual(new Set(["#ffffff"]));
+    expect(thickEnds(drawing)).toContain(centre(name));
+    expect(thickEnds(drawing)).not.toContain(centre("B1"));
+    // The best keeps its gold.
+    expect(drawing.querySelectorAll(`path[stroke="${BEST_COLOUR}"]`).length).toBeGreaterThan(0);
   }
-  expect(scroller.hasAttribute("data-wide")).toBe(true);
-  // Each held leaf has its branch drawn to its mark's middle, along its row, from the start of the scores' ground.
-  const held = [...drawing.querySelectorAll("[data-held-leaf]")];
-  expect(held.length).toBeGreaterThan(0);
-  const starts = new Set<string>();
-  for (const leaf of held) {
-    const line = leaf.querySelector("[data-held-branch] line:last-of-type")!;
-    const mark = [...leaf.querySelectorAll(":scope > circle")].at(0)!;
-    expect([line.getAttribute("y1"), line.getAttribute("y2")]).toEqual(["0", "0"]);
-    expect(line.getAttribute("x2")).toBe(mark.getAttribute("cx"));
-    expect(Number(line.getAttribute("x1"))).toBeLessThan(Number(line.getAttribute("x2")));
-    starts.add(line.getAttribute("x1")!);
+});
+
+test("the headings pass under the buttons at the left of their row, never written over them", async () => {
+  renderOverviewAt(`/missions/${MISSION_PATH}`);
+  fireEvent.click(await screen.findByRole("radio", { name: "Tree" }));
+  const drawing = await screen.findByRole("img", { name: "Configurations as a tree" });
+  const add = screen.getByRole("button", { name: "Add a column" });
+  const ground = [...drawing.querySelectorAll("[data-held-ground]")].find((each) => each.getAttribute("x") === "0")!;
+  // To past the last of them (22 wide), over every heading.
+  const left = Number.parseFloat((add.closest("div[style*='position: absolute']") as HTMLElement).style.left);
+  expect(Number(ground.getAttribute("width"))).toBeGreaterThanOrEqual(left + 22);
+  for (const heading of drawing.querySelectorAll("[data-level]")) {
+    expect(heading.compareDocumentPosition(ground) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // At rest, no heading is under them.
+    expect(Number(heading.querySelector(".heading-box")!.getAttribute("x"))).toBeGreaterThanOrEqual(Number(ground.getAttribute("width")));
   }
-  expect(starts.size).toBe(1);
-  // In the tree, a branch to a leaf of the last column is at its row soon after its parent, and straight from there.
-  expect(branches().some((d) => / H/.test(d))).toBe(true);
+});
+
+/** The overview with `count` more configurations, each at an lr of its own: a tree longer than the page. */
+function longAnswer(count: number) {
+  const base = overviewAnswer();
+  const like = base.configurations[1]!;
+  const run = base.experiments.find((experiment) => experiment.configuration === 1)!;
+  const more = Array.from({ length: count }, (_, at) => ({ index: base.configurations.length + at, experiment: `experiment:${FIRST}/probes/more/${String(at).padStart(3, "0")}` }));
+  return overviewAnswer({
+    configurations: [...base.configurations, ...more.map(({ index, experiment }) => ({ ...like, key: `train-${index}`, experiments: [experiment], rank: null }))],
+    experiments: [...base.experiments, ...more.map(({ index, experiment }) => ({ ...run, experiment, name: experiment.split("/").slice(1).join("/"), configuration: index }))],
+    facts: base.facts.map((fact, which) => ({ ...fact,
+      values: [...fact.values, ...more.map((_, at) => ({ ...fact.values[1]!, value: which === 0 ? (at + 2) / 100 : fact.values[1]!.value }))] })),
+  });
+}
+
+test("a configuration selected elsewhere on the page is scrolled to in a tree longer than the page; one in sight moves nothing", async () => {
+  const high = vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(600);
+  try {
+    renderOverviewAt(`/missions/${MISSION_PATH}`, () => longAnswer(30));
+    fireEvent.click(await screen.findByRole("radio", { name: "Tree" }));
+    let drawing = await screen.findByRole("img", { name: "Configurations as a tree" });
+    const down = () => Number(/,(-?[\d.]+)\)/.exec(drawing.querySelector(":scope > g")!.getAttribute("transform")!)![1]);
+    const room = Number(drawing.getAttribute("height"));
+    const pressed = () => within(drawing).getAllByRole("button", { pressed: true }).find((each) => /^[AB]\d+ /.test(each.getAttribute("aria-label")!))!;
+    /** Where the selected leaf is down what is shown. */
+    const at = () => Number(pressed().querySelector("circle")!.getAttribute("cy")) + down();
+    // As it opens: from its top, whichever is the best.
+    expect(room).toBeLessThan(34 * 30);
+    expect(down()).toBe(0);
+
+    fireEvent.click(screen.getByRole("radio", { name: "Every experiment" }));
+    const lines = within(await screen.findByRole("img", { name: "Every experiment across the settings" }));
+    const select = async (name: string) => {
+      fireEvent.click(lines.getAllByLabelText(new RegExp(` of ${name}$`))[0]!);
+      await screen.findByText(`${name} · selected`);
+      expect(pressed().getAttribute("aria-label")).toMatch(new RegExp(`^${name} `));
+      expect(at()).toBeGreaterThan(34);
+      expect(at()).toBeLessThan(room);
+    };
+    const leaves = within(drawing).getAllByRole("button", { name: /^[AB]\d+ / }).map((each) => each.getAttribute("aria-label")!.split(" ")[0]!);
+    const [first, last, beforeLast] = [leaves[0]!, leaves[leaves.length - 1]!, leaves[leaves.length - 2]!];
+    await select(last);
+    const there = down();
+    expect(there).toBeLessThan(0);
+    await select(beforeLast);
+    expect(down()).toBe(there);
+    await select(first);
+    expect(down()).toBeGreaterThan(there);
+
+    // Selected while the ring is shown: in sight once the tree is.
+    fireEvent.click(screen.getByRole("radio", { name: "Graph" }));
+    await screen.findByRole("img", { name: "Configurations on the mission ring" });
+    fireEvent.click(lines.getAllByLabelText(new RegExp(` of ${last}$`))[0]!);
+    await screen.findByText(`${last} · selected`);
+    fireEvent.click(screen.getByRole("radio", { name: "Tree" }));
+    drawing = await screen.findByRole("img", { name: "Configurations as a tree" });
+    await waitFor(() => expect(at()).toBeLessThan(room));
+    expect(down()).toBeLessThan(0);
+  } finally {
+    high.mockRestore();
+  }
 });

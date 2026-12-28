@@ -192,6 +192,22 @@ def test_what_a_summary_says_does_not_depend_on_what_its_moments_are_taken_about
     assert math.isclose(float(operators.sample_deviation(near)[0]), statistics.stdev(values), rel_tol=1e-12)
 
 
+def test_the_total_is_the_sum_of_the_counted_values_each_times_its_weight(operators):
+    rng = random.Random(17)
+    for weighted in (False, True):
+        records = random_records(rng, 40, weighted)
+        merged = operators.merged(made(operators, records, weighted), np.array([index % 4 for index in range(40)]), 4)
+        for summaries in (merged, operators.about(merged, 123.5)):                  # whatever its moments are taken about
+            totals = operators.total(summaries)
+            for entry in range(4):
+                counted = [r for index, r in enumerate(records) if index % 4 == entry and math.isfinite(r[3]) and r[4] is not None]
+                assert math.isclose(float(totals[entry]), sum(r[4] * r[3] for r in counted), rel_tol=1e-9, abs_tol=1e-9)
+    plain = operators.merged(operators.of_values([1, 2, 3], [1.0, 3.0, 8.0]), np.zeros(3, np.int64), 1)
+    assert float(operators.total(plain)[0]) == 12.0
+    none = operators.merged(operators.of_values([1, 2], [math.nan, math.inf]), np.zeros(2, np.int64), 1)
+    assert math.isnan(float(operators.total(none)[0]))                              # no counted value: no sum
+
+
 def test_a_weight_of_one_is_no_weight_and_a_missing_weight_is_left_out_and_counted(operators):
     rng = random.Random(13)
     records = random_records(rng, 40, weighted=False)

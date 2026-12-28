@@ -41,7 +41,7 @@ from naavik.components.builtin.observability import (
 )
 from naavik.components.config_schema import parse_component_config, positive_every
 from naavik.components.json_schema import Description, Minimum
-from naavik.quantities import ROLES, QuantityDeclaration, SessionQuantitiesDeclared
+from naavik.quantities import COMBINES, REDUCING_COMBINES, ROLES, QuantityDeclaration, SessionQuantitiesDeclared
 from naavik.summaries import summary_operators
 from naavik.data_files import (  # noqa: F401  (the formats and the event are kept importable from here)
     EARLIER_TENSOR_KIND,
@@ -72,6 +72,11 @@ _ROLE = Annotated[QuantityRole, Description(
 _WEIGHT = Annotated[str, Description(
     "The scalar recorded here (by its name under scalars.values) that holds how many samples each value stands"
     " for: a batch's size, for a batch's mean. A mean over the session then weighs each value by it.")]
+_COMBINE = Annotated[Literal[COMBINES], Description(
+    "How an analysis's records of this value, one per batch, are combined into its result: mean (weighed by its"
+    " weight when it has one), sum, min, max or last give one value; concat keeps every value (numbers: all of"
+    " them; a tensor: joined along its sample_axis; a table: every row). Left out: not combined, unless it is"
+    " chosen where the results are shown.")]
 _FAMILY = Annotated[str, Description(
     "The value is a dict, recorded as one entry per key: with this, its entries are read as one quantity with"
     " an axis of this name (a value per layer: layer).")]
@@ -84,6 +89,7 @@ class ScalarValueSpec(TypedDict):
     weight: NotRequired[_WEIGHT]
     role: NotRequired[_ROLE]
     family: NotRequired[_FAMILY]
+    combine: NotRequired[_COMBINE]
 
 
 class DataValueSpec(TypedDict):
@@ -92,6 +98,7 @@ class DataValueSpec(TypedDict):
     key: Annotated[str, Description("The iteration_context key whose value is recorded.")]
     view: NotRequired[Annotated[DataView, Description(
         "The chart suggested for it: line, heatmap, histogram, image or table; the viewer may switch.")]]
+    combine: NotRequired[_COMBINE]
 
 
 class TensorValueSpec(DataValueSpec):
@@ -125,7 +132,7 @@ class ScalarsSection(TypedDict, total=False):
     log_file: Annotated[str | None, Description(
         "File the printed lines are written to (appended to when a run resumes); stdout when left out.")]
     values: Annotated[dict[str, str | ScalarValueSpec], Description(
-        "What to record, as {name: iteration_context key} or {name: {key, weight, role, family}}; each value is"
+        "What to record, as {name: iteration_context key} or {name: {key, weight, role, family, combine}}; each value is"
         " a number, a one-element tensor, or a dict of them (recorded as name/<key>).")]
 
 
@@ -135,7 +142,7 @@ class TensorsSection(TypedDict, total=False):
     call_every: _CALL_EVERY
     values: Annotated[dict[str, str | TensorValueSpec], Description(
         "What to record, as {name: iteration_context key} or {name: {key, view, axes, labels, sample_axis,"
-        " weight, role, family}}; each value is a tensor or numpy array, or a dict of them (one file each, as"
+        " weight, role, family, combine}}; each value is a tensor or numpy array, or a dict of them (one file each, as"
         " name/<key>).")]
 
 
@@ -144,7 +151,7 @@ class TablesSection(TypedDict, total=False):
 
     call_every: _CALL_EVERY
     values: Annotated[dict[str, str | DataValueSpec], Description(
-        "What to record, as {name: iteration_context key} or {name: {key, view}}; each value is a table: a"
+        "What to record, as {name: iteration_context key} or {name: {key, view, combine}}; each value is a table: a"
         " dict of equal-length columns (lists, tuples, 1-D tensors or arrays).")]
 
 
@@ -166,7 +173,8 @@ class SummariesSection(TypedDict, total=False):
 
     call_every: _CALL_EVERY
     values: Annotated[dict[str, str | SummaryValueSpec], Description(
-        "What to record, as {name: iteration_context key} or {name: {key, view, axes, labels, sample_axis, role}};"
+        "What to record, as {name: iteration_context key} or {name: {key, view, axes, labels, sample_axis, role,"
+        " combine}};"
         " each value is a tensor or numpy array (or a dict of them), reduced over its sample axis on its own"
         " device and written as a summary per entry: how many samples, their mean and spread, lowest and highest.")]
 
@@ -310,11 +318,16 @@ def _section(name: str, entry: Any) -> RecordedSection:
 
 #: What an entry of each section may declare of its quantity, beside its key (and the view of one drawn from its values).
 _DECLARED: dict[str, tuple[str, ...]] = {
-    "scalars": ("weight", "role", "family"),
-    "tensors": ("axes", "labels", "sample_axis", "weight", "role", "family"),
-    "tables": (),
-    "summaries": ("axes", "labels", "sample_axis", "role"),
+    "scalars": ("weight", "role", "family", "combine"),
+    "tensors": ("axes", "labels", "sample_axis", "weight", "role", "family", "combine"),
+    "tables": ("combine",),
+    "summaries": ("axes", "labels", "sample_axis", "role", "combine"),
     "pictures": (),
+}
+#: The strategies a section's values can be combined by (`combine`): a table's rows only join; a summary holds
+#: no samples to join.
+_COMBINES: dict[str, tuple[str, ...]] = {
+    "scalars": COMBINES, "tensors": COMBINES, "tables": ("concat",), "summaries": REDUCING_COMBINES,
 }
 
 
@@ -324,9 +337,19 @@ def _declaration(where: str, name: str, entry: Mapping, declared: tuple[str, ...
     if isinstance(said.get("axes"), list):
         said["axes"] = tuple(said["axes"])
     try:
-        return QuantityDeclaration(**said)
+        declaration = QuantityDeclaration(**said)
     except ValueError as error:
         raise ValueError(f"{where}.values.{name}: {error}") from None
+    section = where.rsplit(".", 1)[-1]
+    if declaration.combine is not None:
+        allowed = _COMBINES[section]
+        if declaration.combine not in allowed:
+            raise ValueError(f"{where}.values.{name}.combine is one of {', '.join(allowed)} for {section}; "
+                             f"got {declaration.combine!r}")
+        if declaration.combine == "concat" and section == "tensors" and declaration.sample_axis is None:
+            raise ValueError(f"{where}.values.{name}: combine concat joins a tensor's records along its sample axis; "
+                             "name it (axes and sample_axis)")
+    return declaration
 
 
 def _scalar_value(where: str, name: Any, entry: Any) -> RecordedValue:

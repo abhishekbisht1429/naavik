@@ -97,7 +97,7 @@ def test_what_the_sessions_recorded_and_where_they_come_from(api, seeds):
     assert quantities.status_code == 200, quantities.text
     assert quantities.json() == [{"name": "acc", "kind": "scalar", "sessions": 2, "recordings": 50, "first_iteration": 1,
                                   "last_iteration": 40, "shape": None, "dtype": None, "columns": None, "view": None,
-                                  "views": ["line"]}]
+                                  "views": ["line"], "recorded_at": [[1, 40, 1]]}]
     provenance = api.get("/api/v1/presentation/provenance", params={"mission": "sweep-1"}).json()
     assert [(session["launch"], session["experiment"], session["job"], session["recipe"], session["campaign"])
             for session in provenance["sessions"]] == [("sweep-1", "g/e/000", "g", "e", None),
@@ -166,6 +166,93 @@ def test_an_experiments_curves_are_read_on_its_host(on_a_cluster, api):  # noqa:
     assert acc_anew["reset"] and len(acc_anew["curves"]["lines"][0]["buckets"]) == 4       # no cursor given for it
     missing = api.get(url, params={"mission": mission, "experiment": "no/such/000", "quantity": "acc"})
     assert (missing.status_code, missing.json()["code"]) == (404, "not_found")
+
+
+def test_an_experiments_numbers_are_charted_batch_by_batch_on_its_host(on_a_cluster, api):  # noqa: F811
+    from naavik.quantities import SessionQuantitiesDeclared
+
+    api.headers["Origin"] = str(api.base_url).rstrip("/")                                     # a chart is asked by POST
+    mission = on_a_cluster.name
+    task = sorted(path.parent for path in on_a_cluster.glob("tasks/*/*/*/config.yaml"))[0]
+    experiment = task.relative_to(on_a_cluster / "tasks").as_posix()
+    session_dir = sorted((task / "sessions").glob("session_*"))[-1]
+    with events.EventWriter(events.FileStore(session_dir / SESSION_EVENTS_FILE)) as writer:
+        writer.emit(SessionQuantitiesDeclared(quantities={"geometry": {"family": "metric"}}))
+        for batch in (1, 2, 3):
+            writer.emit(SessionMetrics(iteration=batch, values={"acc": batch / 10, "geometry/dice": batch / 4,
+                                                                "geometry/iou": batch / 8}))
+    asked = {"mission": mission, "experiment": experiment}
+    recorded = {each["name"]: each["recorded_at"] for each in
+                api.get("/api/v1/presentation/experiment/quantities", params=asked).json()}
+    assert recorded["acc"] == [[1, 3, 1]] and recorded["geometry/dice"] == [[1, 3, 1]]
+
+    fields = api.get("/api/v1/presentation/experiment/chart-fields", params=asked)
+    assert fields.status_code == 200, fields.text
+    assert [(each["name"], each["kind"], each["of"]) for each in fields.json()["fields"]] == [
+        ("batch", "coordinate", "place"), ("metric", "coordinate", "entries"),
+        ("acc", "measure", "value"), ("geometry", "measure", "entries")]
+    # The one check route says what a placement of them makes.
+    checked = api.post("/api/v1/presentation/chart-check", json={"fields": fields.json(), "placed": {
+        "x": {"coordinate": "batch"}, "y": {"measure": {"quantity": "geometry"}}}})
+    assert checked.status_code == 200, checked.text
+    checked = checked.json()
+    assert (checked["form"], checked["keep"]) == ("lines", ["batch"])
+
+    url = "/api/v1/presentation/experiment/chart"
+    chart = api.post(url, params=asked, json={"measures": checked["measures"], "keep": checked["keep"]})
+    assert chart.status_code == 200, chart.text
+    assert chart.json()["along"] == "batch"
+    assert [(each["name"], [point["measures"][0]["mean"] for point in each["points"]]) for each in chart.json()["series"]] == [
+        ("metric=dice", [0.25, 0.5, 0.75]), ("metric=iou", [0.125, 0.25, 0.375])]
+    counted = api.post(url, params=asked, json={"measures": [{"quantity": "acc"}], "bins": 2}).json()
+    assert sum(counted["series"][0]["histogram"]["counts"]) == 3
+    refused = api.post(url, params=asked, json={"measures": [{"quantity": "nothing"}], "keep": ["batch"]})
+    assert (refused.status_code, refused.json()["code"]) == (422, "invalid")
+    assert "recorded no number called 'nothing'" in refused.json()["message"]
+
+
+def test_how_a_runs_values_are_combined_is_read_of_the_run_itself_wherever_it_is_and_while_it_goes_on(on_a_cluster, api):  # noqa: F811
+    """What the run's page needs of a run its launch's comparison cannot give yet: on another host with no copy
+    here, still running (no record), and started twice (two sessions: the latest is read)."""
+    from naavik.quantities import SessionQuantitiesDeclared
+
+    api.headers["Origin"] = str(api.base_url).rstrip("/")
+    mission = on_a_cluster.name
+    task = sorted(path.parent for path in on_a_cluster.glob("tasks/*/*/*/config.yaml"))[0]
+    asked = {"mission": mission, "experiment": task.relative_to(on_a_cluster / "tasks").as_posix()}
+    (task / "record.json").unlink(missing_ok=True)
+    first = sorted((task / "sessions").glob("session_*"))[-1]
+    latest = first.with_name(first.name + "_later")
+    latest.mkdir()
+    for session_dir, scale in ((first, 100.0), (latest, 1.0)):
+        with events.EventWriter(events.FileStore(session_dir / SESSION_EVENTS_FILE)) as writer:
+            writer.emit(SessionQuantitiesDeclared(quantities={"geometry/paired": {"family": "metric"}, "acc": {"combine": "max"}}))
+            for batch in (1, 2, 3):
+                writer.emit(SessionMetrics(iteration=batch, values={
+                    "acc": scale * batch, "geometry/paired/delta_dice": scale * batch, "geometry/paired/delta_iou": -scale * batch}))
+    selected = api.get("/api/v1/presentation/analysis/quantities", params={"mission": mission})
+    assert selected.json()["code"] == "not_fetched"
+
+    of_run = "/api/v1/presentation/experiment"
+    found = api.get(f"{of_run}/combine", params=asked)
+    assert found.status_code == 200, found.text
+    by_name = {each["name"]: each for each in found.json()}
+    assert (by_name["acc"]["combine"], by_name["acc"]["combine_source"]) == ("max", "config")
+    geometry = by_name["geometry/paired"]
+    assert (geometry["kind"], geometry["entries"], geometry["combine"]) == ("family", ["delta_dice", "delta_iou"], None)
+    assert "mean" in geometry["combines"] and geometry["session_file"]                       # it can be chosen: its file is known
+
+    one = {**asked, "quantity": "geometry/paired", "entry": "delta_iou"}
+    assert api.get(f"{of_run}/values", params=one).json()["code"] == "combine_not_chosen"
+    chosen = api.post("/api/v1/presentation/analysis/combine", json={
+        "session_file": geometry["session_file"], "quantity": "geometry/paired", "combine": "mean"})
+    assert chosen.status_code == 200, chosen.text
+    (cell,) = api.get(f"{of_run}/values", params=one).json()["cells"]
+    assert (cell["entry"], cell["value"], cell["samples"], cell["low"], cell["high"]) == ("delta_iou", -2.0, 3, -3.0, -1.0)
+    api.post("/api/v1/presentation/analysis/combine", json={
+        "session_file": geometry["session_file"], "quantity": "geometry/paired", "combine": "concat"})
+    kept = api.get(f"{of_run}/combined", params={**asked, "quantity": "geometry/paired"}).json()
+    assert (kept["combine"], kept["batches"], kept["shape"]) == ("concat", 3, [3, 2])
 
 
 def test_an_experiments_recorded_tensor_is_read_on_its_host_and_compared(on_a_cluster, api):  # noqa: F811
@@ -263,7 +350,7 @@ def test_the_analyses_of_a_trainings_checkpoints_are_presented_by_checkpoint(api
 def test_what_the_analyses_cannot_be_asked_is_refused_saying_why(api, probed, seeds):
     api.headers["Origin"] = str(api.base_url).rstrip("/")
     for path, params, why in (
-            ("values", {"quantity": "acc", "field": "last"}, "acc of an analysis is one of mean, min, max; got 'last'"),
+            ("values", {"quantity": "acc", "field": "median"}, "acc of an analysis is one of mean, sum, min, max, last; got 'median'"),
             ("values", {"quantity": "acc", "repeats": "oldest"}, "repeats are taken as one of newest, pooled"),
             ("values", {"quantity": "loss"}, "no analysis writes 'loss'"),
             ("chart", {"measures": [{"quantity": "acc"}], "keep": [PLACE, "head"]}, "the analyses have no coordinate 'head'"),

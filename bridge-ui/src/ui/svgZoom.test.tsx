@@ -6,8 +6,8 @@ import { useSvgZoom, ZoomButtons } from "./svgZoom";
 
 afterEach(cleanup);
 
-function Zoomed() {
-  const zoom = useSvgZoom(400, 300);
+function Zoomed({ free = false }: { free?: boolean }) {
+  const zoom = useSvgZoom(400, 300, 6, { free });
   return (
     <>
       <svg ref={zoom.ref} width={400} height={300} role="img" aria-label="A drawing">
@@ -38,4 +38,22 @@ test("a zoom with the wheel moves the drawing at once, as well after a button's 
     expect(moved()).not.toBe(from);
     await waitFor(() => expect(screen.getByRole("button", { name: "Fit the whole" }).hasAttribute("disabled")).toBe(false));
   }
+});
+
+test("a drag moves a drawing shown whole only where it is free to, and fit brings it back", async () => {
+  const dragged = async (free: boolean) => {
+    render(<MantineProvider env="test"><Zoomed free={free} /></MantineProvider>);
+    const drawing = screen.getByRole("img", { name: "A drawing" });
+    fireEvent.pointerDown(drawing, { pointerId: 1, button: 0, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(drawing, { pointerId: 1, clientX: 140, clientY: 120 });
+    fireEvent.pointerUp(drawing, { pointerId: 1 });
+    await frame();
+    return screen.getByLabelText("What zooms").getAttribute("transform");
+  };
+  expect(await dragged(false)).toBe("translate(0,0) scale(1)");
+  cleanup();
+  expect(await dragged(true)).toBe("translate(40,20) scale(1)");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Fit the whole" }).hasAttribute("disabled")).toBe(false));
+  fireEvent.click(screen.getByRole("button", { name: "Fit the whole" }));
+  expect(screen.getByLabelText("What zooms").getAttribute("transform")).toBe("translate(0,0) scale(1)");
 });

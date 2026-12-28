@@ -476,6 +476,13 @@
   background: rgba(10, 14, 26, 0.7);
 }
 
+/* A picker's dropdown longer than the window leaves it (its `max-height`, set as it is placed) scrolls in itself. */
+.mo-scrolls {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
 /* The Outcome picker's dropdown (in a portal: outside `.mission-overview`), as mock H draws it. */
 .mo-outcomes {
   --mo-text: #c8d3f5;

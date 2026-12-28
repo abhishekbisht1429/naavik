@@ -26,6 +26,10 @@ import { PreparedConfirm, PreparedPlan, usePrepared } from "../operations/prepar
 import { keepChoices, type KeptLaunchChoices, type LaunchChoices, NO_CHOICES, readChoices } from "./launchChoices";
 
 type Edit = OperationRequest<"launch">["edit"];
+/** What a launch of the box runs: the edit, and whatever else of the launch's request says what its experiments
+ * are (its overrides, the values it varies, what it analyses). One description, sent as it is both to the check
+ * made before (`/session-edits/launch-check`) and to the launch itself: what is checked is what is launched. */
+type Launched = Pick<OperationRequest<"launch">, "edit" | "analysed" | "overrides" | "vary">;
 /** What a launch of an analysis session analyses: checkpoints of a launch. */
 export type Analysed = NonNullable<OperationRequest<"launch">["analysed"]>;
 
@@ -75,11 +79,11 @@ function source(chosen: boolean, otherwise: string, from: string): string {
 
 /** What a launch runs with, and Preview, which asks what launching with them would do (`onPreview`); `previewed`:
  * asked before, so it asks again; `onChanged`: a choice was changed. */
-function Choices({ repository, session, edit, analysis, missing = [], onPreview, previewed, onChanged }: {
+function Choices({ repository, session, launched, analysis, missing = [], onPreview, previewed, onChanged }: {
   repository: string;
   session: string;
-  /** What is launched: the session its GPUs are checked against. */
-  edit: Edit;
+  /** What is launched: what its GPUs are checked against. */
+  launched: Launched;
   analysis?: OfAnalysis;
   /** The places asked at launch with no value yet: nothing is previewed until each has one. */
   missing?: string[];
@@ -107,11 +111,17 @@ function Choices({ repository, session, edit, analysis, missing = [], onPreview,
   const found = useDomain("/api/v1/launch-defaults/{path}",
     { params: { path: { path: session }, query: chosen.host ? { host: chosen.host } : {} } }, { enabled: !hosts.isPending });
   const defaults = found.data;
-  // The session the edit makes against the GPUs it would get there, as the launch checks it.
-  const [checkedHost, checkedGpus] = [useDebounced(chosen.host, CHECK_AFTER_MS), useDebounced(chosen.gpus, CHECK_AFTER_MS)];
+  // What is launched against the GPUs it would get there, as the launch checks it: asked once what is launched
+  // (by what it says: a row is typed a letter at a time) and where have rested.
+  const { edit } = launched;
+  const said = JSON.stringify(launched);
+  const [checkedSaid, checkedHost, checkedGpus] = [
+    useDebounced(said, CHECK_AFTER_MS), useDebounced(chosen.host, CHECK_AFTER_MS), useDebounced(chosen.gpus, CHECK_AFTER_MS)];
+  const checkedLaunched = useMemo(() => JSON.parse(checkedSaid) as Launched, [checkedSaid]);
   const checked = useDomainPost("/api/v1/session-edits/launch-check",
-    edit && !hosts.isPending ? { edit, host: checkedHost, gpus: checkedGpus } : null);
-  const unsettled = checkedHost !== chosen.host || checkedGpus !== chosen.gpus || checked.isPlaceholderData || checked.isFetching;
+    edit && !hosts.isPending ? { ...checkedLaunched, host: checkedHost, gpus: checkedGpus } : null);
+  const unsettled = checkedSaid !== said || checkedHost !== chosen.host || checkedGpus !== chosen.gpus
+    || checked.isPlaceholderData || checked.isFetching;
   // A check that failed refuses nothing (the launch checks again); an earlier answer is not this one's.
   const gpuProblems = checked.error ? [] : checked.data?.problems ?? [];
   const needed = checked.error ? 0 : checked.data?.gpus_needed ?? 0;
@@ -316,7 +326,11 @@ function Launching({ repository, edit, analysis, onClose }: { repository: string
   const [rows, setRows] = useState<Mission>(NO_ROWS);
   const asked = useAsked(edit, analysis !== undefined, rows);
   const [values, setValues] = useState<Record<string, string>>({});
-  const launched = useMemo(() => answered(edit, asked, values), [edit, asked, values]);
+  const launched = useMemo<Launched>(() => {
+    const [overrides, vary] = [said(rows, "overrides"), said(rows, "vary")];
+    return { edit: answered(edit, asked, values), ...(analysis ? { analysed: analysis.analysed } : {}),
+      ...(overrides.length ? { overrides } : {}), ...(vary.length ? { vary } : {}) };
+  }, [edit, asked, values, analysis, rows]);
   const missing = asked.filter(({ path }) => (values[path] ?? "").trim() === "").map(({ path }) => path);
   const close = <Button variant="default" onClick={onClose}>Close</Button>;
   if (started && !started.fetched) {
@@ -340,13 +354,10 @@ function Launching({ repository, edit, analysis, onClose }: { repository: string
           setStale(true);
         }} />
       )}
-      <Choices repository={repository} session={edit?.base_file ?? ""} edit={launched} analysis={analysis} previewed={request !== null} onChanged={() => setStale(true)}
+      <Choices repository={repository} session={edit?.base_file ?? ""} launched={launched} analysis={analysis} previewed={request !== null} onChanged={() => setStale(true)}
         missing={missing}
         onPreview={(choices, note, engineOptions) => {
-          const [overrides, vary] = [said(rows, "overrides"), said(rows, "vary")];
-          const asked = { edit: launched, ...(analysis ? { analysed: analysis.analysed } : {}), ...choices, note,
-            ...(overrides.length ? { overrides } : {}), ...(vary.length ? { vary } : {}),
-            ...(engineOptions.length ? { engine_options: engineOptions } : {}) };
+          const asked = { ...launched, ...choices, note, ...(engineOptions.length ? { engine_options: engineOptions } : {}) };
           setRequest(asked);
           setStale(false);
           setStarted(null);

@@ -155,7 +155,8 @@ def mission_compared(views: Sequence, *, fetched: str, outcome: Outcome | None =
 
 def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None = None,
                      reading: str = "mean_last_n", defaults="catalog", analysing: Sequence = (),
-                     analysis: Any = None, only: Iterable[str] | None = None) -> MissionOverview:
+                     analysis: Any = None, only: Iterable[str] | None = None,
+                     combines: Mapping | None = None) -> MissionOverview:
     """The overview of the launches `views` (`services.batches.BatchView`,
     with their last observations): their experiments' configurations, from
     their receipts, and their runs, read where they ran when that is here,
@@ -189,7 +190,7 @@ def mission_overview(views: Sequence, *, fetched: str, outcome: Outcome | None =
         varied=varied(graph, of_launch[view.batch_id]), problems=compared.unread[view.batch_id],
         number=numbers[view.batch_id], version_number=view.version_number, file=view.listed_file) for view in views]
     found = analyses_of(graph, [view.batch_id for view in views], [*views, *analysing], fetched=fetched,
-                        asked=analysis)
+                        asked=analysis, combines=combines)
     shown, asked, over = training, None, runs
     if analysis is not None and found.asked is not None:
         asked, over = analysis, found.runs

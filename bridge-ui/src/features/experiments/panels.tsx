@@ -26,20 +26,16 @@ export type MetricsShown = "charts" | "table";
 /** The training figures every metrics record has a place for, as columns. */
 const column = columnsOf<Metrics>();
 const TRAINING_COLUMNS = [
-  { has: (row: Metrics) => row.loss != null, column: column.accessor("loss", { header: "Loss", cell: (cell) => valueText(cell.getValue()) }) },
-  { has: (row: Metrics) => row.gradNorm != null, column: column.accessor("gradNorm", { header: "Grad norm", cell: (cell) => valueText(cell.getValue()) }) },
-  {
-    has: (row: Metrics) => row.learningRates?.[0] != null,
-    column: column.accessor((row) => row.learningRates?.[0] ?? null, { id: "lr", header: "Learning rate", cell: (cell) => valueText(cell.getValue()) }),
-  },
+  column.accessor("loss", { header: "Loss", cell: (cell) => valueText(cell.getValue()) }),
+  column.accessor("gradNorm", { header: "Grad norm", cell: (cell) => valueText(cell.getValue()) }),
+  column.accessor((row) => row.learningRates?.[0] ?? null, { id: "lr", header: "Learning rate", cell: (cell) => valueText(cell.getValue()) }),
 ];
 
-/** The table's columns: the iteration, the training figures (`recordedOnly`: those some row of `rows` has, an
- * analysis records none of them), then each value recorded by name. */
-function metricColumns(names: string[], rows: Metrics[], recordedOnly: boolean) {
+/** The table's columns: the iteration, the training figures, then each value recorded by name. */
+function metricColumns(names: string[]) {
   return [
     column.accessor("iteration", { header: "Iteration" }),
-    ...TRAINING_COLUMNS.filter((each) => !recordedOnly || rows.some(each.has)).map((each) => each.column),
+    ...TRAINING_COLUMNS,
     ...names.map((name) =>
       column.accessor((row) => row.values[name] ?? null, {
         id: `value:${name}`,
@@ -51,10 +47,10 @@ function metricColumns(names: string[], rows: Metrics[], recordedOnly: boolean) 
 }
 
 /** Its metrics, as charts or as a table of their numbers (`shown`, chosen on it). `rows`: a row per iteration;
- * `metrics`: as its stream gave them. `recordedOnly`: the table leaves out a training figure it never recorded. */
-export function MetricsPanel({ mission, experiment, rows, metrics, saved, active, shown, onShown, recordedOnly = false }: {
+ * `metrics`: as its stream gave them. */
+export function MetricsPanel({ mission, experiment, rows, metrics, saved, active, shown, onShown }: {
   mission: string; experiment: string; rows: Metrics[]; metrics: Metrics[]; saved: DataSaved[]; active: boolean;
-  shown: MetricsShown; onShown: (shown: MetricsShown) => void; recordedOnly?: boolean;
+  shown: MetricsShown; onShown: (shown: MetricsShown) => void;
 }) {
   return (
     <Stack gap="sm">
@@ -73,7 +69,7 @@ export function MetricsPanel({ mission, experiment, rows, metrics, saved, active
       ) : (
         <DataTable
           rows={[...rows].reverse()}
-          columns={metricColumns(valueNames(metrics), rows, recordedOnly)}
+          columns={metricColumns(valueNames(metrics))}
           rowKey={(item) => String(item.iteration)}
           label="Metrics"
           empty="no metrics recorded yet"

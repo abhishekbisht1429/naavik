@@ -11,6 +11,7 @@ import { useSettledWidth } from "../../../ui/settledWidth";
 import { useSvgZoom, ZoomButtons } from "../../../ui/svgZoom";
 import { BAND_PAD, fits, HEADER, HEADING_BASELINE, HEADING_SIZE, MONO, ROW, SANS_CHAR, type TreeColumns } from "../../../ui/tree/frame";
 import { type TreeNode, treeLayout } from "../../../ui/tree/layout";
+import { HeldGround } from "../../../ui/tree/LevelHeadings";
 import { TreeBody } from "../../../ui/tree/TreeBody";
 import "../../../ui/tree/tree.css";
 import { useScreenHeight } from "../../../ui/useFillHeight";
@@ -25,6 +26,8 @@ import "./plans.css";
 
 const DIM = "#7f8bb0";
 const LEFT = 120;
+/** Where the zoom's buttons over the headings' row end. */
+const BUTTONS_END = 96;
 const COLUMN = [84, 150] as const;
 /** The settings' column at its widest: a setting is called by its whole path ("base.engine_options.seed"). */
 const SETTINGS_MOST = 280;
@@ -194,6 +197,8 @@ function FilesDrawing({ plans, tree, order, labels, colours, baseline, onToggle 
                   </text>
                 </g>
               ))}
+              {/* The names pass under the zoom's buttons, which stay at the left. */}
+              <HeldGround x={0} width={BUTTONS_END} />
             </g>
           </svg>
         </div>

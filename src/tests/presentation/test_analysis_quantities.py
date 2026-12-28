@@ -38,7 +38,7 @@ def test_each_quantity_is_said_once_with_its_entries_role_and_weight(measured):
     assert (by_name["acts"].kind, by_name["acts"].axis, by_name["acts"].entries) == ("tensor", "unit", ("a", "b", "c"))
     assert (by_name["acc"].kind, by_name["acc"].axis, by_name["acc"].entries) == ("scalar", None, ())
     assert by_name["acc"].weight == "n" and by_name["n"].weighs == ("acc",) and by_name["acc"].weighs == ()
-    assert by_name["acc"].role == "sample" and by_name["acc"].fields == ("mean", "min", "max")
+    assert by_name["acc"].role == "sample" and by_name["acc"].fields == ("mean", "sum", "min", "max", "last")
     assert by_name["acc"].analyses == 8
 
 
