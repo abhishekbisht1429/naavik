@@ -496,10 +496,10 @@ are told apart by the day they were made, *(Dec 21)*, with the time where
 the day is shared. The selected configuration's charts are the figures of
 the other pages (zoom, a read-out under the pointer, a legend that hides
 lines): what scores the page first, each as wide as the panel and side by
-side only where both have room. Scored by an analysis, the first is that
+side only where both have room. Scored by an analysis, the chart is of that
 quantity at the configuration's checkpoints analysed, and its own sessions'
-metric is a second chart that says so (*its own sessions: not what scores
-the page*). Values at a single checkpoint are no chart: they are said in its
+metric is not drawn. Scored by its own sessions' metric, that is drawn first,
+then what its analyses recorded. Values at a single checkpoint are no chart: they are said in its
 place (*one checkpoint is no curve*), as is a configuration not analysed, in
 the pair compared too; no other metric is drawn for them. A single run is
 one line, with no mean of one beside it. **Results** links each training

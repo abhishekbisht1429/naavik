@@ -427,18 +427,16 @@ test("scored by an analysis: a configuration not analysed is said so; the select
 const byProbe = (url: URL) => analysedAsked(url.searchParams.get("metric") ? url : new URL(
   `${url.origin}${url.pathname}?analysis=${PROBES}&own=${encodeURIComponent("{\"probe.depth\":1}")}`));
 
-test("scored by an analysis, the selected configuration's chart is of that quantity at its checkpoints; its own sessions' metric is a second chart, said not to score the page", async () => {
+test("scored by an analysis, the selected configuration's chart is of that quantity at its checkpoints, and its own sessions' metric is not drawn", async () => {
   renderAt(`/missions/${PATH}`, byProbe);
   await screen.findByRole("img", { name: /mission ring/i });
   const selected = within(screen.getByRole("region", { name: "The selected configuration" }));
   expect(selected.getByText("A1 · selected")).toBeTruthy();
 
-  // What scores the page first: the probe's accuracy at A1's two checkpoints analysed.
-  const outcome = selected.getByRole("figure", { name: "probe/acc along training" });
+  // What scores the page: the probe's accuracy at A1's two checkpoints analysed.
+  expect(selected.getByRole("figure", { name: "probe/acc along training" })).toBeTruthy();
   expect(selected.getByLabelText("probe/acc at its checkpoints").textContent).toMatch(/^probe\/acc at its checkpoints \(probes\.yaml\)/);
-  const own = selected.getByLabelText("val/acc over training");
-  expect(own.textContent).toMatch(/^val\/acc along training \(its own sessions: not what scores the page\)/);
-  expect(outcome.compareDocumentPosition(own) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(selected.queryByLabelText("val/acc over training")).toBeNull();
 });
 
 test("scored by its runs' own metric, the selected configuration's first chart is of that metric, the analyses' values after it", async () => {
@@ -449,7 +447,6 @@ test("scored by its runs' own metric, the selected configuration's first chart i
 
   const own = selected.getByLabelText("val/acc over training");
   expect(own.textContent).toMatch(/^val\/acc along training \(its own sessions\)/);
-  expect(own.textContent).not.toMatch(/not what scores the page/);
   expect(own.compareDocumentPosition(selected.getByRole("figure", { name: "probe/acc along training" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
@@ -468,7 +465,7 @@ test("scored by an analysis with one checkpoint analysed, or none: the selected 
   expect(selected().getByRole("note", { name: "probe/acc at its checkpoints" }).textContent)
     .toBe("probe/acc at the one checkpoint analysed (20k): 0.660 · one checkpoint is no curve.");
   expect(selected().queryByRole("figure", { name: "probe/acc along training" })).toBeNull();
-  expect(selected().getByLabelText("val/acc over training").textContent).toMatch(/not what scores the page/);
+  expect(selected().queryByLabelText("val/acc over training")).toBeNull();
 
   // Compared with B0 in place: both said at that checkpoint.
   fireEvent.click(selected().getByRole("button", { name: "Compare with…" }));

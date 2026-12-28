@@ -21,6 +21,10 @@ import { askedSettings, fileShort, launchFiles, type Overview, type OverviewAske
 import { plural } from "../../missions/describe";
 import { useRemembered } from "../../../ui/kept";
 
+/** A picker's dropdown is no higher than the window leaves it under its button (px kept clear of the edge): past that it
+ * scrolls (`mo-scrolls`). */
+const WITHIN_WINDOW = { size: { padding: 12 } };
+
 export interface HeaderProps {
   overview: Overview;
   /** The mission file it is of; null: of experiments picked (of any files: its launches' files are named). */
@@ -127,14 +131,14 @@ function LaunchesPicker({ keptBy, asked, onAsk, allLaunches }: Pick<HeaderProps,
   };
   const shown = asked.launches?.length ? `${asked.launches.length} of ${allLaunches.length}` : `all ${allLaunches.length}`;
   return (
-    <Popover opened={opened} onChange={setOpened} position="bottom-end" withinPortal>
+    <Popover opened={opened} onChange={setOpened} position="bottom-end" withinPortal middlewares={WITHIN_WINDOW}>
       <Popover.Target>
         <button type="button" className="mo-picker" data-open={opened || undefined} onClick={() => setOpened((open) => !open)}
           aria-label="Launches shown" title={`Launches ${shown}${picked.length ? ` · ${picked.join(", ")}` : ""}`}>
           <span className="mo-picker-said">Launches <b>{shown}</b>{picked.length ? <> · <b>{picked.join(", ")}</b></> : null}</span> ▾
         </button>
       </Popover.Target>
-      <Popover.Dropdown>
+      <Popover.Dropdown className="mo-scrolls">
         <Stack gap="xs" aria-label="Launches by tag">
           <Checkbox label={`All ${allLaunches.length} launches`} checked={!picked.length} onChange={() => pick([])} />
           {ofTag.length === 0 && <Text size="xs" c="dimmed">No tag is on these launches or their experiments.</Text>}
@@ -176,14 +180,14 @@ function OutcomePicker({ overview, asked, onAsk, launchNumbers }: Pick<HeaderPro
     ?? (outcome ? `${outcome.tag} · ${readingText(outcome.reading)} · ${outcome.higher_is_better ? "higher is better" : "lower is better"}` : "none");
   const tags = overview.tags;
   return (
-    <Popover opened={opened} onChange={setOpened} position="bottom-end" withinPortal width={entries.length ? 600 : 380}>
+    <Popover opened={opened} onChange={setOpened} position="bottom-end" withinPortal middlewares={WITHIN_WINDOW} width={entries.length ? 600 : 380}>
       <Popover.Target>
         <button type="button" className="mo-picker" data-open={opened || undefined} onClick={() => setOpened((open) => !open)}
           aria-label="Outcome" title={`Outcome ${shown}`}>
           <span className="mo-picker-said">Outcome <b>{shown}</b></span> {opened ? "▴" : "▾"}
         </button>
       </Popover.Target>
-      <Popover.Dropdown className="mo-outcomes">
+      <Popover.Dropdown className="mo-outcomes mo-scrolls">
         <Stack gap={10} aria-label="The outcome">
           {outcome && (
             <div role="group" aria-label="From its own sessions">
@@ -315,14 +319,14 @@ function RecordedPicker({ overview, asked, onAsk }: Pick<HeaderProps, "overview"
   const shown = [`${outcome.tag}${overview.outcome_part ? ` [${overview.outcome_part}]` : ""}`, field,
     outcome.higher_is_better ? "higher is better" : "lower is better", `at the ${checkpoint} checkpoint`].join(" · ");
   return (
-    <Popover opened={opened} onChange={setOpened} position="bottom-end" withinPortal width={520}>
+    <Popover opened={opened} onChange={setOpened} position="bottom-end" withinPortal middlewares={WITHIN_WINDOW} width={520}>
       <Popover.Target>
         <button type="button" className="mo-picker" data-open={opened || undefined} onClick={() => setOpened((open) => !open)}
           aria-label="Outcome" title={`Outcome ${shown}`}>
           <span className="mo-picker-said">Outcome <b>{shown}</b></span> {opened ? "▴" : "▾"}
         </button>
       </Popover.Target>
-      <Popover.Dropdown className="mo-outcomes">
+      <Popover.Dropdown className="mo-outcomes mo-scrolls">
         <Stack gap={10} aria-label="The outcome">
           <div role="group" aria-label="What its analyses recorded">
             <div className="mo-title">What its analyses recorded</div>
