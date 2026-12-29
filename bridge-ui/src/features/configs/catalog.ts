@@ -31,7 +31,8 @@ export interface Catalog {
   importEntry?: Schema;
 }
 
-const IMPORT_COMPONENTS = "import_components";
+/** The session's mapping of what it imports from other runs' checkpoints. */
+export const IMPORT_COMPONENTS = "import_components";
 
 /** The entry of `import_components` whose field `path` is in (`[import_components, name]`, or with its position
  * when the name has a list of entries); null when `path` is not inside one. */
@@ -90,20 +91,26 @@ function stringAt(session: ConfigNode, path: Path): string | undefined {
   return node?.kind === "scalar" && node.tag === "str" ? node.text : undefined;
 }
 
-/** The catalog for `session` (its `components_package` and `session_type`). */
-export function useCatalog(session: ConfigNode) {
+/** Whose components are asked for: a session's package and type. */
+export interface CatalogQuery {
+  components_package: string | null;
+  session_type?: "training" | "analysis";
+}
+
+/** What `session` (its `components_package` and `session_type`) asks the catalog with. */
+export function catalogQuery(session: ConfigNode): CatalogQuery {
   const written = stringAt(session, ["session_type"]);
-  // Another session type is the compiler's to refuse: the catalog is read for the default one.
-  const sessionType: "training" | "analysis" | undefined =
-    written === "training" || written === "analysis" ? written : undefined;
-  const init = {
-    params: {
-      query: {
-        components_package: stringAt(session, ["session_config", "components_package"]) ?? null,
-        ...(sessionType ? { session_type: sessionType } : {}),
-      },
-    },
+  return {
+    components_package: stringAt(session, ["session_config", "components_package"]) ?? null,
+    // Another session type is the compiler's to refuse: the catalog is read for the default one.
+    ...(written === "training" || written === "analysis" ? { session_type: written } : {}),
   };
+}
+
+/** The catalog for `session` (`catalogQuery`). */
+export function useCatalog(session: ConfigNode) {
+  const init = { params: { query: catalogQuery(session) } };
+  const sessionType = init.params.query.session_type;
   const components = useDomain("/api/v1/catalog/components", init, { staleTime: 60_000 });
   const roles = useDomain("/api/v1/catalog/roles", init, { staleTime: 60_000 });
   // Of a session of its type: an analysis takes no run length, so none is offered for one.

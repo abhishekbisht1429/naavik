@@ -552,6 +552,13 @@ describe("the canvas laid out", () => {
     expect(tierTitle("outermost")).toBe("Outermost tier");
   });
 
+  test("a name too long for the widest box is given its lines, so that nothing under it is cut", () => {
+    const heightOf = (label: string) => canvasLayout({ graph: { ...GRAPH, nodes: [...GRAPH.nodes, node(label, "resource")] }, base: SESSION,
+      sessionFile: FILE, components: COMPONENTS, files: undefined, changed: [] }).nodes.find(({ id }) => id === label)!.height;
+    expect(heightOf("x".repeat(80))).toBeGreaterThan(heightOf("backbone_with_head"));
+    expect(heightOf("backbone_with_head")).toBe(heightOf("net"));
+  });
+
   it("knows the other sessions a shared file reaches, and a change's scope", () => {
     expect(sessionsSharing(FILES, SHARED, FILE)).toEqual(["configs/large.yaml"]);
     const scopes = { optimizer: "shared" as const };
@@ -1513,6 +1520,128 @@ test("a role's card opens what may fill it, each by its whole name and what it d
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Role lr_schedule" })).toBeNull());
   await waitFor(() => expect(screen.getByRole("button", { name: "Fill the role lr_schedule" }).textContent).toBe("choose what fills it"), { timeout: 4000 });
 }, 15_000);
+
+describe("importing a component from another run's checkpoint", () => {
+  type Sentable = { path: string; value_yaml?: string; value?: { text: string }; remove?: boolean };
+  /** The bridge of a session whose `train` needs an `encoder`; its graph previews the import the edit adds. */
+  function importBridge() {
+    const editing = editingBridge();
+    const asked: URL[] = [];
+    const answer = (url: URL, request: Sent) => {
+      if (url.pathname === "/api/v1/catalog/components") return json([
+        catalogEntry("train_step", "step", "project", [{ name: "optimizer", kind: "resource" }, { name: "encoder", kind: "resource", local: true }] as never),
+        catalogEntry("eval_step", "step", "project"),
+        { ...catalogEntry("adam", "resource", "project") },
+        { ...catalogEntry("vit_encoder", "stateful_resource", "project"), summary: "A small vision transformer" },
+        { ...catalogEntry("run_state", "resource", "project"), singleton: true },
+      ]);
+      if (url.pathname === "/api/v1/session-imports/components") {
+        asked.push(url);
+        return json(url.searchParams.get("checkpoint") === "ask_at_launch"
+          ? { components: [], problem: null, at_launch: "its checkpoint is given at launch" }
+          : url.searchParams.get("checkpoint") === "runs/a"
+            ? { components: [{ name: "vit_encoder", brings: ["patches", "blocks"], problem: null }, { name: "patches", brings: [], problem: null }], problem: null, at_launch: null }
+            : { components: [], problem: "import_components.checkpoint does not exist: runs/gone", at_launch: null });
+      }
+      const overrides = (request.body as { overrides?: Sentable[] } | undefined)?.overrides ?? [];
+      const added = overrides.find((item) => item.path === "import_components.vit_encoder")?.value_yaml;
+      const wired = overrides.find((item) => item.path === "train.dependency_bindings.encoder")?.value?.text;
+      if (url.pathname === "/api/v1/session-edits/execution-graph") return json({ ...GRAPH, import_previews: added ? [
+        { entry: "import_components.vit_encoder", path: ["import_components", "vit_encoder"], checkpoint: "ask_at_launch", problem: null,
+          at_launch: "its checkpoint is given at launch", instance: "vit_encoder#imported" }] : [] });
+      if (url.pathname === "/api/v1/configs/resolve") {
+        const entries = (SESSION as unknown as { entries: { key: string; node: unknown }[] }).entries;
+        const more = (mapping([
+          ...(added ? [["import_components", mapping([["vit_encoder", mapping([["checkpoint", scalar("ask_at_launch", "str")]])]])] as [string, unknown]] : []),
+        ] as never) as unknown as { entries: typeof entries }).entries;
+        const train = mapping([["clip", scalar("1.0", "float")],
+          ...(wired ? [["dependency_bindings", mapping([["encoder", scalar(wired, "str")]])] as [string, unknown]] : [])] as never);
+        return json({ ...VIEW, conflict: false, session: { ...(SESSION as object),
+          entries: [...entries.map((item) => (item.key === "train" ? { ...item, node: train } : item)), ...more] } });
+      }
+      return editing(url, request);
+    };
+    return { answer, asked };
+  }
+  const lastEdit = (sent: (Sent & { url: URL })[]) =>
+    (posted(sent, "/api/v1/session-edits/execution-graph").at(-1)?.body as { overrides: Sentable[] } | undefined)?.overrides ?? [];
+  const openImport = async () => {
+    await canvasNode("train");
+    fireEvent.click(await screen.findByRole("button", { name: "Insert" }));
+    const picker = await screen.findByRole("dialog", { name: "Insert" });
+    fireEvent.click(within(picker).getByText("From a checkpoint"));
+    return picker;
+  };
+
+  test("a checkpoint shows what it holds; the component chosen is imported by its name", async () => {
+    const { answer } = importBridge();
+    const { sent } = renderAt(`/sessions/${FILE}`, answer);
+    const picker = await openImport();
+    const insert = within(picker).getByRole("button", { name: "Insert" }) as HTMLButtonElement;
+    expect(within(picker).getByText("Choose a checkpoint to see what it holds.")).toBeTruthy();
+    fireEvent.change(within(picker).getByLabelText("Checkpoint"), { target: { value: "runs/gone" } });
+    expect(await within(picker).findByText(/does not exist: runs\/gone/, {}, { timeout: 4000 })).toBeTruthy();
+    fireEvent.change(within(picker).getByLabelText("Checkpoint"), { target: { value: "runs/a" } });
+    const card = await within(picker).findByRole("button", { name: "vit_encoder" }, { timeout: 4000 });
+    expect(card.textContent).toMatch(/brings 2 more/);
+    expect(insert.disabled).toBe(true);
+    fireEvent.click(card);
+    expect(within(picker).getByLabelText("Instance name").textContent).toContain("vit_encoder#imported");
+    fireEvent.change(within(picker).getByLabelText("Instance suffix"), { target: { value: "teacher" } });
+    expect(within(picker).getByLabelText("Instance name").textContent).toContain("vit_encoder#teacher");
+    fireEvent.click(insert);
+    await waitFor(() => expect(lastEdit(sent)).toHaveLength(1), { timeout: 4000 });
+    const [added] = lastEdit(sent);
+    expect(added!.path).toBe("import_components.vit_encoder");
+    expect(JSON.parse(added!.value_yaml!)).toEqual({ checkpoint: "runs/a", instance_name: "teacher" });
+  }, 20_000);
+
+  test("asked at launch: one of the project's resources is chosen, connected like any other, and taken out with its wire", async () => {
+    const { answer } = importBridge();
+    const { sent } = renderAt(`/sessions/${FILE}`, answer);
+    const picker = await openImport();
+    fireEvent.click(within(picker).getByRole("button", { name: "ask the checkpoint at launch" }));
+    fireEvent.click(await within(picker).findByRole("button", { name: "vit_encoder" }, { timeout: 4000 }));
+    expect(within(picker).queryByRole("button", { name: "run_state" })).toBeNull();               // a run's alone: never imported
+    fireEvent.click(within(picker).getByRole("button", { name: "Insert" }));
+
+    // Its card has the output a wire is dragged from, and a pin offers it.
+    expect(await canvasNode("import_components.vit_encoder")).toBeTruthy();
+    expect(await screen.findByLabelText("Output vit_encoder#imported")).toBeTruthy();
+    fireEvent.click(await screen.findByLabelText("Pin train.encoder"));
+    const pin = await screen.findByRole("dialog", { name: /train needs encoder|encoder/ });
+    const row = within(pin).getAllByRole("row").find((item) => item.textContent?.includes("vit_encoder#imported"))!;
+    fireEvent.click(within(row).getByRole("button", { name: "This component only" }));
+    await waitFor(() => expect(lastEdit(sent)).toContainEqual({ path: "train.dependency_bindings.encoder", value: { text: "vit_encoder#imported", tag: "str" } }), { timeout: 4000 });
+    expect(await screen.findByLabelText("Output vit_encoder#imported to train.encoder", {}, { timeout: 4000 })).toBeTruthy();
+
+    fireEvent.click(await canvasNode("import_components.vit_encoder"));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove the import" }));
+    await waitFor(() => expect(screen.queryByLabelText("Open import_components.vit_encoder", { selector: "button" })).toBeNull(), { timeout: 4000 });
+  }, 25_000);
+
+  test("an import under a label has no output, and offers to be named by its component", async () => {
+    const { answer } = importBridge();
+    const { sent } = renderAt(`/sessions/${FILE}`, (url, request) => {
+      if (url.pathname === `/api/v1/configs/${FILE}`) return json({ ...VIEW, session: { ...(SESSION as object), entries: [
+        ...(SESSION as unknown as { entries: unknown[] }).entries,
+        ...(mapping([["import_components", mapping([["pretrained", mapping([["checkpoint", scalar("ask_at_launch", "str")]])]])]] as never) as unknown as { entries: unknown[] }).entries] } });
+      if (url.pathname.endsWith("/execution-graph") && request.method === "GET") return json({ ...GRAPH, import_previews: [
+        { entry: "import_components.pretrained", path: ["import_components", "pretrained"], checkpoint: "ask_at_launch", problem: null,
+          at_launch: "its checkpoint is given at launch", instance: null }] });
+      return answer(url, request);
+    });
+    fireEvent.click(await canvasNode("import_components.pretrained"));
+    expect(screen.queryByLabelText(/^Output import:/)).toBeNull();
+    const label = await screen.findByLabelText("A labelled import");
+    fireEvent.click(within(label).getByLabelText("Component to import", { selector: "input" }));
+    fireEvent.click(await screen.findByRole("option", { name: "vit_encoder", hidden: true }, { timeout: 4000 }));
+    fireEvent.click(within(label).getByRole("button", { name: "Import it by this name" }));
+    await waitFor(() => expect(lastEdit(sent)).toEqual([
+      { path: "import_components.pretrained", remove: true },
+      { path: "import_components.vit_encoder", value_yaml: JSON.stringify({ checkpoint: "ask_at_launch" }) }]), { timeout: 4000 });
+  }, 20_000);
+});
 
 describe("a key line's label", () => {
   it("names a few keys, and how many more a click lists", () => {

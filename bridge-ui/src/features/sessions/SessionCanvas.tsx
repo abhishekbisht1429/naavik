@@ -44,7 +44,7 @@ import { keyTip, linkTip, needsTip, outputTip, type PinTip, reachOf } from "./pi
 import { type LaidRoute, type RoutedWire, stretched } from "./orthogonal";
 import type { Point } from "./routes";
 import { useRoutes } from "./useRoutes";
-import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, headOf, isFrame, RIBBON_TAB, RIBBON_WIDTH, routingShapes,
+import { type CanvasEdge, type CanvasNode, type EdgeKind, FOOT, headOf, isFrame, isImportItself, RIBBON_TAB, RIBBON_WIDTH, routingShapes,
   type RunMarker, type Side, RUN_ORDER } from "./canvas";
 import { type Pin, type PinState, type Wiring } from "./wiring";
 
@@ -252,7 +252,7 @@ function RoleSelector({ role, filler, width }: { role: string; filler: string | 
   const onRole = useContext(WiringContext)?.onRole;
   if (!onRole) return null;
   return (
-    <Button size="compact-xs" variant="default" fullWidth={width === undefined} w={width} className="nodrag" justify="space-between"
+    <Button size="compact-xs" variant="default" fullWidth={width === undefined} w={width} className="nodrag" justify="space-between" style={{ flexShrink: 0 }}
       aria-label={`Fill the role ${role}`} title={filler ? `${role} is filled by ${filler}: choose another` : `Choose what fills ${role}`}
       rightSection={<IconSelector size={12} />} onClick={(event) => { event.stopPropagation(); onRole(role); }}>
       {filler ? "change" : "choose what fills it"}
@@ -865,7 +865,8 @@ function drawn(nodes: CanvasNode[], moved: Moved, onOpen: (node: CanvasNode) => 
       width: fit ? fit.width : Math.max(node.width, placed?.width ?? 0),
       height: fit ? fit.height : Math.max(node.height, placed?.height ?? 0),
       // Only a component the session writes is removed (Delete), never a default, the settings or an area.
-      deletable: node.entry !== undefined && !node.checkpointImport && !area,
+      // An import is, by the resource it names: what that brings goes with it.
+      deletable: node.entry !== undefined && !area && (!node.checkpointImport || isImportItself(node.id, node.checkpointImport)),
       ...(fixed(node) ? { draggable: false } : {}),
       // The run order ribbon: under the cards it cuts.
       ...(node.kind === "run-order" ? { selectable: false } : {}),

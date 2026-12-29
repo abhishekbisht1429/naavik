@@ -22,7 +22,7 @@ import { useGeneratedMissionFiles } from "../missions/launchedFiles";
 import { Loading } from "../../ui/Loading";
 import { placeOf } from "../configs/AddComponent";
 import { freeInstanceName } from "../configs/InstanceName";
-import { type CatalogComponent, importEntrySchema, useCatalog } from "../configs/catalog";
+import { type CatalogComponent, catalogQuery, importEntrySchema, useCatalog } from "../configs/catalog";
 import { Form } from "../configs/Form";
 import { addressOf, changeText, hasSessionConfig, nodeAt, nodeOf, type Override, type Path, type Schema, type SessionComponent, withNodeAt, withOverride, withoutOverride } from "../configs/session";
 import { HistoryButton } from "../configs/ConfigHistory";
@@ -36,7 +36,9 @@ import { useSavedUndo } from "../configs/savedUndo";
 import { AutoSaveSwitch, historyUnavailable, type LastSave, SaveStatus, useAutoSave, useAutoSavePreference } from "../../ui/autoSave";
 import { useUnsavedChanges } from "../../ui/unsaved";
 import { LaunchSession } from "./LaunchSession";
-import { type CanvasNode, canvasLayout, componentProblems, originFiles, sessionsSharing, SETTINGS } from "./canvas";
+import { type CanvasNode, canvasLayout, componentProblems, originFiles, sessionsSharing, SETTINGS, undrawnId, undrawnImports } from "./canvas";
+import { ImportLabel } from "./ImportLabel";
+import { importInsertion, importNamed, importRemoval, importWiresOf, isLabelled } from "./imports";
 import { ComponentFiles } from "./ComponentFiles";
 import { InsertPicker, type SharedFiles } from "./InsertPicker";
 import type { Issue } from "./IssueStatus";
@@ -169,6 +171,7 @@ function ComponentDialog({
   onUndoMove,
   onRemove,
   onClose,
+  onNameImport,
   unwritten = false,
   recordedPins = [],
 }: {
@@ -190,8 +193,10 @@ function ComponentDialog({
   onMove: (move: Move) => void;
   /** By the component's name, as a move says it. */
   onUndoMove: (instance: string) => void;
-  /** Take the component's entry out of the session. */
+  /** Take the component's entry (an import's: with all it brings in) out of the session. */
   onRemove?: () => void;
+  /** An import under a label: keyed by the component it imports instead. */
+  onNameImport?: (component: string) => void;
   onClose: () => void;
 }) {
   const [selected, setSelected] = useState<Path>(node.entry ?? []);
@@ -209,6 +214,7 @@ function ComponentDialog({
     && under(addressOf(problem.location.path as Path), entry)).map((problem) => problem.message));
   const ownProblems = [...new Set(node.problems ?? [])].filter((problem) => !atFields.has(problem));
   const implemented = node.component ? catalog.components.get(node.component) : undefined;
+  const registered = useMemo(() => [...catalog.components.values()], [catalog]);
   const meta = useDomain("/api/v1/meta", {}, { staleTime: Infinity });
   return (
     <Modal opened onClose={onClose} size="xl" overlayProps={{ blur: 3 }} title={<Title order={4}>{node.label}</Title>}>
@@ -244,6 +250,10 @@ function ComponentDialog({
           <>
             {checkpoint.problem && <Alert color="orange" title="Checkpoint unavailable">{checkpoint.problem}</Alert>}
             {checkpoint.at_launch && <Text size="sm" style={{ overflowWrap: "anywhere" }}>{checkpoint.at_launch.charAt(0).toUpperCase() + checkpoint.at_launch.slice(1)}.</Text>}
+            {onNameImport && importEntry && (
+              <ImportLabel label={String(checkpoint.path[1])} checkpoint={checkpoint.checkpoint ?? ""} query={catalogQuery(current.session)}
+                catalog={registered} onName={onNameImport} />
+            )}
             {!checkpoint.problem && !checkpoint.at_launch && <Text size="sm">Restored settings come from the checkpoint.</Text>}
             {recordedPins.length > 0 && (
               <List size="sm" aria-label="Recorded dependencies">
@@ -302,7 +312,7 @@ function ComponentDialog({
         <Group justify={onRemove ? "space-between" : "flex-end"}>
           {onRemove && (
             <Button variant="light" color="red" onClick={onRemove}>
-              Remove from the session
+              {checkpoint ? "Remove the import" : "Remove from the session"}
             </Button>
           )}
           <Button variant="default" onClick={onClose}>
@@ -600,6 +610,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
       repository: outside.data?.shared_components ?? [] };
   }, [campaigns.data, outside.data, view.path]);
   const { catalog } = useCatalog(view.session);
+  const registered = useMemo(() => [...catalog.components.values()], [catalog]);
   const queries = useQueryClient();
 
   const sourcesFrom = reloading?.from ?? view;
@@ -656,6 +667,9 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
       const category = categoryOf(node.category);
       return !written.has(node.name) && category ? [[node.name, category] as const] : [];
     }));
+    // An import not drawn is wired by the name of what it brings in, when that is known.
+    const undrawn = undrawnImports(drawnGraph);
+    for (const preview of undrawn) if (preview.instance) present.set(preview.instance, "resource");
     const recordedRoles = new Map((drawnGraph?.role_bindings ?? [])
       .filter(({ target }) => imported.has(target)).map(({ role, target }) => [role, target]));
     const result = wiringOf([...current.components, ...unwritten], current.session, catalog, present, recordedRoles);
@@ -676,16 +690,21 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
       }
     }
     if (drawnGraph) result.roles = rolesUsedIn(result.roles, drawnGraph);
-    // What an import would bring is not drawn: its checkpoint cannot be read, or a launch gives it (nothing wrong).
-    const previews = drawnGraph?.import_previews ?? [];
-    const undrawn = previews.some((preview) => preview.problem) ? { unavailable: true }
-      : previews.some((preview) => preview.at_launch) ? { atLaunch: true } : undefined;
-    if (undrawn) {
+    // Filled by what an import that is not drawn brings in: its checkpoint cannot be read, or a launch gives it (nothing wrong).
+    if (undrawn.length > 0) {
+      const unread = new Set(undrawn.flatMap((preview) => (preview.problem && preview.instance ? [preview.instance] : [])));
+      const how = undrawn.some((preview) => preview.problem) ? { unavailable: true } : { atLaunch: true };
       for (const [consumer, pins] of result.pins) result.pins.set(consumer, pins.map((pin) =>
-        pin.filler && !result.categories.has(pin.filler) ? { ...pin, ...undrawn } : pin));
+        pin.filler && unread.has(pin.filler) ? { ...pin, unavailable: true }
+          : pin.filler && !result.categories.has(pin.filler) ? { ...pin, ...how } : pin));
     }
     return result;
   }, [current, drawnGraph, catalog, imported, unwritten]);
+  const importing = useMemo(() => ({
+    query: catalogQuery(view.session),
+    taken: new Set([...current.components.map((item) => item.instance), ...imported, ...undrawnImports(drawnGraph).map(undrawnId)]),
+    campaign: sharedFiles.campaign?.name,
+  }), [view.session, current.components, imported, drawnGraph, sharedFiles]);
   // Dependencies added from a pin, each for its consumer (the canvas draws them above it).
   const componentOf = (instance: string) => current.components.find((item) => item.instance === instance);
   /** The component a change is made to, its entry written first when it is not yet (from the values
@@ -717,6 +736,29 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     wiring,
     onPin: (consumer, pin) => imported.has(consumer) ? openInstance(consumer) : setPinOpen({ consumer, pin }),
     onRole: setRoleOpen,
+  };
+  const nodeOfInstance = (id: string) => layout?.nodes.find((node) => node.id === id);
+  /** The components `ids`, or the imports they are of with all those bring in, taken out of the session. */
+  const takeOut = (ids: string[]) => {
+    const previews = ids.flatMap((id) => nodeOfInstance(id)?.checkpointImport ?? []);
+    if (previews.length > 0) {
+      const entries = new Set(previews.map((preview) => preview.entry));
+      apply(importRemoval(view.session, current.session, current.components, previews, [...previews.map(undrawnId),
+        ...(drawnGraph?.imported ?? []).filter(({ entry }) => entries.has(entry)).map(({ instance }) => instance)]));
+    }
+    for (const id of ids) {
+      const removed = componentOf(id);
+      if (removed) apply(removal(view.session, current.session, current.components, removed));
+    }
+  };
+  /** What the picker was opened for (a pin, a role) filled by `instance`, just added; drawn above what it was added for. */
+  const fillAsked = (instance: string) => {
+    const into = picker?.into && writing(picker.into.consumer);
+    if (into) {
+      apply(wire(into, picker!.into!.pin, instance));
+      setAddedFor((items) => ({ ...items, [instance]: into.instance }));
+    }
+    if (picker?.role) apply(bindRole(view.session, picker.role, instance));
   };
   const onUndoMove = (instance: string) => { checkpoint(); setMoves((items) => items.filter((item) => item.entry !== instance)); };
   const pending = overrides.length + moves.length + includes.length + (settingsFrom ? 1 : 0);
@@ -806,6 +848,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
             roleOf: wiring.roleOf,
             unfilledRoles: wiring.roles.filter((role) => !role.filler && role.used).map(({ name, category }) => ({ name, category,
               neededBy: [...wiring.pins].filter(([, pins]) => pins.some((pin) => pin.role === name)).map(([consumer]) => consumer) })),
+            importWires: importWiresOf(wiring, undrawnImports(drawnGraph)),
             pinsOf: new Map([...wiring.pins].map(([instance, pins]) => [instance, pins.map((pin) => pin.name)])),
           })
         : null,
@@ -1098,12 +1141,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
               const into = writing(consumer);
               if (into) apply(wire(into, pin, filler));
             }}
-            onRemove={(ids) => {
-              for (const id of ids) {
-                const removed = componentOf(id);
-                if (removed) apply(removal(view.session, current.session, current.components, removed));
-              }
-            }} /></div>
+            onRemove={takeOut} /></div>
           {review && changesShown && <Paper component="section" aria-label="Changes" withBorder p="sm"
             style={{ width: 340, overflowY: "auto", flexShrink: 0 }}>{review}</Paper>}
           </Group>
@@ -1129,8 +1167,14 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
           onReset={onReset}
           onMove={onMove}
           onUndoMove={onUndoMove}
-          onRemove={open.entry && componentOf(open.id) ? () => {
-            apply(removal(view.session, current.session, current.components, componentOf(open.id)!));
+          onRemove={open.entry && (componentOf(open.id) || (openNode?.checkpointImport?.path.length ?? 0) > 1) ? () => {
+            takeOut([openNode!.id]);
+            setOpen(null);
+          } : undefined}
+          onNameImport={openNode?.checkpointImport && isLabelled(openNode.checkpointImport) ? (component) => {
+            const named = importNamed(view.session, current.session, openNode.checkpointImport!, component);
+            apply(named.changes);
+            setAddedFor((items) => ({ ...items, [named.instance]: "" }));
             setOpen(null);
           } : undefined}
           onScope={(entry, scope) => { checkpoint(); setScopes((items) => ({ ...items, [entry]: scope })); }}
@@ -1139,7 +1183,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
       )}
       <InsertPicker
         opened={picker !== null}
-        catalog={[...catalog.components.values()]}
+        catalog={registered}
         unavailable={catalog.unavailable}
         elsewhere={catalog.elsewhere}
         only={picker?.only}
@@ -1149,25 +1193,21 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
           checkpoint();
           setIncludes((items) => (items.some((item) => includedFile(item) === file) ? items
             : [...items, taken ? { file, components: taken } : file]));
-          const into = picker?.into && instance ? writing(picker.into.consumer) : undefined;
-          if (into && instance) {
-            apply(wire(into, picker!.into!.pin, instance));
-            setAddedFor((items) => ({ ...items, [instance]: into.instance }));
-          }
-          if (picker?.role && instance) apply(bindRole(view.session, picker.role, instance));
+          if (instance) fillAsked(instance);
           setPicker(null);
         }}
         onClose={() => setPicker(null)}
         components={current.components}
         onPick={(component, named) => {
-          const instance = insert(component, named);
-          const into = picker?.into && writing(picker.into.consumer);
-          if (into) {
-            apply(wire(into, picker!.into!.pin, instance));
-            // Drawn above what it was added for.
-            setAddedFor((items) => ({ ...items, [instance]: into.instance }));
-          }
-          if (picker?.role) apply(bindRole(view.session, picker.role, instance));
+          fillAsked(insert(component, named));
+          setPicker(null);
+        }}
+        importing={importing}
+        onImport={(added) => {
+          const { instance, changes } = importInsertion(current.session, added);
+          apply(changes);
+          setAddedFor((items) => ({ ...items, [instance]: "" }));
+          fillAsked(instance);
           setPicker(null);
         }}
       />
@@ -1181,7 +1221,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
             setRoleOpen(null);
           }}
           describe={(instance) => {
-            const component = componentOf(instance)?.component ?? drawnGraph?.nodes.find((node) => node.name === instance)?.component;
+            const component = componentOf(instance)?.component ?? nodeOfInstance(instance)?.component;
             return component === undefined ? undefined : { component, summary: catalog.components.get(component)?.summary };
           }}
           onUnbind={() => {

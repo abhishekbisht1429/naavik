@@ -185,10 +185,18 @@ function titleWidth(text: string): number {
   return Math.ceil(text.length * 7) + 16;
 }
 
-/** Wide enough for its name (and its component's) without cutting either. */
+/** The widest a letter of a box's name is (sm, semibold), and the room beside its text. */
+const NAME_LETTER = 8.6;
+const BOX_SIDES = 32;
+const NAME_LINE = 22;
+
+/** The lines a box's name takes: one, but for a name wider than the widest box. */
+const nameLines = (label: string, width: number) => Math.max(1, Math.ceil((label.length * NAME_LETTER) / (width - BOX_SIDES)));
+
+/** Wide enough for its name (and its component's) on one line, up to the widest box. */
 export function boxWidth(label: string, component?: string): number {
-  const text = Math.max(label.length * 7.6, (component && component !== label ? component.length : 0) * 6.6);
-  return Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.ceil(text) + 32));
+  const text = Math.max(label.length * NAME_LETTER, (component && component !== label ? component.length : 0) * 6.6);
+  return Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.ceil(text) + BOX_SIDES));
 }
 
 function boxHeight(node: Pick<CanvasNode, "component" | "label" | "changed" | "keysUnknown" | "group" | "role" | "pins">): number {
@@ -197,7 +205,8 @@ function boxHeight(node: Pick<CanvasNode, "component" | "label" | "changed" | "k
   // A role's title line and its selector; pins along a top want a little room under them.
   const role = node.role ? 46 : 0;
   const pins = node.pins ? 6 : 0;
-  return 34 + subtitle + chips + role + pins;
+  const wrapped = NAME_LINE * (nameLines(node.label, boxWidth(node.label, node.component)) - 1);
+  return 34 + wrapped + subtitle + chips + role + pins;
 }
 
 /** A hook frame's before tab: how tall it is. */
@@ -237,8 +246,20 @@ export function sessionsSharing(files: ConfigFileGraph, file: string, session: s
   return [...found].filter((path) => sessions.has(path) && path !== session).sort();
 }
 
-/** What an import brings, or why it is not drawn (`problem`; `at_launch`: a launch gives its checkpoint). */
-type ImportPreview = Omit<Model<"ImportPreviewView">, "at_launch"> & Partial<Pick<Model<"ImportPreviewView">, "at_launch">>;
+/** What an import brings, or why it is not drawn (`problem`; `at_launch`: a launch gives its checkpoint); `instance`:
+ * what the session calls the resource it imports, when that is known. */
+export type ImportPreview = Omit<Model<"ImportPreviewView">, "at_launch" | "instance">
+  & Partial<Pick<Model<"ImportPreviewView">, "at_launch" | "instance">>;
+
+/** The node of an import that is not drawn: the instance it brings in, when its name is known (it is wired by it). */
+export const undrawnId = (preview: ImportPreview) => preview.instance ?? `import:${preview.entry}`;
+
+/** Whether the node `id` is what the entry of `preview` names, not only brought in with it. */
+export const isImportItself = (id: string, preview: ImportPreview) => preview.path.length > 1 && id === undrawnId(preview);
+
+/** The previews of the imports not drawn: their checkpoint is not read here. */
+export const undrawnImports = (graph: { import_previews?: ImportPreview[] } | undefined) =>
+  (graph?.import_previews ?? []).filter((item) => item.problem || item.at_launch);
 
 type CanvasGraph = Pick<ExecutionGraph, "edges" | "steps" | "setup" | "pre_iteration" | "imported"> & {
   import_previews: ImportPreview[];
@@ -264,6 +285,8 @@ export interface CanvasInput {
   unfilledRoles?: { name: string; category: "resource" | "hook" | "step"; neededBy?: string[] }[];
   /** Each instance's "needs" pins: its declared dependencies, by name. */
   pinsOf?: Map<string, string[]>;
+  /** Each pin wired to an import that is not drawn (`instance`: its `undrawnId`). */
+  importWires?: { consumer: string; pin: string; instance: string }[];
   /** What is wrong with each instance (drawn red). */
   problemsOf?: Map<string, string[]>;
 }
@@ -322,15 +345,15 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
 
 function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
   { nodes: CanvasNode[]; edges: CanvasEdge[]; settings: CanvasNode; sides: Map<string, FlankSide> } {
-  const { graph, base, sessionFile, components, files, changed, roleOf, unfilledRoles = [], pinsOf } = input;
+  const { graph, base, sessionFile, components, files, changed, roleOf, unfilledRoles = [], pinsOf, importWires = [] } = input;
   const entries = new Map(components.map((component) => [component.instance, component.path]));
   const previews = new Map((graph.import_previews ?? []).map((item) => [item.entry, item]));
   const checkpointImports = new Map(graph.imported.flatMap(({ instance, entry }) => {
     const preview = previews.get(entry);
     return preview ? [[instance, preview] as const] : [];
   }));
-  const placeholders = [...previews.values()].filter((item) => item.problem || item.at_launch).map((item) => {
-    const name = `import:${item.entry}`;
+  const placeholders = undrawnImports(graph).map((item) => {
+    const name = undrawnId(item);
     checkpointImports.set(name, item);
     return { name, category: "resource" };
   });
@@ -356,7 +379,7 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
       id: name,
       kind,
       label: node ? name : checkpointImports.get(name)?.entry ?? name,
-      component: node?.component,
+      component: node?.component ?? checkpointImports.get(name)?.instance?.split("#")[0],
       checkpointImport: checkpointImports.get(name),
       keysUnknown: node?.keys_unknown,
       orderUnknown: node?.unplaced,
@@ -424,7 +447,9 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
   // A role nothing fills: a box in this session's panel, needed as a component filling it would be.
   for (const role of unfilledRoles) panelOf.set(`role:${role.name}`, ownPanel);
   const allEdges: ExecutionGraph["edges"] = [...graph.edges, ...unfilledRoles.flatMap((role) => (role.neededBy ?? [])
-    .map((consumer) => ({ source: consumer, target: `role:${role.name}`, kind: "requires", asked: role.name })))];
+    .map((consumer) => ({ source: consumer, target: `role:${role.name}`, kind: "requires", asked: role.name }))),
+  // A wire to an import that is not drawn: the graph planned leaves it out.
+  ...importWires.map(({ consumer, pin, instance }) => ({ source: consumer, target: instance, kind: "requires", asked: pin }))];
   const framedNames = new Set([...steps, ...iterationHooks]);
   const oriented = (edge: ExecutionGraph["edges"][number]) =>
     edge.kind === "reads" ? [edge.target, edge.source] as const : [edge.source, edge.target] as const;

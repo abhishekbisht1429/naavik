@@ -39,7 +39,9 @@ from naavik.bridge.api.v1.configs import (
     writable_path,
 )
 from naavik.bridge.api.v1.routing import FromDomain, domain_route
+from naavik.components.catalog import SESSION_TYPES
 from naavik.config_files import edits, session_edit
+from naavik.session.config import TRAINING_SESSION_TYPE
 
 router = APIRouter(tags=["sessions"])
 
@@ -197,6 +199,9 @@ class ImportPreviewView(FromDomain):
     #: A launch gives or finds its checkpoint (`ask_at_launch`, a launch's
     #: checkpoint not on this machine): nothing is wrong.
     at_launch: str | None = None
+    #: What the session calls the resource it imports; None: not known until
+    #: its checkpoint is read.
+    instance: str | None = None
 
 
 class ExecutionGraphView(FromDomain):
@@ -248,15 +253,23 @@ def _drawn(root: Path, session: dict) -> ExecutionGraphView:
     not, with what its imports bring from the checkpoints that are here, a
     launch's own among them."""
     from naavik.components.isolated_project import plan_execution_graph
-    from naavik.launcher.actions.experiments import fetch_destination
-    from naavik.launcher.services.source_mission import launch_checkpoints_here
     from naavik.session.imports import IMPORT_COMPONENTS_KEY
 
-    imports = session.get(IMPORT_COMPONENTS_KEY)
-    here = launch_checkpoints_here(imports, fetched=fetch_destination(root)) if imports else None
     graph = plan_execution_graph(root, session, keep_invalid_components=True, preview_imports=True,
-                                 launch_checkpoints=here)
+                                 launch_checkpoints=_launch_checkpoints(root, session.get(IMPORT_COMPONENTS_KEY)))
     return ExecutionGraphView.model_validate({**graph.as_json(), "text": graph.text()})
+
+
+def _launch_checkpoints(root: Path, named: Any) -> dict[str, dict[str, str]] | None:
+    """Where the launches' checkpoints `named` names are on this machine
+    (`launch_checkpoints_here`); None when it names none."""
+    from naavik.launcher.actions.experiments import fetch_destination
+    from naavik.launcher.services.source_mission import launch_checkpoints_here
+    from naavik.session.checkpoint_references import references_in
+
+    if not any(references_in(named)):
+        return None
+    return launch_checkpoints_here(named, fetched=fetch_destination(root))
 
 
 @router.post("/session-edits/execution-graph", response_model=ExecutionGraphView)
@@ -544,6 +557,43 @@ def session_imports():
     from naavik.session.imports import import_entry_schema
 
     return SessionImportsView(entry=import_entry_schema())
+
+
+class ImportableComponentView(FromDomain):
+    """A component a checkpoint holds that a session may import
+    (`naavik.session.imports.ImportableComponent`)."""
+
+    #: Its instance name in the source run: the key of its import.
+    name: str
+    #: The other instances imported with it.
+    brings: list[str]
+    #: Why importing it as it was wired is refused; None: it is not.
+    problem: str | None
+
+
+class ImportableComponentsView(FromDomain):
+    """What an import may take from a checkpoint
+    (`isolated_project.Importable`)."""
+
+    components: list[ImportableComponentView]
+    #: Why the checkpoint cannot be read; then no component.
+    problem: str | None
+    #: A launch gives or finds it, so what it holds is not known here
+    #: (nothing wrong); then no component.
+    at_launch: str | None
+
+
+@domain_route(router, "/session-imports/components", ImportableComponentsView)
+def importable_components(request: Request, checkpoint: str,
+                          session_type: Literal[SESSION_TYPES] = TRAINING_SESSION_TYPE,
+                          components_package: str | None = None):
+    """The components an import of `checkpoint` (as an import writes it: a
+    path in the repository, a launch's checkpoint) may name."""
+    from naavik.components.isolated_project import read_importable_components
+
+    root = _root(request)
+    return read_importable_components(root, checkpoint, launch_checkpoints=_launch_checkpoints(root, checkpoint),
+                                      session_type=session_type, components_package=components_package)
 
 
 class NewSharedComponent(SavingHistory):

@@ -169,7 +169,7 @@ function FieldHelp({ text, id }: { text?: string; id?: string }) {
 }
 
 /** Leaves the value at `address` to whoever launches the session (`ASK_AT_LAUNCH`). */
-function AskAtLaunch({ address, onAsk }: { address: string; onAsk: () => void }) {
+export function AskAtLaunch({ address, onAsk }: { address: string; onAsk: () => void }) {
   return (
     <Tooltip label="ask at launch: leave the value to whoever launches it (a mission's override or vary, or the launch box)">
       <ActionIcon variant="subtle" size="sm" color="cyan" aria-label={`ask ${address} at launch`} onClick={onAsk}>

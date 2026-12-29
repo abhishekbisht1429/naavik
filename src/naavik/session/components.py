@@ -65,6 +65,7 @@ from naavik.components.registry import (
     topological_sort_of_components,
 )
 from naavik.session.checkpoint_format import IMPORTED_INTO_NAMESPACE_KEY
+from naavik.session.checkpoint_previews import CheckpointAtLaunch, CheckpointUnreadable, previewed_checkpoint
 from naavik.session.config import TRAINING_SESSION_TYPE, normalize_session_type
 from naavik.util import ConfigDeprecationWarning
 
@@ -176,16 +177,6 @@ class PlanningGaps:
         if asked in self._unreadable_roles:
             return self._unreadable_roles[asked]
         return self._unreadable_suffixes.get(suffix, self.unfilled)
-
-
-class _CheckpointUnreadable(ValueError):
-    """An import's checkpoint is not readable here; the session may still
-    find it where it is built."""
-
-
-class _CheckpointAtLaunch(_CheckpointUnreadable):
-    """An import's checkpoint is one a launch gives or finds: not known
-    here, and nothing wrong."""
 
 
 @dataclass(frozen=True)
@@ -1285,6 +1276,16 @@ class SessionComponents:
         earlier: dict[str, str] = {}
         earlier_in_namespace: set[str] = set()
         imports = []
+        undrawn: set[str] = set()
+
+        def known_instance(spec):
+            """What an import not planned would be called, when no other instance is."""
+            name = spec.known_instance(self.registry)
+            if name in own or name in earlier or name in earlier_in_namespace or name in undrawn:
+                return None
+            undrawn.add(name)
+            return name
+
         for index, spec in enumerate(specs):
             # Roles are bound in listing order, each as soon as its import
             # is planned, so a later import's `overwritten_dependencies` can
@@ -1316,10 +1317,11 @@ class SessionComponents:
             except (KeyError, OSError, ValueError, RuntimeError, TypeError) as error:
                 if previews is None:
                     raise
-                at_launch = isinstance(error, _CheckpointAtLaunch)
-                previews.append(ImportPreview(spec.key, spec.path, spec.checkpoint, at_launch=str(error)) if at_launch
-                                else ImportPreview(spec.key, spec.path, spec.checkpoint, f"{spec.key}: {error}"))
-                if gaps is not None and isinstance(error, _CheckpointUnreadable):
+                at_launch = isinstance(error, CheckpointAtLaunch)
+                previews.append(ImportPreview(
+                    spec.key, spec.path, spec.checkpoint, None if at_launch else f"{spec.key}: {error}",
+                    at_launch=str(error) if at_launch else None, instance=known_instance(spec)))
+                if gaps is not None and isinstance(error, CheckpointUnreadable):
                     gaps.unreadable(spec, str(error), at_launch=at_launch)
                 continue
             imports.append(planned)
@@ -1327,13 +1329,11 @@ class SessionComponents:
             if not planned.spec.legacy:
                 earlier_in_namespace.update(planned.instances)
             if previews is not None:
-                previews.append(ImportPreview(spec.key, spec.path, spec.checkpoint))
+                previews.append(ImportPreview(spec.key, spec.path, spec.checkpoint, instance=planned.root))
         self.imported.update(earlier)
         return imports
 
     def _preview_imports(self, raw, roots, component_configs, view, gaps, root, launch_checkpoints):
-        from naavik.session.ask_at_launch import ASK_AT_LAUNCH, is_asked
-        from naavik.session.checkpoint_references import is_reference
         from naavik.session.imports import IMPORT_COMPONENTS_KEY, import_manifest, parse_imports, select_import
 
         try:
@@ -1344,30 +1344,12 @@ class SessionComponents:
             ))
             return roots
 
-        def checkpoint_path(spec):
-            # What the text is comes first: only a path is one under `root`.
-            if is_asked(spec.checkpoint):
-                raise _CheckpointAtLaunch(f"its checkpoint is given at launch ({ASK_AT_LAUNCH}), so what it brings "
-                                          "in is known then")
-            if is_reference(spec.checkpoint):
-                found = launch_checkpoints.get(spec.checkpoint, {})
-                if "problem" in found:
-                    raise _CheckpointUnreadable(found["problem"])
-                if "path" not in found:
-                    raise _CheckpointAtLaunch(f"its checkpoint is found when it is launched ({spec.checkpoint}), so "
-                                              "what it brings in is known then")
-                return found["path"]
-            path = (root / spec.checkpoint).resolve()
-            if not path.is_relative_to(root) or "${" in spec.checkpoint:
-                raise _CheckpointUnreadable(f"its checkpoint is not in this repository ({spec.checkpoint})")
-            return str(path)
-
         def select(spec, registry, resolve):
-            path = checkpoint_path(spec)
+            path = previewed_checkpoint(spec.checkpoint, root, launch_checkpoints)
             try:
                 manifest = import_manifest(spec, path)
             except FileNotFoundError as error:
-                raise _CheckpointUnreadable(str(error)) from None
+                raise CheckpointUnreadable(str(error)) from None
             selected = select_import(spec, manifest, registry, resolve)
             self._check_overwritten_targets([selected])
             for name, record in selected.renamed_records(selected.records).items():

@@ -1444,6 +1444,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/session-imports/components": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Importable Components
+         * @description The components an import of `checkpoint` (as an import writes it: a
+         *     path in the repository, a launch's checkpoint) may name.
+         */
+        get: operations["importable_components_api_v1_session_imports_components_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shared-components": {
         parameters: {
             query?: never;
@@ -6029,6 +6050,34 @@ export interface components {
             path: (string | number)[];
             /** Checkpoint */
             checkpoint: string | null;
+            /** Problem */
+            problem: string | null;
+            /** At Launch */
+            at_launch: string | null;
+            /** Instance */
+            instance: string | null;
+        };
+        /**
+         * ImportableComponentView
+         * @description A component a checkpoint holds that a session may import
+         *     (`naavik.session.imports.ImportableComponent`).
+         */
+        ImportableComponentView: {
+            /** Name */
+            name: string;
+            /** Brings */
+            brings: string[];
+            /** Problem */
+            problem: string | null;
+        };
+        /**
+         * ImportableComponentsView
+         * @description What an import may take from a checkpoint
+         *     (`isolated_project.Importable`).
+         */
+        ImportableComponentsView: {
+            /** Components */
+            components: components["schemas"]["ImportableComponentView"][];
             /** Problem */
             problem: string | null;
             /** At Launch */
@@ -12661,6 +12710,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionImportsView"];
+                };
+            };
+            /** @description an error, in the one shape */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    importable_components_api_v1_session_imports_components_get: {
+        parameters: {
+            query: {
+                checkpoint: string;
+                session_type?: "training" | "analysis";
+                components_package?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportableComponentsView"];
                 };
             };
             /** @description an error, in the one shape */

@@ -4582,6 +4582,79 @@
         }
       }
     },
+    "/api/v1/session-imports/components": {
+      "get": {
+        "tags": [
+          "sessions"
+        ],
+        "summary": "Importable Components",
+        "description": "The components an import of `checkpoint` (as an import writes it: a\npath in the repository, a launch's checkpoint) may name.",
+        "operationId": "importable_components_api_v1_session_imports_components_get",
+        "parameters": [
+          {
+            "name": "checkpoint",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Checkpoint"
+            }
+          },
+          {
+            "name": "session_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "training",
+                "analysis"
+              ],
+              "type": "string",
+              "default": "training",
+              "title": "Session Type"
+            }
+          },
+          {
+            "name": "components_package",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Components Package"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportableComponentsView"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "an error, in the one shape",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shared-components": {
       "post": {
         "tags": [
@@ -19399,6 +19472,17 @@
               }
             ],
             "title": "At Launch"
+          },
+          "instance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instance"
           }
         },
         "type": "object",
@@ -19407,9 +19491,85 @@
           "path",
           "checkpoint",
           "problem",
-          "at_launch"
+          "at_launch",
+          "instance"
         ],
         "title": "ImportPreviewView"
+      },
+      "ImportableComponentView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "brings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Brings"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "brings",
+          "problem"
+        ],
+        "title": "ImportableComponentView",
+        "description": "A component a checkpoint holds that a session may import\n(`naavik.session.imports.ImportableComponent`)."
+      },
+      "ImportableComponentsView": {
+        "properties": {
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/ImportableComponentView"
+            },
+            "type": "array",
+            "title": "Components"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "at_launch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At Launch"
+          }
+        },
+        "type": "object",
+        "required": [
+          "components",
+          "problem",
+          "at_launch"
+        ],
+        "title": "ImportableComponentsView",
+        "description": "What an import may take from a checkpoint\n(`isolated_project.Importable`)."
       },
       "ImportedComponentView": {
         "properties": {
