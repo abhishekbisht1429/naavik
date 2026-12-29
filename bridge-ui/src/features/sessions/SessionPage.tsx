@@ -26,6 +26,7 @@ import { type CatalogComponent, importEntrySchema, useCatalog } from "../configs
 import { Form } from "../configs/Form";
 import { addressOf, changeText, hasSessionConfig, nodeAt, nodeOf, type Override, type Path, type Schema, type SessionComponent, withNodeAt, withOverride, withoutOverride } from "../configs/session";
 import { HistoryButton } from "../configs/ConfigHistory";
+import { DuplicateSession } from "../configs/DuplicateSession";
 import { RenameFile } from "../configs/RenameFile";
 import { fileName } from "../components/SharedFile";
 import { DeleteButton } from "../deletions/DeleteButton";
@@ -858,9 +859,11 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
   }, [openNode, unwritten, current]);
   const waiting = request !== settledRequest || planned.isFetching;
   const saving = save.isPending || (reloading !== null && !reloading.failed);
+  // Why what is done to the file on disk (undone, renamed, duplicated, deleted) waits.
+  const unsettled = saving || reloading !== null ? "Waiting for the save to finish" : pending > 0 ? "Save or discard the changes first" : null;
   // Saved changes are undone through the history once no unsaved edit is on top (they survive reloads).
   const savedUndo = useSavedUndo("session-configs", view.path, () => reload(NOTHING_SAVED, view),
-    saving || reloading !== null ? "Waiting for the save to finish" : pending > 0 ? "Save or discard the changes first" : null);
+    unsettled);
   const canUndo = history.past.length > 0 || savedUndo.canUndo;
   const canRedo = history.future.length > 0 || (history.past.length === 0 && savedUndo.canRedo);
   const undo = () => { if (history.past.length) undoEdit(); else if (savedUndo.canUndo) savedUndo.undo(); };
@@ -995,10 +998,12 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
         </Text>
       </Tooltip>
       <RenameFile path={view.path}
-        disabled={saving || reloading !== null ? "Waiting for the save to finish" : pending > 0 ? "Save or discard the changes first" : null}
+        disabled={unsettled}
         onRenamed={(path) => void navigate({ to: "/sessions/$", params: { _splat: path }, replace: true })} />
+      <DuplicateSession path={view.path} disabled={unsettled}
+        onDuplicated={(path) => void navigate({ to: "/sessions/$", params: { _splat: path } })} />
       <DeleteButton targets={{ files: [view.path] }} label={fileName(view.path)}
-        disabled={saving || reloading !== null ? "Waiting for the save to finish" : pending > 0 ? "Save or discard the changes first" : null}
+        disabled={unsettled}
         onDeleted={() => void navigate({ to: "/configs", replace: true })} />
       <LocalGraphButton around={fileNodeId(view.path)} name={fileName(view.path)} />
       {graph.data && (
@@ -1026,7 +1031,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
       </Button>
       <SaveStatus saving={saving} failed={save.isError} last={lastSave} />
       <HistoryButton kind="session-configs" file={view.path} onRestored={() => { savedUndo.refresh(); return reload(NOTHING_SAVED, view); }}
-        disabled={saving || reloading !== null ? "Waiting for the save to finish" : pending > 0 ? "Save or discard the changes first" : null} />
+        disabled={unsettled} />
       <AutoSaveSwitch />
       <Tooltip label={history.past.length ? "Undo" : savedUndo.undoLabel}>
         <ActionIcon size="sm" variant="subtle" aria-label="Undo" onClick={undo} disabled={!canUndo} loading={savedUndo.stepping}><ActionGlyph action="undo" size={16} /></ActionIcon>

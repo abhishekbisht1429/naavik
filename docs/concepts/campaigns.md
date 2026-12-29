@@ -112,7 +112,7 @@ the panel; any other file by its file's name. The search finds a dot by its
 path or by the name beside it.
 Selecting one opens its side panel: a file's path, campaign and problem,
 what it uses and what uses it, and its launches, with **Open**, pin,
-rename, delete and (for a file in no campaign) **Move into a campaign**; a
+rename, duplicate (a session), delete and (for a file in no campaign) **Move into a campaign**; a
 launch's state, host and time, the file it was launched from, the launches
 it runs after or analyses and those following it, and its experiments, with
 **Open** and delete; an experiment's state, settings and launch, with
@@ -316,6 +316,17 @@ it back. Its launches stay with it: they are listed under the file where it
 is now, through every rename and move recorded since they were launched,
 and a launch's page names the file it was launched as. A rename made by
 hand or with `git mv` is not followed. Nothing is committed.
+
+## Duplicating a session
+
+A session file is duplicated with the copy icon beside its pencil (on its
+card, at the top of its page, or in Home's side panel). The copy goes in the
+same folder under a name you give (`<name>-copy` unless changed), never over
+an existing file, and opens. It keeps the session's comments and text, and
+its `includes` name the same shared files. It has a history of its own, and
+none of the original's launches or missions. It is made from the file as
+saved, so on the session's page it waits for unsaved changes. A session that
+does not load is not duplicated; the dialog says why.
 
 ## Renaming a mission
 

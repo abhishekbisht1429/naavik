@@ -197,6 +197,23 @@ def test_an_edit_saved_as_a_new_session_file_keeps_the_base_comments(repository,
     assert at(config(api, "configs/short.yaml")["session"], "session_config", "max_iterations")["text"] == "5"
 
 
+def test_a_session_saved_unchanged_under_a_new_name_is_the_same_session(repository, api):
+    original = config(api)
+    body = {"edit": edit_of(original), "target": "configs/base-copy.yaml"}
+    saved = api.post("/api/v1/configs", json=body)
+    assert saved.status_code == 201, saved.text
+    assert (repository / "configs" / "base.yaml").read_text() == BASE
+    written = (repository / "configs" / "base-copy.yaml").read_text()
+    assert "# the base experiment" in written and "# short, to try it" in written
+    assert "includes: [model.yaml]" in written          # what is shared stays shared
+    copy = config(api, "configs/base-copy.yaml")
+    assert at(copy["session"], "model", "depth")["text"] == "12"
+    assert at(copy["session"], "session_config", "max_iterations")["text"] == "10"
+    # Asked for again, the copy is not written over.
+    assert api.post("/api/v1/configs", json=body).status_code == 409
+    assert (repository / "configs" / "base-copy.yaml").read_text() == written
+
+
 def test_an_existing_session_file_is_written_over_only_as_it_was_read(repository, api):
     (repository / "configs" / "earlier.yaml").write_text(BASE)
     read = config(api)

@@ -1,7 +1,7 @@
 /** Home's side panel for the dot selected: a file's name, path, kind,
  * campaign and problem, what it uses and what uses it, its launches, and
- * what can be done with it (Open, Pin, Rename, Delete, Move into a
- * campaign); a launch's state, host and time, its file, the launches it
+ * what can be done with it (Open, Pin, Rename, Duplicate for a session,
+ * Delete, Move into a campaign); a launch's state, host and time, its file, the launches it
  * runs after or analyses and those following it, its experiments, Open and
  * Delete; an experiment's state, settings and launch, and Open; the tags
  * of each (put on and taken off there); where the page compares (Home), a launch, an experiment or a config file
@@ -15,10 +15,11 @@ import { ago } from "../../ui/format";
 import type { Graph, GraphNode, PanelActions } from "../../ui/graphs";
 import { AnchorLink } from "../../ui/links";
 import { PinFile, usePinnedFiles } from "../configs/pinnedFiles";
+import { DuplicateSession } from "../configs/DuplicateSession";
 import { RenameFile } from "../configs/RenameFile";
 import { DeleteButton } from "../deletions/DeleteButton";
 import { experimentData, fileNameOf, kindName, launchData, launchState, NOT_OBSERVED } from "./homeGraphStyle";
-import { type NodePage, pageOf } from "./pages";
+import { type NodePage, pageOf, sessionPage } from "./pages";
 import type { Picks } from "../comparisons/picking/usePicks";
 import { pickOfNode } from "./picking";
 import { NodeTags, type Tag } from "./tags";
@@ -137,13 +138,14 @@ function ExperimentFacts({ node }: { node: GraphNode }) {
 function Actions({ node, open, picks }: { node: GraphNode; open?: (page: NodePage) => void; picks?: Picks }) {
   const navigate = useNavigate();
   const pins = usePinnedFiles();
+  const show = (page: NodePage) => (open ? open(page) : void navigate(page));
   const page = pageOf(node);
   const file = node.data?.type === "file" ? node.data : null;
   const launch = launchData(node);
   const side = picks ? pickOfNode(node) : null;
   return (
     <Group gap="xs">
-      {page && <Button size="xs" variant="light" onClick={() => (open ? open(page) : void navigate(page))}>Open</Button>}
+      {page && <Button size="xs" variant="light" onClick={() => show(page)}>Open</Button>}
       {picks && side && (
         <Button size="xs" variant="default" onClick={() => picks.toggle(side)}>
           {picks.of(side.targets) ? "Remove from comparison" : "Add to comparison"}
@@ -153,6 +155,7 @@ function Actions({ node, open, picks }: { node: GraphNode; open?: (page: NodePag
         <>
           <PinFile path={file.path} pins={pins} />
           <RenameFile path={file.path} />
+          {node.kind === "session" && <DuplicateSession path={file.path} onDuplicated={(path) => show(sessionPage(path))} />}
           <DeleteButton targets={{ files: [file.path] }} label={file.path.replace(/^.*\//, "")} />
           {!file.shared && file.campaign === null && <AnchorLink to="/campaigns" size="xs">Move into a campaign</AnchorLink>}
         </>

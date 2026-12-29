@@ -3,6 +3,7 @@
  * the missions that run it. */
 
 import { Badge, Box, Button, Group, Stack, Text, Tooltip } from "@mantine/core";
+import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 
 import { ago } from "../../ui/format";
@@ -10,6 +11,7 @@ import { LimitedList } from "../../ui/LimitedList";
 import { AnchorLink } from "../../ui/links";
 import { CardSection, ListCard } from "../../ui/ListCard";
 import type { Campaign, Reference } from "../campaigns/campaigns";
+import { DuplicateSession } from "../configs/DuplicateSession";
 import { RenameFile } from "../configs/RenameFile";
 import { DeleteButton } from "../deletions/DeleteButton";
 import { FileRow, fileName, LIST_WIDTH, MissionMark } from "../components/SharedFile";
@@ -46,6 +48,7 @@ export function SessionCard({ session, references, campaign, pin, folder }: {
   /** Its folder, said under its name (in a list not headed by folders). */
   folder?: string;
 }) {
+  const navigate = useNavigate();
   const [missions, setMissions] = useState(false);
   const { includes, runBy } = sessionReferences(references, session.path);
   return (
@@ -60,6 +63,7 @@ export function SessionCard({ session, references, campaign, pin, folder }: {
                 {fileName(session.path)}
               </AnchorLink>
               <RenameFile path={session.path} />
+              <DuplicateSession path={session.path} onDuplicated={(path) => void navigate(sessionPage(path))} />
               <DeleteButton targets={{ files: [session.path] }} label={fileName(session.path)} />
             </Group>
             {folder !== undefined && <Text size="xs" c="dimmed" ff="monospace" style={{ overflowWrap: "anywhere" }}>{folder}</Text>}
