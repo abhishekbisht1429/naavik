@@ -29,7 +29,7 @@ def test_the_components_are_listed_and_one_is_described(api):
 def test_a_dependency_is_described_with_its_kind(api):
     entries = api.get("/api/v1/catalog/components").json()
     dependency = next(item for entry in entries for item in entry["dependencies"])
-    assert set(dependency) == {"name", "kind", "local", "description"}
+    assert set(dependency) == {"name", "kind", "local", "description", "role"}
 
 
 def test_roles_and_event_types_are_listed(api):
