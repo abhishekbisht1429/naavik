@@ -54,7 +54,8 @@ an ordinary `if` in the constructor, and `has_dependency(name)` reports whether
 | `get_dependency(name)` | The live dependency, resolved for this component, in `__init__` or later; records that this component was wired to it |
 | `linked_components` | The asked name -> instance name map; recorded in the checkpoint and checked on restore |
 | `captured_tensors()` | The live tensors this component checkpoints, by state key |
-| `config_schema` | Optional dataclass; parsed into `self._cfg` (see [declaring a configuration schema](component-model.md#declaring-a-configuration-schema)) |
+| `config` | A copy of the configuration mapping, as it was given |
+| `config_schema` | Optional dataclass, declared with `@configuration_schema`; parsed into `self._cfg` before the constructor runs (see [declaring a configuration schema](component-model.md#declaring-a-configuration-schema)) |
 | `usable_as_plain_module(cls)` | Whether a component class may be owned privately as an ordinary submodule |
 | `plain_module_api` | Members a privately owned component may not override |
 

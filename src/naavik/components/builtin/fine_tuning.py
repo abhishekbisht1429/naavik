@@ -21,7 +21,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal
 
 import torch
 from torch import Tensor, nn
@@ -199,8 +199,13 @@ class ModulePart(ModuleResource):
 # -- backbone_with_head (and fine_tuned_model, its former name) -----------
 
 
+#: How `backbone_with_head` reduces `(B, N, D)` backbone tokens to `(B, D)`.
+POOLING_MODES = ("cls", "mean")
+PoolingMode = Literal[POOLING_MODES]
+
+
 @dataclass
-class FineTunedModelConfig:
+class BackboneWithHeadConfig:
     frozen: Annotated[ParameterPatterns, Description(
         "Glob patterns over the backbone's parameter names; each must match. Empty: nothing frozen.")] = ()
     frozen_eval: Annotated[bool | None, Description(
@@ -208,6 +213,8 @@ class FineTunedModelConfig:
     backbone_output: Annotated[int | str | None, Description(
         "Which part of the backbone's output the head gets: an index of a tuple or a key of a mapping; none"
         " passes it whole.")] = None
+    pool: Annotated[PoolingMode | None, Description(
+        "Reduce (B, N, D) tokens to (B, D) before the head: cls takes the first token, mean averages them.")] = None
 
     def __post_init__(self):
         self.frozen, self.frozen_eval = freeze_options(self.frozen, self.frozen_eval)
@@ -221,20 +228,6 @@ class FineTunedModelConfig:
                 "backbone_output must be an index, a key or attribute name, "
                 f"or null; got {selector!r}"
             )
-
-
-#: How `backbone_with_head` reduces `(B, N, D)` backbone tokens to `(B, D)`.
-POOLING_MODES = ("cls", "mean")
-PoolingMode = Literal[POOLING_MODES]
-
-
-@dataclass
-class BackboneWithHeadConfig(FineTunedModelConfig):
-    pool: Annotated[PoolingMode | None, Description(
-        "Reduce (B, N, D) tokens to (B, D) before the head: cls takes the first token, mean averages them.")] = None
-
-    def __post_init__(self):
-        super().__post_init__()
         if self.pool is not None and self.pool not in POOLING_MODES:
             raise ValueError(
                 f"pool must be one of {list(POOLING_MODES)} or null; got "
@@ -246,6 +239,11 @@ class BackboneWithHeadConfig(FineTunedModelConfig):
                 "not its forward output, so backbone_output (which selects "
                 "from that output) cannot be combined with it"
             )
+
+
+@dataclass
+class FineTunedModelConfig(BackboneWithHeadConfig):
+    pool: ClassVar[None] = None            # not a setting here: `fine_tuned_model` never pooled
 
 
 @requires_resource("backbone", local=True, description=_DESCRIPTIONS["backbone"])

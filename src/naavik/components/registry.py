@@ -11,6 +11,7 @@ from naavik.components.base import (
     HookTier,
     Resource,
     Step,
+    guard_parsed_config,
 )
 from naavik.components.config import reserved_config_names
 from naavik.components.dependencies import (
@@ -998,9 +999,10 @@ def configuration_schema(schema: type):
             ...
 
     The parsed configuration is ``self._cfg``. A subclass inherits the
-    schema, and may be given its own. Refused where the class is defined:
-    a schema that is not a dataclass or has a field named like a component's
-    wiring key, and a class whose body sets ``config_schema`` too.
+    schema, and may be given one that extends it. Refused where the class is
+    defined: a schema that is not a dataclass, has a field named like a
+    component's wiring key or does not extend a parent component's, and a
+    class whose body sets ``config_schema`` too.
     """
     # Imported here: `config_schema` is otherwise needed only to parse.
     from naavik.components.config_schema import check_schema
@@ -1025,6 +1027,7 @@ def configuration_schema(schema: type):
             )
         check_schema(cls, schema)
         cls.config_schema = schema
+        guard_parsed_config(cls)
         return cls
 
     return decorate

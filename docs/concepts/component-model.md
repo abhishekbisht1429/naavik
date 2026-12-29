@@ -176,9 +176,10 @@ holding one privately.
 
 ## Declaring a configuration schema
 
-A component may be given a dataclass with `@configuration_schema`. The framework then parses
-the configuration mapping into `self._cfg` during construction, so the
-component stops hand-checking keys:
+A component declares what it can be configured with as a dataclass, with
+`@configuration_schema`. The framework parses the configuration mapping into
+`self._cfg` *before* `__init__` runs, so the constructor takes no `config` and
+the component does not check keys by hand:
 
 ```python
 @dataclass(frozen=True)
@@ -194,8 +195,8 @@ class EncoderConfig:
 @resource("text_encoder")
 @configuration_schema(EncoderConfig)
 class TextEncoder(ModuleResource):
-    def __init__(self, config=None):
-        super().__init__(config)
+    def __init__(self):
+        super().__init__()
         self.attention = nn.MultiheadAttention(
             self._cfg.embed_dim, self._cfg.num_heads,
         )
@@ -206,8 +207,56 @@ or `@hook`) sets the class attribute `config_schema`; `config_schema =
 EncoderConfig` in the class body is the same declaration, and a class with
 both is refused. The decorator refuses a schema that is not a dataclass, or
 has a reserved field name, where the class is defined; set in the body, that is
-found when a configuration is first parsed. A subclass inherits the schema and
-may be given its own.
+found when a configuration is first parsed.
+
+`self._cfg` is the supported way for a component's own code to read its
+settings, despite the underscore: it is not for other components, which should
+be given a property for each value they need. Replacing it (`self._cfg = ...`)
+is refused, since the settings would be lost; freeze the dataclass to protect
+the fields too. A component without a schema may use the name as it likes.
+
+A component with nothing to configure takes no `config` either and needs no
+schema: its entry is `{}`, any key in it is refused, and it needs no entry at
+all when another component requires it.
+
+A constructor with a positional parameter is still handed the mapping, as
+every constructor used to be: `__init__(self, config=None)` passes it on with
+`super().__init__(config)`, which sets `self._cfg`. Subclass a component whose
+constructor needs `config` (`def __init__(self, config)`) in this form.
+
+### A subclass with more settings
+
+A subclass inherits the schema. Given its own, that one replaces the
+inherited one and is what `self._cfg` holds for both constructors, so it must
+extend the parent's (a parent schema without fields asks nothing):
+
+```python
+@dataclass(frozen=True, kw_only=True)
+class DeepEncoderConfig(EncoderConfig):
+    depth: int
+
+    def __post_init__(self):
+        super().__post_init__()          # the parent's own checks
+        if self.depth < 1:
+            raise ValueError("depth must be at least 1")
+
+
+@resource("deep_encoder")
+@configuration_schema(DeepEncoderConfig)
+class DeepEncoder(TextEncoder):
+    def __init__(self):
+        super().__init__()
+        self.layers = nn.ModuleList(
+            nn.Linear(self._cfg.embed_dim, self._cfg.embed_dim) for _ in range(self._cfg.depth)
+        )
+```
+
+`kw_only=True` lets a required field follow the parent's defaults. To leave a
+setting of the parent out, redeclare it as a constant
+(`pool: ClassVar[None] = None`): configurations no longer accept it, and the
+parent's code still finds a value.
+
+### How a configuration is checked
 
 Fields validate the *shape* of the configuration -- which keys are required,
 which are accepted, and what they are coerced to -- and `__post_init__`
@@ -219,12 +268,12 @@ annotated as a `tuple` accepts a YAML list. Every failure is raised as
 `self._config` remains the raw mapping, because that is what a checkpoint
 replays to rebuild the component; `self._cfg` is a derived view.
 
-Without a `config_schema` the component is handed its mapping as written and
-nothing is checked: the catalog exports its config as untyped, and the bridge
+Without a schema, a constructor that takes `config` is handed its mapping as
+written and nothing is checked: the catalog exports its config as untyped, and the bridge
 editor offers any key, or the whole entry as YAML, but cannot know which keys
 it needs, their types, defaults or meaning. Adding a schema later does not
-change the constructor: `__init__(self, config)` still receives the mapping,
-and `self._cfg` is added beside it.
+require changing the constructor: `__init__(self, config)` still receives the
+mapping, and `self._cfg` is added beside it.
 
 The annotations are the one declaration of each key's type: the parser
 checks every given value against them once `__post_init__` has accepted it,

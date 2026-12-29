@@ -51,8 +51,8 @@ class ModuleResource(nn.Module, StatefulResource, ABC):
         nn.Module.__init__(self)
         if config is not None and not isinstance(config, Mapping):
             raise TypeError(f"{self._component_name()} config must be a mapping")
+        config = self._take_config(None if config is None else deepcopy(dict(config)))
         self._config = deepcopy(dict(config or {}))
-        self._parse_config_schema(self._config)
 
     @property
     def config(self) -> dict[str, Any]:

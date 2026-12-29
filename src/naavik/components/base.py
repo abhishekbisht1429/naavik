@@ -1,4 +1,6 @@
 import enum
+import inspect
+import warnings
 import weakref
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
@@ -113,6 +115,113 @@ def _given_prerequisites(component: Any) -> dict[str, Any] | None:
     return None if bound is None else bound.dependencies
 
 
+_CONFIG_INJECTED_ATTR = "_config_injected"
+"""Instance ``__dict__`` key set on a component whose configuration was
+given to it by naavik rather than to its constructor."""
+
+
+def constructor_takes_config(component_class: type) -> bool:
+    """Whether the constructor could be handed a configuration: it has a
+    positional parameter (whatever its name), or takes `config` by keyword.
+    One that could not has its configuration parsed into ``self._cfg`` before
+    it runs (`_run_constructor`)."""
+    parameters = list(inspect.signature(component_class.__init__).parameters.values())[1:]
+    return any(
+        parameter.kind is not inspect.Parameter.KEYWORD_ONLY or parameter.name == "config"
+        for parameter in parameters
+    )
+
+
+def _run_constructor(component: Any, args: tuple, kwargs: Mapping[str, Any]) -> None:
+    """Run ``__init__`` with the arguments the component was built with.
+
+    A configuration given to a component whose constructor takes none is
+    parsed into ``self._cfg`` first, so the constructor can read it. It is
+    recorded as the first constructor argument all the same: checkpoints,
+    pickles and extensions find every component's configuration there.
+    """
+    given = bool(args) or "config" in kwargs
+    if not given or constructor_takes_config(type(component)):
+        type(component).__init__(component, *args, **kwargs)
+        return
+    if len(args) > 1 or (args and "config" in kwargs):
+        raise TypeError(
+            f"{type(component).__name__} takes its configuration as its only "
+            "positional argument"
+        )
+    options = dict(kwargs)
+    config = args[0] if args else options.pop("config")
+    problem = undeclared_config_problem(type(component), config)
+    if problem is not None:
+        raise TypeError(problem)
+    component._parse_config_schema(config)
+    # Through __dict__: no nn.Module.__init__ has run yet.
+    state = component.__dict__
+    state[_CONFIG_INJECTED_ATTR] = True
+    state["_init_args"] = {"args": (config,), "kwargs": options}
+    state["_capture_init_args_active"] = True        # keeps `_init_args` as recorded here
+    try:
+        type(component).__init__(component, **options)
+    finally:
+        del state["_capture_init_args_active"]
+
+
+def undeclared_config_problem(component_class: type, config: Any) -> str | None:
+    """What is wrong with giving `config` to a component with neither a
+    configuration schema nor a constructor that takes one: nothing would read
+    it. None when it is empty, or the component can read it."""
+    if not config or component_class.config_schema is not None or constructor_takes_config(component_class):
+        return None
+    name = getattr(component_class, "name", component_class.__name__)
+    return (
+        f"Invalid {name} config: {component_class.__name__} takes no "
+        "configuration. Declare what it accepts with @configuration_schema(MyConfig)"
+    )
+
+
+class _ParsedConfig:
+    """``self._cfg`` of a component with a configuration schema: naavik sets
+    it (through the instance ``__dict__``), and replacing it loses the parsed
+    settings, so that is refused. A constructor that takes the configuration
+    could always do it, so there it is only warned about. In a subclass that
+    turns the schema off (``config_schema = None``) it is an ordinary
+    attribute."""
+
+    def __get__(self, component: Any, owner: type | None = None) -> Any:
+        if component is None:
+            return self
+        try:
+            return component.__dict__["_cfg"]
+        except KeyError:
+            raise AttributeError(
+                f"{type(component).__name__!r} object has no attribute '_cfg'"
+            ) from None
+
+    def __set__(self, component: Any, value: Any) -> None:
+        if type(component).config_schema is not None:
+            message = (
+                f"{type(component).__name__} has a configuration schema, so "
+                "naavik sets self._cfg. Store your own value under another name"
+            )
+            if component.__dict__.get(_CONFIG_INJECTED_ATTR):
+                raise TypeError(message)
+            warnings.warn(
+                f"{message}: this will be refused in a future release",
+                FutureWarning, stacklevel=2,
+            )
+        component.__dict__["_cfg"] = value
+
+    def __delete__(self, component: Any) -> None:
+        component.__dict__.pop("_cfg", None)
+
+
+def guard_parsed_config(component_class: type) -> None:
+    """Give a class with a configuration schema the guarded ``self._cfg``,
+    unless it has a ``_cfg`` already (inherited, or its own)."""
+    if component_class.config_schema is not None and not hasattr(component_class, "_cfg"):
+        component_class._cfg = _ParsedConfig()
+
+
 class ComponentMeta(CaptureInitMeta):
     """Apply component lifecycle behavior to class-local overrides."""
 
@@ -127,16 +236,21 @@ class ComponentMeta(CaptureInitMeta):
         class. A metaclass that overrides ``__call__`` and defers to ``super()``
         passes the keyword through untouched. ``__init__`` never sees it, so
         the captured constructor arguments stay plain configuration.
+
+        A configuration is given the same way, before ``__init__``, to a
+        component whose constructor takes none (`_run_constructor`).
         """
-        if _DEPENDENCIES_KEYWORD not in kwargs:
-            return super().__call__(*args, **kwargs)
-        dependencies = kwargs.pop(_DEPENDENCIES_KEYWORD)
+        dependencies = kwargs.pop(_DEPENDENCIES_KEYWORD, None)
         instance = cls.__new__(cls, *args, **kwargs)
-        if isinstance(instance, cls):
+        if not isinstance(instance, cls):
+            return instance
+        if dependencies is None:
+            _run_constructor(instance, args, kwargs)
+        else:
             bound = _give_prerequisites(instance, dependencies)
             bound.constructing = True
             try:
-                type(instance).__init__(instance, *args, **kwargs)
+                _run_constructor(instance, args, kwargs)
             finally:
                 bound.constructing = False
             # What the constructor looked at, it depends on: a fact about
@@ -161,6 +275,7 @@ class ComponentMeta(CaptureInitMeta):
                 if method_name in namespace:
                     setattr(cls, method_name, wrapper(namespace[method_name]))
 
+        guard_parsed_config(cls)
         return cls
 
 
@@ -176,7 +291,8 @@ class Component(ABC, metaclass=ComponentMeta):
     _context_managed_lifecycle = False
 
     config_schema: ClassVar[type | None] = None
-    """Optional dataclass describing this component's configuration."""
+    """Optional dataclass describing this component's configuration; declared
+    with :func:`configuration_schema`."""
 
     singleton: ClassVar[bool] = False
     """Whether a session may hold only one instance of this component.
@@ -250,8 +366,21 @@ class Component(ABC, metaclass=ComponentMeta):
         """
 
     def __init__(self, config: Mapping | None = None) -> None:
-        """Initialize a component that does not require configuration."""
-        self._parse_config_schema(config)
+        """Parse the configuration, when the constructor was given it."""
+        self._take_config(config)
+
+    def _take_config(self, config: Mapping | None) -> Mapping | None:
+        """The configuration of a component being constructed, parsed into
+        ``self._cfg``: `config`, or the one naavik gave it, already parsed."""
+        if not self.__dict__.get(_CONFIG_INJECTED_ATTR):
+            self._parse_config_schema(config)
+            return config
+        if config is not None:
+            raise TypeError(
+                f"{type(self).__name__} was given its configuration by naavik, "
+                "which reads it into self._cfg: call super().__init__() without one"
+            )
+        return self._init_args["args"][0]
 
     def context_reads(self) -> dict[str, str]:
         """Return the `iteration_context` values this instance reads, as
@@ -333,7 +462,8 @@ class Component(ABC, metaclass=ComponentMeta):
         from naavik.components.config_schema import (
             parse_component_config,
         )
-        self._cfg = parse_component_config(type(self), config)
+        # Past the guard on `self._cfg`, which is for the component's own code.
+        self.__dict__["_cfg"] = parse_component_config(type(self), config)
 
     @property
     def _linked_components(self) -> dict[str, "Resource"]:
@@ -506,10 +636,7 @@ class Stateful(ABC):
                 == self._PICKLE_VERSION
         ):
             init_args = state["init_args"]
-            self.__init__(
-                *init_args["args"],
-                **init_args["kwargs"],
-            )
+            _run_constructor(self, tuple(init_args["args"]), init_args["kwargs"])
             instance_name = state.get("instance_name")
             if instance_name is not None:
                 self._stamp_identity(instance_name)

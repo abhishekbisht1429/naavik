@@ -99,14 +99,29 @@ def _check_no_reserved_fields(component_class: type, schema: type) -> None:
 
 def check_schema(component_class: type, schema: Any) -> None:
     """Refuse (``TypeError``) a ``config_schema`` no configuration of
-    `component_class` could be parsed into: one that is not a dataclass, or
-    that has a field the component would never be given."""
+    `component_class` could be parsed into: one that is not a dataclass,
+    that has a field the component would never be given, or that does not
+    extend the schema of a parent component, whose code reads its own fields
+    from the same ``self._cfg``."""
     if not isinstance(schema, type) or not is_dataclass(schema):
         raise TypeError(
             f"{_name(component_class)} config_schema must be a dataclass; "
             f"got {schema!r}"
         )
     _check_no_reserved_fields(component_class, schema)
+    for base in component_class.__mro__[1:]:
+        if "config_schema" not in vars(base):
+            continue
+        inherited = vars(base)["config_schema"]
+        if inherited is None:
+            break                          # turned off there, or `Component` itself
+        if is_dataclass(inherited) and fields(inherited) and not issubclass(schema, inherited):
+            raise TypeError(
+                f"{_name(component_class)}: its configuration schema "
+                f"{schema.__name__} must extend {inherited.__name__}, the schema "
+                f"of its parent {base.__name__}: "
+                f"class {schema.__name__}({inherited.__name__})"
+            )
 
 
 def _message(error: BaseException) -> str:
@@ -117,14 +132,17 @@ def _message(error: BaseException) -> str:
 def component_config_problems(component_class: type, config: Mapping | None) -> tuple[str, ...]:
     """What is wrong with `config` for `component_class`, by its
     ``config_schema`` (`parse_component_config`); nothing for a component
-    without one, which is handed its config as given. A value left to the
+    without one, which is handed its config as given -- unless its
+    constructor takes none, so nothing would read it. A value left to the
     launch (`ask_at_launch`) is not known yet, so never wrong: the config is
     checked without it (`_check_what_is_given`), and whole once a launch
     gives it."""
+    from naavik.components.base import undeclared_config_problem
     from naavik.session.ask_at_launch import asked_in
 
     if component_class.config_schema is None:
-        return ()
+        problem = undeclared_config_problem(component_class, config)
+        return () if problem is None else (problem,)
     try:
         if next(asked_in(config), None) is None:
             parse_component_config(component_class, config)
