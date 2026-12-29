@@ -7212,8 +7212,9 @@ export interface components {
         };
         /**
          * MoveSessionSettingsIntoSessionsView
-         * @description Move the `session_config` a shared file sets, by its path from the
-         *     repository's root, into every session that gets it from there
+         * @description Move the session settings a shared file has (`session_config`,
+         *     `role_bindings`, ...: all but its components), by its path from the
+         *     repository's root, into every session that gets them from there
          *     (`session_edit.MoveSessionSettingsIntoSessions`); saved on its own.
          */
         MoveSessionSettingsIntoSessionsView: {

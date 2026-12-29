@@ -258,7 +258,7 @@ def test_a_whole_file_giving_more_than_components_is_not_narrowed(tmp_path):
 
     problems = plan_session_edit(edit, root=root).problems
 
-    assert any("gives role_bindings besides components" in problem.message for problem in problems), problems
+    assert any("a shared file that sets role_bindings" in problem.message for problem in problems), problems
 
 
 @pytest.mark.parametrize("change", [

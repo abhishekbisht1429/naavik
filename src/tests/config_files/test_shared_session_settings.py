@@ -15,6 +15,7 @@ from naavik.config_files.loading import load_session
 from naavik.config_files.session_edit import (
     MoveSessionSettingsIntoSessions,
     SessionChange,
+    StopTakingComponent,
     plan_session_edit,
     save_session_edit,
     start_session_edit,
@@ -135,6 +136,79 @@ def test_moving_session_settings_is_refused_where_it_cannot_apply(tmp_path, chan
 
     assert plan.would_write == {}
     assert [message in problem.message for problem in plan.problems] == [True]
+
+
+OWN_SETTINGS = ("session_config: {rng_seed: 0, sessions_dir: runs, max_iterations: 2, device: cpu, "
+                "components_package: naavik.components.builtin}\n")
+WIRED = ("role_bindings: {board: tensorboard, clock: timer}   # shared wiring\n"
+         "import_components: {net: [{checkpoint: ask_at_launch}]}\n"
+         "session_type: training\n"
+         "tensorboard: {serve: false, dependency_bindings: {clock: timer}}\n"
+         "timer: {call_every: 10}\n")
+
+
+def test_a_shared_file_holds_only_components_and_a_components_own_wiring_is_part_of_it(tmp_path):
+    root = _repository(tmp_path, {
+        "configs/whole.yaml": "includes: [../shared-components/outer.yaml]\n" + OWN_SETTINGS,
+        "configs/some.yaml": ("includes: [{file: ../shared-components/wired.yaml, components: [tensorboard]}]\n"
+                              + OWN_SETTINGS),
+        "configs/pure.yaml": "includes: [../shared-components/pure.yaml]\n" + OWN_SETTINGS,
+        "shared-components/wired.yaml": WIRED,
+        "shared-components/outer.yaml": "includes: [wired.yaml]\n",
+        "shared-components/pure.yaml": "tensorboard: {serve: false, dependency_bindings: {clock: timer}}\n" + HOOKS,
+    })
+
+    def stopping(name):
+        problems = edits.resolve(edits.start_edit(str(root / "configs" / name))).launch_problems
+        return [(Path(problem.location.file).name, *problem.location.path) for problem in problems]
+
+    assert stopping("whole.yaml") == [("wired.yaml", "role_bindings"), ("wired.yaml", "import_components"),
+                                      ("wired.yaml", "session_type")]
+    assert stopping("some.yaml") == [] and stopping("pure.yaml") == []
+
+
+def test_all_that_is_not_a_component_moves_into_the_sessions_and_a_component_can_then_be_taken_out(tmp_path):
+    root = _repository(tmp_path, {
+        "configs/a.yaml": ("includes: [../shared-components/wired.yaml]\nrole_bindings: {clock: my_timer}\n"
+                           + OWN_SETTINGS),
+        "configs/b.yaml": "includes: [../shared-components/wired.yaml]\n" + OWN_SETTINGS,
+        "shared-components/wired.yaml": WIRED,
+    })
+    a, b = root / "configs/a.yaml", root / "configs/b.yaml"
+    before = {path: load_session(path).session for path in (a, b)}
+    take_out = [StopTakingComponent("tensorboard")]
+
+    refused = plan_session_edit(start_session_edit(str(a), changes=take_out), root=root, check=False).problems
+    save_session_edit(start_session_edit(str(a), changes=[
+        MoveSessionSettingsIntoSessions("shared-components/wired.yaml")]), root=root, allow_invalid_sessions=True)
+
+    assert ["sets role_bindings, import_components, session_type" in problem.message for problem in refused] == [True]
+    assert list(_written(root / "shared-components/wired.yaml")) == ["tensorboard", "timer"]
+    assert _written(a)["role_bindings"] == {"clock": "my_timer", "board": "tensorboard"}
+    assert _written(b)["role_bindings"] == {"board": "tensorboard", "clock": "timer"}
+    for path in (a, b):
+        assert load_session(path).session == before[path]
+        assert load_session(path).shared_settings == []
+
+    save_session_edit(start_session_edit(str(a), changes=take_out), root=root, allow_invalid_sessions=True)
+
+    assert _written(a)["includes"] == [{"file": "../shared-components/wired.yaml", "components": ["timer"]}]
+    assert load_session(a).session == before[a]
+
+
+def test_a_shared_file_of_bindings_alone_is_left_empty_and_still_loads(tmp_path):
+    root = _repository(tmp_path, {
+        "configs/a.yaml": "includes: [../shared-components/roles.yaml]\ntimer: {call_every: 10}\n" + OWN_SETTINGS,
+        "shared-components/roles.yaml": "role_bindings: {clock: timer}\n",
+    })
+    session = root / "configs/a.yaml"
+    before = load_session(session).session
+
+    save_session_edit(start_session_edit(str(session), changes=[
+        MoveSessionSettingsIntoSessions("shared-components/roles.yaml")]), root=root, allow_invalid_sessions=True)
+
+    assert _written(root / "shared-components/roles.yaml") == {}
+    assert load_session(session).session == before
 
 
 def test_the_move_is_written_and_read_as_a_mapping():

@@ -230,7 +230,7 @@ planned, checked and saved as above (all files or none).
 | `IncludeShared(file)` | `file` (from the repository's root; one in its campaign's or the repository's `shared-components/`) added to the session's `includes`; no entry moves |
 | `IncludeShared(file, components=("optimizer",))` | the same, as an item taking only those components (`{file, components}`); only they must not clash with the session's |
 | `StopTakingComponent(entry)` | the entry, as the session gets it, into the session's own file; each of the session's `includes` items giving it takes the file's other components only (an item left with none is dropped). Then `ShareComponent` can give it a file of its own: this is how one component leaves a shared file that holds several |
-| `MoveSessionSettingsIntoSessions(file)` | the `session_config` the shared `file` (from the repository's root) sets, into the own file of every session that gets it from there, each as it gets its settings now (its own values and comments kept); `file` no longer sets any. No session's value changes. Saved on its own |
+| `MoveSessionSettingsIntoSessions(file)` | the session settings the shared `file` (from the repository's root) has (`session_config`, `role_bindings`, `import_components`, ...: every key that is not a component's), into the own file of every session that gets them from there, each as it gets them now (its own values and comments kept); `file` keeps its components. No session's value changes. Saved on its own |
 
 ```python
 edit = session_edit.start_session_edit("campaigns/vit/sessions/small.yaml", changes=[
@@ -248,8 +248,8 @@ included already (whole; more components of a file taken in part can be
 included), a component the file does not list, or one setting a component
 the session sets already; no longer taking an entry the session's own file
 alone sets, or one a whole file gives with more than components (its
-`session_config`, `role_bindings`: keep it in the session instead; for
-`session_config`, move the settings into the sessions first); moving session
+`session_config`, `role_bindings`, ...: move the settings into the sessions
+first, or keep the entry in the session); moving session
 settings out of a file the session does not get them from, or together with
 other changes. Each
 change has `to_mapping()` / `from_mapping()` (`kind: share_component` /

@@ -59,7 +59,8 @@ type ConfigView = Model<"ConfigView">;
 function issueSummary(message: string): string {
   const missingKey = /Step\.([^ ]+) reads iteration_context key '([^']+)', which no step or hook writes/.exec(message);
   if (missingKey) return `${missingKey[1]} needs ${missingKey[2]}, but nothing writes it.`;
-  return message.split(/[.!?](?:\s|$)/)[0]?.slice(0, 140) || "The edit could not be checked.";
+  const said = message.replace(/^changes\[\d+\]: /, "").split(/[.!?](?:\s|$)/)[0] ?? "";
+  return (said.length > 140 ? `${said.slice(0, 140).replace(/\s+\S*$/, "")}…` : said) || "The edit could not be checked.";
 }
 export type Scope = "this_session" | "shared";
 /** A component's entry moved: into a shared fragment, or back into the session's own file
@@ -942,15 +943,18 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
       />
   );
   // Shared files that set this session's settings (the problem's file): each moved into the sessions in one save.
-  const settingsShared = [...new Set(view.launch_problems.flatMap((problem) => problem.location?.file ? [problem.location.file] : []))];
-  const sharedSettings = settingsFrom || settingsShared.length === 0 ? null : (
+  const settingsShared = new Map<string, string[]>();
+  for (const { location } of view.launch_problems) {
+    if (location?.file) settingsShared.set(location.file, [...settingsShared.get(location.file) ?? [], String(location.path[0])]);
+  }
+  const sharedSettings = settingsFrom || settingsShared.size === 0 ? null : (
     <Alert color="orange" title="Session settings in a shared file" aria-label="Session settings in a shared file">
       <Stack gap="xs">
-        {settingsShared.map((file) => (
+        {[...settingsShared].map(([file, keys]) => (
           <Stack key={file} gap={4}>
             <Text size="sm">
-              <Code>{file}</Code> sets <Code>session_config</Code>. Session settings belong to each session, so
-              this session cannot launch until they move into the sessions that include it.
+              <Code>{file}</Code> sets <Code>{keys.join(", ")}</Code>. A shared file holds only components, so
+              this session cannot launch until these session settings move into the sessions that include it.
             </Text>
             <Button size="xs" variant="light" onClick={() => { checkpoint(); setSettingsFrom(file); }}>
               Move session settings into the sessions

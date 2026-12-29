@@ -1916,6 +1916,35 @@ test("session settings a shared file sets stop the launch until moved into the s
   expect(await screen.findByLabelText("Session settings in a shared file")).toBeTruthy();
 }, 15_000);
 
+test("everything a shared file sets besides components is named, and moved by one change", async () => {
+  const setting = (key: string) => ({ message: `${SHARED} sets ${key}, and ${FILE} includes it`, kind: "invalid_value",
+    location: { file: SHARED, path: [key] } });
+  const answer = bridge();
+  const { sent } = renderAt(`/sessions/${FILE}`, (url, body) => url.pathname === `/api/v1/configs/${FILE}`
+    ? json({ ...VIEW, launch_problems: [setting("role_bindings"), setting("import_components")] }) : answer(url, body));
+
+  fireEvent.click(await screen.findByRole("button", { name: /^Errors and warnings: / }, { timeout: 4000 }));
+  const notice = await screen.findByLabelText("Session settings in a shared file");
+  expect(within(notice).getByText("role_bindings, import_components")).toBeTruthy();
+  fireEvent.click(within(notice).getByRole("button", { name: "Move session settings into the sessions" }));
+  await waitFor(() => expect((posted(sent, "/api/v1/session-edits/plan").at(-1)?.body as { changes: unknown[] }).changes)
+    .toEqual([{ kind: "move_session_settings_into_sessions", file: SHARED }]));
+}, 15_000);
+
+test("an edit's refusal is shortened between words, without its place in the request", async () => {
+  const reason = `optimizer cannot leave a shared file that sets role_bindings: ${"session settings belong to each session ".repeat(4)}`.trim();
+  const answer = editingBridge();
+  renderAt(`/sessions/${FILE}`, (url, request) => url.pathname === "/api/v1/session-edits/plan"
+    ? json({ problems: [{ message: `changes[0]: ${reason}`, kind: "invalid_value", location: null }], checks: [], placed: [], would_write: [], saveable: false })
+    : answer(url, request));
+  fireEvent.click(await canvasNode("optimizer"));
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Take out of the shared file" }));
+
+  const changes = await screen.findByRole("region", { name: "Changes" });
+  const shown = await within(changes).findByText(/^optimizer cannot leave a shared file .*…$/, {}, { timeout: 4000 });
+  expect(reason.startsWith(`${shown.textContent!.slice(0, -1)} `)).toBe(true);
+}, 15_000);
+
 test("a campaign's session links back to the campaign's sessions", async () => {
   const answer = editingBridge();
   renderAt(`/sessions/${FILE}`, (url, request) => url.pathname === "/api/v1/campaigns"

@@ -31,7 +31,6 @@ from naavik.config_files.loading import (
     INCLUDE_COMPONENTS_KEY,
     INCLUDE_FILE_KEY,
     INCLUDES_KEY,
-    SESSION_CONFIG_KEY,
     SESSIONS_KEY,
     ConfigFileError,
     ConfigReader,
@@ -391,9 +390,9 @@ def _resolved(edit: ConfigEdit, loaded, reader: ConfigReader, owned) -> Resolved
     except ConfigFileError as error:
         problems.append(Problem(str(error), ProblemKind.INVALID_VALUE))
     launch_problems = tuple(
-        Problem(shared_settings_problem(source), ProblemKind.INVALID_VALUE,
-                Location(file=source.path, path=(SESSION_CONFIG_KEY,)))
-        for source in loaded.shared_settings)
+        Problem(shared_settings_problem(source, key), ProblemKind.INVALID_VALUE,
+                Location(file=source.path, path=(key,)))
+        for source in loaded.shared_settings for key in source.keys)
     return ResolvedEdit(session, origins, texts, tuple(problems), launch_problems)
 
 
@@ -925,11 +924,11 @@ def narrowed_includes(includes: Any, file: str, component: str, path: Path,
             retained = taken_entries(given, others)
             extra = [leaf for leaf in _leaves(given) if leaf[:len(path)] != tuple(path) and not _has(retained, leaf)]
             if extra:
+                if settings := framework.session_only_keys(given):
+                    raise ValueError(f"{component} cannot leave a shared file that sets {', '.join(settings)}: session "
+                                     f"settings belong to each session. Move them into the sessions that include it "
+                                     f"({name}), then take {component} out")
                 keys = sorted({str(leaf[0]) for leaf in extra if leaf})
-                if SESSION_CONFIG_KEY in keys:
-                    raise ValueError(f"{name} sets {SESSION_CONFIG_KEY}, and session settings belong to each "
-                                     f"session, not a shared file. Move them into the sessions that include it, "
-                                     f"then remove {component}")
                 raise ValueError(f"{name} gives {', '.join(keys)} besides components, which an include "
                                  f"taking some of its components cannot keep; keep {component} in this session instead")
         replacements.append((item, {INCLUDE_FILE_KEY: name, INCLUDE_COMPONENTS_KEY: others} if others else None))

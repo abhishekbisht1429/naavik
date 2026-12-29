@@ -141,6 +141,21 @@ def test_launch_preview_uses_whole_and_selective_draft_includes(bridge):
         step for step in explicit.json()["would_do"] if step.startswith("run/")]
 
 
+def test_a_session_whose_role_bindings_come_from_a_shared_file_does_not_launch(bridge):
+    api, root = bridge
+    (root / "whole.yaml").write_text("timer: {call_every: 4}\nrole_bindings: {clock: timer}\n")
+    request = launch_request(api, ITERATIONS, code_from="working_tree")
+
+    request["edit"]["includes"] = ["whole.yaml"]
+    refused = api.post("/api/v1/configs/check", json=request).json()
+    request["edit"]["includes"] = [{"file": "whole.yaml", "components": ["timer"]}]
+    launchable = api.post("/api/v1/configs/check", json=request).json()
+
+    assert refused["would_do"] == []
+    assert any("whole.yaml sets role_bindings" in problem["message"] for problem in refused["problems"])
+    assert launchable["problems"] == [] and launchable["would_do"]
+
+
 def test_a_session_whose_settings_come_from_a_shared_file_does_not_launch(bridge):
     api, root = bridge
     (root / "shared-components").mkdir(exist_ok=True)

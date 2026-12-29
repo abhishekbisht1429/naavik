@@ -41,6 +41,11 @@ COMMON_RESERVED_CONFIG_NAMES = frozenset({
 })
 
 
+SESSION_ONLY_CONFIG_NAMES = COMMON_RESERVED_CONFIG_NAMES - {*COMPONENT_GROUPS, "components", "includes"}
+"""The reserved names that set something of the session itself: each
+session's own, so no file it includes whole may have them."""
+
+
 SESSION_RESERVED_CONFIG_NAMES: dict[str, frozenset[str]] = {}
 
 

@@ -89,6 +89,14 @@ class ConfigSource:
         return written
 
 
+@dataclass(frozen=True)
+class SharedSettings(ConfigSource):
+    """An included file giving a session what is each session's own."""
+
+    #: Those top-level keys (`framework.session_only_keys`), as the file has them.
+    keys: tuple[str, ...] = ()
+
+
 @dataclass
 class LoadedSession:
     """A session file, includes merged.
@@ -103,9 +111,9 @@ class LoadedSession:
     sources: list[ConfigSource]
     wrapped: bool = False
     rest: dict[str, Any] = field(default_factory=dict)
-    #: The included files that give the session its `session_config`
+    #: The included files that give the session more than components
     #: (`shared_settings_problem` says why that stops a launch).
-    shared_settings: list[ConfigSource] = field(default_factory=list)
+    shared_settings: list[SharedSettings] = field(default_factory=list)
 
     def unwrap_advice(self, path: str) -> str:
         """What to tell the user about an earlier-form file."""
@@ -232,7 +240,7 @@ def load_session(path: str | os.PathLike, *, reader: ConfigReader | None = None,
     config, digest = _read_mapping(reader, top, (), what="configuration",
                                     allow_path_placeholders=allow_path_placeholders)
     sources = [ConfigSource(top, digest, None)]
-    shared_settings: list[ConfigSource] = []
+    shared_settings: list[SharedSettings] = []
     if SESSIONS_KEY not in config:
         session = _expand(reader, config, top, (top,), sources, shared_settings, "", allow_path_placeholders)
         return LoadedSession(session=session, sources=sources, shared_settings=shared_settings)
@@ -263,10 +271,12 @@ def load_session(path: str | os.PathLike, *, reader: ConfigReader | None = None,
                          shared_settings=shared_settings)
 
 
-def shared_settings_problem(source: ConfigSource) -> str:
-    """Why `source` (in `LoadedSession.shared_settings`) stops a launch."""
-    return (f"{source.path} sets {SESSION_CONFIG_KEY}, and {source.included_by} includes it; session settings "
-            f"belong to each session, not a shared file. Move them into the sessions that include it")
+def shared_settings_problem(source: ConfigSource, key: str = SESSION_CONFIG_KEY) -> str:
+    """Why `source` (in `LoadedSession.shared_settings`) setting `key` (one
+    of its `keys`) stops a launch."""
+    return (f"{source.path} sets {key}, and {source.included_by} includes it; a shared file holds only "
+            f"components, and session settings ({key}) belong to each session. Move them into the sessions "
+            f"that include it")
 
 
 def load_config(path: str | os.PathLike, *, reader: ConfigReader | None = None) -> LoadedConfig:
@@ -316,8 +326,10 @@ def _read_mapping(reader, path, chain, *, what, allow_path_placeholders) -> tupl
 
 
 def _expand(reader, entry, file, chain, sources, shared_settings, where, allow_path_placeholders) -> dict:
-    """`entry` with its includes merged under it; each included file whose
-    `session_config` reaches it added to `shared_settings`."""
+    """`entry` with its includes merged under it; each included file giving
+    it more than components added to `shared_settings`."""
+    from naavik.launcher.framework import session_only_keys
+
     includes = entry.pop(INCLUDES_KEY, None)
     if includes is None:
         return entry
@@ -344,8 +356,8 @@ def _expand(reader, entry, file, chain, sources, shared_settings, where, allow_p
         source = ConfigSource(path, digest, file, components)
         sources.append(source)
         before = len(shared_settings)
-        if SESSION_CONFIG_KEY in fragment:
-            shared_settings.append(source)
+        if keys := session_only_keys(fragment):
+            shared_settings.append(SharedSettings(path, digest, file, components, tuple(keys)))
         expanded = _expand(reader, fragment, path, (*chain, path), sources, shared_settings, "(fragment)",
                            allow_path_placeholders)
         if components is not None:     # taking only components: none of its settings

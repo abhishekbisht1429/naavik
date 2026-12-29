@@ -220,10 +220,15 @@ clip_gradients: {max_norm: 3.0}
   of files. In a file of the earlier `sessions: [...]` form, `includes`
   belongs in the entry, not at the top of the file.
 - `--override` applies after the includes are merged.
-- **Session settings are each session's own.** A file included whole must
-  not set `session_config`. The session still loads and can be edited, but
-  launching it (and `naavik validate`) is refused, naming the shared file
-  and the session that includes it. Move the settings into the sessions
+- **A shared file holds only components.** The session's own settings
+  (`session_config`, `role_bindings`, `import_components`, `session_type`,
+  `session_kwargs`) belong to each session: a file included whole must not
+  set them. A component's own wiring, `dependency_bindings` in its entry, is
+  part of the component and may be shared. A session including such a file
+  still loads and can be edited, but
+  launching it (and `naavik validate`) is refused, naming the shared file,
+  the key and the session that includes it. A launch made before is retried,
+  resumed and extended as it ran. Move the settings into the sessions
   that include the file: the session editor's **Move session settings into
   the sessions** does it in one save (`MoveSessionSettingsIntoSessions`, see
   [config files and session edits](../concepts/config-files-and-session-edits.md)).

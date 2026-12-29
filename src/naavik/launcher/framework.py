@@ -14,6 +14,7 @@ from typing import Any
 from naavik.components.naming import implementation_of
 from naavik.components.config import (
     COMPONENT_GROUPS,
+    SESSION_ONLY_CONFIG_NAMES,
     component_entry,
     find_component_entry,
     reserved_config_names,
@@ -34,6 +35,7 @@ __all__ = [
     "device_spelling_problem",
     "is_listed_component",
     "reserved_names",
+    "session_only_keys",
     "session_type_of",
     "with_entry",
     "without_entry",
@@ -43,6 +45,13 @@ __all__ = [
 def reserved_names(session_type: str | None) -> frozenset[str]:
     """Top-level session keys that are not component names."""
     return reserved_config_names(session_type)
+
+
+def session_only_keys(config: Mapping) -> list[str]:
+    """The top-level keys of `config` that set something of the session
+    itself (`session_config`, `role_bindings`, `import_components`, ...),
+    not a component, as written."""
+    return [key for key in config if key in SESSION_ONLY_CONFIG_NAMES]
 
 
 def is_listed_component(session: Mapping, name: str) -> bool:
