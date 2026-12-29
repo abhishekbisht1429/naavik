@@ -552,6 +552,13 @@ describe("the canvas laid out", () => {
     expect(tierTitle("outermost")).toBe("Outermost tier");
   });
 
+  test("a name too long for the widest box is given its lines, so that nothing under it is cut", () => {
+    const heightOf = (label: string) => canvasLayout({ graph: { ...GRAPH, nodes: [...GRAPH.nodes, node(label, "resource")] }, base: SESSION,
+      sessionFile: FILE, components: COMPONENTS, files: undefined, changed: [] }).nodes.find(({ id }) => id === label)!.height;
+    expect(heightOf("x".repeat(80))).toBeGreaterThan(heightOf("backbone_with_head"));
+    expect(heightOf("backbone_with_head")).toBe(heightOf("net"));
+  });
+
   it("knows the other sessions a shared file reaches, and a change's scope", () => {
     expect(sessionsSharing(FILES, SHARED, FILE)).toEqual(["configs/large.yaml"]);
     const scopes = { optimizer: "shared" as const };

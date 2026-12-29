@@ -185,10 +185,18 @@ function titleWidth(text: string): number {
   return Math.ceil(text.length * 7) + 16;
 }
 
-/** Wide enough for its name (and its component's) without cutting either. */
+/** The widest a letter of a box's name is (sm, semibold), and the room beside its text. */
+const NAME_LETTER = 8.6;
+const BOX_SIDES = 32;
+const NAME_LINE = 22;
+
+/** The lines a box's name takes: one, but for a name wider than the widest box. */
+const nameLines = (label: string, width: number) => Math.max(1, Math.ceil((label.length * NAME_LETTER) / (width - BOX_SIDES)));
+
+/** Wide enough for its name (and its component's) on one line, up to the widest box. */
 export function boxWidth(label: string, component?: string): number {
-  const text = Math.max(label.length * 7.6, (component && component !== label ? component.length : 0) * 6.6);
-  return Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.ceil(text) + 32));
+  const text = Math.max(label.length * NAME_LETTER, (component && component !== label ? component.length : 0) * 6.6);
+  return Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.ceil(text) + BOX_SIDES));
 }
 
 function boxHeight(node: Pick<CanvasNode, "component" | "label" | "changed" | "keysUnknown" | "group" | "role" | "pins">): number {
@@ -197,7 +205,8 @@ function boxHeight(node: Pick<CanvasNode, "component" | "label" | "changed" | "k
   // A role's title line and its selector; pins along a top want a little room under them.
   const role = node.role ? 46 : 0;
   const pins = node.pins ? 6 : 0;
-  return 34 + subtitle + chips + role + pins;
+  const wrapped = NAME_LINE * (nameLines(node.label, boxWidth(node.label, node.component)) - 1);
+  return 34 + wrapped + subtitle + chips + role + pins;
 }
 
 /** A hook frame's before tab: how tall it is. */

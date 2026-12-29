@@ -252,7 +252,7 @@ function RoleSelector({ role, filler, width }: { role: string; filler: string | 
   const onRole = useContext(WiringContext)?.onRole;
   if (!onRole) return null;
   return (
-    <Button size="compact-xs" variant="default" fullWidth={width === undefined} w={width} className="nodrag" justify="space-between"
+    <Button size="compact-xs" variant="default" fullWidth={width === undefined} w={width} className="nodrag" justify="space-between" style={{ flexShrink: 0 }}
       aria-label={`Fill the role ${role}`} title={filler ? `${role} is filled by ${filler}: choose another` : `Choose what fills ${role}`}
       rightSection={<IconSelector size={12} />} onClick={(event) => { event.stopPropagation(); onRole(role); }}>
       {filler ? "change" : "choose what fills it"}
