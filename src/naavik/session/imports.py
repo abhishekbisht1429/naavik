@@ -17,11 +17,11 @@ from __future__ import annotations
 
 import os
 import warnings
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Annotated, Any, NamedTuple
 
-from naavik.components.base import ComponentDependencyError
+from naavik.components.base import ComponentDependencyError, Resource
 from naavik.components.config import parse_session_config
 from naavik.components.json_schema import ChoosesCheckpoint, Description
 from naavik.components.edges import (
@@ -133,6 +133,15 @@ class ComponentImport:
         if self.legacy:
             return self.suffix
         return self.instance_name or IMPORTED_SUFFIX
+
+    def known_instance(self, registry: Mapping[str, type]) -> str | None:
+        """What this session calls the resource imported, told without its
+        checkpoint: known when it is named by an instance of a registered
+        resource (a label is not one); else None."""
+        component_class = registry.get(implementation_of(self.resource))
+        if component_class is None or not issubclass(component_class, Resource):
+            return None
+        return _renamed(self.resource, self.rename_suffix)
 
 
 @dataclass(frozen=True)
@@ -369,11 +378,17 @@ def import_manifest(spec: ComponentImport, path: str) -> dict:
         raise FileNotFoundError(unanswered_problem(f"{spec.key}.checkpoint"))
     if is_reference(path):
         raise FileNotFoundError(unresolved_problem(path, f"{spec.key}.checkpoint"))
+    return checkpoint_manifest(path, spec.key)
+
+
+def checkpoint_manifest(path: str, key: str) -> dict:
+    """The manifest of the checkpoint directory `path`, which the import
+    `key` names; why there is none, when it is not one."""
     if not os.path.exists(path):
-        raise FileNotFoundError(f"{spec.key}.checkpoint does not exist: {path}")
+        raise FileNotFoundError(f"{key}.checkpoint does not exist: {path}")
     if not is_checkpoint_directory(path):
         raise ValueError(
-            f"{spec.key}: {path} is a single-file checkpoint, written before "
+            f"{key}: {path} is a single-file checkpoint, written before "
             "0.5.0, and cannot be imported. Convert it once with "
             "Checkpointer.save_checkpoint(Checkpointer.load_checkpoint(path), "
             "new_path)."
@@ -420,25 +435,7 @@ def select_import(
                 f"{where}.{source_name}: {error}"
             ) from None
 
-    # The resource and every instance it was wired to, stopping at a bound
-    # prerequisite, which this session provides instead.
-    reached: list[str] = []
-    reached_bindings: set[str] = set()
-    pending = [root]
-    while pending:
-        name = pending.pop()
-        if name in bound:
-            reached_bindings.add(name)
-            continue
-        if name in reached:
-            continue
-        reached.append(name)
-        dependencies = stored[name].get("dependencies") or {}
-        pending.extend(
-            target for target in reversed(list(dependencies.values()))
-            if target in stored
-        )
-
+    reached, reached_bindings = _reached(stored, root, bound)
     unreached = sorted(set(bound) - reached_bindings)
     if unreached:
         keys = [overwritten_keys[instance] for instance in unreached]
@@ -592,6 +589,55 @@ def _resolve_in_source(manifest: Mapping, name: str, where: str) -> str:
         raise ComponentDependencyError(f"{where}: {error}") from None
 
 
+def _reached(stored: Mapping[str, Mapping], root: str, bound: Collection[str] = ()) -> tuple[list[str], set[str]]:
+    """(`root` and every stored instance it was wired to; the `bound` ones
+    met), stopping at a bound prerequisite, which this session provides
+    instead."""
+    reached: list[str] = []
+    reached_bindings: set[str] = set()
+    pending = [root]
+    while pending:
+        name = pending.pop()
+        if name in bound:
+            reached_bindings.add(name)
+            continue
+        if name in reached:
+            continue
+        reached.append(name)
+        dependencies = stored[name].get("dependencies") or {}
+        pending.extend(
+            target for target in reversed(list(dependencies.values()))
+            if target in stored
+        )
+    return reached, reached_bindings
+
+
+@dataclass(frozen=True)
+class ImportableComponent:
+    """A component a checkpoint holds that a session may import."""
+
+    #: Its instance name in the source run: the key of its import.
+    name: str
+    #: The other instances it was wired to, imported with it.
+    brings: tuple[str, ...]
+    #: Why importing it as it was wired is refused, by one of those (this
+    #: session's own instance in its place, `overwritten_dependencies`, may do).
+    problem: str | None = None
+
+
+def importable_components(manifest: Mapping, registry: Mapping[str, type]) -> list[ImportableComponent]:
+    """What an import may name in the checkpoint of `manifest`, by name."""
+    stored = manifest["components"]
+    found = []
+    for name in sorted(stored):
+        if _import_problem(name, stored[name], registry):
+            continue
+        brings = _reached(stored, name)[0][1:]
+        problems = [problem for each in brings if (problem := _import_problem(each, stored[each], registry))]
+        found.append(ImportableComponent(name, tuple(brings), "\n".join(problems) or None))
+    return found
+
+
 def _import_problem(
         name: str,
         info: Mapping[str, Any],
@@ -645,8 +691,10 @@ __all__ = [
     "IMPORT_COMPONENTS_KEY",
     "IMPORTED_INTO_NAMESPACE_KEY",
     "ComponentImport",
+    "ImportableComponent",
     "IMPORTS_STATE_KEY",
     "PlannedImport",
+    "importable_components",
     "instance_named_in_manifest",
     "parse_imports",
     "plan_import",

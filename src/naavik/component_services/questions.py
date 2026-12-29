@@ -7,6 +7,8 @@ package registers and the sessions built from them:
   (`naavik.session.plan_execution_graph`);
 - `check_sessions`: what each of some sessions' checks says
   (`naavik.session.check_session_config`);
+- `importable_components`: what an import may take from a checkpoint
+  (`naavik.session.imports.importable_components`);
 - `check_component`: what a component says of its configuration values.
 
 A question is JSON: `{"question", ...its arguments}`; its answer
@@ -25,9 +27,9 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 
-def _catalog(session_type: str, components_package: str | None) -> dict:
-    from naavik.components.catalog import component_catalog, event_catalog, role_catalog
-
+def _not_imported(components_package: str | None) -> dict | None:
+    """`components_package` imported (none given: nothing is); the answer
+    saying why it cannot be, else None."""
     if components_package:
         from naavik.util import import_all_modules
 
@@ -35,6 +37,14 @@ def _catalog(session_type: str, components_package: str | None) -> dict:
             import_all_modules(components_package)
         except ImportError as error:
             return {"error": f"cannot import the components package {components_package}: {error}"}
+    return None
+
+
+def _catalog(session_type: str, components_package: str | None) -> dict:
+    from naavik.components.catalog import component_catalog, event_catalog, role_catalog
+
+    if refused := _not_imported(components_package):
+        return refused
     return {"answer": {
         "components": [entry.as_json() for entry in component_catalog(session_type)],
         "roles": [entry.as_json() for entry in role_catalog(session_type)],
@@ -70,18 +80,36 @@ def _check_sessions(sessions: Mapping[str, Mapping]) -> dict:
                        for name, config in sessions.items()}}
 
 
+def _importable_components(checkpoint: str, launch_checkpoints: Mapping[str, Mapping[str, str]] | None,
+                           session_type: str, components_package: str | None) -> dict:
+    from dataclasses import asdict
+    from pathlib import Path
+
+    from naavik.components.registry import component_registry
+    from naavik.session.checkpoint_previews import CheckpointAtLaunch, previewed_checkpoint
+    from naavik.session.imports import checkpoint_manifest, importable_components
+
+    if refused := _not_imported(components_package):
+        return refused
+    found: dict = {"components": [], "problem": None, "at_launch": None}
+    try:
+        manifest = checkpoint_manifest(previewed_checkpoint(checkpoint, Path.cwd(), launch_checkpoints),
+                                       "import_components")
+        found["components"] = [asdict(item) for item in importable_components(manifest, component_registry(session_type))]
+    except CheckpointAtLaunch as reason:
+        found["at_launch"] = str(reason)
+    except (KeyError, OSError, ValueError) as error:        # not here, or not a checkpoint an import reads
+        found["problem"] = str(error)
+    return {"answer": found}
+
+
 def _check_component(component: str, values: Mapping, session_type: str,
                      components_package: str | None) -> dict:
     from naavik.components.config_schema import component_config_problems
     from naavik.components.registry import component_registry
 
-    if components_package:
-        from naavik.util import import_all_modules
-
-        try:
-            import_all_modules(components_package)
-        except ImportError as error:
-            return {"error": f"cannot import the components package {components_package}: {error}"}
+    if refused := _not_imported(components_package):
+        return refused
     registry = component_registry(session_type)
     if component not in registry:
         return {"answer": [f"no component {component!r} is registered for {session_type} sessions"]}
@@ -99,6 +127,7 @@ def _optional_catalog(session_type: str) -> dict:
 
 _QUESTIONS = {"catalog": _catalog, "execution_graph": _execution_graph,
               "check_sessions": _check_sessions, "check_component": _check_component,
+              "importable_components": _importable_components,
               "optional_catalog": _optional_catalog}
 
 

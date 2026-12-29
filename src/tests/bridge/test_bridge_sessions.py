@@ -374,6 +374,31 @@ def test_the_canvas_reads_a_checkpoint_picked_from_a_launch_here_and_leaves_an_a
     assert preview["problem"] is None and "given at launch" in preview["at_launch"]
 
 
+def test_a_checkpoint_says_what_may_be_imported_from_it_or_why_that_is_not_known(api, repository):
+    import json
+
+    positions, projection = "learned_positional_embedding_2d", "projection_head"
+
+    def offered(checkpoint):
+        response = api.get("/api/v1/session-imports/components", params={
+            "checkpoint": checkpoint, "components_package": "naavik.components.builtin"})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    missing = offered("runs/one")
+    assert "does not exist" in missing["problem"] and missing["components"] == []
+    (repository / "runs/one").mkdir(parents=True)
+    (repository / "runs/one/manifest.json").write_text(json.dumps({"format_version": 1, "components": {
+        projection: {"component_type": "Resource", "dependencies": {"positions": positions}},
+        positions: {"component_type": "Resource", "dependencies": {}},
+        "checkpointer": {"component_type": "Hook", "dependencies": {}}}}))
+    assert offered("runs/one") == {"problem": None, "at_launch": None, "components": [
+        {"name": positions, "brings": [], "problem": None}, {"name": projection, "brings": [positions], "problem": None}]}
+    asked = offered("ask_at_launch")
+    assert asked["problem"] is None and asked["at_launch"] and asked["components"] == []
+    assert "not in this repository" in offered("../elsewhere")["problem"]
+
+
 def test_a_checkpoint_that_appears_after_the_canvas_was_drawn_is_read_the_next_time(api, repository):
     import json
 

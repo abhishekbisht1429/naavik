@@ -894,3 +894,35 @@ def test_an_import_whose_checkpoint_is_not_here_leaves_only_what_it_brings_unche
     problems = check_session_config(config, import_root=tmp_path).problems
     assert any("'kimp_composite#teachr'" in problem for problem in problems)
     assert any("'kimp_no_such_component'" in problem for problem in problems)
+
+
+def test_what_a_checkpoint_offers_to_import_is_what_an_import_of_it_takes(tmp_path):
+    from naavik.components.registry import component_registry
+    from naavik.session.imports import checkpoint_manifest, importable_components
+
+    checkpoint, _ = composite_run(tmp_path, block="kimp_block#x")
+    offered = {item.name: item for item in importable_components(
+        checkpoint_manifest(str(checkpoint), "import_components"), component_registry("training"))}
+
+    assert offered["kimp_composite"].brings == ("kimp_block#x",) and offered["kimp_composite"].problem is None
+    assert offered["kimp_block#x"].brings == ()
+    assert "checkpointer" not in offered                                # only resources can be imported
+    for name, item in offered.items():
+        session = importing(tmp_path, {name: {"checkpoint": str(checkpoint), "instance_name": "taken"}})
+        for each in (name, *item.brings):
+            component, _, own = each.partition("#")
+            assert has_resource_named(session, f"{component}#taken" + (f"_{own}" if own else ""))
+
+
+@pytest.mark.parametrize("entry, instance", [
+    ({"kimp_composite": {}}, "kimp_composite#imported"),
+    ({"kimp_composite": {"instance_name": "teacher"}}, "kimp_composite#teacher"),
+    ({"kimp_composite#x": {"instance_name": "teacher"}}, "kimp_composite#teacher_x"),
+    ({"pretrained": {}}, None),                                         # a label says nothing of what it imports
+])
+def test_the_name_an_import_gets_is_known_before_its_checkpoint_when_it_names_a_component(tmp_path, entry, instance):
+    from naavik.session import plan_execution_graph
+
+    imports = {name: {"checkpoint": "ask_at_launch", **options} for name, options in entry.items()}
+    graph = plan_execution_graph(importing_config(tmp_path, imports), keep_invalid_components=True, import_root=tmp_path)
+    assert graph.import_previews[0].instance == instance

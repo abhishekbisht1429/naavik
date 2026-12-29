@@ -163,6 +163,40 @@ def check_sessions(repository: str | os.PathLike, sessions: Mapping[str, Mapping
                   lambda found: {name: tuple(problems) for name, problems in found.items()})
 
 
+@dataclass(frozen=True)
+class Importable:
+    """What an import may take from a checkpoint, read here; or why that is
+    not known: `problem`, it cannot be read, `at_launch`, a launch gives or
+    finds it (nothing wrong)."""
+
+    #: `naavik.session.imports.ImportableComponent`s.
+    components: tuple[Any, ...]
+    problem: str | None = None
+    at_launch: str | None = None
+
+
+def read_importable_components(repository: str | os.PathLike, checkpoint: str, *,
+                               launch_checkpoints: Mapping[str, Mapping[str, str]] | None = None,
+                               session_type: str = TRAINING_SESSION_TYPE, components_package: str | None = None,
+                               timeout: float = DEFAULT_TIMEOUT) -> Importable:
+    """The components an import of `checkpoint`, written as an import writes it, may
+    name (`launch_checkpoints`: as `naavik.session.plan_execution_graph`
+    takes it), with `repository`'s code in a separate process. Never kept: a
+    checkpoint is not the code's. ProjectCodeError when the process fails,
+    ProjectCodeTimeout when it took over `timeout` s."""
+    from naavik.session.imports import ImportableComponent
+
+    def decoded(found: dict) -> Importable:
+        return Importable(tuple(ImportableComponent(item["name"], tuple(item["brings"]), item["problem"])
+                                for item in found["components"]), found["problem"], found["at_launch"])
+
+    return _asked(repository, "importable_components",
+                  {"checkpoint": checkpoint, "launch_checkpoints": launch_checkpoints, "session_type": session_type,
+                   "components_package": components_package},
+                  timeout, "the checkpoint's components", ProjectCodeError, ProjectCodeTimeout,
+                  decoded, keeps=lambda answer: False)
+
+
 def check_component(repository: str | os.PathLike, component: str, values: Mapping, *,
                     session_type: str = TRAINING_SESSION_TYPE, components_package: str | None = None,
                     timeout: float = DEFAULT_TIMEOUT) -> tuple[str, ...]:
