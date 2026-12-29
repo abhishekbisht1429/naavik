@@ -1276,6 +1276,16 @@ class SessionComponents:
         earlier: dict[str, str] = {}
         earlier_in_namespace: set[str] = set()
         imports = []
+        undrawn: set[str] = set()
+
+        def known_instance(spec):
+            """What an import not planned would be called, when no other instance is."""
+            name = spec.known_instance(self.registry)
+            if name in own or name in earlier or name in earlier_in_namespace or name in undrawn:
+                return None
+            undrawn.add(name)
+            return name
+
         for index, spec in enumerate(specs):
             # Roles are bound in listing order, each as soon as its import
             # is planned, so a later import's `overwritten_dependencies` can
@@ -1310,7 +1320,7 @@ class SessionComponents:
                 at_launch = isinstance(error, CheckpointAtLaunch)
                 previews.append(ImportPreview(
                     spec.key, spec.path, spec.checkpoint, None if at_launch else f"{spec.key}: {error}",
-                    at_launch=str(error) if at_launch else None, instance=spec.known_instance(self.registry)))
+                    at_launch=str(error) if at_launch else None, instance=known_instance(spec)))
                 if gaps is not None and isinstance(error, CheckpointUnreadable):
                     gaps.unreadable(spec, str(error), at_launch=at_launch)
                 continue

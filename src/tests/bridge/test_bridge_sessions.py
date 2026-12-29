@@ -374,6 +374,36 @@ def test_the_canvas_reads_a_checkpoint_picked_from_a_launch_here_and_leaves_an_a
     assert preview["problem"] is None and "given at launch" in preview["at_launch"]
 
 
+def test_an_import_added_wired_and_taken_out_on_the_canvas_is_saved_as_such(api, repository):
+    import yaml
+
+    session, name = "configs/a.yaml", "learned_positional_embedding_2d"
+
+    def saved(*overrides):
+        body = {**edit(api, session), "allow_invalid_sessions": True,
+                "changes": [{"override": override, "scope": "this_session"} for override in overrides]}
+        response = api.post("/api/v1/session-edits", json=body)
+        assert response.status_code == 201, response.text
+        return yaml.safe_load((repository / session).read_text())
+
+    def previewed():
+        return [(item["entry"], item["instance"], item["problem"])
+                for item in api.get(f"/api/v1/sessions/{session}/execution-graph").json()["import_previews"]]
+
+    written = saved({"path": f"import_components.{name}", "value_yaml": '{"checkpoint":"ask_at_launch"}'},
+                    {"path": "role_bindings.positions", "value": {"text": f"{name}#imported", "tag": "str"}})
+    assert written["import_components"] == {name: {"checkpoint": "ask_at_launch"}}
+    assert written["role_bindings"] == {"positions": f"{name}#imported"}
+    assert previewed() == [(f"import_components.{name}", f"{name}#imported", None)]
+
+    both = '[{"checkpoint":"ask_at_launch"},{"checkpoint":"ask_at_launch","instance_name":"teacher"}]'
+    assert len(saved({"path": f"import_components.{name}", "value_yaml": both})["import_components"][name]) == 2
+    assert [instance for _, instance, _ in previewed()] == [f"{name}#imported", f"{name}#teacher"]
+
+    saved({"path": f"import_components.{name}", "remove": True}, {"path": "role_bindings.positions", "remove": True})
+    assert previewed() == []
+
+
 def test_a_checkpoint_says_what_may_be_imported_from_it_or_why_that_is_not_known(api, repository):
     import json
 

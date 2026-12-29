@@ -148,8 +148,9 @@ export function plainOf(node: ConfigNode): unknown {
   return node.text;
 }
 
+/** The edit's overrides with `path` back to what the base has: its own, and those inside it, gone. */
 export function withoutOverride(overrides: Override[], path: string): Override[] {
-  return overrides.filter((item) => item.path !== path);
+  return overrides.filter((item) => item.path !== path && !item.path.startsWith(`${path}.`));
 }
 
 // -- schemas -----------------------------------------------------------------------------

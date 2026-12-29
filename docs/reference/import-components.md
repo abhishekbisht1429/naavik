@@ -94,6 +94,23 @@ mission's recipe takes them with
 `into: {path: import_components.<name>.checkpoint}`, or a `vary` row lists
 references.
 
+### Adding one on the session canvas
+
+**Insert**, then **Import: From a checkpoint**: give the checkpoint (a path, a
+launch's, or `?` to leave it to the launch, `ask_at_launch`), choose one of the
+components it holds, and name it with a suffix if you want one. It is then
+connected as any other component is, from its output or in the dialog of what
+needs it. While what the checkpoint holds is not known here (it is asked at
+launch, or on another host with no fetched copy), the project's own resources
+are offered: the checkpoint given at launch must hold the one chosen, by that
+name, which only the launch can check. **Remove the import** in its card's
+dialog takes it out with every connection to what it brings in.
+
+An entry whose key is no component of the project (a
+[label](#deprecated-labelled-imports)) cannot be connected before its
+checkpoint is read, since nothing says what it imports; its dialog offers to
+key it by the component instead.
+
 ## Names
 
 Every instance an import brings in is renamed with a suffix: its

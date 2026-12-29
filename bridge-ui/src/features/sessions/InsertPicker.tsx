@@ -1,13 +1,15 @@
 /** What to insert on the canvas, chosen as a new presentation is in an
  * office suite: sources on the left -- a **new component** (a tab per
  * category: steps, hooks, resources), or a **shared** component file of the
- * session's campaign or of the repository -- a card per choice in the
+ * session's campaign or of the repository, or a component **imported** from
+ * another run's checkpoint (`ImportSource`) -- a card per choice in the
  * middle, what is chosen on the right, Insert (or a double-click) at the
  * bottom. Search filters every source. Opened from a pin, only what fits it
  * is offered. A new component is named before it is inserted: its registered
  * name and a suffix (`InstanceNameField`). A shared file is included whole,
  * or only the components ticked under **Take**. Without shared files (the
- * configuration editor), only new components are offered. */
+ * configuration editor), only new components are offered; without
+ * `importing`, nothing is imported. */
 
 import { Badge, Button, Checkbox, Group, Modal, NavLink, Paper, Radio, ScrollArea, SimpleGrid, Stack, Tabs, Text, TextInput, Tooltip, UnstyledButton } from "@mantine/core";
 import { CATEGORIES, CATEGORY_COLOURS } from "../../ui/theme";
@@ -21,14 +23,17 @@ import { freeInstanceName, freeSuffix, InstanceNameField, instanceName, instance
 import type { SessionComponent } from "../configs/session";
 import { SharedFile } from "../components/SharedFile";
 import { ChoiceCard } from "./ChoiceCard";
+import { ImportCards, ImportChosen, type Importing, importReady, NO_IMPORT, useOffered } from "./ImportSource";
+import type { NewImport } from "./imports";
 import { type Category, categoryOf } from "./wiring";
 
 const COLOUR: Record<Category, string> = CATEGORY_COLOURS;
 
-/** Where a choice comes from: a new component, or a shared file of the campaign or the repository. */
-type Source = "project" | "framework" | "campaign" | "repository";
+/** Where a choice comes from: a new component, a shared file of the campaign or the repository, or another run's checkpoint. */
+type Source = "project" | "framework" | "campaign" | "repository" | "checkpoint";
 
 const isCatalog = (source: Source) => source === "project" || source === "framework";
+const isShared = (source: Source) => source === "campaign" || source === "repository";
 
 /** The shared files the session may include: its campaign's (when in one) and the repository's. */
 export interface SharedFiles {
@@ -77,6 +82,9 @@ function FileCard({ path, chosen, included, onChoose, onInsert }: {
   );
 }
 
+/** Asked of no session: nothing is imported. */
+const NO_QUERY = { components_package: null };
+
 /** What `InsertChooser` takes: what may be chosen, and what is done with it. */
 export interface InsertChoices {
   catalog: CatalogComponent[];
@@ -97,6 +105,10 @@ export interface InsertChoices {
   /** A shared file to include; `instance`, its component a pin is wired to (opened from a pin);
    * `components`, only those of its components (none given: all of it). */
   onPickShared?: (file: string, instance?: string, components?: string[]) => void;
+  /** What a component imported from a checkpoint is imported into; none: importing is not offered. */
+  importing?: Importing;
+  /** A component to import from a checkpoint. */
+  onImport?: (added: NewImport) => void;
   /** Where a new instance goes in the session, in words. */
   placement?: (component: CatalogComponent, instance: string) => string;
   onClose: () => void;
@@ -114,7 +126,7 @@ export function InsertPicker({ opened, ...choices }: InsertChoices & { opened: b
 /** The choosing itself, in any dialog: `pickLabel` names its last button (Insert, or Next where
  * more is asked after it); `opened` going true starts afresh. */
 export function InsertChooser({ catalog, unavailable = [], elsewhere = null, components, only, shared, included = new Set(), onPick, onPickShared = () => {},
-  placement, onClose, opened = true, pickLabel = "Insert" }: InsertChoices & { opened?: boolean; pickLabel?: string }) {
+  importing, onImport = () => {}, placement, onClose, opened = true, pickLabel = "Insert" }: InsertChoices & { opened?: boolean; pickLabel?: string }) {
   const origins = useOriginNames();
   const [source, setSource] = useState<Source>("project");
   const [category, setCategory] = useState<Category>(only ?? "step");
@@ -125,6 +137,7 @@ export function InsertChooser({ catalog, unavailable = [], elsewhere = null, com
   const [taking, setTaking] = useState<string[] | null>(null);
   // The new component's instance suffix (after its fixed registered name).
   const [suffix, setSuffix] = useState("");
+  const [toImport, setToImport] = useState(NO_IMPORT);
   useEffect(() => {
     if (!opened) return;
     // A pin's category, else the first one the catalog has.
@@ -138,6 +151,7 @@ export function InsertChooser({ catalog, unavailable = [], elsewhere = null, com
     setInstance(null);
     setTaking(null);
     setSuffix("");
+    setToImport(NO_IMPORT);
   }, [opened, only]); // eslint-disable-line react-hooks/exhaustive-deps
   const words = search.trim().toLowerCase();
   const matches = (text: string) => !words || text.toLowerCase().includes(words);
@@ -150,17 +164,21 @@ export function InsertChooser({ catalog, unavailable = [], elsewhere = null, com
     .filter(matches);
   const byName = useMemo(() => new Map(catalog.map((component) => [component.name, component])), [catalog]);
   // A shared file chosen: its components (the ones of the pin's category, opened from a pin).
-  const fileComponents = useSharedComponents(!isCatalog(source) ? chosen : null)
+  const fileComponents = useSharedComponents(isShared(source) ? chosen : null)
     .filter((item) => !only || categoryOf(byName.get(item.component)?.kind) === only);
+  const summaryOf = (component: string) => byName.get(component)?.summary;
+  const offered = useOffered(source === "checkpoint" ? toImport.checkpoint : "", importing?.query ?? NO_QUERY, catalog);
   const picked = isCatalog(source) ? catalog.find((component) => component.name === chosen) : undefined;
   // Some of the file's components ticked (not all): only they are taken.
   const takingSome = !only && taking !== null && taking.length < fileComponents.length;
-  const fits = isCatalog(source) ? picked !== undefined && instanceNameProblem(picked.name, suffix, components) === null
+  const fits = source === "checkpoint" ? importing !== undefined && importReady(toImport, importing)
+    : isCatalog(source) ? picked !== undefined && instanceNameProblem(picked.name, suffix, components) === null
     : chosen !== null && !included.has(chosen) && (!only || (fileComponents.length > 0 && (fileComponents.length === 1 || instance !== null)))
       && (taking === null || taking.length > 0);
   const insert = () => {
-    if (isCatalog(source) && picked && fits) onPick(picked, instanceName(picked.name, suffix));
-    else if (!isCatalog(source) && chosen && fits)
+    if (source === "checkpoint" && fits) onImport({ ...toImport, component: toImport.component!, checkpoint: toImport.checkpoint.trim() });
+    else if (isCatalog(source) && picked && fits) onPick(picked, instanceName(picked.name, suffix));
+    else if (isShared(source) && chosen && fits)
       onPickShared(chosen, only ? instance ?? fileComponents[0]?.instance : undefined,
         takingSome ? fileComponents.map((item) => item.instance).filter((name) => taking!.includes(name)) : undefined);
   };
@@ -188,6 +206,12 @@ export function InsertChooser({ catalog, unavailable = [], elsewhere = null, com
             <NavLink label="Global components" active={source === "repository"} onClick={() => choose("repository")}
               rightSection={<Badge size="xs" variant="light">{shared.repository.length}</Badge>} />
           )}
+          {importing && (!only || only === "resource") && (
+            <>
+              <Text size="xs" fw={700} c="dimmed" tt="uppercase" mt="sm">Import</Text>
+              <NavLink label="From a checkpoint" active={source === "checkpoint"} onClick={() => choose("checkpoint")} />
+            </>
+          )}
         </Stack>
         <Stack gap="xs" style={{ flex: 1, minWidth: 0 }}>
           {isCatalog(source) && (
@@ -205,7 +229,10 @@ export function InsertChooser({ catalog, unavailable = [], elsewhere = null, com
               </Tabs.List>
             </Tabs>
           )}
-          <ScrollArea.Autosize mah="55vh">
+          {source === "checkpoint" && importing && (
+            <ImportCards choice={toImport} onChoice={setToImport} importing={importing} offered={offered} matches={matches} summaryOf={summaryOf} />
+          )}
+          {source !== "checkpoint" && <ScrollArea.Autosize mah="55vh">
             <SimpleGrid cols={{ base: 2, md: 3, lg: 4 }} spacing="xs" aria-label={isCatalog(source) ? `New ${category}s` : "Shared files"}>
               {isCatalog(source) ? found.map((component) => (
                 <ChoiceCard key={component.name} label={component.name} name={component.name} summary={component.summary}
@@ -239,7 +266,7 @@ export function InsertChooser({ catalog, unavailable = [], elsewhere = null, com
               <Text size="sm" c="dimmed" mt="sm">{!isCatalog(source) ? "no shared component files here"
                 : words ? "nothing matches" : `${origins[source as Origin]} has no ${category}s`}</Text>
             )}
-          </ScrollArea.Autosize>
+          </ScrollArea.Autosize>}
         </Stack>
         <Stack gap="xs" w={320} style={{ flex: "none" }} aria-label="Chosen">
           {picked && (
@@ -257,7 +284,10 @@ export function InsertChooser({ catalog, unavailable = [], elsewhere = null, com
               {placement && <Text size="xs" c="dimmed">{placement(picked, instanceName(picked.name, suffix))}</Text>}
             </>
           )}
-          {!isCatalog(source) && chosen && (
+          {source === "checkpoint" && importing && (
+            <ImportChosen choice={toImport} onChoice={setToImport} importing={importing} offered={offered} summaryOf={summaryOf} />
+          )}
+          {isShared(source) && chosen && (
             <>
               <SharedFile path={chosen} users={[]} catalog={byName} />
               {included.has(chosen) && <Text size="xs" c="dimmed">The session includes it already.</Text>}
@@ -280,7 +310,7 @@ export function InsertChooser({ catalog, unavailable = [], elsewhere = null, com
               {only && fileComponents.length === 0 && <Text size="xs" c="dimmed">It defines no {only}.</Text>}
             </>
           )}
-          {!chosen && <Text size="sm" c="dimmed">Choose one to see what it is.</Text>}
+          {(source === "checkpoint" ? toImport.component : chosen) === null && <Text size="sm" c="dimmed">Choose one to see what it is.</Text>}
         </Stack>
       </Group>
       <Group justify="flex-end">

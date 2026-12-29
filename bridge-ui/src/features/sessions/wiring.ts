@@ -184,13 +184,17 @@ export function bindRole(base: ConfigNode, role: string, filler: string | null):
 /** The component `removed` taken out of the session, and every wire into
  * it: the bindings (its consumers' own, and the roles) that name it. */
 export function removal(base: ConfigNode, session: ConfigNode, components: SessionComponent[], removed: SessionComponent): Changes {
+  return merged(cleared(base, removed.path),
+    unwiredFrom(base, session, components.filter((item) => item !== removed), new Set([removed.instance])));
+}
+
+/** Every wire into `instances` taken away: the bindings (of `components`, and the roles) that name one. */
+export function unwiredFrom(base: ConfigNode, session: ConfigNode, components: SessionComponent[], instances: ReadonlySet<string>): Changes {
+  const names = (path: Path) => instances.has(text(nodeAt(session, path)) ?? "");
   const into = components.flatMap((item) => keysOf(nodeAt(session, [...item.path, "dependency_bindings"]))
-    .filter((name) => item !== removed && text(nodeAt(session, [...item.path, "dependency_bindings", name])) === removed.instance)
-    .map((name) => cleared(base, [...item.path, "dependency_bindings", name])));
-  const roles = keysOf(nodeAt(session, ["role_bindings"]))
-    .filter((name) => text(nodeAt(session, ["role_bindings", name])) === removed.instance)
-    .map((name) => cleared(base, ["role_bindings", name]));
-  return merged(cleared(base, removed.path), ...into, ...roles);
+    .map((name) => [...item.path, "dependency_bindings", name]));
+  const roles = keysOf(nodeAt(session, ["role_bindings"])).map((name) => ["role_bindings", name]);
+  return merged(...[...into, ...roles].filter(names).map((path) => cleared(base, path)));
 }
 
 /** What a new component is added as: its instance name and the override
@@ -218,4 +222,4 @@ export function describePin(pin: Pin): string {
   }
 }
 
-export { none as noChanges, merged as mergedChanges };
+export { cleared, none as noChanges, merged as mergedChanges };

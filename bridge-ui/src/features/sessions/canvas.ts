@@ -246,8 +246,20 @@ export function sessionsSharing(files: ConfigFileGraph, file: string, session: s
   return [...found].filter((path) => sessions.has(path) && path !== session).sort();
 }
 
-/** What an import brings, or why it is not drawn (`problem`; `at_launch`: a launch gives its checkpoint). */
-type ImportPreview = Omit<Model<"ImportPreviewView">, "at_launch"> & Partial<Pick<Model<"ImportPreviewView">, "at_launch">>;
+/** What an import brings, or why it is not drawn (`problem`; `at_launch`: a launch gives its checkpoint); `instance`:
+ * what the session calls the resource it imports, when that is known. */
+export type ImportPreview = Omit<Model<"ImportPreviewView">, "at_launch" | "instance">
+  & Partial<Pick<Model<"ImportPreviewView">, "at_launch" | "instance">>;
+
+/** The node of an import that is not drawn: the instance it brings in, when its name is known (it is wired by it). */
+export const undrawnId = (preview: ImportPreview) => preview.instance ?? `import:${preview.entry}`;
+
+/** Whether the node `id` is what the entry of `preview` names, not only brought in with it. */
+export const isImportItself = (id: string, preview: ImportPreview) => preview.path.length > 1 && id === undrawnId(preview);
+
+/** The previews of the imports not drawn: their checkpoint is not read here. */
+export const undrawnImports = (graph: { import_previews?: ImportPreview[] } | undefined) =>
+  (graph?.import_previews ?? []).filter((item) => item.problem || item.at_launch);
 
 type CanvasGraph = Pick<ExecutionGraph, "edges" | "steps" | "setup" | "pre_iteration" | "imported"> & {
   import_previews: ImportPreview[];
@@ -273,6 +285,8 @@ export interface CanvasInput {
   unfilledRoles?: { name: string; category: "resource" | "hook" | "step"; neededBy?: string[] }[];
   /** Each instance's "needs" pins: its declared dependencies, by name. */
   pinsOf?: Map<string, string[]>;
+  /** Each pin wired to an import that is not drawn (`instance`: its `undrawnId`). */
+  importWires?: { consumer: string; pin: string; instance: string }[];
   /** What is wrong with each instance (drawn red). */
   problemsOf?: Map<string, string[]>;
 }
@@ -331,15 +345,15 @@ export function canvasLayout(input: CanvasInput): { nodes: CanvasNode[]; edges: 
 
 function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
   { nodes: CanvasNode[]; edges: CanvasEdge[]; settings: CanvasNode; sides: Map<string, FlankSide> } {
-  const { graph, base, sessionFile, components, files, changed, roleOf, unfilledRoles = [], pinsOf } = input;
+  const { graph, base, sessionFile, components, files, changed, roleOf, unfilledRoles = [], pinsOf, importWires = [] } = input;
   const entries = new Map(components.map((component) => [component.instance, component.path]));
   const previews = new Map((graph.import_previews ?? []).map((item) => [item.entry, item]));
   const checkpointImports = new Map(graph.imported.flatMap(({ instance, entry }) => {
     const preview = previews.get(entry);
     return preview ? [[instance, preview] as const] : [];
   }));
-  const placeholders = [...previews.values()].filter((item) => item.problem || item.at_launch).map((item) => {
-    const name = `import:${item.entry}`;
+  const placeholders = undrawnImports(graph).map((item) => {
+    const name = undrawnId(item);
     checkpointImports.set(name, item);
     return { name, category: "resource" };
   });
@@ -364,8 +378,8 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
     return {
       id: name,
       kind,
-      label: node ? name : checkpointImports.get(name)?.entry ?? name,
-      component: node?.component,
+      label: node ? name : checkpointImports.get(name)?.instance ?? checkpointImports.get(name)?.entry ?? name,
+      component: node?.component ?? checkpointImports.get(name)?.instance?.split("#")[0],
       checkpointImport: checkpointImports.get(name),
       keysUnknown: node?.keys_unknown,
       orderUnknown: node?.unplaced,
@@ -433,7 +447,9 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
   // A role nothing fills: a box in this session's panel, needed as a component filling it would be.
   for (const role of unfilledRoles) panelOf.set(`role:${role.name}`, ownPanel);
   const allEdges: ExecutionGraph["edges"] = [...graph.edges, ...unfilledRoles.flatMap((role) => (role.neededBy ?? [])
-    .map((consumer) => ({ source: consumer, target: `role:${role.name}`, kind: "requires", asked: role.name })))];
+    .map((consumer) => ({ source: consumer, target: `role:${role.name}`, kind: "requires", asked: role.name }))),
+  // A wire to an import that is not drawn: the graph planned leaves it out.
+  ...importWires.map(({ consumer, pin, instance }) => ({ source: consumer, target: instance, kind: "requires", asked: pin }))];
   const framedNames = new Set([...steps, ...iterationHooks]);
   const oriented = (edge: ExecutionGraph["edges"][number]) =>
     edge.kind === "reads" ? [edge.target, edge.source] as const : [edge.source, edge.target] as const;
