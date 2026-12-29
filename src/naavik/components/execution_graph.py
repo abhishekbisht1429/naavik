@@ -141,12 +141,16 @@ class ImportedComponent:
 
 @dataclass(frozen=True)
 class ImportPreview:
-    """One configured import and why its instances are unavailable, if so."""
+    """One configured import, and why its instances are not planned, if so:
+    `problem`, its checkpoint cannot be read or used; `at_launch`, nothing is
+    wrong, a launch gives or finds its checkpoint (`ask_at_launch`, a launch's
+    checkpoint not on this machine)."""
 
     entry: str
     path: tuple[str | int, ...]
     checkpoint: str | None
     problem: str | None = None
+    at_launch: str | None = None
 
 
 @dataclass(frozen=True)

@@ -1305,6 +1305,11 @@ host, or [chosen when the experiment starts](#analysing-another-missions-checkpo
 is a `note:`, and so is each dependency on what it would bring; everything
 else in the session is still refused when it is wrong.
 
+The canvas also reads a launch's checkpoint (`launch:...@...`) when the
+launch ran on this machine or has a fetched copy here. One on another host,
+or left to the launch (`ask_at_launch`), is shown as given at launch, with
+no warning; a warning says the checkpoint is not to be had.
+
 What it cannot check without building the session is printed once as a
 `note:`: what an import brings from a checkpoint that is not here, the
 dataflow and graph order (they need built components), and configs that

@@ -65,7 +65,7 @@ export interface CanvasNode {
   entry?: Path;
   /** The file its entry comes from, when another (a shared one). */
   origin?: string;
-  checkpointImport?: Model<"ImportPreviewView">;
+  checkpointImport?: ImportPreview;
   /** How many other sessions share that file. */
   sharedWith?: number;
   /** How many of its values the edit changes. */
@@ -237,7 +237,11 @@ export function sessionsSharing(files: ConfigFileGraph, file: string, session: s
   return [...found].filter((path) => sessions.has(path) && path !== session).sort();
 }
 
-type CanvasGraph = Pick<ExecutionGraph, "edges" | "steps" | "setup" | "pre_iteration" | "imported" | "import_previews"> & {
+/** What an import brings, or why it is not drawn (`problem`; `at_launch`: a launch gives its checkpoint). */
+type ImportPreview = Omit<Model<"ImportPreviewView">, "at_launch"> & Partial<Pick<Model<"ImportPreviewView">, "at_launch">>;
+
+type CanvasGraph = Pick<ExecutionGraph, "edges" | "steps" | "setup" | "pre_iteration" | "imported"> & {
+  import_previews: ImportPreview[];
   nodes: (Pick<ExecutionGraph["nodes"][number], "name" | "component" | "category"> &
     Partial<Pick<ExecutionGraph["nodes"][number], "keys_unknown" | "unplaced" | "tier" | "default_config" | "reads" | "writes">>)[];
 };
@@ -325,7 +329,7 @@ function laidOut(input: CanvasInput, sides?: Map<string, FlankSide>):
     const preview = previews.get(entry);
     return preview ? [[instance, preview] as const] : [];
   }));
-  const placeholders = [...previews.values()].filter((item) => item.problem).map((item) => {
+  const placeholders = [...previews.values()].filter((item) => item.problem || item.at_launch).map((item) => {
     const name = `import:${item.entry}`;
     checkpointImports.set(name, item);
     return { name, category: "resource" };

@@ -142,7 +142,9 @@ class PlanningGaps:
     checkpoint cannot be read here (on another machine, or chosen when the
     session starts) -> why; `unavailable`, consumer -> {dependency asked ->
     why}: a dependency on an instance such an import would bring, so whether
-    it is filled is only known when the session is built (left out)."""
+    it is filled is only known when the session is built (left out);
+    `at_launch`, the same for an import whose checkpoint a launch gives or
+    finds, where nothing is wrong."""
 
     def __init__(self) -> None:
         self.unfilled: dict[str, dict[str, str]] = {}
@@ -152,31 +154,38 @@ class PlanningGaps:
         self.import_previews: list[ImportPreview] = []
         self.unreadable_imports: dict[str, str] = {}
         self.unavailable: dict[str, dict[str, str]] = {}
-        #: The instance suffixes and roles an unreadable import would bring.
-        self._unreadable_suffixes: set[str] = set()
-        self._unreadable_roles: set[str] = set()
+        self.at_launch: dict[str, dict[str, str]] = {}
+        #: Each instance suffix and role an unreadable import would bring -> `unavailable` or `at_launch`.
+        self._unreadable_suffixes: dict[str, dict] = {}
+        self._unreadable_roles: dict[str, dict] = {}
 
-    def unreadable(self, spec, why: str) -> None:
+    def unreadable(self, spec, why: str, *, at_launch: bool = False) -> None:
         self.unreadable_imports[spec.key] = why
+        waiting = self.at_launch if at_launch else self.unavailable
         if spec.rename_suffix is not None:
-            self._unreadable_suffixes.add(spec.rename_suffix)
+            self._unreadable_suffixes[spec.rename_suffix] = waiting
         if spec.role is not None:
-            self._unreadable_roles.add(spec.role)
+            self._unreadable_roles[spec.role] = waiting
 
     def left_open(self, asked: str, target: str) -> dict[str, dict[str, str]]:
-        """Where a dependency nothing fills here goes: `unavailable` when an
-        unreadable import would fill it (it asks for that import's role, or
-        names an instance as the import names what it brings), else
-        `unfilled`."""
+        """Where a dependency nothing fills here goes: `unavailable` (or
+        `at_launch`) when an unreadable import would fill it (it asks for
+        that import's role, or names an instance as the import names what it
+        brings), else `unfilled`."""
         _, suffix = parse_instance_name(target)
-        if asked in self._unreadable_roles or (suffix is not None and suffix in self._unreadable_suffixes):
-            return self.unavailable
-        return self.unfilled
+        if asked in self._unreadable_roles:
+            return self._unreadable_roles[asked]
+        return self._unreadable_suffixes.get(suffix, self.unfilled)
 
 
 class _CheckpointUnreadable(ValueError):
     """An import's checkpoint is not readable here; the session may still
     find it where it is built."""
+
+
+class _CheckpointAtLaunch(_CheckpointUnreadable):
+    """An import's checkpoint is one a launch gives or finds: not known
+    here, and nothing wrong."""
 
 
 @dataclass(frozen=True)
@@ -1195,6 +1204,7 @@ class SessionComponents:
             view: SessionConfigView | None = None,
             gaps: "PlanningGaps | None" = None,
             import_root: Path | None = None,
+            launch_checkpoints: Mapping[str, Mapping[str, str]] | None = None,
     ) -> "ActivationPlan":
         """What `register_from_config(config)` would construct, in the order
         it would, with every check that precedes construction (names,
@@ -1203,7 +1213,9 @@ class SessionComponents:
         and noted there instead of raised (`_plan_activation`).
 
         Import previews are available with `gaps` and an `import_root`.
-        They read manifests inside that root and use recorded wiring.
+        They read manifests inside that root and use recorded wiring;
+        `launch_checkpoints` says where each checkpoint reference is
+        (`plan_execution_graph`).
         """
         from naavik.session.imports import IMPORT_COMPONENTS_KEY
 
@@ -1217,7 +1229,8 @@ class SessionComponents:
                 "so its plan is only known when the session is built")
         roots, component_configs = self._configured_roots(view, default_configs)
         if imports and gaps is not None and import_root is not None:
-            roots = self._preview_imports(imports, roots, component_configs, view, gaps, import_root)
+            roots = self._preview_imports(imports, roots, component_configs, view, gaps, import_root,
+                                          launch_checkpoints or {})
         plan = self._plan_activation(roots, component_configs, gaps=gaps)
         order = self._construction_order(plan, roots)
         return ActivationPlan(tuple(
@@ -1303,9 +1316,11 @@ class SessionComponents:
             except (KeyError, OSError, ValueError, RuntimeError, TypeError) as error:
                 if previews is None:
                     raise
-                previews.append(ImportPreview(spec.key, spec.path, spec.checkpoint, f"{spec.key}: {error}"))
+                at_launch = isinstance(error, _CheckpointAtLaunch)
+                previews.append(ImportPreview(spec.key, spec.path, spec.checkpoint, at_launch=str(error)) if at_launch
+                                else ImportPreview(spec.key, spec.path, spec.checkpoint, f"{spec.key}: {error}"))
                 if gaps is not None and isinstance(error, _CheckpointUnreadable):
-                    gaps.unreadable(spec, str(error))
+                    gaps.unreadable(spec, str(error), at_launch=at_launch)
                 continue
             imports.append(planned)
             earlier = next_earlier
@@ -1316,7 +1331,9 @@ class SessionComponents:
         self.imported.update(earlier)
         return imports
 
-    def _preview_imports(self, raw, roots, component_configs, view, gaps, root):
+    def _preview_imports(self, raw, roots, component_configs, view, gaps, root, launch_checkpoints):
+        from naavik.session.ask_at_launch import ASK_AT_LAUNCH, is_asked
+        from naavik.session.checkpoint_references import is_reference
         from naavik.session.imports import IMPORT_COMPONENTS_KEY, import_manifest, parse_imports, select_import
 
         try:
@@ -1327,12 +1344,28 @@ class SessionComponents:
             ))
             return roots
 
-        def select(spec, registry, resolve):
+        def checkpoint_path(spec):
+            # What the text is comes first: only a path is one under `root`.
+            if is_asked(spec.checkpoint):
+                raise _CheckpointAtLaunch(f"its checkpoint is given at launch ({ASK_AT_LAUNCH}), so what it brings "
+                                          "in is known then")
+            if is_reference(spec.checkpoint):
+                found = launch_checkpoints.get(spec.checkpoint, {})
+                if "problem" in found:
+                    raise _CheckpointUnreadable(found["problem"])
+                if "path" not in found:
+                    raise _CheckpointAtLaunch(f"its checkpoint is found when it is launched ({spec.checkpoint}), so "
+                                              "what it brings in is known then")
+                return found["path"]
             path = (root / spec.checkpoint).resolve()
             if not path.is_relative_to(root) or "${" in spec.checkpoint:
                 raise _CheckpointUnreadable(f"its checkpoint is not in this repository ({spec.checkpoint})")
+            return str(path)
+
+        def select(spec, registry, resolve):
+            path = checkpoint_path(spec)
             try:
-                manifest = import_manifest(spec, str(path))
+                manifest = import_manifest(spec, path)
             except FileNotFoundError as error:
                 raise _CheckpointUnreadable(str(error)) from None
             selected = select_import(spec, manifest, registry, resolve)

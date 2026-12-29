@@ -243,7 +243,8 @@ function ComponentDialog({
         {checkpoint && (
           <>
             {checkpoint.problem && <Alert color="orange" title="Checkpoint unavailable">{checkpoint.problem}</Alert>}
-            {!checkpoint.problem && <Text size="sm">Restored settings come from the checkpoint.</Text>}
+            {checkpoint.at_launch && <Text size="sm" style={{ overflowWrap: "anywhere" }}>{checkpoint.at_launch.charAt(0).toUpperCase() + checkpoint.at_launch.slice(1)}.</Text>}
+            {!checkpoint.problem && !checkpoint.at_launch && <Text size="sm">Restored settings come from the checkpoint.</Text>}
             {recordedPins.length > 0 && (
               <List size="sm" aria-label="Recorded dependencies">
                 {recordedPins.map((pin) => <List.Item key={pin.name}>{pin.name} → {pin.filler}</List.Item>)}
@@ -675,9 +676,13 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
       }
     }
     if (drawnGraph) result.roles = rolesUsedIn(result.roles, drawnGraph);
-    if (drawnGraph?.import_previews?.some((preview) => preview.problem)) {
+    // What an import would bring is not drawn: its checkpoint cannot be read, or a launch gives it (nothing wrong).
+    const previews = drawnGraph?.import_previews ?? [];
+    const undrawn = previews.some((preview) => preview.problem) ? { unavailable: true }
+      : previews.some((preview) => preview.at_launch) ? { atLaunch: true } : undefined;
+    if (undrawn) {
       for (const [consumer, pins] of result.pins) result.pins.set(consumer, pins.map((pin) =>
-        pin.filler && !result.categories.has(pin.filler) ? { ...pin, unavailable: true } : pin));
+        pin.filler && !result.categories.has(pin.filler) ? { ...pin, ...undrawn } : pin));
     }
     return result;
   }, [current, drawnGraph, catalog, imported, unwritten]);

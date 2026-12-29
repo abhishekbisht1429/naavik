@@ -44,7 +44,8 @@ def _catalog(session_type: str, components_package: str | None) -> dict:
 
 def _execution_graph(config: Mapping, session_type: str | None,
                      keep_invalid_components: bool = False,
-                     preview_imports: bool = False) -> dict:
+                     preview_imports: bool = False,
+                     launch_checkpoints: Mapping[str, Mapping[str, str]] | None = None) -> dict:
     from pathlib import Path
 
     from naavik.session import plan_execution_graph as plan
@@ -52,7 +53,7 @@ def _execution_graph(config: Mapping, session_type: str | None,
 
     try:
         graph = plan(config, session_type, keep_invalid_components=keep_invalid_components,
-                     import_root=Path.cwd() if preview_imports else None)
+                     import_root=Path.cwd() if preview_imports else None, launch_checkpoints=launch_checkpoints)
     except ImportError as error:
         return {"error": f"cannot import the session's components package: {error}"}
     except ImportsNotPlanned as reason:

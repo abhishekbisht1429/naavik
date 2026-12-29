@@ -19388,6 +19388,17 @@
               }
             ],
             "title": "Problem"
+          },
+          "at_launch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At Launch"
           }
         },
         "type": "object",
@@ -19395,7 +19406,8 @@
           "entry",
           "path",
           "checkpoint",
-          "problem"
+          "problem",
+          "at_launch"
         ],
         "title": "ImportPreviewView"
       },

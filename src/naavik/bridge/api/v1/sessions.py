@@ -13,6 +13,7 @@ in the bridge. A session edit writes only files the editor may write
 from __future__ import annotations
 
 import functools
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Request
@@ -193,6 +194,9 @@ class ImportPreviewView(FromDomain):
     path: list[str | int]
     checkpoint: str | None
     problem: str | None = None
+    #: A launch gives or finds its checkpoint (`ask_at_launch`, a launch's
+    #: checkpoint not on this machine): nothing is wrong.
+    at_launch: str | None = None
 
 
 class ExecutionGraphView(FromDomain):
@@ -231,13 +235,27 @@ def execution_graph(path: str, request: Request):
     (`isolated_project.plan_execution_graph`); nothing is built. A session
     saved before it was finished is planned as an edit's is: what it cannot
     build yet placed anyway, each node saying why."""
-    from naavik.components.isolated_project import plan_execution_graph
     from naavik.config_files import load_session
 
     root = _root(request)
     file = _existing(_config_file(path, root), path)
     session = load_session(file, reader=ConfinedFiles([root]), allow_path_placeholders=True).session
-    graph = plan_execution_graph(root, session, keep_invalid_components=True, preview_imports=True)
+    return _drawn(root, session)
+
+
+def _drawn(root: Path, session: dict) -> ExecutionGraphView:
+    """The execution graph of `session` as the canvas draws it: finished or
+    not, with what its imports bring from the checkpoints that are here, a
+    launch's own among them."""
+    from naavik.components.isolated_project import plan_execution_graph
+    from naavik.launcher.actions.experiments import fetch_destination
+    from naavik.launcher.services.source_mission import launch_checkpoints_here
+    from naavik.session.imports import IMPORT_COMPONENTS_KEY
+
+    imports = session.get(IMPORT_COMPONENTS_KEY)
+    here = launch_checkpoints_here(imports, fetched=fetch_destination(root)) if imports else None
+    graph = plan_execution_graph(root, session, keep_invalid_components=True, preview_imports=True,
+                                 launch_checkpoints=here)
     return ExecutionGraphView.model_validate({**graph.as_json(), "text": graph.text()})
 
 
@@ -249,15 +267,13 @@ def edited_execution_graph(edit: Edit, request: Request) -> Any:
     does not). A component whose values its schema refuses is still placed,
     its node's `config_problem` saying why; refused (PlanError) when a file
     it started from changed since, or the session cannot be planned."""
-    from naavik.components.isolated_project import plan_execution_graph
     from naavik.launcher.errors import PlanError
 
     root = _root(request)
     resolved = edits.resolve(edit.domain(root), reader=ConfinedFiles([root]), owned=())
     if resolved.conflict:
         raise PlanError(list(resolved.problems))
-    graph = plan_execution_graph(root, resolved.session, keep_invalid_components=True, preview_imports=True)
-    return ExecutionGraphView.model_validate({**graph.as_json(), "text": graph.text()})
+    return _drawn(root, resolved.session)
 
 
 # -- the session edit ------------------------------------------------------------------------

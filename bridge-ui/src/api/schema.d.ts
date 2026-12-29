@@ -6031,6 +6031,8 @@ export interface components {
             checkpoint: string | null;
             /** Problem */
             problem: string | null;
+            /** At Launch */
+            at_launch: string | null;
         };
         /** ImportedComponentView */
         ImportedComponentView: {

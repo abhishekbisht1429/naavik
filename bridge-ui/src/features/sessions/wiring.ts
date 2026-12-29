@@ -41,6 +41,8 @@ export interface Pin {
   /** The role it goes through (a declared role, or a bound name). */
   role?: string;
   unavailable?: boolean;
+  /** What fills it is brought in from a checkpoint a launch gives or finds: known then. */
+  atLaunch?: boolean;
 }
 
 export interface RoleObject {
@@ -203,6 +205,7 @@ export function insertion(component: CatalogComponent, components: SessionCompon
 /** What fills a pin, in words. */
 export function describePin(pin: Pin): string {
   if (pin.unavailable) return `${pin.filler} is unavailable in this preview.`;
+  if (pin.atLaunch) return `wired to ${pin.filler}, brought in from the checkpoint a launch gives`;
   switch (pin.state) {
     case "wired":
       return `wired here to ${pin.filler}`;

@@ -825,6 +825,51 @@ def test_a_session_that_imports_is_checked_like_any_other(tmp_path):
     assert any("'kimp_no_such_component'" in problem for problem in problems)
 
 
+LAUNCHS_CHECKPOINT = "launch:pretrain-20261201T080000Z-0123456789ab/base/000@latest"
+
+
+@pytest.mark.parametrize("checkpoint", ["ask_at_launch", LAUNCHS_CHECKPOINT])
+def test_an_import_whose_checkpoint_a_launch_gives_or_finds_is_no_problem(tmp_path, checkpoint):
+    from naavik.session import check_session_config, plan_execution_graph
+
+    config = wired_to_an_import(tmp_path, checkpoint)
+    check = check_session_config(config, import_root=tmp_path)
+    assert check.problems == []
+    assert any(note.startswith("not checked: import_components.kimp_composite: its checkpoint is ")
+               and "launch" in note for note in check.notes)
+    assert not any("does not exist" in note for note in check.notes)
+
+    graph = plan_execution_graph(config, keep_invalid_components=True, import_root=tmp_path)
+    (preview,) = graph.import_previews
+    assert preview.problem is None and preview.at_launch
+    (consumer,) = [node for node in graph.nodes if node.name == "kimp_consumer"]
+    assert (consumer.unfilled, consumer.unavailable) == ((), ())
+
+    config["role_bindings"]["net"] = "kimp_composite#teachr"          # what no import would bring is still refused
+    assert any("'kimp_composite#teachr'" in problem
+               for problem in check_session_config(config, import_root=tmp_path).problems)
+
+
+def test_an_import_naming_a_launchs_checkpoint_is_planned_from_where_it_is_here(tmp_path):
+    from naavik.session import plan_execution_graph
+
+    checkpoint, _ = composite_run(tmp_path)
+    repository = tmp_path / "repository"                              # the launch's folder is not in it
+    repository.mkdir()
+    config = wired_to_an_import(tmp_path, LAUNCHS_CHECKPOINT)
+
+    graph = plan_execution_graph(config, keep_invalid_components=True, import_root=repository,
+                                 launch_checkpoints={LAUNCHS_CHECKPOINT: {"path": str(checkpoint)}})
+    assert (graph.import_previews[0].problem, graph.import_previews[0].at_launch) == (None, None)
+    assert "kimp_composite#teacher" in {item.instance for item in graph.imported}
+    assert ("kimp_consumer", "net", "kimp_composite#teacher") in {
+        (edge.source, edge.asked, edge.target) for edge in graph.edges}
+
+    graph = plan_execution_graph(config, keep_invalid_components=True, import_root=repository,
+                                 launch_checkpoints={LAUNCHS_CHECKPOINT: {"problem": "no such launch"}})
+    assert graph.import_previews[0].problem == "import_components.kimp_composite: no such launch"
+
+
 @pytest.mark.parametrize("checkpoint", [
     "on-the-host/checkpoint",           # a relative path not here (made on the host)
     "/elsewhere/checkpoint",            # outside the repository

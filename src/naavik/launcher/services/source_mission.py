@@ -22,6 +22,10 @@ checkpoints are listed where it ran, whatever is fetched here:
   on this machine: its copy brought back by `naavik fetch`
   (`<fetched>/<mission-id>`) is read when there is one, alone, and the
   answer says why (`SourceMission.not_read_where_it_ran`).
+
+`launch_checkpoints_here` is where the checkpoints a session names
+(`naavik.session.checkpoint_references`) are on this machine, no host asked:
+what a drawing of the session reads.
 """
 
 from __future__ import annotations
@@ -118,6 +122,56 @@ def _read(mission_id, profile, receipts_dir, fetched, require_tools):
         # lacks is not taken for one the training never wrote.
         return _from_fetched_copy(mission_id, fetched,
                                   f"it could not be read on {'this machine' if here else f'host {name!r}'} ({error})")
+
+
+def launch_checkpoints_here(config, *, receipts_dir=None, fetched) -> dict[str, dict[str, str]]:
+    """Where each checkpoint reference in `config` is on this machine:
+    reference -> {"path"}, or {"problem"} when it cannot be had; left out when
+    only the launch's own host can say (no host is asked). `fetched`: where
+    fetched copies are."""
+    from naavik.session.checkpoint_references import references_in
+
+    found: dict[str, dict[str, str]] = {}
+    for text in dict.fromkeys(text for _, text in references_in(config)):
+        try:
+            path = _checkpoint_here(text, receipts_dir, fetched)
+        except (HpcError, ValueError) as error:
+            found[text] = {"problem": str(error)}
+        else:
+            if path is not None:
+                found[text] = {"path": path}
+    return found
+
+
+def _checkpoint_here(text: str, receipts_dir, fetched) -> str | None:
+    """The checkpoint directory `text` names on this machine: in the launch's
+    own folder when that is here, else in its fetched copy; None when neither
+    has it and another host may. HpcError when it is not to be had."""
+    from naavik.launcher.ports.local import LocalExecutor
+    from naavik.launcher.services.checkpoints import find_checkpoints, newest
+    from naavik.launcher.services.launch_place import launch_place
+    from naavik.launcher.services.resume import task_index
+    from naavik.session.checkpoint_references import parse_reference
+
+    reference = parse_reference(text)
+    receipt = _receipt(reference.launch, receipts_dir)
+    if not receipt.get("staged"):
+        raise HpcError(f"{reference.launch} never reached its host ({receipt.get('status')}); it has no checkpoints")
+    place = launch_place(receipt)
+    ran_here = place.target is not None and place.target.is_local
+    folder = receipt["batch_dir"] if ran_here else os.path.abspath(os.path.join(fetched, reference.launch))
+    names = task_index(_tables(folder))
+    listed = (find_checkpoints(LocalExecutor(), folder, [reference.experiment], configs=False)
+              .checkpoints[reference.experiment] if reference.experiment in names else [])
+    checkpoint = newest([item for item in listed if reference.iteration in (None, item.iteration)])
+    if checkpoint is not None:
+        return checkpoint.path
+    if ran_here:
+        raise HpcError(f"{reference.launch} has no complete checkpoint {reference.experiment}@"
+                       f"{'latest' if reference.iteration is None else reference.iteration} in {folder}")
+    if place.problem is not None:
+        raise HpcError(f"{reference.launch} {place.refusal}")
+    return None
 
 
 def _from_fetched_copy(mission_id, fetched, why: str) -> SourceMission:

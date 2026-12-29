@@ -333,6 +333,65 @@ def test_an_unavailable_checkpoint_keeps_the_saved_and_draft_canvases_open(api, 
     assert draft.json()["import_previews"] == graph["import_previews"]
 
 
+def test_the_canvas_reads_a_checkpoint_picked_from_a_launch_here_and_leaves_an_asked_one_to_the_launch(
+        api, repository, tmp_path, monkeypatch):
+    import json
+    from pathlib import Path
+
+    from naavik.launcher.services.receipt import default_receipts_dir
+    from tests.launcher.test_from_mission import SOURCE, hand_made_mission, local_receipt
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    name = "learned_positional_embedding_2d"
+    folder = tmp_path / "launches" / SOURCE
+    checkpoint = hand_made_mission(folder)
+    (checkpoint / "manifest.json").write_text(json.dumps({"format_version": 1, "iteration": 4, "components": {
+        name: {"component_type": "Resource", "dependencies": {}}}}))
+    receipt = local_receipt(tmp_path, folder) / f"{SOURCE}.json"
+    session = "configs/a.yaml"
+
+    def drawn(text):
+        response = api.post("/api/v1/session-edits/execution-graph", json={
+            "base_file": session, "sources": edit(api)["sources"],
+            "overrides": [{"path": "import_components", "value_yaml": f"{{{name}: {{checkpoint: '{text}', instance_name: teacher}}}}"}]})
+        assert response.status_code == 200, response.text
+        (preview,) = response.json()["import_previews"]
+        return preview, [item["instance"] for item in response.json()["imported"]]
+
+    picked = f"launch:{SOURCE}/cpu/seeds/000@4"
+    preview, imported = drawn(picked)
+    assert "no receipt" in preview["problem"] and imported == []        # not a launch made here
+    receipts = default_receipts_dir()
+    Path(receipts).mkdir(parents=True)
+    receipt.rename(f"{receipts}/{SOURCE}.json")
+    for text in (picked, f"launch:{SOURCE}/cpu/seeds/000@latest"):
+        preview, imported = drawn(text)
+        assert (preview["problem"], preview["at_launch"]) == (None, None)
+        assert imported == [f"{name}#teacher"]
+    preview, _ = drawn(f"launch:{SOURCE}/cpu/seeds/000@6")
+    assert "no complete checkpoint" in preview["problem"]
+    preview, _ = drawn("ask_at_launch")
+    assert preview["problem"] is None and "given at launch" in preview["at_launch"]
+
+
+def test_a_checkpoint_that_appears_after_the_canvas_was_drawn_is_read_the_next_time(api, repository):
+    import json
+
+    name = "learned_positional_embedding_2d"
+    (repository / ".gitignore").write_text("runs/\n")                   # a run's own files, as usual, are not git's
+    file = repository / "configs/a.yaml"
+    file.write_text(file.read_text() + f"import_components:\n  {name}: {{checkpoint: runs/one, instance_name: teacher}}\n")
+    url = "/api/v1/sessions/configs/a.yaml/execution-graph"
+    assert "does not exist" in api.get(url).json()["import_previews"][0]["problem"]
+
+    (repository / "runs/one").mkdir(parents=True)
+    (repository / "runs/one/manifest.json").write_text(json.dumps({"format_version": 1, "components": {
+        name: {"component_type": "Resource", "dependencies": {}}}}))
+    graph = api.get(url).json()
+    assert graph["import_previews"][0]["problem"] is None
+    assert [item["instance"] for item in graph["imported"]] == [f"{name}#teacher"]
+
+
 def test_a_shared_component_edit_checks_only_the_sessions_taking_that_entry(api, repository):
     file = "configs/common/checkpoints.yaml"
     path = repository / file

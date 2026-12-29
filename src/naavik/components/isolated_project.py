@@ -129,11 +129,14 @@ def read_optional_catalog(repository: str | os.PathLike, *, session_type: str = 
 def plan_execution_graph(repository: str | os.PathLike, config: Mapping, *,
                          session_type: str | None = None, keep_invalid_components: bool = False,
                          preview_imports: bool = False,
+                         launch_checkpoints: Mapping[str, Mapping[str, str]] | None = None,
                          timeout: float = DEFAULT_TIMEOUT):
     """`naavik.session.plan_execution_graph(config, session_type,
-    keep_invalid_components=...)` with
+    keep_invalid_components=...)` (`preview_imports`: with its `import_root`,
+    the repository, and `launch_checkpoints`) with
     `repository`'s code, in a separate process (or kept, while the code is
-    unchanged). PlanError when it refuses the config (its message: what
+    unchanged; not kept while an import's checkpoint could not be read, since
+    it may be there the next time). PlanError when it refuses the config (its message: what
     building would raise, or why the config cannot be planned);
     ProjectCodeError when the code cannot be imported or the process fails,
     ProjectCodeTimeout when it took over `timeout` s."""
@@ -142,9 +145,10 @@ def plan_execution_graph(repository: str | os.PathLike, config: Mapping, *,
     return _asked(repository, "execution_graph",
                   {"config": config, "session_type": session_type,
                    "keep_invalid_components": keep_invalid_components,
-                   "preview_imports": preview_imports},
+                   "preview_imports": preview_imports, "launch_checkpoints": launch_checkpoints},
                   timeout, "the execution graph", ProjectCodeError, ProjectCodeTimeout,
-                  ExecutionGraph.from_json)
+                  ExecutionGraph.from_json,
+                  keeps=lambda graph: not any(preview.problem for preview in graph.import_previews))
 
 
 def check_sessions(repository: str | os.PathLike, sessions: Mapping[str, Mapping], *,
@@ -181,10 +185,11 @@ _lock = threading.Lock()
 
 def _asked(repository, question: str, arguments: dict, timeout: float, what: str,
            failed: type[ProjectCodeError], too_long: type[ProjectCodeTimeout],
-           decoded: Callable[[Any], Any]) -> Any:
+           decoded: Callable[[Any], Any], keeps: Callable[[Any], bool] = lambda answer: True) -> Any:
     """The answer to `question`, `decoded` (kept while the code is
     unchanged: git's view of it, and every file and folder the processes
-    answering it imported, so a module added where git ignores it counts);
+    answering it imported, so a module added where git ignores it counts;
+    only an answer `keeps` accepts);
     raises `failed`, `too_long`, or PlanError for a refusal (neither kept)."""
     from naavik.component_services import services_for
     from naavik.file_stamps import changed
@@ -207,7 +212,7 @@ def _asked(repository, question: str, arguments: dict, timeout: float, what: str
     if "refused" in written:
         raise PlanError([Problem(written["refused"])])
     answer = decoded(written["answer"])
-    if state is not None:
+    if state is not None and keeps(answer):
         imported = services_for(repository).imported_files(json.loads(given))
         with _lock:
             _latest[key] = (state, imported, answer)

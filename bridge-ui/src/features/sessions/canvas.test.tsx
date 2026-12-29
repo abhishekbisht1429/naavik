@@ -962,6 +962,20 @@ describe("the canvas's status", () => {
     expect(within(imported).getByText(problem)).toBeTruthy();
   }, 15_000);
 
+  test("a checkpoint import a launch gives is no warning: its card and its dialog say so", async () => {
+    const at_launch = "its checkpoint is given at launch (ask_at_launch), so what it brings in is known then";
+    renderAt(`/sessions/${FILE}`, bridge(() => json({ ...GRAPH, import_previews: [
+      { entry: "import_components.model[0]", path: ["import_components", "model", 0], checkpoint: "ask_at_launch", problem: null, at_launch }] })));
+    await status("no errors or warnings");
+    expect(await screen.findByText("Checkpoint given at launch")).toBeTruthy();
+    expect(screen.queryByText("Checkpoint unavailable")).toBeNull();
+    fireEvent.click(await canvasNode("import_components.model[0]"));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/^Its checkpoint is given at launch/)).toBeTruthy();
+    expect(within(dialog).queryByText("Checkpoint unavailable")).toBeNull();
+    expect(within(dialog).queryByText("Restored settings come from the checkpoint.")).toBeNull();
+  }, 15_000);
+
   test("a dependency on what an unreadable checkpoint would bring is a warning, not an error", async () => {
     const message = "net points to 'model#teacher', which is unavailable in this preview.";
     renderAt(`/sessions/${FILE}`, bridge(() => json({ ...GRAPH, nodes: GRAPH.nodes.map((item) =>

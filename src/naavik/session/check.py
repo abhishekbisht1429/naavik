@@ -99,7 +99,8 @@ def check_session_config(config: Mapping, session_type: str | None = None, *,
 
 def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
                          keep_invalid_components: bool = False,
-                         import_root: Path | None = None) -> "ExecutionGraph":
+                         import_root: Path | None = None,
+                         launch_checkpoints: Mapping[str, Mapping[str, str]] | None = None) -> "ExecutionGraph":
     """The execution graph building the session would print, worked out from
     its config without building it (`ExecutionGraph`, `planned`): the
     components it would construct, each an unconstructed instance
@@ -123,7 +124,12 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
     where it goes, unparsed, checked without it; a run length asked is None.
     With `import_root` as well, checkpoint manifests inside that directory
     can supply imported nodes and wiring. Unavailable entries are reported
-    in the preview and component state is never read."""
+    in the preview and component state is never read. An import naming a
+    launch's checkpoint (`checkpoint_references`) is read where
+    `launch_checkpoints` says it is on this machine: reference ->
+    {"path"}, or {"problem"} when it is known not to be had; one it does not
+    name, like one asked at launch, is left to the launch, which is no
+    problem (`ImportPreview.at_launch`)."""
     from naavik.components import Hook, Resource, Step, describe_execution_graph
     from naavik.components.config_schema import component_config_problems
 
@@ -141,7 +147,7 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
         kind, session_class, settings = _settings_as_written(config, session_type)
     unplaced: dict[str, str] | None = {} if keep_invalid_components else None
     missing_reads: dict[str, list[str]] | None = {} if keep_invalid_components else None
-    components, plan, defaults = _plan(config, kind, session_class, settings, gaps, import_root)
+    components, plan, defaults = _plan(config, kind, session_class, settings, gaps, import_root, launch_checkpoints)
     instances = list(components.components.values())
     refused = dict(gaps.unconfigured) if gaps else {}
     asking = {planned.name for planned in plan.components if planned.asks}
@@ -168,7 +174,7 @@ def plan_execution_graph(config: Mapping, session_type: str | None = None, *,
         imported=components.imported,
         planned=True,
         # Left out of the plan: what nothing fills, and what an unreadable import would.
-        unfilled={(name, asked) for left in ((gaps.unfilled, gaps.unavailable) if gaps else ())
+        unfilled={(name, asked) for left in ((gaps.unfilled, gaps.unavailable, gaps.at_launch) if gaps else ())
                   for name, asked_names in left.items() for asked in asked_names},
         unplaced_steps=unplaced,
         missing_reads=missing_reads,
@@ -310,7 +316,8 @@ def _without_unregistered_targets(view, kind: str, gaps):
     return replace(view, role_bindings=roles, dependency_bindings=wiring)
 
 
-def _plan(config: Mapping, kind: str, session_class, settings, gaps=None, import_root=None):
+def _plan(config: Mapping, kind: str, session_class, settings, gaps=None, import_root=None,
+          launch_checkpoints=None):
     """(the session's components, before any is built; what building it
     would construct; the default instances it does not write, each with
     its values), its components package imported."""
@@ -329,7 +336,8 @@ def _plan(config: Mapping, kind: str, session_class, settings, gaps=None, import
                                    session_type=kind)
     defaults = session_class.default_component_configs_for(view.components)
     plan = components.plan_from_config(body, default_configs=defaults, view=view, gaps=gaps,
-                                       import_root=import_root.resolve() if import_root is not None else None)
+                                       import_root=import_root.resolve() if import_root is not None else None,
+                                       launch_checkpoints=launch_checkpoints)
     written = {components.resolve_name(name) for name in view.components}
     return components, plan, {name: config for name, config in defaults.items() if name not in written}
 
@@ -340,9 +348,11 @@ def _gaps_found(gaps, result: ConfigCheck) -> None:
     unreadable checkpoint could settle."""
     result.problems += gaps.problems
     for preview in gaps.import_previews:
-        if preview.problem is None:
+        if preview.at_launch is not None:
+            result.notes.append(f"not checked: {preview.entry}: {preview.at_launch}")
+        elif preview.problem is None:
             continue
-        if preview.entry in gaps.unreadable_imports:
+        elif preview.entry in gaps.unreadable_imports:
             result.notes.append(f"not checked: {preview.problem}; what it brings is checked when the "
                                 "session is built")
         else:
@@ -351,7 +361,8 @@ def _gaps_found(gaps, result: ConfigCheck) -> None:
     result.problems += [f"{consumer}: {why}" for consumer, found in gaps.bindings.items() for why in found]
     result.problems += [f"{consumer}: {why}" for consumer, asked in gaps.unfilled.items() for why in asked.values()]
     result.notes += [f"not checked: {consumer}: {why}"
-                     for consumer, asked in gaps.unavailable.items() for why in asked.values()]
+                     for left in (gaps.unavailable, gaps.at_launch)
+                     for consumer, asked in left.items() for why in asked.values()]
 
 
 def _batch_split_problems(components) -> list[str]:
