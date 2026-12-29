@@ -738,13 +738,18 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
     onRole: setRoleOpen,
   };
   const nodeOfInstance = (id: string) => layout?.nodes.find((node) => node.id === id);
-  /** The component `id`, or the import it is of with all that brings in, taken out of the session. */
-  const takeOut = (id: string) => {
-    const preview = nodeOfInstance(id)?.checkpointImport;
-    const removed = componentOf(id);
-    if (preview) apply(importRemoval(view.session, current.session, current.components, preview, [undrawnId(preview),
-      ...(drawnGraph?.imported ?? []).filter(({ entry }) => entry === preview.entry).map(({ instance }) => instance)]));
-    else if (removed) apply(removal(view.session, current.session, current.components, removed));
+  /** The components `ids`, or the imports they are of with all those bring in, taken out of the session. */
+  const takeOut = (ids: string[]) => {
+    const previews = ids.flatMap((id) => nodeOfInstance(id)?.checkpointImport ?? []);
+    if (previews.length > 0) {
+      const entries = new Set(previews.map((preview) => preview.entry));
+      apply(importRemoval(view.session, current.session, current.components, previews, [...previews.map(undrawnId),
+        ...(drawnGraph?.imported ?? []).filter(({ entry }) => entries.has(entry)).map(({ instance }) => instance)]));
+    }
+    for (const id of ids) {
+      const removed = componentOf(id);
+      if (removed) apply(removal(view.session, current.session, current.components, removed));
+    }
   };
   /** What the picker was opened for (a pin, a role) filled by `instance`, just added; drawn above what it was added for. */
   const fillAsked = (instance: string) => {
@@ -1136,9 +1141,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
               const into = writing(consumer);
               if (into) apply(wire(into, pin, filler));
             }}
-            onRemove={(ids) => {
-              for (const id of ids) takeOut(id);
-            }} /></div>
+            onRemove={takeOut} /></div>
           {review && changesShown && <Paper component="section" aria-label="Changes" withBorder p="sm"
             style={{ width: 340, overflowY: "auto", flexShrink: 0 }}>{review}</Paper>}
           </Group>
@@ -1165,7 +1168,7 @@ function Session({ view, onSaved, focus }: { view: ConfigView; onSaved: () => Pr
           onMove={onMove}
           onUndoMove={onUndoMove}
           onRemove={open.entry && (componentOf(open.id) || (openNode?.checkpointImport?.path.length ?? 0) > 1) ? () => {
-            takeOut(openNode!.id);
+            takeOut([openNode!.id]);
             setOpen(null);
           } : undefined}
           onNameImport={openNode?.checkpointImport && isLabelled(openNode.checkpointImport) ? (component) => {

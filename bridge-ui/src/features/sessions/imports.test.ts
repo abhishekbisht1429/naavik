@@ -42,11 +42,14 @@ test("an import taken out goes with every wire into what it brings in; the other
     train: { dependency_bindings: { block: "block#teacher", net: "net#imported" } },
   });
   const components = [{ instance: "train", component: "train", path: ["train"] }];
-  const second = after(session, importRemoval(session, session, components, preview("net", {}, 1), ["net#teacher", "block#teacher"]));
+  const second = after(session, importRemoval(session, session, components, [preview("net", {}, 1)], ["net#teacher", "block#teacher"]));
   expect(second).toEqual({ import_components: { net: [{ checkpoint: "a" }] }, role_bindings: { other: "net#imported" },
     train: { dependency_bindings: { net: "net#imported" } } });
+  const both = after(session, importRemoval(session, session, components, [preview("net", {}, 0), preview("net", {}, 1)],
+    ["net#imported", "net#teacher", "block#teacher"]));
+  expect(both).toEqual({ import_components: {}, role_bindings: {}, train: { dependency_bindings: {} } });
   const alone = nodeOf({ import_components: { net: { checkpoint: "a" } } });
-  expect(after(alone, importRemoval(alone, alone, [], preview("net"), ["net#imported"]))).toEqual({ import_components: {} });
+  expect(after(alone, importRemoval(alone, alone, [], [preview("net")], ["net#imported"]))).toEqual({ import_components: {} });
 });
 
 test("a labelled import named by its component keeps its values, its suffix and its role said the keyed way", () => {

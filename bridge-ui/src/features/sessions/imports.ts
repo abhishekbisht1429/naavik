@@ -51,17 +51,18 @@ function written(session: ConfigNode, name: string, entry: Record<string, unknow
   return { overrides: [{ path: addressOf(path), value_yaml: JSON.stringify(value) }], resets: [] };
 }
 
-/** The import `preview` taken out, and every wire into the `instances` it brings in. */
-export function importRemoval(base: ConfigNode, session: ConfigNode, components: SessionComponent[], preview: ImportPreview,
+/** The imports `previews` taken out together (several may be of one list), and every wire into the `instances` they
+ * bring in. */
+export function importRemoval(base: ConfigNode, session: ConfigNode, components: SessionComponent[], previews: ImportPreview[],
   instances: Iterable<string>): Changes {
-  const [, name, index] = preview.path;
-  const path = [IMPORT_COMPONENTS, name!];
-  const there = nodeAt(session, path);
-  const left = there?.kind === "list" ? there.items.filter((_, at) => at !== index).map(plainOf) : [];
-  return mergedChanges(
-    left.length > 0 ? { overrides: [{ path: addressOf(path), value_yaml: JSON.stringify(left) }], resets: [] } : cleared(base, path),
-    unwiredFrom(base, session, components, new Set(instances)),
-  );
+  const entries = [...new Set(previews.map((preview) => preview.path[1]!))].map((name) => {
+    const path = [IMPORT_COMPONENTS, name];
+    const there = nodeAt(session, path);
+    const gone = new Set(previews.filter((preview) => preview.path[1] === name).map((preview) => preview.path[2]));
+    const left = there?.kind === "list" ? there.items.filter((_, at) => !gone.has(at)).map(plainOf) : [];
+    return left.length > 0 ? { overrides: [{ path: addressOf(path), value_yaml: JSON.stringify(left) }], resets: [] } : cleared(base, path);
+  });
+  return mergedChanges(...entries, unwiredFrom(base, session, components, new Set(instances)));
 }
 
 /** The labelled import `preview` keyed by `component`, what it imports, instead: its suffix and its role said as a
