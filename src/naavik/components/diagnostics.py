@@ -24,6 +24,7 @@ from naavik.components.registry import (
     _SHARED_ROLE_REGISTRY,
     _component_type,
     _normalize_component_session_type,
+    role_named_by,
 )
 from naavik.components.naming import format_instance_name, parse_instance_name
 from naavik.components.optional import OPTIONAL_COMPONENTS, optional_load_failure
@@ -358,6 +359,55 @@ def with_explanation(headline: str, explanation: str) -> str:
     return f"{headline}\n{explanation}" if explanation else headline
 
 
+def undeclared_role_message(
+        *,
+        category: type[Component],
+        name: str,
+        roles: Mapping[str, RoleDeclaration],
+        session_type: str | None,
+        consumer: Component | type[Component],
+) -> str | None:
+    """Why `consumer` cannot require its `category` dependency `name` as a
+    role (`role=True`): no such role is declared for the session. None when
+    one is, or it does not ask for a role."""
+    declaration = dependency_declaration(consumer, name, category)
+    if not declaration.role or role_named_by(declaration, roles) is not None:
+        return None
+    role = roles.get(name)
+    consumer_class = consumer if isinstance(consumer, type) else type(consumer)
+    wanted = category.__name__
+    asked = f"{consumer_class.__name__} requires {wanted} '{name}' as a role (role=True), but"
+    if role is not None and role.deprecated:
+        return f"{asked} that role is deprecated. {role.deprecated}"
+    if role is not None:
+        return (
+            f"{asked} '{name}' is declared as {_article(role.category.__name__)} "
+            f"{role.category.__name__} role."
+        )
+    scopes = sorted(
+        scope for scope, declared in _SESSION_ROLE_REGISTRIES.items()
+        if name in declared
+    )
+    if scopes:
+        return (
+            f"{asked} it is declared only for session type(s) "
+            f"{', '.join(repr(scope) for scope in scopes)}. Declare it for "
+            f"'{session_type}' sessions too: role('{name}', {wanted}, "
+            f"session_type='{session_type}')."
+        )
+    close = get_close_matches(name, [
+        other for other, declared in roles.items()
+        if declared.category is category and not declared.deprecated
+    ], n=1)
+    return (
+        f"{asked} no role of that name is declared. "
+        + (f"Did you mean '{close[0]}'? " if close else "")
+        + f"Declare it with role('{name}', {wanted}, description=...) in a "
+        "module the session imports, or leave role=True out if it is a "
+        "component's name."
+    )
+
+
 def missing_dependency_message(
         *,
         category: type[Component],
@@ -413,7 +463,7 @@ def missing_dependency_message(
         f" by {consumer_class.__name__}" if consumer_class is not None else ""
     )
     return (
-        f"Role '{resolved_name}' ({what}) is required{consumer_clause} but has "
+        f"{'Role' if role is not None else 'Dependency'} '{resolved_name}' ({what}) is required{consumer_clause} but has "
         f"no implementation registered. {implement}, or bind an existing "
         "implementation via role_bindings: "
         f"{{'{name}': '<implementation_name>'}}."

@@ -52,7 +52,7 @@ function CatalogList({ components }: { components: Map<string, CatalogComponent>
                       <Text size="xs" c="dimmed" style={{ flex: 1 }}>{component.summary}</Text>
                       {component.dependencies.map((dependency) => (
                         <Badge key={dependency.name} size="xs" variant="outline" title={dependency.description ?? undefined}>
-                          needs {dependency.name}
+                          needs {dependency.role ? "role " : ""}{dependency.name}
                         </Badge>
                       ))}
                     </Group>

@@ -57,7 +57,7 @@ class NormalizeImagesConfig:
             )
 
 
-@requires_resource("dataset")
+@requires_resource("dataset", role=True)
 @step("normalize_images", session_type=TRAINING_SESSION_TYPE)
 @step("normalize_images", session_type=ANALYSIS_SESSION_TYPE)
 class NormalizeImages(Step):

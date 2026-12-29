@@ -16,7 +16,7 @@ export function needsTip(pin: Pin): PinTip {
   return {
     title: `Needs ${pin.name}`,
     lines: [
-      `a ${pin.category}${pin.local ? ", local to this component" : ""}`,
+      `a ${pin.category}${pin.local ? ", local to this component" : pin.asksRole ? " role" : ""}`,
       ...(pin.description ? [pin.description] : []),
       connection,
     ],

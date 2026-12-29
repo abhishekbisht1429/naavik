@@ -416,10 +416,10 @@ documented in [`ModuleResource`](../concepts/module-resource.md#members).
 | `@resource(name, overwrite=False, *, session_type=None)` | Register a shared Resource, or scope it to one session type; `overwrite=True` replaces a Resource already registered under that name in that scope (one of another kind is still refused) |
 | `@hook(name, overwrite=False, *, session_type=None)` | Register a shared Hook, or scope it to one session type |
 | `@step(name, overwrite=False, *, session_type=None)` | Register a shared Step, or scope it to one session type |
-| `@requires_resource(name, *, local=False, description=None)` | Declare a resource dependency; `local=True` makes it a [local dependency](../guide/02-wiring-components.md#global-roles-and-local-dependencies), wired only in the component's own `dependency_bindings`; `description` is shown when nothing implements it |
-| `@requires_hook(name, *, local=False, description=None)` | Declare a Hook dependency for a Step |
-| `@requires_step(name, *, local=False, description=None)` | Declare a Step dependency for a Step |
-| `dependency_declaration(component, name, category=Resource)` | The `DependencyDeclaration` (`name`, `category`, `local`, `description`) a component's decorator recorded; a name it did not declare that way reads as a global dependency with no description |
+| `@requires_resource(name, *, local=False, role=False, description=None)` | Declare a resource dependency; `role=True` says the name is a [declared role](../guide/02-wiring-components.md#declaring-abstract-roles), not a component's; `local=True` makes it a [local dependency](../guide/02-wiring-components.md#global-roles-and-local-dependencies), wired only in the component's own `dependency_bindings`; `description` is shown when nothing implements it |
+| `@requires_hook(name, *, local=False, role=False, description=None)` | Declare a Hook dependency for a Step |
+| `@requires_step(name, *, local=False, role=False, description=None)` | Declare a Step dependency for a Step |
+| `dependency_declaration(component, name, category=Resource)` | The `DependencyDeclaration` (`name`, `category`, `local`, `description`, `role`) a component's decorator recorded; a name it did not declare that way reads as a global dependency with no description |
 | `local_dependencies(component)` | The names a component declares local |
 | `role(name, category, *, description=None, session_type=None, overwrite=False, deprecated=None)` | Declare an abstract role; `deprecated` keeps it only for compatibility, and reading it from `role_registry()` warns with that text |
 | `role_registry(session_type=None)` | The declared roles a session type sees, as a read-only `RoleRegistry` of `RoleDeclaration`s |

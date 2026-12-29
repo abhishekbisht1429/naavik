@@ -22,6 +22,8 @@ class Dependency(FromDomain):
     #: Wired only by the consumer's own `dependency_bindings`.
     local: bool
     description: str | None
+    #: Its name is a declared role's, not a component's.
+    role: bool = False
 
 
 class Component(FromDomain):

@@ -16866,6 +16866,11 @@
               }
             ],
             "title": "Description"
+          },
+          "role": {
+            "type": "boolean",
+            "title": "Role",
+            "default": false
           }
         },
         "type": "object",
@@ -16873,7 +16878,8 @@
           "name",
           "kind",
           "local",
-          "description"
+          "description",
+          "role"
         ],
         "title": "Dependency",
         "description": "A component another requires (`catalog.Dependency`)."

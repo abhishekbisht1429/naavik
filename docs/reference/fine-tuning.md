@@ -72,7 +72,7 @@ from naavik.components import (
 )
 
 
-@requires_resource("dataset")
+@requires_resource("dataset", role=True)
 @resource("cifar_head")
 class CIFARHead(ModuleResource):
     def __init__(self, config):

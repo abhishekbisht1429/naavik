@@ -1,7 +1,7 @@
 import warnings
 from collections import ChainMap
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from naavik.components.base import (
     _HOOK_TIER,
@@ -14,6 +14,7 @@ from naavik.components.base import (
 )
 from naavik.components.config import reserved_config_names
 from naavik.components.dependencies import (
+    DependencyDeclaration,
     dependency_decorator,
     local_dependencies,
 )
@@ -149,6 +150,19 @@ def declared_roles(
         return _SHARED_ROLE_REGISTRY
     scoped = _SESSION_ROLE_REGISTRIES.setdefault(normalized, {})
     return ChainMap(scoped, _SHARED_ROLE_REGISTRY)
+
+
+def role_named_by(
+        dependency: DependencyDeclaration,
+        roles: Mapping[str, RoleDeclaration],
+) -> RoleDeclaration | None:
+    """The role of `roles` whose name `dependency` asks for, said so
+    (`role=True`) or not; None for a local dependency, a role of another
+    category and one deprecated."""
+    role = roles.get(dependency.name)
+    if role is None or dependency.local or role.deprecated or role.category is not dependency.category:
+        return None
+    return role
 
 
 class RoleRegistry(Mapping):
@@ -405,8 +419,13 @@ def role(
     Step without registering a concrete implementation. Application code
     satisfies the role with @resource/@hook/@step under the same name, or
     under a different name bound via `role_bindings`. Declaring a role
-    is optional: @requires_resource/@requires_hook/@requires_step accept any
-    name whether or not it has been declared as a role.
+    is required by @requires_resource/@requires_hook/@requires_step with
+    `role=True`; without it they accept any name, and a session warns about
+    one that is a declared role.
+
+    Declaring the same role again (the same category, and as deprecated) is
+    no error: the first declaration stays, given the later one's
+    description if it has none.
 
     `deprecated` marks a declaration kept only for compatibility: its text
     says what replaces it, and is the warning a read of the declaration from
@@ -428,6 +447,12 @@ def role(
         )
 
     registry = _registration_role_registry(session_type)
+    previous = registry.get(name)
+    if previous is not None and not overwrite and (
+            (previous.category, previous.deprecated) == (category, deprecated)
+    ):
+        registry[name] = replace(previous, description=previous.description or description)
+        return registry[name]
     if name in registry and not overwrite:
         scope = session_type or "shared"
         raise ValueError(f"Role '{name}' already declared in '{scope}' scope")
@@ -854,16 +879,18 @@ def requires_step(
         step_name: str,
         *,
         local: bool = False,
+        role: bool = False,
         description: str | None = None,
 ):
     """Declare that a step requires the step `step_name`.
 
     `local=True` makes it one of this component's own parts, wired only in
-    its own `dependency_bindings` entry; `description` says what it is for,
-    shown when nothing implements it (see `requires_resource`).
+    its own `dependency_bindings` entry; `role=True` says the name is a
+    declared role's; `description` says what it is for, shown when nothing
+    implements it (see `requires_resource`).
     """
     return dependency_decorator(
-        Step, step_name, local=local, description=description,
+        Step, step_name, local=local, role=role, description=description,
     )
 
 
@@ -871,14 +898,15 @@ def requires_hook(
         hook_name: str,
         *,
         local: bool = False,
+        role: bool = False,
         description: str | None = None,
 ):
     """Declare that a step requires the hook `hook_name`.
 
-    `local` and `description` are as for `requires_resource`.
+    `local`, `role` and `description` are as for `requires_resource`.
     """
     return dependency_decorator(
-        Hook, hook_name, local=local, description=description,
+        Hook, hook_name, local=local, role=role, description=description,
     )
 
 
@@ -1084,12 +1112,16 @@ def requires_resource(
         resource_name: str,
         *,
         local: bool = False,
+        role: bool = False,
         description: str | None = None,
 ):
     """Declare that a component requires the resource `resource_name`.
 
-    By default the name is a role the session shares: the top-level
-    `role_bindings` may bind it for every component that asks for it.
+    By default the dependency is shared by the session: the top-level
+    `role_bindings` may bind its name for every component that asks for it.
+    `role=True` says the name is a role -- a slot the session decides what
+    fills, like `model` -- and not a component's: it must be declared, with
+    `role()`, for the session's type, or the session is refused.
     `local=True` makes it a part of this component alone -- what a
     composite is built from, say -- wired only in the component's own
     `dependency_bindings` entry; a top-level binding of it still applies,
@@ -1097,7 +1129,7 @@ def requires_resource(
     the error shows when nothing implements it.
     """
     return dependency_decorator(
-        Resource, resource_name, local=local, description=description,
+        Resource, resource_name, local=local, role=role, description=description,
     )
 
 

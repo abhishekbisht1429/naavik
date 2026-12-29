@@ -34,6 +34,8 @@ export interface Pin {
   name: string;
   category: Category;
   local: boolean;
+  /** Its name is a declared role's, not a component's. */
+  asksRole?: boolean;
   description: string | null;
   state: PinState;
   /** The instance that fills it (null: none). */
@@ -103,7 +105,7 @@ export function wiringOf(components: SessionComponent[], session: ConfigNode, ca
     pins.set(item.instance, dependencies.flatMap((dependency): Pin[] => {
       const category = categoryOf(dependency.kind);
       if (!category) return [];
-      const base = { name: dependency.name, category, local: dependency.local, description: dependency.description ?? null };
+      const base = { name: dependency.name, category, local: dependency.local, asksRole: dependency.role, description: dependency.description ?? null };
       const wired = text(nodeAt(session, [...item.path, "dependency_bindings", dependency.name]));
       if (wired) return [{ ...base, state: "wired", filler: wired }];
       const isRole = !dependency.local && (declared.has(dependency.name) || bound.has(dependency.name));

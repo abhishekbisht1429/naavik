@@ -29,15 +29,18 @@ Registration writes `name` and `id` onto the class; the session then writes
 them onto the instance, shadowing the class's. A component built by hand,
 outside a session, therefore still reports its class's name and has no suffix.
 
-A component **never names an instance itself**. `@requires_resource("model")`
-is evaluated at import time and lives on the class, so it names a role; if it
+A component **never names an instance itself**. `@requires_resource("model", role=True)`
+is evaluated at import time and lives on the class, so it names a role or a
+component; if it
 named an instance, every instance of that class would be handed the same one
-and configuring the class twice would be pointless. Which instance fills the
-role is decided by the session — see
+and configuring the class twice would be pointless. Which instance fills
+it is decided by the session — see
 [Configuring a component more than once](../guide/02-wiring-components.md#configuring-a-component-more-than-once).
 
-The decorator also says whether the name is a role the session shares or a
-part of this component alone: `@requires_resource("source", local=True,
+`role=True` says the name is a [declared
+role](../guide/02-wiring-components.md#declaring-abstract-roles), not a
+component's. The decorator also says whether the dependency is shared by the
+session or a part of this component alone: `@requires_resource("source", local=True,
 description=...)` declares a *local dependency*, wired only in the
 component's own `dependency_bindings` -- see
 [Global roles and local dependencies](../guide/02-wiring-components.md#global-roles-and-local-dependencies).
@@ -67,7 +70,7 @@ instance, and a component wired to `dataset#b` is given `dataset#b` even when a
 session-wide binding points the role somewhere else.
 
 ```python
-@requires_resource("dataset")
+@requires_resource("dataset", role=True)
 @resource("data_manager")
 class DataManager(Resource):
     def setup(self, session):

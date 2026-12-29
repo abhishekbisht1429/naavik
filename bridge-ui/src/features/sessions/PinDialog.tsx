@@ -37,7 +37,7 @@ export function PinDialog({ consumer, pin, wiring, named, onAddNamed, onWire, on
   return (
     <Modal opened onClose={onClose} title={<span aria-label={`${consumer} needs ${pin.name}`}>{pin.name}</span>} size="lg">
       <Stack gap="sm">
-        <Text size="sm">{consumer} needs this {pin.category}.</Text>
+        <Text size="sm">{consumer} needs this {pin.category}{pin.asksRole ? " role" : ""}.</Text>
         {pin.description && <Text size="sm">{pin.description}</Text>}
         <Paper withBorder p="sm" style={{ borderColor: pin.state === "unfilled" ? "var(--mantine-color-red-6)" : undefined }}>
           <Text size="xs" fw={700} c="dimmed">CURRENT STATUS</Text>

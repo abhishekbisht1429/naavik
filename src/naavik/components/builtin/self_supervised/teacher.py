@@ -254,7 +254,7 @@ class EMAUpdateConfig:
             )
 
 
-@requires_resource("model")
+@requires_resource("model", role=True)
 @requires_resource("optimizer")
 @requires_step("optimizer_step")
 @step("ema_update", session_type=TRAINING_SESSION_TYPE)

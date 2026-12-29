@@ -33,6 +33,12 @@ role(
     description="the model being trained; a Resource exposing an nn.Module",
     session_type="training",
 )
+role(
+    "model",
+    Resource,
+    description="the model being analysed; a Resource exposing an nn.Module",
+    session_type="analysis",
+)
 
 
 def _tcp_init_method(master_addr: str, master_port) -> str:
@@ -124,7 +130,7 @@ class DDPConfig:
 
 
 @singleton
-@requires_resource("model")
+@requires_resource("model", role=True)
 @resource("ddp", session_type="training")
 class DDPResource(Resource):
     """Initializes distributed execution and wraps the `model` resource

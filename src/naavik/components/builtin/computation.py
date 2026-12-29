@@ -427,7 +427,7 @@ class ForwardConfig(CallConfig):
 
 
 @requires_resource("ddp")
-@requires_resource("model")
+@requires_resource("model", role=True)
 @step("forward", session_type=TRAINING_SESSION_TYPE)
 class Forward(_CallStep):
     """Call a model on keys of the iteration context.

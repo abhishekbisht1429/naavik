@@ -5109,6 +5109,11 @@ export interface components {
             local: boolean;
             /** Description */
             description: string | null;
+            /**
+             * Role
+             * @default false
+             */
+            role: boolean;
         };
         /** DependencyView */
         DependencyView: {

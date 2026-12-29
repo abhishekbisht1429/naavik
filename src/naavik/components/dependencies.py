@@ -5,8 +5,10 @@ dependency here, through `declare_dependency`, the one writer. A
 declaration says, besides the name, whether the dependency is *local* -- a
 part of this component that it alone is wired to, through its own
 `dependency_bindings` entry, rather than a role shared by the session and
-bound in the top-level `role_bindings` -- and what it is for, which a
-missing-implementation message shows.
+bound in the top-level `role_bindings` --, whether its name is a *role* --
+a slot the session decides what fills, declared with `role()` -- rather than
+a component's, and what it is for, which a missing-implementation message
+shows.
 
 The names a class requires are still the public lists `required_resources`,
 `required_hooks` and `required_steps`, which edges and injection read. The
@@ -37,6 +39,8 @@ class DependencyDeclaration:
     top-level `role_bindings` entry."""
     description: str | None = None
     """What the dependency is for, shown when nothing implements it."""
+    role: bool = False
+    """The name is a role's, declared with `role()`, not a component's."""
 
 
 @dataclass(frozen=True)
@@ -92,6 +96,7 @@ def dependency_decorator(
         *,
         local: bool,
         description: str | None,
+        role: bool,
 ):
     """Return the class decorator `@requires_<category>(name, ...)` is.
 
@@ -100,10 +105,17 @@ def dependency_decorator(
     """
     spec = _CATEGORIES[category]
     validate_component_name(name, kind=f"Required {category.__name__} name")
-    if not isinstance(local, bool):
-        raise TypeError(
-            f"@{spec.decorator}('{name}', local=...) must be true or false; "
-            f"got {local!r}"
+    for option, value in (("local", local), ("role", role)):
+        if not isinstance(value, bool):
+            raise TypeError(
+                f"@{spec.decorator}('{name}', {option}=...) must be true or "
+                f"false; got {value!r}"
+            )
+    if local and role:
+        raise ValueError(
+            f"@{spec.decorator}('{name}') cannot be both local=True and "
+            "role=True: a role is shared by the session, a local dependency "
+            "is a part of this component alone"
         )
     if description is not None and (
             not isinstance(description, str) or not description.strip()
@@ -112,7 +124,7 @@ def dependency_decorator(
             f"@{spec.decorator}('{name}', description=...) must be a "
             f"non-empty string or None; got {description!r}"
         )
-    declaration = DependencyDeclaration(name, category, local, description)
+    declaration = DependencyDeclaration(name, category, local, description, role)
 
     def wrapper(cls):
         declare_dependency(cls, declaration)

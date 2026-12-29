@@ -152,6 +152,7 @@ def topological_sort_components(
     from naavik.components.diagnostics import (
         explain_missing_component,
         missing_dependency_message,
+        undeclared_role_message,
         with_explanation,
     )
 
@@ -201,6 +202,14 @@ def topological_sort_components(
                     missing_reads=missing_reads,
                 )
                 continue
+
+            if session_scoped and edge.kind is EdgeKind.REQUIRES:
+                undeclared = undeclared_role_message(
+                    category=edge.expected_type, name=edge.asked, roles=roles,
+                    session_type=session_type, consumer=component,
+                )
+                if undeclared is not None:
+                    raise RuntimeError(undeclared)
 
             resolved_name, node = _resolve_to_node(
                 binding_resolver, nodes_by_name, component, edge.asked,

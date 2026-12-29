@@ -128,7 +128,7 @@ def _parsed(component_class, config):
 
 
 @requires_resource("ddp")
-@requires_resource("dataset")
+@requires_resource("dataset", role=True)
 @resource("data_manager", session_type="training")
 class DataManager(StatefulResource, EpochSource):
     """A resumable distributed `DataLoader` over the `dataset` role."""
@@ -297,7 +297,7 @@ role(
 )
 
 
-@requires_resource("dataset")
+@requires_resource("dataset", role=True)
 @resource("data_manager", session_type="analysis")
 class AnalysisDataManager(Resource, EpochSource):
     """Iterate a dataset once, in order, for analysis.

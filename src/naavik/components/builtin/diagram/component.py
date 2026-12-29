@@ -134,7 +134,7 @@ _RUN_STATE_ATTR = "_model_diagram_run"
 
 
 @rank_zero_only
-@requires_resource("model")
+@requires_resource("model", role=True)
 @hook("model_diagram", session_type=TRAINING_SESSION_TYPE)
 @hook("model_diagram", session_type=ANALYSIS_SESSION_TYPE)
 class ModelDiagram(SessionHook):

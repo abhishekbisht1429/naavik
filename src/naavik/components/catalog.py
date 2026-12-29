@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import inspect
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -26,9 +27,11 @@ from naavik.components.dependencies import dependency_declaration, required_attr
 from naavik.components.json_schema import JSON_SCHEMA_DIALECT, UNTYPED_KEYWORD, json_schema
 from naavik.components.registry import (
     _component_type,
+    RoleDeclaration,
     component_registry,
     declared_roles,
     registration_deprecation,
+    role_named_by,
 )
 from naavik.session.components import component_group
 from naavik.session.config import ANALYSIS_SESSION_TYPE, TRAINING_SESSION_TYPE
@@ -69,6 +72,9 @@ class Dependency:
     local: bool
     """Wired only by the consumer's own `dependency_bindings`."""
     description: str | None
+    role: bool = False
+    """Its name is a declared role's (`role=True`, or `role()` declares it
+    for the session type), not a component's."""
 
 
 #: Where a registered component comes from (`ComponentEntry.origin`).
@@ -261,7 +267,7 @@ def component_entry(name: str, session_type: str = TRAINING_SESSION_TYPE) -> Com
                             if component_registry(other).get(name) is cls),
         summary=summary,
         description=description,
-        dependencies=_dependencies(cls),
+        dependencies=_dependencies(cls, declared_roles(session_type)),
         reads=tuple(getattr(cls, "declared_reads", ())),
         writes=tuple(getattr(cls, "declared_writes", ())),
         activates=tuple(getattr(cls, "activated_components", ()) or ()),
@@ -324,13 +330,13 @@ def _docstring(cls: type) -> tuple[str | None, str | None]:
     return " ".join(text.split("\n\n", 1)[0].split()), text
 
 
-def _dependencies(cls: type[Component]) -> tuple[Dependency, ...]:
+def _dependencies(cls: type[Component], roles: Mapping[str, RoleDeclaration]) -> tuple[Dependency, ...]:
     found = []
     for category in COMPONENT_CATEGORIES:
         for name in getattr(cls, required_attribute(category), ()) or ():
             declaration = dependency_declaration(cls, name, category)
-            found.append(Dependency(name, _kind(category), declaration.local,
-                                    declaration.description))
+            found.append(Dependency(name, _kind(category), declaration.local, declaration.description,
+                                    declaration.role or role_named_by(declaration, roles) is not None))
     return tuple(found)
 
 

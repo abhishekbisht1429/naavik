@@ -286,9 +286,21 @@ class ModulePart(ModuleResource):
     ...
 ```
 
-`local` is per consumer: another component may ask for the same name as an
-ordinary role. Every dependency is a role unless its consumer says
+`local` is per consumer: another component may ask for the same name as a
+shared dependency. Every dependency is shared unless its consumer says
 otherwise, so a component of your own keeps behaving as it did.
+
+A shared dependency's name is either a role's (`model`: a slot the session
+decides what fills) or a component's (`optimizer`). `role=True` says which:
+
+```python
+@requires_resource("model", role=True)       # a declared role
+@requires_resource("optimizer")              # the component `optimizer`
+@requires_resource("backbone", local=True)   # a part of this component
+```
+
+`role_bindings` may rebind either; `role=True` and `local=True` together are
+refused.
 
 A top-level `role_bindings` entry -- or an import's `role` -- that reaches a
 local dependency still applies to it, but is deprecated: when the session is
@@ -326,14 +338,21 @@ role(
 `category` must be `Resource`, `Hook`, or `Step`.
 `naavik.components.builtin.data` declares `dataset` this way;
 `naavik.components.builtin.distributed` declares `model`.
-Declaring a role is optional — `@requires_resource`, `@requires_hook`,
-`@requires_step`, and `@wraps` accept any name whether or not it is
-declared — but a declared role improves the error raised when nothing
+A component asks for it with `role=True`
+(`@requires_resource("dataset", role=True)`), which requires the
+declaration: a session using a component that asks for a role not declared
+for its session type is refused, naming a close one if there is one. So the
+module calling `role()` must be imported with the session's components (as
+every module of `components_package` is), and a component used in training
+and analysis needs the role declared for both (or without a `session_type`).
+Without `role=True` any name is accepted; when it is a declared role's, a
+`FutureWarning` says so once per session. A declared role also
+improves the error raised when nothing
 satisfies it, naming the expected category and description and explaining
 how to implement it (`@resource('name', ...)`, etc.) or bind an existing
-implementation (`role_bindings: {name: implementation}`). Redeclaring a
-name without `overwrite=True` raises `ValueError`, matching
-`@resource`/`@hook`/`@step`. `role_registry(session_type=None)` returns the
+implementation (`role_bindings: {name: implementation}`). Declaring the
+same role again (the same category) changes nothing; redeclaring it as
+another category without `overwrite=True` raises `ValueError`. `role_registry(session_type=None)` returns the
 roles declared and visible to a session type, mirroring `component_registry()`,
 as a read-only `RoleRegistry` that follows later declarations.
 
@@ -372,7 +391,8 @@ class OptimizerStep(Step):
     ...
 ```
 
-Each decorator also takes `local=True`, for a [local
+Each decorator also takes `role=True`, for a declared
+[role](#declaring-abstract-roles), and `local=True`, for a [local
 dependency](#global-roles-and-local-dependencies), and `description`, shown
 when nothing implements it. A subclass inherits its parent's declarations
 and may redeclare one; declaring the same name twice, differently, on one

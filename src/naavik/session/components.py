@@ -22,6 +22,7 @@ from naavik.components.base import (
     _give_prerequisites,
     _given_prerequisites,
 )
+from naavik.components.dependencies import dependency_declaration
 from naavik.components.config_schema import fields_without_default, has_all_defaults
 from naavik.components.execution_graph import ImportPreview
 from naavik.components.edges import (
@@ -46,6 +47,7 @@ from naavik.components.diagnostics import (
     explain_scope_finding,
     missing_dependency_message,
     removed_component_explanation,
+    undeclared_role_message,
     with_explanation,
 )
 from naavik.components.naming import (
@@ -62,6 +64,7 @@ from naavik.components.registry import (
     component_registry,
     declared_roles,
     registration_deprecation,
+    role_named_by,
     topological_sort_of_components,
 )
 from naavik.session.checkpoint_format import IMPORTED_INTO_NAMESPACE_KEY
@@ -1091,6 +1094,13 @@ class SessionComponents:
         # resolved name, which a caller may have worked out per consumer.
         if resolved_name is None:
             resolved_name = self.resolve_name(name)
+        if consumer is not None and expected_type is not None:
+            undeclared = undeclared_role_message(
+                category=expected_type, name=name, roles=self.roles,
+                session_type=self.session_type, consumer=consumer,
+            )
+            if undeclared is not None:
+                raise RuntimeError(undeclared)
         # The name identifies an instance; the class is registered under the
         # component name the instance name is built from. The two differ only
         # once a name carries an instance suffix.
@@ -1395,7 +1405,8 @@ class SessionComponents:
         """Check the bindings against the components this session holds,
         once, for a session built from configuration: refuse a per-consumer
         binding for a component it does not hold, and warn about a
-        session-wide binding that reaches a local dependency.
+        session-wide binding that reaches a local dependency, and about a
+        role required without `role=True`.
 
         Checked when the session is first entered, and by the engine before it
         starts the ranks -- after anything activated by hand -- and never on a
@@ -1406,7 +1417,29 @@ class SessionComponents:
             return
         self._check_binding_consumers(set(self.components), suffixed=False)
         self._warn_scope_findings()
+        self._warn_unmarked_roles()
         self._binding_check_pending = False
+
+    def _warn_unmarked_roles(self) -> None:
+        """Warn, once for the session, about each component class requiring
+        a declared role as if it were a component's name."""
+        found = {}
+        for component in self.components.values():
+            for edge in declared_edges(component):
+                if edge.kind is not EdgeKind.REQUIRES:
+                    continue
+                asked = dependency_declaration(component, edge.asked, edge.expected_type)
+                if not asked.role and role_named_by(asked, self.roles) is not None:
+                    found[f"{type(component).__name__}: '{edge.asked}'"] = None
+        if found:
+            warnings.warn(
+                "Required without role=True, though declared as roles: "
+                f"{', '.join(found)}. Say so where each is required, e.g. "
+                "@requires_resource(name, role=True); a later release will "
+                "refuse it.",
+                FutureWarning,
+                stacklevel=4,
+            )
 
     def _warn_scope_findings(self) -> None:
         for finding in self.role_bindings.scope_findings(self.components):

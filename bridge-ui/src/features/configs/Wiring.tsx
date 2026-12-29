@@ -70,7 +70,7 @@ export function DependencyWiring({ props, entry }: { props: WiringProps; entry: 
             key={dependency.name}
             props={props}
             path={[...entry.path, "dependency_bindings", dependency.name]}
-            label={`${dependency.name} (${dependency.kind}${dependency.local ? ", set here only" : ""})`}
+            label={`${dependency.name} (${dependency.kind}${dependency.local ? ", set here only" : dependency.role ? ", role" : ""})`}
             options={props.components.filter((item) => item.component === dependency.name).map((item) => item.instance)}
             unset={automatic(dependency)}
           />

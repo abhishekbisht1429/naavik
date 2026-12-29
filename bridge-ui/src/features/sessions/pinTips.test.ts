@@ -14,6 +14,10 @@ describe("what a pin says", () => {
       .toEqual(["a resource, local to this component", "nothing fills it: required"]);
   });
 
+  it("a role, told apart from a component's name", () => {
+    expect(needsTip(pin({ name: "model", asksRole: true })).lines[0]).toBe("a resource role");
+  });
+
   it("an output: what its component provides", () => {
     expect(outputTip("adam", "resource")).toEqual({ title: "adam", lines: ["provides a resource", "drag onto a pin it fits"] });
     expect(linkTip("adam", { consumer: "train", pin: "optimizer" })).toEqual({ title: "adam", lines: ["fills optimizer of train"] });
