@@ -28,7 +28,7 @@ import torch
 from torch.utils.data import Dataset
 from torchvision.transforms import v2
 
-from naavik.components import Resource
+from naavik.components import Resource, configuration_schema
 from naavik.components.importing import import_object
 from naavik.components.json_schema import ChoosesCode, Description, Maximum, Minimum
 from naavik.components.optional import TORCHVISION
@@ -430,6 +430,7 @@ class ImageViews:
         return [transform(image) for transform in self.transforms]
 
 
+@configuration_schema(TorchvisionDatasetConfig)
 class TorchvisionDataset(Dataset, Resource):
     """One split of a torchvision dataset, as a resource.
 
@@ -442,14 +443,11 @@ class TorchvisionDataset(Dataset, Resource):
 
     optional_distributions = (TORCHVISION,)
 
-    config_schema: ClassVar[type[TorchvisionDatasetConfig]] = (
-        TorchvisionDatasetConfig
-    )
     #: The side of the square images the presets produce by default.
     IMAGE_SIZE: ClassVar[int] = 224
 
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         self._source = None
         self._labels = self._find_labels()
         self._transform = self._resolve_transform()

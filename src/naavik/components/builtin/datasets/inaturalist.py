@@ -5,7 +5,7 @@ from typing import Any, ClassVar
 
 from torchvision import datasets
 
-from naavik.components import resource
+from naavik.components import configuration_schema, resource
 from naavik.components.builtin.datasets.base import (
     TorchvisionDataset,
     TorchvisionDatasetConfig,
@@ -28,10 +28,9 @@ class INaturalistConfig(TorchvisionDatasetConfig):
 
 
 @resource("inaturalist")
+@configuration_schema(INaturalistConfig)
 class INaturalist(TorchvisionDataset):
     """iNaturalist, labelled by species (torchvision's ``full`` category)."""
-
-    config_schema = INaturalistConfig
 
     # Each version (split) is its own download, into `root/<split>`.
     @classmethod

@@ -25,6 +25,7 @@ from naavik.components import (
     ANALYSIS_SESSION_TYPE,
     TRAINING_SESSION_TYPE,
     Step,
+    configuration_schema,
     requires_resource,
     step,
 )
@@ -185,6 +186,7 @@ class LoadBatchConfig:
 @requires_resource("data_manager")
 @step("load_batch", session_type=TRAINING_SESSION_TYPE)
 @step("load_batch", session_type=ANALYSIS_SESSION_TYPE)
+@configuration_schema(LoadBatchConfig)
 class LoadBatch(Step):
     """Take the next batch, move it to the device, and name its parts.
 
@@ -192,8 +194,6 @@ class LoadBatch(Step):
     element; with `fields` a mapping, a dict batch is picked apart by field.
     Otherwise the whole batch is stored under `key`.
     """
-
-    config_schema = LoadBatchConfig
 
     @override
     def context_writes(self) -> dict[str, str]:
@@ -429,6 +429,7 @@ class ForwardConfig(CallConfig):
 @requires_resource("ddp")
 @requires_resource("model")
 @step("forward", session_type=TRAINING_SESSION_TYPE)
+@configuration_schema(ForwardConfig)
 class Forward(_CallStep):
     """Call a model on keys of the iteration context.
 
@@ -439,8 +440,6 @@ class Forward(_CallStep):
     synchronised; `method` calls one of its methods directly instead, which
     bypasses DDP and suits paths without gradients.
     """
-
-    config_schema = ForwardConfig
 
     @override
     def run(self, session: Session, /, *args: Any, **inputs: Any) -> Any:
@@ -503,14 +502,13 @@ class AnalysisForwardConfig(ForwardConfig):
 
 @requires_resource("trained_model")
 @step("forward", session_type=ANALYSIS_SESSION_TYPE)
+@configuration_schema(AnalysisForwardConfig)
 class AnalysisForward(_CallStep):
     """Call the trained model on keys of the iteration context.
 
     Without gradients unless `no_grad: false` asks for them (e.g. for
     gradient-based attributions).
     """
-
-    config_schema = AnalysisForwardConfig
 
     @override
     def run(self, session: Session, /, *args: Any, **inputs: Any) -> Any:
@@ -696,6 +694,7 @@ class ComputeConfig(CallConfig):
 
 
 @step("compute")
+@configuration_schema(ComputeConfig)
 class Compute(_CallStep):
     """Call a function, or an instance of a class, on context keys.
 
@@ -716,10 +715,8 @@ class Compute(_CallStep):
     a `StatefulStep`.
     """
 
-    config_schema = ComputeConfig
-
-    def __init__(self, config=None):
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         self._function = _built_function(
             _find_function(self._cfg.function), self._cfg.function, self._cfg.init,
         )

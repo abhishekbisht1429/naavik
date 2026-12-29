@@ -24,6 +24,7 @@ from naavik.components import (
     TRAINING_SESSION_TYPE,
     ModuleResource,
     Resource,
+    configuration_schema,
     requires_resource,
     resource,
     role,
@@ -188,6 +189,7 @@ class ConvPatchEmbeddingConfig:
 
 
 @resource("conv_patch_embedding")
+@configuration_schema(ConvPatchEmbeddingConfig)
 class ConvPatchEmbedding(ModuleResource):
     """Split images into non-overlapping patches and project each to a token.
 
@@ -195,10 +197,8 @@ class ConvPatchEmbedding(ModuleResource):
     `N = (H / patch_h) * (W / patch_w)`.
     """
 
-    config_schema = ConvPatchEmbeddingConfig
-
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         self.projection = nn.Conv2d(
             self._cfg.in_channels,
             self._cfg.embed_dim,
@@ -282,6 +282,7 @@ class LearnedPositionalEmbedding2DConfig:
 
 
 @resource("learned_positional_embedding_2d")
+@configuration_schema(LearnedPositionalEmbedding2DConfig)
 class LearnedPositionalEmbedding2D(ModuleResource):
     """Add a learned positional table over a 2D token grid.
 
@@ -289,10 +290,8 @@ class LearnedPositionalEmbedding2D(ModuleResource):
     resizing the table with `interpolation_mode`.
     """
 
-    config_schema = LearnedPositionalEmbedding2DConfig
-
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         grid_h, grid_w = self._cfg.grid_size
         self.table = nn.Parameter(
             torch.zeros(1, grid_h * grid_w, self._cfg.embed_dim)
@@ -358,14 +357,13 @@ class SinusoidalPositionalEmbedding2DConfig:
 
 
 @resource("sinusoidal_positional_embedding_2d")
+@configuration_schema(SinusoidalPositionalEmbedding2DConfig)
 class SinusoidalPositionalEmbedding2D(ModuleResource):
     """Add fixed 2D sine-cosine positional embeddings (no parameters).
 
     Half of `embed_dim` encodes the row and half the column, so `embed_dim`
     must be divisible by 4. Works for any grid size.
     """
-
-    config_schema = SinusoidalPositionalEmbedding2DConfig
 
     @property
     def embed_dim(self) -> int:
@@ -445,16 +443,15 @@ class TorchTransformerEncoderConfig:
 
 
 @resource("torch_transformer_encoder")
+@configuration_schema(TorchTransformerEncoderConfig)
 class TorchTransformerEncoder(ModuleResource):
     """A stack of `nn.TransformerEncoderLayer`s over `(B, N, embed_dim)` tokens.
 
     Defaults follow `nn.TransformerEncoderLayer`.
     """
 
-    config_schema = TorchTransformerEncoderConfig
-
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         layer = nn.TransformerEncoderLayer(
             d_model=self._cfg.embed_dim,
             nhead=self._cfg.num_heads,
@@ -517,6 +514,7 @@ class AttentionPoolingConfig:
 
 
 @resource("attention_pooling")
+@configuration_schema(AttentionPoolingConfig)
 class AttentionPooling(ModuleResource):
     """Pool `(B, N, D)` tokens into `(B, Q, D)` with multi-head cross-attention.
 
@@ -525,10 +523,8 @@ class AttentionPooling(ModuleResource):
     `layer_inspector` can capture.
     """
 
-    config_schema = AttentionPoolingConfig
-
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         self.attention = nn.MultiheadAttention(
             self._cfg.embed_dim,
             self._cfg.num_heads,
@@ -575,13 +571,12 @@ class LearnedPoolingQueryConfig:
 
 
 @resource("learned_pooling_query")
+@configuration_schema(LearnedPoolingQueryConfig)
 class LearnedPoolingQuery(ModuleResource):
     """`num_queries` learned query vectors shared across the batch."""
 
-    config_schema = LearnedPoolingQueryConfig
-
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         self.queries = nn.Parameter(
             torch.zeros(1, self._cfg.num_queries, self._cfg.embed_dim)
         )
@@ -638,6 +633,7 @@ class ConditionedPoolingQueryConfig:
 
 
 @resource("conditioned_pooling_query")
+@configuration_schema(ConditionedPoolingQueryConfig)
 class ConditionedPoolingQuery(ModuleResource):
     """Build one query per sample from named conditioning inputs.
 
@@ -656,10 +652,8 @@ class ConditionedPoolingQuery(ModuleResource):
     validate.
     """
 
-    config_schema = ConditionedPoolingQueryConfig
-
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         embed_dim = self._cfg.embed_dim
 
         self.encoders = nn.ModuleDict()
@@ -820,8 +814,8 @@ class _BlockComposite(ModuleResource):
         """Return every role this composite attaches, chain first."""
         return cls.block_chain + cls.parallel_blocks
 
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         for role_name in type(self).blocks():
             # Attached under the role's own name: the forward pass and the
             # width check both read the blocks that way.
@@ -906,6 +900,7 @@ class PatchTransformerConfig:
 @_block("sequence_encoder")
 @resource("patch_transformer", session_type=TRAINING_SESSION_TYPE)
 @resource("patch_transformer", session_type=ANALYSIS_SESSION_TYPE)
+@configuration_schema(PatchTransformerConfig)
 class PatchTransformer(_BlockComposite):
     """Encode images as tokens: patch embedding, positions, sequence encoder.
 
@@ -919,16 +914,14 @@ class PatchTransformer(_BlockComposite):
     leading token. It is the only weight a composite owns.
     """
 
-    config_schema = PatchTransformerConfig
-
     block_chain: ClassVar[tuple[str, ...]] = (
         "patch_embedding",
         "positional_embedding",
         "sequence_encoder",
     )
 
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         embed_dim = self._check_block_widths()
         if self._cfg.class_token is not None:
             self.class_token = ClassToken(embed_dim, **self._cfg.class_token)
@@ -1032,6 +1025,7 @@ class AttentionPooledEncoderConfig:
 @requires_resource("patch_transformer")
 @resource("attention_pooled_encoder", session_type=TRAINING_SESSION_TYPE)
 @resource("attention_pooled_encoder", session_type=ANALYSIS_SESSION_TYPE)
+@configuration_schema(AttentionPooledEncoderConfig)
 class AttentionPooledEncoder(_BlockComposite):
     """Pool a token encoder's output by attention.
 
@@ -1046,13 +1040,11 @@ class AttentionPooledEncoder(_BlockComposite):
     Config: none (`{}`); a class token is configured on `patch_transformer`.
     """
 
-    config_schema = AttentionPooledEncoderConfig
-
     block_chain: ClassVar[tuple[str, ...]] = ("patch_transformer", "pooling")
     parallel_blocks: ClassVar[tuple[str, ...]] = ("pooling_query",)
 
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         self._check_block_widths()
 
     @property

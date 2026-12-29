@@ -6,7 +6,7 @@ from typing import Any, ClassVar
 
 from torchvision import datasets
 
-from naavik.components import resource
+from naavik.components import configuration_schema, resource
 from naavik.components.builtin.datasets.base import (
     TorchvisionDataset,
     TorchvisionDatasetConfig,
@@ -29,6 +29,7 @@ class ImageNetConfig(TorchvisionDatasetConfig):
 
 
 @resource("imagenet")
+@configuration_schema(ImageNetConfig)
 class ImageNet(TorchvisionDataset):
     """ImageNet as extracted class folders: `root/<split>/<wnid>/<image>`.
 
@@ -41,8 +42,6 @@ class ImageNet(TorchvisionDataset):
     the launching process, which constructs every rank's session, never
     does -- on a network filesystem each listing can take minutes.
     """
-
-    config_schema = ImageNetConfig
 
     # Obtained by hand from image-net.org: only verified.
     @classmethod

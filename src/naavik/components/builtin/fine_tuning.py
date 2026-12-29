@@ -31,6 +31,7 @@ from naavik.components import (
     TRAINING_SESSION_TYPE,
     ModuleResource,
     Resource,
+    configuration_schema,
     requires_resource,
     resource,
     role,
@@ -115,6 +116,7 @@ class ModulePartConfig:
 @requires_resource("source", local=True, description=_DESCRIPTIONS["source"])
 @resource("module_part", session_type=TRAINING_SESSION_TYPE)
 @resource("module_part", session_type=ANALYSIS_SESSION_TYPE)
+@configuration_schema(ModulePartConfig)
 class ModulePart(ModuleResource):
     """A part of the module resource bound to `source`, and one method of it.
 
@@ -135,10 +137,8 @@ class ModulePart(ModuleResource):
     uses the source.
     """
 
-    config_schema = ModulePartConfig
-
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         name = self._component_name()
         source = self.get_dependency("source")
         if not isinstance(source, nn.Module):
@@ -250,6 +250,7 @@ class FineTunedModelConfig(BackboneWithHeadConfig):
 @requires_resource("head", local=True, description=_DESCRIPTIONS["head"])
 @resource("backbone_with_head", session_type=TRAINING_SESSION_TYPE)
 @resource("backbone_with_head", session_type=ANALYSIS_SESSION_TYPE)
+@configuration_schema(BackboneWithHeadConfig)
 class BackboneWithHead(ModuleResource):
     """`head(pool(backbone(x)))`, with part of the backbone frozen.
 
@@ -282,10 +283,8 @@ class BackboneWithHead(ModuleResource):
       padded ones. Not combined with `backbone_output`.
     """
 
-    config_schema = BackboneWithHeadConfig
-
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         for role_name in ("backbone", "head"):
             part = self.get_dependency(role_name)
             if not isinstance(part, nn.Module):
@@ -420,6 +419,7 @@ class BackboneWithHead(ModuleResource):
 
 @resource("fine_tuned_model", session_type=TRAINING_SESSION_TYPE)
 @resource("fine_tuned_model", session_type=ANALYSIS_SESSION_TYPE)
+@configuration_schema(FineTunedModelConfig)
 class FineTunedModel(BackboneWithHead):
     """Deprecated: `backbone_with_head` under its former name.
 
@@ -429,16 +429,17 @@ class FineTunedModel(BackboneWithHead):
     under it; new configurations use `backbone_with_head`.
     """
 
-    config_schema = FineTunedModelConfig
-
-    def __init__(self, config: Mapping | None = None) -> None:
-        warnings.warn(
-            "fine_tuned_model is deprecated; use backbone_with_head, which "
-            "takes the same configuration (and adds pool)",
-            ConfigDeprecationWarning,
-            stacklevel=2,
-        )
-        super().__init__(config)
+    def _take_config(self, config: Mapping | None) -> Mapping | None:
+        # Here rather than in a constructor, so that a configuration refused
+        # (one with `pool`) still says which component takes it.
+        if "_given_config" not in self.__dict__:
+            warnings.warn(
+                "fine_tuned_model is deprecated; use backbone_with_head, which "
+                "takes the same configuration (and adds pool)",
+                ConfigDeprecationWarning,
+                stacklevel=2,
+            )
+        return super()._take_config(config)
 
     def _pool_mode(self) -> str | None:
         return None

@@ -221,8 +221,11 @@ all when another component requires it.
 
 A constructor with a positional parameter is still handed the mapping, as
 every constructor used to be: `__init__(self, config=None)` passes it on with
-`super().__init__(config)`, which sets `self._cfg`. Subclass a component whose
-constructor needs `config` (`def __init__(self, config)`) in this form.
+`super().__init__(config)`, which sets `self._cfg`. That works above any
+component, also one whose own constructor takes no `config` (the built-ins):
+it is parsed before the parent's constructor runs. The other way round, a
+parent that requires `config` (`def __init__(self, config)`) needs a subclass
+that takes it and passes it on.
 
 ### A subclass with more settings
 

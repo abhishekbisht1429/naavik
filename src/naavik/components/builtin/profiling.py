@@ -16,6 +16,7 @@ from naavik.components import (
     TRAINING_SESSION_TYPE,
     ExtendableComponent,
     LifecycleHook,
+    configuration_schema,
     hook,
 )
 from naavik.components.json_schema import Description, Minimum
@@ -178,6 +179,7 @@ _RUN_STATE_ATTR = "_profiler_run"
 
 @hook("profiler", session_type=TRAINING_SESSION_TYPE)
 @hook("profiler", session_type=ANALYSIS_SESSION_TYPE)
+@configuration_schema(ProfilerConfig)
 class Profiler(LifecycleHook, ExtendableComponent):
     """Record `torch.profiler` traces of chosen iterations.
 
@@ -195,7 +197,6 @@ class Profiler(LifecycleHook, ExtendableComponent):
     by a failure, is written with the iterations it did record.
     """
 
-    config_schema = ProfilerConfig
     call_every = 1
 
     @property

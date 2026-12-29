@@ -31,7 +31,14 @@ from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, NotRequired
 import numpy as np
 import torch
 
-from naavik.components import ExtendableComponent, LifecycleHook, hook, rank_zero_only, requires_resource
+from naavik.components import (
+    ExtendableComponent,
+    LifecycleHook,
+    configuration_schema,
+    hook,
+    rank_zero_only,
+    requires_resource,
+)
 from naavik.components.builtin.observability import (
     SessionMetrics,
     metrics_line,
@@ -530,6 +537,7 @@ def _value_files(name: str, value: Any, what: str, file_format: DataFileFormat, 
 @rank_zero_only
 @requires_resource("event_emitter")
 @hook("data_recorder")
+@configuration_schema(DataRecorderConfig)
 class DataRecorder(LifecycleHook, ExtendableComponent):
     """Records the iteration's values after its steps, each section on its
     own `call_every` (and on the first and last iteration):
@@ -552,15 +560,14 @@ class DataRecorder(LifecycleHook, ExtendableComponent):
     `call_every`.
     """
 
-    config_schema = DataRecorderConfig
     #: How the printed line starts.
     line_prefix = "Iteration"
     #: The format each file-writing section writes in.
     file_formats: ClassVar[dict[str, DataFileFormat]] = {"tensors": NpyFormat(), "tables": CsvFormat(),
                                                          "summaries": SummaryFormat(), "pictures": PngFormat()}
 
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         self._log_file = sys.stdout
         self._take_sections()
 

@@ -6,7 +6,7 @@ from typing import Any, Callable, ClassVar
 from torchvision import datasets
 from torchvision.transforms import v2
 
-from naavik.components import resource
+from naavik.components import configuration_schema, resource
 from naavik.components.builtin.datasets.base import (
     TorchvisionDataset,
     TorchvisionDatasetConfig,
@@ -23,6 +23,7 @@ class CIFAR10Config(TorchvisionDatasetConfig):
 
 
 @resource("cifar10")
+@configuration_schema(CIFAR10Config)
 class CIFAR10(TorchvisionDataset):
     """CIFAR-10: 32x32 images of 10 classes (50k train, 10k test).
 
@@ -30,7 +31,6 @@ class CIFAR10(TorchvisionDataset):
     presets resize afterwards when `image_size` asks for larger images.
     """
 
-    config_schema = CIFAR10Config
     IMAGE_SIZE = _NATIVE_SIZE
 
     # Both splits are one download into `root`.

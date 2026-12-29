@@ -18,10 +18,9 @@ from naavik.components import (
     Stateful,
 )
 from naavik import events
-from naavik.components import hook, rank_zero_only, requires_resource
+from naavik.components import configuration_schema, hook, rank_zero_only, requires_resource
 from naavik.components.base import ComponentDependencyError
 from naavik.components.config_schema import (
-    parse_component_config,
     positive_every,
 )
 from naavik.session.checkpoint_format import (
@@ -92,17 +91,16 @@ class CheckpointSaved:
 @rank_zero_only
 @requires_resource("event_emitter")
 @hook("checkpointer", tier=HookTier.OUTERMOST)    # saves after every other hook
+@configuration_schema(CheckpointerConfig)
 class Checkpointer(LifecycleHook, Stateful, ExtendableComponent):
     """Saves complete session checkpoints every `checkpoint_every`
     iterations and records each as a `checkpoint.saved` event."""
 
-    config_schema = CheckpointerConfig
-
-    def __init__(self, config: dict):
-        settings = parse_component_config(type(self), config)
-        self._config = config
+    def __init__(self) -> None:
+        super().__init__()
+        self._config = self._given_config
         self._checkpoints_dir = None
-        self.call_every = settings.checkpoint_every
+        self.call_every = self._cfg.checkpoint_every
 
     @override
     def pre_session(self, session: Session) -> Any:
@@ -173,9 +171,9 @@ class Checkpointer(LifecycleHook, Stateful, ExtendableComponent):
                 "Checkpointer session extension does not allow changes to: "
                 + names
             )
-        settings = parse_component_config(type(self), config)
+        self._parse_config_schema(config)
         self._config = deepcopy(dict(config))
-        self.call_every = settings.checkpoint_every
+        self.call_every = self._cfg.checkpoint_every
 
     @staticmethod
     def save_checkpoint(session: Session, path) -> str:

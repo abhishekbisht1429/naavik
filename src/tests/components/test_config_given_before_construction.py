@@ -20,6 +20,9 @@ from naavik.components import (
     requires_resource,
     resource,
 )
+from naavik.components.builtin.checkpointing import Checkpointer
+from naavik.components.builtin.distributed import DDPResource
+from naavik.components.builtin.transformer.components import ConvPatchEmbedding
 from naavik.session import TrainingSession
 from tests.test_utils import build_session
 
@@ -87,6 +90,8 @@ def test_a_wrong_configuration_is_refused_before_the_constructor_runs(config, pr
     with pytest.raises(ValueError, match=problem):
         Recorded(config)
     assert not ran
+    with pytest.raises(TypeError, match="config must be a mapping; got None"):
+        Recorded(None)
 
 
 def test_a_session_builds_it_and_restores_it(tmp_path):
@@ -242,3 +247,58 @@ def test_an_extension_parses_the_new_configuration(tmp_path):
     components.apply_extension_config("given_extendable", {"width": 5}, frozenset({("width",)}))
     assert _component(session, "given_extendable")._cfg == _Sizes(5)
     assert components.config_for_extension("given_extendable") == {"width": 5}
+
+
+class _PassesOn(_Encoder):
+    def __init__(self, config=None):
+        super().__init__(config)
+
+
+def test_a_subclass_that_takes_the_config_passes_it_to_a_parent_that_takes_none():
+    class ByKeyword(_Encoder):
+        def __init__(self, config):
+            super().__init__(config=dict(config, heads=3))
+
+    encoder = _PassesOn({"width": 4})
+    assert encoder._cfg == _Sizes(4) and encoder.net.in_features == 4 and encoder.config == {"width": 4}
+    assert ByKeyword({"width": 4})._cfg == _Sizes(4, heads=3)
+    again = pickle.loads(pickle.dumps(encoder))
+    torch.testing.assert_close(again.net.weight, encoder.net.weight)
+
+
+def test_a_projects_subclass_of_a_built_in_keeps_its_constructor(tmp_path):
+    @resource("given_old_style_patches")
+    class Patches(ConvPatchEmbedding):
+        def __init__(self, config=None):
+            super().__init__(config)
+            self.scale = nn.Parameter(torch.ones(1))
+
+    config = {"in_channels": 3, "patch_size": 4, "embed_dim": 8}
+    session = build_session(tmp_path, {"given_old_style_patches": config})
+    patches = _component(session, "given_old_style_patches")
+    assert patches.projection.out_channels == 8 and patches.config == config
+
+    restored = _component(
+        TrainingSession.from_state(pickle.loads(pickle.dumps(session.get_state()))), "given_old_style_patches")
+    torch.testing.assert_close(restored.projection.weight, patches.projection.weight)
+
+    class Saves(Checkpointer):
+        def __init__(self, config):
+            super().__init__(config)
+            self.saved = 0
+
+    saves = Saves({"checkpoint_every": 3})
+    assert saves.call_every == 3 and saves.get_state() == {"config": {"checkpoint_every": 3}}
+
+
+def test_ddp_is_built_by_hand_as_before():
+    class Ranked(DDPResource):
+        def __init__(self, config, rank=0, local_rank=None):
+            super().__init__(config, rank, local_rank)
+
+    config = {"world_size": 4}
+    for ddp in (DDPResource(config, 2, 1), DDPResource(config, rank=2, local_rank=1), Ranked(config, 2, 1)):
+        assert (ddp.world_size, ddp.rank, ddp.local_rank, ddp.config) == (4, 2, 1, config)
+    assert DDPResource(config).rank == -1
+    with pytest.raises(TypeError, match="too many arguments"):
+        DDPResource(config, 2, 1, 0)

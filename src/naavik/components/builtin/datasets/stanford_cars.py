@@ -5,7 +5,7 @@ from typing import Any, ClassVar
 
 from torchvision import datasets
 
-from naavik.components import resource
+from naavik.components import configuration_schema, resource
 from naavik.components.builtin.datasets.base import (
     TorchvisionDataset,
     TorchvisionDatasetConfig,
@@ -21,14 +21,13 @@ class StanfordCarsConfig(TorchvisionDatasetConfig):
 
 
 @resource("stanford_cars")
+@configuration_schema(StanfordCarsConfig)
 class StanfordCars(TorchvisionDataset):
     """Stanford Cars: 196 car models (8144 train, 8041 test). Reading it
     needs scipy; torchvision can no longer download it, so place the files
     under `root` by hand."""
 
     optional_distributions = (TORCHVISION, SCIPY)
-
-    config_schema = StanfordCarsConfig
 
     # torchvision can no longer download it: placed by hand, only verified.
     @classmethod

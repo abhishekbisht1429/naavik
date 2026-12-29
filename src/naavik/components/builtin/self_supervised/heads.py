@@ -23,6 +23,7 @@ from torch.nn import functional
 
 from naavik.components import (
     ModuleResource,
+    configuration_schema,
     resource,
 )
 from naavik.components.builtin.transformer.modules import (
@@ -140,6 +141,7 @@ class WeightNormLinear(nn.Module):
 
 
 @resource("projection_head")
+@configuration_schema(ProjectionHeadConfig)
 class ProjectionHead(ModuleResource):
     """An MLP head, optionally ending in DINO's weight-normalized prototypes.
 
@@ -149,10 +151,8 @@ class ProjectionHead(ModuleResource):
     keep it fixed early in training.
     """
 
-    config_schema = ProjectionHeadConfig
-
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         cfg = self._cfg
         dims = [cfg.in_dim, *[cfg.hidden_dim] * (cfg.num_layers - 1), cfg.out_dim]
         layers: list[nn.Module] = []

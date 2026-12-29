@@ -241,7 +241,7 @@ from typing import ClassVar
 
 from torchvision import datasets
 
-from naavik.components import resource
+from naavik.components import configuration_schema, resource
 from naavik.components.builtin.datasets import (
     TorchvisionDataset,
     TorchvisionDatasetConfig,
@@ -254,9 +254,8 @@ class Food101Config(TorchvisionDatasetConfig):
 
 
 @resource("food101")
+@configuration_schema(Food101Config)
 class Food101(TorchvisionDataset):
-    config_schema = Food101Config
-
     def _build_source(self):
         return datasets.Food101(
             root=self._cfg.root,

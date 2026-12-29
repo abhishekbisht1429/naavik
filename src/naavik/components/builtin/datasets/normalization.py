@@ -22,6 +22,7 @@ from naavik.components import (
     ANALYSIS_SESSION_TYPE,
     TRAINING_SESSION_TYPE,
     Step,
+    configuration_schema,
     requires_resource,
     step,
 )
@@ -60,6 +61,7 @@ class NormalizeImagesConfig:
 @requires_resource("dataset")
 @step("normalize_images", session_type=TRAINING_SESSION_TYPE)
 @step("normalize_images", session_type=ANALYSIS_SESSION_TYPE)
+@configuration_schema(NormalizeImagesConfig)
 class NormalizeImages(Step):
     """Turn a batch of ``uint8`` images into normalized ``float32`` ones.
 
@@ -72,10 +74,8 @@ class NormalizeImages(Step):
 
     optional_distributions = (TORCHVISION,)
 
-    config_schema = NormalizeImagesConfig
-
-    def __init__(self, config=None):
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         dataset = self.get_dependency("dataset")
         image_dtype = getattr(dataset, "image_dtype", None)
         if image_dtype != "uint8":

@@ -3,7 +3,8 @@ import inspect
 import warnings
 import weakref
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from functools import wraps
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from naavik.components.naming import parse_instance_name
@@ -119,17 +120,54 @@ _CONFIG_INJECTED_ATTR = "_config_injected"
 """Instance ``__dict__`` key set on a component whose configuration was
 given to it by naavik rather than to its constructor."""
 
+_GIVEN_CONFIG_ATTR = "_given_config"
+"""Instance ``__dict__`` key holding the configuration a component was built
+with, as it was given, once it has been parsed into ``self._cfg``."""
+
+
+def _takes_config(init: Callable) -> bool:
+    parameters = list(inspect.signature(init).parameters.values())[1:]
+    return any(
+        parameter.kind is not inspect.Parameter.KEYWORD_ONLY or parameter.name == "config"
+        for parameter in parameters
+    )
+
 
 def constructor_takes_config(component_class: type) -> bool:
     """Whether the constructor could be handed a configuration: it has a
     positional parameter (whatever its name), or takes `config` by keyword.
     One that could not has its configuration parsed into ``self._cfg`` before
     it runs (`_run_constructor`)."""
-    parameters = list(inspect.signature(component_class.__init__).parameters.values())[1:]
-    return any(
-        parameter.kind is not inspect.Parameter.KEYWORD_ONLY or parameter.name == "config"
-        for parameter in parameters
-    )
+    return _takes_config(component_class.__init__)
+
+
+def _split_config(init: Callable, args: tuple, kwargs: Mapping[str, Any]) -> tuple[Any, dict[str, Any]]:
+    """The configuration among the arguments given for `init`, which takes
+    none, and its own options: those by keyword, and any positional ones
+    after the configuration, which fill its keyword-only parameters in order
+    (a constructor that took the configuration first took them so)."""
+    options = dict(kwargs)
+    if not args:
+        return options.pop("config"), options
+    names = list(inspect.signature(init).parameters)[1:]
+    if len(args) - 1 > len(names) or {"config", *names[:len(args) - 1]} & set(options):
+        raise TypeError(f"{init.__qualname__}() was given too many arguments")
+    options.update(zip(names, args[1:]))
+    return args[0], options
+
+
+def _accepting_config(init: Callable) -> Callable:
+    """`init`, a constructor that takes no configuration, also accepting one
+    from a subclass's constructor that does (``super().__init__(config)``):
+    it is parsed into ``self._cfg`` before `init` runs."""
+    @wraps(init)
+    def accepting(self, *args, **kwargs):
+        if args or "config" in kwargs:
+            config, kwargs = _split_config(init, args, kwargs)
+            self._take_config(config)
+        return init(self, **kwargs)
+
+    return accepting
 
 
 def _run_constructor(component: Any, args: tuple, kwargs: Mapping[str, Any]) -> None:
@@ -144,17 +182,18 @@ def _run_constructor(component: Any, args: tuple, kwargs: Mapping[str, Any]) -> 
     if not given or constructor_takes_config(type(component)):
         type(component).__init__(component, *args, **kwargs)
         return
-    if len(args) > 1 or (args and "config" in kwargs):
-        raise TypeError(
-            f"{type(component).__name__} takes its configuration as its only "
-            "positional argument"
-        )
-    options = dict(kwargs)
-    config = args[0] if args else options.pop("config")
+    config, options = _split_config(type(component).__init__, args, kwargs)
     problem = undeclared_config_problem(type(component), config)
     if problem is not None:
         raise TypeError(problem)
-    component._parse_config_schema(config)
+    try:
+        component._take_config(config)
+    except (TypeError, ValueError) as error:
+        if config is not None:
+            raise
+        # None stands for no configuration: only right where none is needed.
+        name = type(component)._component_name()
+        raise TypeError(f"{name} config must be a mapping; got None ({error})") from error
     # Through __dict__: no nn.Module.__init__ has run yet.
     state = component.__dict__
     state[_CONFIG_INJECTED_ATTR] = True
@@ -262,6 +301,9 @@ class ComponentMeta(CaptureInitMeta):
         return instance
 
     def __new__(mcls, name, bases, namespace):
+        init = namespace.get("__init__")
+        if inspect.isfunction(init) and not _takes_config(init):
+            namespace = {**namespace, "__init__": _accepting_config(init)}
         cls = super().__new__(mcls, name, bases, namespace)
 
         if getattr(cls, "_context_managed_lifecycle", False):
@@ -371,16 +413,20 @@ class Component(ABC, metaclass=ComponentMeta):
 
     def _take_config(self, config: Mapping | None) -> Mapping | None:
         """The configuration of a component being constructed, parsed into
-        ``self._cfg``: `config`, or the one naavik gave it, already parsed."""
-        if not self.__dict__.get(_CONFIG_INJECTED_ATTR):
-            self._parse_config_schema(config)
-            return config
-        if config is not None:
+        ``self._cfg``: `config`, or the one it was already given -- by
+        naavik, or by a subclass's constructor to one that takes none."""
+        # Through __dict__: no nn.Module.__init__ may have run yet.
+        state = self.__dict__
+        if config is None and _GIVEN_CONFIG_ATTR in state:
+            return state[_GIVEN_CONFIG_ATTR]
+        if state.get(_CONFIG_INJECTED_ATTR):
             raise TypeError(
                 f"{type(self).__name__} was given its configuration by naavik, "
                 "which reads it into self._cfg: call super().__init__() without one"
             )
-        return self._init_args["args"][0]
+        self._parse_config_schema(config)
+        state[_GIVEN_CONFIG_ATTR] = config
+        return config
 
     def context_reads(self) -> dict[str, str]:
         """Return the `iteration_context` values this instance reads, as

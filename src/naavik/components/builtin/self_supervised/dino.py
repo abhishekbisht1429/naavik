@@ -9,7 +9,6 @@ every rank's batch so all ranks keep the same one.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Annotated, Any, override
 
@@ -19,6 +18,7 @@ from torch import distributed
 from naavik.components import (
     TRAINING_SESSION_TYPE,
     StatefulStep,
+    configuration_schema,
     requires_resource,
     step,
 )
@@ -115,6 +115,7 @@ class DINOLossConfig:
 
 @requires_resource("optimizer")
 @step("dino_distillation_loss", session_type=TRAINING_SESSION_TYPE)
+@configuration_schema(DINOLossConfig)
 class DINOLoss(StatefulStep):
     """Read the student's and teacher's head outputs; write DINO's loss.
 
@@ -123,10 +124,8 @@ class DINOLoss(StatefulStep):
     `torch.distributed` is initialized.
     """
 
-    config_schema = DINOLossConfig
-
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         self._schedule: Schedule = self._cfg.teacher_temp
         self._length: int | None = None
         self._center = torch.zeros(1, self._cfg.out_dim)

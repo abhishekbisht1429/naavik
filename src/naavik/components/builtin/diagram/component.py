@@ -14,6 +14,7 @@ from naavik.components import (
     ANALYSIS_SESSION_TYPE,
     TRAINING_SESSION_TYPE,
     SessionHook,
+    configuration_schema,
     hook,
     rank_zero_only,
     requires_resource,
@@ -137,6 +138,7 @@ _RUN_STATE_ATTR = "_model_diagram_run"
 @requires_resource("model")
 @hook("model_diagram", session_type=TRAINING_SESSION_TYPE)
 @hook("model_diagram", session_type=ANALYSIS_SESSION_TYPE)
+@configuration_schema(ModelDiagramConfig)
 class ModelDiagram(SessionHook):
     """Draw the model being run, and how its components are wired.
 
@@ -157,8 +159,6 @@ class ModelDiagram(SessionHook):
     reported as a warning. The recording adds a little Python work to that
     one forward call and is removed right after it.
     """
-
-    config_schema = ModelDiagramConfig
 
     @property
     def _run(self) -> _RunState:

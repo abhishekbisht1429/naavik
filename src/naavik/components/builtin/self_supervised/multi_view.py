@@ -11,7 +11,7 @@ view order: `(V * B, ...)`, view `v` at rows `v*B:(v+1)*B`.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Annotated, Any
 
@@ -23,6 +23,7 @@ from naavik.components import (
     TRAINING_SESSION_TYPE,
     ModuleResource,
     Resource,
+    configuration_schema,
     requires_resource,
     resource,
     role,
@@ -60,6 +61,7 @@ class MultiViewConfig:
 @requires_resource("network", local=True, description=_NETWORK)
 @resource("multi_view", session_type=TRAINING_SESSION_TYPE)
 @resource("multi_view", session_type=ANALYSIS_SESSION_TYPE)
+@configuration_schema(MultiViewConfig)
 class MultiView(ModuleResource):
     """Encode a list of view batches with the network bound to `network`.
 
@@ -67,10 +69,8 @@ class MultiView(ModuleResource):
     own weights; this component owns none.
     """
 
-    config_schema = MultiViewConfig
-
-    def __init__(self, config: Mapping | None = None) -> None:
-        super().__init__(config)
+    def __init__(self) -> None:
+        super().__init__()
         network = self.get_dependency("network")
         if not isinstance(network, nn.Module):
             raise TypeError(

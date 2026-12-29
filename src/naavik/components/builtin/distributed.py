@@ -12,6 +12,7 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 
 from naavik.components import (
     Resource,
+    configuration_schema,
     requires_resource,
     resource,
     role,
@@ -126,19 +127,17 @@ class DDPConfig:
 @singleton
 @requires_resource("model")
 @resource("ddp", session_type="training")
+@configuration_schema(DDPConfig)
 class DDPResource(Resource):
     """Initializes distributed execution and wraps the `model` resource
     for data-parallel training."""
 
-    config_schema = DDPConfig
-
-    def __init__(self, config: dict, rank: int = -1, local_rank: int | None = None):
-        from naavik.components.config_schema import parse_component_config
-
+    def __init__(self, *, rank: int = -1, local_rank: int | None = None):
+        super().__init__()
         # The config as given: the engine reads it back (`config`) to
         # decide a resumed launch's topology.
-        self._config = config
-        settings = parse_component_config(type(self), config)
+        self._config = config = self._given_config
+        settings = self._cfg
         self._world_size = settings.world_size
         self._backend = settings.backend
         self._rank = rank
