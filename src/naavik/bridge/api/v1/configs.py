@@ -603,12 +603,18 @@ def save_config(save: SaveAs, request: Request) -> Any:
 
 def checked_edit(edit: Edit, root: Path) -> edits.ConfigEdit:
     """`edit` in the domain's terms, refused unless it applies as its files
-    are now, inside the repository (`edits.resolve_or_refuse`)."""
+    are now, inside the repository (`edits.resolve_or_refuse`), and what it
+    includes besides may be launched."""
+    from naavik.launcher.errors import PlanError
+
     domain = edit.domain(root)
     reader = ConfinedFiles([root])
     resolved = edits.resolve_or_refuse(domain, reader=reader)
     if not domain.includes:
         return domain
+    # Said here: as overrides, below, the compiler cannot tell which file set what.
+    if resolved.launch_problems:
+        raise PlanError(list(resolved.launch_problems))
     # The compiler launches the saved base with recipe overrides. Carry the
     # draft includes in those overrides so the launch matches its canvas.
     base = edits.ConfigEdit(domain.base_file, domain.sources)
