@@ -1,0 +1,10 @@
+/* While its box's size changes (`watchSettledSize`), a drawing keeps its layout, clipped to the box (an `<svg>` shrunk
+   to fit it as a picture, by the compositor: nothing laid out or drawn again); drawn anew once the size settles. */
+[data-resizing] {
+  overflow: hidden;
+}
+
+[data-resizing] > svg {
+  transform-origin: 0 0;
+  will-change: transform;
+}

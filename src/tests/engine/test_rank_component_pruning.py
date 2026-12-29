@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from training_framework.components import (
+from naavik.components import (
     Resource,
     Step,
     rank_zero_only,
@@ -21,8 +21,8 @@ from training_framework.components import (
     resource,
     step,
 )
-from training_framework.engine import TrainingEngine, load_session_for_worker
-from training_framework.session import TRAINING_SESSION_TYPE, TrainingSession
+from naavik.engine import TrainingEngine, load_session_for_worker
+from naavik.session import TRAINING_SESSION_TYPE, TrainingSession
 from tests.test_utils import (
     COMPONENTS_PACKAGE,
     component_names,
@@ -78,6 +78,7 @@ def test_a_secondary_rank_drops_only_the_rank_zero_only_components(tmp_path):
         "it_3d45_model",
         "it_3d45_train",
         "it_3d45_rank0_hook",
+        "event_emitter",            # the checkpointer's; on every rank
     }
 
 
@@ -92,6 +93,7 @@ def test_rank_zero_keeps_every_configured_component(tmp_path):
         "it_3d45_rank0_hook",
         "logger",
         "checkpointer",
+        "event_emitter",
     }
 
 
@@ -105,6 +107,7 @@ def test_the_config_key_keeps_a_component_off_a_secondary_rank(tmp_path):
         "ddp",
         "it_3d45_model",
         "it_3d45_train",
+        "event_emitter",
     }
 
 

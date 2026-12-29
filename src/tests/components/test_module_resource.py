@@ -11,7 +11,7 @@ import torch
 from torch import nn
 
 from tests.test_utils import build_session, make_config, resource_named
-from training_framework.components import (
+from naavik.components import (
     ComponentDependencyError,
     component_registry,
     ModuleResource,
@@ -19,9 +19,9 @@ from training_framework.components import (
     requires_resource,
     resource,
 )
-from training_framework.components.builtin import Checkpointer
-from training_framework.engine import load_session_for_worker
-from training_framework.session import AnalysisSession, TrainingSession
+from naavik.components.builtin import Checkpointer
+from naavik.engine import load_session_for_worker
+from naavik.session import AnalysisSession, TrainingSession
 
 
 class PicklableEncoder(ModuleResource):
@@ -428,16 +428,17 @@ def test_a_child_shared_by_two_models_is_restored_as_one_instance(tmp_path):
     assert resource_named(restored, "mr_second_model").mr_encoder is encoder
 
 
-def test_pickling_uses_the_stateful_reconstruction_envelope():
-    # nn.Module defines __getstate__/__setstate__ and would otherwise shadow
-    # Stateful's envelope through the MRO.
+def test_a_module_resource_pickles_as_a_module():
+    # Its attributes, as any module is pickled -- not rebuilt from get_state.
     encoder = PicklableEncoder({})
+    with torch.no_grad():
+        encoder.linear.weight.fill_(0.5)
+    encoder.note = "set after construction"
 
-    state = encoder.__getstate__()
+    restored = pickle.loads(pickle.dumps(encoder))
 
-    assert state["__training_framework_pickle_version__"] == 1
-    assert state["init_args"] == {"args": ({},), "kwargs": {}}
-    assert set(state["state"]["state_dict"]) == {"linear.weight", "linear.bias"}
+    assert restored.note == "set after construction"
+    torch.testing.assert_close(restored.linear.weight, encoder.linear.weight)
 
 
 def test_a_saved_checkpoint_restores_the_composed_model(tmp_path):
@@ -534,7 +535,7 @@ def test_a_composed_model_is_loaded_for_analysis_by_trained_model(tmp_path):
             "sessions_dir": str(tmp_path / "analysis"),
             "max_iterations": 1,
             "device": "cpu",
-            "components_package": "training_framework.components.builtin",
+            "components_package": "naavik.components.builtin",
         },
         "trained_model": {"model_checkpoint_path": str(checkpoint_path)},
     })

@@ -3,7 +3,12 @@
 [← Docs](../README.md) · [Project README](../../README.md)
 
 Workflow code in this framework is written as **components**: resources, hooks,
-and steps. This page introduces the three kinds, how to give one state that
+and steps. A resource holds state the session shares (a model, a dataset);
+a step is the iteration's own work, ordered by the values it reads and
+writes; a hook runs around the steps: before or after an iteration (every
+`call_every` iterations) or at the session's start and end. Use a step for
+anything that computes the iteration's values, a hook for work around them,
+such as logging, checkpointing, or preparing each iteration. This page introduces the three kinds, how to give one state that
 survives a checkpoint, and how the framework finds your classes. It picks up
 where the quick start in the project README leaves off, and assumes you have
 run that example once.
@@ -13,8 +18,8 @@ run that example once.
 A resource owns an object or service whose lifecycle follows the session context.
 
 ```python
-from training_framework.components import Resource, resource
-from training_framework.session import TrainingSession
+from naavik.components import Resource, resource
+from naavik.session import TrainingSession
 
 
 @resource("dataset")
@@ -35,7 +40,7 @@ class DatasetResource(Resource):
 
 `dataset` above is an example of a declared role: the built-in `DataManager`
 requires a `dataset` Resource but the framework ships no implementation for
-it. See [Component bindings](02-wiring-components.md#component-bindings) for how such roles are
+it. See [Role bindings](02-wiring-components.md#role-bindings) for how such roles are
 declared and satisfied.
 
 Resources are set up before session hooks and torn down in reverse resource order.
@@ -87,8 +92,8 @@ post-session cleanup.
 A step performs one unit of work during every iteration:
 
 ```python
-from training_framework.components import Step, step
-from training_framework.session import TrainingSession
+from naavik.components import Step, step
+from naavik.session import TrainingSession
 
 
 @step("train")
@@ -110,7 +115,7 @@ writes are what `run` returns:
 ```python
 import torch
 
-from training_framework.components import Step, reads, step, writes
+from naavik.components import Step, reads, step, writes
 
 
 @reads("logits", "targets")
@@ -164,7 +169,7 @@ def set_state(self, state) -> None:
 
 The framework captures each component's constructor arguments and uses them to
 reconstruct the component before calling `set_state()`. Reconstruction happens
-prerequisite-first, so a component that took hold of another one while it was
+dependency-first, so a component that took hold of another one while it was
 being built holds it again, and state is restored only after every component
 exists.
 

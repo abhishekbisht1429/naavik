@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 import torch
 
-from training_framework.engine import (
+from naavik.engine import (
     Configurator,
     LaunchTopology,
     TrainingEngine,
@@ -17,8 +17,8 @@ from training_framework.engine import (
     load_session_for_worker,
     resolve_launch_topology,
 )
-from training_framework.engine.topology import pin_process_device
-from training_framework.session import TrainingSession
+from naavik.engine.topology import pin_process_device
+from naavik.session import TrainingSession
 from tests.test_utils import (
     COMPONENTS_PACKAGE,
     register_test_components,
@@ -155,6 +155,34 @@ def test_gloo_never_claims_a_gpu(monkeypatch):
 
 def test_pinning_is_skipped_without_a_topology():
     assert pin_process_device(None, 0) is None
+
+
+def _wants(device: str) -> dict[str, Any]:
+    return {"config": {"session_config": {"device": device}}}
+
+
+def test_a_session_device_without_an_ordinal_pins_the_one_cuda_work_goes_to(monkeypatch):
+    """A gloo group pins what the session names; a bare `cuda` is pinned by
+    the ordinal of the device CUDA work goes to now (torch refuses `cuda`)."""
+    _cuda(monkeypatch, 2)
+    pinned = []
+    monkeypatch.setattr(torch.cuda, "current_device", lambda: 1)
+    monkeypatch.setattr(torch.cuda, "set_device", pinned.append)
+    topology = resolve_launch_topology(_ddp_config(world_size=2))
+
+    assert pin_process_device(topology, 1, _wants("cuda")) == torch.device("cuda", 1)
+    assert pin_process_device(topology, 1, _wants("cuda:0")) == torch.device("cuda", 0)
+    assert pin_process_device(topology, 1, _wants("cpu")) is None
+    assert pinned == [torch.device("cuda", 1), torch.device("cuda", 0)]
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="pins a real CUDA device")
+def test_a_gloo_worker_on_cuda_is_pinned_on_a_real_gpu():
+    topology = resolve_launch_topology(_ddp_config(world_size=2))
+
+    device = pin_process_device(topology, 1, _wants("cuda"))
+
+    assert device == torch.device("cuda", torch.cuda.current_device())
 
 
 def test_local_rank_wraps_over_the_visible_devices(monkeypatch):
@@ -505,7 +533,7 @@ def test_without_a_topology_only_the_rank_is_settled(tmp_path):
 def test_resuming_accepts_topology_overrides(monkeypatch):
     monkeypatch.setattr(sys, "argv", [
         "pytest",
-        "--resume-session", "checkpoint",
+        "--resume-session-from-checkpoint", "checkpoint",
         "--override", "ddp.world_size=4", "ddp.master_port=29777",
     ])
 
@@ -521,7 +549,7 @@ def test_resuming_accepts_topology_overrides(monkeypatch):
 def test_resuming_rejects_session_configuration_overrides(monkeypatch):
     monkeypatch.setattr(sys, "argv", [
         "pytest",
-        "--resume-session", "checkpoint",
+        "--resume-session-from-checkpoint", "checkpoint",
         "--override", "optimizer.kwargs.lr=0.1",
     ])
 
@@ -532,7 +560,7 @@ def test_resuming_rejects_session_configuration_overrides(monkeypatch):
 def test_extending_separates_topology_from_session_overrides(monkeypatch):
     monkeypatch.setattr(sys, "argv", [
         "pytest",
-        "--extend-session", "checkpoint",
+        "--extend-session-from-checkpoint", "checkpoint",
         "--override",
         "ddp.world_size=4",
         "session_config.max_iterations=10",
@@ -549,7 +577,7 @@ def test_extending_separates_topology_from_session_overrides(monkeypatch):
 def test_extending_with_only_a_topology_override_is_allowed(monkeypatch):
     monkeypatch.setattr(sys, "argv", [
         "pytest",
-        "--extend-session", "checkpoint",
+        "--extend-session-from-checkpoint", "checkpoint",
         "--override", "ddp.world_size=4",
     ])
 

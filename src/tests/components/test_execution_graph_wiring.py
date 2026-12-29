@@ -17,9 +17,9 @@ import torch
 from torch import nn
 
 from tests.test_utils import make_config
-from training_framework.components import Resource, requires_resource, resource
-from training_framework.components.builtin import TrainedModel
-from training_framework.session import TrainingSession
+from naavik.components import Resource, requires_resource, resource
+from naavik.components.builtin import TrainedModel
+from naavik.session import TrainingSession
 
 
 def declare_components():
@@ -79,7 +79,7 @@ def test_per_consumer_wiring_is_listed_with_the_bindings(tmp_path):
 def test_a_session_wired_only_per_consumer_still_shows_its_bindings(tmp_path):
     graph = wired_session(tmp_path, flat_binding=False).execution_graph()
 
-    assert "COMPONENT BINDINGS" in graph
+    assert "ROLE BINDINGS" in graph
     assert "  graph_consumer: graph_role -> graph_dep#b" in graph
 
 

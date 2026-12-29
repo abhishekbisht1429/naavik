@@ -1,0 +1,167 @@
+/** An analysis mission's configuration selected: its score (at each training run's latest checkpoint analysed, or
+ * its best) and spread, the training configuration it analysed, the settings it changed from the files as written
+ * (the training's, `source`, and its own), its values along training beside the best's, its experiments by launch
+ * (what each read), and what to do with it: open the training mission, compare it, analyse again, pick
+ * checkpoints to analyse. */
+
+import { Menu } from "@mantine/core";
+import { Link } from "@tanstack/react-router";
+
+import { AnchorLink, MenuItemLink } from "../../../ui/links";
+import { ComparePair } from "./ComparePair";
+import { FoldButton, PanelBody } from "./PanelFold";
+import { ValueChange } from "./ValueChange";
+
+import { iterationSpan, launchReads, namesText, provenanceText, stepText } from "./analyses";
+import { AlongOrSaid } from "./AlongTraining";
+import { differences, fileShort, type Overview, scoreColour, scoredBy, scoreFormat, scoreRange, settingNames, shortText, standing, startNames, valueNames, valueText } from "./overview";
+import type { SelectedProps } from "./SelectedConfiguration";
+import { againLink, overviewLink } from "./overviewAddress";
+import { launchPage } from "../../home/pages";
+import { jobAndRecipe } from "../../launches/experimentTree";
+import { plural } from "../../missions/describe";
+
+export function SelectedAnalysis({ overview, asked, index, names, launchNumbers, file, comparing, onCompare, compared, onCloseCompare, onFold }: SelectedProps) {
+  const configuration = overview.configurations[index]!;
+  const settings = settingNames(overview.facts);
+  const starts = startNames(overview);
+  const values = overview.configurations.flatMap((each) => (each.score ? [each.score.mean] : []));
+  const format = scoreFormat(values.length ? values : overview.experiments.flatMap((each) => (each.value !== null && each.value !== undefined ? [each.value] : [])));
+  const range = scoreRange(overview);
+  const score = configuration.score;
+  const colour = range && score ? scoreColour(score.mean, range.worst, range.best) : "#7f8bb0";
+  const by = scoredBy(overview);
+  const changed = differences(overview, index, settings);
+  const experiments = overview.experiments.filter((experiment) => experiment.configuration === index);
+  const start = overview.starts[configuration.start]!;
+  const trainedFiles = [...new Set(overview.trained.flatMap((item) => (item.file ? [item.file] : [])))];
+  const sourceChanges = changed.filter((difference) => overview.facts[difference.fact]?.source);
+  const along = configuration.along;
+  const best = overview.best;
+  const bestAlong = best !== null && best !== undefined && best !== index ? overview.configurations[best]!.along : [];
+  const latest = along.length ? along[along.length - 1]! : null;
+  const checkpoint = overview.outcome?.reading === "best" ? "best" : "latest";
+  const { rank, other: runnerUp } = standing(overview, index);
+  const job = experiments[0] ? jobAndRecipe(experiments[0].name)?.job : undefined;
+  const sources = [...new Map(experiments.flatMap((experiment) => (experiment.source ? [[experiment.source.experiment, experiment.source] as const] : []))).values()];
+
+  // Its own settings only: the training it read is a source, picked again.
+  const analyseAgain = file === null ? null : againLink(file, overview, changed.filter((difference) => !overview.facts[difference.fact]?.source),
+    { job: job ?? "again", name: `again-${names[index]!.toLowerCase()}`, sessionFile: start.session_file });
+
+  return (
+    <section className="mo-panel" aria-label="The selected configuration" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div className="mo-panel-head">
+        <span className="mo-title">{names[index]} · selected</span>
+        <span className="mo-note" style={{ flex: 1 }}>{configuration.experiments.length ? "an analysis configuration" : "not analysed"}</span>
+        {trainedFiles.map((trained) => (
+          <Link key={trained} className="mo-button" data-tone="go" aria-label={`Open in ${fileShort(trained)}`} {...overviewLink(trained)}>
+            Open in {fileShort(trained)} ↗
+          </Link>
+        ))}
+        {onFold && <FoldButton onFold={onFold} />}
+      </div>
+      <PanelBody label="Of the selected configuration">
+        <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
+          <span className="mo-mono" style={{ fontSize: 34, fontWeight: 700, color: colour, lineHeight: 1 }} aria-label="Its score">
+            {score ? format(score.mean) : "–"}
+          </span>
+          <span style={{ fontSize: 12.5 }}>
+            {score
+              ? <>{by.tag} at the {checkpoint} checkpoint{checkpoint === "latest" && latest ? ` (${stepText(latest.iteration)})` : ""}
+                {" · "}{score.std !== null && score.std !== undefined ? `±${format(score.std)} over ` : ""}{plural(score.n, "training run")}</>
+              : configuration.experiments.length ? "its analyses are not read here" : "no analysis of this training configuration"}
+            <br />
+            <span className="mo-dim">
+              the analysis of {trainedFiles.map(fileShort).join(", ") || "the training"}: {start.source_file ? fileShort(start.source_file) : "?"}
+              {sourceChanges.map((difference) => `, ${difference.name.replace(/^source /, "")} ${shortText(valueText(difference.value.value, difference.value.present))}`).join("")}
+              {score && runnerUp ? ` · ${rank === 0 ? "2nd best" : "best"}: ${format(runnerUp.mean)} (${names[runnerUp.at]})` : ""}
+            </span>
+          </span>
+        </div>
+
+        <div>
+          <div className="mo-title" style={{ marginBottom: 4 }}>Differs from the files as written</div>
+          <div className="mo-rows" style={{ gridTemplateColumns: "var(--mo-name-track) minmax(0, auto) minmax(0, auto)" }} aria-label="Its settings changed">
+            {changed.map((difference) => (
+              <div key={difference.fact} style={{ display: "contents" }}>
+                <span title={difference.address}>{difference.name}{overview.facts[difference.fact]?.source ? "" : " (its own)"}</span>
+                <ValueChange written={difference.written} value={difference.value} text={valueNames(overview)} />
+                <span className="mo-dim" style={{ fontSize: 11.5, textAlign: "right" }} title={difference.value.origin?.at ?? undefined}>
+                  {provenanceText(overview, index, difference, launchNumbers, file)}
+                </span>
+              </div>
+            ))}
+            <span>files as written</span>
+            <span className="mo-mono" style={{ fontWeight: 700 }}>{starts[configuration.start]}</span>
+            <span />
+          </div>
+        </div>
+
+        <AlongOrSaid quantity={by.tag} label={`${by.tag} of ${names[index]} along training`} format={format}
+          heading={`${by.tag} along training`} detail="at each checkpoint's iteration"
+          lines={[{ name: names[index]!, points: along }, ...(bestAlong.length ? [{ name: names[best!]!, points: bestAlong }] : [])]} />
+
+        {experiments.length > 0 && <ItsExperiments overview={overview} experiments={experiments} launchNumbers={launchNumbers} file={file} />}
+
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <button type="button" className="mo-button" data-active={comparing || undefined} onClick={onCompare}
+            aria-pressed={comparing}>{comparing ? "Click another configuration…" : "Compare with…"}</button>
+          {analyseAgain && <Link className="mo-button" {...analyseAgain}>Analyse again with…</Link>}
+          <Menu position="bottom-start" withinPortal>
+            <Menu.Target>
+              <button type="button" className="mo-button" disabled={sources.length === 0}>Pick checkpoints</button>
+            </Menu.Target>
+            <Menu.Dropdown>
+              <Menu.Label>The training runs it read</Menu.Label>
+              {sources.map((source) => (
+                <MenuItemLink key={source.experiment} {...launchPage(source.launch)}
+                  search={{ analyseExperiment: source.name }}>
+                  {source.name}
+                </MenuItemLink>
+              ))}
+            </Menu.Dropdown>
+          </Menu>
+        </div>
+        {compared !== null && compared !== index && <ComparePair overview={overview} asked={asked} a={index} b={compared} names={names} onClose={onCloseCompare} />}
+      </PanelBody>
+    </section>
+  );
+}
+
+/** Its experiments by launch: their names in short, what each launch's read (the training's file and launch,
+ * its runs), over which checkpoints. */
+function ItsExperiments({ overview, experiments, launchNumbers, file }: {
+  overview: Overview; experiments: Overview["experiments"]; launchNumbers: ReadonlyMap<string, number>; file: string | null;
+}) {
+  const reads = launchReads(overview);
+  const mission = file ? fileShort(file).replace(/\.ya?ml$/, "") : "launch";
+  const byLaunch = new Map<string, Overview["experiments"]>();
+  for (const experiment of experiments) byLaunch.set(experiment.launch, [...(byLaunch.get(experiment.launch) ?? []), experiment]);
+  return (
+    <div aria-label="Its experiments">
+      <div className="mo-title" style={{ marginBottom: 4 }}>Its experiments ({experiments.length})</div>
+      {[...byLaunch].map(([launch, mine]) => {
+        const iterations = mine.flatMap((experiment) => (experiment.source ? [experiment.source.iteration] : []));
+        const span = iterationSpan(iterations);
+        return (
+          <div key={launch} className="mo-experiments-row">
+            <AnchorLink {...launchPage(launch)} className="mo-mono mo-open" style={{ color: "#5ce1ff", fontWeight: 700 }}
+              title="Open its launch page">{mission} #{launchNumbers.get(launch) ?? "?"} ↗</AnchorLink>
+            <span className="mo-mono">
+              {namesText(mine.map((experiment) => experiment.name))}{reads.get(launch) ? ` ← ${reads.get(launch)}` : ""}
+              <br />
+              <span className="mo-dim">
+                {namesText([...new Set(mine.flatMap((experiment) => (experiment.source ? [experiment.source.name] : [])))]) || "what it read is not known here"}
+                {span ? ` · ${span}` : ""}
+              </span>
+            </span>
+          </div>
+        );
+      })}
+      <div className="mo-dim" style={{ fontSize: 11.5, marginTop: 4 }}>
+        a dot: what trained the checkpoint + its own settings; the training seed is a seed; checkpoints are its curve.
+      </div>
+    </div>
+  );
+}

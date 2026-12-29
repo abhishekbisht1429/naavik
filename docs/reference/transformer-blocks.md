@@ -2,7 +2,7 @@
 
 [← Docs](../README.md) · [Project README](../../README.md)
 
-Generic, swappable transformer building blocks, plus the two composite models
+Generic, swappable transformer building blocks, plus the three composite models
 that wire them together. This page lists each block's configuration keys and
 the role it fills.
 
@@ -11,7 +11,7 @@ that page first if you want to add a block of your own.
 
 ## The blocks
 
-`training_framework.components.builtin.transformer` provides generic
+`naavik.components.builtin.transformer` provides generic
 transformer building blocks you can swap in and out. Each block is a
 `ModuleResource`: it creates its own weights in `__init__`, owns and
 checkpoints them, and is configured, bound and shared like any other
@@ -19,7 +19,7 @@ component. `transformer/modules.py` keeps only what is not a component --
 `ClassToken`, whose weights belong to the composite that prepends it, and
 `TokenReduction`, which wraps a user-supplied encoder.
 
-| Block | Config keys | Fills role |
+| Block | Config keys | Fills block |
 |---|---|---|
 | `conv_patch_embedding` | `in_channels, patch_size, embed_dim, bias=True` | `patch_embedding` |
 | `learned_positional_embedding_2d` | `grid_size, embed_dim, init="zeros", init_std=0.02, interpolation_mode="bilinear"` | `positional_embedding` |
@@ -37,7 +37,12 @@ when the component is constructed -- before any worker starts.
 positional table is resized for inputs whose patch grid differs from
 `grid_size`.
 
-The role contracts are also declared as `typing.Protocol`s
+The blocks a composite is built from are its *local dependencies*
+([Global roles and local dependencies](../guide/02-wiring-components.md#global-roles-and-local-dependencies)):
+each composite is wired to its blocks in its own entry, under
+`dependency_bindings`, never through the top-level `role_bindings`.
+
+The block contracts are also declared as `typing.Protocol`s
 (`PatchEmbeddingBlock`, `PositionalEmbeddingBlock`, `SequenceEncoderBlock`,
 `PoolingBlock`, `PoolingQueryBlock`), so a type checker can verify your own
 block against the role it fills.
@@ -55,7 +60,7 @@ conditioned_pooling_query:
   embed_dim: 256
   inputs:
     obj_patch:                 # the keyword this input is passed as
-      module: training_framework.components.builtin.transformer.ConvPatchEmbedding
+      module: naavik.components.builtin.transformer.ConvPatchEmbedding
       in_channels: 3           # any other key goes to the module constructor
       patch_size: 16
       embed_dim: 256
@@ -70,7 +75,7 @@ conditioned_pooling_query:
 `module` is a dotted path to any `nn.Module` subclass, including your own and
 including a block component the session does not need to drive -- a component
 encoder takes its keys as its configuration, and its weights are checkpointed
-inside the query that owns it. A component that declares prerequisites or a
+inside the query that owns it. A component that declares dependencies or a
 lifecycle is rejected, since neither would run here; bind that one to a role
 instead. `reduce` wraps the module in `TokenReduction`,
 which turns `(B, N, D)` tokens into one `(B, D)` vector -- that is how a patch
@@ -80,9 +85,9 @@ built; any other module is checked on its first forward pass.
 
 ## Models
 
-Two composite resources, registered for both training and analysis
-sessions, depend on the roles above. Their only config key is `class_token`
-(see below); otherwise use `{}`:
+Three composite resources, registered for both training and analysis
+sessions, depend on the roles above. The first two take one config key,
+`class_token` (see below); otherwise use `{}`:
 
 - `patch_transformer` requires `patch_embedding`, `positional_embedding` and
   `sequence_encoder`. `model(images, key_padding_mask=None)` returns
@@ -90,6 +95,13 @@ sessions, depend on the roles above. Their only config key is `class_token`
 - `pooled_patch_transformer` also requires `pooling_query` and `pooling`.
   `model(images, key_padding_mask=None, **conditioning)` passes
   `conditioning` to the query block and returns `(B, Q, embed_dim)`.
+- `attention_pooled_encoder` *has* a patch transformer rather than being
+  one: it requires `patch_transformer`, `pooling` and `pooling_query`, takes
+  no config, and has the same call and output as `pooled_patch_transformer`.
+  A class token is configured on the bound `patch_transformer`. It reads
+  tokens with `patch_transformer.encode_with_mask(images, key_padding_mask)`,
+  which returns `(tokens, mask)` with the mask widened for a class token
+  (the `TokenEncoderBlock` contract), never with `forward`.
 
 A composite is wiring: it attaches the blocks bound to its roles as submodules
 named after those roles (`model.patch_embedding`, `model.sequence_encoder`,
@@ -101,10 +113,42 @@ weights of its own apart from an optional class token, and is usable as soon
 as it is constructed -- no `setup()` required, which is what `trained_model`
 relies on.
 
+### Filling `patch_transformer` with `pooled_patch_transformer`
+
+`pooled_patch_transformer` is a `patch_transformer`, so it can fill that role
+for `attention_pooled_encoder`, which takes its tokens through
+`encode_with_mask` and pools them once:
+
+```yaml
+role_bindings:
+  model: attention_pooled_encoder
+attention_pooled_encoder:
+  dependency_bindings:
+    patch_transformer: pooled_patch_transformer
+    pooling: attention_pooling
+    pooling_query: learned_pooling_query
+pooled_patch_transformer:
+  dependency_bindings:
+    pooling: attention_pooling
+    pooling_query: learned_pooling_query
+    # ... patch_embedding, positional_embedding, sequence_encoder as below
+```
+
+It still requires its own `pooling` and `pooling_query`. Wired to the same
+instances as above, both composites share one instance of each, so nothing
+is duplicated. With different instances, its pooling weights are never used
+and get no gradient, which DDP rejects (`ddp` does not enable
+`find_unused_parameters`). Role binding checks only that the
+bound component is a resource, not what its `forward` returns. A consumer of
+your own that calls `forward` on a bound `pooled_patch_transformer` gets
+pooled `(B, Q, embed_dim)` output, not tokens. Use `encode` or
+`encode_with_mask` there.
+
 ## Class token
 
 Set `class_token: true`, or pass `ClassToken` options such as
-`class_token: {init_std: 0.02}`, on either model to prepend one learned token.
+`class_token: {init_std: 0.02}`, on `patch_transformer` or
+`pooled_patch_transformer` to prepend one learned token.
 It is added after positional embedding, so it has no position of its own (a
 learned token doesn't need one) and positional-table resizing is unaffected.
 Outputs gain one leading token: `patch_transformer` returns
@@ -120,19 +164,21 @@ patch_transformer:
   class_token: true
 ```
 
-Bind the model and each role through `component_bindings`, and configure the
-blocks by name. This example reproduces an image encoder whose output is
-pooled by a query built from an object crop and its 2D location:
+Bind the model through `role_bindings`, wire the composite to its blocks in
+its own entry, and configure the blocks by name. This example reproduces an
+image encoder whose output is pooled by a query built from an object crop
+and its 2D location:
 
 ```yaml
-component_bindings:
+role_bindings:
   model: pooled_patch_transformer
-  patch_embedding: conv_patch_embedding
-  positional_embedding: learned_positional_embedding_2d
-  sequence_encoder: torch_transformer_encoder
-  pooling: attention_pooling
-  pooling_query: conditioned_pooling_query
-pooled_patch_transformer: {}
+pooled_patch_transformer:
+  dependency_bindings:
+    patch_embedding: conv_patch_embedding
+    positional_embedding: learned_positional_embedding_2d
+    sequence_encoder: torch_transformer_encoder
+    pooling: attention_pooling
+    pooling_query: conditioned_pooling_query
 conv_patch_embedding: {in_channels: 3, patch_size: 16, embed_dim: 256}
 learned_positional_embedding_2d: {grid_size: [14, 14], embed_dim: 256}
 torch_transformer_encoder: {embed_dim: 256, num_heads: 8, num_layers: 6}
@@ -141,7 +187,7 @@ conditioned_pooling_query:
   embed_dim: 256
   inputs:
     obj_patch:
-      module: training_framework.components.builtin.transformer.ConvPatchEmbedding
+      module: naavik.components.builtin.transformer.ConvPatchEmbedding
       in_channels: 3
       patch_size: 16
       embed_dim: 256
@@ -157,17 +203,20 @@ conditioned_pooling_query:
 pooled = model(images, obj_patch=crops, obj_patch_location=locations)  # (B, 1, 256)
 ```
 
-To use a learned (CLS-style) query instead, bind
+To use a learned (CLS-style) query instead, wire
 `pooling_query: learned_pooling_query` and configure it. To use fixed
-positions, bind `positional_embedding: sinusoidal_positional_embedding_2d`.
+positions, wire `positional_embedding: sinusoidal_positional_embedding_2d`.
 To add your own block, subclass `ModuleResource`, create its weights in
-`__init__`, register it with `@resource(...)`, and bind it to the role. The
-block must follow the call signature in the role's description and expose
-`embed_dim`.
+`__init__`, register it with `@resource(...)`, and wire the composite to it.
+The block must follow the call signature in the block's description (the
+`BLOCK_DESCRIPTIONS` of `transformer/components.py`, also shown when a block
+is missing) and expose `embed_dim`.
 
 ---
 
-**See also:** [`ModuleResource`](../concepts/module-resource.md) for the
+**See also:** [self-supervised training](self-supervised.md) for heads,
+multi-view encoding and teachers on `patch_transformer`;
+[`ModuleResource`](../concepts/module-resource.md) for the
 ownership and checkpointing rules these blocks follow, and
 [built-in components](builtin-components.md) for everything else the framework
 ships with.

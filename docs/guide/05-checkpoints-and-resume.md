@@ -6,7 +6,8 @@ A checkpoint captures a running session so it can be continued later — on the
 same machine or a different one, with the same hyperparameters or changed ones.
 This page covers what a checkpoint holds, how it is laid out on disk, reading
 part of one, what happens when a component changes between saving and
-loading, the two ways to continue from one (`--resume-session` and
+loading, the two ways to continue a session (resume: `naavik run
+--resume-session`, or `naavik resume` for a launch; extend: the engine's
 `--extend-session`), and what may safely change in each.
 
 To turn checkpointing on, configure the built-in `checkpointer` hook; its
@@ -22,6 +23,10 @@ options are in the
 - component constructor arguments;
 - each component's wiring -- the instance it was given for every resource it
   asked for -- and its `state_version`;
+- the role bindings its [imports](../reference/import-components.md) added
+  (deprecated labelled imports only), and, on each imported component, which
+  import brought it in and whether that import was keyed (not the deprecated
+  labelled form);
 - state from `Stateful` resources, hooks, and steps;
 - `session_context`;
 - Python RNG state;
@@ -56,9 +61,11 @@ checkpoints/<timestamp>/
   components/<name>.pt     one component's state, one file per instance
 ```
 
-`manifest.json` is plain JSON: the session type, iteration, configuration, and
+`manifest.json` is plain JSON: the session type, iteration, configuration, the
+role bindings its [imports](../reference/import-components.md) added, and
 for every component its implementation, kind, `state_version`, the instances
-it was wired to, its file and that file's SHA-256. Anything can read it,
+it was wired to, the import that brought it in (`imported_by`, if one did,
+and `imported_into_namespace` for a keyed import), its file and that file's SHA-256. Anything can read it,
 without the framework; `Checkpointer.read_manifest(path)` returns it.
 
 Every `.pt` file holds plain data only -- tensors, dicts, lists, tuples, sets,
@@ -89,7 +96,7 @@ still read it in 0.5.0, with a `FutureWarning`; the next release does not.
 Convert one by loading and saving it:
 
 ```python
-from training_framework.components.builtin import Checkpointer
+from naavik.components.builtin import Checkpointer
 
 Checkpointer.save_checkpoint(
     Checkpointer.load_checkpoint("old-checkpoint.pt"),
@@ -119,9 +126,12 @@ and refuses one that was, since it could not be constructed without them; use
 `load_component` resolves `name` through the checkpoint's own bindings, as the
 session that wrote it did. `load_component_state` imports nothing, so it
 accepts an instance name, a name the checkpoint's top-level
-`component_bindings` bind, or a name one of its components asked for as a
+`role_bindings` bind, or a name one of its components asked for as a
 dependency (which resolves to the instance that component was given); a role
-declared only in your component package needs `load_component`.
+declared only in your component package needs `load_component`. Neither
+offers an instance suffixed `imported` (what an import without
+`instance_name` brought in) as the only instance of its implementation: name
+it (`model#imported`) or a role bound to it.
 
 Neither adopts the checkpoint's RNG, and both leave the caller's RNG as it
 was.
@@ -131,7 +141,7 @@ was.
 A restore rebuilds each component from its recorded constructor arguments and
 hands it the instances it was wired to, then gives it its saved state. Every
 checkpointed component is checked before any is built -- still registered,
-still the same kind, every prerequisite present, its state version one this
+still the same kind, every dependency present, its state version one this
 code can take -- and every problem found is reported in one error, not only
 the first. When several components' `set_state` fail, those are reported
 together too.
@@ -173,7 +183,7 @@ session = Checkpointer.load_checkpoint(path, on_mismatch={"encoder"})
 arguments -- brought forward by `migrate_init_args` when the constructor
 changed -- and a collection of instance names does that for those only; both
 warn with the names and reasons. Nothing that cannot be *built* -- an
-unregistered component, a missing prerequisite, constructor arguments
+unregistered component, a missing dependency, constructor arguments
 `migrate_init_args` cannot bring forward -- is ever skipped.
 
 ## What a checkpoint does not record
@@ -193,31 +203,57 @@ resuming launch resolved.
 
 ## Resume
 
+A resume continues a session, unchanged, as a new run. Name the session
+(its directory) and it continues from its latest complete checkpoint, or
+name the checkpoint:
+
 ```bash
-python -m my_project.train --resume-session <checkpoint-path>
+naavik run --resume-session ./sessions/session_20261124_012629
+naavik run --resume-session-from-checkpoint ./sessions/session_20261124_012629/checkpoints/<checkpoint-name>
 ```
 
-The engine loads the session in the parent, resolves the launch topology, sends session state to workers, and continues from the saved iteration.
+The log says which checkpoint it took, before anything is built:
+
+```text
+resuming session ./sessions/session_20261124_012629 from its latest checkpoint: ./sessions/session_20261124_012629/checkpoints/20261124_012635_454345652 (iteration 20000)
+```
+
+`naavik run` prints the session directory when it starts and when it ends,
+so the one to resume is on screen. The engine loads the session in the
+parent, resolves the launch topology, sends session state to workers, and
+continues from the saved iteration, in the same session directory.
+
+A session launched with `naavik launch` is resumed through its
+launch, which finds each unfinished experiment's latest checkpoint itself:
+
+```bash
+naavik resume <launch-id>                           # every unfinished experiment
+naavik resume <launch-id> --experiment run/config/000
+```
+
+Each continues as a new attempt; see
+[Resuming unfinished experiments](08-missions.md#10-resuming-unfinished-experiments).
+
+Nothing but the launch topology may change in a resume, which is how a
+session continues on a different number of GPUs:
+
+```bash
+naavik run --resume-session ./sessions/session_20261124_012629 --override ddp.world_size=4
+```
 
 The only overrides `--resume-session` accepts are the launch topology —
 `ddp.world_size`, `ddp.master_addr` and `ddp.master_port` — because those
-describe the machine rather than the session:
-
-```bash
-python -m my_project.train \
-  --resume-session ./runs/session_.../checkpoints/<checkpoint-name> \
-  --override ddp.world_size=4
-```
-
-Any other override is rejected with a pointer to `--extend-session`, rather
-than being silently ignored. See
-[Resuming on a different number of GPUs](#resuming-on-a-different-number-of-gpus).
+describe the machine rather than the session. Any other override is
+rejected with a pointer to extending the session, rather than being silently
+ignored. See [Running the engine from Python](../reference/engine.md) for
+the entry point and its options.
 
 ## Resuming on a different number of GPUs
 
-A run trained on eight GPUs resumes on four with the same command. If the
-stored world size no longer fits the visible CUDA devices, the launch warns
-and falls back to the device count. Choose a size explicitly with
+A run trained on eight GPUs resumes on four with `naavik run --resume-session`
+(a launch's `naavik resume` keeps its experiments' GPUs). If the
+stored world size no longer fits the visible CUDA devices of an `nccl` run,
+the launch warns and falls back to the device count. Choose a size explicitly with
 `--override ddp.world_size=N`, which is the one kind of override
 `--resume-session` accepts.
 
@@ -245,27 +281,49 @@ position is converted to the topology-independent form.
 
 ## Extend
 
-To restore one training checkpoint and change extension-safe hyperparameters,
-use overrides relative to that session (without a `sessions[0]` prefix):
+To continue a training session from its latest checkpoint with changed,
+extension-safe hyperparameters, extend it. For a launch's finished
+experiments, `naavik extend LAUNCH --override PATH=VALUE ...` does it as a
+new attempt of the launch ([Extending finished
+experiments](08-missions.md#extending-finished-experiments-extend)).
+Otherwise, run the engine yourself (see [Running the engine from Python](../reference/engine.md)),
+naming the session directory (`--extend-session`, from its latest
+checkpoint, said in the log) or a checkpoint
+(`--extend-session-from-checkpoint`), with overrides relative to the
+session. A launch's experiment's session is under its launch directory,
+`tasks/<experiment>/sessions/session_<time>/`; an extension run this way is outside the
+launch, so `naavik status` does not show it (the
+[run registry](13-run-registry.md) records it):
 
 ```bash
 python -m my_project.train \
-  --extend-session ./runs/session_.../checkpoints/<checkpoint-name> \
+  --extend-session ./sessions/session_20261124_012629 \
   --override \
   session_config.max_iterations=5000 \
   optimizer.optimizer.kwargs.lr=0.0001 \
-  logger.log_every=25
+  data_recorder.scalars.call_every=25
 ```
 
-The built-in mutable settings are `session_config.max_iterations`, optimizer
+The built-in mutable settings are the run length (`session_config.max_iterations`
+or `session_config.epochs`), optimizer
 constructor values under `optimizer.optimizer.kwargs`, `optimizer.lr_scheduler`,
-the `clip_gradients` and `freeze_gradients` settings, `logger.log_every`,
-and `checkpointer.checkpoint_every` / `checkpoint_first`. Optimizer state such
+the `clip_gradients` and `freeze_gradients` settings, each `data_recorder` section's `call_every`,
+`checkpointer.checkpoint_every` / `checkpoint_first`, and the `profiler`
+schedule keys listed in
+[the profiler reference](../reference/profiler.md#resuming-and-extending).
+Optimizer state such
 as momentum buffers and step counters is retained; only explicitly overridden
 parameter-group values are replaced. The optimizer class cannot change, and
 existing optimizer kwargs cannot be removed. Model, DDP, data-manager,
-component-binding, and other session changes are rejected unless a custom
+role-binding, and other session changes are rejected unless a custom
 component explicitly opts into extension.
+
+The run length can be overridden either way, whichever way the session
+was configured. The key you override replaces the other one: overriding
+`session_config.epochs=120` on a run started with `max_iterations` drops
+`max_iterations` from the effective configuration. Overriding both in one
+extend is refused. A new `epochs` is counted by the restored `data_manager`,
+at the world size stored in the checkpoint.
 
 The launch-topology keys `ddp.world_size`, `ddp.master_addr` and
 `ddp.master_port` may be given alongside these. They are not session
@@ -285,7 +343,7 @@ learning rate, set it to `null`:
 
 ```bash
 python -m my_project.train \
-  --extend-session ./runs/session_.../checkpoints/<checkpoint-name> \
+  --extend-session ./sessions/session_20261124_012629 \
   --override \
   session_config.max_iterations=5000 \
   optimizer.lr_scheduler=null
@@ -296,7 +354,7 @@ checkpoint (the last value the scheduler set) and it stays fixed. Add
 `optimizer.optimizer.kwargs.lr=<value>` to pin a different fixed rate. Keys
 must be removed with `=null`; the `~key` deletion syntax is not supported.
 
-The positional form `--extend-session CHECKPOINT NEW_MAX_ITERATIONS` remains
+The positional form `--extend-session-from-checkpoint CHECKPOINT NEW_MAX_ITERATIONS` remains
 available with a deprecation warning.
 
 Rank zero rewrites `config.yaml` with the effective configuration and also

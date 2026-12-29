@@ -1,0 +1,103 @@
+/* The components of sides compared, on the overview's dark ground (its colours, `overview.css`). */
+
+.cc {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 12.5px;
+}
+
+.cc .mo-panel-head {
+  align-items: center;
+  margin-bottom: 0;
+}
+
+/* Every side on one picture, beside what varies among them. */
+.cc-all {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+}
+
+.cc-all > * { min-width: 0; }
+
+.cc-sides {
+  display: block;
+  max-height: 260px;
+  width: 100%;
+}
+
+.cc-sides-line { cursor: pointer; outline: none; }
+.cc-sides-reach { stroke: transparent; stroke-width: 14; }
+.cc-sides-stroke { stroke: var(--mo-dim, #7f8bb0); stroke-width: 1.2; }
+.cc-sides-line rect { fill: var(--mo-panel, #0a0e18); stroke: var(--mo-dim, #7f8bb0); }
+.cc-sides-line text { fill: var(--mo-text, #c8d3f5); font-size: 11px; font-weight: 700; }
+.cc-sides-line:hover .cc-sides-stroke,
+.cc-sides-line:focus-visible .cc-sides-stroke,
+.cc-sides-line[aria-pressed="true"] .cc-sides-stroke { stroke: var(--mo-title, #5ce1ff); stroke-width: 2; }
+.cc-sides-line:hover rect,
+.cc-sides-line:focus-visible rect,
+.cc-sides-line[aria-pressed="true"] rect { stroke: var(--mo-title, #5ce1ff); }
+
+.cc-sides-dot { stroke-width: 2.5; }
+.cc-sides [data-shown] .cc-sides-dot { stroke-width: 4; }
+.cc-sides-name { fill: var(--mo-text, #c8d3f5); font-family: var(--mantine-font-family-monospace); font-size: 12px; }
+.cc-sides [data-shown] .cc-sides-name { font-weight: 700; }
+.cc-sides-under { fill: var(--mo-dim, #7f8bb0); font-size: 10.5px; }
+
+.cc-key { font-size: 11.5px; }
+
+/* What varies: a component, then the sides in groups that agree on it, a line each. */
+.cc-varies { max-height: 260px; overflow-y: auto; }
+.cc-varies ul { list-style: none; margin: 0; padding: 0; }
+.cc-varies > ul > li { margin-bottom: 6px; }
+.cc-varies li ul { margin-left: 18px; }
+
+.cc-varies-pick {
+  background: none;
+  border: 0;
+  border-left: 2px solid transparent;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  gap: 2px 10px;
+  padding: 1px 6px;
+  text-align: left;
+  width: 100%;
+}
+
+.cc-varies-pick:hover { background: rgba(92, 225, 255, 0.07); }
+.cc-varies-pick[aria-pressed="true"] { background: rgba(92, 225, 255, 0.12); border-left-color: var(--mo-title, #5ce1ff); }
+
+.cc-notes { font-size: 12px; margin: 0; padding-left: 18px; }
+
+/* The drawing's reading in words: a line per sort, each name a button that selects its component. */
+.cc-pair { display: flex; flex-direction: column; gap: 8px; }
+.cc-words { display: flex; flex-direction: column; gap: 3px; }
+.cc-words-row { align-items: baseline; display: grid; gap: 10px; grid-template-columns: minmax(150px, max-content) minmax(0, 1fr); }
+.cc-names { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+
+.cc-name {
+  background: rgba(92, 225, 255, 0.06);
+  border: 1px solid rgba(92, 225, 255, 0.25);
+  border-radius: 10px;
+  color: inherit;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 0 8px;
+}
+
+.cc-name:hover { border-color: var(--mo-title, #5ce1ff); }
+.cc-name[aria-pressed="true"] { background: rgba(92, 225, 255, 0.18); border-color: var(--mo-title, #5ce1ff); }
+
+/* The component selected, beside the drawing. */
+.cc-selected { display: flex; flex-direction: column; font-size: 12.5px; gap: 8px; }
+.cc-joined { border-top: 1px solid var(--mo-edge, rgba(92, 225, 255, 0.16)); display: flex; flex-direction: column; gap: 2px; padding-top: 8px; }
+.cc-table details { font-size: 12px; margin-top: 6px; }
+
+/* The two files' text compared: folded until asked for. */
+.cc-text { display: flex; flex-direction: column; gap: 6px; }
+.cc-text-fold { background: none; border: 0; color: inherit; cursor: pointer; font-size: 12.5px; padding: 0; text-align: left; }
+.cc-text-fold:hover .mo-title { text-decoration: underline; }

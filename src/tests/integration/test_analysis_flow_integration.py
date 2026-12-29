@@ -13,8 +13,8 @@ from typing import Any
 import pytest
 import torch
 
-from training_framework.engine import SessionProcessWrapper, TrainingEngine
-from training_framework.session import AnalysisSession, TrainingSession
+from naavik.engine import SessionProcessWrapper, TrainingEngine
+from naavik.session import AnalysisSession, TrainingSession
 
 
 _COMPONENTS_PACKAGE = "tests.integration.integration_analysis_components"
@@ -85,11 +85,20 @@ def _analysis_definition(
         max_iterations: int,
         **components: dict,
 ) -> dict[str, Any]:
+    session_config = _session_config(tmp_path / "analysis", max_iterations)
+    del session_config["max_iterations"]
+    if "data_manager" not in components:
+        # An analysis takes no run length: its iterations are its data's
+        # batches, here `max_iterations` samples, one a batch.
+        components = {
+            "component_bindings": {"dataset": "integration_analysis_dataset"},
+            "integration_analysis_dataset": {"size": max_iterations},
+            "data_manager": {"batch_size": 1},
+            **components,
+        }
     return {
         "session_type": "analysis",
-        "session_config": _session_config(
-            tmp_path / "analysis", max_iterations
-        ),
+        "session_config": session_config,
         "trained_model": {"model_checkpoint_path": str(checkpoint_path)},
         "integration_analysis_teardown_marker": {
             "marker_path": str(tmp_path / "teardown.json"),
@@ -205,7 +214,7 @@ def test_spawned_analysis_failure_reports_rank_and_tears_down(tmp_path, capfd):
 
     message = str(raised.value)
     assert "analysis step exploded" in message
-    assert "'rank': 0" in message
+    assert "(rank 0)" in message
     assert "KeyError" not in message
     # The failed iteration is rolled back, so teardown sees the last
     # completed one.

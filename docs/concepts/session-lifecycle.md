@@ -15,7 +15,7 @@ Both `TrainingSession` and `AnalysisSession` are context managers and iterators.
 Construct session
     |
     +-- import component package
-    +-- construct configured components, prerequisite-first,
+    +-- construct configured components, dependency-first,
     |   each one taking hold of what it declared
     |
 Enter session
@@ -27,6 +27,8 @@ Each iteration
     +-- selected IterationHook.pre_iteration_callback()
     +-- Step.run() in dependency order
     +-- selected IterationHook.post_iteration_callback() in reverse order
+    |   (hooks run tier by tier, the outermost around the rest: the
+    |   checkpointer, in HookTier.OUTERMOST, saves last)
     +-- clear iteration_context
     |
 Exit session
@@ -39,9 +41,15 @@ The main phases are:
 
 ```text
 NEW -> READY -> RUNNING -> FINISHED
-                  |
-                  +-> PAUSED when the context exits before max_iterations
+         |        |
+         |        +-> PAUSED when the context exits before max_iterations
+         |
+         +-> NEW when the context exits before the first iteration
 ```
+
+An iteration hook is *selected* on iteration 1, on the last iteration
+(`max_iterations`), and on every iteration that is a multiple of its
+`call_every`; the other iterations skip it.
 
 If an iteration fails, its iteration counter is rolled back and its iteration context is cleared before the exception propagates.
 
@@ -107,7 +115,7 @@ driven without `TrainingEngine`. A training session can be run directly as:
 
 ```python
 import yaml
-from training_framework.session import TrainingSession
+from naavik.session import TrainingSession
 
 
 with open("my_project/config.yaml") as config_file:

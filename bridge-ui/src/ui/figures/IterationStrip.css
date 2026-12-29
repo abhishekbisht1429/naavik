@@ -1,0 +1,43 @@
+/* An axis of iterations to slide along (IterationStrip.tsx). The sides leave room for the thumb and for half
+   a number. */
+.iteration-strip {
+  padding: 6px 22px 0;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  border-radius: var(--mantine-radius-sm);
+}
+.iteration-strip-track {
+  position: relative;
+  height: 36px;
+}
+.iteration-strip-track svg {
+  display: block;
+  width: 100%;
+  height: 14px;
+  overflow: visible;
+  border-bottom: 1px solid var(--mantine-color-dimmed);
+}
+.iteration-strip-track path {
+  stroke: var(--mantine-color-dimmed);
+  stroke-width: 1px;
+}
+.iteration-strip-number {
+  position: absolute;
+  top: 17px;
+  transform: translateX(-50%);
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+  pointer-events: none;
+}
+.iteration-strip-thumb {
+  position: absolute;
+  top: -3px;
+  width: 10px;
+  height: 20px;
+  margin-left: -5px;
+  border-radius: 5px;
+  background: var(--mantine-primary-color-filled);
+  border: 2px solid var(--mantine-color-body);
+}

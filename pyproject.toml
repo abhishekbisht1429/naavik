@@ -3,7 +3,7 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "training-framework"
+name = "naavik"
 version = "0.5.0"
 authors = [
   { name="Abhishek Bisht", email="abhishekbisht1429@gmail.com" },
@@ -13,27 +13,68 @@ readme = "README.md"
 requires-python = ">=3.12"
 classifiers = [
     "Programming Language :: Python :: 3",
-    "License :: OSI Approved :: MIT License",
+    "License :: OSI Approved :: Apache Software License",
     "Operating System :: OS Independent",
 ]
 dependencies = [
     "matplotlib>=3.10.9",
     "numpy>=2.4.4",
-    "omegaconf>=2.3.0",
+    "omegaconf>=2.3.0,<3",
     "torch==2.13.0",
     "pyyaml",
     "OmegaConf",
     "pytest",
-    "tensorboard>=2.20.0"
+    # The launcher (naavik.launcher) evaluates pinned requirements and
+    # requires-python with it. 22.0 removed the legacy (non-PEP 440)
+    # versions and specifiers the strict checks rely on.
+    "packaging>=22.0",
+    # Saving an edited session file with its comments and text kept
+    # (naavik.launcher.config.edits.save_session_file).
+    "ruamel.yaml>=0.18",
+    # `naavik.util.deprecated` on Python 3.12 (3.13 has warnings.deprecated).
+    "typing_extensions>=4.5; python_version < '3.13'",
 ]
 
+[project.scripts]
+# One command for launching experiments and reading their results;
+# `navik` is the same command under its other common spelling.
+naavik = "naavik.cli:main"
+navik = "naavik.cli:main"
+
 [project.optional-dependencies]
-# Image datasets (training_framework.components.builtin.datasets); scipy
+# Image datasets (naavik.components.builtin.datasets); scipy
 # reads the Flowers102 and Stanford Cars annotations.
 vision = [
     "torchvision==0.28.0",
     "scipy",
 ]
+# The `tensorboard` resource and `tensorboard_summaries` (writing TensorBoard
+# files), and reading such files in reports; metrics are compared from a
+# session's events without it.
+tensorboard = [
+    "tensorboard>=2.20.0",
+]
+# The control room's server (`naavik bridge`, naavik.bridge).
+bridge = [
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+]
+# `naavik update-requirements` resolves with uv where it is installed (else
+# with pip, for the Python running on Linux x86_64 only).
+requirements = [
+    "uv",
+]
+# The test suite's own needs: jsonschema validates the component catalog's
+# exported schemas against the built-ins' defaults and documented examples.
+test = [
+    "jsonschema>=4.18",
+    # The bridge's API tests (FastAPI's TestClient); they skip without FastAPI.
+    "httpx>=0.27",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+# The control room's UI, when it was built (`NAAVIK_BUILD_UI=1`, setup.py).
+"naavik.bridge.web" = ["static/*.html", "static/assets/*"]

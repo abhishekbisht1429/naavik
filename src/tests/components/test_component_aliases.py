@@ -5,8 +5,8 @@ import pickle
 import pytest
 
 from tests.test_utils import COMPONENTS_PACKAGE, has_resource_named, register_test_components, resource_named
-from training_framework.engine import load_session_for_worker
-from training_framework.components import (
+from naavik.engine import load_session_for_worker
+from naavik.components import (
     ComponentAliases,
     ComponentBindings,
     Hook,
@@ -21,10 +21,10 @@ from training_framework.components import (
     step,
     topological_sort_of_components,
 )
-from training_framework.session import TrainingSession
+from naavik.session import TrainingSession
 
 
-def _session_config(tmp_path, *, components_package="training_framework.components.builtin"):
+def _session_config(tmp_path, *, components_package="naavik.components.builtin"):
     return {
         "rng_seed": 17,
         "sessions_dir": str(tmp_path),
@@ -109,7 +109,7 @@ def test_component_bindings_substitute_dependencies_and_public_names(tmp_path):
     assert "optimizer_step" not in step_names
 
     graph = session.execution_graph()
-    assert "COMPONENT BINDINGS" in graph
+    assert "ROLE BINDINGS" in graph
     assert "optimizer_step -> custom_optimizer" in graph
     assert "requires: Resource.custom_model" in graph
     assert "requires: Hook.custom_metrics" in graph

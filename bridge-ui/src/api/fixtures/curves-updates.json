@@ -1,0 +1,2298 @@
+[
+ {
+  "anew": {
+   "bands": [
+    {
+     "buckets": [
+      {
+       "deviation": 0.0,
+       "high": 1.0,
+       "highest_mean": 1.0,
+       "low": 1.0,
+       "lowest_mean": 1.0,
+       "mean": 1.0,
+       "missing": 0,
+       "seeds": 2,
+       "start": 1
+      },
+      {
+       "deviation": 0.0,
+       "high": 0.5,
+       "highest_mean": 0.5,
+       "low": 0.5,
+       "lowest_mean": 0.5,
+       "mean": 0.5,
+       "missing": 0,
+       "seeds": 2,
+       "start": 2
+      },
+      {
+       "deviation": 0.0,
+       "high": 0.3333333333333333,
+       "highest_mean": 0.33333333333333326,
+       "low": 0.3333333333333333,
+       "lowest_mean": 0.33333333333333326,
+       "mean": 0.33333333333333326,
+       "missing": 0,
+       "seeds": 2,
+       "start": 3
+      },
+      {
+       "deviation": 0.0,
+       "high": 0.25,
+       "highest_mean": 0.25,
+       "low": 0.25,
+       "lowest_mean": 0.25,
+       "mean": 0.25,
+       "missing": 0,
+       "seeds": 2,
+       "start": 4
+      },
+      {
+       "deviation": 0.03535533905932741,
+       "high": 0.25,
+       "highest_mean": 0.25,
+       "low": 0.2,
+       "lowest_mean": 0.19999999999999996,
+       "mean": 0.22499999999999998,
+       "missing": 0,
+       "seeds": 2,
+       "start": 5
+      },
+      {
+       "deviation": null,
+       "high": 0.18,
+       "highest_mean": 0.17999999999999994,
+       "low": 0.18,
+       "lowest_mean": 0.17999999999999994,
+       "mean": 0.17999999999999994,
+       "missing": 1,
+       "seeds": 1,
+       "start": 6
+      }
+     ],
+     "group": "seeds",
+     "members": 2,
+     "removed": []
+    }
+   ],
+   "bucket_width": 1,
+   "cursor": "cursor 2",
+   "first_iteration": null,
+   "last_iteration": null,
+   "lines": [
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 1.0,
+       "last_value_iteration": 1,
+       "low": 1.0,
+       "low_iteration": 1,
+       "mean": 1.0,
+       "nonfinite": 0,
+       "start": 1
+      },
+      {
+       "count": 1,
+       "first_value": 0.5,
+       "first_value_iteration": 2,
+       "high": 0.5,
+       "high_iteration": 2,
+       "last_value": 0.5,
+       "last_value_iteration": 2,
+       "low": 0.5,
+       "low_iteration": 2,
+       "mean": 0.5,
+       "nonfinite": 0,
+       "start": 2
+      },
+      {
+       "count": 1,
+       "first_value": 0.3333333333333333,
+       "first_value_iteration": 3,
+       "high": 0.3333333333333333,
+       "high_iteration": 3,
+       "last_value": 0.3333333333333333,
+       "last_value_iteration": 3,
+       "low": 0.3333333333333333,
+       "low_iteration": 3,
+       "mean": 0.33333333333333326,
+       "nonfinite": 0,
+       "start": 3
+      },
+      {
+       "count": 1,
+       "first_value": 0.25,
+       "first_value_iteration": 4,
+       "high": 0.25,
+       "high_iteration": 4,
+       "last_value": 0.25,
+       "last_value_iteration": 4,
+       "low": 0.25,
+       "low_iteration": 4,
+       "mean": 0.25,
+       "nonfinite": 0,
+       "start": 4
+      },
+      {
+       "count": 1,
+       "first_value": 0.2,
+       "first_value_iteration": 5,
+       "high": 0.2,
+       "high_iteration": 5,
+       "last_value": 0.2,
+       "last_value_iteration": 5,
+       "low": 0.2,
+       "low_iteration": 5,
+       "mean": 0.19999999999999996,
+       "nonfinite": 0,
+       "start": 5
+      },
+      {
+       "count": 1,
+       "first_value": 0.18,
+       "first_value_iteration": 6,
+       "high": 0.18,
+       "high_iteration": 6,
+       "last_value": 0.18,
+       "last_value_iteration": 6,
+       "low": 0.18,
+       "low_iteration": 6,
+       "mean": 0.17999999999999994,
+       "nonfinite": 0,
+       "start": 6
+      }
+     ],
+     "group": "seeds",
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "a",
+     "values": 6
+    },
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 1.0,
+       "last_value_iteration": 1,
+       "low": 1.0,
+       "low_iteration": 1,
+       "mean": 1.0,
+       "nonfinite": 0,
+       "start": 1
+      },
+      {
+       "count": 1,
+       "first_value": 0.5,
+       "first_value_iteration": 2,
+       "high": 0.5,
+       "high_iteration": 2,
+       "last_value": 0.5,
+       "last_value_iteration": 2,
+       "low": 0.5,
+       "low_iteration": 2,
+       "mean": 0.5,
+       "nonfinite": 0,
+       "start": 2
+      },
+      {
+       "count": 1,
+       "first_value": 0.3333333333333333,
+       "first_value_iteration": 3,
+       "high": 0.3333333333333333,
+       "high_iteration": 3,
+       "last_value": 0.3333333333333333,
+       "last_value_iteration": 3,
+       "low": 0.3333333333333333,
+       "low_iteration": 3,
+       "mean": 0.33333333333333326,
+       "nonfinite": 0,
+       "start": 3
+      },
+      {
+       "count": 1,
+       "first_value": 0.25,
+       "first_value_iteration": 4,
+       "high": 0.25,
+       "high_iteration": 4,
+       "last_value": 0.25,
+       "last_value_iteration": 4,
+       "low": 0.25,
+       "low_iteration": 4,
+       "mean": 0.25,
+       "nonfinite": 0,
+       "start": 4
+      },
+      {
+       "count": 1,
+       "first_value": 0.25,
+       "first_value_iteration": 5,
+       "high": 0.25,
+       "high_iteration": 5,
+       "last_value": 0.25,
+       "last_value_iteration": 5,
+       "low": 0.25,
+       "low_iteration": 5,
+       "mean": 0.25,
+       "nonfinite": 0,
+       "start": 5
+      }
+     ],
+     "group": "seeds",
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "b",
+     "values": 5
+    },
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 1.0,
+       "last_value_iteration": 1,
+       "low": 1.0,
+       "low_iteration": 1,
+       "mean": 1.0,
+       "nonfinite": 0,
+       "start": 1
+      },
+      {
+       "count": 1,
+       "first_value": 0.5,
+       "first_value_iteration": 2,
+       "high": 0.5,
+       "high_iteration": 2,
+       "last_value": 0.5,
+       "last_value_iteration": 2,
+       "low": 0.5,
+       "low_iteration": 2,
+       "mean": 0.5,
+       "nonfinite": 0,
+       "start": 2
+      },
+      {
+       "count": 1,
+       "first_value": 0.4,
+       "first_value_iteration": 3,
+       "high": 0.4,
+       "high_iteration": 3,
+       "last_value": 0.4,
+       "last_value_iteration": 3,
+       "low": 0.4,
+       "low_iteration": 3,
+       "mean": 0.4,
+       "nonfinite": 0,
+       "start": 3
+      }
+     ],
+     "group": null,
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "alone",
+     "values": 3
+    }
+   ],
+   "notes": [],
+   "quantity": "loss"
+  },
+  "name": "values appended",
+  "shown": {
+   "bands": [
+    {
+     "buckets": [
+      {
+       "deviation": 0.0,
+       "high": 1.0,
+       "highest_mean": 1.0,
+       "low": 1.0,
+       "lowest_mean": 1.0,
+       "mean": 1.0,
+       "missing": 0,
+       "seeds": 2,
+       "start": 1
+      },
+      {
+       "deviation": 0.0,
+       "high": 0.5,
+       "highest_mean": 0.5,
+       "low": 0.5,
+       "lowest_mean": 0.5,
+       "mean": 0.5,
+       "missing": 0,
+       "seeds": 2,
+       "start": 2
+      },
+      {
+       "deviation": 0.0,
+       "high": 0.3333333333333333,
+       "highest_mean": 0.33333333333333326,
+       "low": 0.3333333333333333,
+       "lowest_mean": 0.33333333333333326,
+       "mean": 0.33333333333333326,
+       "missing": 0,
+       "seeds": 2,
+       "start": 3
+      },
+      {
+       "deviation": 0.0,
+       "high": 0.25,
+       "highest_mean": 0.25,
+       "low": 0.25,
+       "lowest_mean": 0.25,
+       "mean": 0.25,
+       "missing": 0,
+       "seeds": 2,
+       "start": 4
+      }
+     ],
+     "group": "seeds",
+     "members": 2,
+     "removed": []
+    }
+   ],
+   "bucket_width": 1,
+   "cursor": "cursor 1",
+   "first_iteration": null,
+   "last_iteration": null,
+   "lines": [
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 1.0,
+       "last_value_iteration": 1,
+       "low": 1.0,
+       "low_iteration": 1,
+       "mean": 1.0,
+       "nonfinite": 0,
+       "start": 1
+      },
+      {
+       "count": 1,
+       "first_value": 0.5,
+       "first_value_iteration": 2,
+       "high": 0.5,
+       "high_iteration": 2,
+       "last_value": 0.5,
+       "last_value_iteration": 2,
+       "low": 0.5,
+       "low_iteration": 2,
+       "mean": 0.5,
+       "nonfinite": 0,
+       "start": 2
+      },
+      {
+       "count": 1,
+       "first_value": 0.3333333333333333,
+       "first_value_iteration": 3,
+       "high": 0.3333333333333333,
+       "high_iteration": 3,
+       "last_value": 0.3333333333333333,
+       "last_value_iteration": 3,
+       "low": 0.3333333333333333,
+       "low_iteration": 3,
+       "mean": 0.33333333333333326,
+       "nonfinite": 0,
+       "start": 3
+      },
+      {
+       "count": 1,
+       "first_value": 0.25,
+       "first_value_iteration": 4,
+       "high": 0.25,
+       "high_iteration": 4,
+       "last_value": 0.25,
+       "last_value_iteration": 4,
+       "low": 0.25,
+       "low_iteration": 4,
+       "mean": 0.25,
+       "nonfinite": 0,
+       "start": 4
+      }
+     ],
+     "group": "seeds",
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "a",
+     "values": 4
+    },
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 1.0,
+       "last_value_iteration": 1,
+       "low": 1.0,
+       "low_iteration": 1,
+       "mean": 1.0,
+       "nonfinite": 0,
+       "start": 1
+      },
+      {
+       "count": 1,
+       "first_value": 0.5,
+       "first_value_iteration": 2,
+       "high": 0.5,
+       "high_iteration": 2,
+       "last_value": 0.5,
+       "last_value_iteration": 2,
+       "low": 0.5,
+       "low_iteration": 2,
+       "mean": 0.5,
+       "nonfinite": 0,
+       "start": 2
+      },
+      {
+       "count": 1,
+       "first_value": 0.3333333333333333,
+       "first_value_iteration": 3,
+       "high": 0.3333333333333333,
+       "high_iteration": 3,
+       "last_value": 0.3333333333333333,
+       "last_value_iteration": 3,
+       "low": 0.3333333333333333,
+       "low_iteration": 3,
+       "mean": 0.33333333333333326,
+       "nonfinite": 0,
+       "start": 3
+      },
+      {
+       "count": 1,
+       "first_value": 0.25,
+       "first_value_iteration": 4,
+       "high": 0.25,
+       "high_iteration": 4,
+       "last_value": 0.25,
+       "last_value_iteration": 4,
+       "low": 0.25,
+       "low_iteration": 4,
+       "mean": 0.25,
+       "nonfinite": 0,
+       "start": 4
+      }
+     ],
+     "group": "seeds",
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "b",
+     "values": 4
+    },
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 1.0,
+       "last_value_iteration": 1,
+       "low": 1.0,
+       "low_iteration": 1,
+       "mean": 1.0,
+       "nonfinite": 0,
+       "start": 1
+      },
+      {
+       "count": 1,
+       "first_value": 0.5,
+       "first_value_iteration": 2,
+       "high": 0.5,
+       "high_iteration": 2,
+       "last_value": 0.5,
+       "last_value_iteration": 2,
+       "low": 0.5,
+       "low_iteration": 2,
+       "mean": 0.5,
+       "nonfinite": 0,
+       "start": 2
+      }
+     ],
+     "group": null,
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "alone",
+     "values": 2
+    }
+   ],
+   "notes": [],
+   "quantity": "loss"
+  },
+  "update": {
+   "bands": [
+    {
+     "buckets": [
+      {
+       "deviation": 0.03535533905932741,
+       "high": 0.25,
+       "highest_mean": 0.25,
+       "low": 0.2,
+       "lowest_mean": 0.19999999999999996,
+       "mean": 0.22499999999999998,
+       "missing": 0,
+       "seeds": 2,
+       "start": 5
+      },
+      {
+       "deviation": null,
+       "high": 0.18,
+       "highest_mean": 0.17999999999999994,
+       "low": 0.18,
+       "lowest_mean": 0.17999999999999994,
+       "mean": 0.17999999999999994,
+       "missing": 1,
+       "seeds": 1,
+       "start": 6
+      }
+     ],
+     "group": "seeds",
+     "members": 2,
+     "removed": []
+    }
+   ],
+   "cursor": "cursor 2",
+   "curves": null,
+   "lines": [
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 0.2,
+       "first_value_iteration": 5,
+       "high": 0.2,
+       "high_iteration": 5,
+       "last_value": 0.2,
+       "last_value_iteration": 5,
+       "low": 0.2,
+       "low_iteration": 5,
+       "mean": 0.19999999999999996,
+       "nonfinite": 0,
+       "start": 5
+      },
+      {
+       "count": 1,
+       "first_value": 0.18,
+       "first_value_iteration": 6,
+       "high": 0.18,
+       "high_iteration": 6,
+       "last_value": 0.18,
+       "last_value_iteration": 6,
+       "low": 0.18,
+       "low_iteration": 6,
+       "mean": 0.17999999999999994,
+       "nonfinite": 0,
+       "start": 6
+      }
+     ],
+     "group": "seeds",
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "a",
+     "values": 6
+    },
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 0.25,
+       "first_value_iteration": 5,
+       "high": 0.25,
+       "high_iteration": 5,
+       "last_value": 0.25,
+       "last_value_iteration": 5,
+       "low": 0.25,
+       "low_iteration": 5,
+       "mean": 0.25,
+       "nonfinite": 0,
+       "start": 5
+      }
+     ],
+     "group": "seeds",
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "b",
+     "values": 5
+    },
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 0.4,
+       "first_value_iteration": 3,
+       "high": 0.4,
+       "high_iteration": 3,
+       "last_value": 0.4,
+       "last_value_iteration": 3,
+       "low": 0.4,
+       "low_iteration": 3,
+       "mean": 0.4,
+       "nonfinite": 0,
+       "start": 3
+      }
+     ],
+     "group": null,
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "alone",
+     "values": 3
+    }
+   ],
+   "notes": [],
+   "reset": false
+  }
+ },
+ {
+  "anew": {
+   "bands": [
+    {
+     "buckets": [
+      {
+       "deviation": 0.0,
+       "high": 1.0,
+       "highest_mean": 1.0,
+       "low": 1.0,
+       "lowest_mean": 1.0,
+       "mean": 1.0,
+       "missing": 0,
+       "seeds": 2,
+       "start": 1
+      },
+      {
+       "deviation": 0.0,
+       "high": 0.5,
+       "highest_mean": 0.5,
+       "low": 0.5,
+       "lowest_mean": 0.5,
+       "mean": 0.5,
+       "missing": 0,
+       "seeds": 2,
+       "start": 2
+      },
+      {
+       "deviation": 0.0,
+       "high": 0.3333333333333333,
+       "highest_mean": 0.33333333333333326,
+       "low": 0.3333333333333333,
+       "lowest_mean": 0.33333333333333326,
+       "mean": 0.33333333333333326,
+       "missing": 0,
+       "seeds": 2,
+       "start": 3
+      }
+     ],
+     "group": "seeds",
+     "members": 2,
+     "removed": []
+    }
+   ],
+   "bucket_width": 1,
+   "cursor": "cursor 4",
+   "first_iteration": null,
+   "last_iteration": null,
+   "lines": [
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 1.0,
+       "last_value_iteration": 1,
+       "low": 1.0,
+       "low_iteration": 1,
+       "mean": 1.0,
+       "nonfinite": 0,
+       "start": 1
+      },
+      {
+       "count": 1,
+       "first_value": 0.5,
+       "first_value_iteration": 2,
+       "high": 0.5,
+       "high_iteration": 2,
+       "last_value": 0.5,
+       "last_value_iteration": 2,
+       "low": 0.5,
+       "low_iteration": 2,
+       "mean": 0.5,
+       "nonfinite": 0,
+       "start": 2
+      },
+      {
+       "count": 1,
+       "first_value": 0.3333333333333333,
+       "first_value_iteration": 3,
+       "high": 0.3333333333333333,
+       "high_iteration": 3,
+       "last_value": 0.3333333333333333,
+       "last_value_iteration": 3,
+       "low": 0.3333333333333333,
+       "low_iteration": 3,
+       "mean": 0.33333333333333326,
+       "nonfinite": 0,
+       "start": 3
+      },
+      {
+       "count": 0,
+       "first_value": null,
+       "first_value_iteration": 4,
+       "high": null,
+       "high_iteration": null,
+       "last_value": null,
+       "last_value_iteration": 4,
+       "low": null,
+       "low_iteration": null,
+       "mean": null,
+       "nonfinite": 1,
+       "start": 4
+      }
+     ],
+     "group": "seeds",
+     "nonfinite": 1,
+     "removed": [],
+     "session_id": "a",
+     "values": 3
+    },
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 1.0,
+       "last_value_iteration": 1,
+       "low": 1.0,
+       "low_iteration": 1,
+       "mean": 1.0,
+       "nonfinite": 0,
+       "start": 1
+      },
+      {
+       "count": 1,
+       "first_value": 0.5,
+       "first_value_iteration": 2,
+       "high": 0.5,
+       "high_iteration": 2,
+       "last_value": 0.5,
+       "last_value_iteration": 2,
+       "low": 0.5,
+       "low_iteration": 2,
+       "mean": 0.5,
+       "nonfinite": 0,
+       "start": 2
+      },
+      {
+       "count": 1,
+       "first_value": 0.3333333333333333,
+       "first_value_iteration": 3,
+       "high": 0.3333333333333333,
+       "high_iteration": 3,
+       "last_value": 0.3333333333333333,
+       "last_value_iteration": 3,
+       "low": 0.3333333333333333,
+       "low_iteration": 3,
+       "mean": 0.33333333333333326,
+       "nonfinite": 0,
+       "start": 3
+      },
+      {
+       "count": 0,
+       "first_value": null,
+       "first_value_iteration": 4,
+       "high": null,
+       "high_iteration": null,
+       "last_value": null,
+       "last_value_iteration": 4,
+       "low": null,
+       "low_iteration": null,
+       "mean": null,
+       "nonfinite": 1,
+       "start": 4
+      }
+     ],
+     "group": "seeds",
+     "nonfinite": 1,
+     "removed": [],
+     "session_id": "b",
+     "values": 3
+    },
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 1.0,
+       "last_value_iteration": 1,
+       "low": 1.0,
+       "low_iteration": 1,
+       "mean": 1.0,
+       "nonfinite": 0,
+       "start": 1
+      },
+      {
+       "count": 1,
+       "first_value": 0.5,
+       "first_value_iteration": 2,
+       "high": 0.5,
+       "high_iteration": 2,
+       "last_value": 0.5,
+       "last_value_iteration": 2,
+       "low": 0.5,
+       "low_iteration": 2,
+       "mean": 0.5,
+       "nonfinite": 0,
+       "start": 2
+      },
+      {
+       "count": 1,
+       "first_value": 0.3333333333333333,
+       "first_value_iteration": 3,
+       "high": 0.3333333333333333,
+       "high_iteration": 3,
+       "last_value": 0.3333333333333333,
+       "last_value_iteration": 3,
+       "low": 0.3333333333333333,
+       "low_iteration": 3,
+       "mean": 0.33333333333333326,
+       "nonfinite": 0,
+       "start": 3
+      },
+      {
+       "count": 1,
+       "first_value": 0.25,
+       "first_value_iteration": 4,
+       "high": 0.25,
+       "high_iteration": 4,
+       "last_value": 0.25,
+       "last_value_iteration": 4,
+       "low": 0.25,
+       "low_iteration": 4,
+       "mean": 0.25,
+       "nonfinite": 0,
+       "start": 4
+      }
+     ],
+     "group": null,
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "alone",
+     "values": 4
+    }
+   ],
+   "notes": [
+    "a: 1 values not finite left out",
+    "b: 1 values not finite left out"
+   ],
+   "quantity": "loss"
+  },
+  "name": "a resumed run records an iteration again, not finite",
+  "shown": {
+   "bands": [
+    {
+     "buckets": [
+      {
+       "deviation": 0.0,
+       "high": 1.0,
+       "highest_mean": 1.0,
+       "low": 1.0,
+       "lowest_mean": 1.0,
+       "mean": 1.0,
+       "missing": 0,
+       "seeds": 2,
+       "start": 1
+      },
+      {
+       "deviation": 0.0,
+       "high": 0.5,
+       "highest_mean": 0.5,
+       "low": 0.5,
+       "lowest_mean": 0.5,
+       "mean": 0.5,
+       "missing": 0,
+       "seeds": 2,
+       "start": 2
+      },
+      {
+       "deviation": 0.0,
+       "high": 0.3333333333333333,
+       "highest_mean": 0.33333333333333326,
+       "low": 0.3333333333333333,
+       "lowest_mean": 0.33333333333333326,
+       "mean": 0.33333333333333326,
+       "missing": 0,
+       "seeds": 2,
+       "start": 3
+      },
+      {
+       "deviation": 0.0,
+       "high": 0.25,
+       "highest_mean": 0.25,
+       "low": 0.25,
+       "lowest_mean": 0.25,
+       "mean": 0.25,
+       "missing": 0,
+       "seeds": 2,
+       "start": 4
+      }
+     ],
+     "group": "seeds",
+     "members": 2,
+     "removed": []
+    }
+   ],
+   "bucket_width": 1,
+   "cursor": "cursor 3",
+   "first_iteration": null,
+   "last_iteration": null,
+   "lines": [
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 1.0,
+       "last_value_iteration": 1,
+       "low": 1.0,
+       "low_iteration": 1,
+       "mean": 1.0,
+       "nonfinite": 0,
+       "start": 1
+      },
+      {
+       "count": 1,
+       "first_value": 0.5,
+       "first_value_iteration": 2,
+       "high": 0.5,
+       "high_iteration": 2,
+       "last_value": 0.5,
+       "last_value_iteration": 2,
+       "low": 0.5,
+       "low_iteration": 2,
+       "mean": 0.5,
+       "nonfinite": 0,
+       "start": 2
+      },
+      {
+       "count": 1,
+       "first_value": 0.3333333333333333,
+       "first_value_iteration": 3,
+       "high": 0.3333333333333333,
+       "high_iteration": 3,
+       "last_value": 0.3333333333333333,
+       "last_value_iteration": 3,
+       "low": 0.3333333333333333,
+       "low_iteration": 3,
+       "mean": 0.33333333333333326,
+       "nonfinite": 0,
+       "start": 3
+      },
+      {
+       "count": 1,
+       "first_value": 0.25,
+       "first_value_iteration": 4,
+       "high": 0.25,
+       "high_iteration": 4,
+       "last_value": 0.25,
+       "last_value_iteration": 4,
+       "low": 0.25,
+       "low_iteration": 4,
+       "mean": 0.25,
+       "nonfinite": 0,
+       "start": 4
+      }
+     ],
+     "group": "seeds",
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "a",
+     "values": 4
+    },
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 1.0,
+       "last_value_iteration": 1,
+       "low": 1.0,
+       "low_iteration": 1,
+       "mean": 1.0,
+       "nonfinite": 0,
+       "start": 1
+      },
+      {
+       "count": 1,
+       "first_value": 0.5,
+       "first_value_iteration": 2,
+       "high": 0.5,
+       "high_iteration": 2,
+       "last_value": 0.5,
+       "last_value_iteration": 2,
+       "low": 0.5,
+       "low_iteration": 2,
+       "mean": 0.5,
+       "nonfinite": 0,
+       "start": 2
+      },
+      {
+       "count": 1,
+       "first_value": 0.3333333333333333,
+       "first_value_iteration": 3,
+       "high": 0.3333333333333333,
+       "high_iteration": 3,
+       "last_value": 0.3333333333333333,
+       "last_value_iteration": 3,
+       "low": 0.3333333333333333,
+       "low_iteration": 3,
+       "mean": 0.33333333333333326,
+       "nonfinite": 0,
+       "start": 3
+      },
+      {
+       "count": 1,
+       "first_value": 0.25,
+       "first_value_iteration": 4,
+       "high": 0.25,
+       "high_iteration": 4,
+       "last_value": 0.25,
+       "last_value_iteration": 4,
+       "low": 0.25,
+       "low_iteration": 4,
+       "mean": 0.25,
+       "nonfinite": 0,
+       "start": 4
+      }
+     ],
+     "group": "seeds",
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "b",
+     "values": 4
+    },
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 1.0,
+       "last_value_iteration": 1,
+       "low": 1.0,
+       "low_iteration": 1,
+       "mean": 1.0,
+       "nonfinite": 0,
+       "start": 1
+      },
+      {
+       "count": 1,
+       "first_value": 0.5,
+       "first_value_iteration": 2,
+       "high": 0.5,
+       "high_iteration": 2,
+       "last_value": 0.5,
+       "last_value_iteration": 2,
+       "low": 0.5,
+       "low_iteration": 2,
+       "mean": 0.5,
+       "nonfinite": 0,
+       "start": 2
+      },
+      {
+       "count": 1,
+       "first_value": 0.3333333333333333,
+       "first_value_iteration": 3,
+       "high": 0.3333333333333333,
+       "high_iteration": 3,
+       "last_value": 0.3333333333333333,
+       "last_value_iteration": 3,
+       "low": 0.3333333333333333,
+       "low_iteration": 3,
+       "mean": 0.33333333333333326,
+       "nonfinite": 0,
+       "start": 3
+      },
+      {
+       "count": 1,
+       "first_value": 0.25,
+       "first_value_iteration": 4,
+       "high": 0.25,
+       "high_iteration": 4,
+       "last_value": 0.25,
+       "last_value_iteration": 4,
+       "low": 0.25,
+       "low_iteration": 4,
+       "mean": 0.25,
+       "nonfinite": 0,
+       "start": 4
+      }
+     ],
+     "group": null,
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "alone",
+     "values": 4
+    }
+   ],
+   "notes": [],
+   "quantity": "loss"
+  },
+  "update": {
+   "bands": [
+    {
+     "buckets": [],
+     "group": "seeds",
+     "members": 2,
+     "removed": [
+      4
+     ]
+    }
+   ],
+   "cursor": "cursor 4",
+   "curves": null,
+   "lines": [
+    {
+     "buckets": [
+      {
+       "count": 0,
+       "first_value": null,
+       "first_value_iteration": 4,
+       "high": null,
+       "high_iteration": null,
+       "last_value": null,
+       "last_value_iteration": 4,
+       "low": null,
+       "low_iteration": null,
+       "mean": null,
+       "nonfinite": 1,
+       "start": 4
+      }
+     ],
+     "group": "seeds",
+     "nonfinite": 1,
+     "removed": [],
+     "session_id": "a",
+     "values": 3
+    },
+    {
+     "buckets": [
+      {
+       "count": 0,
+       "first_value": null,
+       "first_value_iteration": 4,
+       "high": null,
+       "high_iteration": null,
+       "last_value": null,
+       "last_value_iteration": 4,
+       "low": null,
+       "low_iteration": null,
+       "mean": null,
+       "nonfinite": 1,
+       "start": 4
+      }
+     ],
+     "group": "seeds",
+     "nonfinite": 1,
+     "removed": [],
+     "session_id": "b",
+     "values": 3
+    }
+   ],
+   "notes": [
+    "a: 1 values not finite left out",
+    "b: 1 values not finite left out"
+   ],
+   "reset": false
+  }
+ },
+ {
+  "anew": {
+   "bands": [
+    {
+     "buckets": [
+      {
+       "deviation": 0.0,
+       "high": 1.0,
+       "highest_mean": 1.0,
+       "low": 1.0,
+       "lowest_mean": 1.0,
+       "mean": 1.0,
+       "missing": 0,
+       "seeds": 2,
+       "start": 1
+      },
+      {
+       "deviation": 0.0,
+       "high": 0.5,
+       "highest_mean": 0.5,
+       "low": 0.5,
+       "lowest_mean": 0.5,
+       "mean": 0.5,
+       "missing": 0,
+       "seeds": 2,
+       "start": 2
+      },
+      {
+       "deviation": 0.0,
+       "high": 0.3333333333333333,
+       "highest_mean": 0.33333333333333326,
+       "low": 0.3333333333333333,
+       "lowest_mean": 0.33333333333333326,
+       "mean": 0.33333333333333326,
+       "missing": 0,
+       "seeds": 2,
+       "start": 3
+      },
+      {
+       "deviation": 0.0,
+       "high": 0.25,
+       "highest_mean": 0.25,
+       "low": 0.25,
+       "lowest_mean": 0.25,
+       "mean": 0.25,
+       "missing": 0,
+       "seeds": 2,
+       "start": 4
+      }
+     ],
+     "group": "seeds",
+     "members": 2,
+     "removed": []
+    }
+   ],
+   "bucket_width": 1,
+   "cursor": "cursor 5",
+   "first_iteration": null,
+   "last_iteration": null,
+   "lines": [
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 1.0,
+       "last_value_iteration": 1,
+       "low": 1.0,
+       "low_iteration": 1,
+       "mean": 1.0,
+       "nonfinite": 0,
+       "start": 1
+      },
+      {
+       "count": 1,
+       "first_value": 0.5,
+       "first_value_iteration": 2,
+       "high": 0.5,
+       "high_iteration": 2,
+       "last_value": 0.5,
+       "last_value_iteration": 2,
+       "low": 0.5,
+       "low_iteration": 2,
+       "mean": 0.5,
+       "nonfinite": 0,
+       "start": 2
+      },
+      {
+       "count": 1,
+       "first_value": 0.3333333333333333,
+       "first_value_iteration": 3,
+       "high": 0.3333333333333333,
+       "high_iteration": 3,
+       "last_value": 0.3333333333333333,
+       "last_value_iteration": 3,
+       "low": 0.3333333333333333,
+       "low_iteration": 3,
+       "mean": 0.33333333333333326,
+       "nonfinite": 0,
+       "start": 3
+      },
+      {
+       "count": 1,
+       "first_value": 0.25,
+       "first_value_iteration": 4,
+       "high": 0.25,
+       "high_iteration": 4,
+       "last_value": 0.25,
+       "last_value_iteration": 4,
+       "low": 0.25,
+       "low_iteration": 4,
+       "mean": 0.25,
+       "nonfinite": 0,
+       "start": 4
+      }
+     ],
+     "group": "seeds",
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "a",
+     "values": 4
+    },
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 1.0,
+       "last_value_iteration": 1,
+       "low": 1.0,
+       "low_iteration": 1,
+       "mean": 1.0,
+       "nonfinite": 0,
+       "start": 1
+      },
+      {
+       "count": 1,
+       "first_value": 0.5,
+       "first_value_iteration": 2,
+       "high": 0.5,
+       "high_iteration": 2,
+       "last_value": 0.5,
+       "last_value_iteration": 2,
+       "low": 0.5,
+       "low_iteration": 2,
+       "mean": 0.5,
+       "nonfinite": 0,
+       "start": 2
+      },
+      {
+       "count": 1,
+       "first_value": 0.3333333333333333,
+       "first_value_iteration": 3,
+       "high": 0.3333333333333333,
+       "high_iteration": 3,
+       "last_value": 0.3333333333333333,
+       "last_value_iteration": 3,
+       "low": 0.3333333333333333,
+       "low_iteration": 3,
+       "mean": 0.33333333333333326,
+       "nonfinite": 0,
+       "start": 3
+      },
+      {
+       "count": 1,
+       "first_value": 0.25,
+       "first_value_iteration": 4,
+       "high": 0.25,
+       "high_iteration": 4,
+       "last_value": 0.25,
+       "last_value_iteration": 4,
+       "low": 0.25,
+       "low_iteration": 4,
+       "mean": 0.25,
+       "nonfinite": 0,
+       "start": 4
+      }
+     ],
+     "group": "seeds",
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "b",
+     "values": 4
+    },
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 1.0,
+       "last_value_iteration": 1,
+       "low": 1.0,
+       "low_iteration": 1,
+       "mean": 1.0,
+       "nonfinite": 0,
+       "start": 1
+      },
+      {
+       "count": 1,
+       "first_value": 0.5,
+       "first_value_iteration": 2,
+       "high": 0.5,
+       "high_iteration": 2,
+       "last_value": 0.5,
+       "last_value_iteration": 2,
+       "low": 0.5,
+       "low_iteration": 2,
+       "mean": 0.5,
+       "nonfinite": 0,
+       "start": 2
+      },
+      {
+       "count": 1,
+       "first_value": 0.3333333333333333,
+       "first_value_iteration": 3,
+       "high": 0.3333333333333333,
+       "high_iteration": 3,
+       "last_value": 0.3333333333333333,
+       "last_value_iteration": 3,
+       "low": 0.3333333333333333,
+       "low_iteration": 3,
+       "mean": 0.33333333333333326,
+       "nonfinite": 0,
+       "start": 3
+      },
+      {
+       "count": 1,
+       "first_value": 0.25,
+       "first_value_iteration": 4,
+       "high": 0.25,
+       "high_iteration": 4,
+       "last_value": 0.25,
+       "last_value_iteration": 4,
+       "low": 0.25,
+       "low_iteration": 4,
+       "mean": 0.25,
+       "nonfinite": 0,
+       "start": 4
+      }
+     ],
+     "group": null,
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "alone",
+     "values": 4
+    }
+   ],
+   "notes": [],
+   "quantity": "loss"
+  },
+  "name": "nothing new",
+  "shown": {
+   "bands": [
+    {
+     "buckets": [
+      {
+       "deviation": 0.0,
+       "high": 1.0,
+       "highest_mean": 1.0,
+       "low": 1.0,
+       "lowest_mean": 1.0,
+       "mean": 1.0,
+       "missing": 0,
+       "seeds": 2,
+       "start": 1
+      },
+      {
+       "deviation": 0.0,
+       "high": 0.5,
+       "highest_mean": 0.5,
+       "low": 0.5,
+       "lowest_mean": 0.5,
+       "mean": 0.5,
+       "missing": 0,
+       "seeds": 2,
+       "start": 2
+      },
+      {
+       "deviation": 0.0,
+       "high": 0.3333333333333333,
+       "highest_mean": 0.33333333333333326,
+       "low": 0.3333333333333333,
+       "lowest_mean": 0.33333333333333326,
+       "mean": 0.33333333333333326,
+       "missing": 0,
+       "seeds": 2,
+       "start": 3
+      },
+      {
+       "deviation": 0.0,
+       "high": 0.25,
+       "highest_mean": 0.25,
+       "low": 0.25,
+       "lowest_mean": 0.25,
+       "mean": 0.25,
+       "missing": 0,
+       "seeds": 2,
+       "start": 4
+      }
+     ],
+     "group": "seeds",
+     "members": 2,
+     "removed": []
+    }
+   ],
+   "bucket_width": 1,
+   "cursor": "cursor 5",
+   "first_iteration": null,
+   "last_iteration": null,
+   "lines": [
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 1.0,
+       "last_value_iteration": 1,
+       "low": 1.0,
+       "low_iteration": 1,
+       "mean": 1.0,
+       "nonfinite": 0,
+       "start": 1
+      },
+      {
+       "count": 1,
+       "first_value": 0.5,
+       "first_value_iteration": 2,
+       "high": 0.5,
+       "high_iteration": 2,
+       "last_value": 0.5,
+       "last_value_iteration": 2,
+       "low": 0.5,
+       "low_iteration": 2,
+       "mean": 0.5,
+       "nonfinite": 0,
+       "start": 2
+      },
+      {
+       "count": 1,
+       "first_value": 0.3333333333333333,
+       "first_value_iteration": 3,
+       "high": 0.3333333333333333,
+       "high_iteration": 3,
+       "last_value": 0.3333333333333333,
+       "last_value_iteration": 3,
+       "low": 0.3333333333333333,
+       "low_iteration": 3,
+       "mean": 0.33333333333333326,
+       "nonfinite": 0,
+       "start": 3
+      },
+      {
+       "count": 1,
+       "first_value": 0.25,
+       "first_value_iteration": 4,
+       "high": 0.25,
+       "high_iteration": 4,
+       "last_value": 0.25,
+       "last_value_iteration": 4,
+       "low": 0.25,
+       "low_iteration": 4,
+       "mean": 0.25,
+       "nonfinite": 0,
+       "start": 4
+      }
+     ],
+     "group": "seeds",
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "a",
+     "values": 4
+    },
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 1.0,
+       "last_value_iteration": 1,
+       "low": 1.0,
+       "low_iteration": 1,
+       "mean": 1.0,
+       "nonfinite": 0,
+       "start": 1
+      },
+      {
+       "count": 1,
+       "first_value": 0.5,
+       "first_value_iteration": 2,
+       "high": 0.5,
+       "high_iteration": 2,
+       "last_value": 0.5,
+       "last_value_iteration": 2,
+       "low": 0.5,
+       "low_iteration": 2,
+       "mean": 0.5,
+       "nonfinite": 0,
+       "start": 2
+      },
+      {
+       "count": 1,
+       "first_value": 0.3333333333333333,
+       "first_value_iteration": 3,
+       "high": 0.3333333333333333,
+       "high_iteration": 3,
+       "last_value": 0.3333333333333333,
+       "last_value_iteration": 3,
+       "low": 0.3333333333333333,
+       "low_iteration": 3,
+       "mean": 0.33333333333333326,
+       "nonfinite": 0,
+       "start": 3
+      },
+      {
+       "count": 1,
+       "first_value": 0.25,
+       "first_value_iteration": 4,
+       "high": 0.25,
+       "high_iteration": 4,
+       "last_value": 0.25,
+       "last_value_iteration": 4,
+       "low": 0.25,
+       "low_iteration": 4,
+       "mean": 0.25,
+       "nonfinite": 0,
+       "start": 4
+      }
+     ],
+     "group": "seeds",
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "b",
+     "values": 4
+    },
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 1.0,
+       "last_value_iteration": 1,
+       "low": 1.0,
+       "low_iteration": 1,
+       "mean": 1.0,
+       "nonfinite": 0,
+       "start": 1
+      },
+      {
+       "count": 1,
+       "first_value": 0.5,
+       "first_value_iteration": 2,
+       "high": 0.5,
+       "high_iteration": 2,
+       "last_value": 0.5,
+       "last_value_iteration": 2,
+       "low": 0.5,
+       "low_iteration": 2,
+       "mean": 0.5,
+       "nonfinite": 0,
+       "start": 2
+      },
+      {
+       "count": 1,
+       "first_value": 0.3333333333333333,
+       "first_value_iteration": 3,
+       "high": 0.3333333333333333,
+       "high_iteration": 3,
+       "last_value": 0.3333333333333333,
+       "last_value_iteration": 3,
+       "low": 0.3333333333333333,
+       "low_iteration": 3,
+       "mean": 0.33333333333333326,
+       "nonfinite": 0,
+       "start": 3
+      },
+      {
+       "count": 1,
+       "first_value": 0.25,
+       "first_value_iteration": 4,
+       "high": 0.25,
+       "high_iteration": 4,
+       "last_value": 0.25,
+       "last_value_iteration": 4,
+       "low": 0.25,
+       "low_iteration": 4,
+       "mean": 0.25,
+       "nonfinite": 0,
+       "start": 4
+      }
+     ],
+     "group": null,
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "alone",
+     "values": 4
+    }
+   ],
+   "notes": [],
+   "quantity": "loss"
+  },
+  "update": {
+   "bands": [],
+   "cursor": "cursor 5",
+   "curves": null,
+   "lines": [],
+   "notes": [],
+   "reset": false
+  }
+ },
+ {
+  "anew": {
+   "bands": [
+    {
+     "buckets": [
+      {
+       "deviation": 0.27860386080217503,
+       "high": 1.0,
+       "highest_mean": 0.5208333333333333,
+       "low": 0.03125,
+       "lowest_mean": 0.1268279748573914,
+       "mean": 0.3238306540953623,
+       "missing": 0,
+       "seeds": 2,
+       "start": 1
+      },
+      {
+       "deviation": null,
+       "high": 0.030303030303030304,
+       "highest_mean": 0.022396612994390885,
+       "low": 0.01694915254237288,
+       "lowest_mean": 0.022396612994390885,
+       "mean": 0.022396612994390885,
+       "missing": 1,
+       "seeds": 1,
+       "start": 33
+      }
+     ],
+     "group": "seeds",
+     "members": 2,
+     "removed": []
+    }
+   ],
+   "bucket_width": 32,
+   "cursor": "cursor 7",
+   "first_iteration": null,
+   "last_iteration": null,
+   "lines": [
+    {
+     "buckets": [
+      {
+       "count": 32,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 0.03125,
+       "last_value_iteration": 32,
+       "low": 0.03125,
+       "low_iteration": 32,
+       "mean": 0.1268279748573914,
+       "nonfinite": 0,
+       "start": 1
+      },
+      {
+       "count": 27,
+       "first_value": 0.030303030303030304,
+       "first_value_iteration": 33,
+       "high": 0.030303030303030304,
+       "high_iteration": 33,
+       "last_value": 0.01694915254237288,
+       "last_value_iteration": 59,
+       "low": 0.01694915254237288,
+       "low_iteration": 59,
+       "mean": 0.022396612994390885,
+       "nonfinite": 0,
+       "start": 33
+      }
+     ],
+     "group": "seeds",
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "a",
+     "values": 59
+    },
+    {
+     "buckets": [
+      {
+       "count": 4,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 0.25,
+       "last_value_iteration": 4,
+       "low": 0.25,
+       "low_iteration": 4,
+       "mean": 0.5208333333333333,
+       "nonfinite": 0,
+       "start": 1
+      }
+     ],
+     "group": "seeds",
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "b",
+     "values": 4
+    },
+    {
+     "buckets": [
+      {
+       "count": 4,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 0.25,
+       "last_value_iteration": 4,
+       "low": 0.25,
+       "low_iteration": 4,
+       "mean": 0.5208333333333333,
+       "nonfinite": 0,
+       "start": 1
+      }
+     ],
+     "group": null,
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "alone",
+     "values": 4
+    }
+   ],
+   "notes": [
+    "a: 59 values shown as 2 buckets of 32 iterations",
+    "b: 4 values shown as 1 buckets of 32 iterations",
+    "alone: 4 values shown as 1 buckets of 32 iterations"
+   ],
+   "quantity": "loss"
+  },
+  "name": "so many appended that buckets widen: everything again",
+  "shown": {
+   "bands": [
+    {
+     "buckets": [
+      {
+       "deviation": 0.0,
+       "high": 1.0,
+       "highest_mean": 1.0,
+       "low": 1.0,
+       "lowest_mean": 1.0,
+       "mean": 1.0,
+       "missing": 0,
+       "seeds": 2,
+       "start": 1
+      },
+      {
+       "deviation": 0.0,
+       "high": 0.5,
+       "highest_mean": 0.5,
+       "low": 0.5,
+       "lowest_mean": 0.5,
+       "mean": 0.5,
+       "missing": 0,
+       "seeds": 2,
+       "start": 2
+      },
+      {
+       "deviation": 0.0,
+       "high": 0.3333333333333333,
+       "highest_mean": 0.33333333333333326,
+       "low": 0.3333333333333333,
+       "lowest_mean": 0.33333333333333326,
+       "mean": 0.33333333333333326,
+       "missing": 0,
+       "seeds": 2,
+       "start": 3
+      },
+      {
+       "deviation": 0.0,
+       "high": 0.25,
+       "highest_mean": 0.25,
+       "low": 0.25,
+       "lowest_mean": 0.25,
+       "mean": 0.25,
+       "missing": 0,
+       "seeds": 2,
+       "start": 4
+      }
+     ],
+     "group": "seeds",
+     "members": 2,
+     "removed": []
+    }
+   ],
+   "bucket_width": 1,
+   "cursor": "cursor 6",
+   "first_iteration": null,
+   "last_iteration": null,
+   "lines": [
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 1.0,
+       "last_value_iteration": 1,
+       "low": 1.0,
+       "low_iteration": 1,
+       "mean": 1.0,
+       "nonfinite": 0,
+       "start": 1
+      },
+      {
+       "count": 1,
+       "first_value": 0.5,
+       "first_value_iteration": 2,
+       "high": 0.5,
+       "high_iteration": 2,
+       "last_value": 0.5,
+       "last_value_iteration": 2,
+       "low": 0.5,
+       "low_iteration": 2,
+       "mean": 0.5,
+       "nonfinite": 0,
+       "start": 2
+      },
+      {
+       "count": 1,
+       "first_value": 0.3333333333333333,
+       "first_value_iteration": 3,
+       "high": 0.3333333333333333,
+       "high_iteration": 3,
+       "last_value": 0.3333333333333333,
+       "last_value_iteration": 3,
+       "low": 0.3333333333333333,
+       "low_iteration": 3,
+       "mean": 0.33333333333333326,
+       "nonfinite": 0,
+       "start": 3
+      },
+      {
+       "count": 1,
+       "first_value": 0.25,
+       "first_value_iteration": 4,
+       "high": 0.25,
+       "high_iteration": 4,
+       "last_value": 0.25,
+       "last_value_iteration": 4,
+       "low": 0.25,
+       "low_iteration": 4,
+       "mean": 0.25,
+       "nonfinite": 0,
+       "start": 4
+      }
+     ],
+     "group": "seeds",
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "a",
+     "values": 4
+    },
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 1.0,
+       "last_value_iteration": 1,
+       "low": 1.0,
+       "low_iteration": 1,
+       "mean": 1.0,
+       "nonfinite": 0,
+       "start": 1
+      },
+      {
+       "count": 1,
+       "first_value": 0.5,
+       "first_value_iteration": 2,
+       "high": 0.5,
+       "high_iteration": 2,
+       "last_value": 0.5,
+       "last_value_iteration": 2,
+       "low": 0.5,
+       "low_iteration": 2,
+       "mean": 0.5,
+       "nonfinite": 0,
+       "start": 2
+      },
+      {
+       "count": 1,
+       "first_value": 0.3333333333333333,
+       "first_value_iteration": 3,
+       "high": 0.3333333333333333,
+       "high_iteration": 3,
+       "last_value": 0.3333333333333333,
+       "last_value_iteration": 3,
+       "low": 0.3333333333333333,
+       "low_iteration": 3,
+       "mean": 0.33333333333333326,
+       "nonfinite": 0,
+       "start": 3
+      },
+      {
+       "count": 1,
+       "first_value": 0.25,
+       "first_value_iteration": 4,
+       "high": 0.25,
+       "high_iteration": 4,
+       "last_value": 0.25,
+       "last_value_iteration": 4,
+       "low": 0.25,
+       "low_iteration": 4,
+       "mean": 0.25,
+       "nonfinite": 0,
+       "start": 4
+      }
+     ],
+     "group": "seeds",
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "b",
+     "values": 4
+    },
+    {
+     "buckets": [
+      {
+       "count": 1,
+       "first_value": 1.0,
+       "first_value_iteration": 1,
+       "high": 1.0,
+       "high_iteration": 1,
+       "last_value": 1.0,
+       "last_value_iteration": 1,
+       "low": 1.0,
+       "low_iteration": 1,
+       "mean": 1.0,
+       "nonfinite": 0,
+       "start": 1
+      },
+      {
+       "count": 1,
+       "first_value": 0.5,
+       "first_value_iteration": 2,
+       "high": 0.5,
+       "high_iteration": 2,
+       "last_value": 0.5,
+       "last_value_iteration": 2,
+       "low": 0.5,
+       "low_iteration": 2,
+       "mean": 0.5,
+       "nonfinite": 0,
+       "start": 2
+      },
+      {
+       "count": 1,
+       "first_value": 0.3333333333333333,
+       "first_value_iteration": 3,
+       "high": 0.3333333333333333,
+       "high_iteration": 3,
+       "last_value": 0.3333333333333333,
+       "last_value_iteration": 3,
+       "low": 0.3333333333333333,
+       "low_iteration": 3,
+       "mean": 0.33333333333333326,
+       "nonfinite": 0,
+       "start": 3
+      },
+      {
+       "count": 1,
+       "first_value": 0.25,
+       "first_value_iteration": 4,
+       "high": 0.25,
+       "high_iteration": 4,
+       "last_value": 0.25,
+       "last_value_iteration": 4,
+       "low": 0.25,
+       "low_iteration": 4,
+       "mean": 0.25,
+       "nonfinite": 0,
+       "start": 4
+      }
+     ],
+     "group": null,
+     "nonfinite": 0,
+     "removed": [],
+     "session_id": "alone",
+     "values": 4
+    }
+   ],
+   "notes": [],
+   "quantity": "loss"
+  },
+  "update": {
+   "bands": [],
+   "cursor": "cursor 7",
+   "curves": {
+    "bands": [
+     {
+      "buckets": [
+       {
+        "deviation": 0.27860386080217503,
+        "high": 1.0,
+        "highest_mean": 0.5208333333333333,
+        "low": 0.03125,
+        "lowest_mean": 0.1268279748573914,
+        "mean": 0.3238306540953623,
+        "missing": 0,
+        "seeds": 2,
+        "start": 1
+       },
+       {
+        "deviation": null,
+        "high": 0.030303030303030304,
+        "highest_mean": 0.022396612994390885,
+        "low": 0.01694915254237288,
+        "lowest_mean": 0.022396612994390885,
+        "mean": 0.022396612994390885,
+        "missing": 1,
+        "seeds": 1,
+        "start": 33
+       }
+      ],
+      "group": "seeds",
+      "members": 2,
+      "removed": []
+     }
+    ],
+    "bucket_width": 32,
+    "cursor": "cursor 7",
+    "first_iteration": null,
+    "last_iteration": null,
+    "lines": [
+     {
+      "buckets": [
+       {
+        "count": 32,
+        "first_value": 1.0,
+        "first_value_iteration": 1,
+        "high": 1.0,
+        "high_iteration": 1,
+        "last_value": 0.03125,
+        "last_value_iteration": 32,
+        "low": 0.03125,
+        "low_iteration": 32,
+        "mean": 0.1268279748573914,
+        "nonfinite": 0,
+        "start": 1
+       },
+       {
+        "count": 27,
+        "first_value": 0.030303030303030304,
+        "first_value_iteration": 33,
+        "high": 0.030303030303030304,
+        "high_iteration": 33,
+        "last_value": 0.01694915254237288,
+        "last_value_iteration": 59,
+        "low": 0.01694915254237288,
+        "low_iteration": 59,
+        "mean": 0.022396612994390885,
+        "nonfinite": 0,
+        "start": 33
+       }
+      ],
+      "group": "seeds",
+      "nonfinite": 0,
+      "removed": [],
+      "session_id": "a",
+      "values": 59
+     },
+     {
+      "buckets": [
+       {
+        "count": 4,
+        "first_value": 1.0,
+        "first_value_iteration": 1,
+        "high": 1.0,
+        "high_iteration": 1,
+        "last_value": 0.25,
+        "last_value_iteration": 4,
+        "low": 0.25,
+        "low_iteration": 4,
+        "mean": 0.5208333333333333,
+        "nonfinite": 0,
+        "start": 1
+       }
+      ],
+      "group": "seeds",
+      "nonfinite": 0,
+      "removed": [],
+      "session_id": "b",
+      "values": 4
+     },
+     {
+      "buckets": [
+       {
+        "count": 4,
+        "first_value": 1.0,
+        "first_value_iteration": 1,
+        "high": 1.0,
+        "high_iteration": 1,
+        "last_value": 0.25,
+        "last_value_iteration": 4,
+        "low": 0.25,
+        "low_iteration": 4,
+        "mean": 0.5208333333333333,
+        "nonfinite": 0,
+        "start": 1
+       }
+      ],
+      "group": null,
+      "nonfinite": 0,
+      "removed": [],
+      "session_id": "alone",
+      "values": 4
+     }
+    ],
+    "notes": [
+     "a: 59 values shown as 2 buckets of 32 iterations",
+     "b: 4 values shown as 1 buckets of 32 iterations",
+     "alone: 4 values shown as 1 buckets of 32 iterations"
+    ],
+    "quantity": "loss"
+   },
+   "lines": [],
+   "notes": [
+    "a: 59 values shown as 2 buckets of 32 iterations",
+    "b: 4 values shown as 1 buckets of 32 iterations",
+    "alone: 4 values shown as 1 buckets of 32 iterations"
+   ],
+   "reset": true
+  }
+ }
+]

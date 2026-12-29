@@ -1,0 +1,816 @@
+from collections import deque
+from collections.abc import Collection, Iterable, Mapping
+from typing import TYPE_CHECKING
+
+from naavik.components.base import (
+    Component,
+    Hook,
+    HookTier,
+    IterationHook,
+    Resource,
+    SessionHook,
+    Step,
+)
+from naavik.components.edges import (
+    EdgeKind,
+    context_keys,
+    context_keys_of,
+    context_mapping,
+    declared_edges,
+    given_instance,
+    is_valid_cadence,
+    iteration_cadence,
+    resolve_component_name,
+)
+from naavik.components.execution_graph import (
+    ConsumerBinding,
+    ContextKey,
+    DataflowKey,
+    Dependency,
+    ExecutionCall,
+    ExecutionEdge,
+    ExecutionGraph,
+    ExecutionNode,
+    ImportedComponent,
+    SessionRoleBinding,
+)
+from naavik.components.naming import implementation_of
+
+if TYPE_CHECKING:
+    from naavik.components.registry import RoleDeclaration
+
+
+def _resolve_to_node(binding_resolver, nodes_by_name, consumer, name):
+    """Return the node satisfying `name` for `consumer`, and the name tried.
+
+    A live consumer that was already handed an instance for `name` is
+    answered with that instance: what it holds is what it uses, whatever the
+    bindings would say now -- a hand-registered sibling, or a checkpoint
+    restored with the wiring it recorded, must not make it ambiguous.
+    Otherwise resolution is `resolve_component_name`, the one the session
+    uses: the consumer's own wiring first, then the sole node the name can
+    mean, and an error naming the candidates when several could. The node is
+    None when nothing active answers to the name, for the caller to report.
+    """
+    given = given_instance(consumer, name)
+    if given is not None:
+        return given, nodes_by_name.get(given)
+    resolved_name = resolve_component_name(
+        binding_resolver,
+        name,
+        consumer=getattr(consumer, "name", None),
+        active=nodes_by_name,
+    )
+    return resolved_name, nodes_by_name.get(resolved_name)
+
+
+def _is_component_type(
+        component: Component | type[Component],
+        component_type: type[Component],
+) -> bool:
+    if isinstance(component, type):
+        return issubclass(component, component_type)
+    return isinstance(component, component_type)
+
+
+def _validate_wrapping_lifecycle(
+        wrapper: Component | type[Component],
+        wrapped: Component | type[Component],
+        *,
+        session_scoped: bool,
+) -> None:
+    shares_session_phase = (
+        _is_component_type(wrapper, SessionHook)
+        and _is_component_type(wrapped, SessionHook)
+    )
+    shares_iteration_phase = (
+        _is_component_type(wrapper, IterationHook)
+        and _is_component_type(wrapped, IterationHook)
+    )
+    if not shares_session_phase and not shares_iteration_phase:
+        raise RuntimeError(
+            f"Hook '{wrapper.name}' cannot wrap Hook '{wrapped.name}' because "
+            "they do not share a lifecycle phase"
+        )
+
+    if not session_scoped or not shares_iteration_phase:
+        return
+
+    missing = object()
+    wrapper_cadence = getattr(wrapper, "call_every", missing)
+    wrapped_cadence = getattr(wrapped, "call_every", missing)
+    valid_cadences = (
+        is_valid_cadence(wrapper_cadence) and is_valid_cadence(wrapped_cadence)
+    )
+    if (
+            wrapper_cadence is missing
+            or wrapped_cadence is missing
+            or not valid_cadences
+            or wrapper_cadence % wrapped_cadence != 0
+    ):
+        wrapper_value = (
+            "<missing>" if wrapper_cadence is missing
+            else repr(wrapper_cadence)
+        )
+        wrapped_value = (
+            "<missing>" if wrapped_cadence is missing
+            else repr(wrapped_cadence)
+        )
+        raise RuntimeError(
+            f"Wrapping iteration hooks '{wrapper.name}' and '{wrapped.name}' "
+            "require the wrapper call_every to be a positive multiple of the "
+            "wrapped Hook call_every; "
+            f"got {wrapper_value} and {wrapped_value}"
+        )
+
+
+def topological_sort_components(
+        *,
+        binding_resolver,
+        registry: Mapping[str, type[Component]],
+        components: Iterable[Component | type[Component]] | None,
+        roles: "Mapping[str, RoleDeclaration] | None" = None,
+        session_type: str | None = None,
+        planned: bool = False,
+        unfilled: Collection[tuple[str, str]] = frozenset(),
+        unplaced_steps: dict[str, str] | None = None,
+        missing_reads: dict[str, list[str]] | None = None,
+) -> dict[str, int]:
+    """Each component's place in the run (component id -> index).
+    `unfilled`: (instance, dependency asked) pairs a plan kept going past,
+    nothing filling them (`PlanningGaps.unfilled`): left out, not refused.
+    `unplaced_steps` given: a step nothing orders runs first, noted there
+    (name -> why) instead of refused.
+
+    `planned`: the components are planned, not built
+    (`PlannedComponent.unconstructed_instance`): what a constructor would
+    set is not there, so a component whose context keys need it reads and
+    writes nothing here (`unknown_context_keys`), a cadence it would set is
+    not checked, and a read no known component writes is no error while any
+    component's keys are unknown."""
+    # Imported lazily: diagnostics imports the registry, which imports graph.
+    from naavik.components.diagnostics import (
+        explain_missing_component,
+        missing_dependency_message,
+        with_explanation,
+    )
+
+    roles = roles or {}
+    session_scoped = components is not None
+    selected_components = (
+        list(registry.values())
+        if components is None
+        else list(components)
+    )
+
+    prerequisites_graph: dict[str, list[str]] = {
+        component.id: [] for component in selected_components
+    }
+    # Which node answers to a name. Sorting a session these are instances, so
+    # two instances of one component are two nodes; sorting the registry
+    # itself they are the classes. Either way a node is found by its own
+    # `name`, which is why an edge cannot be resolved to the registered class
+    # -- that would collapse every instance of a component onto one node.
+    nodes_by_name = {
+        component.name: component
+        for component in selected_components
+    }
+    active_names = set(nodes_by_name)
+    # Why each edge exists, so a cycle can be reported as a chain of reasons.
+    # Keyed (dependent id, prerequisite id).
+    edge_reasons: dict[tuple[str, str], str] = {}
+
+    # Keys are what the session's instances declare; the registry-wide sort
+    # has no instances, and unrelated classes may well share key names.
+    unknown = unknown_context_keys(selected_components) if planned else {}
+    context_keys = context_keys_of(
+        [component for component in selected_components if component.name not in unknown]
+    ) if session_scoped else {}
+    writers = _checked_writers(nodes_by_name, context_keys)
+
+    for component in selected_components:
+        reads, writes = context_keys.get(component.name, ((), ()))
+        wrapped_targets: set[str] = set()
+        for edge in declared_edges(component, reads):
+            if (component.name, edge.asked) in unfilled:
+                continue
+            if edge.kind is EdgeKind.READS:
+                _add_read_edge(
+                    component, edge, writes, writers, nodes_by_name,
+                    prerequisites_graph, edge_reasons, planned=planned, unknown=unknown,
+                    missing_reads=missing_reads,
+                )
+                continue
+
+            resolved_name, node = _resolve_to_node(
+                binding_resolver, nodes_by_name, component, edge.asked,
+            )
+            # A name may identify an instance; the class it is an instance
+            # of is what the registry holds.
+            registered_class = registry.get(implementation_of(resolved_name))
+
+            if edge.kind is EdgeKind.COMPANION:
+                # Companions add no ordering edge; they are checked here
+                # because this is where every way a session comes to hold
+                # its components -- activation, hand registration, restore --
+                # converges.
+                _check_companion(
+                    component, edge.asked, resolved_name, node,
+                    registered_class, session_scoped, session_type,
+                    active_names, explain_missing_component, with_explanation,
+                )
+                continue
+
+            is_wrap = edge.kind is EdgeKind.WRAPS
+            required_type = edge.expected_type
+            if (
+                    registered_class is None
+                    or not issubclass(registered_class, required_type)
+            ):
+                described = (
+                    missing_dependency_message(
+                        category=required_type,
+                        name=edge.asked,
+                        resolved_name=resolved_name,
+                        roles=roles,
+                        consumer=component,
+                    )
+                    if registered_class is None else None
+                )
+                if described is not None:
+                    raise RuntimeError(described)
+                raise RuntimeError(with_explanation(
+                    (
+                        f"invalid wraps target! Hook '{edge.asked}' resolves "
+                        f"to '{resolved_name}', which is not registered as a "
+                        "Hook."
+                        if is_wrap else
+                        f"unmet dependency! {required_type.__name__} "
+                        f"'{edge.asked}' resolves to '{resolved_name}', which "
+                        f"is not registered as a {required_type.__name__}."
+                    ),
+                    explain_missing_component(
+                        edge.asked,
+                        resolved_name,
+                        expected_type=required_type,
+                        session_type=session_type,
+                        consumer=component,
+                    ),
+                ))
+
+            target_id = node.id if node is not None else registered_class.id
+            if is_wrap:
+                if target_id == component.id:
+                    raise RuntimeError(
+                        f"Hook '{component.name}' cannot wrap itself"
+                    )
+                if target_id in wrapped_targets:
+                    raise RuntimeError(
+                        f"Hook '{component.name}' wraps Hook '{resolved_name}' "
+                        "more than once after component binding resolution"
+                    )
+                wrapped_targets.add(target_id)
+
+            if session_scoped and node is None:
+                raise RuntimeError(with_explanation(
+                    (
+                        f"invalid wraps target! Hook '{edge.asked}' resolves "
+                        f"to '{resolved_name}', which is not configured in "
+                        "this session."
+                        if is_wrap else
+                        f"unmet dependency! {required_type.__name__} "
+                        f"'{edge.asked}' resolves to '{resolved_name}', which "
+                        "is not configured in this session."
+                    ),
+                    explain_missing_component(
+                        edge.asked,
+                        resolved_name,
+                        expected_type=required_type,
+                        session_type=session_type,
+                        consumer=component,
+                        active_names=active_names,
+                    ),
+                ))
+
+            if is_wrap:
+                _validate_wrapping_lifecycle(
+                    component,
+                    node if node is not None else registered_class,
+                    session_scoped=session_scoped,
+                )
+            _add_execution_edge(
+                component.id, target_id, edge,
+                prerequisites_graph, edge_reasons,
+            )
+
+    if session_scoped:
+        # The runtime takes every iteration hook's cadence modulo the
+        # iteration, wrapping or reading or neither; validate them all.
+        for component in selected_components:
+            if isinstance(component, IterationHook):
+                if planned and not hasattr(component, "call_every"):
+                    continue        # set by its constructor
+                iteration_cadence(component)
+            elif isinstance(component, Step):
+                _reject_step_cadence(component)
+        _reject_unplaced_steps(selected_components, prerequisites_graph, unknown, unplaced_steps)
+
+    dependents_graph: dict[str, list[str]] = {
+        component_id: [] for component_id in prerequisites_graph
+    }
+    for component_id, prerequisites in prerequisites_graph.items():
+        for prerequisite in prerequisites:
+            dependents_graph[prerequisite].append(component_id)
+
+    # One queue per hook tier, the outermost drained first; with one tier
+    # this is a plain first-in-first-out topological sort.
+    tiers = _sort_tiers(selected_components, prerequisites_graph)
+    queues: dict[int, deque] = {tier: deque() for tier in sorted(set(tiers.values()))}
+    prerequisite_count = {}
+    for component_id, prerequisites in prerequisites_graph.items():
+        prerequisite_count[component_id] = len(prerequisites)
+        if prerequisite_count[component_id] == 0:
+            queues[tiers[component_id]].append(component_id)
+
+    sorted_components = []
+    while any(queues.values()):
+        queue = next(queue for queue in queues.values() if queue)
+        front_node = queue.popleft()
+        sorted_components.append(front_node)
+
+        for dependent_id in dependents_graph[front_node]:
+            prerequisite_count[dependent_id] -= 1
+            if prerequisite_count[dependent_id] == 0:
+                queues[tiers[dependent_id]].append(dependent_id)
+
+    if len(sorted_components) != len(prerequisites_graph):
+        remaining = {
+            component_id for component_id, count in prerequisite_count.items()
+            if count > 0
+        }
+        raise RuntimeError(
+            "Cyclic dependency detected in the component graph! "
+            + _describe_cycle(remaining, prerequisites_graph, edge_reasons)
+        )
+
+    return {
+        component_id: index
+        for index, component_id in enumerate(sorted_components)
+    }
+
+
+def _hook_tier_of(component) -> HookTier | None:
+    """A hook's tier (for a class or an instance); None for anything else."""
+    cls = component if isinstance(component, type) else type(component)
+    return cls.hook_tier() if issubclass(cls, Hook) else None
+
+
+def _sort_tiers(components, prerequisites_graph) -> dict[str, int]:
+    """The tier each component is sorted in: a hook's own, or the outermost
+    of the hooks that need it (a prerequisite of an outer hook comes with
+    it, so nothing of an inner tier is sorted in between).
+
+    A hook of an inner tier among an outer hook's prerequisites is refused:
+    the outer hook would then not run outside it."""
+    by_id = {component.id: component for component in components}
+    tiers = {component_id: HookTier.DEFAULT for component_id in by_id}
+    by_tier = sorted(
+        (tier, component_id) for component_id, component in by_id.items()
+        if (tier := _hook_tier_of(component)) is not None
+    )
+    for tier, component_id in by_tier:
+        seen, pending = set(), [component_id]
+        while pending:
+            current = pending.pop()
+            if current in seen:
+                continue
+            seen.add(current)
+            own = _hook_tier_of(by_id[current])
+            if own is not None and own > tier:
+                raise RuntimeError(
+                    f"Hook '{by_id[component_id].name}' is in HookTier.{tier.name}, so "
+                    "it runs outside every hook of an inner tier, but it is ordered "
+                    f"after Hook '{by_id[current].name}' (HookTier.{own.name}), which "
+                    "a declaration puts first (e.g. that hook wraps it): a hook "
+                    "cannot be ordered after a hook of an inner tier."
+                )
+            tiers[current] = min(tiers[current], tier)
+            pending.extend(prerequisites_graph[current])
+    return tiers
+
+
+def _reject_step_cadence(step: Step) -> None:
+    """Refuse a `call_every` on a step, which the runtime would ignore.
+
+    Every step runs on every iteration; only an iteration hook has a
+    cadence. A step setting one would still run each iteration, and a
+    reader of its keys would be checked against a cadence of 1 -- a
+    periodic step that is neither periodic nor reported.
+    """
+    if not hasattr(step, "call_every"):
+        return
+    raise RuntimeError(
+        f"{step.id} is a Step but sets call_every={step.call_every!r}, which "
+        "steps do not have: every step runs on every iteration. To run it "
+        "every N iterations, make it an IterationHook with that call_every "
+        "(it returns its writes from pre_iteration_callback and takes its "
+        "reads in post_iteration_callback); readers of its keys are then "
+        "checked against that cadence."
+    )
+
+
+def _reject_unplaced_steps(components, prerequisites_graph, unknown=(), noted: dict[str, str] | None = None) -> None:
+    """Refuse a step with no ordering edge to any other step when others have
+    one: the sort would run it first -- before `backward` and the optimizer,
+    whatever its place in the configuration -- with nothing saying so.
+    `noted` given: each such step's name -> why, instead of raised."""
+    steps = {component.id: component for component in components
+             if isinstance(component, Step)}
+    placed = set()
+    for dependent, prerequisites in prerequisites_graph.items():
+        for prerequisite in prerequisites:
+            if dependent in steps and prerequisite in steps:
+                placed.update((dependent, prerequisite))
+    # A step whose keys are unknown may well be placed by them.
+    unplaced = [steps[step_id].name for step_id in steps
+                if step_id not in placed and steps[step_id].name not in unknown]
+    if not placed or not unplaced:
+        return
+    message = (
+        f"Steps with no place in the iteration: {', '.join(map(repr, unplaced))}. "
+        "Steps are ordered only by what they declare, and these neither read a "
+        "key another step writes, write one another step reads, nor require or "
+        "are required by another step, so they would run first. Place each: "
+        "declare the keys it reads (@reads) or the step it runs after "
+        '(@requires_step("optimizer_step"), say). See "Ordering by dataflow" '
+        "in docs/guide/02-wiring-components.md."
+    )
+    if noted is None:
+        raise RuntimeError(message)
+    noted.update(dict.fromkeys(unplaced, message))
+
+
+def _add_execution_edge(
+        source_id: str,
+        target_id: str,
+        edge,
+        prerequisites_graph: dict[str, list[str]],
+        edge_reasons: dict[tuple[str, str], str],
+) -> None:
+    """Record that `source` runs after (or, for a wrap, before) `target`."""
+    if edge.execution == "after":
+        prerequisites_graph[source_id].append(target_id)
+        edge_reasons.setdefault((source_id, target_id), edge.reason)
+    elif edge.execution == "before":
+        prerequisites_graph[target_id].append(source_id)
+        edge_reasons.setdefault((target_id, source_id), "wrapped by")
+
+
+def _checked_writers(nodes_by_name, context_keys) -> dict[str, str]:
+    """Key -> the one component that writes it.
+
+    Two writers of one key are rejected: their order would be a guess, and a
+    guess is what the resolution rules refuse to make.
+    """
+    writers: dict[str, str] = {}
+    for name, (_, writes) in context_keys.items():
+        for key in writes:
+            other = writers.get(key)
+            if other is not None and other != name:
+                raise RuntimeError(
+                    f"iteration_context key '{key}' is written by both "
+                    f"{nodes_by_name[other].id} and {nodes_by_name[name].id}. "
+                    "Each key has one writer, so the order of the two is "
+                    "never guessed; have one of them write another key."
+                )
+            writers[key] = name
+    return writers
+
+
+def _add_read_edge(
+        reader,
+        edge,
+        reader_writes,
+        writers,
+        nodes_by_name,
+        prerequisites_graph,
+        edge_reasons,
+        *,
+        planned: bool = False,
+        unknown: Mapping[str, str] | None = None,
+        missing_reads: dict[str, list[str]] | None = None,
+) -> None:
+    """Order a step after the writer of a key it reads, after checking the
+    key is there on every iteration the reader runs.
+
+    A hook writes in its pre-iteration callback, before every step, and
+    reads in its post-iteration callback, after every step, so hooks are
+    checked but add no ordering edge.
+    """
+    key = edge.asked
+    reader_is_step = isinstance(reader, Step)
+    if reader_is_step and key in reader_writes:
+        raise RuntimeError(
+            f"{reader.id} reads and writes iteration_context key '{key}'. A "
+            f"step cannot update a key in place: write a new key (e.g. "
+            f"'{key}_updated') and read that instead."
+        )
+    writer_name = writers.get(key)
+    if writer_name is None and unknown:
+        return      # planned: a component whose keys are unknown may write it
+    if writer_name is None:
+        available = ", ".join(sorted(writers)) or "none"
+        message = (
+            f"{reader.id} reads iteration_context key '{key}', which no step "
+            f"or hook writes. Declare @writes('{key}') on the step that "
+            "produces it, or configure a built-in step that does. Keys "
+            f"written in this session: {available}."
+        )
+        if missing_reads is not None:
+            missing_reads.setdefault(reader.name, []).append(message)
+            return
+        raise RuntimeError(message)
+    writer = nodes_by_name[writer_name]
+    # The context is cleared after every iteration, so a reader may only run
+    # on iterations its writer runs on too -- whichever of the two is a step
+    # or a hook.
+    if planned and not (_has_cadence(writer) and _has_cadence(reader)):
+        cadences = None     # a constructor sets one of them
+    else:
+        cadences = (iteration_cadence(writer), iteration_cadence(reader))
+    if cadences is not None and cadences[1] % cadences[0] != 0:
+        writer_cadence, reader_cadence = cadences
+        raise RuntimeError(
+            f"{reader.id} reads iteration_context key '{key}', which "
+            f"{writer.id} writes only every {writer_cadence} iterations, but "
+            f"it runs every {reader_cadence}; on the others the key would be "
+            "missing. A reader's cadence must be a multiple of its writer's: "
+            f"give it a call_every that is a multiple of {writer_cadence}."
+        )
+    if isinstance(writer, Hook):
+        return
+    if reader_is_step:
+        _add_execution_edge(
+            reader.id, writer.id, edge.resolved(writer_name),
+            prerequisites_graph, edge_reasons,
+        )
+
+
+def _check_companion(
+        component,
+        asked,
+        resolved_name,
+        node,
+        registered_class,
+        session_scoped,
+        session_type,
+        active_names,
+        explain_missing_component,
+        with_explanation,
+) -> None:
+    if registered_class is None:
+        raise RuntimeError(with_explanation(
+            f"'{component.name}' activates '{asked}', which resolves to "
+            f"'{resolved_name}' and is not registered.",
+            explain_missing_component(
+                asked,
+                resolved_name,
+                session_type=session_type,
+                consumer=component,
+            ),
+        ))
+    if session_scoped and node is None:
+        raise RuntimeError(with_explanation(
+            f"'{component.name}' activates '{asked}', which resolves to "
+            f"'{resolved_name}' and is not configured in this session. "
+            "Activate it too, or build the session from configuration, "
+            "which brings it along.",
+            explain_missing_component(
+                asked,
+                resolved_name,
+                session_type=session_type,
+                consumer=component,
+                active_names=active_names,
+            ),
+        ))
+
+
+def _describe_cycle(
+        remaining: set[str],
+        prerequisites_graph: Mapping[str, list[str]],
+        edge_reasons: Mapping[tuple[str, str], str],
+) -> str:
+    """Name one cycle among the components the sort could not place.
+
+    Every one of them waits on at least one other that could not be placed,
+    so following those waits from any of them must come back round.
+    """
+    current = min(remaining)
+    path: list[str] = []
+    seen: dict[str, int] = {}
+    while current not in seen:
+        seen[current] = len(path)
+        path.append(current)
+        current = next(
+            prerequisite for prerequisite in prerequisites_graph[current]
+            if prerequisite in remaining
+        )
+    cycle = path[seen[current]:] + [current]
+    parts = [cycle[0]]
+    for dependent, prerequisite in zip(cycle, cycle[1:]):
+        reason = edge_reasons.get((dependent, prerequisite), "requires")
+        # Read "A -> B (reads 'z')" as: A waits on B because A reads 'z'.
+        parts.append(f"{prerequisite} ({reason})")
+    return " -> ".join(parts)
+
+
+def execution_graph_of(
+        *,
+        resources: Iterable[Resource],
+        hooks: Iterable[Hook],
+        steps: Iterable[Step],
+        max_iterations: int,
+        binding_resolver,
+        epochs: int | None = None,
+        session_type,
+        order: Mapping[str, int],
+        imported: Mapping[str, str] | None = None,
+        planned: bool = False,
+        unfilled: Collection[tuple[str, str]] = frozenset(),
+) -> ExecutionGraph:
+    """The session's execution graph as data, in the run order `order`
+    (`topological_sort_components`), each dependency resolved for the
+    component that declared it, as the sort resolves it. `planned`: the
+    components are planned, not built (as for the sort); a node says what is
+    not known without its constructor."""
+    ordered = sorted([*resources, *hooks, *steps], key=lambda component: order[component.id])
+    ordered_resources = [component for component in ordered if isinstance(component, Resource)]
+    ordered_hooks = [component for component in ordered if isinstance(component, Hook)]
+    ordered_steps = [component for component in ordered if isinstance(component, Step)]
+    # Annotations resolve each dependency for the component that declared it,
+    # to the instance it is actually given -- the same way the sort does --
+    # so per-consumer wiring is shown as wired.
+    nodes_by_name = {component.name: component for component in ordered}
+    session_hooks = [component for component in ordered_hooks if isinstance(component, SessionHook)]
+    iteration_hooks = [component for component in ordered_hooks if isinstance(component, IterationHook)]
+
+    role_bindings: tuple[SessionRoleBinding, ...] = ()
+    consumer_bindings: tuple[ConsumerBinding, ...] = ()
+    if binding_resolver:
+        # A session-wide binding that reaches local dependencies is marked
+        # as the session's check warns about it, from the same findings.
+        reaches_local = {
+            finding.role: tuple(finding.consumers)
+            for finding in binding_resolver.scope_findings(nodes_by_name)
+        }
+        role_bindings = tuple(
+            SessionRoleBinding(role, target, reaches_local.get(role, ()))
+            for role, target in binding_resolver.bindings.items())
+        consumer_bindings = tuple(
+            ConsumerBinding(consumer, role, target)
+            for consumer, wiring in binding_resolver.instance_bindings.items()
+            for role, target in wiring.items())
+
+    def calls(pairs) -> tuple[ExecutionCall, ...]:
+        return tuple(ExecutionCall(component.name, method) for component, method in pairs)
+
+    unknown = unknown_context_keys(ordered) if planned else {}
+    dataflow = _dataflow([component for component in [*ordered_hooks, *ordered_steps]
+                          if component.name not in unknown])
+    return ExecutionGraph(
+        session_type=session_type,
+        max_iterations=max_iterations,
+        epochs=epochs,
+        nodes=tuple(_node(component, binding_resolver, nodes_by_name, unknown.get(component.name))
+                    for component in ordered),
+        edges=_edges(ordered, binding_resolver, nodes_by_name, dataflow, unknown, unfilled),
+        role_bindings=role_bindings,
+        consumer_bindings=consumer_bindings,
+        imported=tuple(ImportedComponent(instance, entry)
+                       for instance, entry in sorted((imported or {}).items())),
+        dataflow=dataflow,
+        setup=calls([(component, "setup") for component in ordered_resources]
+                    + [(component, "pre_session") for component in session_hooks]),
+        pre_iteration=calls((component, "pre_iteration_callback") for component in iteration_hooks),
+        steps=calls((component, "run") for component in ordered_steps),
+        post_iteration=calls((component, "post_iteration_callback") for component in reversed(iteration_hooks)),
+        teardown=calls([(component, "post_session") for component in reversed(session_hooks)]
+                       + [(component, "teardown") for component in reversed(ordered_resources)]),
+        planned=planned,
+    )
+
+
+def _node(component, binding_resolver, nodes_by_name, keys_unknown: str | None) -> ExecutionNode:
+    def keys(side: str) -> tuple[ContextKey, ...]:
+        if keys_unknown is not None:
+            return ()
+        return tuple(ContextKey(name, key) for name, key in context_mapping(component, side).items())
+
+    iteration_hook = isinstance(component, IterationHook)
+
+    return ExecutionNode(
+        name=component.name,
+        id=component.id,
+        component=component.implementation_name,
+        category=type(component).category_name,
+        requires=tuple(
+            Dependency(edge.expected_type.category_name,
+                       _dependency_display_name(binding_resolver, nodes_by_name, component, edge.asked))
+            for edge in declared_edges(component) if edge.kind is EdgeKind.REQUIRES),
+        wraps=tuple(
+            _dependency_display_name(binding_resolver, nodes_by_name, component, edge.asked)
+            for edge in declared_edges(component) if edge.kind is EdgeKind.WRAPS),
+        activates=tuple(_component_companions(component, binding_resolver, nodes_by_name)),
+        reads=keys("reads"),
+        writes=keys("writes"),
+        cadence=getattr(component, "call_every", None) if iteration_hook else None,
+        keys_unknown=keys_unknown,
+        tier=tier.name.lower() if (tier := _hook_tier_of(component)) is not None else None,
+        cadence_unknown=iteration_hook and not hasattr(component, "call_every"),
+    )
+
+
+def _edges(components, binding_resolver, nodes_by_name, dataflow, unknown,
+           unfilled: Collection[tuple[str, str]] = frozenset()) -> tuple[ExecutionEdge, ...]:
+    """Every relation between the session's components, by instance name: a
+    dependency to the instance its consumer is given, a read to the key's
+    writer (planned: a key whose writer is not known has none)."""
+    writers = {item.key: item.writer for item in dataflow}
+    names_by_id = {component.id: component.name for component in components}
+    edges = []
+    for component in components:
+        reads = () if component.name in unknown else context_keys(component)[0]
+        for edge in declared_edges(component, reads):
+            if (component.name, edge.asked) in unfilled:
+                continue
+            if edge.kind is EdgeKind.READS:
+                # The sort refused a key nothing writes, unless some keys are unknown.
+                if writers.get(edge.asked) is not None:
+                    writer = names_by_id[writers[edge.asked]]
+                    edges.append(ExecutionEdge(component.name, writer, edge.kind.value, edge.asked))
+                continue
+            target = _dependency_display_name(binding_resolver, nodes_by_name, component, edge.asked)
+            edges.append(ExecutionEdge(component.name, target, edge.kind.value, edge.asked))
+    return tuple(edges)
+
+
+def _dependency_display_name(binding_resolver, nodes_by_name, consumer, name):
+    """Name the instance `consumer` is given for `name`, as the sort decides."""
+    resolved_name, node = _resolve_to_node(
+        binding_resolver,
+        nodes_by_name,
+        consumer,
+        name,
+    )
+    return resolved_name if node is None else node.name
+
+
+def _component_companions(
+        component,
+        binding_resolver,
+        nodes_by_name,
+) -> list[str]:
+    names = []
+    for edge in declared_edges(component):
+        if edge.kind is not EdgeKind.COMPANION:
+            continue
+        resolved_name, node = _resolve_to_node(
+            binding_resolver, nodes_by_name, component, edge.asked,
+        )
+        names.append(resolved_name if node is None else node.id)
+    return names
+
+
+def _dataflow(components) -> tuple[DataflowKey, ...]:
+    """Every declared iteration_context key, its writer and its readers."""
+    writers: dict[str, str] = {}
+    readers: dict[str, list[str]] = {}
+    for component in components:
+        reads, writes = context_keys(component)
+        for key in writes:
+            writers[key] = component.id
+        for key in reads:
+            readers.setdefault(key, []).append(component.id)
+    return tuple(DataflowKey(key, writers.get(key), tuple(readers.get(key, ())))
+                 for key in sorted(set(writers) | set(readers)))
+
+
+def unknown_context_keys(components) -> dict[str, str]:
+    """Of planned components (constructor not run), those whose context keys
+    are not known without it, and why: instance name -> the error asking
+    for them raised (an attribute only a constructor sets)."""
+    unknown = {}
+    for component in components:
+        try:
+            context_mapping(component, "reads")
+            context_mapping(component, "writes")
+        except AttributeError as error:
+            unknown[component.name] = f"{type(error).__name__}: {error}"
+    return unknown
+
+
+def _has_cadence(component) -> bool:
+    """Whether a component's cadence is known: a step's always is; an
+    iteration hook's once something set `call_every` (its class, or a
+    constructor); a planned one may have none yet."""
+    return isinstance(component, Step) or hasattr(component, "call_every")

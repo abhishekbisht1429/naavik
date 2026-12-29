@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from training_framework.engine import supervision
+from naavik.engine import supervision
 
 
 class _Process:
@@ -70,7 +70,7 @@ def test_progress_extends_deadline_then_timeout_names_stuck_stage(monkeypatch):
 
     assert error is not None
     # The worker survived past its initial deadline because it kept marking.
-    assert time.monotonic() >= progress_until + wrapper.heartbeat_timeout
+    assert time.monotonic() >= wrapper.last_progress_time + wrapper.heartbeat_timeout
     assert shutdowns == [[wrapper]]
     message = str(error)
     assert "rank=0" in message

@@ -1,0 +1,31 @@
+/* The trail under the tabs (TrailLine.tsx): a bar of its own, a step off the page, with a line under it as the
+   tab strip has; a shadow along that line once the page under it is scrolled (it goes under the header). */
+.trail-line {
+  flex-shrink: 0;
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  position: relative;
+  z-index: 2;
+  background: color-mix(in srgb, var(--mantine-color-body) 93%, var(--mantine-color-text));
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+.trail-line > * {
+  flex: 1;
+  min-width: 0;
+}
+.trail-line[data-scrolled] {
+  box-shadow: 0 6px 10px -6px rgba(0, 0, 0, 0.55);
+}
+:root[data-neon] .trail-line {
+  border-bottom-color: color-mix(in srgb, var(--neon) 55%, transparent);
+  box-shadow: 0 1px 6px -2px color-mix(in srgb, var(--neon) 60%, transparent);
+}
+:root[data-neon] .trail-line[data-scrolled] {
+  box-shadow: 0 1px 6px -2px color-mix(in srgb, var(--neon) 60%, transparent), 0 8px 12px -6px rgba(0, 0, 0, 0.8);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .trail-line {
+    transition: box-shadow 150ms ease-out;
+  }
+}

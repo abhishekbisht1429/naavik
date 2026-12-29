@@ -7,6 +7,7 @@ alone and compare training against the same loop written in plain torch.
 from __future__ import annotations
 
 import pickle
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -18,7 +19,7 @@ from tests.test_utils import (
     resource_named,
     stub_process_group,
 )
-from training_framework.components import (
+from naavik.components import (
     Resource,
     StatefulResource,
     Step,
@@ -27,9 +28,9 @@ from training_framework.components import (
     resource,
     step,
 )
-from training_framework.components.builtin import Compute
-from training_framework.functions import weighted_sum
-from training_framework.session import AnalysisSession, TrainingSession
+from naavik.components.builtin import Compute
+from naavik.functions import weighted_sum
+from naavik.session import AnalysisSession, TrainingSession
 
 
 @pytest.fixture(autouse=True)
@@ -128,7 +129,7 @@ def _session(config):
     session_type = AnalysisSession if "trained_model" in config.get(
         "component_bindings", {}) else TrainingSession
     session = session_type(config)
-    session.unregister_hook("logger")
+    session.unregister_hook("data_recorder")
     if session_type is TrainingSession:
         session.unregister_hook("checkpointer")
         placeholder = resource_named(session, "ddp")
@@ -477,7 +478,7 @@ def test_outputs_pick_fields_of_a_dict_or_an_attribute_result(tmp_path):
     ("weighted_sum", weighted_sum),
 ])
 def test_function_names_resolve_in_order(name, expected):
-    compute = Compute({"function": name, "outputs": "out"})
+    compute = Compute({"function": name, "kwargs": {"input": "a", "target": "b"}, "outputs": "out"})
     assert compute._function is expected
 
 
@@ -497,6 +498,7 @@ def test_an_empty_init_still_constructs_the_class():
     compute = Compute({
         "function": f"{__name__}.ZeroArgumentCallable",
         "init": {},
+        "args": ["value"],
         "outputs": "same",
     })
     assert isinstance(compute._function, ZeroArgumentCallable)
@@ -506,6 +508,7 @@ def test_a_class_is_constructed_once_with_init():
     compute = Compute({
         "function": "CrossEntropyLoss",
         "init": {"label_smoothing": 0.2},
+        "args": ["logits", "labels"],
         "outputs": "loss",
     })
     assert isinstance(compute._function, nn.CrossEntropyLoss)
@@ -530,9 +533,13 @@ def test_compute_configuration_errors_are_reported(config, error, message):
         Compute(config)
 
 
+def _combine(first, parts, *, x, y):
+    return first
+
+
 def test_a_call_declares_what_it_reads_and_writes():
     compute = Compute({
-        "function": "weighted_sum",
+        "function": f"{__name__}._combine",
         "args": ["a", ["b", "c"]],
         "kwargs": {"x": "d", "y": "a"},
         "outputs": {"total": "sum"},
@@ -865,3 +872,439 @@ def test_a_separate_model_with_gradients_is_called_directly(tmp_path):
         next(session)
 
     assert seen[0]["other"].requires_grad
+
+
+# -- review 2: checks that go stale, batch types, modes --------------------------------
+
+
+def test_a_forward_checks_its_route_again_where_it_is_registered(tmp_path):
+    _register()
+
+    @resource("cmp_teacher", overwrite=True)
+    class Teacher(nn.Module, _InertResource):
+        def __init__(self, config=None):
+            nn.Module.__init__(self)
+            self.linear = nn.Linear(2, 1)
+
+        def encode(self, x):
+            return self.linear(x)
+
+    _recorder("other")
+    safe = _gradient_config(tmp_path, method="encode")
+    safe["cmp_teacher"] = {}
+    safe["component_bindings"]["forward#other"] = {"model": "cmp_teacher"}
+    with _session(safe) as session:
+        next(session)
+        checked = next(s for s in session.get_all_steps() if s.name == "forward#other")
+
+    # Registered where `model` is the model DDP wraps, the same instance --
+    # already checked once, against the teacher -- must be refused.
+    session = _session(_gradient_config(tmp_path, method="encode"))
+    session.remove_step("forward#other")
+    session.add_step(checked)
+    with session:
+        with pytest.raises(RuntimeError, match=r"forward#other calls Model\.encode"):
+            next(session)
+
+
+class SelfMovingBatch:
+    """A batch type that knows how to move itself, as PackedSequence does."""
+
+    def __init__(self, inputs, moved_to=None):
+        self.inputs = inputs
+        self.moved_to = moved_to
+
+    def to(self, device, non_blocking=False):
+        return SelfMovingBatch(self.inputs.to(device), moved_to=torch.device(device))
+
+
+def _register_collated(collate):
+    """The four samples, collated into one batch by `collate`."""
+
+    @resource("cmp_dataset", overwrite=True)
+    class Dataset(_InertResource):
+        def __len__(self):
+            return len(INPUTS)
+
+        def __getitem__(self, index):
+            return INPUTS[index]
+
+        @staticmethod
+        def collate_fn(samples):
+            return collate(torch.stack(samples))
+
+
+def _whole_batch(tmp_path, collate):
+    _register()
+    _register_collated(collate)
+    seen = _recorder("batch")
+    config = _config(tmp_path, max_iterations=1, load_batch={}, cmp_recorder={})
+    del config["optimizer"]
+    with _session(config) as session:
+        next(session)
+    return seen[0]["batch"]
+
+
+def test_a_batch_that_has_its_own_to_moves_itself(tmp_path):
+    batch = _whole_batch(tmp_path, SelfMovingBatch)
+
+    assert isinstance(batch, SelfMovingBatch)
+    assert batch.moved_to == torch.device("cpu")
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs a GPU")
+def test_a_packed_sequence_batch_reaches_the_gpu(tmp_path):
+    def pack(inputs):
+        return nn.utils.rnn.pack_padded_sequence(
+            inputs.unsqueeze(-1), lengths=[2, 2, 2, 2], batch_first=True,
+        )
+
+    _register()
+    _register_collated(pack)
+    seen = _recorder("batch")
+    config = _config(tmp_path, max_iterations=1, load_batch={}, cmp_recorder={})
+    config["session_config"]["device"] = "cuda"
+    del config["optimizer"]
+    with _session(config) as session:
+        next(session)
+
+    batch = seen[0]["batch"]
+    assert isinstance(batch, nn.utils.rnn.PackedSequence)
+    assert batch.data.device.type == "cuda"
+    assert batch.batch_sizes.device.type == "cpu"
+
+
+class TaggedBatch(dict):
+    """A dict batch carrying an attribute of its own."""
+
+
+def test_a_dict_subclass_batch_keeps_its_type_and_attributes(tmp_path):
+    def tag(inputs):
+        batch = TaggedBatch(inputs=inputs)
+        batch.source = "tagged"
+        return batch
+
+    batch = _whole_batch(tmp_path, tag)
+
+    assert type(batch) is TaggedBatch
+    assert batch.source == "tagged"
+    assert batch["inputs"].shape == INPUTS.shape
+
+
+def test_a_read_only_mapping_batch_is_refused_not_turned_into_a_dict(tmp_path):
+    from types import MappingProxyType
+
+    with pytest.raises(TypeError, match="mappingproxy"):
+        _whole_batch(tmp_path, lambda inputs: MappingProxyType({"inputs": inputs}))
+
+
+def test_an_attribute_output_is_read_once(tmp_path):
+    _register()
+    seen = _recorder("pooled")
+    reads = []
+
+    class Result:
+        @property
+        def pooled(self):
+            reads.append(1)
+            return len(reads)
+
+    @resource("cmp_structured", overwrite=True)
+    class Structured(nn.Module, _InertResource):
+        def __init__(self, config=None):
+            nn.Module.__init__(self)
+
+        def forward(self, x):
+            return Result()
+
+    config = _config(
+        tmp_path,
+        max_iterations=1,
+        cmp_structured={},
+        cmp_recorder={},
+        load_batch={"fields": ["inputs", "targets"]},
+        forward={"args": ["inputs"], "outputs": {"pooled": "pooled"}},
+    )
+    del config["optimizer"]
+    config["component_bindings"]["forward"] = {"model": "cmp_structured"}
+    with _session(config) as session:
+        next(session)
+
+    assert seen[0]["pooled"] == 1
+    assert len(reads) == 1
+
+
+def _dropout(tmp_path, analysis, **compute):
+    """The inputs, and what a `compute` of `Dropout(p=0.9)` makes of them."""
+    _register()
+    compute = {
+        "function": "Dropout",
+        "init": {"p": 0.9},
+        "args": ["inputs"],
+        "outputs": "dropped",
+        **compute,
+    }
+    config = make_config(tmp_path, max_iterations=1)
+    config["session_config"]["show_execution_graph"] = False
+    if analysis:
+        @resource("cmp_trained", session_type="analysis", overwrite=True)
+        class Trained(_InertResource):
+            model = _fresh_linear()
+
+        seen = []
+
+        @reads("inputs", "dropped")
+        @step("cmp_probe", session_type="analysis", overwrite=True)
+        class Probe(Step):
+            def run(self, session, inputs, dropped):
+                seen.append((inputs, dropped))
+
+        config.update({
+            "component_bindings": {
+                "trained_model": "cmp_trained", "dataset": "cmp_dataset",
+            },
+            "cmp_trained": {},
+            "cmp_dataset": {},
+            "cmp_probe": {},
+            "data_manager": {"batch_size": 4},
+            "load_batch": {"fields": ["inputs", "targets"]},
+            "compute": compute,
+        })
+    else:
+        recorded = _recorder("inputs", "dropped")
+        config = _config(
+            tmp_path,
+            max_iterations=1,
+            cmp_recorder={},
+            load_batch={"fields": ["inputs", "targets"]},
+            compute=compute,
+        )
+        del config["optimizer"]
+    with _session(config) as session:
+        next(session)
+    if analysis:
+        return seen[0]
+    return recorded[0]["inputs"], recorded[0]["dropped"]
+
+
+@pytest.mark.parametrize(("analysis", "compute", "active"), [
+    (False, {}, True),
+    (False, {"training": False}, False),
+    (True, {}, False),
+    (True, {"training": True}, True),
+])
+def test_a_compute_module_is_in_the_mode_of_its_session_unless_set(
+        tmp_path, analysis, compute, active,
+):
+    inputs, dropped = _dropout(tmp_path, analysis, **compute)
+
+    assert torch.equal(dropped, inputs) is not active
+
+
+def test_training_for_something_that_is_not_a_module_is_refused():
+    with pytest.raises(ValueError, match=r"not an nn\.Module.*constants"):
+        Compute({"function": "dropout", "training": False, "outputs": "x"})
+
+
+def test_a_pickled_forward_checks_its_route_where_it_is_registered(tmp_path):
+    _register()
+    resource("cmp_teacher", overwrite=True)(EncodingTeacher)
+    _recorder("other")
+    safe = _gradient_config(tmp_path, method="encode")
+    safe["cmp_teacher"] = {}
+    safe["component_bindings"]["forward#other"] = {"model": "cmp_teacher"}
+    with _session(safe) as session:
+        next(session)
+        checked = next(s for s in session.get_all_steps() if s.name == "forward#other")
+
+    session = _session(_gradient_config(tmp_path, method="encode"))
+    session.remove_step("forward#other")
+    session.add_step(_pickled(checked))
+    with session:
+        with pytest.raises(RuntimeError, match=r"forward#other calls Model\.encode"):
+            next(session)
+
+
+class EncodingTeacher(nn.Module, _InertResource):
+    """A separate model with an `encode` method (module level, so that
+    nothing about it stops a step from pickling)."""
+
+    def __init__(self, config=None):
+        nn.Module.__init__(self)
+        self.linear = nn.Linear(2, 1)
+
+    def encode(self, x):
+        return self.linear(x)
+
+
+def _analysis_session(tmp_path, **components):
+    """An analysis session over the four samples; its `cmp_probe` keeps the
+    inputs and what became of them (`dropped`)."""
+    _register()
+
+    @resource("cmp_trained", session_type="analysis", overwrite=True)
+    class Trained(_InertResource):
+        model = _fresh_linear()
+
+    seen = []
+
+    @reads("inputs", "dropped")
+    @step("cmp_probe", session_type="analysis", overwrite=True)
+    class Probe(Step):
+        def run(self, session, inputs, dropped):
+            seen.append((inputs, dropped))
+
+    config = make_config(tmp_path, max_iterations=1)
+    config["session_config"]["show_execution_graph"] = False
+    config.update({
+        "component_bindings": {
+            "trained_model": "cmp_trained", "dataset": "cmp_dataset",
+        },
+        "cmp_trained": {},
+        "cmp_dataset": {},
+        "cmp_probe": {},
+        "data_manager": {"batch_size": 4},
+        "load_batch": {"fields": ["inputs", "targets"]},
+        **components,
+    })
+    return _session(config), seen
+
+
+def _run_in_analysis(tmp_path, compute):
+    """The inputs, and what `compute` -- built elsewhere -- makes of them
+    once it takes the place of the analysis session's own."""
+    session, seen = _analysis_session(tmp_path, compute=DROPOUT)
+    session.remove_step("compute")
+    session.add_step(compute)
+    with session:
+        next(session)
+    return seen[0]
+
+
+DROPOUT = {
+    "function": "Dropout",
+    "init": {"p": 0.9},
+    "args": ["inputs"],
+    "outputs": "dropped",
+}
+
+
+@pytest.mark.parametrize("pickled", [False, True])
+def test_a_compute_built_for_training_runs_in_eval_mode_in_analysis(
+        tmp_path, pickled,
+):
+    compute = Compute(DROPOUT)
+    if pickled:
+        compute = _pickled(compute)
+
+    inputs, dropped = _run_in_analysis(tmp_path, compute)
+
+    assert torch.equal(dropped, inputs)
+
+
+def test_an_explicit_mode_follows_a_compute_into_analysis(tmp_path):
+    compute = _pickled(Compute({**DROPOUT, "training": True}))
+
+    inputs, dropped = _run_in_analysis(tmp_path, compute)
+
+    assert not torch.equal(dropped, inputs)
+
+
+def test_a_compute_pickled_from_an_analysis_session_runs_in_eval_mode(tmp_path):
+    source, _ = _analysis_session(tmp_path, compute=DROPOUT)
+    built = next(s for s in source.get_all_steps() if s.name == "compute")
+
+    inputs, dropped = _run_in_analysis(tmp_path, _pickled(built))
+
+    assert torch.equal(dropped, inputs)
+
+
+# -- compute.function checked while its config is read ------------------------------------
+
+
+NOT_CALLABLE = 3
+CALLS: list[str] = []
+
+
+def _pair(first, second, *, scale=1.0):
+    return (first + second) * scale
+
+
+class _Recording:
+    """Records being constructed or called: reading a config does neither."""
+
+    def __init__(self, factor=1):
+        CALLS.append("constructed")
+
+    def __call__(self, value):
+        CALLS.append("called")
+        return value
+
+
+class _InstancesNotCallable:
+    pass
+
+
+def _problems(**config):
+    from naavik.components import component_config_problems
+
+    return component_config_problems(Compute, {"outputs": "out", **config})
+
+
+@pytest.mark.parametrize("config, message", [
+    ({"function": "no_such_package_for_compute.f"}, "cannot be imported"),
+    ({"function": f"{__name__}.NOT_CALLABLE"}, "is not callable"),
+    ({"function": f"{__name__}._InstancesNotCallable", "init": {}}, "instances are not callable"),
+    ({"function": f"{__name__}._pair", "args": ["a", "b", "c"]}, "too many positional arguments"),
+    ({"function": f"{__name__}._pair", "args": ["a"]}, "missing a required argument: 'second'"),
+    ({"function": f"{__name__}._pair", "args": ["a", "b"], "kwargs": {"third": "c"}},
+     r"kwargs\.third: compute\.function .* has no keyword parameter 'third'"),
+    ({"function": f"{__name__}._pair", "args": ["a", "b"], "constants": {"third": 1}},
+     r"constants\.third: compute\.function .* has no keyword parameter 'third'"),
+    ({"function": f"{__name__}._Recording", "init": {"divisor": 2}, "args": ["a"]}, "compute.init does not fit"),
+    ({"function": "Linear", "init": {"in_features": 2, "out_features": 1}, "args": ["a", "b"]},
+     "too many positional arguments"),
+])
+def test_a_compute_call_its_function_cannot_take_is_refused_when_its_config_is_read(config, message):
+    [problem] = _problems(**config)
+    assert re.search(message, problem)
+    with pytest.raises((TypeError, ValueError), match=message):
+        Compute({"outputs": "out", **config})
+
+
+@pytest.mark.parametrize("config", [
+    {"function": "mse_loss", "args": ["prediction", "target"]},
+    {"function": f"{__name__}._pair", "args": ["a"], "kwargs": {"second": "b"}, "constants": {"scale": 2.0}},
+    {"function": "weighted_sum", "kwargs": {"a": "a", "b": "b"}, "constants": {"weights": {"b": 0.5}}},
+    {"function": "CrossEntropyLoss", "init": {"label_smoothing": 0.1}, "args": ["logits", "labels"]},
+    {"function": "Linear", "init": {"in_features": 2, "out_features": 1}, "args": ["a"]},
+    # Python cannot tell what a builtin takes: left to the call.
+    {"function": "cat", "args": [["a", "b"]], "constants": {"dim": 0, "anything": 1}},
+])
+def test_a_compute_call_its_function_can_take_is_accepted(config):
+    assert _problems(**config) == ()
+
+
+def test_reading_a_compute_config_neither_constructs_nor_calls_its_function():
+    CALLS.clear()
+    assert _problems(function=f"{__name__}._Recording", init={"factor": 2}, args=["a"]) == ()
+    assert CALLS == []
+
+
+def test_a_compute_its_function_cannot_take_is_planned_with_its_problem(tmp_path):
+    from naavik.session import plan_execution_graph
+
+    config = {**make_config(tmp_path), "compute": {"function": "mse_loss", "args": ["a"], "outputs": "loss"}}
+    graph = plan_execution_graph(config, keep_invalid_components=True)
+    assert "missing a required argument: 'target'" in graph.node("compute").config_problem
+
+
+def test_each_name_compute_suggests_is_one_it_finds():
+    from naavik.components.catalog import component_entry
+
+    suggested = component_entry("compute").config_schema["properties"]["function"]["examples"]
+    # naavik.functions first, then torch.nn's module classes and torch.nn.functional's functions.
+    assert suggested[0] == "weighted_sum" and {"Linear", "MultiheadAttention", "mse_loss", "relu"} <= set(suggested)
+    assert not {"Module", "Optional", "has_torch_function", "handle_torch_function"} & set(suggested)
+    for name in suggested:
+        assert not any("is not in" in problem for problem in _problems(function=name)), name

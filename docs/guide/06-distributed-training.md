@@ -13,32 +13,31 @@ The framework is single-node by design; see
 Adding a top-level `ddp` resource makes the engine create `world_size` worker processes.
 
 ```yaml
-sessions:
-  - session_config:
-      rng_seed: 42
-      sessions_dir: ./runs
-      max_iterations: 1000
-      components_package: my_project.components
-      device: cpu
+session_config:
+  rng_seed: 42
+  sessions_dir: ./sessions
+  max_iterations: 1000
+  components_package: my_project.components
+  device: cuda
 
-    ddp:
-      world_size: 4
-      backend: nccl
-      master_addr: "127.0.0.1"
-      master_port: "12355"
+ddp:
+  world_size: 4
+  backend: nccl
 
-    model: {}
-    train: {}
+model: {}
+train: {}
 
-    logger:
-      log_every: 10
+data_recorder:
+  scalars:
+    call_every: 10
 
-    checkpointer:
-      checkpoint_every: 100
+checkpointer:
+  checkpoint_every: 100
 ```
 
-`master_port` may be left out, and usually should be: the engine then asks
-the operating system for a free port. Either way, the engine binds the port
+`master_addr` and `master_port` may be given as well; `master_port` is
+usually best left out, as here: the engine then asks the operating system for
+a free port. Either way, the engine binds the port
 itself before it starts any worker and holds it until every worker has
 finished; the ranks meet through that rendezvous. Nothing else on the machine
 can take the port between the moment it is chosen and the moment the ranks
@@ -46,7 +45,8 @@ use it.
 
 A session driven by hand, outside the engine, has no launcher to hold the
 port: its DDP resource hands `master_addr` and `master_port` to the process
-group as a `tcp://` address, and rank 0 binds it. Either way the resource
+group as a `tcp://` address, and rank 0 binds it, so such a session must
+give `ddp.master_port` (setup refuses one without it). Either way the resource
 never writes `MASTER_ADDR` or `MASTER_PORT` into the environment, so nothing
 it sets outlives the session. An IPv6 `master_addr` is bracketed for you.
 
@@ -65,13 +65,16 @@ Each is taken from the first of these that provides it:
    config file is the launch's own statement and keeps precedence over an
    ambient variable;
 3. the configuration, whether from the file or the checkpoint;
-4. a default: the visible CUDA device count when resuming, and a free local
-   port, which the engine binds and holds for the run.
+4. a default: the visible CUDA device count when resuming with the `nccl`
+   backend on a machine with CUDA, and a free local port, which the engine
+   binds and holds for the run.
 
-A new session must still state its `world_size`. Asking for more ranks than
-there are visible CUDA devices is an error when the run is new, and a warning
-with a fallback to the device count when it is resumed — so a checkpoint
-written on eight GPUs resumes on four without being told to.
+A new session must still state its `world_size`. With the `nccl` backend on a
+machine with CUDA, asking for more ranks than there are visible CUDA devices is
+an error when the run is new, and a warning with a fallback to the device count
+when it is resumed — so a checkpoint written on eight GPUs resumes on four
+without being told to. Other launches (`gloo`, or no CUDA) take the
+`world_size` they are given.
 
 A port that is already in use is reported when the run is launched, before
 any worker starts. A port you configured, by file, environment or override,
@@ -81,8 +84,13 @@ a warning.
 `master_addr` has to be an address of the machine running the engine, since
 every rank runs there; any other address is reported at launch too.
 
+`naavik run` uses the GPUs the process can see (`CUDA_VISIBLE_DEVICES`).
+In a launch, an experiment's GPUs are its `per_experiment.gpus` (with
+`nccl`, `ddp.world_size` must equal it). The port is chosen as above either
+way. Running the engine yourself,
 `--resume-session` accepts these three overrides and rejects any other, which
-belongs to `--extend-session`.
+belongs to `--extend-session` (see
+[Running the engine from Python](../reference/engine.md)).
 
 ## What each rank builds
 
@@ -116,16 +124,17 @@ ddp:
     - my_reporter
 ```
 
-The built-in `logger`, `checkpointer`, `tensorboard` and `timer` are marked
-already, so a default configuration keeps logging and checkpointing on rank 0
+The built-in `data_recorder`, `checkpointer`, `tensorboard`, `tensorboard_summaries`,
+`timer` and `model_diagram` are marked already, so a default configuration keeps logging and checkpointing on rank 0
 without being told to.
 
 The two declarations are not treated alike. A class-level mark is its author's
 settled decision and is taken at face value — a reporter may reach `ddp`
 through what it requires and still be rank-zero-only on purpose. A name in `rank_zero_components`
-is a per-run override, so naming a component whose prerequisites include `ddp`
-warns: that is the shape of a component that takes part in the collectives,
-and excluding one leaves the other ranks waiting. Every name is resolved
+is a per-run override, so naming a component whose dependencies include `ddp`
+is an error: that is the shape of a component that takes part in the
+collectives, and excluding one would leave the other ranks waiting. Mark the
+class `@rank_zero_only` when it really is rank-zero-only work. Every name is resolved
 through the bindings and checked against the session before any worker is
 spawned, so a typo fails the launch rather than one rank — including on a
 single-rank launch, which has no ranks to prune for but would otherwise carry
@@ -186,7 +195,8 @@ which records the keys every component reads and writes.
 
 ### How a rank settles its component set
 
-The parent session holds a placeholder DDP resource with rank `-1`. Each child
+The parent builds one session per rank, and in each of them the DDP resource
+still has rank `-1`: no rank is assigned in the parent. Each child
 process settles its own configuration *before* it builds anything: it pins its
 CUDA device, records its rank and the launch's topology against the `ddp`
 entry in the session state it received, and, on a secondary rank, drops the
@@ -212,7 +222,7 @@ list as rank-zero-only instead.
 
 During setup, the built-in DDP resource:
 
-- selects CUDA device `rank` for the NCCL backend;
+- selects the rank's CUDA device (`rank % <visible devices>`) for the NCCL backend;
 - updates `session.device` to that CUDA device;
 - initializes the process group through the rendezvous the engine holds, or
   at `tcp://<master_addr>:<master_port>` when the session is driven by hand;
@@ -220,18 +230,24 @@ During setup, the built-in DDP resource:
   using NCCL; and
 - wraps the model with `torch.nn.parallel.DistributedDataParallel`.
 
-Before each DDP iteration, every rank contributes its local cooperative-stop
-state to an `all_reduce(MAX)` decision. A stop request received by any rank
-therefore causes all ranks to leave the training loop at the same iteration
-boundary instead of allowing another rank to enter a mismatched forward or
-backward collective. Gloo uses a CPU control tensor; NCCL uses the session's
-CUDA device.
+Before each DDP iteration, every rank casts its local cooperative-stop state
+as an asynchronous `all_reduce(MAX)` vote, and reads the result after that
+iteration. A stop request received by any rank therefore causes all ranks to
+leave the training loop after the same iteration instead of allowing another
+rank to enter a mismatched forward or backward collective. The vote overlaps
+the iteration, so it usually has completed when it is read. It is not
+guaranteed to: one still pending at the end of the iteration is waited for
+there, at the iteration boundary, before the ranks decide whether to go on
+(polled for `--stop-sync-grace-period`, then every `--stop-sync-poll-interval`;
+see [the engine options](../reference/engine.md)). The vote is a CPU tensor;
+with NCCL it travels on a separate gloo process group, so reading it never
+waits for the GPU.
 
-A request that arrives just after this decision may allow one additional
-iteration, but that iteration is admitted for every rank. The consensus does
-not interrupt a collective already in progress. Worker failures and unhealthy
-process groups still rely on the supervisor's configured graceful-join timeout
-and terminate/kill fallback. Non-DDP workers keep using their local stop event.
+A stop requested before the first iteration runs none. A request that arrives
+during an iteration lets every rank finish that iteration and one more. The
+consensus does not interrupt a collective already in progress. Worker failures
+and unhealthy process groups still rely on the supervisor's configured
+graceful-join timeout and terminate/kill fallback. Non-DDP workers keep using their local stop event.
 
 The wrapped module is available only inside the active session context, to a
 component that declares `@requires_resource("ddp")`:
@@ -246,11 +262,42 @@ setup runs before DDP setup. Do not also declare that model as requiring `ddp`,
 because the two requirements would form a cycle. During teardown, the wrapped
 reference is cleared and the process group is destroyed.
 
+## When a worker fails
+
+When a worker fails, the engine stops the others and raises
+`naavik.engine.WorkerFailedError` (a `RuntimeError`) from the
+`TrainingEngine` block. Its message is one line naming the worker and what
+it raised:
+
+```
+naavik.engine.failures.WorkerFailedError: Worker pid=3191272 (rank 0) failed: RuntimeError: failure raised inside spawned worker
+```
+
+The worker's traceback is the error's cause, so Python prints it first, in
+its usual form -- `File "/path/to/your_component.py", line 231, in run` --
+which IDEs turn into links, followed by "The above exception was the direct
+cause of the following exception:" and the parent's own frames. The worker
+also prints the same traceback on its own stderr when it fails, earlier in
+the log. Only the first failing rank is raised; ranks that fail as a
+consequence (a broken collective, say) show in their own output.
+
+A worker that ends without raising -- killed by a signal, as the
+out-of-memory killer does with SIGKILL, or exiting with a non-zero code --
+is a failure too: `... failed: it was killed by signal 9 (SIGKILL) without
+reporting an error`.
+
+The error's attributes: `rank`, `pid`, `exitcode` (None while the worker was
+still running when it reported), `exception_type` (`ValueError`, or
+`module.Name` for a type outside the builtins), `worker_message` and
+`worker_traceback` -- the last three None when the worker reported nothing.
+
 ## Devices and ranks
 
 A rank runs on CUDA ordinal `rank % <visible devices>`. Ordinals are relative
 to `CUDA_VISIBLE_DEVICES`, so which physical GPUs a run uses is controlled
 there: `CUDA_VISIBLE_DEVICES=4,5,6,7` puts rank 0 on physical GPU 4.
+Set `session_config.device` to `cuda`: any other value is replaced by the
+rank's device, with a warning naming both.
 
 The worker pins that device before it constructs anything, so no component is
 ever built or restored against the wrong one, and the session's CUDA RNG

@@ -6,16 +6,16 @@ import pytest
 import torch
 from torch import nn
 
-from training_framework.components import (
+from naavik.components import (
     StatefulResource,
     Step,
     requires_resource,
     resource,
     step,
 )
-from training_framework.components.builtin import LayerInspector
-from training_framework.session import AnalysisSession, TrainingSession
-from tests.test_utils import inject_dependencies
+from naavik.components.builtin import LayerInspector
+from naavik.session import AnalysisSession, TrainingSession
+from tests.test_utils import analysis_batches, inject_dependencies
 
 
 class _AttentionBlock(nn.Module):
@@ -102,7 +102,7 @@ def _session_config(root, *, max_iterations=2):
         "sessions_dir": str(root),
         "max_iterations": max_iterations,
         "device": "cpu",
-        "components_package": "training_framework.components.builtin",
+        "components_package": "naavik.components.builtin",
         "show_execution_graph": False,
     }
 
@@ -136,12 +136,14 @@ def _analysis_config(
         max_iterations=2,
         extra=None,
 ):
+    session_config = _session_config(tmp_path / "analysis")
+    del session_config["max_iterations"]
     config = {
-        "session_config": _session_config(
-            tmp_path / "analysis", max_iterations=max_iterations
-        ),
+        "session_config": session_config,
         "trained_model": {"model_checkpoint_path": str(checkpoint_path)},
         "layer_inspector": layer_inspector_config,
+        # An analysis takes no run length: its iterations are its data's batches.
+        **analysis_batches(max_iterations),
     }
     if extra:
         config.update(extra)
@@ -412,3 +414,13 @@ def test_layer_inspector_captures_are_empty_when_no_forward_pass_occurs_in_an_it
     # Iteration 2 skipped its forward pass; its capture count must be 0,
     # not a stale count carried over from iteration 1.
     assert probe.capture_counts == [1, 0, 1]
+
+
+def test_each_suggested_module_type_is_a_module_class_the_inspector_takes():
+    from naavik.components import component_config_problems
+    from naavik.components.catalog import component_entry
+
+    module_types = component_entry("layer_inspector", "analysis").config_schema["properties"]["module_types"]
+    suggested = module_types["anyOf"][0]["items"]["examples"]
+    assert "torch.nn.MultiheadAttention" in suggested and "torch.nn.Module" not in suggested
+    assert not component_config_problems(LayerInspector, {"module_types": suggested})

@@ -29,8 +29,18 @@ raised when the step runs.
 ## `load_batch`
 
 Takes `next(data_manager.data_iter)`, moves every tensor in it to the
-session's device -- through nested lists, tuples, named tuples and dicts;
+session's device -- through nested lists, tuples, named tuples and mappings;
 anything else is left as it is -- and stores it.
+
+- A value with its own `to()` -- a `PackedSequence`, a Hugging Face
+  `BatchEncoding`, a batch class of your own -- moves itself with
+  `to(device, non_blocking=...)`. Its type is kept, and so is whatever it
+  keeps on the CPU (a `PackedSequence`'s `batch_sizes`).
+- A mapping keeps its type: a dict subclass, an `OrderedDict` or a
+  `defaultdict` is copied and its values replaced, so attributes and a
+  default factory survive. A read-only mapping (a `MappingProxyType`, a
+  frozen mapping) is refused, naming its type: give it a `to()` method or
+  collate into a dict.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
@@ -95,8 +105,10 @@ The model is the `model` resource or, for one instance, whatever its
 names:
 
 ```yaml
-component_bindings:
-  forward#teacher: {model: teacher_model}
+forward#teacher:
+  dependency_bindings: {model: teacher_model}
+  args: [inputs]
+  outputs: teacher_logits
 ```
 
 When the model is the one `ddp` wraps, `forward` calls it **through the DDP
@@ -132,11 +144,12 @@ Calls a function, or an instance of a class, on context keys.
 | [call settings](#call-settings) | | | |
 | `function` | string | required | What to call; see below |
 | `init` | mapping | none | Constructor arguments; see below |
+| `training` | bool | `false` in an analysis session, `true` otherwise (settled when the step runs, so an instance moved to another session follows it) | Train or eval mode of a module built here (`Dropout`, `BatchNorm`); an error for anything that is not an `nn.Module` -- pass a function's own `training` argument through `constants` |
 
 **Finding `function`.** A name without a dot is looked up in these modules, in
 order, and the first match wins:
 
-1. `training_framework.functions` -- `weighted_sum`
+1. `naavik.functions` -- `weighted_sum`
 2. `torch.nn` -- `CrossEntropyLoss`, `MSELoss`, ...
 3. `torch.nn.functional` -- `cross_entropy`, `mse_loss`, ...
 4. `torch` -- `cat`, `stack`, ...
@@ -156,7 +169,24 @@ found nowhere is an error listing the modules searched.
 | any other class | absent | The class itself is called on every run, like a function (`builtins.int`) |
 
 `init: {}` and no `init` therefore differ for a class that is not a module.
-Constructor arguments that do not fit are reported when the session is built.
+
+**Checked when the configuration is read.** Planning, `naavik validate`, the
+editor and building the session all read the configuration the same way, and
+refuse what `function` definitely cannot take, without constructing or calling
+anything (a dotted path's module is imported):
+
+- a `function` that cannot be imported, or is not callable (for a class given
+  `init`, whose instances are not callable);
+- `init` for something that is not a class, or that does not fit the
+  constructor's parameters; `training` for something that is not an `nn.Module`;
+- a `kwargs` or `constants` name the called signature has no keyword parameter
+  for (named in the error, `constants.reduce: ...`), and a count of `args`
+  or missing required parameters that cannot bind to it. What is called is a
+  module's `forward`, a constructed instance's `__call__`, or `function` itself.
+
+When Python cannot read a callable's signature (builtins such as `torch.cat`),
+only the call itself finds a mismatch. Tensor types, shapes and what the result
+holds are never checked before the step runs.
 
 `compute` is meant for **stateless** callables: a function, or a class whose
 output depends only on its inputs (`nn.CrossEntropyLoss`, `nn.MSELoss`). A
@@ -179,7 +209,7 @@ Put such state where the framework manages it:
   [`StatefulStep`](../guide/01-resources-hooks-steps.md#stateful-components)
   that declares what it reads and writes.
 
-### `training_framework.functions`
+### `naavik.functions`
 
 Small functions for `compute` to call by name:
 
